@@ -404,7 +404,7 @@ This diagram shows how the session is written, READY is printed and the health l
 
 ```mermaid
 flowchart TD
-    Y2["comes from: 2d.2b, the call service is settled"] --> W7["session: version 1, project NAME for a project only, pid, startedAt, targets"]
+    Y2["comes from: 2d.2b, the call service is settled"] --> W7["session: version 1, project NAME for a project only, pid, startedAt, callGo true, targets"]
     W7 --> W8{"processStartTime of own pid known?"}
     W8 -->|"yes"| W9["add processStartedAt"]
     W8 -->|"no"| W10["follow the audit log from its current size"]
@@ -752,13 +752,16 @@ sequenceDiagram
     Note over Mcp: comes from 1.1, the tool of a brokered kind or mcp_call for a tool of the session, arguments checked and the target found in session.json
     Mcp->>Mcp: a refusal of the arguments or an unknown target is answered and audited by mcp, as for every kind
     Mcp->>Mcp: callSocketOrNull, a socket path that cannot be used answers the session did not answer, audited by mcp
-    Note over Mcp: a call that is sent on is audited by start only, never by mcp, so no call is audited twice
-    Mcp->>Start: askCall over call-sock, one JSON line with kind, name, input and timeoutSeconds, and origin with from and client only when the call came over the network, at most 256 KiB
+    Note over Mcp: a call that start has read is audited by start only, a call it never had by mcp, see the alt below
+    Mcp->>Start: askCall over call-sock, one JSON line with kind, name, input and timeoutSeconds, origin with from and client only when the call came over the network, and ackWaitMs, how long it waits, when session.json says callGo, at most 256 KiB
     Note over Start: continues in 8.2, the handler inside start
-    Start-->>Mcp: one JSON line with text and isError, at most 4 times the visible limit of the target, 1 MiB by default, then the connection ends
+    Start-->>Mcp: ACK_LINE first when the request has ackWaitMs, and the call runs only on the GO_LINE that askCall sends back while it still waits, then one JSON line with text and isError, at most 4 times the visible limit of the target, 1 MiB by default, then the connection ends
     Note over Mcp: askCall reads at most MAX_ANSWER_BYTES, 16 MiB, the line of the largest limit, counting the bytes of each chunk once
-    alt no socket, an error, closed without an answer, too large, unreadable, or the time limit plus 75 s passed
-        Mcp-->>Agent: REFUSED with the word and the name and one fixed text of CALL_FAILED, isError true
+    alt askCall marked it notSent: too large to send, the socket could not be reached, or, with callGo, no GO was sent, so start never runs the call
+        Mcp->>Mcp: audit the refusal with its short text, call not sent or session did not answer
+        Mcp-->>Agent: REFUSED with the word and the name and that text of CALL_FAILED, isError true
+    else an error after the connection opened, closed without an answer, too large, unreadable, or the time limit plus 75 s passed
+        Mcp-->>Agent: REFUSED with the word and the name and one fixed text of CALL_FAILED, isError true, audited by start when it read the call
     else an answer
         Mcp-->>Agent: the text and isError as start gave them, see 1.4
     end
@@ -1374,7 +1377,7 @@ flowchart TD
 
 ## src/broker.js
 
-The call socket of the brokered kinds: `startCallServer` listens inside `ksproxy start` and hands each request to its handler, `askCall` is the client `ksproxy mcp` uses, and `callSocketOpen` says whether the socket accepts a connection. `MAX_CALL_BYTES` (256 KiB) caps a request line, `MAX_ANSWER_BYTES` (16 MiB, 4 times the largest output limit of one stream, 4 MiB) an answer line, and `MAX_CONNECTIONS` (64) the connections open at once, so that a local process cannot open connections without end. The server closes a connection itself once its answer is sent, so a client that keeps its side open cannot hold a place. Every failure ends in one of the fixed texts of `CALL_FAILED`, made into an answer by `callRefusal`. The file imports only `src/text.js` and no kind.
+The call socket of the brokered kinds: `startCallServer` listens inside `ksproxy start` and hands each request to its handler, `askCall` is the client `ksproxy mcp` uses, and `callSocketOpen` says whether the socket accepts a connection. `MAX_CALL_BYTES` (256 KiB) caps a request line, `MAX_ANSWER_BYTES` (16 MiB, 4 times the largest output limit of one stream, 4 MiB) an answer line, and `MAX_CONNECTIONS` (64) the connections open at once, so that a local process cannot open connections without end. `ACK_LINE` is the line the server writes as soon as it has read a call that asks for it with `ackWaitMs`, and `GO_LINE` the line the client answers with while it still waits: the server runs such a call only on `GO_LINE`, so exactly one side audits it, the session once it read GO, the client when it sent none. `GO_MARGIN_MS` (5 s) is how much longer than the client the server waits for it, `MAX_ACK_WAIT_MS` (700 s) the longest wait a client may ask for, and `STOP_GO_WAIT_MS` (200 ms) how long a stop waits for a GO already sent, before one more turn of the loop. The server closes a connection itself once its answer is sent, so a client that keeps its side open cannot hold a place. Every failure ends in one of the fixed texts of `CALL_FAILED`, made into an answer by `callRefusal`. The file imports only `src/text.js` and no kind.
 
 | Key of CALL_FAILED | Text |
 | --- | --- |
@@ -1405,15 +1408,19 @@ This diagram shows how the server starts listening, and what close does.
 
 ```mermaid
 flowchart TD
-    S1["startCallServer of socket, handle, requestTimeoutMs, 5000 ms by default"] --> S2["remove a stale socket file, listen on the socket"]
+    S1["startCallServer of socket, handle, requestTimeoutMs, 5000 ms by default, and goMarginMs, GO_MARGIN_MS by default"] --> S2["remove a stale socket file, listen on the socket"]
     S2 --> S3{"listen fails?"}
     S3 -->|"yes"| S4["FAIL: the start promise rejects with that error"]
     S3 -->|"no"| S5{"chmod 0600 of the socket fails?"}
     S5 -->|"yes"| S6["FAIL: stop listening, then the start promise rejects with the chmod error"]
     S5 -->|"no"| S7["OK: close, continues in: startCallServer, one request"]
     S2 --> S8["maxConnections of the server is MAX_CONNECTIONS, 64: Node closes a connection over that number at once"]
-    C1["close"] --> C2["abort the signal every handler got, drop every connection without waiting for a handler"]
-    C2 --> C3["stop listening, then remove the socket file"]
+    C1["close"] --> C2["abort the signal every handler got, stop listening at once: no new connection"]
+    C2 --> C4{"a call acknowledged and waiting for its GO?"}
+    C4 -->|"yes"| C5["wait until none waits, or STOP_GO_WAIT_MS, 200 ms, and one more turn: a GO read runs its call with the aborted signal"]
+    C4 -->|"no"| C6["drop every connection without waiting for a handler"]
+    C5 --> C6
+    C6 --> C3["once every connection is closed, remove the socket file"]
 ```
 
 ### startCallServer, one request
@@ -1427,7 +1434,11 @@ flowchart TD
     Q1 -->|"no"| Q3{"a newline yet?"}
     Q3 -->|"no, and requestTimeoutMs since the connection opened, however many bytes came"| Q2
     Q3 -->|"yes"| Q4["settle: ignore later bytes, clear the deadline timer, connection errors ignored. A close clears it too"]
-    Q4 --> Q5{"JSON, and validCall: an object, not an array, with a string kind and name, an input, timeoutSeconds an integer from 1 to 600? An origin field is neither required nor checked here"}
+    Q4 --> Q18{"ackWaitOf: a call by validCall with a positive number ackWaitMs, at most MAX_ACK_WAIT_MS, which the handler never sees?"}
+    Q18 -->|"yes"| Q16{"no stop begun, then write ACK_LINE, then the next line within the wait and goMarginMs, and one more turn: exactly GO_LINE?"}
+    Q16 -->|"no: a stop begun, no GO, another line, the caller left, or a stop with no GO within STOP_GO_WAIT_MS and one more turn. A caller that sent no GO audits it as not sent"| Q17["drop the connection, the call is never run"]
+    Q16 -->|"yes"| Q5
+    Q18 -->|"no, an older ksproxy mcp, or a line that is not a call"| Q5{"JSON, and validCall: an object, not an array, with a string kind and name, an input, timeoutSeconds an integer from 1 to 600? An origin field is neither required nor checked here"}
     Q5 -->|"no"| Q6["REFUSED: the call could not be read"]
     Q5 -->|"yes"| Q7["handle with kind, name, input and timeoutSeconds, and origin as it came when the request has the field, whatever it holds, nothing else of the request, and the signal of the server"]
     Q7 -->|"throws or rejects"| Q8["null"]
@@ -1463,26 +1474,29 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A1["askCall of socket, request, timeoutMs, word"] --> A2{"the request can be written as one JSON line of at most 256 KiB?"}
-    A2 -->|"no"| A3["the call could not be sent, without connecting"]
-    A2 -->|"yes"| A4["connect, send the line"]
-    A4 --> A5{"first of: an error, more than MAX_ANSWER_BYTES, 16 MiB, received, timeoutMs, the connection closes"}
+    A1["askCall of socket, request, timeoutMs, word, and acks, true when session.json says callGo: then the request carries ackWaitMs, its time limit"] --> A2{"the request can be written as one JSON line of at most 256 KiB?"}
+    A2 -->|"no"| A3["the call could not be sent, without connecting, marked notSent with the short call not sent"]
+    A2 -->|"yes"| A4["connect, send the line once connected. With acks, a whole ACK_LINE first, read within timeoutMs by this process clock, is answered with GO_LINE and sets owned. Read later, by a caller that was frozen, it gets no GO and the session did not answer in time. A reply without it, from an older session, sets owned too"]
+    A4 --> A5{"first of: an error, more than MAX_ANSWER_BYTES, 16 MiB, plus the length of ACK_LINE with acks, timeoutMs, the connection closes"}
     A5 -->|"an error"| A6["the session did not answer"]
+    A5 -->|"timeoutMs"| A8["the session did not answer in time: the caller finishes and closes, so it never sends GO after its limit"]
     A5 -->|"too large"| A7["the answer is too large"]
-    A5 -->|"timeoutMs"| A8["the session did not answer in time"]
-    A5 -->|"closes"| A9{"anything received?"}
+    A5 -->|"closes"| A9{"anything left once a leading ACK_LINE is taken off?"}
     A9 -->|"no"| A6
     A9 -->|"yes"| A10{"readAnswer: JSON with a string text and a boolean isError?"}
     A10 -->|"yes"| A11["OK: that text and isError"]
     A10 -->|"no"| A12["the answer could not be read"]
-    A3 --> A13["each failure: callRefusal of the text with the word and the request name, isError true, the connection destroyed"]
-    A6 --> A13
+    A6 --> A14{"failed: not connected yet, or acks and not owned?"}
+    A8 --> A14
+    A14 -->|"yes"| A15["marked notSent with the short session did not answer: the session never runs a call without GO, so the caller audits it"]
+    A14 -->|"no"| A13
+    A3 --> A13["each failure: callRefusal of the text with the word and the request name, isError true, the connection destroyed. notSentRefusal adds notSent, the reason and the short text"]
+    A15 --> A13
     A7 --> A13
-    A8 --> A13
     A12 --> A13
 ```
 
-`askCall` adds the size in bytes of each chunk as it comes. The connection decodes UTF-8 into whole characters, so the sum is the size of the text, and no chunk is counted twice: an answer of 16 MiB costs one pass over its bytes, not one pass per chunk. At most `MAX_ANSWER_BYTES` and one chunk is held.
+With `acks` (a session whose `session.json` says `callGo`), the request carries `ackWaitMs`, the caller's time limit. The session writes `ACK_LINE` as soon as it has read a call (only a valid call, and none once a stop has begun) and waits for the next line; the caller answers `GO_LINE` only while it still waits, by its own clock, and the session runs the call only on that line. So exactly one side decides and audits, with no clock compared between them: the session once it read GO, the caller (as `notSent`) when it sent none, as at its time limit it finishes and closes before it could send one. The session waits `GO_MARGIN_MS` longer than the caller and then one more turn of the loop, so a GO the caller sent is never missed by a session that was stopped for a while; at a stop it waits up to `STOP_GO_WAIT_MS`, and then one more turn of the loop, for a GO already sent, runs that call with the stopped signal, and its handler audits it. Left: a crash of `start` can lose the audit entry of a call in flight, as it always could, since the handler writes it once the call ends; a `ksproxy mcp` killed between sending its call and its GO leaves a call that is never run and not audited; and at a stop, a GO that reaches `start` more than `STOP_GO_WAIT_MS` after the stop began leaves a call that is neither run nor audited. A request without `ackWaitMs` (an older `ksproxy mcp`) gets the answer line alone, as before. That covers a call over `MAX_CONNECTIONS` that the server drops unread, a call still queued when `start` stops, and a `start` that is suspended. A session without `callGo` (an older `start`) sends no acknowledgement; then only a failure before the connection opened is marked, so that no call is audited twice. `askCall` adds the size in bytes of each chunk as it comes. The connection decodes UTF-8 into whole characters, so the sum is the size of the text, and no chunk is counted twice: an answer of 16 MiB costs one pass over its bytes, not one pass per chunk. At most `MAX_ANSWER_BYTES`, the acknowledgement and one chunk are held.
 
 ## src/checks.js
 
@@ -3149,7 +3163,7 @@ flowchart TD
 
 What the kind objects share and that is not a text helper: `REVIEWED`, the line the ssh and Kubernetes agent notes end with for a target that has review on, `jsonForms`, the forms of values as JSON writes them, `jsonBodyForms`, the same for a service whose JSON writer is not known, and `tooDeep` with `MAX_JSON_DEPTH` (64), the depth check of a value from the agent or a server. It imports nothing, so a kind can import it without a loop; `src/agent-md.js` imports the list of kinds, so the kinds could not take it from there.
 
-`tooDeep` comes first in the three checks that refused a deep value only when `JSON.stringify` failed on it: `readCall` of the `mcp` kind and `readBody` of the http engine with `MAX_JSON_DEPTH`, and `structuredText` of the `mcp` answer with its own `MAX_ANSWER_DEPTH` (1000). Node 24 fails from about 6000 levels; Node 26 does not fail at all, so without `tooDeep` such a value would pass on Node 26. One difference is left: on Node 24 the broker (`askCall`) still cannot write a call nested more than about 6000 levels, and answers `the call could not be sent` before `start` sees it; on Node 26 `start` refuses it with `arguments too deep`. `tooDeep` keeps one list of children for each open level and never a plain value, so it costs about as much as reading the value once: a 16 MiB answer takes some 60 ms and no extra memory.
+`tooDeep` comes first in the three checks that refused a deep value only when `JSON.stringify` failed on it: `readCall` of the `mcp` kind and `readBody` of the http engine with `MAX_JSON_DEPTH`, and `structuredText` of the `mcp` answer with its own `MAX_ANSWER_DEPTH` (1000). Node 24 fails from about 6000 levels; Node 26 does not fail at all, so without `tooDeep` such a value would pass on Node 26. One difference is left: on Node 24 the broker (`askCall`) still cannot write a call nested more than about 6000 levels, and answers `the call could not be sent` before `start` sees it, a refusal that mcp audits (see `askCall`); on Node 26 `start` refuses it with `arguments too deep`. `tooDeep` keeps one list of children for each open level and never a plain value, so it costs about as much as reading the value once: a 16 MiB answer takes some 60 ms and no extra memory.
 
 ```mermaid
 flowchart TD
@@ -7042,11 +7056,11 @@ flowchart TD
     X9 -->|"no"| Z1["continues in: execTool, the decision and the review"]
     X9 -->|"yes"| X9a{"callSocketOrNull: the call socket path can be used?"}
     X9a -->|"no"| R5["REFUSE: session did not answer, the text is REFUSED with the word and the name: the session did not answer"]
-    X9a -->|"yes"| X9c["OK: the answer of askCall with kind, name, the call, the timeout and, when there is an origin, origin with from and client, waiting the timeout plus 75 s,<br/>not audited here: start audits what it decides, diagram 8.1. The signal is not passed: the session ends the call when it stops"]
-    R1 --> Z2["continues in: execTool, the audit of a refusal"]
-    R2 --> Z2
-    R5 --> Z2
-    R6 --> Z2
+    X9a -->|"yes"| X9c["the answer of askCall with kind, name, the call, the timeout and, when there is an origin, origin with from and client, waiting the timeout plus 75 s.<br/>The signal is not passed: the session ends the call when it stops"]
+    X9c --> X9d{"marked notSent: too large to send, or the socket could not be reached, so start never saw the call?"}
+    X9d -->|"yes"| R7["REFUSE: call not sent, or session did not answer, the text of askCall"]
+    X9d -->|"no"| X9e["OK: that answer, not audited here: start audits what it decides, diagram 8.1"]
+    R1 & R2 & R5 & R6 & R7 --> Z2["continues in: execTool, the audit of a refusal"]
 ```
 
 #### execTool, the decision and the review
@@ -7075,7 +7089,7 @@ This diagram shows what every refusal of execTool does before the answer is retu
 
 ```mermaid
 flowchart TD
-    Y1["comes from: execTool, checking the arguments and the target, invalid arguments, unknown target,<br/>or a call socket path that cannot be used, for every kind, brokered or not"] --> A1["every refusal: audit with decision refused, reason and short, answer isError. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
+    Y1["comes from: execTool, checking the arguments and the target, invalid arguments, unknown target,<br/>a call socket path that cannot be used, or an answer of askCall marked notSent, for every kind, brokered or not"] --> A1["every refusal: audit with decision refused, reason and short, answer isError. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
     Y2["comes from: execTool, the decision and the review, refused by the rules or by the reviewer"] --> A1
 ```
 

@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vault from './fixtures/kind-brokered.js';
+import vault, { control } from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
 import { InventoryError, checkSecretVariable } from '../src/checks.js';
 import { validateInventory } from '../src/inventory.js';
@@ -80,6 +80,69 @@ test('a call socket path that cannot be used is refused and audited by mcp', asy
   assert.equal(entry.short, 'session did not answer');
   assert.equal(entry.reason, 'the session did not answer');
   assert.equal(entry.command, 'read a');
+});
+
+test('a call too large to send never reaches start, so mcp refuses and audits it, once', async () => {
+  const world = await vaultWorld();
+  const run = launch(world, { vault: ['v1'] });
+  await ready(run);
+  const big = `read ${'x'.repeat(300 * 1024)}`;
+  assert.deepEqual(await callTool('vault_read', { target: 'v1', command: big }, world.env), {
+    text: 'REFUSED (vault v1): the call could not be sent', isError: true,
+  });
+  assert.equal(await stopWith(run), 0);
+  const calls = callsOf(world.auditFile);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].decision, 'refused');
+  assert.equal(calls[0].short, 'call not sent');
+  assert.equal(calls[0].reason, 'the call could not be sent');
+  assert.equal(calls[0].target, 'v1');
+});
+
+test('a session whose call socket is missing never sees the call, so mcp refuses and audits it', async () => {
+  const world = await vaultWorld();
+  const sessionDir = path.join(world.env.KSPROXY_STATE_DIR, 'session');
+  fs.mkdirSync(path.join(world.env.KSPROXY_STATE_DIR, 'logs'), { recursive: true });
+  writeSession(sessionDir, {
+    pid: process.pid,
+    startedAt: 'now',
+    targets: [{
+      kind: 'vault', name: 'v1', description: '', allow: ['read *'], state: 'up',
+    }],
+  });
+  assert.deepEqual(await callTool('vault_read', { target: 'v1', command: 'read a' }, world.env), {
+    text: 'REFUSED (vault v1): the session did not answer', isError: true,
+  });
+  const calls = callsOf(world.auditFile);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].short, 'session did not answer');
+  assert.equal(calls[0].reason, 'the session did not answer');
+  assert.equal(calls[0].command, 'read a');
+});
+
+test('a 65th call while 64 run is dropped unread by start, so mcp refuses and audits it; every call is audited once', async () => {
+  const world = await vaultWorld();
+  const file = path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json');
+  const inventory = JSON.parse(fs.readFileSync(file, 'utf8'));
+  inventory.vault[0].allow = ['read *', 'hang'];
+  fs.writeFileSync(file, JSON.stringify(inventory));
+  const run = launch(world, { vault: ['v1'] });
+  await ready(run);
+  const before = control.hanging;
+  const held = Array.from({ length: 64 }, () => callTool('vault_read', { target: 'v1', command: 'hang', timeout_seconds: 600 }, world.env));
+  await waitFor(() => control.hanging === before + 64, 20000, '64 calls running inside start');
+  assert.deepEqual(await callTool('vault_read', { target: 'v1', command: 'read a' }, world.env), {
+    text: 'REFUSED (vault v1): the session did not answer', isError: true,
+  });
+  assert.equal(await stopWith(run), 0);
+  await Promise.all(held);
+  const calls = callsOf(world.auditFile);
+  assert.equal(calls.length, 65);
+  const byMcp = calls.filter((e) => e.command === 'read a');
+  assert.equal(byMcp.length, 1);
+  assert.equal(byMcp[0].short, 'session did not answer');
+  assert.equal(byMcp[0].reason, 'the session did not answer');
+  assert.equal(calls.filter((e) => e.command === 'hang').length, 64);
 });
 
 test('checkSecretVariable checks the name of any variable that holds a secret, with the field in the message', () => {

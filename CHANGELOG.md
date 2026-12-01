@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-01
+
+### Fixed
+
+- **A brokered call that never reached `ksproxy start` is written to the audit log.** A call of a service kind or an `mcp` target that was too large to send (over 256 KiB, or not written as JSON, such as one nested very deeply on Node 24), or whose session socket could not be reached (a missing or dead socket), was refused with `the call could not be sent` or `the session did not answer`, but nothing audited it: `start` never saw it, and `ksproxy mcp` left it to `start`. `ksproxy mcp` now audits such a refusal itself, with the short text `call not sent` or `session did not answer`. This also covers a call that `start` accepted but never read: a 65th call while 64 run, which an agent could cause on purpose, a call queued as `start` stops, and a suspended `start`. `start` now acknowledges a call as soon as it has read it, and runs it only when `ksproxy mcp` answers with a short "go", which it sends only while it still waits; `start` says in `session.json` that it does this (`callGo`). So exactly one side audits each call, with no clock involved: `start` once it read the go, `ksproxy mcp` (as not sent) when it sent none, and a call without a go is never run. `start` waits a little longer than `ksproxy mcp` for the go, and at a stop it still runs a call whose go reaches it within 200 ms, which its handler then audits as stopped. Left: a crash of `start` can lose the audit entry of a call in flight, as it always could; a `ksproxy mcp` killed between sending a call and its go leaves a call that is never run and not audited; and at a stop, a go that reaches `start` more than 200 ms after the stop began leaves a call that is neither run nor audited. During an upgrade both sides keep working: an older `start` sends no acknowledgement, and then only the calls that never left `ksproxy mcp` are audited there; an older `ksproxy mcp` asks for none and gets the answer as before.
+
 ## [0.9.2] - 2026-12-01
 
 ### Changed
@@ -186,6 +192,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.9.3]: https://github.com/ksproxy/cli/releases/tag/v0.9.3
 [0.9.2]: https://github.com/ksproxy/cli/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ksproxy/cli/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ksproxy/cli/releases/tag/v0.9.0

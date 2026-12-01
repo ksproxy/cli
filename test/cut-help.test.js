@@ -564,8 +564,11 @@ test('brokered: a stream that hiding makes longer than the visible limit is cut 
 });
 
 test('ssh: a path that a child of the program was writing when the grace period ended is never shown in part', async () => {
-  const child = `process.stdout.write(${JSON.stringify(stateDir.slice(0, stateDir.length - 3))}); setInterval(() => {}, 1000);`;
-  const r = await sshCall(`require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: ['ignore', 'inherit', 'inherit'] }); process.stdout.write('done\\n', () => process.exit(0));`);
+  const child = `process.stdout.write(${JSON.stringify(stateDir.slice(0, stateDir.length - 3))}, () => process.send('written')); setInterval(() => {}, 1000);`;
+  // The order is made certain: done is written before the child starts (a program paused between starting the child and
+  // writing would let the piece land before done), and the program exits only once the child says its piece is written,
+  // so the piece is in the stream before the grace period starts, and lies at its cut end.
+  const r = await sshCall(`process.stdout.write('done\\n', () => { const c = require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] }); c.once('message', () => process.exit(0)); });`);
   assert.equal(r.text, 'exit code: 0\n--- stdout ---\ndone');
 });
 

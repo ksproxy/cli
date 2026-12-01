@@ -450,7 +450,11 @@ test('every way of stopping closes the call server and removes the socket', asyn
     assert.equal(fs.existsSync(world.callSocket), false, label);
     assert.deepEqual(await askCall(world.callSocket, {
       kind: 'vault', name: 'v1', input: 'read a', timeoutSeconds: 5,
-    }, 2000, 'vault'), { text: 'REFUSED (vault v1): the session did not answer', isError: true }, label);
+    }, 2000, 'vault'), {
+      text: 'REFUSED (vault v1): the session did not answer',
+      isError: true,
+      notSent: { reason: 'the session did not answer', short: 'session did not answer' },
+    }, label);
     assert.equal(listenerTotal(run.proc), 0, label);
   }
 });

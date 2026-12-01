@@ -21,7 +21,7 @@ The README has the short version. This page lists every file that `ksproxy start
 
 | File | Content |
 |---|---|
-| `session.json` | `project` (for a project only), `pid`, `startedAt`, and per open target what the MCP server needs: kind, name, description, allow rules, socket path or proxy port, manifest roots, and for a local target its folder, the cleaned `PATH` of `ksproxy start` (absolute entries outside the folder) and the protected locations it must never touch (the inventory's kubeconfig files and ksproxy's own state and configuration folders) |
+| `session.json` | `project` (for a project only), `pid`, `startedAt`, `callGo` (the call service acknowledges each call that asks for it and runs it only on the caller's go), and per open target what the MCP server needs: kind, name, description, allow rules, socket path or proxy port, manifest roots, and for a local target its folder, the cleaned `PATH` of `ksproxy start` (absolute entries outside the folder) and the protected locations it must never touch (the inventory's kubeconfig files and ksproxy's own state and configuration folders) |
 | `ssh_config` | credential-free ssh config; it can only reuse a master you opened |
 | `kubeconfig` | credential-free kubeconfig pointing at the local proxy ports |
 | `AGENT.md` | what the agent may use and what is off limits |

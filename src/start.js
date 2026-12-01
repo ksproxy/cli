@@ -1196,6 +1196,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         ...projectField,
         pid: proc.pid,
         startedAt: new Date().toISOString(),
+        callGo: true,
         targets: sessionTargets,
       };
       const ownStart = processStartTime(proc.pid);

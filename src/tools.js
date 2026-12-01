@@ -660,9 +660,13 @@ async function execTool(tool, args, session, dir, env, stderr, review, origin, s
   if (brokered) {
     const socket = callSocketOrNull(env);
     if (socket === null) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session did not answer', CALL_FAILED.noAnswer);
-    return askCall(socket, {
+    const answer = await askCall(socket, {
       kind, name, input: detail, timeoutSeconds, ...(origin === undefined ? {} : { origin: originFields(origin) }),
-    }, timeoutSeconds * 1000 + CALL_MARGIN_MS, word);
+    }, timeoutSeconds * 1000 + CALL_MARGIN_MS, word, { acks: session.callGo === true });
+    // A call that start never runs (too large to send, a socket that could not be reached, or no GO sent) is audited
+    // here, as start cannot audit it.
+    if (answer.notSent !== undefined) return refuse(answer.text, answer.notSent.short, answer.notSent.reason);
+    return answer;
   }
 
   const step = await reviewStep(

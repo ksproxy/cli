@@ -10,7 +10,7 @@ const VAULT_KEYS = ['name', 'tokenEnv', 'tokenFile', 'description', 'allow', 're
 
 // What the tests steer and read back. It never holds a secret value: only names, lengths and flags.
 export const control = {
-  probe: 'up', probes: [], opened: [], aborted: 0,
+  probe: 'up', probes: [], opened: [], aborted: 0, hanging: 0,
 };
 
 // A test-only brokered kind: the call is decided and carried out inside ksproxy start, which holds the token.
@@ -100,6 +100,7 @@ export default {
       case 'fail':
         return { exitCode: 3, stdout: '', stderr: `no such key ${rest.join(' ')}\n` };
       case 'hang':
+        control.hanging += 1;
         await new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true }); });
         control.aborted += 1;
         return {

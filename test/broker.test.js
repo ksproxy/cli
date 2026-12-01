@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {
-  CALL_FAILED, MAX_ANSWER_BYTES, MAX_CALL_BYTES, askCall, callRefusal, callSocketOpen, sendAndClose, startCallServer,
+  ACK_LINE, CALL_FAILED, GO_LINE, MAX_ACK_WAIT_MS, MAX_ANSWER_BYTES, MAX_CALL_BYTES, MAX_CONNECTIONS, STOP_GO_WAIT_MS, askCall, callRefusal,
+  callSocketOpen, sendAndClose, startCallServer,
 } from '../src/broker.js';
 import { tempDir } from './temp.js';
 
@@ -12,6 +13,8 @@ const call = (extra = {}) => ({
   kind: 'vault', name: 'v1', input: 'say hi', timeoutSeconds: 5, ...extra,
 });
 const refused = (why, word = 'vault', name = 'v1') => ({ text: `REFUSED (${word} ${name}): ${why}`, isError: true });
+// A refusal of a call that never reached the session: the caller audits it with notSent.
+const notSent = (why, short, word = 'vault', name = 'v1') => ({ ...refused(why, word, name), notSent: { reason: why, short } });
 const plain = (why) => ({ text: `REFUSED: ${why}`, isError: true });
 
 function tmp() {
@@ -21,7 +24,9 @@ function tmp() {
 async function withServer(handle, body, options = {}) {
   const dir = tmp();
   const socket = path.join(dir, 'call-sock');
-  const server = await startCallServer({ socket, handle, requestTimeoutMs: options.requestTimeoutMs });
+  const server = await startCallServer({
+    socket, handle, requestTimeoutMs: options.requestTimeoutMs, goMarginMs: options.goMarginMs,
+  });
   try {
     await body(socket, dir);
   } finally {
@@ -172,8 +177,8 @@ test('an oversized request is refused by the client without sending, and dropped
     calls += 1;
     return { text: 'ran', isError: false };
   }, async (socket) => {
-    assert.deepEqual(await askCall(socket, call({ input: 'x'.repeat(MAX_CALL_BYTES) }), 2000, 'vault'), refused(CALL_FAILED.unsendable));
-    assert.deepEqual(await askCall(socket, call({ input: 10n }), 2000, 'vault'), refused(CALL_FAILED.unsendable));
+    assert.deepEqual(await askCall(socket, call({ input: 'x'.repeat(MAX_CALL_BYTES) }), 2000, 'vault'), notSent(CALL_FAILED.unsendable, 'call not sent'));
+    assert.deepEqual(await askCall(socket, call({ input: 10n }), 2000, 'vault'), notSent(CALL_FAILED.unsendable, 'call not sent'));
     assert.equal(await raw(socket, 'x'.repeat(MAX_CALL_BYTES + 10)), '');
     const fits = call({ input: 'y'.repeat(MAX_CALL_BYTES - 200) });
     assert.deepEqual(await askCall(socket, fits, 2000, 'vault'), { text: 'ran', isError: false });
@@ -233,8 +238,8 @@ test('a malformed answer, an empty one and a closed connection are refusals', as
 });
 
 test('no socket is a refusal', async () => {
-  assert.deepEqual(await askCall('/tmp/ks-no-such-call-socket', call(), 2000, 'vault'), refused(CALL_FAILED.noAnswer));
-  assert.deepEqual(await askCall('/tmp/ks-no-such-call-socket', call({ name: 'other' }), 2000, 'echo'), refused(CALL_FAILED.noAnswer, 'echo', 'other'));
+  assert.deepEqual(await askCall('/tmp/ks-no-such-call-socket', call(), 2000, 'vault'), notSent(CALL_FAILED.noAnswer, 'session did not answer'));
+  assert.deepEqual(await askCall('/tmp/ks-no-such-call-socket', call({ name: 'other' }), 2000, 'echo'), notSent(CALL_FAILED.noAnswer, 'session did not answer', 'echo', 'other'));
 });
 
 test('the client gives up at its time limit, also on a server that trickles bytes', async () => {
@@ -461,8 +466,335 @@ test('startCallServer replaces a stale socket file and fails cleanly when it can
     t.mock.method(fs, 'chmodSync', () => { throw new Error('chmod failed'); });
     await assert.rejects(startCallServer({ socket, handle: async () => null }), /chmod failed/);
     t.mock.restoreAll();
-    assert.deepEqual(await askCall(socket, call(), 2000, 'vault'), refused(CALL_FAILED.noAnswer));
+    assert.deepEqual(await askCall(socket, call(), 2000, 'vault'), notSent(CALL_FAILED.noAnswer, 'session did not answer'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the session acknowledges a call that asks for it, and runs it only on GO', async () => {
+  let ran = 0;
+  await withServer(async () => {
+    ran += 1;
+    return { text: 'ran', isError: false };
+  }, async (socket) => {
+    const got = await new Promise((resolve) => {
+      let text = '';
+      const conn = net.connect(socket, () => conn.write(`${JSON.stringify({ ...call(), ackWaitMs: 5000 })}\n`));
+      conn.setEncoding('utf8');
+      conn.on('data', (chunk) => {
+        text += chunk;
+        if (text === ACK_LINE) {
+          assert.equal(ran, 0);
+          conn.write(GO_LINE);
+        }
+      });
+      conn.on('close', () => resolve(text));
+    });
+    assert.equal(got, `${ACK_LINE}{"text":"ran","isError":false}\n`);
+  });
+  assert.equal(ran, 1);
+});
+
+test('with acks, the acknowledgement is read and left out, also when it comes in pieces', async () => {
+  await withRawServer((conn) => {
+    conn.write(ACK_LINE.slice(0, 5));
+    setImmediate(() => conn.end(`${ACK_LINE.slice(5)}{"text":"t","isError":false}\n`));
+  }, async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 2000, 'vault', { acks: true }), { text: 't', isError: false });
+  });
+  await withRawServer((conn) => conn.end(ACK_LINE), async (socket) => {
+    // Acknowledged, then closed without an answer: the session had the call, so it audits it, not the caller.
+    assert.deepEqual(await askCall(socket, call(), 2000, 'vault', { acks: true }), refused(CALL_FAILED.noAnswer));
+  });
+});
+
+test('with acks, a call the session never read is marked not sent; without acks only an unopened connection is', async () => {
+  await withRawServer((conn) => conn.end(), async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 2000, 'vault', { acks: true }), notSent(CALL_FAILED.noAnswer, 'session did not answer'));
+    assert.deepEqual(await askCall(socket, call(), 2000, 'vault'), refused(CALL_FAILED.noAnswer));
+  });
+  await withRawServer(() => {}, async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 100, 'vault', { acks: true }), notSent(CALL_FAILED.timedOut, 'session did not answer'));
+    assert.deepEqual(await askCall(socket, call(), 100, 'vault'), refused(CALL_FAILED.timedOut));
+  });
+});
+
+test('with acks, a call over MAX_CONNECTIONS that the session drops unread is marked not sent', async () => {
+  let started = 0;
+  let allStarted;
+  const full = new Promise((resolve) => { allStarted = resolve; });
+  await withServer(async (_request, signal) => {
+    started += 1;
+    if (started === MAX_CONNECTIONS) allStarted();
+    await new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true }); });
+    return { text: 'stopped', isError: true };
+  }, async (socket) => {
+    const held = Array.from({ length: MAX_CONNECTIONS }, () => askCall(socket, call(), 10000, 'vault', { acks: true }));
+    await full;
+    assert.deepEqual(await askCall(socket, call(), 10000, 'vault', { acks: true }), notSent(CALL_FAILED.noAnswer, 'session did not answer'));
+  });
+  assert.equal(started, MAX_CONNECTIONS);
+});
+
+test('a call whose caller left before GO is never run', async () => {
+  let ran = 0;
+  await withServer(async () => {
+    ran += 1;
+    return { text: 'ran', isError: false };
+  }, async (socket) => {
+    await new Promise((resolve) => {
+      const conn = net.connect(socket, () => {
+        conn.write(`${JSON.stringify({ ...call(), ackWaitMs: 5000 })}\n`);
+        conn.destroy();
+        resolve();
+      });
+    });
+    assert.deepEqual(await askCall(socket, call(), 2000, 'vault', { acks: true }), { text: 'ran', isError: false });
+  });
+  assert.equal(ran, 1);
+});
+
+test('a caller that asks for no acknowledgement, an older ksproxy mcp, gets the answer line alone', async () => {
+  await withServer(async () => ({ text: 'ran', isError: false }), async (socket) => {
+    assert.equal(await raw(socket, `${JSON.stringify(call())}\n`), '{"text":"ran","isError":false}\n');
+  });
+});
+
+test('a call acknowledged but given no GO is dropped unrun: none, another line, or a long line', async () => {
+  let ran = 0;
+  await withServer(async () => {
+    ran += 1;
+    return { text: 'ran', isError: false };
+  }, async (socket) => {
+    const asking = `${JSON.stringify({ ...call(), ackWaitMs: 10 })}\n`;
+    assert.equal(await raw(socket, asking), ACK_LINE);
+    assert.equal(await raw(socket, `${asking}{"go":false}\n`), ACK_LINE);
+    assert.equal(await raw(socket, `${asking}${'x'.repeat(GO_LINE.length)}`), ACK_LINE);
+  }, { goMarginMs: 20 });
+  assert.equal(ran, 0);
+});
+
+test('a wait that is not a positive number asks for no acknowledgement, and a long one is capped', async () => {
+  await withServer(async () => ({ text: 'ran', isError: false }), async (socket) => {
+    for (const ackWaitMs of [0, -5, '100', null]) {
+      assert.equal(await raw(socket, `${JSON.stringify({ ...call(), ackWaitMs })}\n`), '{"text":"ran","isError":false}\n', String(ackWaitMs));
+    }
+  });
+  await withServer(async () => ({ text: 'ran', isError: false }), async (socket) => {
+    const capped = raw(socket, `${JSON.stringify({ ...call(), ackWaitMs: MAX_ACK_WAIT_MS * 10 })}\n`);
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve('still open after 5 s'), 5000); });
+    assert.equal(await Promise.race([capped, late]), ACK_LINE);
+    clearTimeout(timer);
+  }, { goMarginMs: 20 - MAX_ACK_WAIT_MS });
+});
+
+test('a line that is not a call is never acknowledged, so it cannot hold a place waiting for GO', async () => {
+  await withServer(async () => ({ text: 'ran', isError: false }), async (socket) => {
+    // Acknowledged, it would wait for a GO for 700 s: the deadline below decides.
+    const answered = raw(socket, '{"ackWaitMs":700000}\n');
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve('still open after 5 s'), 5000); });
+    assert.equal(await Promise.race([answered, late]), `${JSON.stringify(plain(CALL_FAILED.badRequest))}\n`);
+    clearTimeout(timer);
+  });
+});
+
+test('with acks, askCall asks for the acknowledgement with its own wait, and the handler never sees ackWaitMs', async () => {
+  let line = '';
+  await withRawServer((conn) => {
+    conn.setEncoding('utf8');
+    conn.on('data', (chunk) => {
+      line += chunk;
+      if (line.endsWith('\n') && !line.includes(GO_LINE)) conn.end(`${ACK_LINE}{"text":"t","isError":false}\n`);
+    });
+  }, async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 10000, 'vault', { acks: true }), { text: 't', isError: false });
+    assert.equal(JSON.parse(line.split('\n')[0]).ackWaitMs, 10000);
+  });
+  let seen = null;
+  await withServer(async (request) => {
+    seen = request;
+    return { text: 'ran', isError: false };
+  }, async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 10000, 'vault', { acks: true }), { text: 'ran', isError: false });
+  });
+  assert.equal(Object.hasOwn(seen, 'ackWaitMs'), false);
+});
+
+test('with acks, an older session that answers without an acknowledgement is read as before', async () => {
+  await withRawServer((conn) => conn.end('{"text":"old","isError":false}\n'), async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 2000, 'vault', { acks: true }), { text: 'old', isError: false });
+  });
+});
+
+test('with acks, an acknowledgement still unread at the time limit gets no GO: the call is marked not sent', async () => {
+  let after = '';
+  await withRawServer((conn) => {
+    conn.setEncoding('utf8');
+    conn.once('data', () => {
+      conn.on('data', (chunk) => { after += chunk; });
+      conn.write(ACK_LINE, () => {
+        // Stand-in for a session that was stopped: the caller's time limit passes while the acknowledgement waits unread.
+        const until = Date.now() + 300;
+        while (Date.now() < until);
+      });
+    });
+  }, async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 100, 'vault', { acks: true }), notSent(CALL_FAILED.timedOut, 'session did not answer'));
+  });
+  assert.equal(after.includes(GO_LINE), false);
+});
+
+test('a GO already waiting when the wait of the session ends is read first, so the call runs', async () => {
+  let ran = 0;
+  await withServer(async () => {
+    ran += 1;
+    return { text: 'ran', isError: false };
+  }, async (socket) => {
+    const got = await new Promise((resolve) => {
+      let text = '';
+      const conn = net.connect(socket, () => conn.write(`${JSON.stringify({ ...call(), ackWaitMs: 1 })}\n`));
+      conn.setEncoding('utf8');
+      conn.on('data', (chunk) => {
+        text += chunk;
+        if (text === ACK_LINE) {
+          conn.write(GO_LINE, () => {
+            // Stand-in for a session that was stopped: its wait for GO (1 + 100 ms) ends while the GO waits unread.
+            const until = Date.now() + 300;
+            while (Date.now() < until);
+          });
+        }
+      });
+      conn.on('close', () => resolve(text));
+    });
+    assert.equal(got, `${ACK_LINE}{"text":"ran","isError":false}\n`);
+  }, { goMarginMs: 100 });
+  assert.equal(ran, 1);
+});
+
+test('a stop runs a call whose GO was already sent, with the stopped signal, and drops one that gets none', async () => {
+  for (const sendGo of [true, false]) {
+    const dir = tmp();
+    const socket = path.join(dir, 'call-sock');
+    const runs = [];
+    const server = await startCallServer({
+      socket,
+      handle: async (_request, signal) => {
+        runs.push(signal.aborted);
+        return { text: 'stopped', isError: true };
+      },
+    });
+    let closing;
+    await new Promise((resolve) => {
+      const conn = net.connect(socket, () => conn.write(`${JSON.stringify({ ...call(), ackWaitMs: 5000 })}\n`));
+      conn.setEncoding('utf8');
+      conn.on('error', () => {});
+      conn.on('data', (chunk) => {
+        if (chunk.startsWith(ACK_LINE)) {
+          if (sendGo) conn.write(GO_LINE);
+          closing = server.close();
+        }
+      });
+      conn.on('close', resolve);
+    });
+    const started = Date.now();
+    await closing;
+    assert.ok(Date.now() - started <= STOP_GO_WAIT_MS + 1000);
+    assert.deepEqual(runs, sendGo ? [true] : [], String(sendGo));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('at a stop, a GO that came while the session was busy past STOP_GO_WAIT_MS is read first, so the call runs', async () => {
+  const dir = tmp();
+  const socket = path.join(dir, 'call-sock');
+  const runs = [];
+  const server = await startCallServer({
+    socket,
+    handle: async (_request, signal) => {
+      runs.push(signal.aborted);
+      return { text: 'stopped', isError: true };
+    },
+  });
+  const conn = net.connect(socket, () => conn.write(`${JSON.stringify({ ...call(), ackWaitMs: 5000 })}\n`));
+  conn.on('error', () => {});
+  await new Promise((resolve) => { conn.once('data', resolve); });
+  const closing = server.close();
+  conn.write(GO_LINE, () => {
+    // Stand-in for a busy session: the stop wait ends while the GO waits unread.
+    const until = Date.now() + STOP_GO_WAIT_MS + 100;
+    while (Date.now() < until);
+  });
+  await closing;
+  assert.deepEqual(runs, [true]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('with acks, the acknowledgement does not count toward the answer limit', async () => {
+  const room = MAX_ANSWER_BYTES - Buffer.byteLength(JSON.stringify({ text: '', isError: false })) - 1;
+  const answerOf = (length) => `${JSON.stringify({ text: 'a'.repeat(length), isError: false })}\n`;
+  assert.equal(Buffer.byteLength(answerOf(room)), MAX_ANSWER_BYTES);
+  for (const [length, fits] of [[room, true], [room + 1, false]]) {
+    await withRawServer((conn) => conn.end(`${ACK_LINE}${answerOf(length)}`), async (socket) => {
+      const reply = await askCall(socket, call(), 10000, 'vault', { acks: true });
+      if (fits) assert.equal(reply.text.length, room);
+      else assert.deepEqual(reply, refused(CALL_FAILED.replyTooLarge));
+    });
+  }
+});
+
+test('during a stop no call is acknowledged, and no connection is taken', async () => {
+  const dir = tmp();
+  const socket = path.join(dir, 'call-sock');
+  let ran = 0;
+  const server = await startCallServer({
+    socket,
+    handle: async () => {
+      ran += 1;
+      return { text: 'ran', isError: false };
+    },
+  });
+  const asking = (line) => `${JSON.stringify({ ...call(), ackWaitMs: 5000 })}\n${line}`;
+  // One call waits for its GO, so the stop waits STOP_GO_WAIT_MS; a second connection is already open.
+  const waiting = net.connect(socket, () => waiting.write(asking('')));
+  waiting.on('error', () => {});
+  await new Promise((resolve) => { waiting.once('data', resolve); });
+  const late = net.connect(socket);
+  late.setEncoding('utf8');
+  late.on('error', () => {});
+  await new Promise((resolve) => { late.once('connect', resolve); });
+  const closing = server.close();
+  let got = '';
+  late.on('data', (chunk) => { got += chunk; });
+  const lateClosed = new Promise((resolve) => { late.on('close', resolve); });
+  late.write(asking(GO_LINE));
+  await lateClosed;
+  assert.equal(got, '');
+  assert.deepEqual(await askCall(socket, call(), 2000, 'vault', { acks: true }), notSent(CALL_FAILED.noAnswer, 'session did not answer'));
+  assert.equal(await callSocketOpen(socket), false);
+  await closing;
+  assert.equal(ran, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('with acks, a caller that was frozen past its limit reads the acknowledgement late and sends no GO', async () => {
+  let after = '';
+  await withRawServer((conn) => {
+    conn.setEncoding('utf8');
+    conn.once('data', () => {
+      conn.on('data', (chunk) => { after += chunk; });
+      // Stand-in for a frozen ksproxy mcp: inside a timer, the acknowledgement arrives and the process stops past its
+      // own limit; afterwards the acknowledgement is read before the caller's own timer runs.
+      setTimeout(() => {
+        conn.write(ACK_LINE);
+        const until = Date.now() + 400;
+        while (Date.now() < until);
+      }, 0);
+    });
+  }, async (socket) => {
+    assert.deepEqual(await askCall(socket, call(), 200, 'vault', { acks: true }), notSent(CALL_FAILED.timedOut, 'session did not answer'));
+  });
+  assert.equal(after.includes(GO_LINE), false);
 });
