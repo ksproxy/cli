@@ -3,6 +3,7 @@ import {
 } from '../../allowlist.js';
 import { InventoryError, checkKeys, isObject } from '../../checks.js';
 import { clip } from '../../text.js';
+import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
 
 // The rules of an mcp target and its pinned arguments. A rule is a tool name, which allows that tool with any
 // arguments, or { tool, arguments }, which also requires each named top-level argument to be present and to match: a
@@ -175,6 +176,9 @@ export function readCall(input) {
   }
   const args = input.arguments ?? {};
   if (!isObject(args)) return { refusal: refused('arguments must be a JSON object', 'invalid arguments') };
+  if (tooDeep(args, MAX_JSON_DEPTH)) {
+    return { refusal: refused(`the arguments are nested more than ${MAX_JSON_DEPTH} levels deep`, 'arguments too deep') };
+  }
   let text;
   try {
     text = JSON.stringify(args);

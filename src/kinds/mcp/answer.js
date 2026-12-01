@@ -1,5 +1,10 @@
 import { isObject } from '../../checks.js';
 import { endText, shownText } from '../engines/mcp-client.js';
+import { tooDeep } from '../shared.js';
+
+// The most levels of a structured answer that is shown. Only the agent reads it, so the limit is high; it stays well
+// below the depth at which JSON.stringify fails on Node 24 (about 6000), so every Node version shows the same.
+export const MAX_ANSWER_DEPTH = 1000;
 
 // One outcome of callTool as the result that perform gives the core: { exitCode, stdout, stderr, timedOut?,
 // truncated? }. The core writes it as "exit code: N" and the two streams, hides every secret value of the target and
@@ -59,8 +64,10 @@ export function cutBytes(text, maxBytes) {
   return { text: buffer.subarray(0, end).toString('utf8'), cut: true };
 }
 
-// structuredContent as compact JSON, used only when the result has no text part.
+// structuredContent as compact JSON, used only when the result has no text part; not shown when it is nested more
+// than MAX_ANSWER_DEPTH levels deep.
 function structuredText(value) {
+  if (tooDeep(value, MAX_ANSWER_DEPTH)) return `[structured content nested more than ${MAX_ANSWER_DEPTH} levels deep, not shown]`;
   try {
     return JSON.stringify(value);
   } catch {

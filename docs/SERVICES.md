@@ -89,7 +89,7 @@ A custom HTTP API: you give the base URL and the credential, and the rules say w
   - a `%` that is not followed by two hex digits, an encoded `/`, `\`, `.`, `;`, `%` or control character (`%2F` and `%3B` included), and an encoding that is not valid UTF-8, such as the overlong `%C0%AE`;
   - a character in a path outside letters, digits and `- . _ ~ ! $ & ' ( ) * + , = : %`;
   - a query with more than 50 names, an empty name, a name longer than 256 characters, a name or value with a control character, a value longer than 2048 characters or a value that is not a string, a finite number or a boolean, and the query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` in any letter case;
-  - a body that is not an object or array, is larger than 64 KiB, or goes with `GET` or `HEAD`;
+  - a body that is not an object or array, is nested more than 64 levels deep, is larger than 64 KiB, or goes with `GET` or `HEAD`;
   - an unknown field in the request;
   - a path that would leave the base URL.
 - **Never reviewed.** A request with a body, because the reviewer sees only the words.
@@ -171,7 +171,7 @@ Use `userEnv` with `passwordEnv` (basic auth), or `apiKeyEnv` (sent as `Authoriz
   - everything under "Fixed refusals" of the `http` kind (the strict reader).
 - **Never reviewed.** A request with a body.
 - **Installed on the machine.** Nothing.
-- **Limits.** The same as `http`: no header from the agent, no redirect, reply cut at the output limit (256 KiB by default), body at most 64 KiB, the common time limit. A secret value is hidden as a JSON body writes it, too.
+- **Limits.** The same as `http`: no header from the agent, no redirect, reply cut at the output limit (256 KiB by default), body at most 64 KiB and 32 levels deep, the common time limit. A secret value is hidden as a JSON body writes it, too.
 
 ## rabbitmq
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-01
+
 ### Changed
 
 - **A page with a prompt that lets an agent propose a target.** `docs/AGENT-SETUP.md` gives a prompt that makes an agent answer with one inventory entry, the `ksproxy check` lines that test it and the `ksproxy doctor` and `ksproxy start` commands, with two worked examples and a table of every kind. The agent proposes; you apply. A test runs the `ksproxy check` lines of the page.
@@ -14,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The README has a section "What you can do with it".** It lists seven tasks, each with a link to the example or page that shows it.
 - **The README says what to do instead of a file transfer.** The bullet "no file transfer" now says to let the server filter or count, and to bring back only the result.
 - **`docs/EXAMPLES.md` has a new example for `ssh`: "Count the rows of a large file on a server".** It shows an entry with `head` (at most 99 lines), `wc -l`, `grep -c` and a small script `csvcount` for conditions on a column, with sample calls that the tests check. A kind's section may now hold more examples after its two, each marked `Another example`.
+
+### Fixed
+
+- **A value nested very deeply is refused on Node 26 as on Node 24.** The arguments of an `mcp` call and the body of an `http` or `rabbitmq` request (an `elasticsearch` body has its own limit of 32 levels) were refused only when `JSON.stringify` failed on them, which Node 24 does from about 6000 levels deep. Node 26 does not fail on a deep value, so there such a value was sent to the MCP server or the service, if the rules allowed the call. Now a depth check comes first: arguments nested more than 64 levels deep are refused with `arguments too deep`, a body with `body too deep`, on every Node version; a value 65 to about 6000 levels deep, which Node 24 let through, is refused now too. A structured answer of an MCP server is shown up to 1000 levels deep, and deeper ones are not shown, the same on both versions. One difference is left: on Node 24 a call nested more than about 6000 levels still stops before `ksproxy start` with `the call could not be sent`. With this, `npm test` passes on Node 26 as on Node 24.
 
 ## [0.9.1] - 2026-11-28
 
@@ -180,6 +186,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.9.2]: https://github.com/ksproxy/cli/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ksproxy/cli/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ksproxy/cli/releases/tag/v0.9.0
 [0.8.0]: https://github.com/ksproxy/cli/releases/tag/v0.8.0

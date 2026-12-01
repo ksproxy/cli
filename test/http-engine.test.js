@@ -225,9 +225,18 @@ test('readRequest refuses a bad request, method, query or body with its short te
   for (const bad of [null, 'not json', '{"a":1}', 5, true]) {
     assert.equal(refusedWith(body(bad), 'invalid body'), 'body must be a JSON object or array');
   }
+  const nestedArrays = (levels) => {
+    let value = 1;
+    for (let i = 0; i < levels; i += 1) value = [value];
+    return value;
+  };
+  const tooDeep = 'body is nested more than 64 levels deep';
+  assert.equal(readRequest(body(nestedArrays(64))).body, `${'['.repeat(64)}1${']'.repeat(64)}`);
+  assert.equal(refusedWith(body(nestedArrays(65)), 'body too deep'), tooDeep);
+  assert.equal(refusedWith(body(JSON.parse(`${'['.repeat(300000)}${']'.repeat(300000)}`)), 'body too deep'), tooDeep);
   const cyclic = {};
   cyclic.self = cyclic;
-  assert.equal(refusedWith(body(cyclic), 'invalid body'), 'body cannot be written as JSON');
+  assert.equal(refusedWith(body(cyclic), 'body too deep'), tooDeep);
   assert.equal(refusedWith(body({ big: 1n }), 'invalid body'), 'body cannot be written as JSON');
   const fits = { a: 'x'.repeat(MAX_BODY_BYTES - 8) };
   assert.equal(Buffer.byteLength(JSON.stringify(fits)), MAX_BODY_BYTES);

@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import { AllowError, isRegexRule, matchRule } from '../../allowlist.js';
 import { checkServiceUrl } from '../../checks.js';
 import { clip } from '../../text.js';
-import { jsonBodyForms } from '../shared.js';
+import { MAX_JSON_DEPTH, jsonBodyForms, tooDeep } from '../shared.js';
 import { streamConnector } from './resp.js';
 
 // The http engine: the strict reader of a request, its words for the rules, and the one request it sends.
@@ -182,6 +182,7 @@ function readQuery(query) {
 function readBody(body, method) {
   if (body === undefined) return undefined;
   if (body === null || typeof body !== 'object') refuse('body must be a JSON object or array', 'invalid body');
+  if (tooDeep(body, MAX_JSON_DEPTH)) refuse(`body is nested more than ${MAX_JSON_DEPTH} levels deep`, 'body too deep');
   let text;
   try {
     text = JSON.stringify(body);

@@ -3147,7 +3147,9 @@ flowchart TD
 
 ## src/kinds/shared.js
 
-What the kind objects share and that is not a text helper: `REVIEWED`, the line the ssh and Kubernetes agent notes end with for a target that has review on, `jsonForms`, the forms of values as JSON writes them, and `jsonBodyForms`, the same for a service whose JSON writer is not known. It imports nothing, so a kind can import it without a loop; `src/agent-md.js` imports the list of kinds, so the kinds could not take it from there.
+What the kind objects share and that is not a text helper: `REVIEWED`, the line the ssh and Kubernetes agent notes end with for a target that has review on, `jsonForms`, the forms of values as JSON writes them, `jsonBodyForms`, the same for a service whose JSON writer is not known, and `tooDeep` with `MAX_JSON_DEPTH` (64), the depth check of a value from the agent or a server. It imports nothing, so a kind can import it without a loop; `src/agent-md.js` imports the list of kinds, so the kinds could not take it from there.
+
+`tooDeep` comes first in the three checks that refused a deep value only when `JSON.stringify` failed on it: `readCall` of the `mcp` kind and `readBody` of the http engine with `MAX_JSON_DEPTH`, and `structuredText` of the `mcp` answer with its own `MAX_ANSWER_DEPTH` (1000). Node 24 fails from about 6000 levels; Node 26 does not fail at all, so without `tooDeep` such a value would pass on Node 26. One difference is left: on Node 24 the broker (`askCall`) still cannot write a call nested more than about 6000 levels, and answers `the call could not be sent` before `start` sees it; on Node 26 `start` refuses it with `arguments too deep`. `tooDeep` keeps one list of children for each open level and never a plain value, so it costs about as much as reading the value once: a 16 MiB answer takes some 60 ms and no extra memory.
 
 ```mermaid
 flowchart TD
@@ -3158,6 +3160,21 @@ flowchart TD
     K1["jsonBodyForms of the values"] --> K2["for each value, the form as JSON.stringify writes it, that form with each slash written as a backslash and a slash (PHP), and that form with the signs less-than, greater-than and ampersand written as backslash u 003c, 003e and 0026 (Go, Rails)"]
     K2 --> K3["OK: each form once, without those that are one of the values as they are"]
     K3 --> K4["imported by the http engine and the mcp kind"]
+    D1["tooDeep of a value and a limit"] --> D9{"an object or an array, not null?"}
+    D9 -->|"no"| D4["OK: not too deep"]
+    D9 -->|"yes"| D10{"limit under 1?"}
+    D10 -->|"yes"| D7["TOO DEEP, also for a cycle, which nests without end"]
+    D10 -->|"no"| D2["the stack: the list of its children, by childrenOf, and the index reached, 0"]
+    D2 --> D3{"the stack empty?"}
+    D3 -->|"yes"| D4
+    D3 -->|"no"| D5{"the top list read to its end?"}
+    D5 -->|"yes"| D11["that level off the stack"] --> D3
+    D5 -->|"no"| D6{"the next child, by isContainer, an object or an array?"}
+    D6 -->|"no, a plain value, never kept"| D3
+    D6 -->|"yes"| D12{"the stack already limit levels high?"}
+    D12 -->|"yes"| D7
+    D12 -->|"no"| D8["its children onto the stack, unless it has none"] --> D3
+    M1["MAX_JSON_DEPTH, 64 levels"] --> M2["the limit of the mcp arguments in readCall, the http body in readBody and the exported input schema in definitionOf"]
 ```
 
 ## src/kinds/kubernetes/cluster.js
@@ -3900,7 +3917,7 @@ The exact text of each reason given to the agent, with PROGRAM, OPTION, SCRIPT, 
 
 ## src/kinds/engines/http.js
 
-The http engine, shared by the custom `http` kind, `elasticsearch` and `rabbitmq`. It imports only `node:http`, `node:https`, `node:net`, `node:stream`, `node:zlib`, `src/allowlist.js`, `src/checks.js`, `src/text.js`, `jsonBodyForms` of `src/kinds/shared.js` and `streamConnector` of `src/kinds/engines/resp.js`, for a target behind a service tunnel. `readRequest` is the strict reader: every field of a request is hostile, and every refusal is an `AllowError` with a short text, thrown by `refuse`. The limits are `MAX_PATH_BYTES` 2048, `MAX_QUERY_NAMES` 50, a query name of at most 256 and a value of at most 2048 characters, and `MAX_BODY_BYTES` 65536. `METHODS` is GET, HEAD, POST, PUT, DELETE and PATCH, and `BODY_WORD` is the word `+body`. `PAGING_HINT`, `the API's own paging and filters (size, from, filter_path)`, is the `cutHint` of the kinds on this engine (see "The cut line, the end part and the hint" in the `src/tools.js` section). `isPlainObject` is an object that is not null and not an array; `describeChar` names a character as U+XXXX when it is not printable ASCII, else in double quotes.
+The http engine, shared by the custom `http` kind, `elasticsearch` and `rabbitmq`. It imports only `node:http`, `node:https`, `node:net`, `node:stream`, `node:zlib`, `src/allowlist.js`, `src/checks.js`, `src/text.js`, `jsonBodyForms`, `tooDeep` and `MAX_JSON_DEPTH` of `src/kinds/shared.js` and `streamConnector` of `src/kinds/engines/resp.js`, for a target behind a service tunnel. `readRequest` is the strict reader: every field of a request is hostile, and every refusal is an `AllowError` with a short text, thrown by `refuse`. The limits are `MAX_PATH_BYTES` 2048, `MAX_QUERY_NAMES` 50, a query name of at most 256 and a value of at most 2048 characters, and `MAX_BODY_BYTES` 65536. `METHODS` is GET, HEAD, POST, PUT, DELETE and PATCH, and `BODY_WORD` is the word `+body`. `PAGING_HINT`, `the API's own paging and filters (size, from, filter_path)`, is the `cutHint` of the kinds on this engine (see "The cut line, the end part and the hint" in the `src/tools.js` section). `isPlainObject` is an object that is not null and not an array; `describeChar` names a character as U+XXXX when it is not printable ASCII, else in double quotes.
 
 ### readRequest, the fields and the method
 
@@ -4003,7 +4020,9 @@ flowchart TD
     B2 -->|"yes"| B3["OK: no body"]
     B2 -->|"no"| B4{"an object or an array, not null?"}
     B4 -->|"no"| R4["REFUSE: invalid body, must be a JSON object or array"]
-    B4 -->|"yes"| B5{"JSON.stringify works, a cycle or a BigInt does not?"}
+    B4 -->|"yes"| B9{"nested more than MAX_JSON_DEPTH, 64 levels, by tooDeep, a cycle too?"}
+    B9 -->|"yes"| R7["REFUSE: body too deep, nested more than 64 levels"]
+    B9 -->|"no"| B5{"JSON.stringify works, a BigInt does not?"}
     B5 -->|"no"| R4
     B5 -->|"yes"| B6{"over MAX_BODY_BYTES, 64 KiB?"}
     B6 -->|"yes"| R5["REFUSE: body too large"]
@@ -4368,6 +4387,7 @@ flowchart TD
 | `method override refused` | a query name `_method`, `x-http-method-override`, `x-method-override` or `x-http-method`, in any letter case |
 | `query too large` | more than 50 query names |
 | `invalid body` | the body is not an object or an array, or cannot be written as JSON |
+| `body too deep` | the body is nested more than 64 levels deep, checked by `tooDeep` before `JSON.stringify` |
 | `body too large` | the body is over 64 KiB as JSON |
 | `body not allowed` | a body with GET or HEAD |
 | `path leaves base` | `buildUrl`: the URL would leave the base |
@@ -10694,8 +10714,10 @@ flowchart TD
     C4 -->|"no"| E3["REFUSE: tool must be the name of a tool, invalid tool name"]
     C4 -->|"yes"| C5{"arguments absent or null, an empty object then, or an object?"}
     C5 -->|"no"| E4["REFUSE: arguments must be a JSON object, invalid arguments"]
-    C5 -->|"yes"| C6{"JSON.stringify works?"}
-    C6 -->|"no, nested too deeply"| E5["REFUSE: the arguments cannot be written as JSON, invalid arguments"]
+    C5 -->|"yes"| C9{"nested more than MAX_JSON_DEPTH, 64 levels, by tooDeep, a cycle too?"}
+    C9 -->|"yes"| E7["REFUSE: the arguments are nested more than 64 levels deep, arguments too deep"]
+    C9 -->|"no"| C6{"JSON.stringify works, a BigInt does not?"}
+    C6 -->|"no"| E5["REFUSE: the arguments cannot be written as JSON, invalid arguments"]
     C6 -->|"yes"| C7{"at most MAX_ARGUMENT_BYTES?"}
     C7 -->|"no"| E6["REFUSE: the arguments are larger than 196608 bytes of JSON, arguments too large"]
     C7 -->|"yes"| C8["OK: tool and arguments"]
@@ -10745,6 +10767,7 @@ flowchart TD
 | `invalid call` | the call is not an object, or it has a field other than `tool` and `arguments` |
 | `invalid tool name` | `tool` is not a tool name |
 | `invalid arguments` | `arguments` is not an object, or cannot be written as JSON |
+| `arguments too deep` | the arguments are nested more than 64 levels deep, checked by `tooDeep` before `JSON.stringify` |
 | `arguments too large` | the arguments are larger than 196608 bytes of JSON |
 | `fixed argument differs` | a pinned argument given with another value |
 | `allowlist is empty` | the target has no rule |
@@ -10929,7 +10952,7 @@ The description of a definition is `[from the MCP server "TARGET"] ` and the ser
 
 The hidden characters are one set, `HIDDEN_CHARS`, both for cleaning and for refusing: control characters but the newline and the tab, format characters (direction marks, Unicode tags, zero-width marks), lone surrogates, U+2028, U+2029, and the variation selectors U+FE00 to U+FE0F and U+E0100 to U+E01EF. In a description or a title they are removed, as these are only read; anywhere else in a schema (a property name, a default, an enum value, an example, a pattern) they cannot be removed without changing what the server checks, so the tool is not exported. A newline or a tab in a value is not hidden.
 
-### cleanText, schemaHidesText, tooDeep, agentSchema and copySchema
+### cleanText, schemaHidesText, agentSchema and copySchema
 
 ```mermaid
 flowchart TD
@@ -10941,7 +10964,7 @@ flowchart TD
     H2 -->|"no"| H4{"a text that holdsHidden and is not the value of a description or a title key?"}
     H4 -->|"yes"| H3
     H4 -->|"no, for every value"| H5["false"]
-    D1["tooDeep of a value and a limit"] --> D2["a stack, no recursion: an object or array deeper than the limit is too deep"]
+    D1["tooDeep and MAX_JSON_DEPTH, 64 levels, from src/kinds/shared.js"] --> D2["the input schema checked with them, see the shared.js section"]
     A1["agentSchema of the schema and the pinned arguments"] --> A2["a shallow copy, the pinned names out of the top-level properties and required"]
     C1["copySchema of a value"] --> C2{"an array?"}
     C2 -->|"yes"| C3["each item copied"]
@@ -11012,7 +11035,7 @@ flowchart TD
 flowchart TD
     R1["resultText of a result, truncated, maxBytes and the hidden texts"] --> R2["the content parts, none when it is not a list, each through partText, joined by newlines"]
     R2 --> R3{"no part with text, hasText, and a structuredContent?"}
-    R3 -->|"yes"| R4["structuredText: compact JSON added, or a line saying it cannot be written as JSON"]
+    R3 -->|"yes"| R4["structuredText: compact JSON added, or a line saying it is nested more than MAX_ANSWER_DEPTH, 1000 levels, by tooDeep, or cannot be written as JSON, a BigInt"]
     R3 -->|"no"| R5["the parts alone"]
     R4 --> R6["cutBytes at maxBytes, never in a character"]
     R5 --> R6

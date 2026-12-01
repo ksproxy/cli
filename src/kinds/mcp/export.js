@@ -2,11 +2,12 @@ import { hideSecrets } from '../engines/http.js';
 import { shownText } from '../engines/mcp-client.js';
 import { isObject } from '../../checks.js';
 import { ruleArguments, ruleTool } from './rules.js';
+import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
 
 // What an mcp target gives the agent's tool list, and the file mcp-tools.json that ksproxy mcp reads it from. Only a
 // tool a rule names is exported, and only when its definition is safe for the agent's API: a name of letters, digits,
 // _ and -, the whole TARGET__TOOL at most MAX_NAME characters, an input schema that is an object at the top and holds
-// no oneOf, anyOf or allOf there, at most MAX_SCHEMA_BYTES and MAX_DEPTH levels, and no hidden character in a key or in
+// no oneOf, anyOf or allOf there, at most MAX_SCHEMA_BYTES and MAX_JSON_DEPTH levels, and no hidden character in a key or in
 // a value the server checks. Never outputSchema or annotations. Descriptions and titles lose their hidden characters,
 // and a description is clipped; pinned arguments leave the schema; every secret value of the target is hidden in every
 // text, before it is cleaned or clipped. Anything else is not exported, with a warning.
@@ -17,7 +18,6 @@ export const MAX_SCHEMA_BYTES = 64 * 1024;
 export const MAX_DESCRIPTION = 1000;
 export const SESSION_BUDGET = 1024 * 1024;
 export const TOOLS_FILE = 'mcp-tools.json';
-const MAX_DEPTH = 64;
 const EXPORT_NAME = /^[A-Za-z0-9_-]+$/;
 const TOP_COMBINERS = ['oneOf', 'anyOf', 'allOf'];
 const TEXT_KEYS = ['description', 'title'];
@@ -35,19 +35,6 @@ const holdsHidden = (text) => text.search(HIDDEN_CHARS) !== -1;
 // removed, then every secret hidden again, as removing a character can join the pieces of one.
 export function cleanText(text, hidden) {
   return hideSecrets(cleaned(hideSecrets(text, hidden)), hidden);
-}
-
-// Whether a value holds more than limit levels of objects and arrays, found without recursion.
-function tooDeep(value, limit) {
-  const stack = [[value, 1]];
-  while (stack.length > 0) {
-    const [item, depth] = stack.pop();
-    if (item !== null && typeof item === 'object') {
-      if (depth > limit) return true;
-      for (const child of Object.values(item)) stack.push([child, depth + 1]);
-    }
-  }
-  return false;
 }
 
 // Whether a schema holds a hidden character in a key, or in a text that is not the value of a description or a title,
@@ -100,7 +87,7 @@ function definitionOf(target, tool, hidden) {
   const schema = tool.inputSchema;
   if (!isObject(schema) || schema.type !== 'object') return { reason: 'its input schema does not have type "object" at the top' };
   if (TOP_COMBINERS.some((key) => Object.hasOwn(schema, key))) return { reason: 'its input schema has oneOf, anyOf or allOf at the top' };
-  if (tooDeep(schema, MAX_DEPTH)) return { reason: `its input schema is nested more than ${MAX_DEPTH} levels deep` };
+  if (tooDeep(schema, MAX_JSON_DEPTH)) return { reason: `its input schema is nested more than ${MAX_JSON_DEPTH} levels deep` };
   if (schemaHidesText(schema)) return { reason: HIDDEN_REASON };
   const inputSchema = copySchema(agentSchema(schema, target.arguments), hidden);
   if (Buffer.byteLength(JSON.stringify(inputSchema)) > MAX_SCHEMA_BYTES) return { reason: `its input schema is larger than ${MAX_SCHEMA_BYTES / 1024} KiB` };

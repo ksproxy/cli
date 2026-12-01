@@ -57,6 +57,16 @@ test('pinned arguments: names as in rules, values a string, a number or a boolea
   refusedWith(() => checkPinned([], W), `${W}: arguments: must be an object of at most 50 arguments`);
 });
 
+// Arrays nested `levels` deep around one number: [[1]] is 2 levels.
+const nestedArrays = (levels) => {
+  let value = 1;
+  for (let i = 0; i < levels; i += 1) value = [value];
+  return value;
+};
+
+// Arguments `levels` deep, the arguments object itself counted as the first level.
+const argumentsOfDepth = (levels) => ({ a: nestedArrays(levels - 1) });
+
 test('readCall: the call is an object of tool and arguments, nothing else', () => {
   const refused = (input, reason, short) => assert.deepEqual(readCall(input), { refusal: { allowed: false, reason, short } });
   refused('x', 'the call must be an object with tool and arguments', 'invalid call');
@@ -67,8 +77,14 @@ test('readCall: the call is an object of tool and arguments, nothing else', () =
   refused({ tool: 'x', arguments: [] }, 'arguments must be a JSON object', 'invalid arguments');
   refused({ tool: 'x', arguments: 'a' }, 'arguments must be a JSON object', 'invalid arguments');
   refused({ tool: 'x', arguments: { a: 'y'.repeat(MAX_ARGUMENT_BYTES) } }, 'the arguments are larger than 196608 bytes of JSON', 'arguments too large');
-  const deep = JSON.parse(`{"a": ${'['.repeat(300000)}${']'.repeat(300000)}}`);
-  refused({ tool: 'x', arguments: deep }, 'the arguments cannot be written as JSON', 'invalid arguments');
+  const tooDeep = ['the arguments are nested more than 64 levels deep', 'arguments too deep'];
+  assert.deepEqual(readCall({ tool: 'x', arguments: argumentsOfDepth(64) }), { call: { tool: 'x', arguments: argumentsOfDepth(64) } });
+  refused({ tool: 'x', arguments: argumentsOfDepth(65) }, ...tooDeep);
+  refused({ tool: 'x', arguments: JSON.parse(`{"a": ${'['.repeat(300000)}${']'.repeat(300000)}}`) }, ...tooDeep);
+  const cyclic = {};
+  cyclic.self = cyclic;
+  refused({ tool: 'x', arguments: cyclic }, ...tooDeep);
+  refused({ tool: 'x', arguments: { a: 1n } }, 'the arguments cannot be written as JSON', 'invalid arguments');
   assert.deepEqual(readCall({ tool: 'x' }), { call: { tool: 'x', arguments: {} } });
   assert.deepEqual(readCall({ tool: 'x', arguments: { a: 1 } }), { call: { tool: 'x', arguments: { a: 1 } } });
 });
@@ -300,8 +316,13 @@ test('answerOf: every part, every failure, isError, and the byte limit', () => {
   assert.deepEqual(result({ structuredContent: 'x' }).stdout, '"x"');
   assert.deepEqual(result({ content: [{ type: 'image', data: 'AA==' }], structuredContent: [1] }).stdout, '[image, no type, 1 bytes, not shown]\n[1]');
   assert.deepEqual(result({ content: [{ type: 'text', text: 't' }], structuredContent: [1] }).stdout, 't');
-  const deep = JSON.parse(`${'['.repeat(300000)}${']'.repeat(300000)}`);
-  assert.deepEqual(result({ structuredContent: deep }).stdout, '[structured content that cannot be written as JSON, not shown]');
+  assert.deepEqual(result({ structuredContent: nestedArrays(1000) }), {
+    exitCode: 0, stdout: '['.repeat(1000), stderr: '', truncated: true,
+  });
+  const notShown = '[structured content nested more than 1000 levels deep, not shown]';
+  assert.equal(result({ structuredContent: nestedArrays(1001) }).stdout, notShown);
+  assert.equal(result({ structuredContent: JSON.parse(`${'['.repeat(300000)}${']'.repeat(300000)}`) }).stdout, notShown);
+  assert.equal(result({ structuredContent: { big: 1n } }).stdout, '[structured content that cannot be written as JSON, not shown]');
   assert.deepEqual(result({}), {
     exitCode: 0, stdout: '', stderr: '', truncated: false,
   });
