@@ -8,7 +8,7 @@ import localKind from '../src/kinds/local/index.js';
 import { run } from '../src/exec.js';
 import { writeSession } from '../src/session.js';
 import {
-  cleanPath, localFolderProblem, realish, sessionProtected, valueProblem,
+  FOLDER_HOLDS_PROTECTED as HOLDS, cleanPath, localFolderProblem, realish, sessionProtected, valueProblem,
 } from '../src/kinds/local/folder.js';
 import { tempDir } from './temp.js';
 
@@ -403,8 +403,8 @@ test('B1: a folder given in the /System/Volumes/Data spelling is treated exactly
   assert.equal(localFolderProblem(dataCwd, env, [], 'darwin'), null);
   assert.equal(localFolderProblem(cwd, env, [], 'darwin'), null);
   const protectedFile = path.join(cwd, 'sub', 'kube.yaml');
-  assert.equal(localFolderProblem(dataCwd, env, [protectedFile], 'darwin'), 'folder contains a kubeconfig named in the inventory');
-  assert.equal(localFolderProblem(cwd, env, [`${D}${protectedFile}`], 'darwin'), 'folder contains a kubeconfig named in the inventory');
+  assert.equal(localFolderProblem(dataCwd, env, [protectedFile], 'darwin'), HOLDS);
+  assert.equal(localFolderProblem(cwd, env, [`${D}${protectedFile}`], 'darwin'), HOLDS);
   for (const command of ['cat a.txt', 'cat sub/b.txt', 'cat ./missing.txt', 'cat ../x', 'cat /etc/hosts', 'cat -n a.txt']) {
     const plain = decideLocal(target(), command, env, 'darwin');
     const viaData = decideLocal(target({ cwd: dataCwd }), command, env, 'darwin');

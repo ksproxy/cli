@@ -133,6 +133,8 @@ export function crossesPseudoFs(p, fsImpl = fs) {
   return false;
 }
 
+export const FOLDER_HOLDS_PROTECTED = 'folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)';
+
 export function localFolderProblem(cwd, env = process.env, protectedList = [], platform = process.platform) {
   const real = realish(cwd, undefined, platform);
   if (real === null || crossesPseudoFs(cwd)) return 'folder cannot be resolved';
@@ -148,7 +150,7 @@ export function localFolderProblem(cwd, env = process.env, protectedList = [], p
     if (typeof file !== 'string' || file === '') continue;
     const fileReal = realish(file, undefined, platform);
     if (isInside(file, real) || (fileReal !== null && isInside(fileReal, real))) {
-      return 'folder contains a kubeconfig named in the inventory';
+      return FOLDER_HOLDS_PROTECTED;
     }
   }
   return null;

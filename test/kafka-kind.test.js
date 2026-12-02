@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -594,7 +595,7 @@ test('the client configuration is a secret file: local targets cannot reach it',
   raw.local = [{ name: 'beside', cwd: world.outside, description: 'the folder with the client configuration', allow: ['ls ...'] }];
   fs.writeFileSync(file, JSON.stringify(raw));
   const verdict = await cli(['check', 'local', 'beside', 'ls'], world.env);
-  assert.deepEqual(verdict, { code: 1, stdout: 'REFUSED: folder contains a kubeconfig named in the inventory\n', stderr: '' });
+  assert.deepEqual(verdict, { code: 1, stdout: `REFUSED: ${HOLDS}\n`, stderr: '' });
 });
 
 test('a session with kafka targets: the exact call, every fixed refusal before any run, limits, review, every audit once, no secret anywhere', async () => {

@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { callTool } from '../src/tools.js';
@@ -7,6 +8,10 @@ import { readAuditEntries } from '../src/audit.js';
 import {
   cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 after(() => cleanupAll());
 
@@ -185,7 +190,7 @@ test('a local folder that contains a kubeconfig of the inventory is skipped with
   fs.writeFileSync(inventoryFile, JSON.stringify(inventory));
   const run = launch(world, { local: ['bad', 'good'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /loc {2}bad +SKIPPED +folder contains a kubeconfig named in the inventory\n/);
+  assert.match(run.proc.stderr.text, new RegExp(`loc {2}bad +SKIPPED +${escapeRegExp(HOLDS)}\\n`));
   assert.match(run.proc.stderr.text, /loc {2}good +UP\n/);
   assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
   assert.equal(await stopWith(run), 0);

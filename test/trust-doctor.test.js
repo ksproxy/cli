@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +24,6 @@ const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const UNTIL = new Date('2049-12-31T00:00:00Z');
 const caOf = (name) => testCertificate({ subject: [['CN', name]], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: UNTIL }).cert;
 const trustText = (name, written) => `extra CA: ${name}, until 2049-12-31 (from ${written})`;
-const HOLDS = 'folder contains a kubeconfig named in the inventory';
 
 // A tls module of the test's own: the default list given, a system list that differs from it, every list set, and how
 // often each list was read.

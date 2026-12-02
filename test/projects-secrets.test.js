@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,19 +62,19 @@ test('a local target never opens on a folder that holds a file another inventory
 
   const shop = launch({ env: withProject(w.env, 'shop') }, { all: true });
   await ready(shop);
-  assert.deepEqual(skippedLines(shop), ['loc infra SKIPPED folder contains a kubeconfig named in the inventory']);
+  assert.deepEqual(skippedLines(shop), [`loc infra SKIPPED ${HOLDS}`]);
   const refused = await callTool('local_exec', { target: 'infra', command: 'cat deploy/ops-agent.yaml' }, withProject(w.env, 'shop'));
   assert.equal(refused.isError, true);
   assert.ok(!refused.text.includes('OPS-MADE-UP-TOKEN'), refused.text);
   assert.equal(await stopWith(shop), 0);
   const checked = await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'deploy/ops-agent.yaml']);
-  assert.deepEqual(checked, { code: 1, out: 'REFUSED: folder contains a kubeconfig named in the inventory\n', err: '' });
+  assert.deepEqual(checked, { code: 1, out: `REFUSED: ${HOLDS}\n`, err: '' });
 
   // The Kafka client file of the default inventory alone keeps the folder closed too.
   writeInventory(w, 'ops', { ssh: [web1] });
   const again = launch({ env: withProject(w.env, 'shop') }, { all: true });
   await ready(again);
-  assert.deepEqual(skippedLines(again), ['loc infra SKIPPED folder contains a kubeconfig named in the inventory']);
+  assert.deepEqual(skippedLines(again), [`loc infra SKIPPED ${HOLDS}`]);
   assert.equal(await stopWith(again), 0);
 
   // And the other way round: the default start never opens a folder that holds a file a project file names.
@@ -81,9 +82,9 @@ test('a local target never opens on a folder that holds a file another inventory
   writeInventory(w, 'ops', { kafka: [kafka(w)] });
   const own = launch({ env: withProject(w.env, null) }, { all: true });
   await ready(own);
-  assert.deepEqual(skippedLines(own), ['loc infra SKIPPED folder contains a kubeconfig named in the inventory']);
+  assert.deepEqual(skippedLines(own), [`loc infra SKIPPED ${HOLDS}`]);
   assert.equal(await stopWith(own), 0);
-  assert.equal((await check(w, ['local', 'infra', 'cat', 'deploy/client.properties'])).out, 'REFUSED: folder contains a kubeconfig named in the inventory\n');
+  assert.equal((await check(w, ['local', 'infra', 'cat', 'deploy/client.properties'])).out, `REFUSED: ${HOLDS}\n`);
 });
 
 test('the session of a local target records the files that every inventory file names, so a call can never reach them', async () => {
@@ -184,7 +185,7 @@ test('ksproxy check refuses a local folder that holds an extra CA file of this i
   const w = await world();
   const caFile = path.join(w.repo, 'deploy', 'proxy-root.pem');
   fs.writeFileSync(caFile, 'a made-up CA file\n');
-  const refused = { code: 1, out: 'REFUSED: folder contains a kubeconfig named in the inventory\n', err: '' };
+  const refused = { code: 1, out: `REFUSED: ${HOLDS}\n`, err: '' };
   const call = ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt'];
   writeInventory(w, 'shop', { local: [local('infra', w.repo)], extraCaFiles: [caFile] });
   assert.deepEqual(await check(w, call), refused);

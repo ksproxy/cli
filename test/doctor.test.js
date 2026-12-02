@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -413,8 +414,8 @@ test('--listen: each address is bound for a moment and closed, the TLS pair is r
   const guarded = await runDoctor(['--project', 'ops', '--local', 'infra', '--listen', at, '--tls-cert', cert, '--tls-key', inside], w);
   assert.equal(guarded.code, 1);
   assert.deepEqual(brief(guarded.out).slice(-3), [
-    'loc infra SKIPPED folder contains a kubeconfig named in the inventory',
-    'loc infra FAIL folder contains a kubeconfig named in the inventory',
+    `loc infra SKIPPED ${HOLDS}`,
+    `loc infra FAIL ${HOLDS}`,
     '0 of 1 targets OK',
   ]);
   assertNothingWritten(w, 'ops');

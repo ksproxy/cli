@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
@@ -123,7 +124,7 @@ test('check local reports a folder that contains a kubeconfig of the inventory, 
   addCluster(env, path.join(proj, 'kube.yaml'));
   const r = await cli(['check', 'local', 'infra', 'ls'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'REFUSED: folder contains a kubeconfig named in the inventory\n');
+  assert.equal(r.stdout, `REFUSED: ${HOLDS}\n`);
 });
 
 test('check local reports the same folder refusals as start', async () => {

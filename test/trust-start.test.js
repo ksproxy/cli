@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
@@ -10,6 +11,10 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 // The extra CA files in ksproxy start and ksproxy start --all: trusted once by the process, before anything opens,
 // protected from local targets, and never shown to the agent. Every test gives its own tls module, so the real list of
@@ -35,7 +40,6 @@ const UNTIL = new Date('2049-12-31T00:00:00Z');
 const caOf = (name) => testCertificate({ subject: [['CN', name]], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: UNTIL }).cert;
 const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from ${written})`;
 const OFF_LIMITS = "REFUSED (local infra): ksproxy's own files are off limits";
-const HOLDS = 'folder contains a kubeconfig named in the inventory';
 
 // A tls module of the test's own: the default list given, a system list that differs from it, every list set, and how
 // often each list was read.
@@ -276,13 +280,13 @@ test('a local folder that holds an extra CA file of the inventory or of the flag
   nameCas(w, [inside]);
   const run = launch(w, { local: ['infra'] }, { tlsModule: fakeTls() });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${HOLDS}\\n`));
+  assert.match(run.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escapeRegExp(HOLDS)}\\n`));
   assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
 
   nameCas(w, undefined);
   const flagged = startCli(['--local', 'infra', `--extra-ca-file=${inside}`], w, { tlsModule: fakeTls() });
   assert.equal(await flagged.done, 1);
-  assert.match(flagged.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${HOLDS}\\n`));
+  assert.match(flagged.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escapeRegExp(HOLDS)}\\n`));
 });
 
 // Two projects, shop and ops, each with a local folder infra of its own, in the world given.

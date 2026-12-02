@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  isInside, localFolderProblem, plainValues, protectedPaths, realish, sessionProtected, valueProblem, wildcardProblem,
+  FOLDER_HOLDS_PROTECTED, isInside, localFolderProblem, plainValues, protectedPaths, realish, sessionProtected, valueProblem, wildcardProblem,
 } from '../src/kinds/local/folder.js';
 import { isCaseInsensitive, withProject } from '../src/paths.js';
 import { tempDir } from './temp.js';
@@ -363,8 +363,8 @@ test('valueProblem: trailing slashes are removed before the path is resolved, so
   assert.equal(valueProblem('dangling/', tgt(), env).reason, 'the argument dangling/ is a link that cannot be resolved');
 });
 
-test('localFolderProblem: a folder that contains a kubeconfig named in the inventory is refused, one elsewhere is fine', () => {
-  const message = 'folder contains a kubeconfig named in the inventory';
+test('localFolderProblem: a folder that contains a file named in an inventory is refused, one elsewhere is fine', () => {
+  const message = FOLDER_HOLDS_PROTECTED;
   assert.equal(localFolderProblem(work, env, [path.join(work, 'sub', 'k.yaml')]), message);
   assert.equal(localFolderProblem(work, env, [path.join(work, 'k.yaml')]), message);
   assert.equal(localFolderProblem(work, env, [path.join(base, 'kube.yaml')]), null);
@@ -409,4 +409,11 @@ test('a project guards the root state folder also by its real path', () => {
   assert.equal(valueProblem(`${state}/p/ops/x`, tgt(), shop).short, 'ksproxy files');
   assert.equal(valueProblem(`${viaLink}/p/ops/x`, tgt(), shop).short, 'ksproxy files');
   assert.deepEqual(sessionProtected([], shop), [viaLink, state, path.join(base, 'cfg')]);
+});
+
+test('the folder guard text names the kinds of file it keeps, not which one matched', () => {
+  assert.equal(
+    FOLDER_HOLDS_PROTECTED,
+    'folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)',
+  );
 });

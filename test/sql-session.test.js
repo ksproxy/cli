@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -381,6 +382,6 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
   raw.local = [{ name: 'beside', cwd: caDir, description: 'the folder with the CA file', allow: ['ls ...'] }];
   fs.writeFileSync(file, JSON.stringify(raw));
   assert.deepEqual(await cli(['check', 'local', 'beside', 'ls'], world.env), {
-    code: 1, stdout: 'REFUSED: folder contains a kubeconfig named in the inventory\n', stderr: '',
+    code: 1, stdout: `REFUSED: ${HOLDS}\n`, stderr: '',
   });
 });

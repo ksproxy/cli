@@ -401,7 +401,7 @@ REFUSED: not on the allowlist for this target. Allowed: cat *; ls .... It was no
 ### check local bad ls
 code: 1
 --- stdout
-REFUSED: folder contains a kubeconfig named in the inventory
+REFUSED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)
 --- stderr
 
 ### check local broad ls
