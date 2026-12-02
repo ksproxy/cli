@@ -3738,7 +3738,7 @@ This diagram shows the four helpers that build the lists of protected places and
 
 ```mermaid
 flowchart TD
-    S1["sessionProtected of kubeconfigs"] --> S2["unique list: the kubeconfigs, the root state folder, every project included,<br/>the config folder, and their real paths"]
+    S1["sessionProtected of files"] --> S2["unique list: the files, the root state folder, every project included,<br/>the config folder, and their real paths"]
     Q1["protectedPaths of target"] --> Q2["the root state folder, every project included, the config folder, then target.protected entries"]
     Q2 --> Q3{"a non-empty string?"}
     Q3 -->|"no"| Q4["skipped"]

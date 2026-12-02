@@ -1,6 +1,5 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -25,13 +24,10 @@ import {
   newToken, revokeToken, tokenPath, tokenState,
 } from '../src/token.js';
 import { callTool } from '../src/tools.js';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
-  cleanupAll, fakeProcess, freePorts, listenerTotal, makeStream, makeWorld, waitFor,
+  cleanupAll, escaped, fakeProcess, freePorts, listenerTotal, makeStream, makeWorld, waitFor,
 } from './start-helpers.js';
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 KINDS.push(vault);
 
@@ -658,7 +654,7 @@ test('TLS: https lines and calls, an unreadable token replaced with --new-token,
     '[listen] a new token was made; it is shown only now',
     `claude mcp add --transport http ksproxy-shop https://127.0.0.1:${port}/p/shop/mcp --header "Authorization: Bearer ${token}"`,
   ]);
-  assert.match(run.proc.stderr.text, new RegExp(`loc +infra +SKIPPED +${escapeRegExp(HOLDS)}$`, 'm'));
+  assert.match(run.proc.stderr.text, new RegExp(`loc +infra +SKIPPED +${escaped(HOLDS)}$`, 'm'));
   const tls = { ca: cert, servername: 'localhost' };
   assert.equal(await callText(port, token, 'shop', 'ssh_exec', { server: 'web1', command: 'uptime' }, tls), 'exit code: 0\n--- stdout ---\nran web1 uptime');
   const recorded = JSON.parse(fs.readFileSync(sessionFileOf(w, 'shop'), 'utf8'));

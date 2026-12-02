@@ -1,11 +1,11 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
 import { appendAudit } from '../src/audit.js';
 import { writeSession } from '../src/session.js';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

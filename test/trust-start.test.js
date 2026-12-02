@@ -1,20 +1,16 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
 import { PROJECT_KEY, withProject } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { testCertificate } from './fixtures/self-signed.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 // The extra CA files in ksproxy start and ksproxy start --all: trusted once by the process, before anything opens,
 // protected from local targets, and never shown to the agent. Every test gives its own tls module, so the real list of
@@ -280,13 +276,13 @@ test('a local folder that holds an extra CA file of the inventory or of the flag
   nameCas(w, [inside]);
   const run = launch(w, { local: ['infra'] }, { tlsModule: fakeTls() });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escapeRegExp(HOLDS)}\\n`));
+  assert.match(run.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escaped(HOLDS)}\\n`));
   assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
 
   nameCas(w, undefined);
   const flagged = startCli(['--local', 'infra', `--extra-ca-file=${inside}`], w, { tlsModule: fakeTls() });
   assert.equal(await flagged.done, 1);
-  assert.match(flagged.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escapeRegExp(HOLDS)}\\n`));
+  assert.match(flagged.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escaped(HOLDS)}\\n`));
 });
 
 // Two projects, shop and ops, each with a local folder infra of its own, in the world given.

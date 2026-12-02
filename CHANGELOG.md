@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A general refusal text for the local folder guard.** When a local target's folder holds a file that ksproxy keeps from local targets, the agent now reads `folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)`. The old text named only a kubeconfig, but the guarded files also include `caFile` files, Kafka client files, the TLS key of `--listen` and the extra CA files. The text still names only the kinds of file, never which file matched.
+- **A general refusal text for the local folder guard.** When a local target's folder holds a file that ksproxy keeps from local targets, `start`, `doctor` and `ksproxy check local` now print `folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)`. The old text named only a kubeconfig, but the guarded files also include `caFile` files, Kafka client files, the TLS key of `--listen` and the extra CA files. The text still names only the kinds of file, never which file matched, and the agent still does not see it.
 
 ## [0.10.0] - 2026-12-02
 

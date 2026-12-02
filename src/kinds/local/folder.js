@@ -86,9 +86,9 @@ function ownDirs(env, platform) {
   return dirs;
 }
 
-// What `start` records as protected: the inventory kubeconfigs and its own folders, as it sees them.
-export function sessionProtected(kubeconfigs, env = process.env) {
-  return [...new Set([...kubeconfigs, ...ownDirs(env, process.platform)])];
+// What `start` records as protected: the files kept from local targets and its own folders, as it sees them.
+export function sessionProtected(files, env = process.env) {
+  return [...new Set([...files, ...ownDirs(env, process.platform)])];
 }
 
 const DEFAULT_PATH = '/usr/bin:/bin';

@@ -8,6 +8,8 @@ import { start } from '../src/start.js';
 export const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
 export const fakeKubectl = fileURLToPath(new URL('./fixtures/fake-kubectl.js', import.meta.url));
 
+export const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export function alive(pid) {
   try {
     process.kill(pid, 0);

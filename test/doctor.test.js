@@ -1,6 +1,5 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -17,6 +16,7 @@ import {
 } from '../src/paths.js';
 import { writeSession } from '../src/session.js';
 import { newToken, tokenPath } from '../src/token.js';
+import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, fakeProcess, freePorts, listenerTotal, makeWorld, waitFor,
 } from './start-helpers.js';
