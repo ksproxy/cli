@@ -33,6 +33,7 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - **Count the rows of a large file on a server** and bring back only the number ([ssh examples](docs/EXAMPLES.md#ssh), under "Another example").
 - **Call an HTTP API** whose token the agent never sees ([http examples](docs/EXAMPLES.md#http)).
 - **Use the tools of an MCP server** through an allow list ([mcp examples](docs/EXAMPLES.md#mcp)).
+- **Work behind a company TLS proxy** that replaces certificates with its own: name its root CA with `"extraCaFiles"` in the inventory or `--extra-ca-file` on `ksproxy start` ([trusting a proxy's CA](docs/SERVICES.md#trusting-a-proxys-ca)).
 - **Let your agent propose a target** for you to read and apply: a prompt that makes it answer with one entry, the `ksproxy check` lines and the commands ([agent setup](docs/AGENT-SETUP.md)).
 
 ## What it is for, and what it is not
