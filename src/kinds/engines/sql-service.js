@@ -95,12 +95,32 @@ function withoutNames(text, target) {
     .reduce((rest, name) => rest.split(name.toLowerCase()).join(''), text.toLowerCase());
 }
 
+// The bundle of the extra CAs that a target uses: bundle, the path that start or doctor wrote, for a verify target
+// without a caFile of its own; null for every other target, and when there is no bundle (null, or not given), so that
+// such a target gets exactly what it got before.
+function bundleOf(target, bundle) {
+  return target.tls === 'verify' && target.caFile === null && typeof bundle === 'string' ? bundle : null;
+}
+
+// The way out of a certificate that did not verify, by what it was checked against: the CA in caFile, the bundle of
+// the extra CAs, or the system's CAs.
+function certificateWayOut(target, caBundle) {
+  if (target.caFile !== null) {
+    return `the certificate was checked against the CA in "caFile" and the host name ${target.host}; check that "caFile" names the CA that signed it, and that the certificate names this host`;
+  }
+  if (caBundle !== null) {
+    return `the certificate was checked against the CAs that Node trusts, the extra CAs and the host name ${target.host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+  }
+  return `the certificate was checked against the system's CAs and the host name ${target.host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+}
+
 // Why a failed TLS check skips the target, from the client's standard error: { error, wayOut }, or null when the
-// failure is not about TLS. error is the short reason of the SKIPPED line; wayOut names the fields that fix it. A text
+// failure is not about TLS. error is the short reason of the SKIPPED line; wayOut names the fields that fix it, and
+// the extra CAs when the client got their bundle, caBundle. A text
 // that names a certificate counts only for verify: with require nothing checks one, so such a text (a client
 // certificate the server asks for, for example) is not a TLS failure. The word is looked for only after the names of the
 // target that hold the word and are longer than it (host, user, database) were taken out of the text, so that a host such as certificate-db.internal is not one.
-export function tlsFailure(text, target) {
+export function tlsFailure(text, target, caBundle = null) {
   if (OLD_LIBPQ.test(text)) {
     return { error: 'this psql cannot use the system\'s CAs', wayOut: 'using the system\'s CAs needs libpq 16 or later; name the CA that signed the server\'s certificate in "caFile"' };
   }
@@ -108,27 +128,24 @@ export function tlsFailure(text, target) {
     return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS; set "tls" to "prefer" to connect without it` };
   }
   if (target.tls !== 'verify' || !BAD_CERT.test(withoutNames(text, target))) return null;
-  return {
-    error: 'the server\'s TLS certificate did not verify',
-    wayOut: target.caFile === null
-      ? `the certificate was checked against the system's CAs and the host name ${target.host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`
-      : `the certificate was checked against the CA in "caFile" and the host name ${target.host}; check that "caFile" names the CA that signed it, and that the certificate names this host`,
-  };
+  return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle) };
 }
 
-// The TLS check when a target opens: select 1 through the client and the settings of a call. Gives what tlsFailure
-// gives for a failure; any answer, any other failure, the time limit and a stop give null: the text of a client that
-// ran into the time limit or was stopped is never read.
+// The TLS check when a target opens: select 1 through the client and the settings of a call, with the bundle caBundle
+// or null. Gives what tlsFailure gives for a failure; any answer, any other failure, the time limit and a stop give
+// null: the text of a client that ran into the time limit or was stopped is never read.
 async function tlsCheck(spec, target, program, {
-  env, secrets, signal, tunnel,
+  env, secrets, signal, tunnel, caBundle,
 }) {
   const {
     fixedArgs, words, childEnv, folderPaths,
-  } = spec.invocation(target, 'select 1', { password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel });
+  } = spec.invocation(target, 'select 1', {
+    password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle,
+  });
   const result = await runClient({
     program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
   });
-  return result.exitCode === 0 || result.timedOut ? null : tlsFailure(result.stderr, target);
+  return result.exitCode === 0 || result.timedOut ? null : tlsFailure(result.stderr, target, caBundle);
 }
 
 // What open learned about the client and every call needs: the mysql family, when there is one.
@@ -155,7 +172,12 @@ async function clientOf(spec, opened, ctx) {
   return learned.error === undefined ? { program, learned } : learned;
 }
 
-const tlsText = (target) => `TLS ${target.tls}${target.caFile === null ? '' : ' with caFile'}`;
+// The TLS of the opening line: the mode, then with caFile for a target that names one, or with the extra CAs for one
+// that uses their bundle, caBundle.
+function tlsText(target, caBundle) {
+  if (target.caFile !== null) return `TLS ${target.tls} with caFile`;
+  return caBundle === null ? `TLS ${target.tls}` : `TLS ${target.tls} with the extra CAs`;
+}
 
 // A list of rules, never "any", each word rule split by the SQL reader.
 function checkSqlAllow(entry, where, noun, dialect) {
@@ -187,11 +209,13 @@ function address(target) {
 }
 
 // spec: key, flag, label, word, noun, countNoun, title, dialect, defaultPort, sample, extraKeys, extra(entry, where),
-// fixedRefusal(words), program(target, env), invocation(target, statement, { password, timeoutMs, tunnel }), notes, tool,
-// and optionally clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the TLS check,
-// tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real host name
-// even through a tunnel. The invocation puts the loopback address and port of the tunnel (when it is given) where the
-// client connects, and without one it is what it was before.
+// fixedRefusal(words), program(target, env), invocation(target, statement, { password, timeoutMs, tunnel, caBundle }),
+// notes, tool, and optionally clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
+// TLS check, tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real
+// host name even through a tunnel. The invocation puts the loopback address and port of the tunnel (when it is given)
+// where the client connects, and without one it is what it was before. caBundle is the path of the bundle of the extra
+// CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which the client trusts
+// when the target names no caFile, or null: then the invocation is what it was before.
 export function sqlServiceKind(spec) {
   const { key, dialect } = spec;
   const match = (words, rule) => matchStatementRule(words, rule, dialect);
@@ -261,11 +285,14 @@ export function sqlServiceKind(spec) {
     ruleWarnings(target) {
       return sqlRuleWarnings(target.allow, dialect);
     },
-    openingMessage(target) {
-      return `${address(target)}, ${target.readOnly === false ? 'read-write' : 'read-only'}, ${tlsText(target)}`;
+    // ctx is the context of open, with extraCaBundle when start or doctor wrote the bundle of the extra CAs.
+    openingMessage(target, ctx = {}) {
+      const tls = tlsText(target, bundleOf(target, ctx.extraCaBundle));
+      return `${address(target)}, ${target.readOnly === false ? 'read-write' : 'read-only'}, ${tls}`;
     },
-    // The program; for verify and require also the CA file, what the kind learns about its client, and the TLS check.
-    // A failure skips the target, and the way out is said on a line of its own, which is never cut.
+    // The program; for verify and require also the CA file, what the kind learns about its client, and the TLS check,
+    // with the bundle of the extra CAs for a target that uses it, which the extras keep for every call and the doctor
+    // check. A failure skips the target, and the way out is said on a line of its own, which is never cut.
     async open(target, ctx) {
       const resolved = resolveProgram(spec.program(target, ctx.env), ctx.env);
       if (resolved.error !== undefined) return { ok: false, error: resolved.error };
@@ -274,9 +301,12 @@ export function sqlServiceKind(spec) {
       if (target.caFile !== null && !isReadableFile(target.caFile)) {
         return { ok: false, error: caFileError(target.caFile) };
       }
+      const caBundle = bundleOf(target, ctx.extraCaBundle);
       const learned = spec.clientFamily === undefined ? {} : await spec.clientFamily(target, program, ctx);
-      const failure = learned.error === undefined ? await tlsCheck(spec, { ...target, ...learned }, program, ctx) : learned;
-      if (failure === null) return { ok: true, extras: { program, ...learned } };
+      const failure = learned.error === undefined
+        ? await tlsCheck(spec, { ...target, ...learned }, program, { ...ctx, caBundle })
+        : learned;
+      if (failure === null) return { ok: true, extras: { program, ...(caBundle === null ? {} : { caBundle }), ...learned } };
       ctx.say(failure.wayOut);
       return { ok: false, error: failure.error };
     },
@@ -305,13 +335,16 @@ export function sqlServiceKind(spec) {
       }
       return { ...decide(words, target.allow, match), argv: words };
     },
-    // The statement the agent sent, as one argument; the password only in the child's environment.
+    // The statement the agent sent, as one argument; the password only in the child's environment; the tunnel and the
+    // bundle of the extra CAs of the opened entry, none when it has none.
     perform(target, decision, {
       env, secrets, timeoutMs, maxBytes, signal, input, opened,
     }) {
       const {
         fixedArgs, words, childEnv, folderPaths,
-      } = spec.invocation(target, input, { password: secrets[target.passwordEnv], timeoutMs, tunnel: opened?.tunnel });
+      } = spec.invocation(target, input, {
+        password: secrets[target.passwordEnv], timeoutMs, tunnel: opened?.tunnel, caBundle: opened?.caBundle ?? null,
+      });
       return runClient({
         program: target.program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs, maxBytes, signal,
       });
@@ -320,7 +353,8 @@ export function sqlServiceKind(spec) {
     // one. The program and the family come from open, or are found here for the entry of the trial, which has none.
     // A failure that open's TLS check would name, or a family that open would refuse, gives open's reason as detail
     // and its way out as wayOut, so that the trial of a tunnelled target says what an untunnelled one says. A client
-    // that ran into the time limit or was stopped gets the usual verdict.
+    // that ran into the time limit or was stopped gets the usual verdict. The bundle of the extra CAs is the one open
+    // kept, or for the entry of the trial, which open has not seen, the one of ctx.extraCaBundle.
     async doctor(opened, ctx) {
       const { secrets, timeoutMs, signal } = ctx;
       const client = await clientOf(spec, opened, ctx);
@@ -328,13 +362,16 @@ export function sqlServiceKind(spec) {
         return { ok: false, detail: client.error, ...(client.wayOut === undefined ? {} : { wayOut: client.wayOut }) };
       }
       const target = { ...opened.target, ...client.learned };
+      const caBundle = opened.caBundle ?? bundleOf(target, ctx.extraCaBundle);
       const {
         fixedArgs, words, childEnv, folderPaths,
-      } = spec.invocation(target, 'select 1', { password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel });
+      } = spec.invocation(target, 'select 1', {
+        password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle,
+      });
       const result = await runClient({
         program: client.program, fixedArgs, words, env: ctx.env, childEnv, folderPaths, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
       });
-      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target);
+      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
       return clientVerdict(result, {
         name: spec.word, describe: () => 'select 1 answered', hidden: hiddenOf(secrets, spec.printedForms(secrets[target.passwordEnv])), signal,

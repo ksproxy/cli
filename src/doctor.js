@@ -15,11 +15,12 @@ import {
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import {
   checkRouteSockets, chooseTargets, closeTarget, credentialVariables, namesByKind, openFirstServers, openTarget, prepareTargets,
-  routesOf, stopSignals, withoutVariables,
+  routesOf, stopSignals, trustCas, withoutVariables,
 } from './start.js';
 import { holdTunnel } from './tools.js';
 import { clip } from './text.js';
 import { tokenState } from './token.js';
+import { hasExpired, writeBundle } from './trust.js';
 
 // ksproxy doctor: the pre-checks of start, each one reported, then every target that start would open with the same
 // arguments, opened as start opens it, checked by the doctor hook of its kind when it has one, and closed again, one
@@ -104,9 +105,10 @@ async function runCheck(kind, opened, ctx, ms, stopped) {
   }
 }
 
-// Runs ksproxy doctor. plan is what parseStartArgs gave, with the projects: options, listen, newToken, tls and the
-// plain target names. env is the root env, without a project. host.process is the real process; host.limits may name
-// checkMs and the close limits of the kinds; host.now is the clock of the token check. Gives 0 when every line is OK, else 1.
+// Runs ksproxy doctor. plan is what parseStartArgs gave, with the projects: options, listen, newToken, tls, the
+// plain target names and the extraCaFiles of --extra-ca-file. env is the root env, without a project. host.process is
+// the real process; host.limits may name checkMs and the close limits of the kinds; host.now is the clock of the token
+// check and of the extra CA lines; host.tlsModule is the tls module of a test. Gives 0 when every line is OK, else 1.
 export async function doctor(plan, env, host) {
   const {
     projects, options, listen, names,
@@ -115,8 +117,10 @@ export async function doctor(plan, env, host) {
   const now = host.now ?? (() => new Date());
   const limits = { checkMs: CHECK_MS, ...host.limits };
   const label = (project) => (projects.length > 1 ? `[${nameOf(project)}] ` : '');
-  // startMany protects the TLS key file of its listener from every local target: so does doctor.
+  // startMany protects the TLS key file of its listener from every local target: so does doctor, and the files of
+  // --extra-ca-file as start does.
   const tlsKey = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
+  const flagCas = plan.extraCaFiles.map((entry) => entry.path);
   const counts = { ok: 0, total: 0, failed: 0 };
   let stopping = false;
   let reason = null;
@@ -230,8 +234,10 @@ export async function doctor(plan, env, host) {
 
   // One project with a loaded inventory and no live session: its selection, the socket paths of start, then each
   // selected target in a temporary state folder, removed at the end. credentials are the variables of every loaded
-  // inventory: no target gets any of them in its env.
-  const checkProject = async (project, inventory, stream, credentials) => {
+  // inventory: no target gets any of them in its env. extraCas is what trustCas trusted, null without any extra CA:
+  // its bundle for psql and mysql, the default CAs of before, the system's CAs and the extra ones, is written in the
+  // session folder of the temporary folder, and goes with it.
+  const checkProject = async (project, inventory, stream, credentials, extraCas) => {
     const own = withProject(env, project);
     const held = new Map(credentialVariables(inventory).map((name) => [name, env[name]]));
     const heldValues = [...held.values()].filter((value) => typeof value === 'string');
@@ -269,6 +275,7 @@ export async function doctor(plan, env, host) {
     try {
       ensureDir(socketDir(openEnv));
       ensureDir(sessionDir(openEnv));
+      const extraCaBundle = writeBundle(sessionDir(openEnv), extraCas);
       let prepared;
       try {
         prepared = prepareTargets(selection, openEnv);
@@ -288,7 +295,12 @@ export async function doctor(plan, env, host) {
           if (stopping) break;
         }
         const context = {
-          env: openEnv, sessionDir: sessionDir(openEnv), secretFiles: [...files, ...tlsKey], secretFilesProblem, prepared: prepared.get(kind.key).get(t.name),
+          env: openEnv,
+          sessionDir: sessionDir(openEnv),
+          secretFiles: [...files, ...tlsKey, ...flagCas],
+          secretFilesProblem,
+          extraCaBundle,
+          prepared: prepared.get(kind.key).get(t.name),
         };
         await checkTarget(kind, t, {
           stream, held, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
@@ -315,13 +327,32 @@ export async function doctor(plan, env, host) {
       precheck(streams[i], 'session', session === null ? null : runningText(project, session.pid), 'no session is running');
       return session !== null;
     });
-    const credentials = inventories.filter((inventory) => inventory !== null).flatMap(credentialVariables);
+    const loadedInventories = inventories.filter((inventory) => inventory !== null);
+    const credentials = loadedInventories.flatMap(credentialVariables);
+    // The extra CA files of every loaded inventory and of --extra-ca-file, trusted once by the whole process, as a
+    // start of several projects does. With any, one line on stdout with no project prefix: OK with the lines of what
+    // is trusted, or FAIL with the error, which has no result (undefined, so not null), and then no target is checked.
+    // Without any the result is null, and there is no line. An error that is not a TrustError is thrown by trustCas.
+    const lines = [];
+    const at = now();
+    const trusted = trustCas([...loadedInventories.flatMap((inventory) => inventory.extraCaFiles), ...plan.extraCaFiles], {
+      tlsModule: host.tlsModule, say: (line) => lines.push(line), now: at,
+    });
+    if (trusted.result !== null) {
+      // A certificate that has expired at the same now fails the line too, with the same text, which names it
+      // expired: the CAs were set, so every target is still checked, and the FAIL alone makes doctor give 1.
+      const text = lines.join('; ');
+      const expired = trusted.error === undefined && trusted.result.certificates.some((certificate) => hasExpired(certificate, at));
+      precheck(proc.stdout, 'extra CAs', trusted.error ?? (expired ? text : null), text);
+    }
     // What a killed doctor left, before anything opens: its proxies and ssh masters are stopped, its folder removed.
     for (const line of await reapDoctorFolders(withoutVariables(env, credentials), proc.pid)) precheck(proc.stdout, 'leftovers', null, line);
     if (listen.length > 0) await checkListener();
     for (const [i, project] of projects.entries()) {
       if (stopping) break;
-      if (inventories[i] !== null && !live[i]) await checkProject(project, inventories[i], streams[i], credentials);
+      if (inventories[i] !== null && !live[i] && trusted.error === undefined) {
+        await checkProject(project, inventories[i], streams[i], credentials, trusted.result);
+      }
     }
     if (stopping) report(proc.stdout, false, { target: 'doctor', message: `stopped: ${reason}` }, []);
     write(proc.stdout, `${counts.ok} of ${counts.total} targets OK\n`);

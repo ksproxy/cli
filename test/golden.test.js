@@ -181,6 +181,11 @@ function brokenInventories() {
   add('top level kubernetes not an array', { kubernetes: 'x' });
   add('top level local not an array', { local: 1 });
   add('top level reviewers an array', { reviewers: [] });
+  add('extraCaFiles not a list', { extraCaFiles: '/certs/proxy-root.pem' });
+  add('extraCaFiles empty', { extraCaFiles: [] });
+  add('extraCaFiles entry a number', { extraCaFiles: ['/certs/proxy-root.pem', 5] });
+  add('extraCaFiles entry relative', { extraCaFiles: ['certs/proxy-root.pem'] });
+  add('extraCaFiles the same file twice', { extraCaFiles: ['/certs/proxy-root.pem', '/certs/./proxy-root.pem'] });
 
   add('ssh entry a string', { ssh: ['x'] });
   add('ssh entry null', { ssh: [null] });

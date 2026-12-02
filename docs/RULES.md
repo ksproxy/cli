@@ -56,7 +56,7 @@ The README has the short version. This page lists every inventory field, every r
 
 | Field | Rule |
 |---|---|
-| top level | An object with optional `ssh`, `kubernetes`, `local` and service-kind arrays (see [SERVICES.md](SERVICES.md)), `mcp` (see [MCP-SERVERS.md](MCP-SERVERS.md)), and `reviewers`. |
+| top level | An object with optional `ssh`, `kubernetes`, `local` and service-kind arrays (see [SERVICES.md](SERVICES.md)), `mcp` (see [MCP-SERVERS.md](MCP-SERVERS.md)), `reviewers`, and `extraCaFiles` (see [SERVICES.md](SERVICES.md#trusting-a-proxys-ca)). |
 | `reviewers`, `review` (optional) | Model review of commands no rule matches. See [MODEL-REVIEW.md](MODEL-REVIEW.md). |
 | `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, unique within its kind. |
 | `ssh[].host` | An ssh destination your own ssh config resolves. `^[A-Za-z0-9][A-Za-z0-9._@-]*$`; it may not start with `-`. |

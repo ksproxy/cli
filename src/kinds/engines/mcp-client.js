@@ -104,7 +104,7 @@ const REASONS = new Map([
   ...[
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_GET_ISSUER_CERT',
     'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_UNTRUSTED',
-  ].map((code) => [code, "the server's certificate is not trusted (set NODE_EXTRA_CA_CERTS for start to its CA)"]),
+  ].map((code) => [code, "the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)"]),
   ...['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID'].map((code) => [code, "the server's certificate has expired or is not valid yet"]),
   ...['ERR_TLS_CERT_ALTNAME_INVALID', 'HOSTNAME_MISMATCH'].map((code) => [code, "the server's certificate is for another host name"]),
   ['ECONNREFUSED', 'the connection was refused'],

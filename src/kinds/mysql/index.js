@@ -108,11 +108,13 @@ export async function clientFamily(target, program, { env, signal, tunnel }) {
 // The TLS options of a call: none for prefer, as before: the MySQL client then uses TLS when the server offers it, and
 // a MariaDB client before 11.4 does not try TLS at all. The MariaDB
 // client checks the certificate and the host name with --ssl-verify-server-cert, the MySQL client with
-// --ssl-mode=VERIFY_IDENTITY; both read the CA file from --ssl-ca, else the CAs of this system. open never lets require
-// reach the MariaDB client.
-function tlsArgs(target) {
+// --ssl-mode=VERIFY_IDENTITY; both read the CA file from --ssl-ca: the caFile of the target, else the bundle of the
+// extra CAs (caBundle), which holds the default CAs of the process, the system's CAs and the extra ones, else none
+// and the client takes the CAs of this system. open never lets require reach the MariaDB client.
+function tlsArgs(target, caBundle) {
   if (target.tls === 'prefer') return [];
-  const ca = target.caFile === null ? [] : [`--ssl-ca=${target.caFile}`];
+  const file = target.caFile ?? caBundle ?? null;
+  const ca = file === null ? [] : [`--ssl-ca=${file}`];
   if (target.family === 'mariadb') return ['--ssl', '--ssl-verify-server-cert', ...ca];
   return [`--ssl-mode=${target.tls === 'verify' ? 'VERIFY_IDENTITY' : 'REQUIRED'}`, ...ca];
 }
@@ -120,8 +122,9 @@ function tlsArgs(target) {
 // The client with fixed options, the statement glued to --execute= as one argument, the password in the environment.
 // utf8mb4 keeps the client from reading a backtick as part of a multi-byte character of the machine's locale; the
 // login file named inside the empty working folder does not exist, so no stored login replaces the password.
-// Through a tunnel the client connects to the tunnel's loopback address and port over TCP, never a socket.
-export function mysqlInvocation(target, statement, { password, tunnel }) {
+// Through a tunnel the client connects to the tunnel's loopback address and port over TCP, never a socket. caBundle is
+// the bundle of the extra CAs, or null, for tlsArgs.
+export function mysqlInvocation(target, statement, { password, tunnel, caBundle }) {
   const init = [`SET SESSION sql_select_limit=${ROW_LIMIT}`, ...(target.readOnly === false ? [] : ['SET SESSION TRANSACTION READ ONLY'])];
   return {
     fixedArgs: [
@@ -130,7 +133,7 @@ export function mysqlInvocation(target, statement, { password, tunnel }) {
         ? [`--host=${target.host}`, `--port=${target.port}`]
         : [`--host=${tunnel.host}`, `--port=${tunnel.port}`, '--protocol=TCP']),
       `--database=${target.database}`, `--user=${target.user}`,
-      ...tlsArgs(target), `--init-command=${init.join('; ')}`,
+      ...tlsArgs(target, caBundle), `--init-command=${init.join('; ')}`,
     ],
     words: [`--execute=${statement}`],
     childEnv: { MYSQL_PWD: password },

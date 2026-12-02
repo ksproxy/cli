@@ -10,6 +10,7 @@ import { NO_CERTIFICATE_WHY } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
+import { testCertificate } from './fixtures/self-signed.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
@@ -507,5 +508,36 @@ test('a real doctor: a TLS failure through a tunnel is named as without one, onc
   }
   assert.equal(/did not answer through the tunnel/.test(proc.stdout.text), false, proc.stdout.text);
   assert.match(proc.stdout.text, /0 of 3 targets OK/);
+  await waitFor(() => pidsOf(w).every((pid) => !alive(pid)), 10000, 'every ssh to end');
+});
+
+test('the extra CAs through a tunnel: the trial, the TLS check of open and a call of a postgres verify target get the bundle, in start and in doctor', async () => {
+  const w = await sqlTunnelWorld({ postgres: [pgTunnelled('oldver', { host: 'old-libpq.example.com', tls: 'verify' })], mysql: [] });
+  const ca = path.join(w.base, 'proxy-root.pem');
+  const until = new Date('2049-12-31T00:00:00Z');
+  fs.writeFileSync(ca, testCertificate({ subject: [['CN', 'Proxy Root CA']], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: until }).cert);
+  const file = path.join(w.env.KSPROXY_CONFIG_DIR, 'inventory.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), extraCaFiles: [ca] }));
+  const tlsModule = () => ({ getCACertificates: () => ['DEFAULT CA'], setDefaultCACertificates: () => {} });
+  const run = launch(w, { pg: ['oldver'] }, { tlsModule: tlsModule() });
+  await ready(run);
+  try {
+    // The stand-in psql fails as a libpq older than 16 only with PGSSLROOTCERT=system: the trial through the tunnel
+    // and the TLS check of open both ran, and both got the bundle.
+    const err = run.proc.stderr.text;
+    assert.match(err, /pg +oldver +OPENING +agent_ro@old-libpq\.example\.com:5433\/shop, read-only, TLS verify with the extra CAs, through bastion1, then 1 jump\n/);
+    assert.match(err, /pg +oldver +UP\n/);
+    assert.equal(w.starts(), 2);
+    const pg = reportOf(await callTool('postgres_query', { target: 'oldver', query: 'select 1' }, w.agentEnv));
+    // The bundle in the session folder, which an answer shows as <ksproxy>/session.
+    assert.ok(fs.existsSync(path.join(w.sessionDir, 'extra-ca-bundle.pem')));
+    assert.equal(pg.env.PGSSLROOTCERT, '<ksproxy>/session/extra-ca-bundle.pem');
+    assert.equal(pg.env.PGHOSTADDR, '127.0.0.1');
+  } finally {
+    await stopWith(run);
+  }
+  const proc = fakeProcess();
+  assert.equal(await main(['doctor', '--pg', 'oldver'], w.env, { process: proc, tlsModule: tlsModule() }), 0, proc.stdout.text);
+  assert.match(proc.stdout.text, /pg +oldver +OK +select 1 answered\n/);
   await waitFor(() => pidsOf(w).every((pid) => !alive(pid)), 10000, 'every ssh to end');
 });

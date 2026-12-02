@@ -13,7 +13,8 @@
     "mongodb": [],
     "kafka": [],
     "mcp": [],
-    "reviewers": {}
+    "reviewers": {},
+    "extraCaFiles": []
   },
   "full": {
     "ssh": [
@@ -154,6 +155,7 @@
         "timeoutSeconds": 30,
         "maxCalls": 50
       }
-    }
+    },
+    "extraCaFiles": []
   }
 }

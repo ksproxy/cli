@@ -684,7 +684,7 @@ test('a server out of reach gives a reason from a fixed list, chosen by the code
   t.after(() => tls.close());
   assert.equal(
     await reasonOf(`https://localhost:${tls.address().port}/mcp`),
-    `${START}: the server's certificate is not trusted (set NODE_EXTRA_CA_CERTS for start to its CA)`,
+    `${START}: the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`,
   );
 
   const closed = http.createServer();

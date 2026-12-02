@@ -64,7 +64,9 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 
 ## What two projects share
 
-Nothing is shared between two project files. A target written in two files is opened twice, once for each running project.
+Nothing is shared between two project files, with one exception. A target written in two files is opened twice, once for each running project.
+
+The exception is the extra CA files. A CA is trusted by the whole process, so when one `start` runs several projects (`--project shop,ops`), the files of every project's `extraCaFiles` and of every `--extra-ca-file` are trusted by all the projects of that run, once. `ksproxy doctor` trusts the files of every inventory it loaded, once, as a `start` of several projects does. A run of one project trusts that project's `extraCaFiles` and the files of the flag. See [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca).
 
 Kubernetes ports are checked across files:
 

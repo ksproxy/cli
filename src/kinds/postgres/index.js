@@ -70,10 +70,13 @@ export function postgresRefusal(words) {
 // psql with fixed options, the statement as the one argument after the last --command, the password in the
 // environment. The settings ride on the startup options and are set again inside the one transaction that wraps
 // every --command, because a connection pooler may drop the startup options without an error. TLS is set in the
-// environment too: PGSSLMODE, and for verify PGSSLROOTCERT, the CA file or system for the CAs of this system. Through
-// a tunnel the port is the tunnel's and PGHOSTADDR is its loopback address, while --host stays the real name, which
-// libpq checks the certificate against.
-export function psqlInvocation(target, statement, { password, timeoutMs, tunnel }) {
+// environment too: PGSSLMODE, and for verify PGSSLROOTCERT, the CA file, else the bundle of the extra CAs (caBundle),
+// which holds the default CAs of the process, the system's CAs and the extra ones, else system for the CAs of this
+// system. Through a tunnel the port is the tunnel's and PGHOSTADDR is its loopback address, while --host stays the
+// real name, which libpq checks the certificate against.
+export function psqlInvocation(target, statement, {
+  password, timeoutMs, tunnel, caBundle,
+}) {
   const readOnly = target.readOnly !== false;
   const options = [
     ...(readOnly ? ['-c default_transaction_read_only=on'] : []),
@@ -99,7 +102,7 @@ export function psqlInvocation(target, statement, { password, timeoutMs, tunnel 
       PGOPTIONS: options.join(' '),
       ...(tunnel === undefined ? {} : { PGHOSTADDR: tunnel.host }),
       PGSSLMODE: SSL_MODES[target.tls],
-      ...(target.tls === 'verify' ? { PGSSLROOTCERT: target.caFile ?? 'system' } : {}),
+      ...(target.tls === 'verify' ? { PGSSLROOTCERT: target.caFile ?? caBundle ?? 'system' } : {}),
     },
   };
 }

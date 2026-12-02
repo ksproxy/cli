@@ -234,7 +234,7 @@ test('no copy, text or listing of the inventory or of its targets holds the rout
   for (const text of texts) {
     for (const part of [...ROUTE_PARTS, 'tunnel']) assert.ok(!text.includes(part), `${part} in ${text}`);
   }
-  assert.deepEqual(Reflect.ownKeys(inventory), [...KINDS.map((kind) => kind.key), 'reviewers']);
+  assert.deepEqual(Reflect.ownKeys(inventory), [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles']);
   assert.deepEqual(Object.getOwnPropertyNames(target), Object.keys(target));
 });
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
+import { sanitizeForTerminal } from './audit.js';
 import { InventoryError, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
 import { liveListener, parseListen, startListener } from './listen.js';
@@ -12,7 +13,7 @@ import {
 import { checkbox } from './select.js';
 import { liveSession } from './session.js';
 import {
-  chooseTargets, credentialVariables, namesByKind, start, withoutVariables,
+  chooseTargets, credentialVariables, namesByKind, start, trustCas, withoutVariables,
 } from './start.js';
 import {
   expiryWarning, newToken, tokenPath, tokenState,
@@ -219,9 +220,10 @@ async function chooseAll(projects, inventories, options, proc, pick, label) {
 }
 
 // Runs every project of plan in this process. plan: projects (names, null for the default), options (as start takes
-// them), listen (the --listen values), newToken, tls (null or the two file names). env is the root env, without a
-// project. host.process is the real process, and the other hooks of host go on to each start. Gives 0 only when every
-// session gave 0, none ended on its own, and the listener, when asked for, started.
+// them), listen (the --listen values), newToken, tls (null or the two file names), extraCaFiles (those of
+// --extra-ca-file). env is the root env, without a project. host.process is the real process, host.tlsModule the tls
+// module of a test, and the other hooks of host go on to each start. Gives 0 only when every session gave 0, none
+// ended on its own, and the listener, when asked for, started.
 export async function startMany(plan, env, host) {
   const { projects, options, listen } = plan;
   const { process: proc } = host;
@@ -241,6 +243,13 @@ export async function startMany(plan, env, host) {
 
   const loaded = checkProjects(projects, env, label);
   if (loaded.error !== undefined) return refuse(loaded.error);
+  // The extra CA files of every project and of --extra-ca-file are trusted once, by the whole process, before anything
+  // opens, each line said as [trust] LINE without a prefix, cleaned by sanitizeForTerminal as start cleans it; no start
+  // below sets them again.
+  const trusted = trustCas([...loaded.inventories.flatMap((inventory) => inventory.extraCaFiles), ...plan.extraCaFiles], {
+    tlsModule: host.tlsModule, say: (line) => complain(`[trust] ${sanitizeForTerminal(line)}`), now: now(),
+  });
+  if (trusted.error !== undefined) return refuse(trusted.error);
   const listening = listen.length === 0 ? { addresses: [], tls: null } : checkListen(plan, env, now, terminal);
   if (listening.error !== undefined) return refuse(listening.error);
   const picked = await chooseAll(projects, loaded.inventories, options, proc, pick, label);
@@ -368,7 +377,14 @@ export async function startMany(plan, env, host) {
         if (readyCount === projects.length) wake();
       };
       return start(picked.chosen[i], withProject(env, project), {
-        ...host, process: wrapper, stop: stopped, secretFiles, ready,
+        ...host,
+        process: wrapper,
+        stop: stopped,
+        secretFiles,
+        ready,
+        extraCasApplied: true,
+        extraCaFiles: plan.extraCaFiles,
+        extraCaResult: trusted.result,
       }).catch((err) => {
         wrapper.stderr.write(`ksproxy: ${err.message}\n`);
         return 1;

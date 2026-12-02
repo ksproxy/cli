@@ -59,6 +59,7 @@ How to read the diagrams:
 - [src/text.js](#srctextjs)
 - [src/token.js](#srctokenjs)
 - [src/tools.js](#srctoolsjs)
+- [src/trust.js](#srctrustjs)
 - [src/kinds/engines/command.js](#srckindsenginescommandjs)
 - [src/kinds/command/index.js](#srckindscommandindexjs)
 - [src/kinds/engines/doctor.js](#srckindsenginesdoctorjs)
@@ -200,7 +201,7 @@ OPENING, UP, SKIPPED, WARN, REVIEW, READY, CLOSING, CLOSED, DOWN and UP in these
 
 #### 2a.1 Start, inventory, existing session
 
-This diagram shows the first steps of start, up to the check for a live session.
+This diagram shows the first steps of start, up to the check for a live session and the extra CA files.
 
 ```mermaid
 flowchart TD
@@ -214,8 +215,16 @@ flowchart TD
     A3b --> A7["liveSession of the session folder, diagram 4"]
     A7 --> A8{"a live session exists?"}
     A8 -->|"yes"| A9["print: a session is already running (pid N), stop it with Ctrl-C in its terminal, exit 1"]
-    A8 -->|"no"| Z1["continues in: 2a.2, clearing the stale state"]
+    A8 -->|"no"| T1{"host.extraCasApplied: startMany trusted the extra CA files of all its projects once already?"}
+    T1 -->|"yes"| T2["trusted: host.extraCaResult, nothing is read or set here,<br/>undefined when a caller sets only the flag, which writeBundle takes as no bundle"]
+    T1 -->|"no"| T3["trustCas of the extraCaFiles of the inventory, then host.extraCaFiles, those of --extra-ca-file, none when not given,<br/>each line cleaned by sanitizeForTerminal and printed as [trust] LINE, with host.tlsModule, the real node:tls when not given, and the clock"]
+    T3 --> T4{"an error?"}
+    T4 -->|"yes"| T5["print it, such as extra CA file PATH: cannot be read, exit 1, nothing to clean, nothing opened"]
+    T4 -->|"no: trusted, null without any file, else the default CAs of before, the system's CAs and the certificates"| Z1["continues in: 2a.2, clearing the stale state"]
+    T2 --> Z1
 ```
+
+Without any extra CA file, neither in the inventory nor on the command line, `trustCas` touches nothing and prints nothing, so a start runs as before. A file named in both places is read once, under the text the inventory gives. The lines say what is trusted until when, such as `[trust] extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, with `, expired` or `, expires within 30 days` at the end when it applies: see `trustLines` in `src/trust.js`. Each line goes through `sanitizeForTerminal` of `src/audit.js` first, since the name of a certificate comes from its file: a control character or a bidi mark in it, such as U+009B or U+202E, is shown as its code, `\u009b` or `\u202e`. Any other error than a `TrustError`, such as one of the `tls` module, is not caught: start rejects, as for an error that is not an `InventoryError` above.
 
 #### 2a.2 Clearing the stale state
 
@@ -242,26 +251,30 @@ flowchart TD
     Y2["comes from: 2a.2, the state is clear"] --> A16["chooseTargets: flags, or the picker, see start.js"]
     A16 --> A17{"error?"}
     A17 -->|"yes"| A18["print the error, exit 1"]
-    A17 -->|"no"| A16p["otherInventories, read once, then everySecretFile of the inventory and of them, then host.secretFiles when startMany gives it,<br/>and usedPorts: the ports of every other inventory file and live session, see src/projects.js"]
+    A17 -->|"no"| A16p["otherInventories, read once, then everySecretFile of the inventory and of them, then host.secretFiles when startMany gives it,<br/>then the path of each of host.extraCaFiles, the files of --extra-ca-file, and usedPorts: the ports of every other inventory file and live session, see src/projects.js"]
     A16p --> A19{"no target selected in any kind?"}
     A19 -->|"yes"| A20["print nothing selected, exit 1"]
     A19 -->|"no"| A21["ensureStateDir, then ensureDir of the socket, session and logs folders, each mode 0700:<br/>for a project the root and root/p are made private too, see start.js"]
     A21 --> A22["adoptOldLogs: for audit.log.1, then audit.log, in the session folder (files only):<br/>audit.log is renamed to logs/audit.log when that does not exist, any other one is moved to logs/audit-YYYYMMDD-HHMMSS.log named after its modification time,<br/>failures ignored, then only the newest 5 rotated files stay"]
     A22 --> A22a["emptyDirectory of the session folder, keeping nothing"]
     A22a --> A23["rotateAudit: logs/audit.log over 5 MiB is renamed to audit-YYYYMMDD-HHMMSS.log and the newest 5 rotated files stay, a failure is ignored"]
-    A23 --> A24["prepare of each kind in list order that has it: the ssh socket of each ssh target, then the tunnel socket of each selected cluster with a tunnel,<br/>then reviewSocketPath once when any selected target has a review,<br/>then callSocketPath once when any selected target is of a brokered kind,<br/>then routesOf the selection and sharedMasters of env, and checkRouteSockets: the tnl socket of the first server of each route"]
+    A23 --> A23b["extraCaBundle: writeBundle of the session folder and trusted.result, see src/trust.js:<br/>the bundle of the extra CAs for psql and mysql, mode 0600, before any target opens,<br/>or null and nothing written when trusted.result is null or undefined: no extra CA file"]
+    A23b --> A24["prepare of each kind in list order that has it: the ssh socket of each ssh target, then the tunnel socket of each selected cluster with a tunnel,<br/>then reviewSocketPath once when any selected target has a review,<br/>then callSocketPath once when any selected target is of a brokered kind,<br/>then routesOf the selection and sharedMasters of env, and checkRouteSockets: the tnl socket of the first server of each route"]
     A24 --> A25{"a socket path over its limit: 83 bytes for an ssh, tunnel or tnl socket, 100 for the others, or two first servers on one socket?"}
     A25 -->|"yes"| A26["print the first error: socket path too long (N bytes, limit 83 or 100): PATH, set KSPROXY_STATE_DIR to a shorter directory, and for a project: or use a shorter project name, or for two first servers on one socket: the shared connections to both would use the same socket, exit 1, nothing opened"]
     A25 -->|"no"| A27["open the targets kind by kind, diagram 2b"]
     A16 -->|"it throws"| A16x["ERROR: not caught by the run, cleanup, start rejects, runCli prints ksproxy: MESSAGE, exit 1, no CLOSING or CLOSED"]
     A21 -->|"a folder cannot be created"| A16x
+    A23b -->|"the bundle cannot be written"| A16x
 ```
 
-The exact texts behind the two labels that had to drop a semicolon: `a session is already running (pid N); stop it with Ctrl-C in its terminal` and `socket path too long (N bytes, limit 100): PATH; set KSPROXY_STATE_DIR to a shorter directory`, with `limit 83` for an ssh or tunnel socket, which for a project ends with ` or use a shorter project name`. The picker (`chooseTargets`) and the folder step (`ensureDir`) run before the `try` block that guards the opening, so an error thrown there leaves through `start` and `runCli` and prints no CLOSING or CLOSED line.
+The exact texts behind the two labels that had to drop a semicolon: `a session is already running (pid N); stop it with Ctrl-C in its terminal` and `socket path too long (N bytes, limit 100): PATH; set KSPROXY_STATE_DIR to a shorter directory`, with `limit 83` for an ssh or tunnel socket, which for a project ends with ` or use a shorter project name`. The picker (`chooseTargets`), the folder step (`ensureDir`) and `writeBundle` run before the `try` block that guards the opening, so an error thrown there leaves through `start` and `runCli` and prints no CLOSING or CLOSED line; the cleanup still runs, and removes the bundle when it was written.
+
+The bundle of the extra CAs, `extra-ca-bundle.pem`, holds the default CAs of the process as they were before the extra CAs were set, then the system's CAs, then the extra ones, each once (see `bundleText` in `src/trust.js`); only a `postgres` or `mysql` target with `"tls": "verify"` and no `caFile` of its own uses it (see `src/kinds/engines/sql-service.js`). Under `startMany` `trusted.result` is `host.extraCaResult`, so each project's start writes the same bundle into its own session folder. It is written after `emptyDirectory` of the session folder, which removes one that a killed run left, and it lives in the state folder, which no local target can reach.
 
 ### 2b. Opening the targets, kind by kind
 
-The kinds are walked in list order (ssh, kubernetes, local, then the brokered kinds), and inside a kind its selected targets in inventory order, one at a time. The log label is the kind's label (`ssh`, `kube`, `loc`, `http` and so on). The secret files are `secretFilesOf` of the whole inventory, every entry and not only the selected ones, then those that every other inventory file names (`everySecretFile` in `src/projects.js`): today the kubeconfig of every cluster entry and the client file of every Kafka entry. When another inventory file cannot be read, `secretFilesProblem` is set and every local target is refused by its `open` with it.
+The kinds are walked in list order (ssh, kubernetes, local, then the brokered kinds), and inside a kind its selected targets in inventory order, one at a time. The log label is the kind's label (`ssh`, `kube`, `loc`, `http` and so on). The secret files are `secretFilesOf` of the whole inventory, every entry and not only the selected ones, then those that every other inventory file names (`everySecretFile` in `src/projects.js`): today the kubeconfig of every cluster entry, the client file of every Kafka entry and the extra CA files of every inventory file. The files of `--extra-ca-file` come last (`host.extraCaFiles`). When another inventory file cannot be read, `secretFilesProblem` is set and every local target is refused by its `open` with it.
 
 ```mermaid
 flowchart TD
@@ -274,7 +287,7 @@ flowchart TD
     B4 --> B16
     B16 --> B17{"a rule at index N has a warning? ruleWarnings of the kind when it has one, else ruleWarning"}
     B17 -->|"yes"| B18["WARN: allow[N]: the warning, one line per such rule: this pattern can be very slow on some inputs,<br/>or for a SQL kind also: a star matches one value here, write backslash star for the SQL star,<br/>and a star after from, join, into, update, table or describe can never match"]
-    B17 -->|"no"| B5["OPENING with openingMessage of the kind"]
+    B17 -->|"no"| B5["OPENING with openingMessage of the kind, of the target and the context of open"]
     B18 --> B5
     B5 --> B5p{"portProblem of the kind, the target and the used ports, only a kind that has ports, today kubernetes?"}
     B5p -->|"another file cannot be read, or a port of the target is named in another file or live session"| B5q["SKIPPED: cannot read FILE to check its ports, or port N is also used by WHERE, give each project its own port, open is not called"]
@@ -298,7 +311,7 @@ flowchart TD
     B5a["after the OPENING line"] --> B5s["readSecrets: nothing for a kind without secrets, else each env name of secrets from the values held at start,<br/>then each file it names, read with one trailing newline dropped"]
     B5s --> B5t{"a variable unset or empty, a file that cannot be read, or one that is empty?"}
     B5t -->|"yes, open is not called"| B11
-    B5t -->|"no: open gets env, the session folder, the secret files and their problem, what prepare gave, the secrets,<br/>signal, which fires when a stop is asked, and say, a line about the target on stderr, see openTarget in src/start.js"| B5k{"kind?"}
+    B5t -->|"no: open gets env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave, the secrets,<br/>signal, which fires when a stop is asked, and say, a line about the target on stderr, see openTarget in src/start.js"| B5k{"kind?"}
     B5k -->|"ssh"| B6["the host, then 1 jump or then N jumps when the target has jumps,<br/>open: openMaster on the prepared socket ssh-NAME, to the host only, the jumps are not tried"]
     B5k -->|"kubernetes"| K6["port PORT, open: openCluster"]
     B5k -->|"local"| L6["the folder, open: secretFilesProblem first, then the folder checks of the local kind, awaited like every open"]
@@ -495,12 +508,14 @@ flowchart TD
     K7 --> K7a["closeAll of the shared connections of the service tunnels, one at a time, each after its open ended"]
     K7a --> K8{"this run owns the state?"}
     K8 -->|"no"| K10["CLOSED: N calls, ok, failed and denied counts, once and only after CLOSING"]
-    K8 -->|"yes"| K9["clearSession removes session.json, emptyDirectory of the socket folder"]
-    K9 --> K10
+    K8 -->|"yes"| K9["clearSession removes session.json"]
+    K9 -->|"OK, or it throws: the error is ignored"| K9a["removeBundle removes the bundle of the extra CAs, see src/trust.js, and never throws"]
+    K9a --> K9b["emptyDirectory of the socket folder"]
+    K9b --> K10
     K10 --> K11["remove every signal and stream handler, return the exit code"]
 ```
 
-An exit before READY that is not caused by a stop (an inventory error, an existing session, nothing selected, a socket path too long, nothing opened) also runs cleanup, but prints no CLOSING or CLOSED line.
+An exit before READY that is not caused by a stop (an inventory error, an existing session, nothing selected, a socket path too long, nothing opened) also runs cleanup, but prints no CLOSING or CLOSED line. A run that owns the state removes the bundle of the extra CAs in every case: a `clearSession` that throws does not stop it, and `removeBundle` never throws, and a bundle that a killed run left goes with the `emptyDirectory` of the session folder at the next start.
 
 ## 4. A stale session left by a killed run
 
@@ -1636,7 +1651,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, or `--listen`, runs `startMany` of `src/start-many.js`. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, or `--listen`, runs `startMany` of `src/start-many.js`. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know.
 
 ### main and runCli
 
@@ -1672,10 +1687,10 @@ flowchart TD
     M8["parseStartArgs of the arguments left, the number of projects, and the command: start or doctor"] --> M9{"error?"}
     M9 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
     M9 -->|"no"| MD{"doctor?"}
-    MD -->|"yes"| MX["doctor with the projects, the options, the listen values, newToken, tls and the target names,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/doctor.js"]
+    MD -->|"yes"| MX["doctor with the projects, the options, the listen values, newToken, tls, the target names and extraCaFiles,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/doctor.js"]
     MD -->|"no, start"| MS{"one project and no --listen value?"}
-    MS -->|"yes"| M10["start with the options and the project environment, exactly as before, its result is the exit code"]
-    MS -->|"no"| MM["startMany with the projects, the options, the listen values, newToken and tls,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/start-many.js"]
+    MS -->|"yes"| M10["start with the options and the project environment, exactly as before,<br/>and host with extraCaFiles, the files of --extra-ca-file, its result is the exit code"]
+    MS -->|"no"| MM["startMany with the projects, the options, the listen values, newToken, tls and extraCaFiles,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/start-many.js"]
 ```
 
 ```mermaid
@@ -1720,22 +1735,21 @@ flowchart TD
 
 ### startUsage
 
-This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, log and mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, and has the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)` after `--version`. After the start lines and their text come two more start lines, `START_MANY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`.
+This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, log and mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, and has the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)` after `--version`. After the start lines and their text come two more start lines, `START_MANY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today the line of `--project` is full, so it has a line of its own, and `start ... --listen` and `doctor ...` take it as part of `start ...`.
 
 ```mermaid
 flowchart TD
     U1["startUsage"] --> U2["each kind that has a flag, flaggedKinds, in list order gives its flag, then a,b at an even index or x,y at an odd one,<br/>a kind without a flag shows nothing on these lines"]
     U2 --> U3["the first line: two spaces, start, the flags of the kinds that are not brokered, then --all and -v or --verbose"]
-    U3 --> U4{"next brokered kind?"}
-    U4 -->|"none left"| U11["the item [--project NAME] comes last and is placed by the same wrapping rule"]
-    U11 --> U7{"a line in progress?"}
-    U4 -->|"yes"| U5{"a line in progress, and eight spaces, it, a space and this flag over 78 characters?"}
+    U3 --> U4{"next item: the flag of each brokered kind in list order, then [--project NAME], then [--extra-ca-file FILE]..."}
+    U4 -->|"none left"| U7{"a line in progress?"}
+    U4 -->|"an item"| U5{"a line in progress, and eight spaces, it, a space and this item over 78 characters?"}
     U5 -->|"yes"| U6["that line, after eight spaces, is done, a new line starts"]
-    U5 -->|"no"| U8["the flag joins the line in progress"]
+    U5 -->|"no"| U8["the item joins the line in progress"]
     U6 --> U8
     U8 --> U4
     U7 -->|"yes"| U9["it is the last line, after eight spaces"]
-    U7 -->|"no"| U10["OK: the lines joined, today the first line and two lines with the flags of the brokered kinds"]
+    U7 -->|"no"| U10["OK: the lines joined, today the first line, two lines with the flags of the brokered kinds and --project,<br/>and the line of --extra-ca-file"]
     U9 --> U10
     K1["checkKinds"] --> K2["cliName of each kind in list order: its flag, or the key of a kind without one, joined by a bar, between angle brackets"]
     K3["checkUsage"] --> K4["two spaces, check and [--project NAME], then on new lines after eight spaces: checkKinds, then name and command"]
@@ -1744,7 +1758,7 @@ flowchart TD
 
 ### parseStartArgs
 
-`parseStartArgs` takes the arguments left, the number of projects and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before. `VALUE_FLAG` matches the three options that take one value.
+`parseStartArgs` takes the arguments left, the number of projects and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before; so do the `extraCaFiles` of `--extra-ca-file`. `VALUE_FLAG` matches the four options that take one value, and `VALUE_NEEDS` says what each needs.
 
 #### parseStartArgs, one argument
 
@@ -1756,15 +1770,8 @@ flowchart TD
     P4 -->|"yes"| P5["verbose"]
     P4 -->|"no"| PN{"--new-token?"}
     PN -->|"yes"| PT["newToken"]
-    PN -->|"no"| V1{"--listen, --tls-cert or --tls-key, VALUE_FLAG, alone or with an equals sign and value?"}
-    V1 -->|"yes"| V2["the value: after the equals sign, else the next argument, which is consumed"]
-    V2 --> V3{"no value, or an empty one?"}
-    V3 -->|"yes"| E3["ERROR: --listen needs HOST:PORT, or --tls-cert needs a file, or --tls-key needs a file"]
-    V3 -->|"no"| V4{"--listen?"}
-    V4 -->|"yes"| V5["append it to the listen values: --listen may be given many times"]
-    V4 -->|"no"| V6{"that TLS file given already?"}
-    V6 -->|"yes"| E4["ERROR: --tls-cert given twice, or --tls-key given twice"]
-    V6 -->|"no"| V7["keep the file name"]
+    PN -->|"no"| V1{"--listen, --tls-cert, --tls-key or --extra-ca-file, VALUE_FLAG, alone or with an equals sign and value?"}
+    V1 -->|"yes"| V2["continues in: parseStartArgs, a value"]
     V1 -->|"no"| P6{"the flag of a kind that has one, flaggedKinds, alone or with an equals sign and value? A kind without a flag gives no option"}
     P6 -->|"no"| PW{"the command is doctor, and the word does not start with a dash?"}
     PW -->|"yes"| PX["a target name: append it to the names"]
@@ -1775,11 +1782,31 @@ flowchart TD
     P9 --> P10["append to that kind's list, which now counts as given even when empty"]
 ```
 
+#### parseStartArgs, a value
+
+```mermaid
+flowchart TD
+    V1["--listen, --tls-cert, --tls-key or --extra-ca-file, VALUE_FLAG"] --> V2["the value: after the equals sign, else the next argument, which is consumed"]
+    V2 --> V3{"no value, or an empty one?"}
+    V3 -->|"yes"| E3["ERROR: FLAG needs what VALUE_NEEDS names: --listen needs HOST:PORT,<br/>--tls-cert or --tls-key needs a file, --extra-ca-file needs a path"]
+    V3 -->|"no"| V4{"which flag?"}
+    V4 -->|"--listen"| V5["append it to the listen values: --listen may be given many times"]
+    V4 -->|"--extra-ca-file"| X1["extraCaFile of the value: absolutePath of src/checks.js with where --extra-ca-file, ~/ expanded"]
+    X1 --> X2{"neither absolute nor after ~/?"}
+    X2 -->|"yes"| E5["ERROR: --extra-ca-file: must be an absolute path or start with ~/"]
+    X2 -->|"no"| X3["append written, the value as given, and path, the absolute path normalised by path.resolve,<br/>to extraCaFiles: it may be given many times, and a file named twice is read once later, by readExtraCas"]
+    V4 -->|"--tls-cert or --tls-key"| V6{"that TLS file given already?"}
+    V6 -->|"yes"| E4["ERROR: --tls-cert given twice, or --tls-key given twice"]
+    V6 -->|"no"| V7["keep the file name"]
+```
+
+The exact text of the refused path ends in `start with "~/"`, as for `caFile` and the inventory's `extraCaFiles`. A path that is absolute or after `~/` is not read here: `start`, `startMany` and `doctor` read it with the files of the inventory, before anything opens.
+
 #### parseStartArgs, the end
 
 ```mermaid
 flowchart TD
-    Y1["after each argument that gave no error: all, verbose, newToken, a listen value, a TLS file or a kind list"] --> P11{"more arguments?"}
+    Y1["after each argument that gave no error: all, verbose, newToken, a listen value, a TLS file, an extra CA file or a kind list"] --> P11{"more arguments?"}
     P11 -->|"yes"| Y2["the next one, see parseStartArgs, one argument"]
     P11 -->|"no"| C1{"no listen value, but --new-token, --tls-cert or --tls-key?"}
     C1 -->|"yes"| E5["ERROR: --new-token, --tls-cert and --tls-key work only with --listen"]
@@ -1789,7 +1816,7 @@ flowchart TD
     C3 -->|"yes"| E7["ERROR: --FLAG names targets of one project, use it with a single --project"]
     C3 -->|"no"| C4{"more than one project, and a target name given, only doctor takes them?"}
     C4 -->|"yes"| E8["ERROR: NAMES_OF_ONE, target names belong to one project, use them with a single --project"]
-    C4 -->|"no"| P12["OK: options, one list per kind flag that was given and null for the others, all, verbose.<br/>Apart from them: the listen values, newToken, tls, null or the cert and key file names, and names, empty for start"]
+    C4 -->|"no"| P12["OK: options, one list per kind flag that was given and null for the others, all, verbose.<br/>Apart from them: the listen values, newToken, tls, null or the cert and key file names, names, empty for start,<br/>and extraCaFiles, the entries of --extra-ca-file in order, empty when not given"]
 ```
 
 The exact texts behind the last two errors: `--ssh names targets of one project; use it with a single --project`, with the flag that was given, and `target names belong to one project; use them with a single --project`. Every error here is a usage error: the message, then the usage on stderr, exit 2. For `start` a plain word is refused as before (`unknown option for start: WORD`); for `doctor` it is a target name, and an unknown option reads `unknown option for doctor: ARG`. A kind without a flag puts nothing into the options and nothing into the pattern of the kind flags, so `--undefined` and `--KEY` of such a kind are unknown options; its targets are chosen with the picker or `--all`, and in `doctor` by their names.
@@ -2061,16 +2088,17 @@ The lines are those of the kinds: today only the kubernetes kind gives one, `clo
 
 ## src/doctor.js
 
-Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed: `the first server HOST failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. `doctor` skips a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`, `parseAddresses`, `readTls`, `listenerProblem`, `tokenProblem`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. It never runs the picker, never makes or changes a token, and writes no session file, agent file, call socket or audit entry.
+Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed: `the first server HOST failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. `doctor` skips a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`, `parseAddresses`, `readTls`, `listenerProblem`, `tokenProblem`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. The extra CA files are trusted with `trustCas` of `src/start.js`, as `start` trusts them. It never runs the picker, never makes or changes a token, and writes no session file, agent file, call socket or audit entry.
 
 Where the files go: a kind puts its sockets and proxy pid files in the socket folder and the kubernetes kind its log in the session folder, both built on `stateDir`. For each project, `doctor` makes a temporary folder `d-XXXXXX` with an owner record inside the root state folder (`makeDoctorFolder` of `src/doctor-folder.js`) and gives the kinds an env whose `STATE_FOLDER` (see `src/paths.js`) is that folder: the sockets go to `d-XXXXXX/s`, the kube logs to `d-XXXXXX/session`. `rootStateDir` and `configDir` stay the real ones, so the folder checks of the local and command kinds are those of `start`, and every local target refuses a path inside the root state folder, the temporary one included. The folder is removed when the project is done, after a stop too; a doctor killed with SIGKILL leaves it, and the next `doctor` or `start` cleans it up (`reapDoctorFolders`). Inside the root state folder its socket paths are about as long as those of `start`; the system's temporary folder is long on macOS and would push an ssh socket over its 83 bytes.
 
-Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a `formatSaidLine` line among the lines of its project, never clipped, with every value that is hidden in the other lines hidden. With several projects each line of a project starts with `[NAME] ` (a `LineStream` of `src/start-many.js`, `nameOf`); the lines of `--listen` and the last line have no prefix. The kind column is two dashes for a check that is not a target, and the target column names the check:
+Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a `formatSaidLine` line among the lines of its project, never clipped, with every value that is hidden in the other lines hidden. With several projects each line of a project starts with `[NAME] ` (a `LineStream` of `src/start-many.js`, `nameOf`); the `extra CAs` line and the `leftovers` lines, which go to stdout for the whole run, the lines of `--listen` and the last line have no prefix. The kind column is two dashes for a check that is not a target, and the target column names the check:
 
 | Column | OK text | FAIL text |
 | --- | --- | --- |
 | `inventory` | `loaded FILE` | the InventoryError of `start` |
 | `session` | `no session is running` | `runningText`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status` |
+| `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file ~/certs/proxy-root.pem: cannot be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
 | `leftovers`, only after a killed doctor | each line of `reapDoctorFolders`, such as `closed 1 proxy process(es) left by an earlier run` | none |
 | `listen`, one per value | the value | the parse error of `start`, or `cannot listen on HOST:PORT: MESSAGE` |
 | `tls`, with the two files | `the certificate and the key work together` | the text of `start` |
@@ -2082,17 +2110,18 @@ Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as O
 
 ```mermaid
 flowchart TD
-    D1["doctor of plan, env without a project, host: checkMs is CHECK_MS, 30 s, unless host.limits names it,<br/>now is host.now, else the clock, the time of the token check"] --> D2["add the handlers: SIGINT, SIGTERM, SIGHUP, uncaughtException, unhandledRejection, an error of stdout"]
+    D1["doctor of plan, env without a project, host: checkMs is CHECK_MS, 30 s, unless host.limits names it,<br/>now is host.now, else the clock, the time of the token check and of the extra CA lines"] --> D2["add the handlers: SIGINT, SIGTERM, SIGHUP, uncaughtException, unhandledRejection, an error of stdout"]
     D2 --> D3["1: loadProject of each project in order, one inventory line each"]
     D3 --> D4["2: runningSession of each project in order, one session line each"]
     D4 --> D7["credentials: the variables of every loaded inventory, credentialVariables"]
-    D7 --> D7a["reapDoctorFolders of env without them and the pid of the process, see src/doctor-folder.js:<br/>an OK leftovers line for each line it gives"]
+    D7 --> DT["the extra CAs, see below: one line when any extra CA file is named"]
+    DT --> D7a["reapDoctorFolders of env without them and the pid of the process, see src/doctor-folder.js:<br/>an OK leftovers line for each line it gives"]
     D7a --> D5{"a --listen value?"}
     D5 -->|"yes"| D6["the listen checks, 3 to 7, see below"]
     D5 -->|"no"| D8
     D6 --> D8{"next project, in order?"}
     D8 -->|"a stop was asked"| D11
-    D8 -->|"its inventory loaded and no session of it runs"| D9["check the project, see below"]
+    D8 -->|"its inventory loaded, no session of it runs, and the extra CAs gave no error: an expired CA is no error"| D9["check the project, see below"]
     D8 -->|"else"| D8
     D9 --> D8
     D8 -->|"none left"| D11{"a stop was asked?"}
@@ -2108,6 +2137,26 @@ flowchart TD
 ```
 
 A usage error never reaches `doctor`: `main` gives 2 for it, after the usage.
+
+### The extra CAs
+
+This diagram shows how `doctor` trusts the extra CA files, once for the whole run and before anything opens, as a start of several projects does: the CA is trusted by the process, so every project's targets are checked with all of them.
+
+```mermaid
+flowchart TD
+    C1["the extraCaFiles of every inventory that loaded, in the order of the projects, then plan.extraCaFiles, those of --extra-ca-file"] --> C2["trustCas of them, see src/start.js, with host.tlsModule, the real node:tls when not given,<br/>say keeping each line, and now: one time, host.now, else the clock"]
+    C2 --> C3{"what it gives?"}
+    C3 -->|"result null: no extra CA file anywhere"| C4["no line, and the tls module is not touched"]
+    C3 -->|"a result: before, the system's CAs and the certificates"| C8{"hasExpired of a certificate at that same time, see src/trust.js?"}
+    C8 -->|"no, an end within 30 days included"| C5["OK extra CAs: the lines, joined by a semicolon and a space"]
+    C8 -->|"yes"| C9["FAIL extra CAs: the same lines, the expired one ending in , expired,<br/>the FAIL makes doctor give 1"]
+    C3 -->|"an error, the text of a TrustError, with no result: undefined, which is not null, so it has a line"| C6["FAIL extra CAs: the text, and no project is checked:<br/>the last line is 0 of 0 targets OK, exit 1"]
+    C2 -->|"throws an error that is not a TrustError, such as one of the tls module"| C10["doctor rejects with it before the leftovers, listen and target lines, and finally removes every handler"]
+    C5 --> C7["each project checked with the result: the paths of plan.extraCaFiles join its secret files, as start adds them,<br/>and the bundle of the result is written in its temporary folder, see Checking a project"]
+    C9 --> C7
+```
+
+The extra CA files of the inventories are among the secret files already (`everySecretFile`). The listen checks still run after a FAIL line: they open no target. An expired CA is a FAIL because Node refuses an expired root, so a target behind the proxy fails too; the CAs were set all the same, so the targets are checked and show it. `start` does not stop for it: it prints the `[trust]` line that ends in `, expired` and goes on.
 
 ### The listen checks
 
@@ -2148,7 +2197,7 @@ flowchart TD
     P3 -->|"yes"| P4["FAIL targets: the error, nothing of this project opens"]
     P3 -->|"no"| P5{"nothing selected?"}
     P5 -->|"yes"| P6["FAIL targets: nothing selected"]
-    P5 -->|"no"| P7["M grows by the selected targets.<br/>otherInventories, everySecretFile and usedPorts, as start does, and the TLS key file when given, as startMany adds it"]
+    P5 -->|"no"| P7["M grows by the selected targets.<br/>otherInventories, everySecretFile and usedPorts, as start does, the TLS key file when given, as startMany adds it,<br/>and the paths of plan.extraCaFiles, the files of --extra-ca-file, as start adds them"]
     P7 --> P8["bare: the env of the project without the variables of every loaded inventory"]
     P8 --> P7a["routes: routesOf the selection, before anything is made"]
     P7a --> P9{"prepareTargets of the selection with bare, the paths start would use, throws?"}
@@ -2159,15 +2208,17 @@ flowchart TD
     P9a -->|"no"| P11["makeDoctorFolder of env and the pid of the process: the folder d-XXXXXX in the root state folder, with its owner record"]
     P10a --> P11
     P11 --> P11a["openEnv: bare with STATE_FOLDER set to that folder, sharedMasters of openEnv for this project's run"]
-    P11a --> P12["ensureDir of the s and session folders of openEnv"]
+    P11a --> P12["ensureDir of the s and session folders of openEnv, then extraCaBundle: writeBundle of that session folder and the result of trustCas,<br/>the bundle of the extra CAs, mode 0600, or null and nothing written without any extra CA file"]
     P12 --> P13{"prepareTargets of the selection with openEnv, then checkRouteSockets, throws?"}
     P13 -->|"yes"| P14["FAIL sockets: its message, no target of this project opens"]
     P13 -->|"no"| P15{"next selected target, kinds in list order?"}
-    P15 -->|"a stop was asked, or none left"| P16["closeAll of the shared connections, then remove the temporary folder, in every case"]
-    P15 -->|"yes"| P17["before the first target with a route, openFirstServers as start does, a stop there leaves the loop.<br/>Check the target, see below, with the context of start: openEnv, its session folder, the secret files, their problem,<br/>what prepare gave, and the tunnel parts route, masters and stepMs for a target with a route"]
+    P15 -->|"a stop was asked, or none left"| P16["closeAll of the shared connections, then remove the temporary folder, the bundle with it, in every case"]
+    P15 -->|"yes"| P17["before the first target with a route, openFirstServers as start does, a stop there leaves the loop.<br/>Check the target, see below, with the context of start: openEnv, its session folder, the secret files, their problem,<br/>extraCaBundle, what prepare gave, and the tunnel parts route, masters and stepMs for a target with a route"]
     P17 --> P15
     P14 --> P16
 ```
+
+The bundle is that of `start` (see `writeBundle` in `src/trust.js`), with the same default CAs, system's CAs and extra CAs, so a `postgres` or `mysql` target that uses it is checked as `start` would open it. It lives in the session folder of the temporary folder, `d-XXXXXX/session`, never in that of `start`, and the `finally` that removes the temporary folder removes it, after a stop too.
 
 ### Checking a target
 
@@ -2343,7 +2394,7 @@ flowchart TD
 
 ## src/inventory.js
 
-Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field; `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target".
+Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field; `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files.
 
 ### sampleInventory
 
@@ -2371,18 +2422,42 @@ flowchart TD
     L3 -->|"yes"| V1["validateInventory"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
-    V2 -->|"yes"| V3{"only the key of each kind in the list (all twelve) and reviewers?"}
+    V2 -->|"yes"| V3{"only the key of each kind in the list (all twelve), reviewers and extraCaFiles?"}
     V3 -->|"no"| E5["ERROR: unknown key"]
     V3 -->|"yes"| V4{"the key of each kind in the list absent or an array?"}
     V4 -->|"no"| E6["ERROR: KIND must be an array"]
-    V4 -->|"yes"| V7["reviewers first, see the reviewers diagram below"]
+    V4 -->|"yes"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below"]
     V7 --> V5["for each kind in list order and each of its entries: checkCommon, then maxOutputKiB, the same for every kind"]
     V5 --> V8{"maxOutputKiB absent, or checkInteger: an integer from DEFAULT_OUTPUT_KIB, 256, to MAX_OUTPUT_KIB, 4096?"}
     V8 -->|"no"| E8["ERROR: KIND NAME: maxOutputKiB: must be an integer from 256 to 4096"]
     V8 -->|"yes"| V10["takeTunnel, see the tunnel diagram below"]
     V10 --> V9["the validate of that kind on the entry without maxOutputKiB and tunnel, each review checked against the reviewers,<br/>ports checked across the whole file, then maxOutputKiB added to the target when it was given, then the route kept"]
-    V9 --> V6["OK: one list per kind in list order, and the reviewers, the routes kept beside this inventory"]
+    V9 --> V6["OK: one list per kind in list order, the reviewers and extraCaFiles, the routes kept beside this inventory"]
 ```
+
+### checkExtraCaFiles
+
+```mermaid
+flowchart TD
+    C1["checkExtraCaFiles of the extraCaFiles value, after the reviewers"] --> C2{"absent?"}
+    C2 -->|"yes"| C3["OK: an empty list, nothing else changes"]
+    C2 -->|"no"| C4{"a list?"}
+    C4 -->|"no"| E1["ERROR: inventory: extraCaFiles: must be a list of paths"]
+    C4 -->|"yes"| C5{"empty?"}
+    C5 -->|"yes"| E2["ERROR: inventory: extraCaFiles: must name at least one file"]
+    C5 -->|"no"| C6["next entry N, in order"]
+    C6 --> C7["absolutePath at inventory: extraCaFiles of N, in the src/checks.js section, then path.resolve"]
+    C7 -->|"not a text, or empty"| E3["ERROR: inventory: extraCaFiles of N: must be a non-empty path"]
+    C7 -->|"neither absolute nor after ~/"| E4["ERROR: inventory: extraCaFiles of N: must be an absolute path or start with ~/"]
+    C7 -->|"OK"| C8{"an earlier entry M gave the same path?"}
+    C8 -->|"yes"| E5["ERROR: inventory: extraCaFiles of N: names the same file as extraCaFiles of M"]
+    C8 -->|"no"| C9["written: the text as written, for the messages, path: the absolute path"]
+    C9 --> C10{"more entries?"}
+    C10 -->|"yes"| C6
+    C10 -->|"no"| C11["OK: the list of written and path, kept on the inventory as extraCaFiles"]
+```
+
+The real texts write the position in square brackets, `extraCaFiles[1]`, and the second refusal ends in `start with "~/"`. The files are not read here: `readExtraCas` in `src/trust.js` reads them, and `everySecretFile` in `src/projects.js` keeps local targets away from them.
 
 ### The tunnel of an entry: takeTunnel and tunnelProblem
 
@@ -5321,7 +5396,7 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/projects.js
 
-What one command needs to know of the other inventory files and the other live sessions. `liveSessions` gives every live session, for `ksproxy status` and for the ports; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, and `everySecretFile` adds them to the files of this command's inventory for the local targets, in `start` and in `ksproxy check`. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON.
+What one command needs to know of the other inventory files and the other live sessions. `liveSessions` gives every live session, for `ksproxy status` and for the ports; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files and their extra CA files, which `extraCaFilesOf` gives, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON.
 
 ### liveSessions
 
@@ -5397,18 +5472,26 @@ So the first place that names a port is the one a message names: the default fil
 flowchart TD
     S1["otherSecretFiles of the other inventories"] --> S2["for each kind in list order that has secretFiles, and each other file in order"]
     S2 --> S3["secretFiles of the kind for entriesOf of that file and the key of the kind"]
-    S3 --> S4{"a text?"}
+    S3 --> S9["then extraCaFilesOf of each other file in order, see the next diagram"]
+    S9 --> S4{"each value a text?"}
     S4 -->|"no, such as a missing field"| S5["dropped"]
     S4 -->|"yes"| S6["expandHome of it"]
     S6 --> S7{"an absolute path?"}
     S7 -->|"no, such as a relative or empty path"| S5
     S7 -->|"yes"| S8["kept, normalised by path.resolve"]
-    A1["everySecretFile of the inventory of this command and the other inventories"] --> A2["files: secretFilesOf of the inventory, as before projects, then otherSecretFiles"]
+    A1["everySecretFile of the inventory of this command and the other inventories"] --> A2["files: secretFilesOf of the inventory, as before projects,<br/>then the path of each of its extraCaFiles, then otherSecretFiles"]
     A2 --> A3{"unreadable is set?"}
     A3 -->|"yes"| A4["problem: cannot read FILE to protect the files it names"]
     A3 -->|"no"| A5["problem: null"]
     A4 --> A6["start gives files and problem to open and record, ksproxy check to forCheck:<br/>the local kind refuses every folder while problem is set"]
     A5 --> A6
+```
+
+```mermaid
+flowchart TD
+    X1["extraCaFilesOf of a value read as JSON, not checked"] --> X2{"an object whose extraCaFiles is a list?"}
+    X2 -->|"yes"| X3["every item of that list, whatever it is: otherSecretFiles keeps only the texts that are paths"]
+    X2 -->|"no: not an object, no such key, or not a list"| X4["none"]
 ```
 
 The files of the other inventory files are kept in `session.json` too, in the `protected` list of each local target, so a call checks them as `start` did.
@@ -6020,7 +6103,7 @@ flowchart TD
 
 ## src/start.js
 
-Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower`, `ensureStateDir` for the state folder of the default or of a project, and `credentialVariables`, `withoutVariables` and `readSecrets` for the credentials. The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `credentialVariables` and `withoutVariables` are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
+Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower`, `ensureStateDir` for the state folder of the default or of a project, and `credentialVariables`, `withoutVariables` and `readSecrets` for the credentials. The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `credentialVariables` and `withoutVariables` are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once. `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
 
 The run walks `KINDS` and names no kind: what is particular to a kind sits in its object (the "The session" diagrams of `src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js` and `src/kinds/local/index.js`). The core keeps the skeleton: the stop checks, the empty-allow warning, the order of the lines, the guard that closes a target opened during a stop, the review service, the files, the follower and the health loop. `closeOne` closes one opened target through `closeTarget`: its kind's `close`, bounded by `limits[closeLimit]` and with the kind's `onCloseTimeout` past it; the time limits keep their names `sshCloseMs` and `kubeCloseMs`. `closeStaleSockets` lives in `src/kinds/ssh/master.js` and is no longer exported from here. Before it reaps its own leftovers, the run calls `reapDoctorFolders` of `src/doctor-folder.js` and prints its lines (diagram 2a.2): it prints nothing when no killed doctor left a folder.
 
@@ -6065,29 +6148,49 @@ flowchart TD
     R6 -->|"no"| W3
 ```
 
-### The hooks of startMany: stop, secretFiles and ready
+### The hooks of startMany: stop, secretFiles, the extra CAs and ready
 
-This diagram shows the three hooks of `host` that `startMany` gives each `start` it runs. Without them, as for a start with one project and no `--listen`, the run is exactly as before.
+This diagram shows the hooks of `host` that `startMany` gives each `start` it runs. Without them, as for a start with one project and no `--listen`, the run is exactly as before; `main` gives such a start `host.extraCaFiles` alone.
 
 ```mermaid
 flowchart TD
     H1["start of options, env, host"] --> H2{"host.stop given, a promise of a close reason?"}
     H2 -->|"yes"| H3["when it settles: requestStop with that reason, such as another project stopped,<br/>as a signal does with its own, the first reason is kept"]
     H2 -->|"no"| H4["only the signals, a fatal error or a closed output stop the run, as before"]
-    H3 --> H5["the secret files of the local targets: everySecretFile of the inventory and the other inventory files"]
-    H4 --> H5
+    H3 --> HC{"host.extraCasApplied is true?"}
+    H4 --> HC
+    HC -->|"yes, from startMany"| HD["trust nothing: host.extraCaResult is what startMany trusted for every project, diagram 2a.1,<br/>and the bundle of this project is written from it, diagram 2a.3"]
+    HC -->|"no"| HE["trustCas of the extra CA files of the inventory and of host.extraCaFiles, diagram 2a.1"]
+    HD --> H5["the secret files of the local targets: everySecretFile of the inventory and the other inventory files"]
+    HE --> H5
     H5 --> H6{"host.secretFiles given?"}
     H6 -->|"yes"| H7["those files too, today the TLS key file of the listener, so no local target reaches it"]
     H6 -->|"no"| H8["no more"]
-    H7 --> H9["the run, diagrams 2a to 2d"]
-    H8 --> H9
+    H7 --> HF["then the path of each of host.extraCaFiles, none when not given"]
+    H8 --> HF
+    HF --> H9["the run, diagrams 2a to 2d"]
     H9 --> H10{"host.ready given, once the session file, the summary and READY are written and the follower and health loop run?"}
     H10 -->|"yes"| H11["host.ready, once: startMany starts its listener when every session it runs has called it"]
     H10 -->|"no"| H12["wait for a stop, as before"]
     H11 --> H12
 ```
 
-`ksproxy check` cannot know the TLS key file of a running listener: it protects only the files that the inventory files name.
+`ksproxy check` cannot know the TLS key file of a running listener: it protects only the files that the inventory files name. It takes no `--extra-ca-file` either, so it protects the extra CA files of the inventory files only.
+
+### trustCas
+
+```mermaid
+flowchart TD
+    T1["trustCas of entries, the extra CA files of the inventories and of --extra-ca-file in order, and tlsModule, say, now"] --> T2["applyExtraCas of src/trust.js with the entries, tlsModule, say and now"]
+    T2 -->|"gives null without any entry, or before, the system's CAs and the certificates"| T3["OK: result, what it gave"]
+    T2 -->|"throws a TrustError"| T4["error: its text, such as extra CA file PATH: cannot be read"]
+    T2 -->|"throws any other error"| T5["rethrown: the caller rejects with it"]
+    C1["the callers"] --> C2["start, diagram 2a.1: say prints [trust] LINE on stderr, LINE cleaned by sanitizeForTerminal,<br/>now is the clock, an error is printed, exit 1"]
+    C1 --> C3["startMany: the same lines, cleaned the same way, once for all its projects, without a prefix,<br/>an error is refused, see src/start-many.js"]
+    C1 --> C4["doctor: say keeps the lines for one line extra CAs, OK or FAIL, see src/doctor.js"]
+```
+
+Each caller calls it at most once per run, before any target opens, and a `start` that `startMany` runs does not call it at all: `trustExtraCas` refuses a second call of the same `setDefaultCACertificates`, and the tests prove that none of the three makes one.
 
 ### The project of a run
 
@@ -6271,7 +6374,7 @@ flowchart TD
     O2 -->|"yes"| O3["lifecycle: target_warn EMPTY_ALLOW"]
     O2 -->|"no"| O4["lifecycle: a target_warn for each warning of ruleWarnings of the kind, else of allowWarnings"]
     O3 --> O4
-    O4 --> O5["lifecycle: target_opening with openingMessage, and for a route a comma and routeText of it"]
+    O4 --> O5["lifecycle: target_opening with openingMessage of the target and the context, and for a route a comma and routeText of it"]
     O5 --> O5a{"a route, and tunnelChecksCertificate of the kind does not give true for the target?"}
     O5a -->|"yes"| O5b["lifecycle: target_warn NO_CERTIFICATE_WHY, one line"]
     O5a -->|"no"| O6
@@ -6282,7 +6385,7 @@ flowchart TD
     O8 -->|"no"| O8a["onSecrets of the secrets: doctor hides them from here on"]
     O8a --> O8b{"a route?"}
     O8b -->|"no"| O10["open, next diagram"]
-    O8b -->|"yes"| O8c["openTunnel of the kind, the target, the secrets, the route parts, the env and the signal of the context"]
+    O8b -->|"yes"| O8c["openTunnel of the kind, the target, the secrets, the route parts, the env, the signal and the extraCaBundle of the context"]
     O8c -->|"late"| O8d["gives late"]
     O8c -->|"skipped"| O8f{"a wayOut with it?"}
     O8f -->|"yes"| O8g["say of the context with the way out: the ctx.say of open, a line of its own"]
@@ -6307,7 +6410,7 @@ flowchart TD
     O18 --> O19["gives the opened entry and its secrets"]
 ```
 
-In `start`, `open` is `openGuarded` with `closeOne` for a kind that has `close`, `onOpened` adds the entry to the opened list and keeps the secrets by kind and name, and `lifecycle` records the entry in the audit log and prints it; a late result leaves the kind. Every entry carries the kind's label and the target's name. The context that the caller gives holds `signal` and `say` for the target (see namesByKind, stopSignals and sayAbout). The opened entry, with the extras of `open`, goes on to `close`, `record`, `sessionFiles`, `probe`, `downMessage` and `perform`; the core never writes it to a file. Its `tunnel` is not enumerable, so no spread and no JSON of the entry carries it, and it is set after the extras, so no `open` can replace it.
+In `start`, `open` is `openGuarded` with `closeOne` for a kind that has `close`, `onOpened` adds the entry to the opened list and keeps the secrets by kind and name, and `lifecycle` records the entry in the audit log and prints it; a late result leaves the kind. Every entry carries the kind's label and the target's name. The context that the caller gives holds `signal` and `say` for the target (see namesByKind, stopSignals and sayAbout), and `extraCaBundle`, the path of the bundle of the extra CAs or null, which only the `postgres` and `mysql` kinds read; every other kind's `openingMessage` takes the target alone and leaves the context. The opened entry, with the extras of `open`, goes on to `close`, `record`, `sessionFiles`, `probe`, `downMessage` and `perform`; the core never writes it to a file. Its `tunnel` is not enumerable, so no spread and no JSON of the entry carries it, and it is set after the extras, so no `open` can replace it.
 
 ### prepareTargets, openGuarded, closeOne and closeTarget
 
@@ -6362,7 +6465,7 @@ This diagram shows the tunnel of one target, before its kind's `open`. `TUNNEL_S
 
 ```mermaid
 flowchart TD
-    U1["openTunnel of kind, target, secrets, route, masters, env, signal, stepMs, listen"] --> U2{"masters.open of the first server: ok?"}
+    U1["openTunnel of kind, target, secrets, route, masters, env, signal, stepMs, listen, extraCaBundle, null when not given"] --> U2{"masters.open of the first server: ok?"}
     U2 -->|"no"| U3["skipped: its error, firstServer: the host"]
     U2 -->|"yes"| U4{"addressOf: tunnelTo of the kind with the target and the secrets"}
     U4 -->|"a text"| U6{"masters.connector of the route and the address throws?"}
@@ -6377,7 +6480,7 @@ flowchart TD
     U9 -->|"no"| U13["tunnel: connect, and a hold that does nothing"]
     U12 --> U14["the tunnel frozen, its control kept with keepTunnel: host, down, closed, hold, check, close"]
     U13 --> U14
-    U14 --> U15["trialOf, gate held: the kind, the entry of kind and target withTunnel, env and secrets,<br/>stepMs for the first server and each jump and one step more, the signal. After it, see below"]
+    U14 --> U15["trialOf, gate held: the kind, the entry of kind and target withTunnel, env, secrets and extraCaBundle,<br/>stepMs for the first server and each jump and one step more, the signal. After it, see below"]
 ```
 
 #### openTunnel, after the trial
@@ -6397,7 +6500,7 @@ flowchart TD
     U21 -->|"no"| U23["skipped: the service did not answer through the tunnel: oneLine of the detail"]
 ```
 
-`withTunnel` sets `tunnel` on an entry as a property that is not enumerable. `close` of the control marks the tunnel closed and down, closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's ssh is gone.
+The trial runs before `open`, so its entry has none of the extras of `open`: `extraCaBundle` in its context lets the `postgres` kind check TLS with the bundle of the extra CAs as `open` does. `withTunnel` sets `tunnel` on an entry as a property that is not enumerable. `close` of the control marks the tunnel closed and down, closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's ssh is gone.
 
 ### trialOf, within, routeFailure and oneLine
 
@@ -6405,7 +6508,7 @@ flowchart TD
 flowchart TD
     T1["trialOf of kind, entry, the context, ms, stop"] --> T2{"the kind has a doctor hook?"}
     T2 -->|"no"| T3["passed: no check"]
-    T2 -->|"yes"| T4["doctor of the entry and env, secrets, timeoutMs ms, a signal that fires at a stop and at the end"]
+    T2 -->|"yes"| T4["doctor of the entry and env, secrets, extraCaBundle, timeoutMs ms, a signal that fires at a stop and at the end"]
     T4 --> T5{"what comes first, within ms?"}
     T5 -->|"a stop, or the stop fired before"| T6["failed: stopped"]
     T5 -->|"ms passed"| T7["failed: the check did not finish within N seconds"]
@@ -6532,7 +6635,7 @@ flowchart TD
 
 ## src/start-many.js
 
-Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`). `startMany` checks everything before anything opens (`checkProjects`, `checkListen`, `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line, starts the listener once every session is ready, and stops them together. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project the prefix is empty, so its lines are as they were; `cli.js` runs a start with one project and no `--listen` without `startMany` at all.
+Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`). `startMany` checks everything before anything opens (`checkProjects`, `checkListen`, `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line, starts the listener once every session is ready, and stops them together. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project the prefix is empty, so its lines are as they were; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself.
 
 ### The pre-checks, in order
 
@@ -6546,7 +6649,10 @@ flowchart TD
     A3 -->|"another error, such as a project name that breaks the rule"| X2["rethrown: startMany rejects, runCli prints ksproxy: MESSAGE, 1"]
     A3 -->|"no"| A4{"checkProjects, 2: runningSession, liveSession of the session folder of a listed project, in order?"}
     A4 -->|"yes"| X3["print PREFIX a session is already running, pid N, the text of start, 1"]
-    A4 -->|"no"| A5{"a --listen value?"}
+    A4 -->|"no"| T1["trustCas of the extraCaFiles of every project in order, then plan.extraCaFiles, those of --extra-ca-file,<br/>each line cleaned by sanitizeForTerminal and printed once on stderr as [trust] LINE, without a prefix, with host.tlsModule and now"]
+    T1 --> T2{"an error, the text of a TrustError?"}
+    T2 -->|"yes"| X6["print it, such as extra CA file PATH: cannot be read, 1"]
+    T2 -->|"no"| A5{"a --listen value?"}
     A5 -->|"no"| A6["no addresses and no TLS"]
     A5 -->|"yes"| A7["checkListen, 3 to 7, next diagram, with terminal: the real stdout isTTY is true"]
     A7 --> A8{"an error?"}
@@ -6614,7 +6720,7 @@ Kind flags with several projects never get here: `parseStartArgs` in `src/cli.js
 flowchart TD
     R1["servedEnvs, the secret files: the TLS key file as an absolute path, or none, and http or https"] --> R2["wrapProcess of the real process for each project, with its PREFIX"]
     R2 --> R3["add to the real process: a handler for each event of RELAYED, and one for the error of stdout and of stderr"]
-    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles and ready, see src/start.js"]
+    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, extraCasApplied true,<br/>extraCaFiles of the plan, for its secret files, and extraCaResult, what trustCas gave, see src/start.js"]
     R4 --> R5{"what comes first?"}
     R5 -->|"every session called ready"| R6{"stopping, or no --listen value?"}
     R5 -->|"a session ended"| R7["stopAll with ANOTHER_STOPPED: stopping is set"]
@@ -7433,6 +7539,136 @@ flowchart TD
 ```
 
 The state folder hidden is the root, not the `stateDir` of the session, so a path of any project's state folder, or of the default session's, shows as `<ksproxy>/p/NAME/...` or `<ksproxy>/...`, by its configured and by its real path.
+
+## src/trust.js
+
+The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. The helpers: `readText` reads a file as UTF-8, `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, and `done` is the `WeakSet` of the `setDefaultCACertificates` functions already called. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
+
+### readExtraCas and nameOf
+
+```mermaid
+flowchart TD
+    R1["readExtraCas of entries, each written and path, and read, readText when not given"] --> R2["next entry, in order"]
+    R2 --> R3{"its path already read?"}
+    R3 -->|"yes, the same file named twice"| R12
+    R3 -->|"no"| R4["read of the path"]
+    R4 -->|"throws, such as a missing file or a folder"| E1["THROWS TrustError: extra CA file WRITTEN: cannot be read"]
+    R4 -->|"OK"| R5["the blocks, BLOCK_RE: each BEGIN line of a sort that ends in CERTIFICATE, such as TRUSTED CERTIFICATE,<br/>up to the next END line of such a sort, else, with no END line first, up to the next BEGIN line of any sort or the end of the text"]
+    R5 --> R6{"at least one block?"}
+    R6 -->|"no, such as an empty file, or one that holds only a key or a request"| E2["THROWS TrustError: extra CA file WRITTEN: holds no certificate"]
+    R6 -->|"yes"| R10{"next block starts with PLAIN_BEGIN, a plain CERTIFICATE?"}
+    R10 -->|"no, such as TRUSTED CERTIFICATE or X509 CERTIFICATE: refused, never skipped"| E3
+    R10 -->|"yes"| R7["new crypto.X509Certificate of the block"]
+    R7 -->|"throws, such as a block cut short, one with no END line, or not base64"| E3["THROWS TrustError: extra CA file WRITTEN: holds a certificate that cannot be read"]
+    R7 -->|"OK"| R8["add pem: the clean PEM text of toString, whatever the line ends of the file,<br/>name: nameOf of the certificate, notAfter: validToDate, a Date, written"]
+    R8 --> R9{"more blocks?"}
+    R9 -->|"yes"| R10
+    R9 -->|"no"| R12{"more entries?"}
+    R12 -->|"yes"| R2
+    R12 -->|"no"| R13["OK: the certificates in order, every certificate of every file"]
+```
+
+```mermaid
+flowchart TD
+    N1["nameOf of a certificate"] --> N5{"its subject as crypto gives it is empty?"}
+    N5 -->|"yes"| N6["certificate and the first 16 hex digits of fingerprint256 without its colons, such as certificate 0123456789ABCDEF"]
+    N5 -->|"no"| N2{"one ATTRIBUTE=value a line, control characters escaped: a line starts with CN=?"}
+    N2 -->|"yes"| N3["the rest of the first such line"]
+    N2 -->|"no"| N4["the whole subject, its lines joined by a comma and a space"]
+```
+
+The first file that fails stops it all: nothing is trusted from a list that holds a bad file. Since a block never runs past another begin line, a certificate that lost its END line is a block of its own that fails to parse, and the file is refused; read up to the END line of the next certificate, crypto would give the first one alone and drop the next without a word.
+
+### trustExtraCas
+
+```mermaid
+flowchart TD
+    T1["trustExtraCas of certificates and tlsModule, the real node:tls when not given"] --> T2{"no certificate?"}
+    T2 -->|"yes"| T3["OK: null, nothing is called and nothing changes"]
+    T2 -->|"no"| T5{"setDefaultCACertificates of tlsModule is a function?"}
+    T5 -->|"no, a Node before 24.5.0"| E2["THROWS TrustError: extra CA files need Node 24.5 or later"]
+    T5 -->|"yes"| T4{"done holds that function: it was called already, from this object or any other that holds it?"}
+    T4 -->|"yes"| E1["THROWS TrustError: extra CAs were already set, a mistake of the caller"]
+    T4 -->|"no"| T6["before: getCACertificates of default, which holds Node's own CAs, those of NODE_EXTRA_CA_CERTS,<br/>and the system's when Node runs with --use-system-ca"]
+    T6 --> T7["setDefaultCACertificates of before, then the pem of each certificate, so those CAs keep working"]
+    T6 -->|"throws"| E3["THROWS that error as it is, not a TrustError: nothing set, done unchanged"]
+    T7 -->|"throws"| E3
+    T7 --> T8["done adds that function"]
+    T8 --> T9["OK: before, the default CAs as they were, for bundleText"]
+```
+
+A refused call sets nothing, so it does not count as the one call; nor does a call whose `getCACertificates` or `setDefaultCACertificates` throws, and that error reaches the caller as it is: `trustCas` of `src/start.js` throws it again, so `start`, `startMany` and `doctor` reject. The guard is the function, not the object that holds it: the default import of `node:tls`, a namespace import and any copy of either hold the same real function, so together they set the real list once per process, while a test that gives its own function has a list of its own. Every TLS connection that names no CA of its own then trusts the extra certificates as well. After the call Node gives the list back in its own order and its own PEM text, which is why the CAs of before are kept from before the call.
+
+### trustLines
+
+```mermaid
+flowchart TD
+    L1["trustLines of certificates and now"] --> L2["for each certificate, in order: extra CA: NAME, until YYYY-MM-DD (from WRITTEN),<br/>the date that of notAfter in UTC"]
+    L2 --> L3{"hasExpired of the certificate and now?"}
+    L3 -->|"yes"| L4["the line ends in: , expired"]
+    L3 -->|"no"| L5{"notAfter at most SOON_MS, 30 days, after now?"}
+    L5 -->|"yes"| L6["the line ends in: , expires within 30 days"]
+    L5 -->|"no"| L7["the line as it is"]
+    H1["hasExpired of a certificate, its notAfter, and now"] --> H2{"notAfter before now?"}
+    H2 -->|"yes"| H3["true: expired, so trustLines ends the line in , expired and doctor fails its extra CAs line"]
+    H2 -->|"no, the same instant included"| H4["false"]
+```
+
+The warnings matter because Node refuses a root that has expired, so every target behind the proxy would fail.
+
+### bundleText
+
+```mermaid
+flowchart TD
+    B1["bundleText of result: before, system and certificates, as applyExtraCas gave them"] --> B2["the PEM texts of before, then those of system, then the pem of each certificate, in that order"]
+    B2 --> B3{"a text ends with a newline?"}
+    B3 -->|"no, such as the CAs built into Node"| B4["a newline added"]
+    B3 -->|"yes"| B5["as it is"]
+    B4 --> B6{"the same text, both ending with a newline, came earlier in the order?"}
+    B5 --> B6
+    B6 -->|"yes, such as a system CA that before holds under --use-system-ca, an extra CA the system holds, or one twice in a list"| B7["left out: each text stays at its first place only"]
+    B6 -->|"no"| B8["kept"]
+    B7 --> B9["OK: the texts kept, joined, the text of a CA file for psql or mysql"]
+    B8 --> B9
+```
+
+`bundleText` reads and writes nothing. Two texts are the same only when they are equal once each ends with a newline; macOS often lists the same root in the system's list and, under `--use-system-ca`, in the default list, and it is in the bundle once. With an empty system list the text is what it was before the system's CAs were added: the default CAs of before, then the extra ones.
+
+### applyExtraCas and systemCas
+
+```mermaid
+flowchart TD
+    A1["applyExtraCas of entries, each written and path, and read, tlsModule, the real node:tls when not given, say and now"] --> A2{"no entry?"}
+    A2 -->|"yes"| A3["OK: null, nothing read, said or set, and the system's CAs are not read"]
+    A2 -->|"no"| A4["readExtraCas of the entries with read, readText when not given"]
+    A4 -->|"throws a TrustError: a file that cannot be read, holds no certificate, or holds one that cannot be read"| E1["THROWS it: nothing said and nothing set"]
+    A4 -->|"OK: the certificates, a file named twice read once, under the text first written"| A5["say each line of trustLines of the certificates and now, in order"]
+    A5 --> A6["trustExtraCas of the certificates and tlsModule"]
+    A6 -->|"throws a TrustError: a Node before 24.5.0, or a second call"| E2["THROWS it: the lines are said already, nothing set"]
+    A6 -->|"throws another error, of getCACertificates or setDefaultCACertificates"| E4["THROWS it as it is: the lines are said already"]
+    A6 -->|"OK: before"| S1["systemCas of tlsModule: getCACertificates of system, once, after the default list was set,<br/>the CAs of the operating system's store, such as the macOS keychain or /etc/ssl/certs, read only"]
+    S1 -->|"throws"| E3["THROWS TrustError: the system's CAs could not be read for the bundle of psql and mysql: REASON,<br/>REASON the message of the error, which is its cause. The default list stays set"]
+    S1 -->|"OK: system"| A7["OK: before, the default CAs as they were, system, and the certificates, for the bundle of psql and mysql"]
+```
+
+The caller chooses what a line looks like: `start` and `startMany` print `[trust] LINE` on stderr, and `doctor` joins the lines into its one `extra CAs` line. Since the files are read before anything is said, a bad file stops the run with its error alone. Without the extra CAs psql reads `system` and the MySQL clients the CA file of their TLS library. The bundle holds the CAs that Node reads from the operating system's store, so a database CA that the store holds keeps working; a CA that is only in the CA file of the client's own TLS library, such as that of a Homebrew OpenSSL on macOS, is not in the bundle (see docs/SERVICES.md). A store that cannot be read stops `start` and is the FAIL line of `doctor`, never a bundle without them; the default list of the process was set already, but the run ends before any target opens.
+
+### writeBundle, removeBundle and BUNDLE_FILE
+
+```mermaid
+flowchart TD
+    W1["writeBundle of a folder and result, what applyExtraCas gave"] --> W2{"result == null: null or undefined, no extra CA file?"}
+    W2 -->|"yes"| W3["OK: null, nothing is written"]
+    W2 -->|"no"| W4["the file: the folder and BUNDLE_FILE, extra-ca-bundle.pem"]
+    W4 --> W5["writeFileAtomic of the file and bundleText of result: before, system and the certificates, see src/paths.js:<br/>mode 0600, through a temporary file and a rename, so no reader sees a part"]
+    W5 -->|"OK"| W6["OK: the path of the file"]
+    W5 -->|"throws"| W7["THROWS it: the caller rejects, as for a folder that cannot be made"]
+    R1["removeBundle of a folder"] --> R2["rm of the folder and BUNDLE_FILE, nothing when it is not there"]
+    R2 -->|"OK"| R3["done"]
+    R2 -->|"throws, such as a folder in its place"| R4["nothing more: never thrown"]
+```
+
+`start` writes the bundle into its session folder after it emptied it and before any target opens, and removes it in its cleanup, since `clearSession` removes `session.json` alone; `doctor` writes it into the session folder of its temporary folder, which it removes whole at the end. A bundle that `removeBundle` could not remove is gone at the next `start`, which empties its session folder first.
 
 ## src/kinds/engines/command.js
 
@@ -9420,7 +9656,7 @@ flowchart TD
 
 None of these refusals has `unmatched`, so no rule, no `regex(...)` rule, no reviewer and no `ksproxy check` gets past them. The read-only transaction of the database is the second layer.
 
-### The session: secrets, secretFiles, ruleWarnings, openingMessage, tlsText, record, learnedOf, hint and address
+### The session: secrets, secretFiles, ruleWarnings, openingMessage, tlsText, bundleOf, record, learnedOf, hint and address
 
 ```mermaid
 flowchart TD
@@ -9428,8 +9664,13 @@ flowchart TD
     HF1["hiddenForms of the target and the secrets"] --> HF2["printedForms of the kind for the password: the forms a reply of the client can show it in, which the core hides with the password"]
     F1["secretFiles of the targets, or of the raw entries of another inventory file"] --> F2["each caFile that is a text: no local target may reach it, so no agent can replace it"]
     W1["ruleWarnings of a target"] --> W2["sqlRuleWarnings of its allow list and the dialect"]
-    O1["openingMessage"] --> O2["address, then read-only, or read-write when readOnly is false, then tlsText"]
-    T1["tlsText"] --> T2["TLS and the mode, then with caFile when the target has one"]
+    O1["openingMessage of the target and the context, none given counts as empty"] --> O2["address, then read-only, or read-write when readOnly is false, then tlsText of the target and bundleOf the target and ctx.extraCaBundle"]
+    T1{"tlsText: a caFile?"} -->|"yes"| T2["TLS and the mode, then with caFile"]
+    T1 -->|"no"| T3{"a bundle?"}
+    T3 -->|"yes"| T4["TLS and the mode, then with the extra CAs: TLS verify with the extra CAs"]
+    T3 -->|"no"| T5["TLS and the mode, as before"]
+    B1{"bundleOf of a target and a bundle: tls is verify, no caFile, and the bundle is a text?"} -->|"yes"| B2["the bundle, the path that start or doctor wrote"]
+    B1 -->|"no"| B3["null: the target gets exactly what it got before"]
     A1["address"] --> A2["USER at HOST colon PORT slash DATABASE"]
     R1["record"] --> R2["the validated target without its review settings, the program, learnedOf the opened, state up, review true when reviewed"]
     L1["learnedOf of the opened"] --> L2{"open learned a family?"}
@@ -9445,20 +9686,21 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["open of the target, with env, secrets, signal and say"] --> O2["resolveProgram of program of the kind: psqlBin, or mysqlBin with the client"]
+    O1["open of the target, with env, secrets, signal, say and extraCaBundle"] --> O2["resolveProgram of program of the kind: psqlBin, or mysqlBin with the client"]
     O2 -->|"an error"| F1["FAIL: the error, the target is skipped"]
     O2 --> O3{"tls is prefer?"}
     O3 -->|"yes"| K1["OK: the program as an extra, and nothing runs, as before"]
     O3 -->|"no"| O4{"a caFile, and isReadableFile says it is not a file this user can read?"}
     O4 -->|"yes"| F2["FAIL: caFile PATH is not a file that can be read"]
-    O4 -->|"no"| O5{"the kind has clientFamily?"}
-    O5 -->|"no, postgres"| C1["tlsCheck of the target"]
+    O4 -->|"no"| O4b["caBundle: bundleOf the target and ctx.extraCaBundle, the bundle only for verify without a caFile, else null"]
+    O4b --> O5{"the kind has clientFamily?"}
+    O5 -->|"no, postgres"| C1["tlsCheck of the target, with caBundle"]
     O5 -->|"yes, mysql"| O6["clientFamily of the target, the program and the context"]
-    O6 -->|"a family"| C2["tlsCheck of the target with its family"]
+    O6 -->|"a family"| C2["tlsCheck of the target with its family, with caBundle"]
     O6 -->|"an error and a way out"| S1["say the way out, on a line of its own that is never cut"]
     C1 --> C3{"a failure?"}
     C2 --> C3
-    C3 -->|"no"| K2["OK: the program, and the family when there is one, as extras"]
+    C3 -->|"no"| K2["OK: the program, caBundle when it is not null, and the family when there is one, as extras"]
     C3 -->|"yes"| S1
     S1 --> F3["FAIL: the short reason, the target is skipped: SKIPPED at start, FAIL in doctor"]
 ```
@@ -9467,15 +9709,17 @@ With a tunnel the context of `open` holds `tunnel`, and the TLS check goes throu
 
 `isReadableFile` is true for a regular file, or a link to one, that this user can read. The way out is said through `ctx.say`, because start cuts a log line to the width of the terminal and a said line is never cut.
 
-### tlsCheck and tlsFailure
+`ctx.extraCaBundle` is the bundle of the extra CAs that `start` or `doctor` wrote, or null. Only a target with `"tls": "verify"` and no `caFile` uses it, and then psql gets it as `PGSSLROOTCERT` and the MySQL and MariaDB clients as `--ssl-ca`, so such a target trusts the default CAs of the process, the system's CAs and the extra ones, and psql 16 is not needed, since `system` is not used. The system's CAs are those that Node reads from the operating system's store, such as the macOS keychain or `/etc/ssl/certs`, so a database whose CA is only there keeps working when extra CAs are set. A target with its own `caFile` still trusts only that CA, `require` and `prefer` still check no certificate, and without any extra CA every target gets what it got before: the extras gain `caBundle` only when it is not null.
+
+### tlsCheck, tlsFailure and certificateWayOut
 
 ```mermaid
 flowchart TD
-    C1["tlsCheck of the spec, the target, the program, env, secrets, signal and tunnel"] --> C2["the invocation of the kind for select 1, with the password from the secrets, TLS_CHECK_MS, 5 seconds, and the tunnel when there is one"]
+    C1["tlsCheck of the spec, the target, the program, env, secrets, signal, tunnel and caBundle"] --> C2["the invocation of the kind for select 1, with the password from the secrets, TLS_CHECK_MS, 5 seconds, the tunnel when there is one, and caBundle"]
     C2 --> C3["runClient with the program, at most 16 KiB and the signal of the context"]
     C3 --> C4{"exit code 0, or the time limit, or a stop?"}
     C4 -->|"yes"| N1["null: the target opens, and the text of a client that was stopped is never read"]
-    C4 -->|"no"| F1["tlsFailure of the standard error and the target"]
+    C4 -->|"no"| F1["tlsFailure of the standard error, the target and caBundle, null when not given"]
     F1 --> F2{"root certificate file system does not exist?"}
     F2 -->|"yes"| R1["this psql cannot use the system's CAs, way out: that needs libpq 16 or later, name the CA in caFile"]
     F2 -->|"no"| F3{"does not support SSL, does not support it, or doesn't support it?"}
@@ -9483,21 +9727,23 @@ flowchart TD
     F3 -->|"no"| F3a["withoutNames: the text in lower case, with the host, the user and the database of the target taken out as plain text only when the name holds the word certificate, in any case, and is longer than the word, the longest first; every other name stays, a name that is exactly the word too"]
     F3a --> F4{"tls is verify, and the word certificate, in any case, in that text?"}
     F4 -->|"no"| N2["null: not about TLS, the target opens and a call shows the failure. With require nothing checks a certificate"]
-    F4 -->|"yes"| F5{"a caFile?"}
-    F5 -->|"no"| R3["the server's TLS certificate did not verify, way out: checked against the system's CAs and the host name HOST, name the CA in caFile, or set tls to require or prefer"]
+    F4 -->|"yes"| F5{"certificateWayOut: a caFile?"}
+    F5 -->|"no"| F6{"caBundle, the client got the bundle of the extra CAs?"}
+    F6 -->|"no"| R3["the server's TLS certificate did not verify, way out: checked against the system's CAs and the host name HOST, name the CA in caFile, or set tls to require or prefer"]
+    F6 -->|"yes"| R5["the same reason, way out: checked against the CAs that Node trusts, the extra CAs and the host name HOST,<br/>check that extraCaFiles or --extra-ca-file names the CA, name it in caFile, or set tls to require or prefer"]
     F5 -->|"yes"| R4["the same reason, way out: checked against the CA in caFile and the host name HOST, check caFile and the names in the certificate"]
 ```
 
 - The check goes through the same client, settings and invocation as a call, so what it shows is what a call would do. It runs only for `verify` and `require`; a `prefer` target opens without contacting the server, as before.
 - Only a failure about TLS skips the target. A wrong password or a server that is down opens it as before, and the first call shows the error; so does a check that reaches its time limit or is stopped, whose text is never read. With `require` an error that names a certificate, such as `connection requires a valid client certificate`, is not a TLS failure, since nothing checks the certificate there.
 - The word certificate is looked for only after each of the host, the user and the database of the target that holds the word and is longer than it was taken out of the text, as plain text and in any case (a short name such as `a` or `cert`, and a name that is exactly `certificate`, stay in the text: for a target with such a name, a failure whose text shows the name is read as a certificate failure), so that a host such as `certificate-db.internal` with a wrong password is not a TLS failure, while a certificate text that also names the host still is one, except when the client's own word is part of a longer name written in the text.
-- The texts are those of psql 17 (`SSL error: certificate verify failed`, `server certificate for ... does not match host name`, `server does not support SSL, but SSL was required`), of the MariaDB client (`TLS/SSL error: ...`) and of the MySQL client (`SSL connection error: ...`). A libpq older than 16 reads `PGSSLROOTCERT=system` as a file name and says that it does not exist. The reason and the way out are fixed texts and the host name; nothing of the client's output is shown.
+- The texts are those of psql 17 (`SSL error: certificate verify failed`, `server certificate for ... does not match host name`, `server does not support SSL, but SSL was required`), of the MariaDB client (`TLS/SSL error: ...`) and of the MySQL client (`SSL connection error: ...`). A libpq older than 16 reads `PGSSLROOTCERT=system` as a file name and says that it does not exist; with the bundle of the extra CAs `PGSSLROOTCERT` is that file, so this text never comes and such a psql is enough. The reason and the way out are fixed texts and the host name; nothing of the client's output is shown.
 
 ### perform, the tool and the notes
 
 ```mermaid
 flowchart TD
-    P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal, input and the opened entry"] --> P2["invocation of the kind with the target, the query as the agent sent it, the password from the secrets, timeoutMs and the tunnel of the opened entry, none when it has none"]
+    P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal, input and the opened entry"] --> P2["invocation of the kind with the target, the query as the agent sent it, the password from the secrets, timeoutMs,<br/>and the tunnel and the caBundle of the opened entry, none and null when it has none"]
     P2 --> P3["runClient with the recorded program, the fixed arguments, the statement as one argument, env, the child environment and the folderPaths of the invocation"]
     P3 --> P4["OK: its result. answerCall hides the password in it before the cut"]
     T1["tool: postgres_query or mysql_query, nameKey target, detailKey query, a string"] --> T2["toolBullet: the tool with target, query and timeout_seconds, run one allowlisted SQL statement on a TITLE target"]
@@ -9557,16 +9803,16 @@ flowchart TD
     D11 -->|"no"| D13["clientFamily of the target, the program and the context with the tunnel of opened"]
     D13 -->|"an error and a way out"| D10c["FAIL: the error of clientFamily as the detail, its way out as wayOut"]
     D13 -->|"a family"| D12
-    D12 --> D0["the target of opened, with the family"]
-    D0 --> D2["the invocation of the kind for the statement select 1, with the password from the secrets, the time limit and the tunnel of opened, none when it has none"]
+    D12 --> D0["the target of opened, with the family. caBundle: the caBundle of opened, which open kept,<br/>else bundleOf the target and ctx.extraCaBundle, for the entry of the trial, which open has not seen"]
+    D0 --> D2["the invocation of the kind for the statement select 1, with the password from the secrets, the time limit,<br/>the tunnel of opened, none when it has none, and caBundle"]
     D2 --> D3["runClient with the program, 16 KiB at most and the signal"]
-    D3 --> D3a{"exit code not 0, not timed out or stopped, tls verify or require, and tlsFailure of stderr and the target gives a failure?"}
+    D3 --> D3a{"exit code not 0, not timed out or stopped, tls verify or require, and tlsFailure of stderr, the target and caBundle gives a failure?"}
     D3a -->|"yes"| D3b["FAIL: its error as the detail, its way out as wayOut, as open's TLS check names them"]
     D3a -->|"no"| D4["clientVerdict named for the kind, with the detail select 1 answered for any exit code 0, and the secret values hidden"]
     D4 --> D5["OK: select 1 answered, or FAIL: authentication failed, connection refused, could not connect, exited with code N, could not be started, timed out or stopped"]
 ```
 
-- At a start with a tunnel the trial runs this check before `open`, so the entry has no program and no family. `clientOf` finds them as `open` does, and checks the `caFile` as `open` does, with the same text and no way out, so the check works on that entry; an entry that `open` made has them, and nothing runs or is checked again. `caFileError` gives the text of a `caFile` that cannot be read, for `open` and for `clientOf`. The trial never learns a family for `prefer`, which needs none.
+- At a start with a tunnel the trial runs this check before `open`, so the entry has no program and no family. `clientOf` finds them as `open` does, and checks the `caFile` as `open` does, with the same text and no way out, so the check works on that entry; an entry that `open` made has them, and nothing runs or is checked again. `caFileError` gives the text of a `caFile` that cannot be read, for `open` and for `clientOf`. The trial never learns a family for `prefer`, which needs none. The entry of the trial has no `caBundle` either: the core gives the trial `extraCaBundle` in its context, so a `postgres` target that uses the bundle of the extra CAs is checked with it through the tunnel as `open` checks it after; the check of `doctor` after `open` gets the `caBundle` of the entry.
 - A TLS failure gives the reason and the way out of `open`'s TLS check, also when the text of the client names the loopback address and port of a tunnel; the way out names the fields and the host name of the target, never the route or the port. A family that cannot be learned, or the MariaDB client with `require`, gives the way out of `clientFamily`. The trial passes `wayOut` to `openTunnel`, and `openTarget` says it on a line of its own before SKIPPED (`start`) and before SKIPPED and FAIL (`doctor`). The check of `doctor` after `open` keeps only the detail.
 - Any other failure, such as a wrong password or a server that is down, is the client's verdict without a way out; through a tunnel it still skips the target at `start`.
 
@@ -9610,7 +9856,7 @@ A function name is compared by `plainName`, alone and with its schema, so `pg_ca
 
 ```mermaid
 flowchart TD
-    I1["psqlInvocation of the target, the statement, password and timeoutMs"] --> I4{"readOnly is false?"}
+    I1["psqlInvocation of the target, the statement, password, timeoutMs, tunnel and caBundle"] --> I4{"readOnly is false?"}
     I4 -->|"no"| I5["PGOPTIONS: -c default_transaction_read_only=on, -c statement_timeout=MS, -c standard_conforming_strings=on"]
     I4 -->|"no"| S1["settings: SET TRANSACTION READ ONLY, SET LOCAL statement_timeout = MS, SET LOCAL standard_conforming_strings = on"]
     I4 -->|"yes"| I6["PGOPTIONS: -c statement_timeout=MS, -c standard_conforming_strings=on"]
@@ -9626,12 +9872,12 @@ flowchart TD
     H1 -->|"no"| H3["--port is the target's port, no PGHOSTADDR: as before"]
     H2 --> T1{"tls is verify?"}
     H3 --> T1
-    T1 -->|"yes"| T2["and PGSSLMODE verify-full, PGSSLROOTCERT the caFile, or system for the CAs of this system"]
+    T1 -->|"yes"| T2["and PGSSLMODE verify-full, PGSSLROOTCERT the caFile, else caBundle, the bundle of the extra CAs,<br/>else system for the CAs of this system"]
     T1 -->|"no"| T3["and PGSSLMODE from SSL_MODES: require or prefer, as tls says, and no PGSSLROOTCERT"]
 ```
 
 - With a tunnel, libpq connects to `PGHOSTADDR` and the tunnel's port, and still checks the certificate against `--host`, the real name, so `verify` is still a real check through a tunnel. Without a tunnel the arguments and the environment are what they were.
-- `verify-full` makes libpq check the certificate against the CA and the host name against the certificate. `PGSSLROOTCERT=system` takes the CAs of this system, as the TLS library of libpq finds them; libpq 16 and later know it (psql 16 and later). Older libpq reads `system` as a file name in the working folder, which does not exist, so the check at open fails and says to name `caFile`.
+- `verify-full` makes libpq check the certificate against the CA and the host name against the certificate. `PGSSLROOTCERT=system` takes the CAs of this system, as the TLS library of libpq finds them; libpq 16 and later know it (psql 16 and later). Older libpq reads `system` as a file name in the working folder, which does not exist, so the check at open fails and says to name `caFile`. With the bundle of the extra CAs, which `sql-service.js` gives only to a `verify` target without a `caFile`, `PGSSLROOTCERT` is that file, so any libpq reads it and psql 16 is not needed.
 - The child gets only the variables that `runClient` passes, so a `PGSSLMODE` of the environment of `ksproxy start` never reaches psql.
 - psql runs every `--command` in order in one session, and `--single-transaction` wraps them all in one `BEGIN` and `COMMIT`. `SET TRANSACTION READ ONLY` comes first, so the agent's statement runs in a read-only transaction with the time limit set inside it, even when a connection pooler drops `PGOPTIONS` without an error. `--quiet` keeps the `SET` lines out of the output.
 - The agent's statement cannot end the transaction early: `postgresRefusal` refuses transaction control and `SET TRANSACTION` or `SET SESSION CHARACTERISTICS`, and nothing runs after the statement but the `COMMIT`.
@@ -9693,10 +9939,10 @@ flowchart TD
     TP1["mysqlTunnelProblem of the target"] --> TP2{"tls is verify, also the verify a caFile gives?"}
     TP2 -->|"yes"| TP3["REFUSE: verify cannot be used through a tunnel, the clients check the name against the address they connect to, 127.0.0.1, write tls prefer and leave out caFile"]
     TP2 -->|"no"| TP4["null: the route is allowed"]
-    I1["mysqlInvocation of the target, the statement, the password and the tunnel"] --> I2{"readOnly is false?"}
+    I1["mysqlInvocation of the target, the statement, the password, the tunnel and caBundle"] --> I2{"readOnly is false?"}
     I2 -->|"no"| I3["init: SET SESSION sql_select_limit=1000, then SET SESSION TRANSACTION READ ONLY, joined by a semicolon"]
     I2 -->|"yes"| I4["init: SET SESSION sql_select_limit=1000"]
-    I3 --> I5["fixed arguments: --no-defaults --batch --quick, --default-character-set=utf8mb4, --local-infile=0, --connect-timeout=10, the address, --database=DATABASE, --user=USER, the tlsArgs, --init-command=INIT"]
+    I3 --> I5["fixed arguments: --no-defaults --batch --quick, --default-character-set=utf8mb4, --local-infile=0, --connect-timeout=10, the address, --database=DATABASE, --user=USER, the tlsArgs of the target and caBundle, --init-command=INIT"]
     I5 --> I9{"a tunnel is given?"}
     I9 -->|"yes"| I10["the address is --host=127.0.0.1, --port=the tunnel's port and --protocol=TCP"]
     I9 -->|"no"| I11["the address is --host=HOST and --port=PORT, as before"]
@@ -9737,18 +9983,21 @@ flowchart TD
     F6 -->|"yes"| E3["the same error, way out: set tls to prefer: through a tunnel verify cannot be used, and the MariaDB client cannot require TLS without a check"]
     F5 -->|"no"| M1["family mariadb"]
     F4 -->|"no"| M2["family mysql"]
-    T1["tlsArgs of the target"] --> T2{"tls is prefer?"}
+    T1["tlsArgs of the target and caBundle"] --> T2{"tls is prefer?"}
     T2 -->|"yes"| T3["none, as before: the MySQL client uses TLS when the server offers it,<br/>a MariaDB client before 11.4 does not try TLS at all"]
     T2 -->|"no"| T4{"family mariadb?"}
     T4 -->|"yes"| T5["--ssl and --ssl-verify-server-cert"]
     T4 -->|"no"| T6["--ssl-mode=VERIFY_IDENTITY for verify, --ssl-mode=REQUIRED for require"]
-    T5 --> T7["then --ssl-ca=FILE when the target has a caFile, else the client takes the CAs of this system"]
+    T5 --> T7{"then a CA file: the caFile, else caBundle, the bundle of the extra CAs?"}
+    T7 -->|"yes"| T8["--ssl-ca=FILE"]
+    T7 -->|"no"| T9["nothing more: the client takes the CAs of this system"]
     T6 --> T7
 ```
 
 - The program named by `client` can be either client: on Debian and Ubuntu, `mysql` is the MariaDB client, and Homebrew's `mariadb` also installs a `mysql`. The two take different TLS options, and each stops with an unknown-option error at the options of the other, so the family comes from the version text, not from the name.
 - The MariaDB client requires TLS only when it checks the certificate: `--ssl` alone, or with `--skip-ssl-verify-server-cert`, goes on in plain text when the server offers no TLS. So `require` is refused for it, and the target is skipped.
 - `--ssl-verify-server-cert` checks the CA and the host name; without `--ssl-ca` the MariaDB client and the MySQL client both use the default CAs of their TLS library, the CAs of this system.
+- `caBundle` is the bundle of the extra CAs, which `sql-service.js` gives only to a `verify` target without a `caFile`, else null: then `--ssl-ca` names it, so the client trusts the default CAs of the process, the system's CAs and the extra ones. `verify` through a tunnel is still refused by `mysqlTunnelProblem`, so the bundle never goes to a tunnelled mysql target.
 
 ### Short reasons in the log
 
@@ -10232,6 +10481,19 @@ flowchart TD
     O2 --> O3{"initialize?"}
     O3 -->|"yes"| O4["MCP-Protocol-Version LEGACY_VERSION, and no session"]
     O3 -->|"no"| O5["MCP-Protocol-Version the era, Mcp-Session-Id when there is one, Mcp-Method in the 2026-07-28 era for a message with a method"]
+```
+
+The fixed list of `reachReason`, `REASONS`, gives one text for each group of codes:
+
+```mermaid
+flowchart TD
+    Q1["REASONS, by the code of the error"] --> Q2["UNABLE_TO_VERIFY_LEAF_SIGNATURE, SELF_SIGNED_CERT_IN_CHAIN, DEPTH_ZERO_SELF_SIGNED_CERT,<br/>UNABLE_TO_GET_ISSUER_CERT, UNABLE_TO_GET_ISSUER_CERT_LOCALLY, CERT_UNTRUSTED:<br/>the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)"]
+    Q1 --> Q3["CERT_HAS_EXPIRED, CERT_NOT_YET_VALID: the server's certificate has expired or is not valid yet"]
+    Q1 --> Q4["ERR_TLS_CERT_ALTNAME_INVALID, HOSTNAME_MISMATCH: the server's certificate is for another host name"]
+    Q1 --> Q5["ECONNREFUSED: the connection was refused"]
+    Q1 --> Q6["ENOTFOUND, EAI_AGAIN: the host name was not found"]
+    Q1 --> Q7["ETIMEDOUT, UND_ERR_CONNECT_TIMEOUT: the connection timed out"]
+    Q1 --> Q8["ECONNRESET, UND_ERR_SOCKET: the connection was closed by the other side"]
 ```
 
 ### headersFor and hide: the token

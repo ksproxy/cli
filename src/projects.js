@@ -99,20 +99,31 @@ export function usedPorts(env, inventories = otherInventories(env)) {
   return { used, unreadable: inventories.unreadable };
 }
 
-// The files that hold credentials in the other inventory files: what secretFiles of each kind gives for its entries
-// there, kept when it is a text that is an absolute path once a leading ~ is expanded, and normalised.
+// The items of the extraCaFiles list of an inventory read as JSON, whatever they are, or none.
+function extraCaFilesOf(raw) {
+  const list = isObject(raw) ? raw.extraCaFiles : undefined;
+  return Array.isArray(list) ? list : [];
+}
+
+// The files that local targets may never reach in the other inventory files: what secretFiles of each kind gives for
+// its entries there, then the extra CA files of each file, each kept when it is a text that is an absolute path once a
+// leading ~ is expanded, and normalised. A CA file is kept from them since a local target that could replace it could
+// read the traffic of every TLS target.
 export function otherSecretFiles(inventories) {
-  return KINDS.flatMap((kind) => (kind.secretFiles === undefined ? []
-    : inventories.others.flatMap(({ raw }) => kind.secretFiles(entriesOf(raw, kind.key)))))
-    .filter((file) => typeof file === 'string').map(expandHome).filter((file) => path.isAbsolute(file))
+  return [
+    ...KINDS.flatMap((kind) => (kind.secretFiles === undefined ? []
+      : inventories.others.flatMap(({ raw }) => kind.secretFiles(entriesOf(raw, kind.key))))),
+    ...inventories.others.flatMap(({ raw }) => extraCaFilesOf(raw)),
+  ].filter((file) => typeof file === 'string').map(expandHome).filter((file) => path.isAbsolute(file))
     .map((file) => path.resolve(file));
 }
 
-// The files that local targets may never reach: those of this command's inventory, then those of every other inventory
-// file. problem says why no local target may open, when another file could not be read, else it is null.
+// The files that local targets may never reach: those of this command's inventory, its extra CA files, then those of
+// every other inventory file. problem says why no local target may open, when another file could not be read, else it
+// is null.
 export function everySecretFile(inventory, inventories) {
   return {
-    files: [...secretFilesOf(inventory), ...otherSecretFiles(inventories)],
+    files: [...secretFilesOf(inventory), ...inventory.extraCaFiles.map((entry) => entry.path), ...otherSecretFiles(inventories)],
     problem: inventories.unreadable === null ? null : `cannot read ${inventories.unreadable} to protect the files it names`,
   };
 }

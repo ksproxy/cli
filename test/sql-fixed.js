@@ -93,6 +93,7 @@ export const TLS_TEXT = {
   MARIADB_REQUIRE: 'the MariaDB client cannot require TLS without a check',
   SYSTEM_WAY: (host) => `the certificate was checked against the system's CAs and the host name ${host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`,
   CA_WAY: (host) => `the certificate was checked against the CA in "caFile" and the host name ${host}; check that "caFile" names the CA that signed it, and that the certificate names this host`,
+  BUNDLE_WAY: (host) => `the certificate was checked against the CAs that Node trusts, the extra CAs and the host name ${host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`,
   NONE_WAY: (mode) => `"tls" is "${mode}", which needs TLS; set "tls" to "prefer" to connect without it`,
   OLD_WAY: 'using the system\'s CAs needs libpq 16 or later; name the CA that signed the server\'s certificate in "caFile"',
   MARIADB_WAY: 'set "tls" to "verify" (with "caFile" when this system does not trust the CA), or to "prefer"',

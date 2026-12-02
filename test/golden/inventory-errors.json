@@ -32,6 +32,26 @@
     "message": "inventory: reviewers: must be an object"
   },
   {
+    "label": "extraCaFiles not a list",
+    "message": "inventory: extraCaFiles: must be a list of paths"
+  },
+  {
+    "label": "extraCaFiles empty",
+    "message": "inventory: extraCaFiles: must name at least one file"
+  },
+  {
+    "label": "extraCaFiles entry a number",
+    "message": "inventory: extraCaFiles[1]: must be a non-empty path"
+  },
+  {
+    "label": "extraCaFiles entry relative",
+    "message": "inventory: extraCaFiles[0]: must be an absolute path or start with \"~/\""
+  },
+  {
+    "label": "extraCaFiles the same file twice",
+    "message": "inventory: extraCaFiles[1]: names the same file as extraCaFiles[0]"
+  },
+  {
     "label": "ssh entry a string",
     "message": "ssh #0: must be an object"
   },

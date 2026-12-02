@@ -1,7 +1,8 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import {
-  DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, NAME_RE, checkCommon, checkInteger, checkKeys, checkSecretVariable, checkServiceUrl,
-  isObject,
+  DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, NAME_RE, absolutePath, checkCommon, checkInteger, checkKeys, checkSecretVariable,
+  checkServiceUrl, isObject,
 } from './checks.js';
 import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
@@ -45,6 +46,24 @@ function checkReviewers(raw) {
   return out;
 }
 
+// The extra CA files that every TLS connection of ksproxy trusts on top of the usual CAs, for a proxy that signs with
+// its own root CA: [] when left out, else one or more paths, each absolute or after ~/, as caFile, and no two that name
+// the same file once expanded and normalised. Each is { written, path }: the text as written, for the messages, and
+// the absolute path.
+function checkExtraCaFiles(raw) {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new InventoryError('inventory: extraCaFiles: must be a list of paths');
+  if (raw.length === 0) throw new InventoryError('inventory: extraCaFiles: must name at least one file');
+  const seen = new Map();
+  return raw.map((written, i) => {
+    const where = `inventory: extraCaFiles[${i}]`;
+    const file = path.resolve(absolutePath(written, where));
+    if (seen.has(file)) throw new InventoryError(`${where}: names the same file as extraCaFiles[${seen.get(file)}]`);
+    seen.set(file, i);
+    return { written, path: file };
+  });
+}
+
 // The routes of the service tunnels, per inventory that validateInventory gave: "KIND:NAME" to a frozen
 // { host, jumps }. They are kept here, outside the inventory and its targets, so that no spread, JSON.stringify,
 // structuredClone or inspect of either can carry a route (jump commands with key paths) into session.json, AGENT.md,
@@ -73,7 +92,7 @@ function takeTunnel(kind, entry, where) {
 
 export function validateInventory(raw) {
   if (!isObject(raw)) throw new InventoryError('inventory: top level must be an object');
-  checkKeys(raw, [...KINDS.map((kind) => kind.key), 'reviewers'], 'inventory');
+  checkKeys(raw, [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles'], 'inventory');
   for (const { key } of KINDS) {
     if (raw[key] !== undefined && !Array.isArray(raw[key])) {
       throw new InventoryError(`inventory: ${key}: must be an array`);
@@ -81,6 +100,7 @@ export function validateInventory(raw) {
   }
 
   const ctx = { reviewers: checkReviewers(raw.reviewers), seenPorts: new Set() };
+  const extraCaFiles = checkExtraCaFiles(raw.extraCaFiles);
   const validated = {};
   const routes = new Map();
   for (const kind of KINDS) {
@@ -102,7 +122,7 @@ export function validateInventory(raw) {
       return target;
     });
   }
-  const inventory = { ...validated, reviewers: ctx.reviewers };
+  const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles };
   ROUTES.set(inventory, routes);
   return inventory;
 }

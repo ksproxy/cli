@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { main } from '../src/cli.js';
+import { validateInventory } from '../src/inventory.js';
 import { withProject } from '../src/paths.js';
 import { everySecretFile, otherInventories, otherSecretFiles } from '../src/projects.js';
 import { callTool } from '../src/tools.js';
@@ -134,7 +135,7 @@ test('otherSecretFiles keeps what secretFiles of each kind gives for the other f
   writeInventory(w, 'shop', { kubernetes: [{ kubeconfig: '/k/own.yaml' }] });
   const inventories = otherInventories(withProject(w.env, 'shop'));
   assert.deepEqual(otherSecretFiles(inventories), ['/k/a.yaml', path.join(os.homedir(), 'k', 'b.yaml'), '/k/c.properties']);
-  const own = { kubernetes: [{ kubeconfig: '/k/own.yaml' }], kafka: [] };
+  const own = { kubernetes: [{ kubeconfig: '/k/own.yaml' }], kafka: [], extraCaFiles: [] };
   for (const kind of ['ssh', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb']) own[kind] = [];
   assert.deepEqual(everySecretFile(own, inventories), {
     files: ['/k/own.yaml', '/k/a.yaml', path.join(os.homedir(), 'k', 'b.yaml'), '/k/c.properties'], problem: null,
@@ -149,9 +150,48 @@ test('a secret file named only in projects/default.json is in everySecretFile, f
   writeInventory(w, null, { ssh: [web1] });
   writeInventory(w, 'default', { kubernetes: [{ name: 'old', kubeconfig: '/k/old-default.yaml', proxyPort: 8021, allow: ['get ...'] }] });
   writeInventory(w, 'shop', { ssh: [web1] });
-  const own = {};
+  const own = { extraCaFiles: [] };
   for (const kind of ['ssh', 'kubernetes', 'kafka', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb']) own[kind] = [];
   for (const env of [w.env, withProject(w.env, 'shop'), withProject(w.env, 'default')]) {
     assert.deepEqual(everySecretFile(own, otherInventories(env)), { files: ['/k/old-default.yaml'], problem: null });
   }
+});
+
+test('the extra CA files of this inventory and of every other file are among the files that no local target may reach', async () => {
+  const w = await world();
+  writeInventory(w, null, {
+    kubernetes: [{ kubeconfig: '/k/default.yaml' }],
+    extraCaFiles: ['/certs/./a.pem', '~/certs/b.pem', 'relative.pem', '', 5, null, { path: '/certs/c.pem' }],
+  });
+  writeInventory(w, 'ops', { extraCaFiles: '/certs/not-a-list.pem' });
+  writeInventory(w, 'plain', { ssh: [web1] });
+  writeInventory(w, 'web', { extraCaFiles: ['/certs/web.pem'] });
+  writeRaw(w, 'zed', '["/certs/zed.pem"]');
+  writeInventory(w, 'shop', { extraCaFiles: ['/certs/not-read-here.pem'] });
+  const inventories = otherInventories(withProject(w.env, 'shop'));
+  const others = ['/k/default.yaml', '/certs/a.pem', path.join(os.homedir(), 'certs', 'b.pem'), '/certs/web.pem'];
+  assert.deepEqual(otherSecretFiles(inventories), others);
+  const own = validateInventory({
+    kubernetes: [{ name: 'lab', kubeconfig: '/k/own.yaml', proxyPort: 8001, allow: ['get ...'] }],
+    extraCaFiles: ['~/certs/own.pem', '/certs/own-second.pem'],
+  });
+  assert.deepEqual(everySecretFile(own, inventories), {
+    files: ['/k/own.yaml', path.join(os.homedir(), 'certs', 'own.pem'), '/certs/own-second.pem', ...others], problem: null,
+  });
+});
+
+test('ksproxy check refuses a local folder that holds an extra CA file of this inventory or of another one', async () => {
+  const w = await world();
+  const caFile = path.join(w.repo, 'deploy', 'proxy-root.pem');
+  fs.writeFileSync(caFile, 'a made-up CA file\n');
+  const refused = { code: 1, out: 'REFUSED: folder contains a kubeconfig named in the inventory\n', err: '' };
+  const call = ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt'];
+  writeInventory(w, 'shop', { local: [local('infra', w.repo)], extraCaFiles: [caFile] });
+  assert.deepEqual(await check(w, call), refused);
+  writeInventory(w, 'shop', { local: [local('infra', w.repo)] });
+  writeInventory(w, null, { extraCaFiles: [caFile] });
+  assert.deepEqual(await check(w, call), refused);
+  // A file outside the folder leaves it open.
+  writeInventory(w, null, { extraCaFiles: [path.join(w.elsewhere, 'proxy-root.pem')] });
+  assert.equal((await check(w, call)).out, 'ALLOWED by rule: cat *\n');
 });

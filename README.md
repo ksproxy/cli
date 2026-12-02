@@ -69,7 +69,7 @@ One session runs at a time per project: `start` refuses while one is live.
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--project`, `--listen`. |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--project`, `--listen`, `--extra-ca-file`. |
 | `ksproxy doctor` | Check every target with the arguments of `start`, without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |

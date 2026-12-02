@@ -1,0 +1,172 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import tls from 'node:tls';
+import { writeFileAtomic } from './paths.js';
+
+// The extra CA files of the inventory: the certificates of a proxy that signs TLS with its own root CA, trusted by
+// every TLS connection of this process on top of the usual CAs. Nothing here imports a kind; the file read and the
+// tls module come in as arguments, so that a test can give its own and leave the real list of CAs alone.
+
+export class TrustError extends Error {}
+
+// One certificate block of a PEM text, of any sort that ends in CERTIFICATE, such as TRUSTED CERTIFICATE: from its
+// begin line up to its end line, or, when no end line comes first, up to the next begin line of any sort or the end of
+// the text. Only a plain CERTIFICATE block is read; any other is refused, never skipped, and so is a block cut short,
+// which fails to parse. A block never runs past another begin line, so a block with no end line cannot hide the
+// certificate after it.
+const BLOCK_RE = /-----BEGIN [^-\r\n]*CERTIFICATE-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END [^-\r\n]*CERTIFICATE-----|(?:(?!-----BEGIN )[\s\S])*)/g;
+const PLAIN_BEGIN = '-----BEGIN CERTIFICATE-----';
+const SOON_MS = 30 * 86400000;
+// The name of the bundle file in a session folder: start writes it in its own, doctor in that of its temporary folder.
+export const BUNDLE_FILE = 'extra-ca-bundle.pem';
+
+const readText = (file) => fs.readFileSync(file, 'utf8');
+
+// The name of a certificate for the owner: the common name of its subject as crypto gives it, one ATTRIBUTE=value a
+// line with control characters escaped; else the whole subject on one line; else, for an empty subject, certificate
+// and the first 16 hex digits of its SHA-256 fingerprint.
+function nameOf(certificate) {
+  const { subject } = certificate;
+  if (subject === '') return `certificate ${certificate.fingerprint256.replaceAll(':', '').slice(0, 16)}`;
+  const lines = subject.split('\n');
+  const commonName = lines.find((line) => line.startsWith('CN='));
+  return commonName === undefined ? lines.join(', ') : commonName.slice('CN='.length);
+}
+
+// The certificates of the files, in order, a file named twice read once: [{ pem, name, notAfter, written }], pem the
+// clean PEM text of crypto, name what nameOf gives (the common name, else the whole subject, else a name made from the
+// fingerprint), notAfter its end date, written the path as the inventory gives it.
+// entries are { written, path } as validateInventory gives them. A file that cannot be read, holds no certificate, or
+// holds one that cannot be read throws a TrustError that names it as written.
+export function readExtraCas(entries, { read = readText } = {}) {
+  const seen = new Set();
+  const certificates = [];
+  for (const { written, path } of entries) {
+    if (seen.has(path)) continue;
+    seen.add(path);
+    let text;
+    try {
+      text = read(path);
+    } catch {
+      throw new TrustError(`extra CA file ${written}: cannot be read`);
+    }
+    const blocks = text.match(BLOCK_RE) ?? [];
+    if (blocks.length === 0) throw new TrustError(`extra CA file ${written}: holds no certificate`);
+    const unreadable = `extra CA file ${written}: holds a certificate that cannot be read`;
+    for (const block of blocks) {
+      if (!block.startsWith(PLAIN_BEGIN)) throw new TrustError(unreadable);
+      let certificate;
+      try {
+        certificate = new crypto.X509Certificate(block);
+      } catch {
+        throw new TrustError(unreadable);
+      }
+      certificates.push({
+        pem: certificate.toString(), name: nameOf(certificate), notAfter: certificate.validToDate, written,
+      });
+    }
+  }
+  return certificates;
+}
+
+// The setDefaultCACertificates functions this module has called: each at most once. The guard is the function, not the
+// object that holds it, so the default import of node:tls, a namespace import and any copy of either are one list, set
+// once per process, while a test's own function is a list of its own.
+const done = new WeakSet();
+
+// Adds the certificates to the default CAs of tlsModule, the real one unless a test gives its own, after the CAs that
+// are already there: Node's own, those of NODE_EXTRA_CA_CERTS, and the system's with --use-system-ca. With no
+// certificate nothing is called and it gives null; else it gives the default CAs of before, for the bundle of psql and
+// mysql. A Node without setDefaultCACertificates, and a second call, throw a TrustError. An error of getCACertificates
+// or of setDefaultCACertificates is not caught: it passes through as it is, and the list is then not marked as set.
+export function trustExtraCas(certificates, tlsModule = tls) {
+  if (certificates.length === 0) return null;
+  const set = tlsModule.setDefaultCACertificates;
+  if (typeof set !== 'function') throw new TrustError('extra CA files need Node 24.5 or later');
+  if (done.has(set)) throw new TrustError('extra CAs were already set');
+  const before = tlsModule.getCACertificates('default');
+  tlsModule.setDefaultCACertificates([...before, ...certificates.map((certificate) => certificate.pem)]);
+  done.add(set);
+  return before;
+}
+
+// Whether a certificate has expired at now: its end date, notAfter, is before now. The one test of it, for the
+// warning of trustLines and the FAIL line of doctor.
+export function hasExpired({ notAfter }, now) {
+  return notAfter.getTime() < now.getTime();
+}
+
+// One line per certificate for the owner: its name, its end date in UTC, the file as written, and a warning when it
+// has expired or ends within 30 days of now, since Node refuses an expired root.
+export function trustLines(certificates, now) {
+  return certificates.map((certificate) => {
+    const { name, notAfter, written } = certificate;
+    const line = `extra CA: ${name}, until ${notAfter.toISOString().slice(0, 10)} (from ${written})`;
+    if (hasExpired(certificate, now)) return `${line}, expired`;
+    if (notAfter.getTime() <= now.getTime() + SOON_MS) return `${line}, expires within 30 days`;
+    return line;
+  });
+}
+
+// The CAs of the operating system's store, such as the macOS keychain or /etc/ssl/certs, as tlsModule gives them. A
+// failure to read them throws a TrustError with its reason, since a bundle without them could trust less than psql
+// and mysql trust without the extra CAs.
+function systemCas(tlsModule) {
+  try {
+    return tlsModule.getCACertificates('system');
+  } catch (err) {
+    const text = `the system's CAs could not be read for the bundle of psql and mysql: ${err.message}`;
+    throw new TrustError(text, { cause: err });
+  }
+}
+
+// The one place that changes what the process trusts, for start, startMany and doctor: reads the files of entries,
+// { written, path } in order, a file named twice read once; gives each line of trustLines to say; adds the
+// certificates to the default CAs of tlsModule, the real one unless a test gives its own; then reads the system's
+// CAs of tlsModule once. With no entry nothing is read, said or set, and it gives null. Else it gives
+// { before, system, certificates }: the default CAs of before, the system's CAs and the certificates added, for the
+// bundle of psql and mysql. The bundle so holds the CAs that Node reads from the operating system's store; a CA that
+// is only in the CA file of the client's own TLS library, such as that of a Homebrew OpenSSL on macOS, is not in it.
+// Every refusal is a TrustError: a bad file before anything is said, a Node too old or a second call after the lines,
+// and a system store that cannot be read after the default list was set. Any other error of tlsModule, from the read
+// of the default list or from the set, is thrown as it is.
+export function applyExtraCas(entries, {
+  read, tlsModule = tls, say, now,
+}) {
+  if (entries.length === 0) return null;
+  const certificates = readExtraCas(entries, { read });
+  for (const line of trustLines(certificates, now)) say(line);
+  const before = trustExtraCas(certificates, tlsModule);
+  return { before, system: systemCas(tlsModule), certificates };
+}
+
+// The text of a bundle file for a client that takes a CA file, from what applyExtraCas gave: the PEM texts of before,
+// then those of system, then those of the certificates, each ending with a newline. A text that is already there,
+// once each ends with a newline, is left out, so it stays at its first place: under --use-system-ca the system's CAs
+// are in before as well, and the system may hold an extra CA too.
+export function bundleText({ before, system, certificates }) {
+  const texts = [...before, ...system, ...certificates.map((certificate) => certificate.pem)]
+    .map((pem) => (pem.endsWith('\n') ? pem : `${pem}\n`));
+  return [...new Set(texts)].join('');
+}
+
+// Writes the bundle of result, what applyExtraCas gave, into the folder dir as BUNDLE_FILE, mode 0600 through
+// writeFileAtomic, and gives its path, for psql and mysql. With no result, null or undefined, nothing is written and it
+// gives null.
+export function writeBundle(dir, result) {
+  if (result == null) return null;
+  const file = path.join(dir, BUNDLE_FILE);
+  writeFileAtomic(file, bundleText(result));
+  return file;
+}
+
+// Removes the bundle from the folder dir when it is there. A failure is left: the next start empties its session
+// folder before anything opens, and doctor removes its whole temporary folder.
+export function removeBundle(dir) {
+  try {
+    fs.rmSync(path.join(dir, BUNDLE_FILE), { force: true });
+  } catch {
+    // best effort
+  }
+}

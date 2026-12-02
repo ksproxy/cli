@@ -17,7 +17,7 @@ When `ksproxy start` fails, run the same line again with `doctor` in place of `s
 
 ## Arguments
 
-- **Exactly those of `ksproxy start`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert` and `--tls-key`.
+- **Exactly those of `ksproxy start`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file).
 - **`--new-token`** is accepted with `--listen` only, and then changes nothing. Without `--listen` it is a usage error (exit 2).
 - **Target names** may also be given as plain words (`ksproxy doctor web1 shop-db`).
 - **With no selection,** doctor checks every target of the selected projects and never shows the picker.
@@ -29,10 +29,11 @@ Doctor runs them in the order of `start`:
 
 1. The inventory of each project loads.
 2. No session of the project runs.
-3. The `--listen` values are valid.
-4. The TLS files can be read and belong together.
-5. No other program listens on the address.
-6. The token file can be read.
+3. The extra CA files can be read and hold certificates. Doctor checks this only when some are named, by `extraCaFiles` in an inventory it loaded or by `--extra-ca-file`.
+4. The `--listen` values are valid.
+5. The TLS files can be read and belong together.
+6. No other program listens on the address.
+7. The token file can be read.
 
 A failed pre-check is printed as `FAIL` with the message of `start`. With `--listen`, doctor also opens each address for a moment and closes it again, without making a token.
 
@@ -84,6 +85,7 @@ $ ksproxy doctor
 
 - **Each line has the format of the log:** `OK` or `FAIL` and a short detail, cleaned, with every secret value hidden.
 - **The lines that `start` would print** while it opens a target (`WARN`, `SKIPPED`) are printed too.
+- **The `extra CAs` line.** It is printed only when an extra CA file is named. Doctor trusts the files of every inventory it loaded and of `--extra-ca-file`, once, as a `start` of several projects does (see [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca)). The line is `OK` with one text for each certificate, joined by `; `, for example `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`. A certificate that ends within 30 days still gives `OK`, and its text ends in `, expires within 30 days`. A certificate that has expired gives `FAIL` with the same texts, its own ending in `, expired`, since Node refuses an expired root: the CAs are still trusted for the run, every target is still checked, and doctor exits with 1. A file exported with all the matching certificates of a keychain often holds an old expired root next to the current one: to clear the `FAIL`, remove the expired certificate from the file, or name a file that holds only the current one. A file that cannot be read, holds no certificate or holds one that cannot be read, a Node before 24.5, or system CAs that cannot be read give `FAIL` with the message of `start`, and then no target is checked.
 - **A socket path that is too long** is a `FAIL` on a line named `sockets`: the path of an ssh target and the path of the shared connection to the first server of a tunnel, both as `ksproxy start` would build them, and again in the temporary folder.
 - **With several projects** each line starts with `[NAME] `, as in `start`.
 - **The last line** is `N of M targets OK`.
@@ -97,7 +99,7 @@ $ ksproxy doctor
 
 ## What it writes, and what it contacts
 
-- **It writes nothing a session writes.** It uses a temporary socket folder of its own and removes it at the end. It never writes `session.json`, the call socket or the agent files, so no agent can reach a target through it, and it writes nothing to the audit log.
+- **It writes nothing a session writes.** It uses a temporary socket folder of its own and removes it at the end. With an extra CA file, the bundle of the extra CAs for a `postgres` or `mysql` target with `tls` `verify` and no `caFile` is written into that folder too, and goes with it. It never writes `session.json`, the call socket or the agent files, so no agent can reach a target through it, and it writes nothing to the audit log.
 - **If doctor is killed** before it can remove the folder, the next `ksproxy doctor` or `ksproxy start` stops the cluster proxies and ssh connections left in it and removes it. A folder left empty by a doctor killed while it was making it is removed once it is five minutes old.
 - **It does contact every checked target** with your credentials, with the one read of its kind, and for a `postgres` or `mysql` target with `tls` `verify` or `require` also with the TLS check of opening.
 - **It does not run your `allow` rules** (use `ksproxy check` for that), and it repairs nothing.

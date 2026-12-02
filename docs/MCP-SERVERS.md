@@ -78,6 +78,7 @@ Each target has exactly one of `command` and `url`.
 - The server gets a small environment: `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`, the cache folders `XDG_CACHE_HOME`, `UV_CACHE_DIR` and `npm_config_cache` when set, and your `env`.
 - No other variable of `ksproxy start` reaches it.
 - Proxy and certificate variables reach the server only through `env`.
+- The extra CA files of `extraCaFiles` and `--extra-ca-file` are trusted by `ksproxy start` itself, not by a local server, which is a program of its own: give the server the CA through its own setting in `env`, for example the variable that its runtime reads for extra CAs.
 
 ### `command` and `url` are not secret fields
 
@@ -167,7 +168,7 @@ Starting a local server can take a while, because the first `uvx` run downloads 
 
 - **Warnings.** `start` warns when a rule names a tool the server does not list, when a tool is not exported, and for the secret-looking plain values of `env`.
 - **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token.
-- **A remote server that cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons are: the server's certificate is not trusted (set `NODE_EXTRA_CA_CERTS` for `start` to its CA), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
+- **A remote server that cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons are: the server's certificate is not trusted (set `extraCaFiles`, or `NODE_EXTRA_CA_CERTS` for `start`, to its CA; see [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca)), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
 - **A server that stops** makes its target `down`. It is not restarted.
 
 ### `ksproxy check` and `ksproxy doctor`

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import {
-  adoptOldLogs, appendAudit, formatLogLine, formatSaidLine, logOptionsFor, MAX_LOG_BYTES, rotateAudit,
+  adoptOldLogs, appendAudit, formatLogLine, formatSaidLine, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
 import { agentMdText, mcpConfig } from './agent-md.js';
 import { allowWarnings } from './allowlist.js';
@@ -30,6 +30,9 @@ import {
 import {
   answerCall, holdTunnel, keepTunnel, targetState, tunnelControl,
 } from './tools.js';
+import {
+  TrustError, applyExtraCas, removeBundle, writeBundle,
+} from './trust.js';
 
 const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const FOLLOW_INTERVAL_MS = 500;
@@ -450,9 +453,10 @@ function within(promise, ms, fallback) {
 // detail that is not empty after trimming either.
 const hasWayOut = (r) => typeof r.wayOut === 'string' && r.wayOut.trim() !== '' && r.detail.trim() !== '';
 
-// The trial: the doctor hook of the kind, run once through the tunnel with the entry without the extras of open,
-// within ms and until stop fires: { ok, detail, wayOut? }, wayOut when hasWayOut says it can be said. A kind without
-// the hook passes. A hook that throws or gives another shape fails with "the check failed".
+// The trial: the doctor hook of the kind, run once through the tunnel with the entry without the extras of open, and
+// ctx (env, secrets and extraCaBundle), within ms and until stop fires: { ok, detail, wayOut? }, wayOut when
+// hasWayOut says it can be said. A kind without the hook passes. A hook that throws or gives another shape fails with
+// "the check failed".
 async function trialOf(kind, probe, ctx, ms, stop) {
   if (kind.doctor === undefined) return { ok: true, detail: 'no check' };
   const controller = new AbortController();
@@ -504,9 +508,9 @@ const oneLine = (text) => clip(text.trim().replace(/\s*\n\s*/g, '; '), REASON_MA
 // closed), also when it fired while a failed trial waited for the reason of its route. The tunnel is { connect } or
 // { host, port, hold }; its streams never throw an unhandled error. The control kept for it has closed, which its
 // close sets, so that tunnelChecked keeps it down. listen opens the listener (openListener; a test gives one that
-// fails).
+// fails). extraCaBundle, the bundle of the extra CAs or null, goes to the trial, which runs before open.
 export async function openTunnel(kind, t, secrets, {
-  route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener,
+  route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
 }) {
   const first = await masters.open(route.host);
   if (!first.ok) return { skipped: first.error, firstServer: route.host };
@@ -569,7 +573,7 @@ export async function openTunnel(kind, t, secrets, {
   const ms = stepMs * (route.jumps.length + 1) + stepMs;
   let trial;
   try {
-    trial = await trialOf(kind, probe, { env, secrets }, ms, signal);
+    trial = await trialOf(kind, probe, { env, secrets, extraCaBundle }, ms, signal);
   } finally {
     release();
   }
@@ -610,13 +614,14 @@ export function stopSignals() {
 }
 
 // Opens one selected target as start opens it, and prints start's lines for it through lifecycle, which gets one
-// entry at a time: the warnings of its rules, OPENING, then SKIPPED for a port another file names or for a secret that
-// cannot be read, else open. open(call, secrets) gets the call of the kind's open with the context and the target's
-// secrets, and the secrets themselves; it gives the result of open, or { late } when it closed a target that opened
-// during a stop. An opened target goes to onOpened with its secrets, then UP or the WARN of open, the notes and the
-// short secrets follow; a failed open is SKIPPED with its error. The way out of a failed trial goes to context.say,
-// the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets }, { skipped } with the text
-// of the SKIPPED line, or { late }.
+// entry at a time: the warnings of its rules, OPENING with the openingMessage of the target and the context, then
+// SKIPPED for a port another file names or for a secret that cannot be read, else open. The trial of a tunnel gets
+// context.extraCaBundle, as open gets it in its context. open(call, secrets) gets the call of the kind's open with the
+// context and the target's secrets, and the secrets themselves; it gives the result of open, or { late } when it
+// closed a target that opened during a stop. An opened target goes to onOpened with its secrets, then UP or the WARN
+// of open, the notes and the short secrets follow; a failed open is SKIPPED with its error. The way out of a failed
+// trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets },
+// { skipped } with the text of the SKIPPED line, or { late }.
 export async function openTarget(kind, t, {
   held, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route,
 }) {
@@ -628,7 +633,8 @@ export async function openTarget(kind, t, {
   for (const warning of kind.ruleWarnings === undefined ? allowWarnings(t.allow) : kind.ruleWarnings(t)) {
     line('target_warn', warning);
   }
-  line('target_opening', route === undefined ? kind.openingMessage(t) : `${kind.openingMessage(t)}, ${routeText(route.route)}`);
+  const opening = kind.openingMessage(t, context);
+  line('target_opening', route === undefined ? opening : `${opening}, ${routeText(route.route)}`);
   if (route !== undefined && kind.tunnelChecksCertificate?.(t) !== true) line('target_warn', NO_CERTIFICATE_WHY);
   const blocked = portProblem(kind, t, ports);
   if (blocked !== null) {
@@ -643,7 +649,9 @@ export async function openTarget(kind, t, {
   onSecrets(secrets.secrets);
   let tunnel;
   if (route !== undefined) {
-    const made = await openTunnel(kind, t, secrets.secrets, { ...route, env: context.env, signal: context.signal });
+    const made = await openTunnel(kind, t, secrets.secrets, {
+      ...route, env: context.env, signal: context.signal, extraCaBundle: context.extraCaBundle,
+    });
     if (made.late) return { late: true };
     if (made.skipped !== undefined) {
       // The way out of a failed trial, said as the open of the kind says one: a line of its own before SKIPPED.
@@ -688,6 +696,18 @@ export async function openTarget(kind, t, {
   for (const source of secrets.short) line('target_warn', `${source} ${SHORT_SECRET_WHY}`);
   for (const source of secrets.shortForms) line('target_warn', `${source} ${SHORT_FORM_WHY}`);
   return { opened, secrets: secrets.secrets };
+}
+
+// The extra CA files of start, startMany and doctor: applyExtraCas of entries, the extra CA files of the inventories
+// and of --extra-ca-file, with tlsModule, say for each line, and now. Gives { result }, what applyExtraCas gave, null
+// with no entry, or { error }, the text of a TrustError. Any other error is thrown.
+export function trustCas(entries, { tlsModule, say, now }) {
+  try {
+    return { result: applyExtraCas(entries, { tlsModule, say, now }) };
+  } catch (err) {
+    if (err instanceof TrustError) return { error: err.message };
+    throw err;
+  }
 }
 
 // The state folder of this run, mode 0700. For a project it is root/p/NAME, and the root and root/p are made private
@@ -856,6 +876,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       } catch {
         // best effort
       }
+      // clearSession removes session.json only: the bundle of the extra CAs goes here.
+      removeBundle(sessionDirOf(env));
       emptyDirectory(socketDirOf(env));
     })();
     return cleanupPromise;
@@ -1004,6 +1026,20 @@ export async function start(options, startEnv = process.env, host = {}) {
       say(`a session is already running (pid ${existing.pid}); stop it with Ctrl-C in its terminal`);
       return 1;
     }
+    // The extra CA files of the inventory and of --extra-ca-file are trusted by the whole process before anything is
+    // touched, each line said as [trust] LINE, cleaned by sanitizeForTerminal: the name of a certificate comes from its
+    // file. startMany has already trusted those of all its projects once, and gives the result as host.extraCaResult.
+    // trusted.result is null without any file, else the default CAs of before, the system's CAs and the certificates
+    // added.
+    const extraCaFiles = host.extraCaFiles ?? [];
+    const trusted = host.extraCasApplied === true ? { result: host.extraCaResult } : trustCas(
+      [...inventory.extraCaFiles, ...extraCaFiles],
+      { tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date() },
+    );
+    if (trusted.error !== undefined) {
+      say(trusted.error);
+      return 1;
+    }
     owns = true;
     clearSession(sessionDir);
     // What a killed ksproxy doctor left in the root state folder goes first, with the lines of the kinds, as below.
@@ -1025,8 +1061,9 @@ export async function start(options, startEnv = process.env, host = {}) {
     // them, and with every other live session for the ports.
     const inventories = otherInventories(env);
     const { files, problem: secretFilesProblem } = everySecretFile(inventory, inventories);
-    // startMany adds the TLS key file of its listener: no local target may reach it either.
-    const secretFiles = [...files, ...(host.secretFiles ?? [])];
+    // startMany adds the TLS key file of its listener, and the files of --extra-ca-file come last: no local target may
+    // reach them either. The extra CA files of the inventories are among files already.
+    const secretFiles = [...files, ...(host.secretFiles ?? []), ...extraCaFiles.map((entry) => entry.path)];
     const ports = usedPorts(env, inventories);
     if (KINDS.every((kind) => selection[kind.key].length === 0)) {
       say('nothing selected');
@@ -1041,6 +1078,10 @@ export async function start(options, startEnv = process.env, host = {}) {
     adoptOldLogs(sessionDir, auditFile);
     emptyDirectory(sessionDir);
     rotateAudit(auditFile, limits.logBytes);
+    // The bundle of the extra CAs for psql and mysql, written before any target opens and removed by cleanup: the
+    // default CAs of before, then the system's CAs, then the extra ones, each once, mode 0600. null without any extra
+    // CA file, and nothing is written.
+    const extraCaBundle = writeBundle(sessionDir, trusted.result);
 
     // Socket paths are checked kind by kind in list order, then the review socket; the first error stops.
     let prepared;
@@ -1082,6 +1123,7 @@ export async function start(options, startEnv = process.env, host = {}) {
               sessionDir,
               secretFiles,
               secretFilesProblem,
+              extraCaBundle,
               prepared: prepared.get(kind.key).get(t.name),
               signal: signals.signal(),
               say: sayAbout(kind, t),

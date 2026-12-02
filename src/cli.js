@@ -4,6 +4,7 @@ import {
   clock, formatLogLine, logOptionsFor, readAuditEntries, rotatedLogs, sanitizeForTerminal,
 } from './audit.js';
 import { allowWarnings } from './allowlist.js';
+import { absolutePath } from './checks.js';
 import { doctor } from './doctor.js';
 import { InventoryError, loadInventory, sampleInventory } from './inventory.js';
 import {
@@ -28,6 +29,8 @@ import { reviewRoute, targetState } from './tools.js';
 const START_INDENT = '        ';
 const USAGE_WIDTH = 78;
 const PROJECT_USAGE = '[--project NAME]';
+// The last item of the start lines: the extra CA files, which doctor and the listener take as start ... too.
+const EXTRA_CA_USAGE = '[--extra-ca-file FILE]...';
 const DESCRIPTION_INDENT = ' '.repeat(44);
 // The two lines of the usage that name what start can do beyond one project: several projects, and the listener.
 const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
@@ -39,14 +42,14 @@ const START_LIKE = ['start', 'doctor'];
 const NAMES_OF_ONE = 'target names belong to one project; use them with a single --project';
 
 // The start line of the usage, from the list of kinds: the flag of each kind that is not brokered, then --all and
-// --verbose, then the flags of the brokered kinds and --project on lines of their own, wrapped at USAGE_WIDTH. A kind
-// without a flag shows none.
+// --verbose, then the flags of the brokered kinds, --project and --extra-ca-file on lines of their own, wrapped at
+// USAGE_WIDTH. A kind without a flag shows none.
 function startUsage() {
   const shown = flaggedKinds().map((kind, i) => ({ brokered: kind.brokered === true, text: `[--${kind.flag} ${i % 2 === 0 ? 'a,b' : 'x,y'}]` }));
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
   const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]'].join(' ')}`];
   let line = '';
-  for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), PROJECT_USAGE]) {
+  for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
       lines.push(START_INDENT + line);
       line = '';
@@ -142,8 +145,22 @@ export function takeProject(args, { beforeKind = false, list = false, env = null
   return list ? { project: projects[0], projects, rest } : { project: projects[0], rest };
 }
 
-// The start options that take a value: --listen, given once per address, and the two TLS files, given once each.
-const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key)(?:=(.*))?$/;
+// The start options that take a value: --listen, given once per address, the two TLS files, given once each, and
+// --extra-ca-file, given once per file. VALUE_NEEDS says what each needs when its value is missing or empty.
+const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key|--extra-ca-file)(?:=(.*))?$/;
+const VALUE_NEEDS = {
+  '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file', '--extra-ca-file': 'a path',
+};
+
+// One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
+// value as given, path absolute and normalised; or { error } when it is neither absolute nor after ~/.
+function extraCaFile(written) {
+  try {
+    return { written, path: path.resolve(absolutePath(written, '--extra-ca-file')) };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
 
 // The arguments of start: options, the object start takes as before, and for the listener the --listen values, whether
 // --new-token was given, and the TLS files or null. count is the number of projects: a kind flag names targets of one.
@@ -156,6 +173,7 @@ function parseStartArgs(args, count, command = 'start') {
   };
   const listen = [];
   const plain = [];
+  const extraCaFiles = [];
   const files = { '--tls-cert': null, '--tls-key': null };
   let newToken = false;
   const flagPattern = new RegExp(`^(--(?:${flagged.map((kind) => kind.flag).join('|')}))(?:=(.*))?$`);
@@ -181,9 +199,13 @@ function parseStartArgs(args, count, command = 'start') {
         i += 1;
         value = args[i];
       }
-      if (value === undefined || value === '') return { error: `${flag} needs ${flag === '--listen' ? 'HOST:PORT' : 'a file'}` };
+      if (value === undefined || value === '') return { error: `${flag} needs ${VALUE_NEEDS[flag]}` };
       if (flag === '--listen') {
         listen.push(value);
+      } else if (flag === '--extra-ca-file') {
+        const entry = extraCaFile(value);
+        if (entry.error !== undefined) return entry;
+        extraCaFiles.push(entry);
       } else if (files[flag] !== null) {
         return { error: `${flag} given twice` };
       } else {
@@ -216,7 +238,7 @@ function parseStartArgs(args, count, command = 'start') {
   if (named !== undefined) return { error: `--${named.flag} names targets of one project; use it with a single --project` };
   if (count > 1 && plain.length > 0) return { error: NAMES_OF_ONE };
   return {
-    options, listen, newToken, tls: cert === null ? null : { cert, key }, names: plain,
+    options, listen, newToken, tls: cert === null ? null : { cert, key }, names: plain, extraCaFiles,
   };
 }
 
@@ -470,8 +492,11 @@ export async function main(argv, env = process.env, host = {}) {
     case 'start': {
       const parsed = parseStartArgs(taken.rest, taken.projects.length);
       if (parsed.error) return usageError(ctx, parsed.error);
-      // One project without --listen runs exactly as before; anything more runs through startMany.
-      if (taken.projects.length === 1 && parsed.listen.length === 0) return start(parsed.options, projectEnv, host);
+      // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more runs
+      // through startMany.
+      if (taken.projects.length === 1 && parsed.listen.length === 0) {
+        return start(parsed.options, projectEnv, { ...host, extraCaFiles: parsed.extraCaFiles });
+      }
       return startMany({ projects: taken.projects, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'doctor': {

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-02
+
+### Added
+
+- **Extra CA files: trust the CA of a proxy that replaces TLS certificates.** `extraCaFiles` in the inventory, and `--extra-ca-file PATH` on `ksproxy start` and `ksproxy doctor`, name PEM files whose certificates are trusted in addition to the usual CAs by the whole process, with no `NODE_EXTRA_CA_CERTS` and no `caFile` on each target. `http`, `elasticsearch`, `rabbitmq`, `redis` and remote `mcp` servers trust them, and `http`, `elasticsearch`, `rabbitmq` and `redis` do so also through a `tunnel`. A `postgres` or `mysql` target with `"tls": "verify"` and no `caFile` gets a bundle file for its client (`PGSSLROOTCERT`, `--ssl-ca`) that holds Node's default CAs, the CAs of the operating system's store and the extra CAs, so psql 16 is no longer needed for it, and a database whose CA is in the operating system's store keeps working. `start` prints one `[trust]` line for each certificate, with a warning when it has expired or ends within 30 days, and `doctor` prints one `extra CAs` line, which is `FAIL` when a certificate has expired. A file that cannot be read, or a Node before 24.5, stops `start` and `doctor` before any target opens. The files are kept from local targets, a file named with the flag only during the run that names it. `mongodb`, `kafka` and `kubernetes` keep their own settings. See `docs/SERVICES.md`, "Trusting a proxy's CA".
+
+### Changed
+
+- **The reason for an untrusted certificate of a remote `mcp` server names `extraCaFiles`.** It now reads `the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`.
+
 ## [0.9.3] - 2026-12-01
 
 ### Fixed
@@ -192,6 +202,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.10.0]: https://github.com/ksproxy/cli/releases/tag/v0.10.0
 [0.9.3]: https://github.com/ksproxy/cli/releases/tag/v0.9.3
 [0.9.2]: https://github.com/ksproxy/cli/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ksproxy/cli/releases/tag/v0.9.1
