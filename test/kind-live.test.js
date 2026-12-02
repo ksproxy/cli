@@ -73,7 +73,8 @@ test('the lookups: no kind without a flag is found by a flag, check finds it by 
   assert.equal(kindByCliName(undefined), undefined);
   assert.deepEqual(flaggedKinds(), KINDS.filter((kind) => kind.flag !== undefined));
   assert.ok(!flaggedKinds().includes(live));
-  assert.equal(flaggedKinds().length, KINDS.length - 2);
+  // mcp, sqlite and live have no flag.
+  assert.equal(flaggedKinds().length, KINDS.length - 3);
 });
 
 test('formatSaidLine: the columns of a log line, no status, the text cleaned and never clipped', () => {
@@ -119,7 +120,7 @@ test('the usage shows no flag for a kind without one, and names it by its key fo
 
   const proc = fakeProcess();
   assert.equal(await main(['check'], {}, { process: proc }), 2);
-  assert.ok(proc.stderr.text.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|mongo|kafka|mcp|live> <name> <command...>\n'));
+  assert.ok(proc.stderr.text.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp|live> <name> <command...>\n'));
 });
 
 test('no argument of start or doctor reads as the flag of a kind without one', async () => {

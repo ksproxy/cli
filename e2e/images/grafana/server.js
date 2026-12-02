@@ -1,4 +1,4 @@
-// A stand-in for the HTTP API of Grafana, for the http examples of docs/EXAMPLES.md: the paths they name, over https
+// A stand-in for the HTTP API of Grafana, for the examples of docs/kinds/http.md: the paths they name, over https
 // on port 443 with the certificate of the run. A request needs one of the two bearer tokens of the run: viewer may
 // read, editor may also add and delete annotations and delete dashboards. Every request is written to
 // /httplog/requests.log as one JSON line (method, path, query, which token, status, body, then the request target as

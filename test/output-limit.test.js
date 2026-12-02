@@ -26,7 +26,8 @@ const END = 16 * KIB;
 const stopped = (at) => `\n[stdout cut at ${at}: the rest was left out]\n`;
 
 const realKinds = [...KINDS];
-const sample = sampleInventory();
+// sqlite has no sample: an entry of the test stands in for it.
+const sample = { ...sampleInventory(), sqlite: [{ name: 'shop', file: '/srv/shop/shop.db' }] };
 
 const root = fs.realpathSync(tempDir('ks-wide-', os.tmpdir()));
 const stateDir = path.join(root, 'st');
@@ -118,7 +119,7 @@ test('outputKiB takes an integer from 256 to 4096 and gives 256 for anything els
 });
 
 test('every kind accepts maxOutputKiB the same way and keeps it on the target', () => {
-  assert.equal(realKinds.length, 13);
+  assert.equal(realKinds.length, 14);
   const raw = Object.fromEntries(realKinds.map((kind) => [kind.key, sample[kind.key].map((entry) => ({ ...entry, maxOutputKiB: 2048 }))]));
   const validated = validateInventory(raw);
   for (const kind of realKinds) {

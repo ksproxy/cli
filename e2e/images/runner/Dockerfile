@@ -1,8 +1,8 @@
 # The image of the runner, which runs ksproxy and the driver, and of the one-shot service make-secrets, the second
 # client (peer) and the remote MCP server. Built from the repository root (see compose.yaml). Downloads happen here, at
 # build: postgresql-client-17 from apt.postgresql.org, @modelcontextprotocol/server-everything with its dependencies,
-# and mariadb-client and openjdk-17-jre-headless from Debian. mongosh is copied from the image mongo:7, the Kafka
-# command-line clients from the image apache/kafka, and kubectl from the image rancher/k3s.
+# and mariadb-client, openjdk-17-jre-headless and sqlite3 from Debian. mongosh is copied from the image mongo:7, the
+# Kafka command-line clients from the image apache/kafka, and kubectl from the image rancher/k3s.
 
 # The signing key of apt.postgresql.org, as the postgres image already holds it.
 FROM postgres:17-bookworm AS pgdg
@@ -68,6 +68,12 @@ COPY --from=kafka /opt/kafka/config/tools-log4j2.yaml /opt/kafka/config/tools-lo
 # examples keep their kubeconfigs; the driver copies those of the run there from /kube.
 COPY --from=k3s /bin/k3s /usr/local/bin/kubectl
 RUN install -d -o node -g node -m 0700 /home/node/.kube
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends sqlite3; \
+    rm -rf /var/lib/apt/lists/*; \
+    install -d -o node -g node -m 0755 /srv/shop /srv/notes
 
 # A stand-in for the GitHub CLI, for the command examples (see the file).
 COPY --chmod=0755 e2e/images/runner/gh /usr/local/bin/gh

@@ -1,5 +1,5 @@
 // Writes the RabbitMQ definitions of one e2e run, which the server loads at boot (load_definitions): the users of the
-// rabbitmq examples of docs/EXAMPLES.md, the seed user, their permissions on the default virtual host, and the
+// examples of docs/kinds/rabbitmq.md, the seed user, their permissions on the default virtual host, and the
 // exchange orders bound to the queue orders. A password is kept only as RabbitMQ's salted SHA-256 hash. Arguments:
 // the output file, then the files of the passwords of e2e-mq-reader, e2e-mq-ops and e2e-seed.
 import { createHash, randomBytes } from 'node:crypto';

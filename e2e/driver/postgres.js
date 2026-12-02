@@ -1,4 +1,4 @@
-// The postgres examples of docs/EXAMPLES.md against PostgreSQL 17 with real psql 17. The seed is in
+// The examples of docs/kinds/postgres.md against PostgreSQL 17 with real psql 17. The seed is in
 // e2e/images/db/seed.sh; the expected rows are computed here the same way. The server logs every statement, so the
 // log shows which calls reached it: every allowed statement is there, and no refused one.
 import { clip, logChecks } from './lib.js';

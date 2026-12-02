@@ -62,7 +62,7 @@ The check is fixed by ksproxy. It is never taken from your `allow` rules, and it
 | `postgres`, `mysql` | `select 1`. With `tls` `verify` or `require`, opening the target already ran one `select 1` to check TLS, and a TLS failure is `FAIL` with its reason. |
 | `mongodb` | The `ping` command. |
 | `kafka` | List the topics. |
-| `mcp` | The server starts and its tools are listed. A local server is never called; see [MCP-SERVERS.md](MCP-SERVERS.md#ksproxy-check-and-ksproxy-doctor). |
+| `mcp` | The server starts and its tools are listed. A local server is never called; see [kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor). |
 
 - **A kind with no check of its own** is `OK` once it has opened.
 - **Time limits.** Each target has its open time limit and then 30 seconds for the check, so a dead host does not hang the run.

@@ -17,9 +17,7 @@ const PAGES = {
   'docs/DOCTOR.md': 2,
   'docs/JUMPS.md': 2,
   'docs/KINDS.md': 2,
-  'docs/LOCAL-TARGETS.md': 3,
   'docs/LOGIC.md': 2,
-  'docs/MCP-SERVERS.md': 3,
   'docs/MODEL-REVIEW.md': 2,
   'docs/NETWORK-ACCESS.md': 2,
   'docs/PROJECTS.md': 2,
@@ -28,6 +26,20 @@ const PAGES = {
   'docs/SERVICES.md': 2,
   'docs/SESSION-AND-LOG.md': 2,
   'docs/TUNNELS.md': 2,
+  'docs/kinds/command.md': 2,
+  'docs/kinds/elasticsearch.md': 2,
+  'docs/kinds/http.md': 2,
+  'docs/kinds/kafka.md': 2,
+  'docs/kinds/kubernetes.md': 2,
+  'docs/kinds/local.md': 3,
+  'docs/kinds/mcp.md': 3,
+  'docs/kinds/mongodb.md': 2,
+  'docs/kinds/mysql.md': 2,
+  'docs/kinds/postgres.md': 2,
+  'docs/kinds/rabbitmq.md': 2,
+  'docs/kinds/redis.md': 2,
+  'docs/kinds/sqlite.md': 2,
+  'docs/kinds/ssh.md': 2,
 };
 
 // The anchor GitHub gives a heading: lower case, punctuation other than - and _ dropped, spaces as -.
@@ -73,9 +85,16 @@ for (const [file, depth] of Object.entries(PAGES)) {
   });
 }
 
+// The Markdown files of a folder of the repository, by their path from the root.
+const markdownIn = (dir) => fs.readdirSync(`${ROOT}/${dir}`).filter((f) => f.endsWith('.md')).map((f) => `${dir}/${f}`);
+
 test('every user document with several sections is in the list above', () => {
-  const pages = ['README.md', 'SECURITY.md', ...fs.readdirSync(`${ROOT}/docs`).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
+  const pages = ['README.md', 'SECURITY.md', ...markdownIn('docs')];
   const several = pages.filter((file) => file !== 'docs/EXAMPLES.md'
     && fs.readFileSync(`${ROOT}/${file}`, 'utf8').split('\n').filter((line) => line.startsWith('## ')).length >= 3);
   assert.deepEqual(several.filter((file) => !Object.hasOwn(PAGES, file)), []);
+});
+
+test('every page of a kind is in the list above, whatever the number of its sections', () => {
+  assert.deepEqual(markdownIn('docs/kinds').filter((file) => !Object.hasOwn(PAGES, file)), []);
 });

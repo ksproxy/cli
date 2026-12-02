@@ -1,4 +1,4 @@
-# Redis 7 for the e2e tests: the cache of the redis examples of docs/EXAMPLES.md, over TLS on port 6380 with the
+# Redis 7 for the e2e tests: the cache of the examples of docs/kinds/redis.md, over TLS on port 6380 with the
 # certificate of the run, and the ACL users of the run (see start.sh). Nothing is downloaded here.
 FROM redis:7-alpine
 

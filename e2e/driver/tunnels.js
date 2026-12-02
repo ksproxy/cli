@@ -260,8 +260,8 @@ function tryConnect(host, port, ms = 5000) {
   });
 }
 
-// The runner's own ssh with args (~/.ssh/config of the runner), with no input: { code, out, err }.
-function runSsh(args) {
+// The runner's own ssh with args (~/.ssh/config of the runner), with no input: { code, out, err }. sqlite.js uses it too.
+export function runSsh(args) {
   return new Promise((resolve) => {
     const child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
@@ -490,7 +490,10 @@ export async function limitedKeysScenario(context) {
   const text = session.output();
 
   checks.begin('tunnels: keys limited on web1, without jumps (web1-fwd)');
-  // The terminal of the session cuts long lines; the OPENING lines are checked in the project tunnels.
+  // The terminal of the session cuts each line at its width, 120 characters unless it says otherwise (logOptionsFor in
+  // src/audit.js), and the OPENING lines of these targets come close to it, so only UP is checked here. Their OPENING
+  // lines are checked whole in the project tunnels, where start has no terminal. The shorter OPENING lines of es-tunnel
+  // and sq-tunnel (sqlite.js) are checked in the session.
   checks.check('gf-fwd: UP', lineRe('http', 'gf-fwd', 'UP').test(text), text);
   const fwd = await read('gf-fwd', 'overview', ['shop-overview']);
   checks.check('gf-fwd: GET /api/search through the key limited to grafana:443', fwd.ok, clip(fwd.text));

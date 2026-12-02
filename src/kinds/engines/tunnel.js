@@ -9,11 +9,14 @@ import {
 import { minimalEnv } from '../../exec.js';
 import { socketPath, sshBin } from '../../paths.js';
 import {
-  MAX_JUMPS, checkMaster, closeMaster, jumpWords, openMaster, parseJump,
+  MAX_JUMPS, checkMaster, closeMaster, jumpWords, openMaster, parseJump, zshEqualsWord,
 } from '../ssh/master.js';
+import { runClient } from './command.js';
 
 // The service tunnels: one ssh child per connection to a service, each a plain byte stream (-W) over a shared
-// connection (a ControlMaster) to the first server, through the jumps of the route when it has some.
+// connection (a ControlMaster) to the first server, through the jumps of the route when it has some. The same route
+// can instead run a client on its last server (runArgs, the runner of sharedMasters): one ssh child per run, with only
+// the words of the kind on its command line and the agent's text on its standard input.
 
 const TUNNEL_KEYS = ['host', 'jumps'];
 export const MAX_LISTENER_CONNECTIONS = 16;
@@ -116,6 +119,78 @@ export function streamArgs({ socket, jumps, to }) {
   const words = hops.flatMap(({ words: hop, server }, i) => (
     i === hops.length - 1 ? [...hop, '-W', to, server] : [...hop, server, '--']));
   return [...own, '-T', '-e', 'none', '--', TUNNEL_DESTINATION, words.join(' ')];
+}
+
+// A word of a command on a server: only characters that no shell on the way reads in another way. A leading - is
+// allowed, for the fixed flags of a kind.
+const RUN_WORD = /^[A-Za-z0-9_./:@%+=,-]+$/;
+const NO_WORDS = 'a command on a server needs at least one word';
+const NOT_PLAIN = 'every word of a command on a server must be plain: letters, digits and _ . / : @ % + = , -';
+const ZSH_WORD = 'a word of a command on a server may not start with "=" or contain "==" or ":="';
+const NO_PROXY_JUMP = 'a jump of a run cannot use -J or ProxyJump; list each server in jumps instead';
+const NO_BATCH_MODE = 'an ssh of a run has no BatchMode=yes to put LogLevel=ERROR after';
+
+// The words of one ssh of a run with -o LogLevel=ERROR right after its BatchMode=yes. What ssh notes below ERROR, such
+// as a host key added to a known hosts file or the banner of a server, can name a server of the route, and would reach
+// the agent with the stderr of the client. ssh keeps the first value given for an option, so a LogLevel of the owner's
+// jump, which comes after it, does not count. Errors still print, and ssh still ends with code 255. Throws for words
+// without BatchMode=yes, so that the option never lands in another place.
+export function quieted(words) {
+  const at = words.indexOf('BatchMode=yes');
+  if (at === -1) throw new Error(NO_BATCH_MODE);
+  return [...words.slice(0, at + 1), '-o', 'LogLevel=ERROR', ...words.slice(at + 1)];
+}
+
+// Whether a jump uses -J or ProxyJump, in any written form: -J host, -Jhost, and ProxyJump in any letter case after
+// -o, in the same word or the next one, with or without =. ssh then starts one more ssh of its own, which gets no
+// LogLevel, so what it notes could name that server.
+function proxied(jump) {
+  return String(jump).split(/\s+/).some((word) => word.startsWith('-J') || /^(?:-o)?proxyjump(?:=|$)/i.test(word));
+}
+
+// The arguments of one ssh that runs words on the last server of a route: the isolation options with LogLevel=ERROR,
+// -T -e none, then the fixed name. Without jumps the words follow, one argument each. With jumps the first server runs
+// one nested command: each jump's words with LogLevel=ERROR, its server and --, and the words after the last --.
+// Every word comes from the kind or the inventory, never from the agent, whose text goes on standard input only; each
+// must be plain, and none may be one that zsh rewrites, so that each shell on the way reads it as it is written.
+// Without a word ssh would start a login shell that reads its standard input, so at least one is needed. A jump that
+// uses -J or ProxyJump is refused. Throws when the jumps or a word are broken; the message never holds a word or a
+// jump.
+export function runArgs({ socket, jumps, words }) {
+  if (!Array.isArray(jumps) || jumps.length > MAX_JUMPS) {
+    throw new Error(`jumps must be a list of 0 to ${MAX_JUMPS} ssh commands`);
+  }
+  if (!Array.isArray(words) || words.length === 0) throw new Error(NO_WORDS);
+  for (const word of words) {
+    if (typeof word !== 'string' || !RUN_WORD.test(word)) throw new Error(NOT_PLAIN);
+    if (zshEqualsWord(word)) throw new Error(ZSH_WORD);
+  }
+  const head = [...quieted(isolationArgs(socket)), '-T', '-e', 'none', '--', TUNNEL_DESTINATION];
+  if (jumps.length === 0) return [...head, ...words];
+  const hops = jumps.flatMap((jump) => {
+    if (proxied(jump)) throw new Error(NO_PROXY_JUMP);
+    const { words: hop, server } = jumpWords(jump);
+    return [...quieted(hop), server, '--'];
+  });
+  return [...head, [...hops, ...words].join(' ')];
+}
+
+// The stderr of a run whose ssh failed: the text of an ssh on the route can name a server of it, so it never reaches
+// the kind, whose answer goes to the agent.
+export const RUN_FAILED = 'the route to the server failed, or the program there ended with code 255';
+const SSH_FAILED = 255;
+
+// What a run gives: { result, reason }. result is what runClient gave, but that a run that ended with code 255, or that
+// its time limit or its signal stopped, has RUN_FAILED as its stderr: ssh failed on the route, or the program on the
+// server ended with that code, and an ssh that was stopped, with code 255 or killed without a code, may have printed a
+// server of the route before. reason is null, but for a run that ended with code 255 and was not stopped: the stderr
+// trimmed, or the code when it is empty.
+function ranOver(result) {
+  if (result.exitCode !== SSH_FAILED && !result.timedOut) return { result, reason: null };
+  const text = result.stderr.trim();
+  let reason = null;
+  if (!result.timedOut) reason = text === '' ? `ssh exited with code ${SSH_FAILED}` : text;
+  return { result: { ...result, stderr: RUN_FAILED }, reason };
 }
 
 function killGroup(child) {
@@ -351,6 +426,12 @@ function masterSocket(host, env) {
 //     makes one stream over that connection (openStream), or throws when the connection is not open or closeAll was
 //     called, when MAX_TARGET_JUMP_CONNECTIONS streams with jumps of this connector are open already, or when
 //     MAX_JUMP_CONNECTIONS streams with jumps are open over the connection already. Each connector is one target.
+//   runner({ host, jumps }): gives run(words, { input, timeoutMs, maxBytes, signal }), which runs words on the last
+//     server of the route (runArgs) with runClient, the ssh program, the env of a stream ssh and the input, and gives
+//     what ranOver gives. It throws before anything starts: the errors of runArgs, then as connect when the connection
+//     is not open, when MAX_TARGET_JUMP_CONNECTIONS runs of this runner are going, or when MAX_JUMP_CONNECTIONS runs
+//     and streams with jumps are open over the connection. A run counts toward both while it lasts, with or without
+//     jumps: each is one session on the first server, as a stream with jumps is. Each runner is one target.
 //   check(host): false for a connection that never opened or that closeAll closed; else checkMaster, whose answer
 //     is kept: connect() throws while the last check failed, and works again once a check passes. Nothing is ever
 //     opened again.
@@ -370,8 +451,9 @@ export function sharedMasters(env = process.env) {
     if (other !== undefined) {
       throw new Error(`the shared connections to ${other} and ${host} would use the same socket; write one of them in another form`);
     }
+    // sessions: the streams with jumps and the runs open over the connection, each one session on the first server.
     const master = {
-      host, socket, opening: null, ok: false, opened: false, closed: false, jumped: 0,
+      host, socket, opening: null, ok: false, opened: false, closed: false, sessions: 0,
     };
     masters.set(host, master);
     owners.set(socket, host);
@@ -410,19 +492,43 @@ export function sharedMasters(env = process.env) {
         if (jumped && mine >= MAX_TARGET_JUMP_CONNECTIONS) {
           throw new Error(`at most ${MAX_TARGET_JUMP_CONNECTIONS} connections with jumps may be open at once for one target`);
         }
-        if (jumped && master.jumped >= MAX_JUMP_CONNECTIONS) {
+        if (jumped && master.sessions >= MAX_JUMP_CONNECTIONS) {
           throw new Error(`at most ${MAX_JUMP_CONNECTIONS} connections with jumps may be open at once over one shared connection`);
         }
         const stream = openStream(args, env);
         if (jumped) {
-          master.jumped += 1;
+          master.sessions += 1;
           mine += 1;
           stream.once('close', () => {
-            master.jumped -= 1;
+            master.sessions -= 1;
             mine -= 1;
           });
         }
         return stream;
+      };
+    },
+    runner({ host, jumps }) {
+      const master = entry(host);
+      let mine = 0;
+      return (words, {
+        input, timeoutMs, maxBytes, signal,
+      }) => {
+        const args = runArgs({ socket: master.socket, jumps, words });
+        if (!master.ok || master.closed || shut) throw new Error('the shared connection is not open');
+        if (mine >= MAX_TARGET_JUMP_CONNECTIONS) {
+          throw new Error(`at most ${MAX_TARGET_JUMP_CONNECTIONS} runs may be open at once for one target`);
+        }
+        if (master.sessions >= MAX_JUMP_CONNECTIONS) {
+          throw new Error(`at most ${MAX_JUMP_CONNECTIONS} runs and connections with jumps may be open at once over one shared connection`);
+        }
+        master.sessions += 1;
+        mine += 1;
+        return runClient({
+          program: sshBin(env), fixedArgs: args, env, childEnv: minimalEnv(env), input, timeoutMs, maxBytes, signal,
+        }).then(ranOver).finally(() => {
+          master.sessions -= 1;
+          mine -= 1;
+        });
       };
     },
     async check(host) {

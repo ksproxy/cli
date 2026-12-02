@@ -36,5 +36,25 @@ printf 'AllowUsers %s\n' "$users" > /etc/ssh/sshd_config.d/20-login.conf
 if [ "${E2E_FORWARDING:-no}" = yes ]; then
   printf 'AllowTcpForwarding yes\n' > /etc/ssh/sshd_config.d/05-forwarding.conf
 fi
+# E2E_SQLITE_FILE (app1 only): the database file of the sqlite target sq-tunnel (e2e/driver/sqlite.js), made at each
+# start in a folder of root, then given to the login and made read-only for it. Orders 1 to 40: order N belongs to
+# customer (N - 1) mod 5 + 1, is paid when N is even and else shipped, and has the total N * 3.5 as text with two
+# decimals. With auto_vacuum incremental, the pages of the table pad stay free in the file, so that
+# pragma incremental_vacuum would give them back if it could write. The driver computes the same values.
+if [ -n "${E2E_SQLITE_FILE:-}" ]; then
+  install -d -m 0755 "$(dirname "$E2E_SQLITE_FILE")"
+  sqlite3 -init /dev/null -batch -bail "$E2E_SQLITE_FILE" <<'SQL'
+pragma auto_vacuum = incremental;
+create table orders (id integer primary key, customer_id integer not null, status text not null, total text not null);
+insert into orders (id, customer_id, status, total)
+  with recursive n(i) as (select 1 union all select i + 1 from n where i < 40)
+  select i, (i - 1) % 5 + 1, case i % 2 when 0 then 'paid' else 'shipped' end, printf('%.2f', i * 3.5) from n;
+create table pad (b blob);
+insert into pad values (zeroblob(65536));
+drop table pad;
+SQL
+  chown "$login:$login" "$E2E_SQLITE_FILE"
+  chmod 0400 "$E2E_SQLITE_FILE"
+fi
 
 exec /usr/sbin/sshd -D -e

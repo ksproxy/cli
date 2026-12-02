@@ -11,8 +11,15 @@ const OPTIONAL = [
   'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ports', 'freeSample', 'listFields',
 ];
 
+// The entries of a kind whose sample is empty, for the checks of its hint.
+const ENTRIES = {
+  sqlite: [{ name: 'shop', file: '/srv/shop/shop.db', description: 'shop data' }],
+};
+
 test('every built-in kind meets the contract', () => {
-  for (const kind of KINDS) checkKind(kind, KINDS);
+  for (const kind of KINDS) checkKind(kind, KINDS, ENTRIES[kind.key]);
+  // Only a kind without a sample needs entries of its own.
+  assert.deepEqual(KINDS.filter((kind) => kind.sample.length === 0).map((kind) => kind.key), Object.keys(ENTRIES));
 });
 
 test('the built-in kinds between them use and leave out each optional function', () => {
@@ -104,6 +111,21 @@ test('the contract check holds a brokered kind to perform, and every other kind 
   assert.throws(() => brokered({ ...hooks, tunnelListener: false }), /tunnelListener is true or left out/);
   assert.throws(() => brokered({ ...hooks, tunnelListener: 'yes' }), /tunnelListener is true or left out/);
   assert.throws(() => brokered({ ...hooks, sample: [{ ...vault.sample[0], tunnel: { host: 'bastion1' } }] }), /a sample has no tunnel/);
+  // tunnelRuns: the client of the kind runs on the last server of its route, so it has no address and no listener.
+  assert.doesNotThrow(() => brokered({ tunnelRuns: true }));
+  assert.throws(() => brokered({ tunnelRuns: false }), /tunnelRuns is true or left out/);
+  assert.throws(() => brokered({ tunnelRuns: 'yes' }), /tunnelRuns is true or left out/);
+  assert.throws(() => brokered({ ...hooks, tunnelRuns: true }), /tunnelRuns and tunnelTo exclude each other/);
+  assert.throws(() => brokered({ tunnelRuns: true, tunnelListener: true }), /tunnelListener is only for a kind with tunnelTo/);
+  // tunnelProblem refines a client on a server too: sqlite refuses a read-write file on a server with it.
+  assert.doesNotThrow(() => brokered({ tunnelRuns: true, tunnelProblem: hooks.tunnelProblem }));
+  assert.throws(() => brokered({ tunnelRuns: true, tunnelProblem: 'x' }), /vault: tunnelProblem/);
+  assert.throws(() => brokered({ tunnelProblem: hooks.tunnelProblem }), /tunnelProblem is only for a kind with tunnelTo or tunnelRuns/);
+  // A kind may have no sample; the test then gives entries, and without them the contract fails.
+  const empty = { ...vault, sample: [] };
+  assert.doesNotThrow(() => checkKind(empty, list(empty), vault.sample));
+  assert.throws(() => brokered({ sample: [] }), /vault: entries to validate/);
+  assert.throws(() => brokered({ tunnelRuns: true, sample: [{ ...vault.sample[0], tunnel: { host: 'bastion1' } }] }), /a sample has no tunnel/);
   const plain = (change) => {
     const kind = { ...ssh, ...change };
     checkKind(kind, [kind, kubernetes]);
@@ -117,6 +139,7 @@ test('the contract check holds a brokered kind to perform, and every other kind 
     assert.throws(() => plain({ [name]: () => null }), new RegExp(`${name} is only for a brokered kind`));
   }
   assert.throws(() => plain({ tunnelListener: true }), /tunnelListener is only for a brokered kind/);
+  assert.throws(() => plain({ tunnelRuns: true }), /tunnelRuns is only for a brokered kind/);
   assert.ok(KINDS.slice(0, 3).every((kind) => kind.brokered === undefined && kind.secrets === undefined));
 });
 
@@ -132,7 +155,7 @@ test('the opening line, the DOWN and UP texts and the session fields are today\'
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'auth'), 'token rejected by the cluster');
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'fail'), 'cluster did not answer, see kube-lab.log');
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'down'), 'proxy is not answering');
-  assert.deepEqual(KINDS.map((kind) => kind.backMessage), ['connection is back', 'connection is back', 'folder is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the MCP server answers again']);
+  assert.deepEqual(KINDS.map((kind) => kind.backMessage), ['connection is back', 'connection is back', 'folder is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'select 1 answers again', 'the call service is back', 'the call service is back', 'the MCP server answers again']);
 
   const common = { name: 'n', description: 'd', allow: ['x'] };
   const sshTarget = { ...common, host: 'h', jumps: ['ssh j'] };
@@ -205,13 +228,14 @@ test('secretFilesOf collects the credential files of every kind that names them,
 
 test('the list holds the kinds in their fixed order', () => {
   assert.ok(Array.isArray(KINDS));
-  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb', 'kafka', 'mcp']);
+  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'mongodb', 'kafka', 'mcp']);
 });
 
-test('the sample inventory holds the sample of every kind, in list order', () => {
+test('the sample inventory holds the sample of every kind that has one, in list order', () => {
   const sample = sampleInventory();
-  assert.deepEqual(Object.keys(sample), KINDS.map((kind) => kind.key));
-  for (const kind of KINDS) {
+  // A kind with an empty sample (sqlite) is left out, so ksproxy init writes nothing for it.
+  assert.deepEqual(Object.keys(sample), KINDS.filter((kind) => kind.key !== 'sqlite').map((kind) => kind.key));
+  for (const kind of KINDS.filter((item) => item.sample.length > 0)) {
     // A kind with freeSample gives a copy of its sample, with the same ports when no port is taken.
     if (kind.freeSample === undefined) assert.equal(sample[kind.key], kind.sample);
     else assert.deepEqual(sample[kind.key], kind.sample);

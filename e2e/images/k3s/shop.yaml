@@ -1,4 +1,4 @@
-# What the kubernetes examples of docs/EXAMPLES.md expect in the cluster: the namespace shop with the deployment web
+# What the examples of docs/kinds/kubernetes.md expect in the cluster: the namespace shop with the deployment web
 # (redis:7-alpine, which k3s imported from /e2e/images.tar, so it is never pulled), and the two identities of the
 # examples, as their safety notes advise:
 #   - lab-viewer, for the target lab: the built-in cluster role view, in shop only.

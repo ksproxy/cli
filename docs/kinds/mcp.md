@@ -1,15 +1,18 @@
-# MCP servers: exact rules and limits
+# The mcp kind
 
-The README has the short version. This page lists every field, rule and limit of the `mcp` kind.
+An `mcp` target is an MCP server, local or remote. The agent sees each allowed tool of the server as `TARGET__TOOL` in its own tool list (`mcp_call` reaches the same tools), and the word for `ksproxy check` is `mcp`. The fields that every kind shares are in [RULES.md](../RULES.md#the-fields), and the [README](../../README.md#targets-and-rules) has the short version of every kind.
+
+The first section, [In short](#in-short), is the short version. The rest of this page lists every field, rule and limit of the `mcp` kind.
 
 The `mcp` kind proxies an MCP server, local or remote, so that the agent uses the tools of that server without holding its credential. `ksproxy start` starts the server (or connects to it) with the credential it holds, and the allowed tools of the server appear in the agent's own tool list. Every call is checked against your rules (everything not allowed is refused), run, cleaned of secrets and written to the log, as for every other kind.
 
 There is no new command and no new flag: choose `mcp` targets in the picker or with `--all`, like any target.
 
-Before you add a local server, read "What the MCP server changes" in [SECURITY.md](../SECURITY.md#what-the-mcp-server-changes): it is third-party code that runs as you.
+Before you add a local server, read "What the MCP server changes" in [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes): it is third-party code that runs as you.
 
 **Contents**
 
+- [In short](#in-short)
 - [Adding a server](#adding-a-server)
   - [The server's environment](#the-servers-environment)
   - [`command` and `url` are not secret fields](#command-and-url-are-not-secret-fields)
@@ -23,6 +26,24 @@ Before you add a local server, read "What the MCP server changes" in [SECURITY.m
 - [Remote Atlassian server](#remote-atlassian-server)
 - [What is not supported](#what-is-not-supported)
 - [Two checks to make by hand](#two-checks-to-make-by-hand)
+- [Examples](#examples)
+
+## In short
+
+The agent uses the tools of an MCP server without holding its credential:
+
+```json
+{ "mcp": [{ "name": "jira", "command": ["uvx", "mcp-atlassian@0.24.8"],
+            "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" } },
+            "allow": ["jira_get_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }] }] }
+```
+
+- **Local (`command`) or remote (`url`,** with `login` `none`, `token` or `basic`). Secrets go in `env` with `fromEnv`, or in `login`.
+- **Pin the version:** package runners need an exact version. The pin does not fix the package's dependencies.
+- **Tools appear as `TARGET__TOOL`.** Reconnect the agent's ksproxy server once after you add your first `mcp` target.
+- **A local server is third-party code that runs as you,** and a rule cannot limit what a query (JQL, a search) reads.
+
+Details: the rest of this page and [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
 
 ## Adding a server
 
@@ -168,7 +189,7 @@ Starting a local server can take a while, because the first `uvx` run downloads 
 
 - **Warnings.** `start` warns when a rule names a tool the server does not list, when a tool is not exported, and for the secret-looking plain values of `env`.
 - **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token.
-- **A remote server that cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons are: the server's certificate is not trusted (set `extraCaFiles`, or `NODE_EXTRA_CA_CERTS` for `start`, to its CA; see [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca)), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
+- **A remote server that cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons are: the server's certificate is not trusted (set `extraCaFiles`, or `NODE_EXTRA_CA_CERTS` for `start`, to its CA; see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
 - **A server that stops** makes its target `down`. It is not restarted.
 
 ### `ksproxy check` and `ksproxy doctor`
@@ -209,4 +230,55 @@ These depend on the agent program, not on ksproxy, so try them once in Claude Co
 - that its tool list refreshes during a session after `list_changed` (start the session, then `ksproxy start`);
 - that a name with `__`, such as `jira__jira_get_issue`, works in its permission rules.
 
-How the kind and its client are built is in "The mcp kind and its client engine" in [KINDS.md](KINDS.md#the-mcp-kind-and-its-client-engine).
+How the kind and its client are built is in "The mcp kind and its client engine" in [KINDS.md](../KINDS.md#the-mcp-kind-and-its-client-engine).
+
+## Examples
+
+An MCP server, local or remote. Its allowed tools appear in the agent's own tool list as `TARGET__TOOL`. In `ksproxy check` the word is `mcp`, then the tool, then its arguments as one JSON object.
+
+**Read-only:** read Jira issues through a local server.
+
+```json
+{
+  "name": "jira",
+  "description": "Jira of jira.example.com, read only",
+  "command": ["uvx", "--exclude-newer", "2026-11-01", "mcp-atlassian@0.24.8"],
+  "env": {
+    "JIRA_URL": "https://jira.example.com",
+    "JIRA_USERNAME": "agent@example.com",
+    "JIRA_API_TOKEN": { "fromEnv": "JIRA_READ_TOKEN" }
+  },
+  "allow": ["jira_get_issue", "jira_search"]
+}
+```
+
+- **Can do:** read one issue, and search with JQL.
+- **Allowed:** `ksproxy check mcp jira jira_get_issue '{"issue_key": "SHOP-42"}'`
+- **Refused:** `ksproxy check mcp jira jira_add_comment '{"issue_key": "SHOP-42", "body": "Done"}'`: the tool is not on the list.
+- **Safety:** the server is third-party code that runs as you. Pin its exact version (`@0.24.8`); `--exclude-newer` fixes its dependencies to a date. A rule cannot limit what a JQL query reads, so give the server an account that sees only the projects the agent needs.
+- **Remote server:** use `url`, `login` and `tokenEnv` in place of `command` and `env`.
+
+**Read and write:** the same reads, and comments may be added to issues of one project.
+
+```json
+{
+  "name": "jira-rw",
+  "description": "Jira of jira.example.com, may comment on SHOP issues",
+  "command": ["uvx", "--exclude-newer", "2026-11-01", "mcp-atlassian@0.24.8"],
+  "env": {
+    "JIRA_URL": "https://jira.example.com",
+    "JIRA_USERNAME": "agent@example.com",
+    "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" }
+  },
+  "allow": [
+    "jira_get_issue",
+    "jira_search",
+    { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }
+  ]
+}
+```
+
+- **Can do:** the reads above, and add a comment to an issue of the project `SHOP`.
+- **Allowed:** `ksproxy check mcp jira-rw jira_add_comment '{"issue_key": "SHOP-42", "body": "Fixed in build 512"}'`
+- **Refused:** `ksproxy check mcp jira-rw jira_add_comment '{"issue_key": "HR-7", "body": "Done"}'`: the pattern allows `SHOP-` issues only.
+- **Safety:** an argument that a rule does not name is free, so the text of the comment can be anything. Give the account the right to comment only where the agent may.

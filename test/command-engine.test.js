@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { minimalEnv, run } from '../src/exec.js';
 import { WORK_FOLDER, runClient, workRoot } from '../src/kinds/engines/command.js';
+import commandKind from '../src/kinds/command/index.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
@@ -147,6 +148,93 @@ test('runClient: an abort stops the child at once, counts as timed out, and remo
   early.abort();
   const never = await call(env, { words: ['sleep'], timeoutMs: 30000, signal: early.signal });
   assert.equal(never.timedOut, true);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+// Far more than a pipe holds, so that a child which does not read leaves most of it unwritten.
+const BIG = 4 * 1024 * 1024;
+
+async function pidOf(pidFile) {
+  for (let i = 0; i < 200 && !fs.existsSync(pidFile); i += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
+  return Number(fs.readFileSync(pidFile, 'utf8'));
+}
+
+test('runClient: input goes to the child on standard input, whole, and never on its command line', async () => {
+  const { env, root } = world();
+  const statement = "select 'café 中\u{1F600}';\nselect 2;\n";
+  const result = await call(env, { words: ['stdin'], input: statement });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    argv: ['--format', 'text', 'stdin'], stdinKind: 'pipe', stdinBytes: Buffer.byteLength(statement), stdin: statement,
+  });
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('runClient: the command kind, which gives no input, still runs its program with stdin at /dev/null', async () => {
+  const { env } = world();
+  const target = { program: fake, args: ['--format', 'text'], env: {} };
+  const result = await commandKind.perform(target, { argv: ['stdin'] }, {
+    env, secrets: {}, timeoutMs: 10000, maxBytes: 262144,
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.timedOut, false);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    argv: ['--format', 'text', 'stdin'], stdinKind: 'character device', stdinBytes: 0, stdin: '',
+  });
+});
+
+test('runClient: a child that exits without reading its input gives its exit code and output', async () => {
+  const { env, root } = world();
+  const result = await call(env, { words: ['leave'], input: 'x'.repeat(BIG) });
+  assert.deepEqual(result, {
+    exitCode: 4, stdout: 'stdin is a pipe, left unread\n', stderr: '', timedOut: false, truncated: false, cutOff: false,
+  });
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('runClient: the time limit stops a child that never reads its input, and one that reads it forever', async () => {
+  const { env, base, root } = world();
+  for (const word of ['sleep', 'read-forever']) {
+    const pidFile = path.join(base, `${word}.pid`);
+    const started = Date.now();
+    const result = await call(env, { words: [word, '--pid-file', pidFile], input: 'x'.repeat(BIG), timeoutMs: 3000 });
+    assert.equal(result.timedOut, true, word);
+    assert.equal(result.exitCode, null, word);
+    assert.ok(Date.now() - started < 15000, `${word} took ${Date.now() - started}ms`);
+    assert.equal(alive(Number(fs.readFileSync(pidFile, 'utf8'))), false, word);
+    assert.deepEqual(fs.readdirSync(root), []);
+  }
+});
+
+test('runClient: the output limit stops a child that floods its output and never reads its input', async () => {
+  const { env, base, root } = world();
+  const pidFile = path.join(base, 'pid');
+  const started = Date.now();
+  const result = await call(env, {
+    words: ['flood', '--pid-file', pidFile], input: 'x'.repeat(BIG), maxBytes: 100000, timeoutMs: 20000,
+  });
+  assert.ok(Date.now() - started < 5000, 'stopped long before the time limit');
+  assert.equal(result.truncated, true);
+  assert.equal(result.timedOut, false);
+  assert.equal(Buffer.byteLength(result.stdout), 100000);
+  assert.equal(alive(Number(fs.readFileSync(pidFile, 'utf8'))), false);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('runClient: an abort stops at once a child that never reads its input', async () => {
+  const { env, base, root } = world();
+  const pidFile = path.join(base, 'pid');
+  const controller = new AbortController();
+  const pending = call(env, {
+    words: ['sleep', '--pid-file', pidFile], input: 'x'.repeat(BIG), timeoutMs: 30000, signal: controller.signal,
+  });
+  const pid = await pidOf(pidFile);
+  const started = Date.now();
+  controller.abort();
+  const result = await pending;
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(result.timedOut, true);
+  assert.equal(alive(pid), false);
   assert.deepEqual(fs.readdirSync(root), []);
 });
 

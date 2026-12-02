@@ -17,23 +17,24 @@ The README has the short version. This page lists every file that `ksproxy start
 - `start` writes `~/.ksproxy/session/`. For a project it is `~/.ksproxy/p/NAME/session/`, and the project's `s/`, `run/` and `logs/` folders are under `~/.ksproxy/p/NAME/` in the same way.
 - Each file is written by write-to-temp and rename. `session.json` is written last, so its presence means the session is ready.
 - A target skipped at opening appears in none of these files.
-- At Ctrl-C, `session.json` and the socket folder are removed. The other session files stay until the next `start`.
+- At Ctrl-C, `session.json`, `extra-ca-bundle.pem` and the socket folder are removed. The other session files stay until the next `start`.
 
 | File | Content |
 |---|---|
-| `session.json` | `project` (for a project only), `pid`, `startedAt`, `callGo` (the call service acknowledges each call that asks for it and runs it only on the caller's go), and per open target what the MCP server needs: kind, name, description, allow rules, socket path or proxy port, manifest roots, and for a local target its folder, the cleaned `PATH` of `ksproxy start` (absolute entries outside the folder) and the protected locations it must never touch (the inventory's kubeconfig files and ksproxy's own state and configuration folders) |
+| `session.json` | `project` (for a project only), `pid`, `startedAt`, `callGo` (the call service acknowledges each call that asks for it and runs it only on the caller's go), and per open target what the MCP server needs: kind, name, description, allow rules, socket path or proxy port, manifest roots, and for a local target its folder, the cleaned `PATH` of `ksproxy start` (absolute entries outside the folder) and the protected locations it must never touch (the files that ksproxy keeps from local targets, listed in [kinds/local.md](kinds/local.md), and ksproxy's own state and configuration folders); for a `sqlite` target its `file` and `readOnly`, and for a file on this machine the `program` (the path of `sqlite3` that `start` found) and the same `protected` list as a local target, or for a file on a server `onServer: true`, with no program, no list and nothing of the route |
 | `ssh_config` | credential-free ssh config; it can only reuse a master you opened |
 | `kubeconfig` | credential-free kubeconfig pointing at the local proxy ports |
 | `AGENT.md` | what the agent may use and what is off limits |
 | `mcp.json` | the MCP config block |
-| `mcp-tools.json` | only when an `mcp` target is open: the tools that the agent sees as `TARGET__TOOL`, with the pid and start time of the session (see [MCP-SERVERS.md](MCP-SERVERS.md#what-the-agent-sees)) |
+| `mcp-tools.json` | only when an `mcp` target is open: the tools that the agent sees as `TARGET__TOOL`, with the pid and start time of the session (see [kinds/mcp.md](kinds/mcp.md#what-the-agent-sees)) |
 | `kube-<name>.log` | `kubectl proxy` output |
+| `extra-ca-bundle.pem` | only when you give extra CA files (`extraCaFiles` or `--extra-ca-file`): Node's default CAs, then the system's CAs, then the extra ones, each once, mode 0600, for `psql` and the MySQL and MariaDB clients of a `verify` target without `caFile` (see [SERVICES.md](SERVICES.md#trusting-a-proxys-ca)) |
 
 ## How the MCP server uses the session
 
 - **It re-reads the session on every call.** With no live session every tool answers that the user must run `ksproxy start` (`ksproxy start --project NAME` for a project).
 - **When a session stops,** the `run/` folder of a project is left empty, and the next start of that project removes it.
-- **Tools:** `list_targets`, `ssh_exec { server, command, timeout_seconds? }`, `kubectl { cluster, args, timeout_seconds? }`, `local_exec { target, command, timeout_seconds? }`, and one tool for each service kind (see [SERVICES.md](SERVICES.md)), listed only when the inventory holds a target of that kind. The tools of `mcp` targets are in [MCP-SERVERS.md](MCP-SERVERS.md#what-the-agent-sees).
+- **Tools:** `list_targets`, `ssh_exec { server, command, timeout_seconds? }`, `kubectl { cluster, args, timeout_seconds? }`, `local_exec { target, command, timeout_seconds? }`, and one tool for each service kind (see [SERVICES.md](SERVICES.md)), listed only when the inventory holds a target of that kind. The tools of `mcp` targets are in [kinds/mcp.md](kinds/mcp.md#what-the-agent-sees).
 - **Service calls** are sent over the private socket `call-sock` in the socket folder to `ksproxy start`, which decides each call, carries it out and writes its audit entry.
 - **Limits.** Timeouts are 1-600 seconds (default 60). stdout and stderr are each capped at 256 KiB, or at the `maxOutputKiB` of the target.
 - **Audit entries.** Each call of a target tool appends an audit entry with the time, tool, target, the call (`command`, `args`, `query` or `request`), the decision, the reason when refused, and when run the exit code, duration and output sizes. Output is not logged.
@@ -89,7 +90,7 @@ The audit log is not in the session folder. It sits in `~/.ksproxy/logs/` (mode 
 | `TIMEOUT` | an allowed call that ran out of time (duration `0.4s`, or `1m05s` from a minute up) |
 | `ERROR` | an allowed call whose program could not start |
 | `DENIED` | a refused call, with the short reason |
-| `OPENING` `UP` `SKIPPED` `WARN` | a target opening, open, not opened (a local target says `folder not found: <cwd>`, `not a directory: <cwd>`, `folder is too broad: ...`, `folder overlaps ksproxy's own files`, `folder contains a kubeconfig named in the inventory`, `folder cannot be resolved` or `cannot read <file> to protect the files it names`), or opened with a warning (empty allowlist, token rejected, cluster not answering, a secret shorter than 8 characters) |
+| `OPENING` `UP` `SKIPPED` `WARN` | a target opening, open, not opened (a local target says `folder not found: <cwd>`, `not a directory: <cwd>`, `folder is too broad: ...`, `folder overlaps ksproxy's own files`, `folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)`, `folder cannot be resolved` or `cannot read <file> to protect the files it names`), or opened with a warning (empty allowlist, token rejected, cluster not answering, a secret shorter than 8 characters) |
 | `DOWN` `UP` | the health check found an open target gone, then back |
 | `REVIEW` | a target uses model review: `reviewer NAME, accepts LEVELS` |
 | `LIST` | the agent called `list_targets` |

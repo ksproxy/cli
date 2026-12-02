@@ -1,4 +1,4 @@
-# Kafka for the e2e tests: the cluster of the kafka examples of docs/EXAMPLES.md, one node in KRaft mode, with SASL
+# Kafka for the e2e tests: the cluster of the examples of docs/kinds/kafka.md, one node in KRaft mode, with SASL
 # PLAIN over TLS for the clients on port 9093, Kafka ACLs, and topics, messages and consumer groups seeded at each run
 # (see start.sh). The image is apache/kafka; nothing is downloaded here.
 FROM apache/kafka:4.4.0

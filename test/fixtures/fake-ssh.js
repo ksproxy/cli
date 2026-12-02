@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 
@@ -19,7 +20,8 @@ function valueAfter(flag) {
 
 // The stream mode of the service tunnels: the arguments must be exactly the isolation options of the design, then
 // either -W ADDRESS -- ksproxy-tunnel, or -T -e none -- ksproxy-tunnel and one nested command whose every hop has the
-// fixed words of a jump and whose last hop alone has -W just before its server. Anything else exits with 64.
+// fixed words of a jump and whose last hop alone has -W just before its server. Anything else exits with 64, but for
+// the header of a remote command without -W in a nested command, which is the run mode below.
 // Without the socket of the shared connection it fails as ssh does. Else stdin and stdout are joined to the loopback
 // port KSPROXY_FAKE_SSH_STREAM_PORT, each end passed on. KSPROXY_FAKE_SSH_STREAM_FAIL: "quiet" exits with 255 and
 // prints nothing, a number N prints a line and N more bytes to stderr first. KSPROXY_FAKE_SSH_STREAM_LINGER: the
@@ -68,14 +70,128 @@ function nestedAddress(command) {
   return address;
 }
 
-function streamMode() {
+// Without the socket of the shared connection, an ssh that may not connect by itself fails: true once that is said.
+function socketGone(socket) {
+  if (fs.existsSync(socket)) return false;
+  process.stderr.write(`Control socket connect(${socket}): No such file or directory\n`);
+  process.stderr.write('kex_exchange_identification: Connection closed by remote host\n', () => process.exit(255));
+  return true;
+}
+
+// The run mode of a client on a server: the isolation options with -o LogLevel=ERROR right after BatchMode=yes, then
+// -T -e none -- ksproxy-tunnel and the command on the server. Without jumps that is its words, one argument each. With
+// jumps it is one nested command: each hop has the fixed words of a jump, its server and --, and the words of the
+// command come after the last one. A hop whose first LogLevel is not ERROR, FATAL or QUIET prints a note that names
+// its server, at INFO level, as ssh does when it adds a host key to a known hosts file; the exit code stays the
+// program's. Every word must be plain, none may be one that zsh rewrites, and there must be at least one;
+// KSPROXY_FAKE_SSH_RUN_WORDS: the exact words, as JSON. Anything else exits with 64. Without the socket of the shared
+// connection it fails as ssh does. KSPROXY_FAKE_SSH_RUN_STALL: that text is printed to stderr, then the process waits
+// until it is ended, and ends with 255 at SIGTERM, as ssh does. KSPROXY_FAKE_SSH_RUN_FAIL: that text is printed to
+// stderr and the exit code is 255, as when a jump fails. Else KSPROXY_FAKE_SSH_RUN_PROGRAM runs in place of the first
+// word, with the other words as its arguments, on the same standard input, output and error, and the exit code is its
+// own, 255 after a signal. Without it the server has no such program: the text of bash, and 127.
+const HOP_HEAD = 'ssh -T -e none -o BatchMode=yes';
+const QUIET_LEVELS = ['ERROR', 'FATAL', 'QUIET'];
+const zshWord = (w) => w.startsWith('=') || w.includes('==') || w.includes(':=');
+
+// The words of the command, and the notes that the hops print.
+function runWords(remote) {
+  if (remote.length !== 1 || !remote[0].includes(' ')) return { words: remote, notes: [] };
+  const words = remote[0].split(' ');
+  const notes = [];
+  let at = 0;
+  let hops = 0;
+  while (words.slice(at, at + 6).join(' ') === HOP_HEAD) {
+    const end = words.indexOf('--', at);
+    if (end === -1) refuse(`hop ${hops}: no -- after its server`);
+    const hop = words.slice(at, end);
+    const tail = hop.slice(-3);
+    if (tail[0] !== '-o' || tail[1] !== 'ConnectTimeout=10') refuse(`hop ${hops}: no connect timeout before the server`);
+    const middle = hop.slice(6, hop.length - 3);
+    let level = null;
+    for (let j = 0; j < middle.length; j += 2) {
+      if (!JUMP_FLAGS.includes(middle[j]) || middle[j + 1] === undefined || middle[j + 1].startsWith('-')) {
+        refuse(`hop ${hops}: an option that a jump cannot have`);
+      }
+      // ssh keeps the first value given for an option.
+      if (middle[j] === '-o' && level === null && /^loglevel=/i.test(middle[j + 1])) level = middle[j + 1].slice(9).toUpperCase();
+    }
+    if (!QUIET_LEVELS.includes(level)) {
+      notes.push(`Warning: Permanently added '${tail[2].split('@').pop()}' (ED25519) to the list of known hosts.`);
+    }
+    hops += 1;
+    at = end + 1;
+  }
+  if (hops === 0) refuse('one argument with spaces, but no jump in it');
+  if (hops > 5) refuse('more than five jumps');
+  return { words: words.slice(at), notes };
+}
+
+function runMode(socket, remote) {
+  const { words, notes } = runWords(remote);
+  if (words.length === 0) refuse('no command for the server');
+  if (!words.every((w) => PLAIN.test(w) && !zshWord(w))) refuse('a word of the command is not plain');
+  const want = process.env.KSPROXY_FAKE_SSH_RUN_WORDS;
+  if (want !== undefined && JSON.stringify(words) !== want) refuse('not the expected words');
+  if (socketGone(socket)) return;
+  for (const note of notes) fs.writeSync(2, `${note}\n`);
+  const stall = process.env.KSPROXY_FAKE_SSH_RUN_STALL;
+  if (stall !== undefined) {
+    process.on('SIGTERM', () => process.exit(255));
+    fs.writeSync(2, `${stall}\n`);
+  }
+  // The pid is written once the process is ready to be ended.
+  if (process.env.KSPROXY_FAKE_SSH_PID_LOG) fs.appendFileSync(process.env.KSPROXY_FAKE_SSH_PID_LOG, `${process.pid}\n`);
+  if (stall !== undefined) {
+    setInterval(() => {}, 60000);
+    return;
+  }
+  const fail = process.env.KSPROXY_FAKE_SSH_RUN_FAIL;
+  if (fail !== undefined) {
+    process.stderr.write(`${fail}\n`, () => process.exit(255));
+    return;
+  }
+  const program = process.env.KSPROXY_FAKE_SSH_RUN_PROGRAM;
+  if (program === undefined) {
+    process.stderr.write(`bash: line 1: ${words[0]}: command not found\n`, () => process.exit(127));
+    return;
+  }
+  const child = spawn(program, words.slice(1), { stdio: 'inherit' });
+  child.on('exit', (code) => process.exit(code ?? 255));
+}
+
+// A run, not a stream: the header of a remote command, and no -W in a nested command.
+function isRun(rest) {
+  if (rest.slice(0, 5).join(' ') !== '-T -e none -- ksproxy-tunnel') return false;
+  return !(rest.length === 6 && rest[5].split(' ').includes('-W'));
+}
+
+// The isolation options of a run: those of a stream, with -o LogLevel=ERROR right after BatchMode=yes.
+function runIsolation(socket) {
+  const own = ISOLATION(socket);
+  const at = own.indexOf('BatchMode=yes') + 1;
+  return [...own.slice(0, at), '-o', 'LogLevel=ERROR', ...own.slice(at)];
+}
+
+function isolatedMode() {
   const control = argv[3] ?? '';
   const socket = control.slice('ControlPath='.length);
-  const own = ISOLATION(socket);
-  if (!control.startsWith('ControlPath=') || JSON.stringify(argv.slice(0, own.length)) !== JSON.stringify(own)) {
-    refuse('not the isolation options');
+  const begins = (list) => control.startsWith('ControlPath=') && JSON.stringify(argv.slice(0, list.length)) === JSON.stringify(list);
+  const quiet = runIsolation(socket);
+  if (begins(quiet)) {
+    const rest = argv.slice(quiet.length);
+    if (!isRun(rest)) refuse('LogLevel=ERROR on a stream');
+    runMode(socket, rest.slice(5));
+    return;
   }
+  const own = ISOLATION(socket);
+  if (!begins(own)) refuse('not the isolation options');
   const rest = argv.slice(own.length);
+  if (isRun(rest)) refuse('a run without LogLevel=ERROR right after BatchMode=yes');
+  streamMode(socket, rest);
+}
+
+function streamMode(socket, rest) {
   let address;
   if (rest[0] === '-W') {
     if (rest.length !== 4 || rest[2] !== '--' || rest[3] !== 'ksproxy-tunnel') refuse('-W is not in its place');
@@ -87,11 +203,7 @@ function streamMode() {
     address = nestedAddress(rest[5]);
   }
   if (!ADDRESS.test(address)) refuse('not a service address');
-  if (!fs.existsSync(socket)) {
-    process.stderr.write(`Control socket connect(${socket}): No such file or directory\n`);
-    process.stderr.write('kex_exchange_identification: Connection closed by remote host\n', () => process.exit(255));
-    return;
-  }
+  if (socketGone(socket)) return;
   if (process.env.KSPROXY_FAKE_SSH_PID_LOG) fs.appendFileSync(process.env.KSPROXY_FAKE_SSH_PID_LOG, `${process.pid}\n`);
   const fail = process.env.KSPROXY_FAKE_SSH_STREAM_FAIL;
   if (fail === 'quiet') process.exit(255);
@@ -130,7 +242,7 @@ function streamMode() {
 }
 
 if (argv[0] === '-F' && argv[1] === '/dev/null') {
-  streamMode();
+  isolatedMode();
 } else if (argv.includes('-M')) {
   if (process.env.KSPROXY_FAKE_SSH_FAIL_HOST && process.env.KSPROXY_FAKE_SSH_FAIL_HOST === last) process.exit(255);
   const opt = argv.find((a, i) => argv[i - 1] === '-o' && a.startsWith('ControlPath='));

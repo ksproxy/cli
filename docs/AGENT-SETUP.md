@@ -20,7 +20,7 @@ If a session already runs, stop it with Ctrl-C in its terminal before you run `d
 
 ## The rules that keep you in control
 
-- **The agent never edits the inventory, or anything in the config folder or the state folder of ksproxy.** By default these are `~/.config/ksproxy` (the inventory and the project files are there) and `~/.ksproxy` (the sessions and the log). The variables `KSPROXY_CONFIG_DIR`, `XDG_CONFIG_HOME` (the folder is then `XDG_CONFIG_HOME/ksproxy`, and it counts only when `KSPROXY_CONFIG_DIR` is not set) and `KSPROXY_STATE_DIR` move them. An agent that could write its own rules would give itself access. ksproxy refuses a `local` target whose folder overlaps either folder and, on a local target, any wildcard argument that names them (see [LOCAL-TARGETS.md](LOCAL-TARGETS.md)). It does not check a path you write into a rule yourself, or what the program itself opens. And a shell of yours can still write there. So do not give the agent a shell of yours. Run it without a general shell, in a sandbox or as another user, as the README says: "Run the agent without a shell of yours, in a sandbox, or as another user." See [SECURITY.md](../SECURITY.md#hardening-the-agent).
+- **The agent never edits the inventory, or anything in the config folder or the state folder of ksproxy.** By default these are `~/.config/ksproxy` (the inventory and the project files are there) and `~/.ksproxy` (the sessions and the log). The variables `KSPROXY_CONFIG_DIR`, `XDG_CONFIG_HOME` (the folder is then `XDG_CONFIG_HOME/ksproxy`, and it counts only when `KSPROXY_CONFIG_DIR` is not set) and `KSPROXY_STATE_DIR` move them. An agent that could write its own rules would give itself access. ksproxy refuses a `local` target whose folder overlaps either folder and, on a local target, any wildcard argument that names them (see [kinds/local.md](kinds/local.md)). It does not check a path you write into a rule yourself, or what the program itself opens. And a shell of yours can still write there. So do not give the agent a shell of yours. Run it without a general shell, in a sandbox or as another user, as the README says: "Run the agent without a shell of yours, in a sandbox, or as another user." See [SECURITY.md](../SECURITY.md#hardening-the-agent).
 - **The agent never runs `ksproxy start`, and does not run `ksproxy doctor` either.** `start` runs in your terminal, holds the secrets and may ask you for a password there. `doctor` with no names opens every target with your keys and your environment.
 - **The agent never sees a secret.** It names an environment variable, for example `SHOP_DB_PASSWORD`, and you set the value before you start ksproxy.
 
@@ -32,16 +32,20 @@ Copy this text as it is, and add what you want the agent to reach.
 You help me set up ksproxy targets. You only PROPOSE; I apply.
 
 The format is in these two pages. Read them before you answer:
-https://github.com/ksproxy/cli/blob/main/docs/EXAMPLES.md
+https://github.com/ksproxy/cli/blob/main/docs/kinds/LIST.md
 https://github.com/ksproxy/cli/blob/main/docs/RULES.md
-For one kind, read its own page too: SERVICES.md (the services),
-MCP-SERVERS.md, LOCAL-TARGETS.md, TUNNELS.md, in the same folder.
+LIST is the list of the inventory that the entry goes in (item 1
+below), such as postgres: that page has the fields, the rules and
+the examples of the kind. RULES.md has the fields that every kind
+shares and the rule tokens. For a service kind, also read
+SERVICES.md, and for a target behind a server, TUNNELS.md, both in
+the same folder as RULES.md.
 
 When I ask for access to something:
 1. Propose ONE inventory entry as a JSON code block. Say which list of
    the inventory it goes in: ssh, kubernetes, local, http, command,
-   elasticsearch, rabbitmq, redis, postgres, mysql, mongodb, kafka or
-   mcp. Propose only what I asked for. Offer anything more
+   elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb,
+   kafka or mcp. Propose only what I asked for. Offer anything more
    separately, and say what it adds. If a part of the entry can reach
    more than I asked (a search that takes any query, a tool whose
    other arguments are free), leave it out of the entry and offer it
@@ -66,7 +70,7 @@ When I ask for access to something:
 4. Give me `ksproxy check KIND NAME CALL` lines for two calls that
    must be allowed and two that must be refused, so that I can test
    the rules. KIND is one of: ssh, kube, local, http, command, es, mq,
-   redis, pg, mysql, mongo, kafka, mcp. Quote for my shell a SQL
+   redis, pg, mysql, sqlite, mongo, kafka, mcp. Quote for my shell a SQL
    statement, the JSON of an mcp call, and any word with one of
    * ? ( ) [ ] { } $ ; | & < > ` \ ~ ! #. Use single quotes. You may
    use double quotes around a statement that holds single quotes only
@@ -79,7 +83,8 @@ When I ask for access to something:
    words. Use the flag of the kind and the target name. The flag of a
    kind is `--` followed by its KIND word from item 4, for example
    `ksproxy doctor --ssh web1`, `--kube` for kubernetes, `--pg` for
-   postgres; mcp has none. For an `mcp` target: `ksproxy doctor NAME`,
+   postgres; mcp has none, and sqlite has none. For an `mcp` or a
+   `sqlite` target: `ksproxy doctor NAME`,
    then `ksproxy start` with no flag, which asks me which targets to
    open, or `ksproxy start --all` (which opens every target of the
    inventory). If a session already runs, tell me to stop it with
@@ -120,7 +125,7 @@ A good answer. Put this entry in the `ssh` list of the inventory:
 }
 ```
 
-It is narrower than the entry of [docs/EXAMPLES.md](EXAMPLES.md#ssh). The number of lines is limited to 999, and only one log file can be read. A `regex(` rule must match all the words of the call, joined by single spaces, and a `.` matches any character, a space too. So the dot of `error.log` is written `\\.` in the file. Without it, the call `tail -n 50 /var/log/nginx/error log` would be allowed, and it reads two files.
+It is narrower than the entry of [docs/kinds/ssh.md](kinds/ssh.md#examples). The number of lines is limited to 999, and only one log file can be read. A `regex(` rule must match all the words of the call, joined by single spaces, and a `.` matches any character, a space too. So the dot of `error.log` is written `\\.` in the file. Without it, the call `tail -n 50 /var/log/nginx/error log` would be allowed, and it reads two files.
 
 Add the entry to your inventory first: `ksproxy check` reads it from there. Then test the rules:
 
@@ -193,25 +198,26 @@ Warning from the agent: "If you leave out `tls`, the servers on the route can re
 
 ## Every kind
 
-The prompt works for every kind. This table says where the entry of each kind goes, how it is started, which secret you set, whether it may have a `tunnel`, and gives a request you could make. Each kind has at least two full examples in [docs/EXAMPLES.md](EXAMPLES.md).
+The prompt works for every kind. This table says where the entry of each kind goes, how it is started, which secret you set, whether it may have a `tunnel`, and gives a request you could make. Each kind has its own page, `docs/kinds/LIST.md`, with its reference and at least two full examples: the last column links to its examples.
 
 | Kind | List in the inventory | Flag of `start` | Secret you set | `tunnel` | A request | Examples |
 |---|---|---|---|---|---|---|
-| `ssh` | `"ssh"` | `--ssh` | none: your own ssh keys, and a password in the terminal of `start` | no (a server behind a server uses `jumps`) | "Let me see the disks of web1." | [ssh](EXAMPLES.md#ssh) |
-| `kubernetes` | `"kubernetes"` | `--kube` | none in the entry: the file named by `kubeconfig` | its own, with other fields: see [RULES.md](RULES.md#the-fields) | "Let me look at the pods of the cluster lab." | [kubernetes](EXAMPLES.md#kubernetes) |
-| `local` | `"local"` | `--local` | none | no | "Let me read the git log of my project folder." | [local](EXAMPLES.md#local) |
-| `http` | `"http"` | `--http` | none, or `bearerEnv`, or `basicUserEnv` with `basicPasswordEnv`, or `headerEnv` (with `headerName`), inside `auth` | yes | "Let me read the dashboards of Grafana." | [http](EXAMPLES.md#http) |
-| `command` | `"command"` | `--command` | each `fromEnv` in `env` | no | "Let me list the open issues with the GitHub CLI." | [command](EXAMPLES.md#command) |
-| `elasticsearch` | `"elasticsearch"` | `--es` | none, or `userEnv` with `passwordEnv`, or `apiKeyEnv` | yes | "Let me search the log indices for errors." | [elasticsearch](EXAMPLES.md#elasticsearch) |
-| `rabbitmq` | `"rabbitmq"` | `--mq` | none, or `userEnv` with `passwordEnv` | yes | "Let me see the size of the queues." | [rabbitmq](EXAMPLES.md#rabbitmq) |
-| `redis` | `"redis"` | `--redis` | none, or `passwordEnv`, or `userEnv` with `passwordEnv` | yes | "Let me read the cache keys of the shop." | [redis](EXAMPLES.md#redis) |
-| `postgres` | `"postgres"` | `--pg` | `passwordEnv` | yes | "Let me read the orders table." | [postgres](EXAMPLES.md#postgres) |
-| `mysql` | `"mysql"` | `--mysql` | `passwordEnv` | yes, without `"tls": "verify"` or `caFile` (see [TUNNELS.md](TUNNELS.md)) | "Let me read the customers of the crm database." | [mysql](EXAMPLES.md#mysql) |
-| `mongodb` | `"mongodb"` | `--mongo` | `uriEnv` (the whole connection string) | yes, for a `mongodb://` string with one host and none of the options that [TUNNELS.md](TUNNELS.md) names | "Let me read the orders of the shop database." | [mongodb](EXAMPLES.md#mongodb) |
-| `kafka` | `"kafka"` | `--kafka` | none in the entry: the file named by `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](EXAMPLES.md#kafka) |
-| `mcp` | `"mcp"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | each `fromEnv` in `env` for a local server, or `tokenEnv` (and `userEnv`) with `login` for a remote one | no | "Let me read the issues of the Jira project SHOP." | [mcp](EXAMPLES.md#mcp) |
+| `ssh` | `"ssh"` | `--ssh` | none: your own ssh keys, and a password in the terminal of `start` | no (a server behind a server uses `jumps`) | "Let me see the disks of web1." | [ssh](kinds/ssh.md#examples) |
+| `kubernetes` | `"kubernetes"` | `--kube` | none in the entry: the file named by `kubeconfig` | its own, with other fields: see [kinds/kubernetes.md](kinds/kubernetes.md#the-fields) | "Let me look at the pods of the cluster lab." | [kubernetes](kinds/kubernetes.md#examples) |
+| `local` | `"local"` | `--local` | none | no | "Let me read the git log of my project folder." | [local](kinds/local.md#examples) |
+| `http` | `"http"` | `--http` | none, or `bearerEnv`, or `basicUserEnv` with `basicPasswordEnv`, or `headerEnv` (with `headerName`), inside `auth` | yes | "Let me read the dashboards of Grafana." | [http](kinds/http.md#examples) |
+| `command` | `"command"` | `--command` | each `fromEnv` in `env` | no | "Let me list the open issues with the GitHub CLI." | [command](kinds/command.md#examples) |
+| `elasticsearch` | `"elasticsearch"` | `--es` | none, or `userEnv` with `passwordEnv`, or `apiKeyEnv` | yes | "Let me search the log indices for errors." | [elasticsearch](kinds/elasticsearch.md#examples) |
+| `rabbitmq` | `"rabbitmq"` | `--mq` | none, or `userEnv` with `passwordEnv` | yes | "Let me see the size of the queues." | [rabbitmq](kinds/rabbitmq.md#examples) |
+| `redis` | `"redis"` | `--redis` | none, or `passwordEnv`, or `userEnv` with `passwordEnv` | yes | "Let me read the cache keys of the shop." | [redis](kinds/redis.md#examples) |
+| `postgres` | `"postgres"` | `--pg` | `passwordEnv` | yes | "Let me read the orders table." | [postgres](kinds/postgres.md#examples) |
+| `mysql` | `"mysql"` | `--mysql` | `passwordEnv` | yes, without `"tls": "verify"` or `caFile` (see [TUNNELS.md](TUNNELS.md)) | "Let me read the customers of the crm database." | [mysql](kinds/mysql.md#examples) |
+| `sqlite` | `"sqlite"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | none | yes, read-only: `sqlite3` runs on the last server of the route | "Let me read the orders in the shop database file." | [sqlite](kinds/sqlite.md#examples) |
+| `mongodb` | `"mongodb"` | `--mongo` | `uriEnv` (the whole connection string) | yes, for a `mongodb://` string with one host and none of the options that [TUNNELS.md](TUNNELS.md) names | "Let me read the orders of the shop database." | [mongodb](kinds/mongodb.md#examples) |
+| `kafka` | `"kafka"` | `--kafka` | none in the entry: the file named by `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](kinds/kafka.md#examples) |
+| `mcp` | `"mcp"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | each `fromEnv` in `env` for a local server, or `tokenEnv` (and `userEnv`) with `login` for a remote one | no | "Let me read the issues of the Jira project SHOP." | [mcp](kinds/mcp.md#examples) |
 
-- **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp`.
+- **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp` or `sqlite`.
 - **A secret that is a file** (a kubeconfig, a Kafka client file) is named in the entry and is never written in it. Tell the agent that the file exists, and do not let it read the file.
 - **For `mcp`,** `ksproxy start` with no flag asks which targets to open (or use `ksproxy start --all`), and `ksproxy doctor` checks it by its name (`ksproxy doctor jira`) or with `--all`. `ksproxy doctor` does not print the names of the tools of an MCP server: it prints how many the server listed and how many the rules export, and it names any tool of the rules that the server does not list.
 
@@ -227,7 +233,7 @@ Look for these before you copy an entry into your inventory:
 - **A `.` in a `regex(`.** The pattern must match the whole call, its words joined by single spaces. A `.` matches any character, a space too, so write `\\.` in the file for a dot. A class such as `[a-z0-9./-]+` also matches a flag, and `a/../../etc/shadow`. For a name that changes, use `[a-z0-9][a-z0-9_-]*`: it starts with a letter or digit and holds no `.` or `/`. Write any fixed part after it, as in `[a-z0-9][a-z0-9_-]*\\.log`, and write a dot inside a name as a fixed `\\.` between two such classes.
 - **`review` on the target.** A call that no rule allows can be sent to a model, which may allow it (see [MODEL-REVIEW.md](MODEL-REVIEW.md)).
 - **More than you asked for.** A proposal for "the keys of a cache" that also allows `GET *` lets the agent read every value. Ask for less.
-- **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), and `programs` with `paths` on a local target.
+- **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), and `programs` with `paths` on a local target.
 - **A login with more rights than the task needs.** The account behind the target is the real boundary. A rule only matches words.
 
 The `ksproxy check` lines and your own reading are the control. The prompt only makes a good proposal more likely.

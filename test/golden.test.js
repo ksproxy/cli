@@ -335,6 +335,26 @@ function brokenInventories() {
   local('protect item a dot', { protect: ['.'] });
   local('protect item repeated', { protect: ['a/b', './a//b'] });
 
+  // sqlite: each refusal of its inventory. A file on a server is read-only.
+  const sqliteEntry = { name: 'shop', file: '/srv/shop/shop.db', allow: ['select count(\\*) from orders'] };
+  const sqlite = (label, patch) => add(`sqlite ${label}`, withRv({ sqlite: [{ ...sqliteEntry, ...patch }] }));
+  sqlite('unknown key', { host: 'db.internal' });
+  sqlite('file missing', { file: undefined });
+  sqlite('file relative', { file: 'shop.db' });
+  sqlite('file with a tilde', { file: '~/shop.db' });
+  sqlite('file with a space', { file: '/srv/my shop.db' });
+  sqlite('file a number', { file: 5 });
+  sqlite('file with a dot dot part', { file: '/srv/../etc/shop.db' });
+  sqlite('readOnly a string', { readOnly: 'yes' });
+  sqlite('allow any', { allow: 'any' });
+  sqlite('allow a string', { allow: 'select 1' });
+  sqlite('allow rule with a parameter', { allow: ['select @x'] });
+  sqlite('allow rule with a comment', { allow: ['select 1 -- c'] });
+  sqlite('review reviewer unknown', { review: { reviewer: 'nobody', policy: 'p' } });
+  sqlite('review with programs', { review: { ...REVIEW, programs: ['sqlite3'] } });
+  sqlite('tunnel a string', { tunnel: 'bastion1' });
+  sqlite('tunnel with readOnly false', { readOnly: false, tunnel: { host: 'bastion1', jumps: ['ssh ops@192.0.2.10'] } });
+
   // A brokered kind without the tunnel hooks refuses a tunnel, whatever the route.
   for (const key of ['kafka', 'command', 'mcp']) {
     add(`${key} tunnel`, { [key]: [{ ...kindByKey(key).sample[0], tunnel: { host: 'bastion1', jumps: ['ssh ops@192.0.2.10'] } }] });

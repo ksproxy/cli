@@ -10,9 +10,10 @@ import { checkTunnel } from './kinds/engines/tunnel.js';
 export { InventoryError };
 
 // What ksproxy init writes: the sample of each kind in list order, from freeSample of the ports in taken for a kind
-// that has it.
+// that has it. A kind whose sample is empty (sqlite) is left out, so that init writes nothing for it.
 export function sampleInventory(taken = new Set()) {
-  return Object.fromEntries(KINDS.map((kind) => [kind.key, kind.freeSample === undefined ? kind.sample : kind.freeSample(taken)]));
+  return Object.fromEntries(KINDS.filter((kind) => kind.sample.length > 0)
+    .map((kind) => [kind.key, kind.freeSample === undefined ? kind.sample : kind.freeSample(taken)]));
 }
 
 const REVIEWER_KEYS = ['baseUrl', 'model', 'keyEnv', 'timeoutSeconds', 'maxCalls'];
@@ -81,12 +82,13 @@ export function tunnelRoute(inventory, kindKey, name) {
 
 // The tunnel of one entry. Only a brokered kind is concerned; ssh and local refuse it as an unknown key, and the
 // kubernetes kind checks its own tunnel. A brokered kind gets the entry without tunnel; with a tunnel, a kind with
-// tunnelTo gets the route that checkTunnel gives, any other brokered kind is refused.
+// tunnelTo (a service behind the route) or tunnelRuns (a client on the last server of the route) gets the route that
+// checkTunnel gives, any other brokered kind is refused.
 function takeTunnel(kind, entry, where) {
   if (kind.brokered !== true) return { own: entry, route: null };
   const { tunnel, ...own } = entry;
   if (tunnel === undefined) return { own, route: null };
-  if (kind.tunnelTo === undefined) throw new InventoryError(`${where}: this kind cannot use a tunnel`);
+  if (kind.tunnelTo === undefined && kind.tunnelRuns !== true) throw new InventoryError(`${where}: this kind cannot use a tunnel`);
   return { own, route: checkTunnel(tunnel, where) };
 }
 

@@ -1,4 +1,4 @@
-// The ssh examples of docs/EXAMPLES.md against the container web1, and jumps (docs/JUMPS.md) to app1, which only web1
+// The examples of docs/kinds/ssh.md against the container web1, and jumps (docs/JUMPS.md) to app1, which only web1
 // reaches. The rules are those of the examples. The server has no systemd, journald, nginx or sudo, so the allowed
 // calls are the ones it can answer (uptime, df, free, tail of a seeded nginx log); the refused calls are those of the
 // docs, word for word, since a refused call never reaches the server. The seeded log is long (see

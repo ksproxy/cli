@@ -1,4 +1,4 @@
-# MongoDB 7 for the e2e tests: the shop database of the mongodb examples of docs/EXAMPLES.md with its two users (see
+# MongoDB 7 for the e2e tests: the shop database of the examples of docs/kinds/mongodb.md with its two users (see
 # seed.js). Nothing is downloaded here. The server logs every operation to /mongolog/mongod.log (see compose.yaml), a
 # volume that the runner reads, so that the driver can show which calls reached the server. The log file is made here,
 # readable by the runner; the server appends to it.

@@ -667,6 +667,7 @@ test('every kind has the hint of the design, and no kind has words of its own fo
     kubernetes: 'logs --tail=200 or --since=10m, -l to select, -o name',
     postgres: 'fewer columns, a WHERE and a LIMIT, or count(*) first',
     mysql: 'fewer columns, a WHERE and a LIMIT, or count(*) first',
+    sqlite: 'fewer columns, a WHERE and a LIMIT, or count(*) first',
     mongodb: 'a filter, a projection and a limit; page with _id greater than the last one',
     http: "the API's own paging and filters (size, from, filter_path)",
     elasticsearch: "the API's own paging and filters (size, from, filter_path)",

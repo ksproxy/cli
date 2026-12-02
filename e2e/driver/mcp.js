@@ -1,10 +1,10 @@
-// The mcp examples of docs/EXAMPLES.md with @modelcontextprotocol/server-everything in place of the Jira server:
+// The examples of docs/kinds/mcp.md with @modelcontextprotocol/server-everything in place of the Jira server:
 // two local servers over stdio, started by a pinned npx from its cache, and one remote server over Streamable HTTP with
 // https and a bearer token (e2e/setup/mcp-remote.js). The allowed tools appear in the agent's own list as TARGET__TOOL.
 import { clip } from './lib.js';
 
 // The variables that start has and that no local server may get (see "The server's environment" in
-// docs/MCP-SERVERS.md).
+// docs/kinds/mcp.md).
 const START_ONLY = ['SHOP_DB_PASSWORD', 'SHOP_DB_RW_PASSWORD', 'EVERYTHING_TOKEN', 'NODE_EXTRA_CA_CERTS'];
 
 export async function mcpScenario({ checks, agent, tools }) {

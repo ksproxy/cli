@@ -145,6 +145,17 @@ test('the prompt keeps its rules of what the agent never does, and the rules sec
   assert.doesNotMatch(rules, /\bmay run\b|\bcan run\b/);
 });
 
+test('the prompt names pages that exist: the page of every kind, as the list of the inventory names it, and RULES.md', () => {
+  const prompt = /```text\n([\s\S]*?)```/.exec(DOC)[1];
+  const pages = [...prompt.matchAll(/https:\/\/github\.com\/ksproxy\/cli\/blob\/main\/(\S+)/g)].map((m) => m[1]);
+  assert.deepEqual(pages, ['docs/kinds/LIST.md', 'docs/RULES.md']);
+  for (const kind of KINDS) assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'kinds', `${kind.key}.md`)), kind.key);
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'RULES.md')));
+  for (const name of ['SERVICES.md', 'TUNNELS.md']) {
+    assert.ok(prompt.includes(name) && fs.existsSync(path.join(ROOT, 'docs', name)), name);
+  }
+});
+
 test('the prompt lists the kind words and the inventory lists exactly', () => {
   const prompt = /```text\n([\s\S]*?)```/.exec(DOC)[1].replace(/\s+/g, ' ');
   const after = (start) => prompt.slice(prompt.indexOf(start) + start.length).split('. ')[0];
@@ -163,7 +174,7 @@ test('the table of every kind has one row for each kind, in order, with the real
     assert.equal(rows[i][2], `\`"${kind.key}"\``, kind.key);
     if (kind.flag === undefined) assert.ok(rows[i][3].startsWith('none'), kind.key);
     else assert.equal(rows[i][3], `\`--${kind.flag}\``, kind.key);
-    assert.ok(rows[i][7].includes(`(EXAMPLES.md#${kind.key})`), kind.key);
+    assert.ok(rows[i][7].includes(`(kinds/${kind.key}.md#examples)`), kind.key);
   });
 });
 
@@ -172,7 +183,8 @@ test('the tunnel column says yes exactly for the kinds that have a tunnel route,
   KINDS.forEach((kind, i) => {
     const cell = rows[i][5];
     if (kind.key === 'kubernetes') assert.ok(cell.startsWith('its own'), kind.key);
-    else if (typeof kind.tunnelTo === 'function') assert.ok(cell.startsWith('yes'), kind.key);
+    // A service behind the route (tunnelTo), or a client on its last server (tunnelRuns).
+    else if (typeof kind.tunnelTo === 'function' || kind.tunnelRuns === true) assert.ok(cell.startsWith('yes'), kind.key);
     else assert.ok(cell.startsWith('no'), kind.key);
   });
 });
@@ -195,8 +207,8 @@ test('the secret column names the secret fields of each kind', () => {
     const named = [...cell.matchAll(/`(\w+Env)`/g)].map((m) => m[1]);
     // A kind with no secret function holds no secret variable: its cell says none.
     if (typeof kind.secrets !== 'function') assert.ok(cell.startsWith('none') && named.length === 0, kind.key);
-    // A field of the kind's own sample that names a secret is in the cell.
-    for (const field of envFields(kind.sample[0])) assert.ok(named.includes(field), `${kind.key}: ${field}`);
+    // A field of the kind's own sample that names a secret is in the cell. sqlite has no sample, and no secret.
+    for (const field of envFields(kind.sample[0] ?? {})) assert.ok(named.includes(field), `${kind.key}: ${field}`);
     // A field the cell names is a key that the code of the kind knows.
     for (const field of named) assert.ok(kindSource(kind).includes(field), `${kind.key}: ${field} is no field`);
   });

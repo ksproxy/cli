@@ -1,4 +1,4 @@
-// The redis examples of docs/EXAMPLES.md against Redis 7 over TLS on port 6380, with an ACL user for each target:
+// The examples of docs/kinds/redis.md against Redis 7 over TLS on port 6380, with an ACL user for each target:
 // e2e-cache-reader may run the read commands of cache on session: keys only, and e2e-cache-ops the commands of
 // cache-ops, writing cache:page: keys and feature:new-checkout only. ksproxy speaks the protocol itself. The seed is in
 // e2e/images/cache/start.sh. The command statistics of the server (INFO commandstats, which the rule "INFO ..."

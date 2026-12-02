@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for the GitHub CLI, for the command examples of docs/EXAMPLES.md, since a real gh needs GitHub. ksproxy
+// A stand-in for the GitHub CLI, for the examples of docs/kinds/command.md, since a real gh needs GitHub. ksproxy
 // start finds it as gh on its PATH. Each run adds one JSON line to /home/node/out/gh-calls.jsonl: the arguments; which
 // token of the run GH_TOKEN holds ("read", "triage", "other" or "none"), never the token itself; the names of the
 // environment variables; the working folder and the number of entries in it. Then it prints a fixed answer, as gh

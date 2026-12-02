@@ -1,4 +1,4 @@
-// The kubernetes examples of docs/EXAMPLES.md against k3s (e2e/images/k3s), one server node with the namespace shop and
+// The examples of docs/kinds/kubernetes.md against k3s (e2e/images/k3s), one server node with the namespace shop and
 // the deployment web (redis:7-alpine). The targets lab and lab-deploy are the entries of the examples word for word.
 // Each kubeconfig (~/.kube/lab-viewer.yaml and ~/.kube/lab-deployer.yaml) holds a token of this run for a
 // ServiceAccount of shop and the CA of the cluster; ksproxy start runs kubectl proxy with it, and the agent's kubectl
@@ -217,7 +217,7 @@ export async function kubernetesScenario({ checks, agent }) {
   await allowed('lab-deploy', ['get', 'deployment', 'web', '-n', 'shop', '-o', 'jsonpath={.spec.replicas}'], (out) => out.trim() === '1',
     'the refused calls changed nothing: web still wants 1 pod');
 
-  // kubectl proxy is the second lock (docs/RULES.md): it refuses these paths itself, whatever a program on this machine
+  // kubectl proxy is the second lock (docs/kinds/kubernetes.md): it refuses these paths itself, whatever a program on this machine
   // sends it. The answer of the API server would be JSON; the proxy's is the word Forbidden.
   checks.begin('kubernetes: the second lock, kubectl proxy');
   const pod = one[0] ?? 'web';

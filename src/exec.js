@@ -20,11 +20,13 @@ function lastBytes(size) {
 
 // signal: an AbortSignal that kills the child at once. stopAtLimit: kill the child as soon as a stream passes maxBytes.
 // tailBytes: keep the last tailBytes bytes of each stream, whatever maxBytes kept, as stdoutTail and stderrTail.
-// Without them run behaves as it always did. cutOff is true when the grace period after the exit ended with a stream
-// still open (a child of the program still writing): the streams were destroyed there, so they did not end on their own.
+// input: a string written whole to the child's standard input, a pipe that is then ended. Without it standard input
+// is /dev/null; with inherit it is the terminal and input is not used. Without them run behaves as it always did.
+// cutOff is true when the grace period after the exit ended with a stream still open (a child of the program still
+// writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
   timeoutMs = 60000, maxBytes = 262144, env = process.env, inherit = false, cwd, graceMs = 500, signal, stopAtLimit = false,
-  tailBytes = 0,
+  tailBytes = 0, input,
 } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -67,10 +69,11 @@ export function run(file, args, {
       resolve(result);
     };
 
+    const piped = !inherit && typeof input === 'string';
     let child;
     try {
       child = spawn(file, args, {
-        env, cwd, stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'], detached: !inherit,
+        env, cwd, stdio: inherit ? 'inherit' : [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: !inherit,
       });
     } catch (err) {
       result.spawnError = err.message;
@@ -168,6 +171,12 @@ export function run(file, args, {
         collectOutput();
         finish();
       });
+    }
+    if (piped) {
+      // EPIPE when the child exits or closes its standard input without reading all of it: its exit code and output
+      // are the result. Any other error of the pipe must not throw either.
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
     }
   });
 }

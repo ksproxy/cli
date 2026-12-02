@@ -1,4 +1,4 @@
-// The TLS of the postgres and mysql targets (see "TLS" under postgres and mysql in docs/SERVICES.md). The servers db and
+// The TLS of the postgres and mysql targets (see "TLS" in docs/kinds/postgres.md and docs/kinds/mysql.md). The servers db and
 // crm-db have certificates of the CA of the run, which is no CA of the system: the targets of the examples name it in
 // caFile (see main.js), and the project tls holds targets without it. A target that writes "tls": "verify" without
 // caFile is SKIPPED at start and FAIL in doctor, with a fixed reason and a line that gives the way out; a require target

@@ -11,7 +11,8 @@ import vault from './kind-brokered.js';
 // What the tests steer and read back. log: a file that gets one JSON line per hook, in the order they ran, the same
 // file the fake ssh writes its arguments to; to: what tunnelTo gives (a function of the target and the secrets);
 // onDoctor, onOpen: called with the opened entry, or the target and its context, before the hook goes on; openResult:
-// what open gives instead of ok. tunnels: the tunnel each open was given, by target name.
+// what open gives instead of ok. tunnels: the tunnel each open was given, by target name. words: the words of the
+// trial of a runs kind instead of RUN_WORDS.
 export const steer = {};
 export function resetSteer() {
   Object.assign(steer, {
@@ -22,6 +23,7 @@ export function resetSteer() {
     openResult: null,
     tunnels: new Map(),
     trials: [],
+    words: null,
   });
 }
 resetSteer();
@@ -139,6 +141,58 @@ export function tunnelledKind(key, label, { listener = false, close = true } = {
     delete kind.close;
   }
   return kind;
+}
+
+// The words of every run of a runs kind: the client and its fixed flags. The fake ssh in run mode runs the fake client
+// in place of the first word; with these words it reads its standard input to its end and prints it with its
+// arguments as one JSON line. HOLD_WORDS: a client that reads its standard input and never ends.
+export const RUN_WORDS = Object.freeze(['client', '-init', '/dev/null', 'stdin']);
+export const HOLD_WORDS = Object.freeze(['client', 'read-forever']);
+
+// What the fake client read on its standard input, from the stdout of a run; null when it printed something else.
+export function echoed(result) {
+  try {
+    return JSON.parse(result.stdout).stdin;
+  } catch {
+    return null;
+  }
+}
+
+// A test-only kind whose client runs on the last server of its route (tunnelRuns: true) through tunnel.run, with
+// fixed words only: the agent's words go on standard input. The trial and doctor send PING, perform sends the words of
+// the call (hold runs HOLD_WORDS), probe sends PING. steer.words replaces the words of the trial.
+export function runsKind(key, label) {
+  const {
+    tunnelTo, tunnelChecksCertificate, ...base
+  } = tunnelledKind(key, label);
+  return {
+    ...base,
+    tunnelRuns: true,
+    async doctor(opened, { signal, timeoutMs }) {
+      note(key, 'doctor', opened.target.name);
+      steer.trials.push(opened);
+      if (steer.onDoctor !== null) await steer.onDoctor(opened, signal);
+      const r = await opened.tunnel.run(steer.words ?? RUN_WORDS, {
+        input: 'PING', timeoutMs, maxBytes: 65536, signal,
+      });
+      return echoed(r) === 'PING' ? { ok: true, detail: 'PONG' } : { ok: false, detail: r.stderr.trim() || `exit code ${r.exitCode}` };
+    },
+    async perform(target, decision, {
+      opened, signal, timeoutMs, maxBytes,
+    }) {
+      const words = decision.argv[0] === 'hold' ? HOLD_WORDS : RUN_WORDS;
+      const r = await opened.tunnel.run(words, {
+        input: decision.argv.join(' '), timeoutMs, maxBytes, signal,
+      });
+      return {
+        exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr, timedOut: r.timedOut, truncated: r.truncated,
+      };
+    },
+    async probe(target, { opened }) {
+      const r = await opened.tunnel.run(RUN_WORDS, { input: 'PING', timeoutMs: 10000, maxBytes: 65536 });
+      return echoed(r) === 'PING' ? 'up' : 'down';
+    },
+  };
 }
 
 // The service at the end of every tunnel: a loopback server that answers each line. silent: it ends each

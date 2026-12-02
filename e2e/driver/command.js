@@ -1,4 +1,4 @@
-// The command examples of docs/EXAMPLES.md with the stand-in gh of the runner (e2e/images/runner/gh), since a real gh
+// The examples of docs/kinds/command.md with the stand-in gh of the runner (e2e/images/runner/gh), since a real gh
 // needs GitHub. The stand-in adds a line to its record for each run: its words, which token of the run GH_TOKEN held
 // (never the token), the names of its environment variables and its working folder. So the record shows that each
 // allowed call runs the program once with the token of its target, that a refused call never starts it, and what the
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { clip } from './lib.js';
 
 const RECORD = '/home/node/out/gh-calls.jsonl';
-// What a command program gets: these variables of start (SERVICES.md, command, "Limits") and the env of its target.
+// What a command program gets: these variables of start (docs/kinds/command.md, "Limits") and the env of its target.
 const GIVEN = ['GH_TOKEN', 'HOME', 'LANG', 'LC_ALL', 'PATH', 'TMPDIR'];
 // The token that each target names, as the stand-in calls it.
 const tokenOf = { 'gh-shop': 'read', 'gh-triage': 'triage' };

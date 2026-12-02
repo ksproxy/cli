@@ -3,8 +3,8 @@
 # containers, networks and volumes again. Each has a memory limit.
 #
 # The groups are compose profiles, run one after the other, because all the servers at once need more memory than a
-# small Docker machine has: a (ssh, postgres, mysql, redis, mongodb, rabbitmq, http, mcp, the network listener and the
-# service tunnels),
+# small Docker machine has: a (ssh, postgres, mysql, sqlite, redis, mongodb, rabbitmq, http, mcp, the network listener
+# and the service tunnels),
 # b (elasticsearch, kafka and command, and the elasticsearch target of the service tunnels, which needs web1 and app1
 # too) and c (kubernetes, with k3s). make-secrets and the runner have no profile and run in every group.
 #
@@ -58,6 +58,7 @@ services:
   # The inner server: only web1 reaches it, on the network back, which the runner is not on. It is the only server that
   # allows TCP forwarding (E2E_FORWARDING, see e2e/images/server/start.sh): it is the last server of every service
   # tunnel of the run. web1 keeps "AllowTcpForwarding no", so a tunnel without jumps through web1 is refused.
+  # E2E_SQLITE_FILE is the file that start.sh makes for the sqlite target sq-tunnel, whose sqlite3 runs here.
   app1:
     profiles: [a, b]
     image: ksproxy-e2e-server:local
@@ -65,6 +66,7 @@ services:
     command: ["opsuser"]
     environment:
       E2E_FORWARDING: "yes"
+      E2E_SQLITE_FILE: /srv/shop/data.db
     networks: [back]
     volumes:
       - { <<: *secrets, volume: { subpath: app1 } }

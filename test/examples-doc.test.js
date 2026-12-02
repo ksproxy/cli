@@ -10,24 +10,30 @@ import { fakeProcess } from './start-helpers.js';
 import { shellWords } from './shell-words.js';
 import { tempDir } from './temp.js';
 
-// docs/EXAMPLES.md shows, for every kind, a read-only entry and a read-and-write entry, each with sample calls marked
-// as allowed or refused. This test keeps that page true: every entry passes the real inventory validation, and every
-// sample call gets the decision the page claims from the code that ksproxy check runs. Nothing is opened or run: check
-// decides from the rules alone, and what a kind looks up first (a folder, a program, the Kafka clients) is made in a
-// temporary folder.
+// The page of each kind, docs/kinds/<key>.md, shows in its "Examples" section a read-only entry and a read-and-write
+// entry, each with sample calls marked as allowed or refused; docs/EXAMPLES.md is a table of the kinds that links to
+// these sections. This test keeps those pages true: every kind has its page and every page is a kind, the table names
+// the kinds in their order, every entry passes the real inventory validation, and every sample call gets the decision
+// the page claims from the code that ksproxy check runs. Nothing is opened or run: check decides from the rules alone,
+// and what a kind looks up first (a folder, a program, the Kafka clients) is made in a temporary folder.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DOC = fs.readFileSync(path.join(ROOT, 'docs', 'EXAMPLES.md'), 'utf8');
+const KINDS_DIR = path.join(ROOT, 'docs', 'kinds');
+const INDEX = fs.readFileSync(path.join(ROOT, 'docs', 'EXAMPLES.md'), 'utf8');
+const PAGE_FILES = fs.readdirSync(KINDS_DIR).filter((name) => name.endsWith('.md')).sort();
 const CONFIG_DIR = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_DIR = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const LABELS = { 'Read-only': 'read-only', 'Read and write': 'read and write', 'Another example': 'another' };
 const MARKER = /^\*\*(Read-only|Read and write|Another example):\*\*/;
 const SAMPLE = /^- \*\*(Allowed|Refused):\*\* `([^`]+)`/;
 const KAFKA_CLIENTS = ['kafka-topics', 'kafka-consumer-groups', 'kafka-configs', 'kafka-acls', 'kafka-log-dirs', 'kafka-broker-api-versions'];
-// The sections of the page: each "## kind" heading with its examples, each example with its label, the text of its
-// JSON block and its sample lines. Fenced blocks are skipped when looking for headings, markers and samples.
-function readPage(text) {
-  const sections = [];
+// The "## Examples" section of a kind page: how many the page has, and each example with its label, the text of its
+// JSON block and its sample lines. Fenced blocks are skipped when looking for headings, markers and samples. A marker
+// outside that section fails, so that no example of a page is left unchecked.
+function readExamples(text, file) {
+  const examples = [];
+  let sections = 0;
+  let inExamples = false;
   let example = null;
   let fence = null;
   for (const line of text.split('\n')) {
@@ -45,31 +51,34 @@ function readPage(text) {
       continue;
     }
     if (line.startsWith('## ')) {
-      sections.push({ heading: line.slice(3).replaceAll('`', '').trim(), examples: [] });
+      inExamples = line.trim() === '## Examples';
+      if (inExamples) sections += 1;
       example = null;
       continue;
     }
     const marker = MARKER.exec(line);
     if (marker !== null) {
-      assert.ok(sections.length > 0, `an example before the first kind section: ${line}`);
+      assert.ok(inExamples, `${file}: an example outside the Examples section: ${line}`);
       example = { label: LABELS[marker[1]], json: null, samples: [] };
-      sections.at(-1).examples.push(example);
+      examples.push(example);
       continue;
     }
     const sample = SAMPLE.exec(line);
     if (sample !== null) {
-      assert.ok(example !== null && example.json !== null, `a sample call outside an example: ${line}`);
+      assert.ok(example !== null && example.json !== null, `${file}: a sample call outside an example: ${line}`);
       example.samples.push({ expected: sample[1] === 'Allowed' ? 'allowed' : 'refused', line: sample[2] });
     }
   }
-  assert.equal(fence, null, 'a fenced block is not closed');
-  return sections;
+  assert.equal(fence, null, `${file}: a fenced block is not closed`);
+  return { sections, examples };
 }
 
-const PAGE = readPage(DOC);
-// Each example with its kind; a heading that names no kind fails the first test, and its examples are left out here.
-const EXAMPLES = PAGE.filter((section) => kindByKey(section.heading) !== undefined)
-  .flatMap((section) => section.examples.map((example) => ({ ...example, kind: kindByKey(section.heading) })));
+// The pages by the name of their file, which is the key of a kind.
+const PAGES = new Map(PAGE_FILES.map((name) => [name.slice(0, -3),
+  readExamples(fs.readFileSync(path.join(KINDS_DIR, name), 'utf8'), `docs/kinds/${name}`)]));
+// Each example with its kind; a page that names no kind fails the first test, and its examples are left out here.
+const EXAMPLES = KINDS.filter((kind) => PAGES.has(kind.key))
+  .flatMap((kind) => PAGES.get(kind.key).examples.map((example) => ({ ...example, kind })));
 
 // An executable file that is never run: check only looks it up.
 function fakeProgram(dir, name) {
@@ -108,13 +117,26 @@ function worldFor(kind, entry) {
   return { PATH: bin, [CONFIG_DIR]: config, [STATE_DIR]: path.join(base, 'st') };
 }
 
-test('every kind has a section that opens with a read-only and a read-and-write example, in the order of the kinds', () => {
-  assert.deepEqual(PAGE.map((section) => section.heading), KINDS.map((kind) => kind.key));
-  for (const section of PAGE) {
-    const labels = section.examples.map((example) => example.label);
-    assert.deepEqual(labels.slice(0, 2), ['read-only', 'read and write'], section.heading);
+test('every kind has its page in docs/kinds, and there is no page for a kind that does not exist', () => {
+  assert.deepEqual(KINDS.filter((kind) => !PAGES.has(kind.key)).map((kind) => kind.key), [], 'kinds without a page');
+  assert.deepEqual([...PAGES.keys()].filter((key) => kindByKey(key) === undefined), [], 'pages that name no kind');
+});
+
+test('docs/EXAMPLES.md has a table of the kinds, in the order of the kinds, each with a link to its examples', () => {
+  const rows = INDEX.split('\n').filter((line) => line.startsWith('| [')).map((line) => /^\| \[([^\]]+)\]\(([^)]+)\) \|/.exec(line));
+  assert.ok(rows.every((row) => row !== null), 'every row starts with a link');
+  assert.deepEqual(rows.map((row) => row[1]), KINDS.map((kind) => kind.key));
+  assert.deepEqual(rows.map((row) => row[2]), KINDS.map((kind) => `kinds/${kind.key}.md#examples`));
+});
+
+test('every kind page has one Examples section that opens with a read-only and a read-and-write example', () => {
+  for (const kind of KINDS.filter((k) => PAGES.has(k.key))) {
+    const { sections, examples } = PAGES.get(kind.key);
+    assert.equal(sections, 1, `${kind.key}: one "## Examples" section`);
+    const labels = examples.map((example) => example.label);
+    assert.deepEqual(labels.slice(0, 2), ['read-only', 'read and write'], kind.key);
     // A kind may add more examples after these two, each marked "Another example".
-    assert.ok(labels.slice(2).every((label) => label === 'another'), section.heading);
+    assert.ok(labels.slice(2).every((label) => label === 'another'), kind.key);
   }
 });
 
@@ -132,9 +154,9 @@ test('every example is one valid inventory entry of its kind, with a sample call
 });
 
 test('the examples of a kind have different names', () => {
-  for (const section of PAGE) {
-    const names = section.examples.map((example) => JSON.parse(example.json).name);
-    assert.equal(new Set(names).size, names.length, section.heading);
+  for (const [key, page] of PAGES) {
+    const names = page.examples.map((example) => JSON.parse(example.json).name);
+    assert.equal(new Set(names).size, names.length, key);
   }
 });
 

@@ -170,6 +170,11 @@ export function mysqlBin(env = process.env, client = 'mysql') {
   return env.KSPROXY_MYSQL || client;
 }
 
+// The sqlite3 of this machine; a file on a server is read by the sqlite3 of that server, which is always named sqlite3.
+export function sqlite3Bin(env = process.env) {
+  return env.KSPROXY_SQLITE3 || 'sqlite3';
+}
+
 export function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);

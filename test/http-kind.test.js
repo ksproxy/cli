@@ -129,7 +129,7 @@ async function cli(args, env) {
 }
 
 test('http is a brokered kind after the three original kinds and meets the contract', () => {
-  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb', 'kafka', 'mcp']);
+  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'mongodb', 'kafka', 'mcp']);
   assert.equal(kindByKey('http'), httpKind);
   checkKind(httpKind, KINDS);
   assert.equal(httpKind.brokered, true);
@@ -332,7 +332,7 @@ test('tools/list: the three original tools always, http_request only when the in
   assert.deepEqual(names(toolDefinitions()), original);
   assert.deepEqual(names(toolDefinitions({ ssh: [{}], http: [] })), original);
   assert.deepEqual(names(toolDefinitions({ http: [{}] })), [...original, 'http_request']);
-  const all = [...original, 'http_request', 'command_exec', 'elasticsearch_request', 'rabbitmq_request', 'redis_command', 'postgres_query', 'mysql_query', 'mongodb_command', 'kafka_exec'];
+  const all = [...original, 'http_request', 'command_exec', 'elasticsearch_request', 'rabbitmq_request', 'redis_command', 'postgres_query', 'mysql_query', 'sqlite_query', 'mongodb_command', 'kafka_exec'];
   assert.deepEqual(names(toolDefinitions(null)), all);
 
   const world = await httpWorld();

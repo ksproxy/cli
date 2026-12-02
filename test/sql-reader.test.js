@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
-  LITERAL_STAR, MAX_STATEMENT_BYTES, NAME_HOLE_WARNING, REST, STAR_WARNING, WIDE_WARNING, calledFunction, hasPair, headWords, matchStatementRule, plainName,
-  readStatement, splitRule, sqlRuleWarnings, starWarning,
+  LITERAL_STAR, MAX_STATEMENT_BYTES, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, REST, SQLITE_NAME_TEXT, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING,
+  calledFunction, hasPair,
+  headWords, matchStatementRule, moduleHole, nameHole, plainName, readStatement, splitRule, sqlRuleWarnings, starWarning,
 } from '../src/kinds/engines/sql.js';
 
 const pg = (text) => readStatement(text, 'postgres');
@@ -344,4 +345,401 @@ test('the helpers of the fixed refusals: plainName, calledFunction, headWords an
   assert.equal(hasPair(my('select 1 into outfile x'), ['into'], ['outfile']), true);
   assert.equal(hasPair(my('select into'), ['into'], ['outfile']), false);
   assert.equal(hasPair(my('select outfile into'), ['into'], ['outfile']), false);
+});
+
+const lite = (text) => readStatement(text, 'sqlite');
+const SQLITE_BACKSLASH = 'a backslash inside a quoted text is not allowed: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant';
+const SQLITE_END_LINE = 'only one statement is allowed: the sqlite3 client ends a statement at a line of only "go" or "/"';
+
+test('the words of a sqlite statement: every quote form, a name in square brackets and a blob literal', () => {
+  assert.deepEqual(lite("SELECT 'it''s', \"Na\"\"me\", `Co``l`, [My Col] FROM [T];"),
+    ['select', "'it''s'", ',', '"Na""me"', ',', '`Co``l`', ',', '[My Col]', 'from', '[T]']);
+  assert.deepEqual(lite("select [a\"b'c`d;e--f/*g#h@i$j[k] from t"), ['select', "[a\"b'c`d;e--f/*g#h@i$j[k]", 'from', 't'], 'a name in square brackets ends at the first ]');
+  assert.deepEqual(lite('select 1 as []'), ['select', '1', 'as', '[]']);
+  assert.deepEqual(lite('select [a] ] from t'), ['select', '[a]', ']', 'from', 't'], 'a ] apart from the name is a mark, which sqlite refuses');
+  assert.deepEqual(lite("select X'00ff', x'AB', x'', X'00''ab'"), ['select', "x'00ff'", ',', "x'AB'", ',', "x''", ',', "x'00''ab'"], 'a blob is one word, read like a string');
+  assert.deepEqual(lite("select x, x'0'x from t"), ['select', 'x', ',', "x'0'", 'x', 'from', 't']);
+  assert.deepEqual(lite("select a->>'$.b', a||b, a<<1, ?1, ?, u&'x' from t"), [
+    'select', 'a', '-', '>', '>', "'$.b'", ',', 'a', '|', '|', 'b', ',', 'a', '<', '<', '1', ',', '?', '1', ',', '?', ',', 'u', '&', "'x'", 'from', 't']);
+  assert.deepEqual(lite('\t select\n1\r\n ;  '), ['select', '1']);
+  assert.deepEqual(lite("select 'line\nbreak\ttab', 'héllo ünïcode', 'a;b', '--', '/*', '$$', '#', '@a(', '[', ']]'"), [
+    'select', "'line\nbreak\ttab'", ',', "'héllo ünïcode'", ',', "'a;b'", ',', "'--'", ',', "'/*'", ',', "'$$'", ',', "'#'", ',', "'@a('", ',', "'['", ',', "']]'"]);
+  assert.deepEqual(lite('status'), ['status'], 'the words of the mysql client are not refused in sqlite');
+  assert.deepEqual(lite('select 1 as go'), ['select', '1', 'as', 'go']);
+  for (const text of ['select 1\ngo x', 'select 1\ngone', 'select 4\n/ 2', 'select 4 /\n2', "select 'go'", 'select 1\r go \rselect 2']) {
+    assert.ok(lite(text).length > 1, JSON.stringify(text));
+  }
+  const exact = `select '${'x'.repeat(MAX_STATEMENT_BYTES - 9)}'`;
+  assert.equal(Buffer.byteLength(exact), MAX_STATEMENT_BYTES);
+  assert.equal(lite(exact).length, 2);
+  refused(lite, `select '${'x'.repeat(MAX_STATEMENT_BYTES - 8)}'`, 'statement too long', `the statement is longer than ${MAX_STATEMENT_BYTES} bytes`);
+});
+
+test('every refusal of the reader in sqlite, with its short text', () => {
+  refused(lite, 5, 'invalid statement', 'the statement must be a string');
+  refused(lite, `select '${'é'.repeat(8200)}'`, 'statement too long');
+  for (const ch of ['\u0000', '\u0001', '\u0008', '\u000b', '\u000c', '\u000e', '\u001f', '\u007f', '\u0085', '\u009f']) {
+    refused(lite, `select '${ch}'`, 'control character', 'the statement contains a control character');
+    refused(lite, `select [${ch}]`, 'control character');
+    refused(lite, `select 1${ch}`, 'control character');
+  }
+  refused(lite, '\\! id', 'backslash', 'a backslash is not allowed outside a quoted string: the database client reads it as its own command');
+  refused(lite, 'select 1 \\*', 'backslash');
+  for (const text of ["select 'a\\b'", "select '\\''; delete from t; select '", 'select "a\\b"', 'select `a\\b`', 'select [a\\b]', "select x'0\\0'"]) {
+    refused(lite, text, 'backslash', SQLITE_BACKSLASH);
+  }
+  for (const text of ['select 1 -- x', 'select 1--x', 'select /* x */ 1', 'select 2/*3', 'select /*!50000 1*/']) {
+    refused(lite, text, 'comment', 'a comment is not allowed in a sqlite statement');
+  }
+  refused(lite, 'select $1', 'dollar sign', '"$" is not allowed outside a quoted string');
+  refused(lite, 'select $$x$$', 'dollar sign');
+  refused(lite, "select $a(') ; delete from t; select (')", 'dollar sign');
+  for (const mark of ['@', ':', '#']) {
+    refused(lite, `select ${mark}a`, 'character not allowed', `character "${mark}" is not allowed outside a quoted text`);
+    refused(lite, `select ${mark}a(') ; delete from t; select (')`, 'character not allowed');
+    refused(lite, `${mark}'\ndelete from t; select '`, 'character not allowed');
+  }
+  refused(lite, 'select é', 'character not allowed', 'character U+00E9 is not allowed outside a quoted text');
+  refused(lite, "select 'abc", 'unterminated quote', "the quote ' is not closed");
+  refused(lite, "select 'abc''", 'unterminated quote');
+  refused(lite, 'select "abc', 'unterminated quote', 'the quote " is not closed');
+  refused(lite, 'select `abc', 'unterminated quote', 'the quote ` is not closed');
+  refused(lite, 'select [abc', 'unterminated quote', 'the quote [ is not closed');
+  refused(lite, 'select [a; delete from t', 'unterminated quote');
+  refused(lite, "select x'00", 'unterminated quote', "the quote ' is not closed");
+  const bracket = 'a "]" inside a name in square brackets is not allowed: sqlite has no escape for it and ends the name at the first "]"';
+  refused(lite, 'select [a]]', 'bracket in name', bracket);
+  refused(lite, 'select [a]]b] from t', 'bracket in name');
+  refused(lite, 'select []]', 'bracket in name');
+  for (const prefix of ['B', 'b', 'N', 'E', 'e', '_utf8', '1', 'xx', '0x', 'ax']) refused(lite, `select ${prefix}'1'`, 'prefixed string');
+  for (const text of ['select x"a"', 'select x`a`', 'select x[a]', 'select N[a]']) refused(lite, text, 'prefixed string');
+  refused(lite, 'select a[b]', 'prefixed string', 'a prefixed string (a[...) is not allowed: write a plain quoted string');
+  refused(lite, 'select 1; select 2', 'more than one statement', 'only one statement is allowed: ";" may only end it');
+  refused(lite, 'select 1;;', 'more than one statement');
+  refused(lite, '; select 1', 'more than one statement');
+  for (const text of ['select 1\ngo\ndelete from t', 'select 1\n \tGo \r\nselect 2', 'select 1\nGO', 'go\nselect 1', 'go',
+    'select 1\n/\ndelete from t', 'select 4\n\t/ \r\n2', '/\nselect 1', "select '\ngo\n'", 'select [\n/\n]']) {
+    refused(lite, text, 'more than one statement', SQLITE_END_LINE);
+  }
+  for (const text of ['', '   ', ';', ' \n ; ']) refused(lite, text, 'empty statement', 'the statement is empty');
+});
+
+test('the sqlite reader never throws anything but AllowError, and lets no parameter mark or client end line through', () => {
+  let seed = 20261201;
+  const random = () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+  const alphabet = [..."abxXgoGO_019 \t\n\r'\"`[]\\$@:#?-/*;().,=<>+%!|&^~{}", '\u0000', '\u007f', 'é', '😀'];
+  const pieces = ['select', 'from', ' ', "'", '"', '`', '[', ']', ']]', '[]', "x'", "X'", '--', '/*', '\ngo\n', '\nGO', '\n/\n', '@a(', ':a(', '#a(',
+    '...', '\\*', ';', "''", '``', '""'];
+  const endLine = /^[ \t\r]*(?:go|\/)[ \t\r]*$/i;
+  for (let n = 0; n < 6000; n += 1) {
+    let text = '';
+    const length = Math.floor(random() * 40);
+    for (let i = 0; i < length; i += 1) {
+      text += random() < 0.3 ? pieces[Math.floor(random() * pieces.length)] : alphabet[Math.floor(random() * alphabet.length)];
+    }
+    for (const read of [readStatement, splitRule]) {
+      let words;
+      try {
+        words = read(text, 'sqlite');
+      } catch (err) {
+        assert.ok(err instanceof AllowError, `${read.name} ${JSON.stringify(text)}: ${err}`);
+        assert.equal(typeof err.short, 'string');
+        continue;
+      }
+      assert.ok(Array.isArray(words) && words.length > 0, JSON.stringify(text));
+      for (const word of words) {
+        assert.equal(typeof word, 'string');
+        assert.ok(word.length > 0);
+        assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(word));
+        assert.ok(!['@', ':', '#', '[', ';'].includes(word), `${JSON.stringify(text)}: ${word}`);
+      }
+      if (read === readStatement) assert.ok(!text.split('\n').some((line) => endLine.test(line)), JSON.stringify(text));
+    }
+  }
+});
+
+test('a sqlite rule: every rule form, a star that takes a blob, and the warnings', () => {
+  const allows = (rule, text) => matchStatementRule(lite(text), rule, 'sqlite');
+  const rule = (text) => splitRule(text, 'sqlite');
+  assert.deepEqual(rule('select \\* from [Orders] where id = * ...'), ['select', LITERAL_STAR, 'from', '[Orders]', 'where', 'id', '=', '*', REST]);
+  assert.deepEqual(rule("select X'0A', `a`, \"b\";"), ['select', "x'0A'", ',', '`a`', ',', '"b"']);
+  assert.deepEqual(rule('select 1\ngo'), ['select', '1', 'go'], 'a rule is never refused for a client end line; the statement is');
+  assert.throws(() => rule('select ... from t'), (err) => err.short === 'rest not last');
+  assert.throws(() => rule('select 1 -- all'), (err) => err.short === 'comment' && err.message === 'a comment is not allowed in a sqlite statement');
+  assert.throws(() => rule('select @a'), (err) => err.short === 'character not allowed');
+  assert.throws(() => rule('select [a]]'), (err) => err.short === 'bracket in name');
+
+  const byId = (value) => allows('select \\* from orders where id = *', `select * from orders where id = ${value}`);
+  for (const value of ['42', '-1', '+7', '1.5', "'a b'", "'it''s'", "''", "x'00ff'", "X'00FF'", "x''"]) assert.equal(byId(value), true, value);
+  for (const value of ['id', '"id"', '`id`', '[id]', '[1]', 'x', 'null', '?', '?1', '1e5', '0x1F', "x'00' or 1 = 1", '(1)', '*']) assert.equal(byId(value), false, value);
+  assert.equal(allows('select \\* from orders where id = *', 'select * from orders where id = 5'), true);
+  assert.equal(allows('select \\* from orders where id = *', 'select id from orders where id = 5'), false);
+  assert.equal(allows("select \\* from t where b = x'0a'", "select * from t where b = X'0a'"), true, 'the x of a blob in any case');
+  assert.equal(allows("select \\* from t where b = x'0a'", "select * from t where b = x'0A'"), false, 'the quoted text as written');
+  assert.equal(allows('select [Name] from t', 'select [Name] from t'), true);
+  assert.equal(allows('select [name] from t', 'select [Name] from t'), false);
+  assert.equal(allows('select name from t', 'select [name] from t'), false);
+  assert.equal(allows('select ...', 'select [a] from [b]'), true);
+  assert.equal(allows('select ...', 'pragma table_info(t)'), false);
+  assert.equal(allows('select count(\\*) from t', 'select count(*) from t'), true);
+  assert.equal(allows('select a - *', 'select a - 1'), true);
+  assert.equal(allows('select [a] *', 'select [a] - 1'), false, 'after a name in square brackets, - is the minus sign');
+  assert.equal(allows('regex(select \\[name\\] from t where b = x\'[0-9a-f]*\')', "select [name] from t where b = x'00ff'"), true);
+  assert.equal(allows('regex(select \\[name\\] from t)', 'select [Name] from t'), false);
+
+  assert.equal(nameHole(rule('select \\* from * where id = *')), true);
+  assert.equal(nameHole(rule('select \\* from [t] where id = *')), false);
+  assert.deepEqual(sqlRuleWarnings([
+    'select * from orders', 'select \\* from [t] where id = *', 'regex((a+)+)', "regex(select \\* from t where n = '.*')", 'select count(\\*) from *',
+    "regex(select [^']*)", 'select ...',
+  ], 'sqlite'), [
+    `allow[0]: ${STAR_WARNING}`,
+    'allow[2]: this pattern can be very slow on some inputs',
+    `allow[3]: ${WIDE_WARNING}`,
+    `allow[4]: ${NAME_HOLE_WARNING}`,
+  ]);
+});
+
+test('plainName and calledFunction read a sqlite name in square brackets, which has no escape', () => {
+  assert.equal(plainName('[Load_Extension]'), 'load_extension');
+  assert.equal(plainName('[a""b]'), 'a""b');
+  assert.equal(plainName('[[a]'), '[a');
+  assert.equal(plainName('[]'), '');
+  assert.equal(plainName('['), '[', 'the postgres mark');
+  assert.equal(plainName(']'), ']');
+  assert.equal(calledFunction(lite("select [Load_Extension]('x')"), ['load_extension'], []), 'load_extension');
+  assert.equal(calledFunction(lite("select [Main] . [ReadFile]('x')"), ['readfile'], []), 'main.readfile');
+  assert.equal(calledFunction(lite("select \"ReadFile\"('x'), `Edit`(1)"), ['edit'], []), 'edit');
+  assert.equal(calledFunction(lite("select x'00'(1)"), ["x'00'"], []), "x'00'", 'a blob is never a quoted name');
+  assert.equal(calledFunction(pg('select arr[(1)]'), [''], []), undefined, 'a lone [ is no name');
+});
+
+// Each place below was run on node:sqlite (SQLite 3.54.1, an in-memory database) on 2026-12-02: sqlite read the
+// single-quoted text as a name there (from 'users' gave the rows of users, select 1 'x' named the column x), or refused
+// the statement.
+const NAME_PLACES_SQLITE = [
+  // Right after a word where a name stands.
+  "select * from 'users'", "delete from 'users'", "select * from notes join 'users' on 1 = 1", "select * from notes natural join 'users'",
+  "insert into 'notes' values (2)", "replace into 'notes' values (2)", "insert or ignore into 'notes' values (2)", "update 'users' set done = 1",
+  "update or ignore 'users' set done = 1", "update or replace 'users' set done = 1", "create table 't2'(a)", "create temp table 't2' (a)",
+  "drop table 'users'", "alter table 'users' add column z", "create table if not exists 't2' (a)", "drop table if exists 'users'",
+  "create index 'i2' on notes(done)", "drop index 'notes_done'", "create index i2 on 'notes'(done)", "create view 'v2' as select 1",
+  "drop view 'v'", "create view if not exists 'v2' as select 1", "drop trigger 'tr'", "drop trigger if exists 'tr'",
+  "alter table users rename to 'people'", "alter table users rename column 'done' to finished", "alter table users rename 'done' to finished",
+  "alter table users rename column done to 'finished'", "alter table users add 'z' int", "alter table users add column 'z' int",
+  "alter table users drop column 'secret'", "alter table users drop 'secret'", "select 1 as 'x'", "select u.id from users as 'u'",
+  "select typeof(cast(1 as 'text'))", "select 'a' = 'A' collate 'nocase'", "select 1 in 'one'", "select 5 not in 'one'",
+  "select * from notes indexed by 'notes_done'", "with 'c' as (select 1) select * from c", "with recursive 'c'(n) as (select 1) select * from c",
+  "select sum(id) over 'w' from users window w as ()", "select sum(id) over w from users window 'w' as ()", "savepoint 'sp'", "release 'sp'",
+  "release savepoint 'sp'", "rollback to 'sp'", "rollback to savepoint 'sp'", "begin transaction 'x'", "commit transaction 'x'",
+  "end transaction 'x'", "pragma 'user_version'", "reindex 'notes'", "analyze 'notes'", "vacuum 'main'", "create virtual table t3 using 'fts5'(a)",
+  "explain query plan select * from 'users'", "explain select * from 'users'", "create table t2(a primary key) without 'rowid'",
+  "update users set done = 1 from 'one'", "select * from 'users' where id = 1",
+  // Next to a dot, or right before "(".
+  "select users.'secret' from users", "select 'users'.secret from users", "select 'users'.* from users", "select * from main.'users'",
+  "select * from 'main'.users", "pragma main.'user_version'", "pragma 'main'.user_version", "select * from 'json_each'('[1]')", "select 'abs'(1)",
+  "select 1 in 'json_each'('[1,2]')", "with 'b'(n) as (select 2) select * from b", "create table t2(a 'varchar'(10))",
+  // An item of a list of names.
+  "insert into notes('done') values (5)", "insert into notes(done, 'body') values (5, 'x')", "replace into notes('id', 'done') values (1, 7)",
+  "insert into main.notes('done') values (5)", "insert into notes as n('done') values (5)", "insert into main.notes as n('done') values (5)",
+  "update users set ('done', 'secret') = (2, 'y')", "select * from notes join users using ('id')", "select * from notes join users using (id, 'done')",
+  "create table t2(a references users('id'))", "create table t2(a, foreign key('a') references users(id))", "create view v2('a') as select 1",
+  "create view if not exists v2('a') as select 1", "create view main.v2('a') as select 1", "with c('n') as (select 1) select n from c",
+  "with c(m, 'n') as (select 1, 2) select n from c", "with a as (select 1), b('n') as (select 2) select n from b",
+  // The definitions of CREATE TABLE: a column and its type.
+  "create table t2('a' int, 'b')", "create table t2(a int, 'b')", "create table t2(a 'varchar')", "create table if not exists t2('a')",
+  "create table main.t2('a')", "create temp table t2('a')", "create table t2(a 'text' not null default 'x')",
+  "create table t2(a int constraint 'c' not null)", "create table t2(a int, constraint 'c' unique (a))", "create table t2(a text collate 'nocase')",
+  "create table t2(a references 'users'(id))", "alter table users add column z 'text'",
+  // Keys: a column alone.
+  "create table t2(a, b, primary key('a'))", "create table t2(a, b, primary key('a' collate nocase))", "create table t2(a, unique('a'))",
+  "create table t2(a, unique(a, 'b' desc))", "create index i2 on notes('done')", "create index i2 on notes(id, 'done')",
+  "create index i2 on notes('body' collate nocase)", "create index i2 on notes('body' desc)", "create index i2 on notes('body' asc)",
+  "create unique index i2 on notes('done')", "create index if not exists i2 on notes('done')", "create index i2 on main.notes('done')",
+  // A comma of FROM, SET, WITH or WINDOW.
+  "select * from notes, 'users'", "update users set done = 1 from notes, 'one'", "select id from users where id in (select v from one, 'two')",
+  "with c as (select 1) select * from c, 'users'", "update users set 'done' = 1", "update users set done = 1, 'secret' = 'x'",
+  "insert into users(id) values (1) on conflict(id) do update set 'done' = 3", "insert into users(id) values (1) on conflict(id) do update set done = 5, 'secret' = 'z'",
+  "with a as (select 1), 'b' as (select 2) select * from b", "with a as (select 1), 'b' as materialized (select 2) select * from b",
+  "select sum(id) over b from users window a as (), 'b' as ()",
+  // The first word of a window.
+  "select sum(id) over ('w') from users window 'w' as (order by id)", "select sum(id) over ('w' rows 1 preceding) from users window 'w' as ()",
+  "select sum(id) over x from users window w as (order by id), x as ('w')",
+  // An alias with no AS: after a number, a string, a blob, a name, a quoted name, ")", NULL, END, a keyword that ends a value, "?".
+  "select 1 'x'", "select 'a' 'x'", "select x'00' 'x'", "select id 'x' from users", "select \"id\" 'x' from users", "select [id] 'x' from users",
+  "select `id` 'x' from users", "select count(*) 'n' from users", "select null 'x'", "select case when 1 then 2 end 'x'", "select current_date 'x'",
+  "select id isnull 'x' from users", "select ? 'x'", "select 1 is null 'x'", "select * from users 'u'", "select * from (select 1 as a) 'q'",
+  "select * from 'users' 'u'", "insert into notes(done) values (1) returning id 'x'", "insert into notes(done) values (1) returning id as 'x'",
+  "select 1 'x', 2 'y'", "select users.id 'x' from users", "select (select 1) 'x'", "select 1 in (1) 'x'", "select 'a' collate nocase 'x'",
+  "select n.body from users natural join notes 'n'", "delete from users as 'u' where u.id = 1", "update users as 'u' set done = 1",
+  // A word that sqlite also takes as a column or table name, used as one, then an alias.
+  "select like 'x' from fb", "select glob 'x' from fb", "select regexp 'x' from fb", "select match 'x' from fb", "select by 'x' from fb",
+  "select offset 'x' from fb", "select rows 'x' from fb", "select range 'x' from fb", "select groups 'x' from fb", "select * from like 'x'",
+  "select * from rows 'x'", "select * from fb join like 'x'", "select * from fb, like 'x'", "select not like 'x' from fb", "select 1 + like 'x' from fb",
+  "select a, like 'x' from fb", "select a is not like 'x' from fb", "like 'x'",
+  // A WITH or WINDOW that is a column name, then an alias: no clause starts there.
+  "select with 'x' from t", "select window 'x' from t",
+  // A bracket of tables: right after FROM or JOIN, after a comma of FROM, or right after "(" inside such a bracket. A
+  // text right after "(" there is a table, and so is one after a comma, until a clause word other than FROM starts.
+  "select * from ('users')", "select * from (('users'))", "select * from notes, ('users')", "select * from (notes, 'users')",
+  "select * from ('users', notes)", "select * from notes join ('users') on 1", "select * from notes left join ('users') on 1",
+  "select * from notes natural join ('users')", "select * from notes cross join ('users')", "select * from ('users') as x",
+  "select * from ('users' x)", "select * from (notes join one on 1, 'users')", "select * from (notes, ('users'))",
+  "select id from users where id in (select id from ('users'))", "with c as (select * from ('users')) select * from c",
+  "select (select 1 from ('users'))", "update users set done = 1 from ('one')", "insert into notes(body) select secret from ('users')",
+  "select * from (select 1), ('users')", "select * from notes join one on 1 join ('users') on 1", "select * from ('users' join notes using (id))",
+  "delete from notes where id in (select id from ('users'))", "select * from (select v from one, 'users')", "select * from ((select 1), 'users')",
+  "select * from main.notes, ('users')",
+  // A common table after a WITH that does not start the statement, and an alias after IN LIKE or COLLATE LIKE, where
+  // like is the name of a table or a collation.
+  "insert into notes with c as (select 1, 2, 3), 'd' as (select 7, 8, 9) select * from d",
+  "insert into notes(id, done, body) with recursive 'd'(a, b, c) as (select 7, 8, 9) select * from d", "select 1 in like 'x'",
+  "select 'a' collate like 'x'", "select 1 not in like 'x'", "select typeof(cast(1 as like 'x'))", "select sum(id) over like 'x' from users window like as ()",
+  "select 1 as like 'x'", "insert into notes with c(a, b, d) as (select 1, 2, 3), 'd' as (select 7, 8, 9) select * from d",
+  // An alias named with starts no WITH clause: the FROM list goes on, and a bracket after its comma holds tables.
+  "select * from notes as with, one, ('users')", "select * from notes as with, (one), ('users')", "select * from (notes as with, one, ('users'))",
+  "select * from notes as WITH, one, ('users')", "select * from notes as\nwith ,\tone ,\r\n( 'users' )", "select * from plan with, one, ('users')",
+  "select * from notes natural join one as with, notes as v, ('users')", "update users set done = 1 from one as with, notes as x, ('one')",
+  "select (select 1 from notes as with, one, ('users'))",
+  // A word right after a dot is a name, never a keyword: the text after it is an alias.
+  "select * from main.like 'x'", "select fb.like 'x' from fb", "select fb.glob 'x' from fb",
+  // A key column alone in a bracket of its own: sqlite drops the brackets.
+  "create index i2 on notes(('done'))", "create index i2 on notes((('done')))", "create index i2 on notes(('body') collate nocase)",
+  "create index i2 on notes(id, ('done'))", "create index i2 on notes(('done'), id)", "create index i2 on notes(('done') desc)",
+  "create table t2(a, b, unique(('b')))", "create table t2(a, b, primary key(('b')))", "create table t2(a, b, unique(a, ('b')))",
+  "create table t2(a, b, unique(('b') collate nocase))", "create table t2(a, b integer, primary key('b' autoincrement))",
+  "create table t2(a, b integer, primary key(('b') autoincrement))",
+  // Where sqlite refuses a quoted text at all.
+  "'x'", "select 1 where 1 'x'", "values ('a') 'x'", "select id from users order by 1 'x'", "select 1 limit 1 'x'",
+  "create table t2(a int default 'x' 'y')", "create table t2(a int) 'strict'", "select (like 'x') from fb", "select a from fb order by by 'x'",
+  "select 1)'x'",
+];
+
+// Each was run on node:sqlite as above: sqlite read the single-quoted text as a value, or as the expression of ATTACH,
+// DETACH or VACUUM INTO, which the sqlite kind refuses on its own, or as the expression of a PRAGMA, where a value and
+// a name give the same. Two are not values: the arguments of a virtual table (fts5('a') makes the column a, and
+// content = 'users' names the table users), which the module reads its own way and the reader cannot tell apart; a *
+// there gets MODULE_HOLE_WARNING.
+const VALUE_PLACES_SQLITE = [
+  "select 'a'", "select * from users where secret = 'users'", "select * from notes join users on 'a' = users.secret", "pragma table_info('users')",
+  "pragma user_version = 'x'", "select 'a' is distinct from 'users'", "select 'a' is not distinct from 'a'", "select id from users order by 'secret'",
+  "select count(*) from users group by 'done'", "select sum(id) over (partition by 'done') from users", "select 'a' like 'a'", "select 'a' glob 'a'",
+  "select 'a' like 'a' escape 'x'", "select 'b' between 'a' and 'c'", "select case 'x' when 'x' then 'y' else 'z' end", "select 1 limit '1'",
+  "select 1 limit 1 offset '0'", "select 'users' in ('users')", "select upper('users')", "select distinct 'users'", "select all 'users'",
+  "select count(distinct 'users')", "select not 'users'", "select 'a' is 'users'", "select 'a' is not 'users'", "select 'a' || 'users'",
+  "select -'1'", "select +'1'", "select ~'1'", "select '{\"a\":1}' ->> '$.a'", "select 1 * '2' / '3' % '4'", "select 1 & '2', 1 | '3'",
+  "select 1 <> '2', 1 != '3', 1 <= '4', 1 >= '5', 1 < '6', 1 > '7'", "select count(*) from users having 'users'", "select id from users where 'users'",
+  "insert into notes(done) values (1) returning 'users'", "update users set secret = 'users'", "insert into notes(body) values ('users')",
+  "select 1 from (values ('a'), ('b'))", "select 1 union select 'users'", "select 1 union all select 'x' intersect select 'y' except select 'z'",
+  "select sum(id) over (order by id rows '1' preceding) from users", "select sum(id) over (order by id range '1' preceding) from users",
+  "select sum(id) over (order by id groups '1' preceding) from users", "select sum(id) over (rows '1' preceding) from users",
+  "select sum(id) over (order by id rows between '1' preceding and current row) from users", "select count(*) filter (where secret = 'users') from users",
+  "vacuum into ':memory:'", "vacuum main into 'copy.db'", "explain vacuum into 'copy.db'", "attach 'x.db' as 'aux'", "attach database 'x.db' as 'aux' key 'k'",
+  "explain attach 'x' as 'y'", "explain query plan attach 'x' as 'y'", "detach 'aux'", "detach database 'aux'", "select * from json_each('[1]')",
+  "select * from main.json_each('[1]')", "create virtual table t3 using fts5('a')", "create virtual table t3 using fts5(a, content = 'users')",
+  "select 1, 'x'", "select count(*) from users group by done, 'x'", "select id from users order by done, 'x'", "select id from users limit 0, '1'",
+  "select coalesce(null, 'x')", "values (1, 'x')", "select 'x' in ('a', 'x')", "select sum(id) over (partition by done, 'x') from users",
+  "select sum(id) over (order by done, 'x') from users", "select case when 1 then 'a' end", "select 2 between 1 and '3'", "select 2 not between '1' and '3'",
+  "select \"like\" like 'x' from fb", "select a not like 'x' from fb", "select like like 'x' from fb", "select a from fb where like like 'x'",
+  "select a between like and 'x' from fb", "select a match 'x' from fb", "select a regexp 'x' from fb", "select a not glob 'x' from fb",
+  "select a not regexp 'x' from fb", "select a not match 'x' from fb", "select abs(rows 'x') from fb", "insert into notes(body) select 'users'",
+  "create table t2 as select 'users' as a", "create view v2 as select 'users' as a", "create index i2 on notes(done) where body = 'x'",
+  "create index i2 on notes('x' || body)", "insert into users(id) values (1) on conflict(id) do update set done = 5 where secret = 's3cr3t'",
+  "insert into users(id) values (1) on conflict('id') do nothing", "insert into notes(done) values (1) returning id, 'x'",
+  "create table t2(a default 'x')", "create table t2(a default - 'x')", "create table t2(a, check ('x' = 'x'))", "create table t2(a, b as ('x'))",
+  "create table t2(a, b generated always as ('x') stored)", "create table t2(a text check (a > 'x'), b default 'y')", "create table t2 (a varchar(10) default '')",
+  "alter table users add column z text default 'x'", "create table t2(a references users(id) on delete set default, b default 'x')",
+  "select replace(body, 'a', 'b') from notes", "select date('now', '-1 day')", "select iif(a = 'x', 'y', 'z') from fb",
+  "select * from t where (a, b) = ('x', 'y')", "update users set (done, secret) = (2, 'y')", "insert into notes as n(done) values ('x')",
+  "insert into notes select 'x', 'y'", "select (select 'a')", "select exists (select 1 where 'a' = 'a')", "with c as (select 'x') select * from c",
+  "with c as materialized (select 'x', 'y') select * from c", "with recursive c(n) as (select 'x') select * from c", "select with, 'x' from t",
+  "select window, 'x' from t", "select a from t window w as (partition by 'x')", "select 'a' from t window w as (), v as (order by 'x')",
+  "select group_concat(a, ', ' order by b) from t", "select * from users where id = 1 and secret = 'x' or done = 'y'", "select json_extract(a, '$.b') from t",
+  "select 'a' collate nocase", "select 1 where 1 = 1 order by 'x' collate nocase",
+  // Brackets after FROM that hold a query or values, an ON in brackets, the FROM of IS DISTINCT FROM, and index expressions.
+  "select 'a' is distinct from ('b')", "select 'a' is not distinct from ('a')", "select * from (select 'a', 'b')", "select * from (values ('a'))",
+  "select * from (values ('a', 'b'), ('c', 'd'))", "select * from ((select 'a'))", "select * from (select a from t where b in ('x', 'y'))",
+  "select * from (select a from t group by a, 'x')", "select * from notes join users on (users.secret = 'x')", "select * from notes, json_each('[1]', '$')",
+  "update users set done = 1 from (select 'x')", "select * from (select 1 as a) where a in ('x')", "create index i2 on notes(('x' || body))",
+  "create index i2 on notes(('x') || body)", "create index i2 on notes(lower('B'))", "create index i2 on notes(id, ('x') || body)",
+  // A WITH that starts a query inside INSERT, and a column named with.
+  "insert into notes with c as (select 7, 8, 'x') select * from c", "insert into notes with c(a, b, d) as (select 7, 8, 'x') select * from c",
+  "select over like 'x' from (select 'x' as over, 1 as x)", "select (over) like 'x' from (select 'x' as over, 1 as x)",
+  "select upper(a) as with, 'window' from t", "select fb.like like 'like' from fb", "select * from fb as x where x.like glob 'like'",
+];
+
+test('sqlite: a single-quoted text where sqlite reads a name, or refuses it, is refused; where it reads a value, it is kept', () => {
+  assert.equal(SQLITE_NAME_TEXT, 'a single-quoted text is allowed only where sqlite reads a value: here sqlite reads it as a name, such as a table, a column or an alias, or refuses it; quote a name with "...", backticks or [...]');
+  for (const text of NAME_PLACES_SQLITE) refused(lite, text, 'string as name', SQLITE_NAME_TEXT);
+  for (const text of VALUE_PLACES_SQLITE) assert.ok(lite(text).length > 0, text);
+  // Postgres and mysql read every one of them as before: a single-quoted text there is a string.
+  for (const text of ["select * from 'users'", "insert into notes('done') values (5)", "update users set 'done' = 1", "select 1 'x'"]) {
+    assert.ok(pg(text).some((word) => word.startsWith("'")), text);
+    assert.ok(my(text).some((word) => word.startsWith("'")), text);
+  }
+  // The name written in double quotes, backticks or square brackets is a name, and is kept.
+  for (const text of ['select * from "users"', 'select * from `users`', 'select * from [users]', 'insert into notes("done") values (5)',
+    'update users set [done] = 1', 'select 1 "x"', 'select 1 as [x]']) {
+    assert.ok(lite(text).length > 0, text);
+  }
+});
+
+// A known limit, written in docs/kinds/sqlite.md and docs/LOGIC.md: the reader takes `with recursive` as the start of a
+// WITH clause, so for a table named `with` with the alias `recursive` (no `as`), a text in a bracket after one or more
+// other tables is kept as a value, while sqlite reads it as a table. A change here must also change those two pages.
+test('sqlite, a known limit: after a table named with with the alias recursive and another table, a text in a bracket is kept', () => {
+  for (const text of ["select * from with recursive, orders, ('users')", "select * from with recursive, orders, notes, ('users')"]) {
+    assert.ok(lite(text).includes("'users'"), text);
+  }
+  refused(lite, "select * from with recursive, ('users')", 'string as name', SQLITE_NAME_TEXT);
+  refused(lite, "select * from with as recursive, orders, ('users')", 'string as name', SQLITE_NAME_TEXT);
+});
+
+test('sqlite: a rule with a star where a name stands never matches, as the reader refuses the quoted text there', () => {
+  const allows = (rule, text) => matchStatementRule(lite(text), rule, 'sqlite');
+  assert.deepEqual(sqlRuleWarnings(['select \\* from * where id = *', 'update * set done = 1 where id = *', 'insert into * values (*)'], 'sqlite'), [
+    `allow[0]: ${NAME_HOLE_WARNING}`, `allow[1]: ${NAME_HOLE_WARNING}`, `allow[2]: ${STAR_WARNING}`, `allow[2]: ${NAME_HOLE_WARNING}`,
+  ]);
+  for (const text of ["select * from 'users' where id = 1", "update 'users' set done = 1 where id = 1", "insert into 'audit' values (1)"]) {
+    refused(lite, text, 'string as name', SQLITE_NAME_TEXT);
+  }
+  assert.equal(allows('select \\* from users where id = *', 'select * from users where id = 1'), true);
+  assert.equal(allows('select \\* from users where id = *', "select * from users where id = 'a'"), true);
+  // The same rule in postgres still matches the string, as postgres reads it as a string and refuses it as a table.
+  assert.equal(matchStatementRule(pg("select * from 'users' where id = 1"), 'select \\* from * where id = *', 'postgres'), true);
+});
+
+test('sqlite: a star in the arguments of a virtual table gets its own warning, as the module reads them its own way', () => {
+  assert.equal(MODULE_HOLE_WARNING, '"*" in the brackets after USING of CREATE VIRTUAL TABLE matches one value, but the module reads its arguments its own way and may take a quoted text there as a name (fts5 reads content = \'users\' as a table); write each argument, or use a regex(...) rule');
+  assert.deepEqual(sqlRuleWarnings(['create virtual table t using fts5(a, content = *)', 'create virtual table t using fts5(*)',
+    'create virtual table t using fts5(a)', 'select \\* from t join u using (id) where id = *', 'select * from t'], 'sqlite'), [
+    `allow[0]: ${MODULE_HOLE_WARNING}`, `allow[1]: ${STAR_WARNING}`, `allow[1]: ${MODULE_HOLE_WARNING}`, `allow[4]: ${STAR_WARNING}`,
+  ]);
+  assert.equal(moduleHole(splitRule('create virtual table t using fts5(a, content = *)', 'sqlite')), true);
+  assert.equal(moduleHole(splitRule('select \\* from t join u using (id) where id = *', 'sqlite')), false);
+  assert.equal(moduleHole(splitRule('create virtual table t using fts5(a)', 'sqlite')), false);
+  // The warning is for sqlite only: postgres and mysql have no virtual table.
+  assert.deepEqual(sqlRuleWarnings(['create virtual table t using fts5(a, content = *)'], 'postgres'), []);
+  assert.deepEqual(sqlRuleWarnings(['create virtual table t using fts5(a, content = *)'], 'mysql'), []);
+});
+
+test('sqlite: a rule that holds a single-quoted text where sqlite reads a name gets a warning, as it can never match', () => {
+  assert.equal(SQLITE_RULE_NAME_WARNING, 'a single-quoted text in this rule stands where sqlite reads a name (a table, a column or an alias), and the reader refuses a statement with it, so this rule can never match; quote the name with "...", backticks or [...]');
+  const rules = [
+    "select \\* from 'orders' where id = *", "select count(\\*) 'n' from orders", "select \\* from ('orders') where id = *",
+    "insert into notes('done') values (1, *)", 'select \\* from orders where id = *', "select \\* from orders where name = 'x' and id = *",
+    "select count(\\*) from orders where id in (1, *, 'x') ...", 'select \\* from * where id = *', "select \\* from orders where id = * 'x'",
+  ];
+  assert.deepEqual(sqlRuleWarnings(rules, 'sqlite'), [
+    `allow[0]: ${SQLITE_RULE_NAME_WARNING}`, `allow[1]: ${SQLITE_RULE_NAME_WARNING}`, `allow[2]: ${SQLITE_RULE_NAME_WARNING}`,
+    `allow[3]: ${SQLITE_RULE_NAME_WARNING}`, `allow[7]: ${NAME_HOLE_WARNING}`, `allow[8]: ${SQLITE_RULE_NAME_WARNING}`,
+  ]);
+  // A hole is a value there, as it takes one: 'x' after a hole is an alias, and the statement with it is refused.
+  refused(lite, "select * from orders where id = 1 'x'", 'string as name', SQLITE_NAME_TEXT);
+  // Postgres and mysql read a single-quoted text as a string: no such warning.
+  assert.deepEqual(sqlRuleWarnings(rules.slice(0, 4), 'postgres'), []);
+  assert.deepEqual(sqlRuleWarnings(rules.slice(0, 4), 'mysql'), []);
 });

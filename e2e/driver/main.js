@@ -22,6 +22,7 @@ import { commandScenario } from './command.js';
 import { AUDIT_LOG as KUBE_AUDIT_LOG, installKubeconfigs, kubernetesScenario } from './kubernetes.js';
 import { doctorScenario } from './doctor.js';
 import { installCaFile, sqlTlsScenario } from './sql-tls.js';
+import { SQLITE_TUNNELLED, installSqliteFiles, sqliteScenario } from './sqlite.js';
 import {
   Checks, StdioClient, processes, waitFor,
 } from './lib.js';
@@ -39,14 +40,15 @@ import {
 // the leak check.
 const GROUPS = {
   a: {
-    kinds: ['ssh', 'postgres', 'mysql', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp'],
+    kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp'],
     scenarios: [
-      ['ssh', sshScenario], ['postgres', postgresScenario], ['mysql', mysqlScenario], ['redis', redisScenario],
-      ['mongodb', mongodbScenario], ['rabbitmq', rabbitmqScenario], ['http', httpScenario], ['mcp', mcpScenario],
-      ['tunnels', tunnelScenario], ['keys limited', limitedKeysScenario], ['network access', listenScenario],
+      ['ssh', sshScenario], ['postgres', postgresScenario], ['mysql', mysqlScenario], ['sqlite', sqliteScenario],
+      ['redis', redisScenario], ['mongodb', mongodbScenario], ['rabbitmq', rabbitmqScenario], ['http', httpScenario],
+      ['mcp', mcpScenario], ['tunnels', tunnelScenario], ['keys limited', limitedKeysScenario],
+      ['network access', listenScenario],
     ],
     tunnels: true,
-    tunnelled: TUNNELLED_TARGETS,
+    tunnelled: [...TUNNELLED_TARGETS, ...SQLITE_TUNNELLED],
     httpsTargets: ['everything-net', 'grafana', 'gf-tunnel'],
   },
   b: {
@@ -97,6 +99,8 @@ if (sqlTls) installCaFile();
 if (group.tunnelled.length > 0) Object.assign(secrets, ROUTE_VALUES);
 // The Host names of the keys limited on web1 (group a only), in the runner's ssh configuration.
 if (group.tunnels) installLimitedHosts();
+// The database files of the sqlite targets on this machine (group a only), which start opens.
+if (group.kinds.includes('sqlite')) installSqliteFiles();
 const keep = (name, text) => fs.writeFileSync(path.join(OUT, name), text);
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -161,7 +165,8 @@ const tools = group.kinds.includes('mcp') ? await waitFor(async () => {
 // "Which tools the agent sees" in docs/SERVICES.md: the tool of a service kind only when the inventory has one.
 const serviceTools = {
   http: 'http_request', command: 'command_exec', elasticsearch: 'elasticsearch_request', rabbitmq: 'rabbitmq_request',
-  redis: 'redis_command', postgres: 'postgres_query', mysql: 'mysql_query', mongodb: 'mongodb_command', kafka: 'kafka_exec',
+  redis: 'redis_command', postgres: 'postgres_query', mysql: 'mysql_query', sqlite: 'sqlite_query', mongodb: 'mongodb_command',
+  kafka: 'kafka_exec',
 };
 const toolNames = tools.map((tool) => tool.name);
 const wrongTools = Object.entries(serviceTools).filter(([kind, name]) => toolNames.includes(name) !== group.kinds.includes(kind));
@@ -191,7 +196,7 @@ const tail = session.output().split('\n').slice(-5).join('\n');
 checks.check('the terminal says the session closed', / session +CLOSED /.test(tail), tail);
 // Nothing that start ran is left: no ssh connection, MCP server, client program, kubectl proxy or start.
 const ofStart = () => processes().filter((cmd) => cmd.includes('ControlPath=') || cmd.includes('server-everything')
-  || /^(\S*\/)?(psql|mysql|mariadb|mongosh|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/usr/local/bin/gh')
+  || /^(\S*\/)?(psql|mysql|mariadb|mongosh|sqlite3|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/usr/local/bin/gh')
   || /\bksproxy(\.js)? (start|doctor)\b/.test(cmd));
 const leftOver = (what) => waitFor(() => (ofStart().length === 0 ? [] : null), { ms: 10000, what })
   .catch(() => ofStart());

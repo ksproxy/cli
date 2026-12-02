@@ -632,6 +632,70 @@
     "message": "local \"infra\": protect[1]: a/b is listed twice"
   },
   {
+    "label": "sqlite unknown key",
+    "message": "sqlite \"shop\": unknown key \"host\""
+  },
+  {
+    "label": "sqlite file missing",
+    "message": "sqlite \"shop\": file: must be an absolute path of letters, digits, \"_\", \".\", \"/\" and \"-\""
+  },
+  {
+    "label": "sqlite file relative",
+    "message": "sqlite \"shop\": file: must be an absolute path of letters, digits, \"_\", \".\", \"/\" and \"-\""
+  },
+  {
+    "label": "sqlite file with a tilde",
+    "message": "sqlite \"shop\": file: must be an absolute path of letters, digits, \"_\", \".\", \"/\" and \"-\""
+  },
+  {
+    "label": "sqlite file with a space",
+    "message": "sqlite \"shop\": file: must be an absolute path of letters, digits, \"_\", \".\", \"/\" and \"-\""
+  },
+  {
+    "label": "sqlite file a number",
+    "message": "sqlite \"shop\": file: must be an absolute path of letters, digits, \"_\", \".\", \"/\" and \"-\""
+  },
+  {
+    "label": "sqlite file with a dot dot part",
+    "message": "sqlite \"shop\": file: must not have a \"..\" part"
+  },
+  {
+    "label": "sqlite readOnly a string",
+    "message": "sqlite \"shop\": readOnly: must be true or false"
+  },
+  {
+    "label": "sqlite allow any",
+    "message": "sqlite \"shop\": allow: \"any\" is not supported for sqlite targets; list the statements"
+  },
+  {
+    "label": "sqlite allow a string",
+    "message": "sqlite \"shop\": allow: must be an array of rule strings"
+  },
+  {
+    "label": "sqlite allow rule with a parameter",
+    "message": "sqlite \"shop\": allow[0]: character \"@\" is not allowed outside a quoted text"
+  },
+  {
+    "label": "sqlite allow rule with a comment",
+    "message": "sqlite \"shop\": allow[0]: a comment is not allowed in a sqlite statement"
+  },
+  {
+    "label": "sqlite review reviewer unknown",
+    "message": "sqlite \"shop\": review.reviewer: must name an entry of \"reviewers\""
+  },
+  {
+    "label": "sqlite review with programs",
+    "message": "sqlite \"shop\": review.programs: is only for local targets"
+  },
+  {
+    "label": "sqlite tunnel a string",
+    "message": "sqlite \"shop\": tunnel: must be an object with \"host\" and optional \"jumps\""
+  },
+  {
+    "label": "sqlite tunnel with readOnly false",
+    "message": "sqlite \"shop\": tunnel: \"readOnly\": false cannot be used through a tunnel: a statement cut short on its way to the server would still run, so a file on a server is read-only"
+  },
+  {
     "label": "kafka tunnel",
     "message": "kafka \"kafka-prod\": this kind cannot use a tunnel"
   },

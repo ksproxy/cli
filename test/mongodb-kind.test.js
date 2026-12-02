@@ -119,7 +119,7 @@ function filesUnder(dir) {
 }
 
 test('mongodb is a brokered kind appended to the list and meets the contract', () => {
-  assert.equal(KINDS[10], mongodb);
+  assert.equal(KINDS[11], mongodb);
   assert.equal(kindByKey('mongodb'), mongodb);
   assert.equal(kindByFlag('mongo'), mongodb);
   assert.equal(kindByTool('mongodb_command'), mongodb);

@@ -1,12 +1,12 @@
 # An ssh server for the e2e tests: web1, which the runner reaches, and app1, which only web1 reaches (jumps, and the
 # last server of the service tunnels, the only one that allows TCP forwarding: see start.sh). The
-# download here is openssh-server from Debian. The host keys of the package are removed: start.sh installs the ones of
-# the run.
+# downloads here are openssh-server and sqlite3 from Debian. The host keys of the package are removed: start.sh
+# installs the ones of the run.
 FROM node:24
 
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends openssh-server; \
+    apt-get install -y --no-install-recommends openssh-server sqlite3; \
     rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*; \
     install -d -m 0755 /run/sshd; \
     useradd --create-home --shell /bin/bash ops; \

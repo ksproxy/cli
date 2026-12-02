@@ -50,7 +50,8 @@ function checkDbName(value, at) {
   return value;
 }
 
-function checkReadOnly(value, where) {
+// readOnly of an entry: true when absent. The sqlite kind uses it too.
+export function checkReadOnly(value, where) {
   if (value === undefined) return true;
   if (typeof value !== 'boolean') throw new InventoryError(`${where}: readOnly: must be true or false`);
   return value;
@@ -179,8 +180,8 @@ function tlsText(target, caBundle) {
   return caBundle === null ? `TLS ${target.tls}` : `TLS ${target.tls} with the extra CAs`;
 }
 
-// A list of rules, never "any", each word rule split by the SQL reader.
-function checkSqlAllow(entry, where, noun, dialect) {
+// A list of rules, never "any", each word rule split by the SQL reader. The sqlite kind uses it too.
+export function checkSqlAllow(entry, where, noun, dialect) {
   if (entry.allow === 'any') {
     throw new InventoryError(`${where}: allow: "any" is not supported for ${noun}s; list the statements`);
   }

@@ -1,4 +1,4 @@
-// The mongodb examples of docs/EXAMPLES.md against MongoDB 7, with mongosh 2 copied from the mongo image. The seed is
+// The examples of docs/kinds/mongodb.md against MongoDB 7, with mongosh 2 copied from the mongo image. The seed is
 // in e2e/images/mongo/seed.js; the expected documents are computed here the same way. The server logs every operation
 // (slowms -1), so its log shows which commands reached it: a command is found there by its first fields, in the
 // compact JSON of the log.

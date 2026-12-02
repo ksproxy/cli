@@ -1,4 +1,4 @@
-// The kafka examples of docs/EXAMPLES.md against Kafka 4.4 in KRaft mode, one node, with the Kafka clients of the
+// The examples of docs/kinds/kafka.md against Kafka 4.4 in KRaft mode, one node, with the Kafka clients of the
 // runner (/opt/kafka/bin) on Debian's Java 17. Each target's client file (~/secrets/kafka-read.properties and
 // ~/secrets/kafka-ops.properties) logs its user in with SASL PLAIN over TLS; ksproxy never reads it. The ACLs of the
 // users and the seed are in e2e/images/kafka/start.sh: orders has 3 partitions and 6 messages, payments 1 partition

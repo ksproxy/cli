@@ -1,4 +1,4 @@
-// The http examples of docs/EXAMPLES.md against a stand-in for the Grafana API (e2e/images/grafana/server.js) over
+// The examples of docs/kinds/http.md against a stand-in for the Grafana API (e2e/images/grafana/server.js) over
 // https on port 443: the http kind needs https for a host that is not the machine itself. The stand-in knows the two
 // bearer tokens of the run, viewer and editor, and writes each request to its log with the token's role, never the
 // token, so the log shows which requests reached it and which token each one carried.

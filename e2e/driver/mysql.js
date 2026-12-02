@@ -1,4 +1,4 @@
-// The mysql examples of docs/EXAMPLES.md against MariaDB 11.4 with the client of Debian (mariadb-client 10.11):
+// The examples of docs/kinds/mysql.md against MariaDB 11.4 with the client of Debian (mariadb-client 10.11):
 // crm-db runs the program mysql (the default client), crm-db-rw and crm-db-wide run mariadb. The seed is in
 // e2e/images/crm-db/seed.sh; the expected rows are computed here the same way. The server writes every statement to
 // its general log, so the log shows which calls reached it: every allowed statement is there, and no refused one.

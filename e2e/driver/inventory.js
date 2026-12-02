@@ -1,15 +1,17 @@
-// The inventory of the e2e run: the read-only and the read-and-write entries of docs/EXAMPLES.md for every kind but
-// local (ssh, postgres, mysql, redis, mongodb, rabbitmq, http, mcp, elasticsearch, kafka, command and kubernetes),
-// with the example hosts swapped for the container names, and a few entries that the docs describe elsewhere (jumps
-// from docs/JUMPS.md, a "select ..." rule from docs/SERVICES.md). The caFile of the postgres and mysql examples is the
-// CA of the run, which main.js copies there (see sql-tls.js). The rules of the examples are kept word for word;
-// only the calls are adapted to what the containers have (see ssh.js), and kafka-ops has one more rule for a cluster of
-// one node (see kafka.js). Each group of the run (see main.js) writes the kinds of its servers only.
+// The inventory of the e2e run: the read-only and the read-and-write entries of docs/kinds/KIND.md for every kind but
+// local (ssh, postgres, mysql, sqlite, redis, mongodb, rabbitmq, http, mcp, elasticsearch, kafka, command and
+// kubernetes), with the example hosts swapped for the container names, and a few entries that the docs describe
+// elsewhere (jumps from docs/JUMPS.md, a "select ..." rule from docs/kinds/postgres.md). The caFile of the postgres and mysql
+// examples is the CA of the run, which main.js copies there (see sql-tls.js). The rules of the examples are kept word
+// for word; only the calls are adapted to what the containers have (see ssh.js), and kafka-ops has one more rule for a
+// cluster of one node (see kafka.js). Each group of the run (see main.js) writes the kinds of its servers only.
 //
 // The service tunnels (docs/TUNNELS.md): one target of postgres, mysql, mongodb, redis, rabbitmq and elasticsearch
 // each, and two of http (https, and plain http), with a tunnel through web1 and one jump to app1, the only server that
 // allows TCP forwarding (see e2e/driver/tunnels.js). inner-db and inner-mongo are on the network back only, which the
-// runner is not on; crm-db, cache, mq, grafana and es are on both networks.
+// runner is not on; crm-db, cache, mq, grafana and es are on both networks. The sqlite target sq-tunnel has the same
+// route, but works the other way ("A client on a server"): sqlite3 runs on app1 and reads a file there (see
+// e2e/driver/sqlite.js).
 
 // The jump of the tunnels: the key of the jumps example (app1 above), on web1, named by its full path. The ssh target
 // app1 names it as .ssh/app_key, and its jump is in session.json by design (the ssh kind records it), so this other
@@ -101,7 +103,7 @@ export const inventory = {
       ],
     },
     {
-      // docs/SERVICES.md: "select ..." allows any statement that starts with select. The login may change the status
+      // docs/kinds/postgres.md: "select ..." allows any statement that starts with select. The login may change the status
       // column, so only the read-only transaction of this target stops a function that writes.
       name: 'shop-db-wide',
       host: 'db',
@@ -204,6 +206,41 @@ export const inventory = {
       tunnel: ROUTE,
       description: 'crm database through app1, any select, read only',
       allow: ['select ...'],
+    },
+  ],
+  // The files of shop-file, notes-file and shop-wide are on this machine, the runner: the driver makes them before
+  // start, in folders of the user node, which runs start (sqlite.js, installSqliteFiles).
+  sqlite: [
+    {
+      name: 'shop-file',
+      file: '/srv/shop/shop.db',
+      description: 'shop data, read only',
+      allow: ['select count(\\*) from orders', 'select \\* from orders where id = *'],
+    },
+    {
+      name: 'notes-file',
+      file: '/srv/notes/notes.db',
+      readOnly: false,
+      description: 'notes, may mark a note done',
+      allow: ['select \\* from notes where id = *', 'update notes set done = 1 where id = *'],
+    },
+    {
+      // As shop-db-wide: "select ...", and a PRAGMA without a value, which docs/kinds/sqlite.md does not refuse. It writes,
+      // and the file of shop-file may be written by the user of start, so only -readonly stops it.
+      name: 'shop-wide',
+      file: '/srv/shop/shop.db',
+      description: 'shop data, any select, read only',
+      allow: ['select ...', 'pragma incremental_vacuum'],
+    },
+    {
+      // docs/TUNNELS.md, "A client on a server": the file is on app1, which start.sh of its image makes at each run,
+      // owned by opsuser, the login that the route ends with, and read-only for it. A file on a server is always
+      // read-only.
+      name: 'sq-tunnel',
+      file: '/srv/shop/data.db',
+      tunnel: ROUTE,
+      description: 'shop data behind app1, any select, read only',
+      allow: ['select ...', 'pragma incremental_vacuum'],
     },
   ],
   redis: [

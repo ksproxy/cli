@@ -481,11 +481,12 @@ async function trialOf(kind, probe, ctx, ms, stop) {
   }
 }
 
-// Why the route of a failed trial failed, or null when it did not: the error of a connection that could not be made,
-// else the reason of the first stream of the trial whose ssh ended with an error, each given TRIAL_EXIT_MS to end.
+// Why the route of a failed trial failed, or null when it did not: the error of a connection or a run that could not
+// be made, else the first reason of a stream or a run of the trial whose ssh ended with an error, each given
+// TRIAL_EXIT_MS to end. seen.reasons holds a promise of the reason, or of null, for each.
 async function routeFailure(seen) {
   if (seen.errors.length > 0) return seen.errors[0];
-  const reasons = await Promise.all(seen.streams.map((s) => within(s.exited.then((r) => r.reason), TRIAL_EXIT_MS, null)));
+  const reasons = await Promise.all(seen.reasons.map((reason) => within(reason, TRIAL_EXIT_MS, null)));
   return reasons.find((reason) => reason !== null) ?? null;
 }
 
@@ -502,18 +503,14 @@ const nothing = () => {};
 
 const oneLine = (text) => clip(text.trim().replace(/\s*\n\s*/g, '; '), REASON_MAX);
 
-// The tunnel of one target before its kind's open: the first server, tunnelTo, the connector, the listener for a kind
-// with tunnelListener, then the trial. Gives { tunnel } (kept with keepTunnel), { skipped, firstServer? }, { skipped,
-// wayOut } when the trial failed with a way out and the route did not fail, or { late } when the signal fired (all
-// closed), also when it fired while a failed trial waited for the reason of its route. The tunnel is { connect } or
-// { host, port, hold }; its streams never throw an unhandled error. The control kept for it has closed, which its
-// close sets, so that tunnelChecked keeps it down. listen opens the listener (openListener; a test gives one that
-// fails). extraCaBundle, the bundle of the extra CAs or null, goes to the trial, which runs before open.
-export async function openTunnel(kind, t, secrets, {
-  route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
+// The tunnel of a service target: tunnelTo, the connector, and the listener for a kind with tunnelListener. Gives
+// { skipped } or { tunnel, hold, end }: the tunnel is { connect } or { host, port, hold }, whose streams never throw an
+// unhandled error; hold is the gate of the listener, nothing while control is down, or a gate that does nothing; end
+// closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's
+// ssh is gone. A throw of the connector and the reason of each stream are seen by the trial while watch.seen is set.
+async function streamTunnel(kind, t, secrets, {
+  route, masters, listen, control, watch,
 }) {
-  const first = await masters.open(route.host);
-  if (!first.ok) return { skipped: first.error, firstServer: route.host };
   const to = addressOf(kind, t, secrets);
   if (to.error !== undefined) return { skipped: to.error };
   let raw;
@@ -523,51 +520,101 @@ export async function openTunnel(kind, t, secrets, {
     return { skipped: err.message };
   }
   const live = new Set();
-  let seen = null;
   const connect = () => {
     let stream;
     try {
       stream = raw();
     } catch (err) {
-      seen?.errors.push(err.message);
+      watch.seen?.errors.push(err.message);
       throw err;
     }
     stream.on('error', nothing);
     live.add(stream);
     stream.once('close', () => live.delete(stream));
-    seen?.streams.push(stream);
+    watch.seen?.reasons.push(stream.exited.then((r) => r.reason));
     return stream;
   };
-  const control = {
-    host: route.host, down: false, closed: false, check: () => masters.check(route.host),
-  };
-  let listener = null;
-  let tunnel;
-  if (kind.tunnelListener === true) {
-    try {
-      listener = await listen(connect);
-    } catch (err) {
-      return { skipped: `the loopback port could not be opened: ${err.message}` };
-    }
-    const hold = () => (control.down ? () => {} : listener.hold());
-    control.hold = hold;
-    tunnel = Object.freeze({ host: listener.host, port: listener.port, hold });
-  } else {
-    control.hold = () => nothing;
-    tunnel = Object.freeze({ connect });
-  }
-  control.close = async () => {
-    control.closed = true;
-    control.down = true;
+  const end = async (listener) => {
     if (listener !== null) await listener.close();
     await Promise.all([...live].map((s) => new Promise((resolve) => {
       s.once('close', resolve);
       s.destroy();
     })));
   };
+  if (kind.tunnelListener !== true) return { tunnel: Object.freeze({ connect }), hold: () => nothing, end: () => end(null) };
+  let listener;
+  try {
+    listener = await listen(connect);
+  } catch (err) {
+    return { skipped: `the loopback port could not be opened: ${err.message}` };
+  }
+  const hold = () => (control.down ? () => {} : listener.hold());
+  return { tunnel: Object.freeze({ host: listener.host, port: listener.port, hold }), hold, end: () => end(listener) };
+}
+
+// The tunnel of a kind whose client runs on the last server of its route (tunnelRuns): { tunnel, hold, end }. The
+// tunnel is { run }: run(words, { input, timeoutMs, maxBytes, signal }) runs the words through raw, the runner of the
+// route, with a signal that its own signal and end both fire, and gives the result alone, never the reason. A throw of
+// raw, and the reason of each run, are seen by the trial while watch.seen is set. hold does nothing; end stops every
+// run still going and waits until each one has ended.
+function runTunnel(raw, watch) {
+  const going = new Set();
+  const run = (words, options) => {
+    const stop = new AbortController();
+    const signal = options.signal === undefined ? stop.signal : AbortSignal.any([options.signal, stop.signal]);
+    let started;
+    try {
+      started = raw(words, { ...options, signal });
+    } catch (err) {
+      watch.seen?.errors.push(err.message);
+      throw err;
+    }
+    const ended = started.then((r) => r.reason, () => null);
+    const item = { stop, ended };
+    going.add(item);
+    ended.then(() => going.delete(item));
+    watch.seen?.reasons.push(ended);
+    return started.then((r) => r.result);
+  };
+  const end = () => Promise.all([...going].map((item) => {
+    item.stop.abort();
+    return item.ended;
+  }));
+  return { tunnel: Object.freeze({ run }), hold: () => nothing, end };
+}
+
+// The tunnel of one target before its kind's open: the first server, then streamTunnel, or runTunnel for a kind with
+// tunnelRuns, then the trial. Gives { tunnel } (kept with keepTunnel), { skipped, firstServer? }, { skipped, wayOut }
+// when the trial failed with a way out and the route did not fail, or { late } when the signal fired (all closed),
+// also when it fired while a failed trial waited for the reason of its route. The control kept for it has closed,
+// which its close sets before it ends the tunnel, so that tunnelChecked keeps it down. listen opens the listener
+// (openListener; a test gives one that fails). extraCaBundle, the bundle of the extra CAs or null, goes to the trial,
+// which runs before open.
+export async function openTunnel(kind, t, secrets, {
+  route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
+}) {
+  const first = await masters.open(route.host);
+  if (!first.ok) return { skipped: first.error, firstServer: route.host };
+  const watch = { seen: null };
+  const control = {
+    host: route.host, down: false, closed: false, check: () => masters.check(route.host),
+  };
+  const made = kind.tunnelRuns === true
+    ? runTunnel(masters.runner(route), watch)
+    : await streamTunnel(kind, t, secrets, {
+      route, masters, listen, control, watch,
+    });
+  if (made.skipped !== undefined) return made;
+  const { tunnel } = made;
+  control.hold = made.hold;
+  control.close = async () => {
+    control.closed = true;
+    control.down = true;
+    await made.end();
+  };
   keepTunnel(tunnel, control);
 
-  seen = { errors: [], streams: [] };
+  watch.seen = { errors: [], reasons: [] };
   const probe = withTunnel({ kind: kind.key, target: t }, tunnel);
   const release = control.hold();
   const ms = stepMs * (route.jumps.length + 1) + stepMs;
@@ -577,8 +624,8 @@ export async function openTunnel(kind, t, secrets, {
   } finally {
     release();
   }
-  const trialSeen = seen;
-  seen = null;
+  const trialSeen = watch.seen;
+  watch.seen = null;
   if (signal.aborted) {
     await control.close();
     return { late: true };
@@ -591,6 +638,8 @@ export async function openTunnel(kind, t, secrets, {
   if (reason !== null) return { skipped: `the route failed: ${oneLine(reason)}` };
   // A trial with a way out failed as open would: its reason as it is, and the way out for a line of its own.
   if (trial.wayOut !== undefined) return { skipped: oneLine(trial.detail), wayOut: trial.wayOut };
+  // A client on a server reaches no service through the route: its reason as it is, as an open on this machine says it.
+  if (kind.tunnelRuns === true) return { skipped: oneLine(trial.detail) };
   return { skipped: `the service did not answer through the tunnel: ${oneLine(trial.detail)}` };
 }
 
@@ -635,7 +684,8 @@ export async function openTarget(kind, t, {
   }
   const opening = kind.openingMessage(t, context);
   line('target_opening', route === undefined ? opening : `${opening}, ${routeText(route.route)}`);
-  if (route !== undefined && kind.tunnelChecksCertificate?.(t) !== true) line('target_warn', NO_CERTIFICATE_WHY);
+  // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
+  if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) line('target_warn', NO_CERTIFICATE_WHY);
   const blocked = portProblem(kind, t, ports);
   if (blocked !== null) {
     line('target_skipped', blocked);

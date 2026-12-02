@@ -77,6 +77,7 @@ How to read the diagrams:
 - [src/kinds/engines/sql-service.js](#srckindsenginessql-servicejs)
 - [src/kinds/postgres/index.js](#srckindspostgresindexjs)
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
+- [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
 - [src/kinds/engines/mcp-client.js](#srckindsenginesmcp-clientjs)
 - [src/kinds/mcp/index.js](#srckindsmcpindexjs)
 - [src/kinds/mcp/rules.js](#srckindsmcprulesjs)
@@ -302,7 +303,7 @@ flowchart TD
 
 The pattern warning is advice: the rule still works. WHERE is `project NAME`, or `the default inventory`, and the real text has a semicolon before `give each project its own port`.
 
-Before the first target that has a route (a service target with `tunnel`), every first server of this start is opened once, one at a time, with a stop check before each; a stop there leaves the loop, and cleanup closes what opened. The OPENING line of such a target adds the route, and one WARN follows when its kind does not check the certificate of the service; see "The service tunnels" in the section of `src/start.js`.
+Before the first target that has a route (a service target with `tunnel`, or a target of a kind with `tunnelRuns`, today `sqlite`, whose client runs on the last server), every first server of this start is opened once, one at a time, with a stop check before each; a stop there leaves the loop, and cleanup closes what opened. The OPENING line of such a target adds the route, and one WARN follows when its kind does not check the certificate of the service. No such WARN is printed for a target of a kind with `tunnelRuns`: it reaches no service and has no certificate, and the servers on its route are trusted as the jumps of an ssh target are. See "The service tunnels" in the section of `src/start.js`.
 
 ### 2b, continued: opening one target
 
@@ -334,7 +335,7 @@ flowchart TD
     B8 --> B30["leave this kind, back in 2b"]
 ```
 
-For a target with a route, between `readSecrets` and `open`: the first server's result (a failure is SKIPPED with `ssh exited with code N`), `tunnelTo` of the kind, the loopback listener for a kind with `tunnelListener`, then the trial through its `doctor` hook; a failure is SKIPPED as one of the route or of the service, and `open` is not called. `open` then gets the tunnel as `ctx.tunnel`, and the opened entry keeps it; a failed or late `open` closes it. See openTarget and openTunnel in the section of `src/start.js`.
+For a target with a route, between `readSecrets` and `open`: the first server's result (a failure is SKIPPED with `ssh exited with code N`), `tunnelTo` of the kind, the loopback listener for a kind with `tunnelListener`, then the trial through its `doctor` hook; a failure is SKIPPED as one of the route or of the service, and `open` is not called. `open` then gets the tunnel as `ctx.tunnel`, and the opened entry keeps it; a failed or late `open` closes it. A kind with `tunnelRuns` (today `sqlite`) has no `tunnelTo` and no listener: `runTunnel` gives it a tunnel that holds only a `run` function, which runs the kind's words on the last server through the runner of the route. Its failed trial is SKIPPED with the trial's own detail, such as `sqlite3 was not found on the server`, never as a service that did not answer; a failed route is still `the route failed: ...`. See openTarget and openTunnel in the section of `src/start.js`.
 
 ### 2c. The checks before writing
 
@@ -1998,8 +1999,8 @@ KEY is the kind's key, for example `ssh`, `kubernetes`, `local` or `http`, and t
 
 ```mermaid
 flowchart TD
-    C10{"the kind has forCheck, today local, command and kafka?"} -->|"no"| C15["the inventory target as it is"]
-    C10 -->|"yes"| C13["forCheck of the target, env, and everySecretFile of the inventory and of otherInventories, the files and the problem as start has them,<br/>for local: the problem first, then localFolderProblem, then the target with protected, review and programs. The command and kafka kinds give their own, drawn in their sections"]
+    C10{"the kind has forCheck, today local, command, kafka and sqlite?"} -->|"no"| C15["the inventory target as it is"]
+    C10 -->|"yes"| C13["forCheck of the target, env, everySecretFile of the inventory and of otherInventories, the files and the problem as start has them, and route: tunnelRoute of the target, or null,<br/>for local: the problem first, then localFolderProblem, then the target with protected, review and programs. The command, kafka and sqlite kinds give their own, drawn in their sections"]
     C13 --> C14{"a refusal?"}
     C14 -->|"yes"| R1["REFUSE: print REFUSED and the refusal: cannot read FILE to protect the files it names, or the folder problem, 1"]
     C14 -->|"no"| C15b["the target forCheck gave"]
@@ -2287,17 +2288,19 @@ flowchart TD
 
 ## src/exec.js
 
-Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Two options are used only by the command engine: `signal`, an AbortSignal that kills the group at once, and `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. Without them `run` behaves as before.
+Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Three options are used only by the command engine: `signal`, an AbortSignal that kills the group at once, `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`, and `input`, for a client that reads its statement on standard input: a string written whole to a pipe that is then ended. Without `input` standard input is /dev/null, and with `inherit` it is the terminal and `input` is not used. The write never holds up the call: the time limit, the output limit and the signal kill the group as before, and the write error that follows (`EPIPE`) is ignored, as it is when the child exits without reading all of its input; the result is then the exit code and output of the child. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. Without them `run` behaves as before.
 
 ### run
 
 #### run, starting the child
 
-This diagram shows how the child is spawned and its output is collected.
+This diagram shows how the child is spawned, its output is collected and its input is written.
 
 ```mermaid
 flowchart TD
-    X1["run of file, args, timeoutMs default 60000, maxBytes default 262144 per stream, env, inherit, cwd, graceMs default 500,<br/>signal, stopAtLimit default false, tailBytes default 0"] --> X2["spawn: its own process group and piped output,<br/>or the terminal when inherit"]
+    X1["run of file, args, timeoutMs default 60000, maxBytes default 262144 per stream, env, inherit, cwd, graceMs default 500,<br/>signal, stopAtLimit default false, tailBytes default 0, input"] --> P0{"input is a string and not inherit?"}
+    P0 -->|"yes: stdin is a pipe"| X2["spawn: its own process group and piped output,<br/>or the terminal when inherit"]
+    P0 -->|"no: stdin is /dev/null, or the terminal when inherit"| X2
     X2 --> X3{"spawn threw?"}
     X3 -->|"yes"| X4["spawnError is the message"]
     X4 --> Z1["continues in: run, finishing"]
@@ -2312,7 +2315,10 @@ flowchart TD
     S2 -->|"no"| S4["on abort: SIGKILL to the group, the listener is removed at finish"]
     S3 --> X7
     S4 --> X7
-    X7 --> Z2["continues in: run, waiting for an event"]
+    X7 --> P1{"stdin is a pipe?"}
+    P1 -->|"yes"| P2["write input whole and end the pipe, an error of the pipe is ignored:<br/>EPIPE when the child exits without reading all of it, or is killed first"]
+    P1 -->|"no"| Z2["continues in: run, waiting for an event"]
+    P2 --> Z2
 ```
 
 #### run, waiting for an event
@@ -2394,17 +2400,19 @@ flowchart TD
 
 ## src/inventory.js
 
-Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field; `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files.
+Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field; `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files.
 
 ### sampleInventory
 
 ```mermaid
 flowchart TD
     S1["sampleInventory of taken, an empty set when not given"] --> S2["next kind, in list order"]
-    S2 --> S3{"the kind has freeSample?"}
+    S2 --> S0{"its sample is empty?"}
+    S0 -->|"yes, today sqlite"| S7["the kind is left out: no list under its key, so ksproxy init writes nothing for it"]
+    S0 -->|"no"| S3{"the kind has freeSample?"}
     S3 -->|"no"| S4["its sample, as it is"]
     S3 -->|"yes, today kubernetes"| S5["freeSample of taken: its sample with each port moved past the ports in taken"]
-    S4 --> S6["OK: one list under the key of each kind"]
+    S4 --> S6["OK: one list under the key of each kind that has a sample"]
     S5 --> S6
 ```
 
@@ -2422,7 +2430,7 @@ flowchart TD
     L3 -->|"yes"| V1["validateInventory"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
-    V2 -->|"yes"| V3{"only the key of each kind in the list (all twelve), reviewers and extraCaFiles?"}
+    V2 -->|"yes"| V3{"only the key of each kind in the list (all fourteen), reviewers and extraCaFiles?"}
     V3 -->|"no"| E5["ERROR: unknown key"]
     V3 -->|"yes"| V4{"the key of each kind in the list absent or an array?"}
     V4 -->|"no"| E6["ERROR: KIND must be an array"]
@@ -2468,7 +2476,7 @@ flowchart TD
     T2 -->|"yes"| T4["tunnel taken off the entry"]
     T4 --> T5{"tunnel given?"}
     T5 -->|"no"| T6["the entry without it, no route"]
-    T5 -->|"yes"| T7{"the kind has tunnelTo?"}
+    T5 -->|"yes"| T7{"the kind has tunnelTo, a service behind the route, or tunnelRuns true, a client on its last server?"}
     T7 -->|"no"| E1["ERROR: KIND NAME: this kind cannot use a tunnel"]
     T7 -->|"yes"| T8["checkTunnel of tunnel at where, drawn in the src/kinds/engines/tunnel.js section"]
     T8 -->|"refused"| E2["ERROR: KIND NAME: tunnel, the reason of checkTunnel"]
@@ -2480,6 +2488,8 @@ flowchart TD
     T12 -->|"yes"| E3["ERROR: KIND NAME: tunnel: that text"]
     T12 -->|"no"| T13["the route, frozen, kept under KIND:NAME in a map outside the inventory and its targets,<br/>so no copy or text of either holds it"]
 ```
+
+Two kinds give `tunnelProblem` today: `mysql`, which refuses `"tls": "verify"` through a tunnel, and `sqlite`, a client on the last server, which refuses `"readOnly": false` there.
 
 ### tunnelRoute
 
@@ -2519,11 +2529,11 @@ The review block of one target is checked by `checkReview`, drawn in the `src/ch
 
 ## src/kinds/index.js
 
-The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka`, `mcp`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
+The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
 
 ```mermaid
 flowchart TD
-    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, mongodb, kafka, mcp, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
+    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, mcp, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
     K1 --> K3["kindByFlag of flag: the first kind that has a flag and whose flag it is, else undefined: a kind without a flag is never found, not even for undefined"]
     K1 --> K7["flaggedKinds: the kinds that have a flag, in list order, a new array at each call"]
     K1 --> K8["cliName of a kind: its flag, or its key for a kind without a flag"]
@@ -5335,7 +5345,7 @@ Every text that tells the user, or the agent, to run a ksproxy command builds it
 
 #### Sockets and programs
 
-This diagram shows the socket paths and the programs ksproxy starts: ssh and kubectl, the shell of the mongodb kind, and the database clients of the postgres and mysql kinds.
+This diagram shows the socket paths and the programs ksproxy starts: ssh and kubectl, the shell of the mongodb kind, and the database clients of the postgres, mysql and sqlite kinds. A sqlite file on a server is read by the `sqlite3` of that server, always by that name, so `sqlite3Bin` names only the client of this machine.
 
 ```mermaid
 flowchart TD
@@ -5356,6 +5366,7 @@ flowchart TD
     B5["mongoshBin"] --> B6["KSPROXY_MONGOSH when set and not empty, else mongosh"]
     B7["psqlBin"] --> B8["KSPROXY_PSQL when set and not empty, else psql"]
     B9["mysqlBin of env and client"] --> B10["KSPROXY_MYSQL when set and not empty, else the client: mysql when not given, or mariadb"]
+    B11["sqlite3Bin"] --> B12["KSPROXY_SQLITE3 when set and not empty, else sqlite3"]
 ```
 
 The exact text of the error is `socket path too long (N bytes, limit 100): PATH; set KSPROXY_STATE_DIR to a shorter directory`; with a project, ` or use a shorter project name` follows it. The project name is part of every socket path, which is why it is short. `SSH_MASTERS` holds the three kinds of socket that ssh binds itself, `ssh` (an ssh target), `tun` (the tunnel of a kubernetes target) and `tnl` (a shared connection of the service tunnels, see `src/kinds/engines/tunnel.js`): OpenSSH first binds a master at the control path plus a dot and 16 random characters (`SSH_TEMPORARY_BYTES`, 17 bytes) and then renames it, so the path of such a socket is at most 83 bytes and its error reads `limit 83`. The review and call sockets are bound by Node at their own path, so they keep 100.
@@ -5928,7 +5939,7 @@ flowchart TD
 
 ## src/kinds/engines/tunnel.js
 
-The engine of the service tunnels: a service target reached through ssh servers. Each connection to the service is one ssh child that asks for a plain byte stream (`-W`) over a shared connection (an OpenSSH ControlMaster) to the first server, through the jumps of the route when it has some. It checks a route (`checkTunnel`), builds the exact arguments of one stream (`isolationArgs`, `streamArgs`, with the fixed name `TUNNEL_DESTINATION`), runs one stream (`openStream`, with its stderr kept up to `STDERR_CAP`, 4096 bytes), gives a loopback port to the kinds whose client is a program (`openListener`, at most `MAX_LISTENER_CONNECTIONS`, 16, at once), and keeps the shared connections of one run (`sharedMasters`, at most `MAX_JUMP_CONNECTIONS`, 8, connections with jumps at once over each, and at most `MAX_TARGET_JUMP_CONNECTIONS`, 6, of them for one target). The inventory, the open order, the health check and the kinds use it; this file decides nothing about targets.
+The engine of the service tunnels: a service target reached through ssh servers. Each connection to the service is one ssh child that asks for a plain byte stream (`-W`) over a shared connection (an OpenSSH ControlMaster) to the first server, through the jumps of the route when it has some. It checks a route (`checkTunnel`), builds the exact arguments of one stream (`isolationArgs`, `streamArgs`, with the fixed name `TUNNEL_DESTINATION`), runs one stream (`openStream`, with its stderr kept up to `STDERR_CAP`, 4096 bytes), gives a loopback port to the kinds whose client is a program (`openListener`, at most `MAX_LISTENER_CONNECTIONS`, 16, at once), and keeps the shared connections of one run (`sharedMasters`, at most `MAX_JUMP_CONNECTIONS`, 8, connections with jumps at once over each, and at most `MAX_TARGET_JUMP_CONNECTIONS`, 6, of them for one target). The same route can instead run a client on its last server, for a kind with `tunnelRuns`: `runArgs` builds the arguments of one such run, with only the words of the kind on the command line, and the `runner` of `sharedMasters` runs it with `runClient` of `src/kinds/engines/command.js`, the agent's text on standard input, and counts it toward the same two limits. `ranOver` keeps the text of an ssh that failed on the route away from the kind: the result then has `RUN_FAILED` as its stderr. The inventory, the open order, the health check and the kinds use it; this file decides nothing about targets.
 
 ### checkTunnel
 
@@ -5973,6 +5984,47 @@ flowchart TD
     S4 -->|"no"| S6["each jump: jumpWords, which may throw"]
     S6 --> S7["every jump but the last: its words, its server, the token --<br/>the last: its words, -W TO, its server, nothing after it"]
     S7 --> S8["OK: the isolation options, -T -e none, the token --, ksproxy-tunnel, and those words joined by single spaces as one argument"]
+```
+
+### runArgs, quieted and proxied
+
+This diagram shows the arguments of one ssh that runs a client on the last server of a route. Every word comes from the kind or the inventory, never from the agent, whose text goes on standard input only. Each shell on the way reads the command, so every word must be plain; the texts of the errors never hold a word. `quieted` gives every ssh of a run, its own and each nested one, `-o LogLevel=ERROR` right after `BatchMode=yes`: what ssh notes below ERROR, such as a host key added to a known hosts file (a jump may set `StrictHostKeyChecking=no`) or the banner of a server, can name a server of the route and would reach the agent with the stderr of the client, even when the run works. ssh keeps the first value given for an option, so a `LogLevel` in the owner's jump, which comes after it, does not count. Errors still print, and ssh still ends with code 255, so the trial keeps its reason. `quieted` throws for words without `BatchMode=yes`, so the option never lands in another place. A jump that uses `-J` or `ProxyJump` is refused (`proxied`): ssh then starts one more ssh of its own, which gets no `LogLevel`, so what that one notes could name its server. The text never repeats the jump, and the refusal comes before any process starts, so a trial makes the target SKIPPED with it. Service streams and ssh targets still take `-J` and `ProxyJump`.
+
+```mermaid
+flowchart TD
+    R1["runArgs of socket, jumps and words"] --> R2{"jumps a list of 0 to 5?"}
+    R2 -->|"no"| E1["ERROR: jumps must be a list of 0 to 5 ssh commands"]
+    R2 -->|"yes"| R3{"words a list of at least one?"}
+    R3 -->|"no"| E2["ERROR: NO_WORDS, a command on a server needs at least one word,<br/>since without one ssh would start a login shell that reads the agent's text"]
+    R3 -->|"yes"| R4{"each word a string of letters, digits and _ . / : @ % + = , - only, a leading dash allowed for the fixed flags of a kind?"}
+    R4 -->|"no"| E3["ERROR: NOT_PLAIN, every word of a command on a server must be plain: letters, digits and _ . / : @ % + = , -"]
+    R4 -->|"yes"| R5{"zshEqualsWord: a word that starts with =, or holds == or :=, which zsh rewrites?"}
+    R5 -->|"yes"| E4["ERROR: ZSH_WORD, a word of a command on a server may not start with = or contain == or :="]
+    R5 -->|"no"| R6["the head: quieted of isolationArgs of socket, -T -e none, the token --, ksproxy-tunnel"]
+    R6 --> R7{"no jumps?"}
+    R7 -->|"yes"| R8["OK: the head, then each word as an argument of its own"]
+    R7 -->|"no"| P1{"proxied: a word of a jump that starts with -J, or ProxyJump in any letter case after -o, in the same word or the next, with or without =?"}
+    P1 -->|"yes"| E5["ERROR: NO_PROXY_JUMP, a jump of a run cannot use -J or ProxyJump, list each server in jumps instead, the jump never in the text"]
+    P1 -->|"no"| R9["each jump: jumpWords, which may throw, then quieted of its words, its server and the token --"]
+    R9 --> R10["OK: the head, then those words and the words of the command after the last token --, joined by single spaces as one argument"]
+    Q1["quieted of the words of one ssh"] --> Q3{"BatchMode=yes among them?"}
+    Q3 -->|"no"| E6["ERROR: NO_BATCH_MODE, an ssh of a run has no BatchMode=yes to put LogLevel=ERROR after"]
+    Q3 -->|"yes"| Q2["the same words with -o LogLevel=ERROR right after BatchMode=yes, before any option of the owner"]
+```
+
+### ranOver and RUN_FAILED
+
+```mermaid
+flowchart TD
+    F1["ranOver of what runClient gave"] --> F2{"exit code 255, or stopped by its time limit or its signal?"}
+    F2 -->|"neither"| F3["OK: the result as it is, and reason null"]
+    F2 -->|"yes"| F8{"stopped by its time limit or its signal?"}
+    F8 -->|"yes"| F9["reason null: ksproxy ended it, with code 255 or killed without a code,<br/>but ssh may have printed a server of the route before"]
+    F8 -->|"no, code 255"| F4["ssh failed on the route, or the program on the server ended with code 255"]
+    F4 --> F5["reason: the stderr trimmed, or ssh exited with code 255 when it is empty"]
+    F9 --> F6["OK: the result with RUN_FAILED as its stderr, in both cases, and the reason"]
+    F5 --> F6
+    F6 --> F7["RUN_FAILED: the route to the server failed, or the program there ended with code 255.<br/>The text of an ssh on the route can name a server of it, so only the trial of start and doctor sees the reason"]
 ```
 
 ### openStream
@@ -6082,9 +6134,30 @@ flowchart TD
     N4 -->|"no"| E2["ERROR: the shared connection is not open"]
     N4 -->|"yes"| N7{"jumps, and 6 streams with jumps of this connector are open?"}
     N7 -->|"yes"| E4["ERROR: at most 6 connections with jumps may be open at once for one target"]
-    N7 -->|"no"| N5{"jumps, and 8 streams with jumps are open over it?"}
+    N7 -->|"no"| N5{"jumps, and 8 streams with jumps and runs are open over it?"}
     N5 -->|"yes"| E3["ERROR: at most 8 connections with jumps may be open at once over one shared connection"]
     N5 -->|"no"| N6["OK: openStream, counted for the connector and for the connection until it closes when it has jumps"]
+```
+
+#### runner
+
+This diagram shows the runs of one target whose client runs on the last server of its route. A run counts toward the same limits as a stream with jumps, also without jumps: each run is one session on the first server, and the 8 keep under the 10 sessions that sshd allows by default on one connection. Every refusal is thrown before any process starts and never names the route.
+
+```mermaid
+flowchart TD
+    U1["runner of host and jumps"] --> U2["the entry of the host, which throws for a path too long or a socket of another host"]
+    U2 --> U3["run of words, and input, timeoutMs, maxBytes and signal"]
+    U3 --> U4["runArgs of the socket, the jumps and the words, which may throw"]
+    U4 --> U5{"the connection is open, and closeAll was not called, for any host?"}
+    U5 -->|"no"| E1["ERROR: the shared connection is not open"]
+    U5 -->|"yes"| U6{"6 runs of this runner are going?"}
+    U6 -->|"yes"| E2["ERROR: at most 6 runs may be open at once for one target"]
+    U6 -->|"no"| U7{"8 runs and streams with jumps are open over the connection?"}
+    U7 -->|"yes"| E3["ERROR: at most 8 runs and connections with jumps may be open at once over one shared connection"]
+    U7 -->|"no"| U8["counted for the runner and for the connection"]
+    U8 --> U9["runClient: sshBin, the arguments, the env, the env of a stream ssh for the child,<br/>the input on standard input, timeoutMs, maxBytes and signal"]
+    U9 --> U10["finally, also when runClient throws: one less for the runner and for the connection"]
+    U9 --> U11["OK: ranOver of its result, the result and the reason"]
 ```
 
 #### check and closeAll
@@ -6377,7 +6450,7 @@ flowchart TD
     O2 -->|"no"| O4["lifecycle: a target_warn for each warning of ruleWarnings of the kind, else of allowWarnings"]
     O3 --> O4
     O4 --> O5["lifecycle: target_opening with openingMessage of the target and the context, and for a route a comma and routeText of it"]
-    O5 --> O5a{"a route, and tunnelChecksCertificate of the kind does not give true for the target?"}
+    O5 --> O5a{"a route, a kind without tunnelRuns, and tunnelChecksCertificate of the kind does not give true for the target?"}
     O5a -->|"yes"| O5b["lifecycle: target_warn NO_CERTIFICATE_WHY, one line"]
     O5a -->|"no"| O6
     O5b --> O6{"portProblem gives a text?"}
@@ -6439,7 +6512,7 @@ flowchart TD
 
 ### The service tunnels: the routes and the first servers
 
-A service target with a route (`tunnel` in the inventory, kept beside the target by `src/inventory.js`) is opened through a shared connection to its first server (`sharedMasters` of `src/kinds/engines/tunnel.js`). `start` makes one `sharedMasters` of its env without credentials once the selection is known. `doctor` makes one per project with the env of its temporary folder, which opens the first servers, and one more with the env without credentials (the state folder of `start`), only to check the socket paths that `start` will use: that one opens nothing. `routesOf` gives the route of each selected target that has one, by `KIND:NAME`, in the order `start` opens the targets (`tunnelRoute` of the inventory that `loadInventory` gave, never a copy). `checkRouteSockets` checks the socket of every first server after `prepareTargets` and before anything opens: a path over its limit, or two hosts on one socket, is printed and `start` gives 1 (`doctor`: FAIL sockets). `routeText` is what the OPENING line adds, and `tunnelGoneText` the core's own DOWN text.
+A service target with a route (`tunnel` in the inventory, kept beside the target by `src/inventory.js`), or a target whose kind has `tunnelRuns` and whose client runs on the last server of its route, is opened through a shared connection to its first server (`sharedMasters` of `src/kinds/engines/tunnel.js`). `start` makes one `sharedMasters` of its env without credentials once the selection is known. `doctor` makes one per project with the env of its temporary folder, which opens the first servers, and one more with the env without credentials (the state folder of `start`), only to check the socket paths that `start` will use: that one opens nothing. `routesOf` gives the route of each selected target that has one, by `KIND:NAME`, in the order `start` opens the targets (`tunnelRoute` of the inventory that `loadInventory` gave, never a copy). `checkRouteSockets` checks the socket of every first server after `prepareTargets` and before anything opens: a path over its limit, or two hosts on one socket, is printed and `start` gives 1 (`doctor`: FAIL sockets). `routeText` is what the OPENING line adds, and `tunnelGoneText` the core's own DOWN text.
 
 ```mermaid
 flowchart TD
@@ -6459,30 +6532,59 @@ flowchart TD
     G1["tunnelGoneText of HOST"] --> G2["the shared connection to HOST does not answer: run ksproxy start again if it stays down"]
 ```
 
-A first server that fails keeps its result in `masters`, `{ ok: false, error }` with `ssh exited with code N` as for an ssh target, and `openTunnel` skips each target behind it with that text. `NO_CERTIFICATE_WHY`, the one WARN of a tunnelled target whose kind has no `tunnelChecksCertificate` or whose hook does not give true, reads `the servers on the route can read and change the traffic: this target does not check the certificate of the service`; TLS is never required.
+A first server that fails keeps its result in `masters`, `{ ok: false, error }` with `ssh exited with code N` as for an ssh target, and `openTunnel` skips each target behind it with that text. `NO_CERTIFICATE_WHY`, the one WARN of a tunnelled target whose kind has no `tunnelChecksCertificate` or whose hook does not give true, reads `the servers on the route can read and change the traffic: this target does not check the certificate of the service`; TLS is never required. A kind with `tunnelRuns` never gets it: its client runs on the last server, so there is no service and no certificate, and the servers on its route are trusted as the jumps of an ssh target are.
 
 ### openTunnel, addressOf and withTunnel
 
-This diagram shows the tunnel of one target, before its kind's `open`. `TUNNEL_STEP_MS` is 10 seconds; `host.limits.tunnelStepMs` replaces it in tests, and `listen` replaces `openListener` in one test.
+This diagram shows the tunnel of one target, before its kind's `open`: a service behind the route (`streamTunnel`), or a client on the last server of the route for a kind with `tunnelRuns` (`runTunnel`). `TUNNEL_STEP_MS` is 10 seconds; `host.limits.tunnelStepMs` replaces it in tests, and `listen` replaces `openListener` in one test.
 
 ```mermaid
 flowchart TD
     U1["openTunnel of kind, target, secrets, route, masters, env, signal, stepMs, listen, extraCaBundle, null when not given"] --> U2{"masters.open of the first server: ok?"}
     U2 -->|"no"| U3["skipped: its error, firstServer: the host"]
-    U2 -->|"yes"| U4{"addressOf: tunnelTo of the kind with the target and the secrets"}
-    U4 -->|"a text"| U6{"masters.connector of the route and the address throws?"}
-    U4 -->|"an object with an error text: the kind refuses"| U5["skipped: that text"]
-    U4 -->|"it throws, or another shape"| U5a["skipped: ADDRESS_FAILED, the address of the service could not be found, never the message"]
-    U6 -->|"yes"| U7["skipped: its message, which never holds the address"]
-    U6 -->|"no"| U8["connect: one stream of the connector, each with an error listener, kept while open,<br/>and seen by the trial while it runs, a throw of the connector too"]
-    U8 --> U9{"tunnelListener of the kind?"}
-    U9 -->|"yes"| U10{"listen of connect fails?"}
-    U10 -->|"yes"| U11["skipped: the loopback port could not be opened: MESSAGE"]
-    U10 -->|"no"| U12["tunnel: host 127.0.0.1, port, hold: the listener's hold, nothing while down"]
-    U9 -->|"no"| U13["tunnel: connect, and a hold that does nothing"]
-    U12 --> U14["the tunnel frozen, its control kept with keepTunnel: host, down, closed, hold, check, close"]
-    U13 --> U14
-    U14 --> U15["trialOf, gate held: the kind, the entry of kind and target withTunnel, env, secrets and extraCaBundle,<br/>stepMs for the first server and each jump and one step more, the signal. After it, see below"]
+    U2 -->|"yes"| U4["the control: host, down and closed false, check through masters.check of the host"]
+    U4 --> U5{"tunnelRuns of the kind is true?"}
+    U5 -->|"yes"| U6["runTunnel of masters.runner of the route, and watch, below"]
+    U5 -->|"no"| U7["streamTunnel of the kind, the target, the secrets, the route, masters, listen, the control and watch, below"]
+    U7 -->|"skipped"| U8["skipped: its text, nothing kept"]
+    U6 --> U9["the hold of the control: the hold of the tunnel. Its close: closed and down set first, then the end of the tunnel"]
+    U7 -->|"the tunnel"| U9
+    U9 --> U10["the tunnel, frozen, its control kept with keepTunnel"]
+    U10 --> U11["watch.seen set: the errors and the reasons that the trial sees while it runs"]
+    U11 --> U15["trialOf, gate held: the kind, the entry of kind and target withTunnel, env, secrets and extraCaBundle,<br/>stepMs for the first server and each jump and one step more, the signal. After it, see below"]
+```
+
+#### streamTunnel
+
+```mermaid
+flowchart TD
+    S1["streamTunnel of kind, target, secrets, route, masters, listen, control and watch"] --> S2{"addressOf: tunnelTo of the kind with the target and the secrets"}
+    S2 -->|"a text"| S3{"masters.connector of the route and the address throws?"}
+    S2 -->|"an object with an error text: the kind refuses"| S4["skipped: that text"]
+    S2 -->|"it throws, or another shape"| S5["skipped: ADDRESS_FAILED, the address of the service could not be found, never the message"]
+    S3 -->|"yes"| S6["skipped: its message, which never holds the address"]
+    S3 -->|"no"| S7["connect: one stream of the connector, each with an error listener, kept while open,<br/>a throw of the connector, and the reason of each stream once its ssh is gone, seen by the trial while it runs"]
+    S7 --> S8{"tunnelListener of the kind?"}
+    S8 -->|"no"| S9["the tunnel: connect. A hold that does nothing.<br/>end: every stream still open destroyed, and waited for until its ssh is gone"]
+    S8 -->|"yes"| S10{"listen of connect fails?"}
+    S10 -->|"yes"| S11["skipped: the loopback port could not be opened: MESSAGE"]
+    S10 -->|"no"| S12["the tunnel: host 127.0.0.1, port, hold. hold: the listener's hold, nothing while the control is down.<br/>end: the listener closed, which waits for its holds, then every stream as without a listener"]
+```
+
+#### runTunnel
+
+```mermaid
+flowchart TD
+    R1["runTunnel of raw, the runner of the route, and watch"] --> R2["the tunnel: run. A hold that does nothing, and end"]
+    R2 --> R3["run of words and options: input, timeoutMs, maxBytes, signal"]
+    R3 --> R4["a stop of its own, and a signal that both it and the signal of the options fire"]
+    R4 --> R5{"raw of the words, the options and that signal throws?"}
+    R5 -->|"yes"| R6["the message seen by the trial while it runs, then THROWS it to the kind"]
+    R5 -->|"no"| R7["the run kept while it goes, with the promise of its reason: null when raw rejects"]
+    R7 --> R8["that promise seen by the trial while it runs"]
+    R8 --> R9["OK: the result alone, never the reason, or the rejection of raw"]
+    E1["end"] --> E2["the stop of every run still going fires"]
+    E2 --> E3["waits until each one has ended"]
 ```
 
 #### openTunnel, after the trial
@@ -6499,10 +6601,12 @@ flowchart TD
     U19 -->|"yes"| U20["skipped: the route failed: oneLine of it, no way out"]
     U19 -->|"no"| U21{"the trial gave a wayOut?"}
     U21 -->|"yes"| U22["skipped: oneLine of the detail as it is, and the wayOut"]
-    U21 -->|"no"| U23["skipped: the service did not answer through the tunnel: oneLine of the detail"]
+    U21 -->|"no"| U24{"tunnelRuns of the kind is true?"}
+    U24 -->|"yes"| U25["skipped: oneLine of the detail as it is, as an open on this machine says it: no service is reached through the route"]
+    U24 -->|"no"| U23["skipped: the service did not answer through the tunnel: oneLine of the detail"]
 ```
 
-The trial runs before `open`, so its entry has none of the extras of `open`: `extraCaBundle` in its context lets the `postgres` kind check TLS with the bundle of the extra CAs as `open` does. `withTunnel` sets `tunnel` on an entry as a property that is not enumerable. `close` of the control marks the tunnel closed and down, closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's ssh is gone.
+The trial runs before `open`, so its entry has none of the extras of `open`: `extraCaBundle` in its context lets the `postgres` kind check TLS with the bundle of the extra CAs as `open` does; the `sqlite` kind, whose client reaches no service, does not use it. `withTunnel` sets `tunnel` on an entry as a property that is not enumerable. `close` of the control marks the tunnel closed and down, then ends it: for a service, it closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's ssh is gone; for a client on a server, it stops every run still going and waits until each one has ended.
 
 ### trialOf, within, routeFailure and oneLine
 
@@ -6524,9 +6628,9 @@ flowchart TD
     T9a --> T10
     T9b --> T10
     W1["within of a promise, ms, fallback"] --> W2["the value of the promise, or the fallback once ms passed, the timer cleared"]
-    F1["routeFailure of what the trial saw"] --> F2{"a connection could not be made?"}
+    F1["routeFailure of what the trial saw"] --> F2{"a connection or a run could not be made?"}
     F2 -->|"yes"| F3["the first error, such as the shared connection is not open"]
-    F2 -->|"no"| F4["the reason of each stream of the trial, each within TRIAL_EXIT_MS, 3 s, else null"]
+    F2 -->|"no"| F4["the reason of each stream and each run of the trial, each within TRIAL_EXIT_MS, 3 s, else null"]
     F4 --> F5["the first reason that is not null: its ssh ended with an error, else null"]
     L1["oneLine of a text"] --> L2["trimmed, each line break with the space around it as a semicolon and a space, clipped to REASON_MAX, 300"]
 ```
@@ -7674,7 +7778,7 @@ flowchart TD
 
 ## src/kinds/engines/command.js
 
-The command engine runs one client program on behalf of a brokered kind: the custom `command` kind today, `postgres`, `mysql`, `mongodb` and `kafka` later. It never starts a shell: the program gets an argument array. `WORK_FOLDER` is `run`, the folder under the state folder that holds one working folder per call. A stream whose program it stopped at the read limit did not end on its own, so its cut line is the one of `fitBrokered` (see "fitBrokered: a stream of a brokered call" in the `src/tools.js` section). `run` of `src/exec.js` does the spawning, with its `signal` and `stopAtLimit` options.
+The command engine runs one client program on behalf of a brokered kind: the custom `command` kind today, `postgres`, `mysql`, `mongodb` and `kafka` later. It never starts a shell: the program gets an argument array. `WORK_FOLDER` is `run`, the folder under the state folder that holds one working folder per call. A stream whose program it stopped at the read limit did not end on its own, so its cut line is the one of `fitBrokered` (see "fitBrokered: a stream of a brokered call" in the `src/tools.js` section). `run` of `src/exec.js` does the spawning, with its `signal`, `stopAtLimit` and `input` options: a kind whose client reads the statement on standard input gives it as `input`, never as a word of the command line.
 
 ### workRoot
 
@@ -7694,14 +7798,14 @@ A throw of `runClient` reaches `answerCall` of `src/tools.js`, which refuses the
 
 ```mermaid
 flowchart TD
-    R1["runClient of program, fixedArgs, words, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal"] --> R2["mkdtemp: a new folder cmd-XXXXXX in workRoot, a throw ends the call"]
+    R1["runClient of program, fixedArgs, words, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal, input"] --> R2["mkdtemp: a new folder cmd-XXXXXX in workRoot, a throw ends the call"]
     R2 --> R3["chmod 0700"]
     R3 --> R3b["folderPaths: each NAME and FILE gives the entry NAME, the path of FILE inside the new folder, the file is not created"]
     R3b --> R3c{"homeInWorkFolder?"}
     R3c -->|"yes"| R3d["the entry HOME is the new folder, over any other HOME"]
     R3c -->|"no"| R4
     R3d --> R4["run of the program with fixedArgs then words, each one argument, no shell"]
-    R4 --> R5["options: env is minimalEnv of env, childEnv, the folderPaths entries and HOME when asked, with own false, so only PATH, HOME, LANG, LC_ALL, TMPDIR and those entries reach the child. cwd the new folder, the limits, the signal, stopAtLimit true"]
+    R4 --> R5["options: env is minimalEnv of env, childEnv, the folderPaths entries and HOME when asked, with own false, so only PATH, HOME, LANG, LC_ALL, TMPDIR and those entries reach the child. cwd the new folder, the limits, the signal, stopAtLimit true, and input: the text on standard input, /dev/null without it"]
     R5 --> R6{"spawnError?"}
     R6 -->|"yes"| R7["exit code null, no stdout, stderr: could not start the program: the message, not timed out, not truncated"]
     R6 -->|"no"| R8["exit code, stdout, stderr, truncated and cutOff as run gave them"]
@@ -9331,16 +9435,14 @@ flowchart TD
 
 ## src/kinds/engines/sql.js
 
-The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres` or `mysql`. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning and `NAME_HOLE_WARNING` that of a star where only a name can stand. A star in a word rule is one value: a number or one single-quoted string. Quoted strings and names keep their quotes, so `'x'` and `x` are different words.
+The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql` or `sqlite`. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
 
 ### readStatement and readWords
 
 ```mermaid
 flowchart TD
-    S1["readStatement of text and dialect"] --> W1["readWords with rule false"]
-    R1["splitRule of rule and dialect"] --> W1b["readWords with rule true"]
-    W1 --> W2{"a string?"}
-    W1b --> W2
+    S1["readStatement of text and dialect"] -->|"readWords with rule false"| W2{"a string?"}
+    R1["splitRule of rule and dialect"] -->|"readWords with rule true"| W2
     W2 -->|"no"| E1["REFUSE: the statement must be a string, short invalid statement"]
     W2 -->|"yes"| W3{"over MAX_STATEMENT_BYTES in UTF-8?"}
     W3 -->|"yes"| E2["REFUSE: the statement is longer than 16384 bytes, short statement too long"]
@@ -9354,7 +9456,11 @@ flowchart TD
     W8 -->|"yes"| E5["REFUSE: the statement is empty, short empty statement"]
     W8 -->|"no, readStatement"| S2{"mysql, and the first word is a word of the mysql client?"}
     S2 -->|"yes"| E6["REFUSE: WORD is a command of the mysql client, not SQL, short client command"]
-    S2 -->|"no"| S3["OK: the words"]
+    S2 -->|"no"| S4{"sqlite, and a line of only go in any case or a slash, with blanks around, SQLITE_END_LINE?"}
+    S4 -->|"yes"| E8["REFUSE: only one statement is allowed, the sqlite3 client ends a statement at such a line, short more than one statement"]
+    S4 -->|"no"| S5{"sqlite, and sqliteNameAt of the words is not -1?"}
+    S5 -->|"yes"| E9["REFUSE: SQLITE_NAME_TEXT, short string as name"]
+    S5 -->|"no"| S3["OK: the words"]
     W8 -->|"no, splitRule"| R2{"three dots as a word that is not the last?"}
     R2 -->|"yes"| E7["REFUSE: three dots are only allowed as the last word, short rest not last"]
     R2 -->|"no"| R3["OK: the rule words"]
@@ -9362,17 +9468,19 @@ flowchart TD
 
 The words of the mysql client: `system`, `source`, `delimiter`, `tee`, `notee`, `pager`, `nopager`, `edit`, `use`, `connect`, `charset`, `warnings`, `nowarning`, `prompt`, `rehash`, `status`, `help`, `quit`, `exit`, `go`, `ego`, `print`, `resetconnection`, `query_attributes`, `ssl_session_data_print`, `clear` and `?`. The client takes them as its own commands when they start a statement, in any case.
 
+`SQLITE_END_LINE`: the sqlite3 client takes a line that holds only `go` (in any case) or `/`, with spaces, tabs or a carriage return around it, as the end of a statement, as if it were `;`, and runs what follows as a second statement (seen on sqlite3 3.50.4 and 3.51.0: `select 1`, a line `go`, then `create table y(a)` created the table). A line is the text between two newlines, as the client reads it; a lone carriage return does not end a line. Every line is checked, inside a quote too, so a string that holds such a line is refused as well. A rule is not checked for it, as a rule is not checked for the words of the mysql client: the statement is.
+
 ### scan
 
 ```mermaid
 flowchart TD
     C0["scan of text, dialect, rule: the next character"] --> C1{"space, tab, newline or CR?"}
     C1 -->|"yes"| C0
-    C1 -->|"no"| C2{"a quote of the dialect: single or double for both, backtick for mysql?"}
+    C1 -->|"no"| C2{"a quote of the dialect: single or double for all, backtick for mysql and sqlite, open square bracket for sqlite?"}
     C2 -->|"yes"| C3["quotedEnd: the quoted text is one word, kept as written"]
     C3 --> C0
     C2 -->|"no"| C4{"a letter, digit or underscore?"}
-    C4 -->|"yes"| C5["the run of them, lower-cased, then checkPrefix"]
+    C4 -->|"yes"| C5["the run of them, lower-cased, then checkPrefix, which gives the end of the word: after the quote of a sqlite blob"]
     C5 --> C0
     C4 -->|"no"| C6{"a backslash?"}
     C6 -->|"yes, rule and a star follows"| C7["the word backslash star, LITERAL_STAR"]
@@ -9386,40 +9494,134 @@ flowchart TD
     C9 -->|"no"| C10{"rule and three dots here?"}
     C10 -->|"yes"| C11["the word REST"]
     C11 --> C0
-    C10 -->|"no"| C12{"one of the punctuation marks?"}
+    C10 -->|"no"| C12{"one of the punctuation marks, and in sqlite not the at sign, colon or hash sign?"}
     C12 -->|"yes"| C13["the mark as its own word"]
     C13 --> C0
     C12 -->|"no"| E5["REFUSE: character X is not allowed outside a quoted text, short character not allowed"]
 ```
 
-The punctuation marks are `( ) , . = < > + - * / % ! | & ^ ~ : ; [ ] { } ? @ #` (`#` for postgres only, as it starts a comment in mysql). `describeChar` names a character above `~` as `U+XXXX` and any other in double quotes; a backtick in postgres and any character beyond ASCII outside a quote end here.
+The punctuation marks are `( ) , . = < > + - * / % ! | & ^ ~ : ; [ ] { } ? @ #` (`#` for postgres only, as it starts a comment in mysql). `describeChar` names a character above `~` as `U+XXXX` and any other in double quotes; a backtick in postgres, `@`, `:` and `#` in sqlite, and any character beyond ASCII outside a quote end here.
+
+In sqlite, `@`, `:`, `#` and `$` start a parameter (`SQLITE_PARAMETER_MARKS` holds the first three; `$` is refused in every dialect). A parameter of the form `@name(...)` takes every character up to the next `)` or blank, a quote and a `;` too. So in `select @a(') ; delete from t; select (')` the reader would see one string where sqlite sees a parameter, a `;` and a second statement: on sqlite3 3.50.4 and 3.51.0 the second statement ran. The three marks are therefore not punctuation marks in sqlite. This also covers a line that starts with `#`, which the sqlite3 client skips as a comment line before a statement starts. `?` stays a mark: `?1` takes only digits.
 
 ### quotedEnd, checkPrefix and refuseComment
 
 ```mermaid
 flowchart TD
-    Q1["quotedEnd of text, start, dialect"] --> Q2{"the next character?"}
+    Q1["quotedEnd of text, start, dialect"] --> Q6["the closing character: a closing square bracket for an open one, else the same quote"]
+    Q6 --> Q2{"the next character?"}
     Q2 -->|"none left"| E1["REFUSE: the quote Q is not closed, short unterminated quote"]
-    Q2 -->|"the same quote, doubled"| Q3["part of the text, go on after both"]
+    Q2 -->|"the closing character, doubled"| Q7{"a sqlite name in square brackets?"}
+    Q7 -->|"yes"| E8["REFUSE: a closing square bracket inside a name in square brackets is not allowed, sqlite has no escape for it, short bracket in name"]
+    Q7 -->|"no"| Q3["part of the text, go on after both"]
     Q3 --> Q2
-    Q2 -->|"the same quote alone"| Q4["OK: the end, after it"]
+    Q2 -->|"the closing character alone"| Q4["OK: the end, after it"]
     Q2 -->|"a backslash"| E2["REFUSE: a backslash inside a quoted text is not allowed, then BACKSLASH_WHY of the dialect, short backslash"]
     Q2 -->|"anything else"| Q5["part of the text"]
     Q5 --> Q2
-    P1["checkPrefix of the word and what follows"] --> P2{"a quote of the dialect right after the word?"}
+```
+
+```mermaid
+flowchart TD
+    P1["checkPrefix of the word and what follows"] --> P5{"sqlite, the word x, and a single quote right after it?"}
+    P5 -->|"yes"| P6["a blob literal: the end is quotedEnd from that quote, the word is x and the quoted text as written"]
+    P5 -->|"no"| P2{"a quote of the dialect right after the word?"}
     P2 -->|"yes, postgres, the word e and a single quote"| E3["REFUSE: an escape string is not allowed, short escape string"]
     P2 -->|"yes, any other"| E4["REFUSE: a prefixed string WORD Q is not allowed, short prefixed string"]
     P2 -->|"no"| P3{"postgres, the word u, then an ampersand and a quote?"}
     P3 -->|"yes"| E5["REFUSE: a unicode escape string is not allowed, short prefixed string"]
-    P3 -->|"no"| P4["OK"]
+    P3 -->|"no"| P4["OK: the word ends where its letters, digits and underscores end"]
     M1["refuseComment of dialect, versioned"] --> M2{"mysql slash star exclamation mark?"}
     M2 -->|"yes"| E6["REFUSE: a comment is not allowed, mysql runs the text of such a comment as SQL"]
     M2 -->|"no"| E7["REFUSE: a comment is not allowed in a DIALECT statement"]
 ```
 
-`BACKSLASH_WHY` says why: for mysql, `mysql reads it as an escape`; for postgres, `postgres reads it as an escape when standard_conforming_strings is off`. A postgres server reads a backslash in a plain string as text only while `standard_conforming_strings` is on. `psqlInvocation` sets it on, but the reader does not depend on that: with the setting off, `'\''` would end the string one quote later and let a second statement through.
+`BACKSLASH_WHY` says why: for mysql, `mysql reads it as an escape`; for postgres, `postgres reads it as an escape when standard_conforming_strings is off`; for sqlite, `sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant`. A postgres server reads a backslash in a plain string as text only while `standard_conforming_strings` is on. `psqlInvocation` sets it on, but the reader does not depend on that: with the setting off, `'\''` would end the string one quote later and let a second statement through.
 
-### starWarning, nameHole, matchStatementRule, sqlRuleWarnings and sqlRuleWarning
+In sqlite a name in square brackets ends at the first `]` and has no escape, as in sqlite itself. `[a]]` is refused with `a "]" inside a name in square brackets is not allowed: sqlite has no escape for it and ends the name at the first "]"` (where SQL Server would read the name `a]`); sqlite would refuse the lone `]` after `[a]` anyway. An open square bracket with no `]` after it is refused as `the quote [ is not closed`. A blob literal `X'..'` or `x'..'` is one word: `x` in lower case and the quoted text as written, so `X'00FF'` is the word `x'00FF'`. The reader does not check that the text is hex: sqlite refuses a bad blob before it runs anything. A word that touches a double quote, a backtick or an open square bracket is a prefixed string in sqlite (`x"a"`, `a[b]`), as in the other dialects.
+
+### sqliteNameAt, quotedValue and itemValue: a single-quoted text is a value only
+
+sqlite reads a single-quoted text as a name wherever its grammar wants a name and finds a string: `select * from 'users'` reads the table `users`, `insert into notes('done') values (1)` writes the column `done`, and `select 1 'n'` names the column `n`. A rule's `*` takes one value, and a quoted string is a value, so without this check the rule `update * set done = 1 where id = *` would let the agent change any table. The reader therefore keeps a single-quoted text in sqlite only where its words show a value, and refuses it anywhere else: where sqlite reads a name, and where sqlite refuses the statement, so nothing is guessed. Three places keep a text where sqlite reads no value: `on conflict('id')`, where sqlite reads an expression and refuses the statement, the arguments of a virtual table, and a text after a table named `with` with the alias `recursive` (both below).
+
+```mermaid
+flowchart TD
+    N1["sqliteNameAt of the words"] --> N2["statementOf: the command after EXPLAIN or EXPLAIN QUERY PLAN, and for CREATE the object, with closesOf the words"]
+    N2 --> N3{"ATTACH or DETACH?"}
+    N3 -->|"yes"| N4["-1: they take only values, and the sqlite kind refuses them"]
+    N3 -->|"no"| N5["a stack of brackets, first a values bracket, then each word in turn"]
+    N5 --> N6{"which word?"}
+    N6 -->|"open bracket"| N7["push a bracket of the kind groupKind gives"]
+    N6 -->|"close bracket"| N8["pop, but never the first"]
+    N6 -->|"clauseAt is true"| N9["the clause of the top bracket is this word"]
+    N6 -->|"single-quoted, and quotedValue is false"| N10["this index: the reader refuses with SQLITE_NAME_TEXT"]
+    N6 -->|"any other"| N5
+    N7 --> N5
+    N8 --> N5
+    N9 --> N5
+    Q1["quotedValue of the word at i"] --> Q2{"a dot before or after it, or an open bracket after it?"}
+    Q2 -->|"yes"| Q3["false"]
+    Q2 -->|"no"| Q4{"an open bracket or a comma before it?"}
+    Q4 -->|"yes"| Q5["itemValue: false in names and columns, in keys when the item is the text alone, as the first word of a window, in tables but after a comma once a clause other than FROM, SET, WITH or WINDOW started, after a comma of FROM, SET, WITH or WINDOW"]
+    Q4 -->|"no"| Q6{"what is before it?"}
+    Q6 -->|"an operator mark or a word of SQLITE_VALUE_WORDS"| Q7["true"]
+    Q6 -->|"from"| Q8["true only for the FROM of IS DISTINCT FROM"]
+    Q6 -->|"into"| Q9["true only for VACUUM INTO"]
+    Q6 -->|"any other"| Q10["true only for a word of SQLITE_EITHER that keywordAt finds to be the keyword, else false: an alias, a table, a type"]
+```
+
+`SQLITE_NAME_TEXT` is `a single-quoted text is allowed only where sqlite reads a value: here sqlite reads it as a name, such as a table, a column or an alias, or refuses it; quote a name with "...", backticks or [...]`, with the short reason `string as name`. The operator marks are `=`, `<`, `>`, `!`, `+`, `-`, `*`, `/`, `%`, `|`, `&` and `~`. `SQLITE_VALUE_WORDS` are `select`, `distinct`, `all`, `where`, `having`, `on`, `limit`, `when`, `then`, `else`, `case`, `and`, `or`, `not`, `is`, `between`, `escape`, `default` and `returning`. In a list of keys (`primary key (...)`, `unique (...)`, the columns of `create index ... on t (...)`) an item is a name when the text stands alone, followed by `,`, `)`, `collate`, `asc`, `desc` or `autoincrement` (`primary key('b' autoincrement)` makes `b` the key), and a value (an index expression) when more follows. sqlite drops the brackets around a whole item, so `(('b'))` and `(('b') collate nocase)` name the column `b`: a bracket that opens an item of a list of keys and is followed, after its close, by one of those words is a list of keys too, while `(('x') || body)` is an expression. In a bracket of tables (right after `from` or `join` but not the `from` of `is distinct from`, after a comma of `from`, or right after an open bracket inside one) sqlite reads a table, a join or a query: a text right after the open bracket is a table, and so is one after a comma, until a clause word other than `from`, `set`, `with` or `window` starts a query there. So `from ('users')`, `from t, ('users')`, `from (t, 'users')` and `join ('users')` read the table `users`, while `from (select 'a', 'b')` and `from (values ('a'))` keep their values. A comma inside a bracket of values, or in `select`, `group by`, `order by`, `limit`, `values` and `returning`, starts a value.
+
+### groupKind, tableList, closesOf, nameLead and statementOf
+
+```mermaid
+flowchart TD
+    G1["groupKind of the bracket at open, in this order"] --> G2{"the word before the bracket?"}
+    G2 -->|"from but not after distinct, or join"| T1["tables"]
+    G2 -->|"a comma or an open bracket, and tableList of the bracket around it"| T1
+    G2 -->|"a comma or an open bracket in keys"| G9{"the word after its close, from closes, is a comma, a close bracket, collate, asc, desc or autoincrement?"}
+    G9 -->|"yes: a whole item in a bracket of its own"| G4["keys"]
+    G9 -->|"no, or the bracket is not closed: an expression"| G8["values"]
+    G2 -->|"using, set, or foreign key"| G3["names"]
+    G2 -->|"unique, or primary key"| G4
+    G2 -->|"over, or as in a WINDOW clause"| G5["window"]
+    G2 -->|"any other"| G6{"nameLead: the word before NAME or SCHEMA . NAME?"}
+    G6 -->|"into, references, with, recursive, a comma of WITH, or as after INSERT INTO NAME"| G3
+    G6 -->|"view, or exists in CREATE VIEW"| G3
+    G6 -->|"table, or exists in CREATE TABLE"| G7["columns"]
+    G6 -->|"on in CREATE INDEX"| G4
+    G6 -->|"any other"| G8
+    L1["tableList of a bracket"] --> L2["true when its clause is from, or it is a bracket of tables with no clause yet"]
+    S1["closesOf the words"] --> S2["the index of the close bracket of each open bracket, by a stack in one pass, none for one not closed"]
+```
+
+closesOf runs once per statement, so a statement of many brackets is read in one pass. A bracket that is not closed makes no list of keys; sqlite refuses such a statement as incomplete input.
+
+### clauseAt, keywordAt and endsValue
+
+```mermaid
+flowchart TD
+    C1["clauseAt of the word at i"] --> C2{"which word?"}
+    C2 -->|"from"| C3["true, but not after distinct"]
+    C2 -->|"with"| C4["true only before recursive, NAME as, or NAME, a bracket, as: every WITH clause starts so, also inside INSERT, and an alias named with does not"]
+    C2 -->|"window"| C5["true when as stands two words later"]
+    C2 -->|"any other"| C6["true for a word of SQLITE_CLAUSES"]
+    K1["keywordAt of a word of SQLITE_EITHER"] --> K2{"which word?"}
+    K2 -->|"any, right after a dot"| K7["false: a column or a table"]
+    K2 -->|"by"| K3["true after order, group or partition"]
+    K2 -->|"rows, range or groups after an open bracket"| K4["true"]
+    K2 -->|"like, glob, regexp or match after not"| K5["endsValue of the word before the not"]
+    K2 -->|"any other"| K6["endsValue of the word before"]
+    E1["endsValue of the word at at"] --> E2["false for none, an open bracket, a comma, an operator mark, a word of SQLITE_VALUE_WORDS, from, join or in, after which a table starts, collate, as, over after a close bracket, a word of SQLITE_EITHER that is the keyword there, else true"]
+```
+
+`SQLITE_EITHER` are `by`, `like`, `glob`, `regexp`, `match`, `offset`, `rows`, `range` and `groups`: a value starts after each of them as a keyword, but sqlite also takes each as the name of a column or a table, so `select like 'x' from t` names the column `like` with the alias `x`, while `select a like 'x' from t` compares. After `in`, `collate`, `as` and the `over` of a window (after the `)` of a call) such a word is a table, a collation, an alias or a type, or a window, so `select 1 in like 'x'`, `select 'a' collate like 'x'` and `sum(id) over like 'x'` name the column `x`, and in `cast(1 as like 'x')` the text is part of the type. A column named `over` stays a column: `select over like 'x' from t` compares. Right after a `.` such a word is always a name, never a keyword: `select t.like 'x' from t` names the column `x` and is refused, while `select t.like like 'x' from t` compares. `SQLITE_CLAUSES` are `select`, `from`, `where`, `group`, `having`, `order`, `limit`, `window`, `values`, `set`, `returning`, `with`, `union`, `intersect` and `except`. sqlite also takes `with` and `window` as column names (`select with, 'x' from t`), so clauseAt counts them only where they start a clause. A WITH clause always starts with `with recursive`, `with NAME as` or `with NAME (...) as`, and clauseAt counts a `with` by that look-ahead only, wherever it stands: a `with` inside `insert into u with c as (...), 'd' as (...)` starts one, so `'d'` there is the name of a common table and is refused, while an alias named `with` starts none (`from t as with, u, ('users')` stays a list of tables, and `('users')` is refused; `select upper(a) as with, 'b' from t` keeps the value `'b'`). A table named `with` with the alias `recursive`, written without `as`, does start one by that look-ahead: see the second place the reader cannot tell apart, below. `statementOf` skips `explain` and `explain query plan`, and for `create` skips `temp`, `temporary` and `unique` to find the object. `nameLead` gives the word before `NAME (` or `SCHEMA . NAME (`.
+
+Each place was run on node:sqlite (SQLite 3.54.1, an in-memory database): the lists `NAME_PLACES_SQLITE` and `VALUE_PLACES_SQLITE` in test/sql-reader.test.js hold every refused and every kept form. Each refused form gave the same result with its text written as a `"..."` name, or an error. Each kept form gave another result with its texts written as names, but for the arguments of ATTACH, DETACH and a PRAGMA, where a name and a value give the same, and for the two places below. The second of them is not in those lists; it was run on the same SQLite, and the test "sqlite, a known limit" in test/sql-reader.test.js pins it, so a change to the reader there must also change this text and docs/kinds/sqlite.md.
+
+Two places the reader cannot tell apart. The first is the arguments of `create virtual table ... using MODULE(...)`. The module reads them its own way: fts5 takes `fts5('a')` as the column `a` and `content = 'users'` as the table `users`. The reader keeps them, and a `*` there gets `MODULE_HOLE_WARNING` (see moduleHole below). The second is rare: clauseAt takes a `with` that is followed by `recursive` as the start of a WITH clause. So for a table that is literally named `with`, given the alias `recursive` without `as`, in a FROM list (`select * from with recursive, orders, ('users')`), a bracket after one or more other tables of the list is read as values and its single-quoted text is kept, while sqlite reads it as a table name (here the table `users`). It matters only for a rule that holds the words `with recursive` and, after one or more other tables, a `*` in a bracket; docs/kinds/sqlite.md says not to write such a rule. With `as recursive`, or with the text right after the first comma, the reader refuses the text.
+
+### starWarning, nameHole, moduleHole, matchStatementRule, sqlRuleWarnings and sqlRuleWarning
 
 ```mermaid
 flowchart TD
@@ -9429,6 +9631,10 @@ flowchart TD
     H1["nameHole of rule words"] --> H2{"a star word right after from, join, into, update, table or describe, NAME_PLACES?"}
     H2 -->|"yes"| H3["true: only a name can stand there, and a star takes a value, so the rule can never match"]
     H2 -->|"no"| H4["false"]
+    O1["moduleHole of rule words"] --> O2{"a star word after using NAME and an open bracket?"}
+    O2 -->|"yes"| O3["true: a sqlite module reads its arguments its own way"]
+    O2 -->|"no"| O4["false"]
+    P1["ruleStatement of rule words"] --> P2["the words as a statement: a hole is the value 0, backslash star the SQL star, the three dots left out"]
     M1["matchStatementRule of words, rule, dialect"] --> M2{"isRegexRule?"}
     M2 -->|"yes"| M3["matchRuleDetail: the pattern on the words joined by single spaces, the whole of it, at most 1000 characters"]
     M2 -->|"no"| M4["matchSqlWords of the words and splitRule of the rule, see the next diagram"]
@@ -9437,16 +9643,16 @@ flowchart TD
     W2 --> W3{"isRegexRule?"}
     W3 -->|"yes"| W4["ruleWarning: this pattern can be very slow on some inputs, when it is"]
     W4 --> W9["then WIDE_WARNING when widePattern of regexSource of the rule"]
-    W3 -->|"no"| W5["STAR_WARNING when starWarning of splitRule of it, then NAME_HOLE_WARNING when nameHole of it"]
+    W3 -->|"no"| W5["STAR_WARNING when starWarning of splitRule of it, then NAME_HOLE_WARNING when nameHole of it, then for sqlite MODULE_HOLE_WARNING when moduleHole of it, then SQLITE_RULE_NAME_WARNING when sqliteNameAt of ruleStatement of it is not -1"]
     W9 --> W8["allow[N]: the warning, for each warning of each rule, in order"]
     W5 --> W8
 ```
 
-`STAR_WARNING` is `"*" matches one value here (a number or a quoted string); write \* for the SQL star`. `NAME_HOLE_WARNING` is `"*" after FROM, JOIN, INTO, UPDATE, TABLE or DESCRIBE matches one value, never a name, so this rule can never match; write the name, or use a regex(...) rule`. A rule that holds no warning gives no line, and the rule still works.
+`STAR_WARNING` is `"*" matches one value here (a number or a quoted string); write \* for the SQL star`. `NAME_HOLE_WARNING` is `"*" after FROM, JOIN, INTO, UPDATE, TABLE or DESCRIBE matches one value, never a name, so this rule can never match; write the name, or use a regex(...) rule`. In sqlite the reader refuses a single-quoted text after these words (see sqliteNameAt), so such a rule never matches there either. `MODULE_HOLE_WARNING` is `"*" in the brackets after USING of CREATE VIRTUAL TABLE matches one value, but the module reads its arguments its own way and may take a quoted text there as a name (fts5 reads content = 'users' as a table); write each argument, or use a regex(...) rule`, for sqlite only. `SQLITE_RULE_NAME_WARNING` is `a single-quoted text in this rule stands where sqlite reads a name (a table, a column or an alias), and the reader refuses a statement with it, so this rule can never match; quote the name with "...", backticks or [...]`, for sqlite only: `select \* from 'orders' where id = *` and `select count(\*) 'n' from orders` get it. A rule that holds no warning gives no line, and the rule still works.
 
 #### matchSqlWords and valueLength: a star is one value
 
-In the two SQL kinds a `*` hole matches one value, so that `where id = *` cannot be filled with a name such as `id`, which is true for every row. The reader splits `-1` into two words and `1.5` into three, so a hole takes 1 to 4 words. It never tries a shorter number than the longest: where the rule words after a hole could also be read as part of a number (`limit * . *`), the longest reading is the only one, and it cannot allow more than the rule says. Every other kind keeps `matchWords`, where a star is one word.
+In the SQL kinds a `*` hole matches one value, so that `where id = *` cannot be filled with a name such as `id`, which is true for every row. The reader splits `-1` into two words and `1.5` into three, so a hole takes 1 to 4 words. A sqlite blob literal (`x'00ff'`) is one word and one value, like a string; a name in square brackets is never a value. Only the sqlite reader gives a word that starts with `x'`: the other dialects refuse it as a prefixed string. It never tries a shorter number than the longest: where the rule words after a hole could also be read as part of a number (`limit * . *`), the longest reading is the only one, and it cannot allow more than the rule says. Every other kind keeps `matchWords`, where a star is one word.
 
 ```mermaid
 flowchart TD
@@ -9473,7 +9679,7 @@ flowchart TD
 flowchart TD
     V1["valueLength of the words at at"] --> V2{"the word?"}
     V2 -->|"none"| Z["0"]
-    V2 -->|"starts with a single quote, a string"| V3["1"]
+    V2 -->|"starts with a single quote, a string, or with x and a single quote, a sqlite blob"| V3["1"]
     V2 -->|"a minus or a plus sign"| V4{"signStarts: at the start, or after a punctuation mark that is not a closing bracket?"}
     V4 -->|"no, after a name, a value, a string or a closing bracket: the operator"| Z
     V4 -->|"yes"| V5["the digits are looked for one word on"]
@@ -9540,7 +9746,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    N1["plainName of a word"] --> N2{"starts with a double quote or a backtick?"}
+    N1["plainName of a word"] --> N5{"starts with an open square bracket and is longer than one character?"}
+    N5 -->|"yes, a sqlite name in square brackets"| N6["without the brackets, lower-cased, nothing made single as there is no escape"]
+    N5 -->|"no, a lone open square bracket is the postgres mark"| N2{"starts with a double quote or a backtick?"}
     N2 -->|"yes"| N3["without the quotes, a doubled quote made single, lower-cased"]
     N2 -->|"no"| N4["the word"]
     F1["calledFunction of words, names, prefixes"] --> F2["each word followed by an open bracket, in order: NAME, its plainName"]
@@ -9557,6 +9765,8 @@ flowchart TD
     P1["hasPair of words, firsts, seconds"] --> P2["true when a word of firsts is directly followed by a word of seconds"]
 ```
 
+sqlite calls a function named in square brackets as it calls one named plainly, so a call of the function `load_extension` written with its name in square brackets and one quote-delimited argument is still a call of `load_extension` for `calledFunction`, and a call of `readfile` with the schema `main` and both names in square brackets is one of `main.readfile`.
+
 ### Short reasons in the log
 
 | Short reason | When it is given |
@@ -9568,18 +9778,20 @@ flowchart TD
 | `comment` | two dashes, slash star, or for mysql a hash sign |
 | `dollar quote` | postgres dollar-quoted text |
 | `dollar sign` | any other dollar outside a quote |
-| `unterminated quote` | a quote that is not closed |
+| `unterminated quote` | a quote, or a sqlite open square bracket, that is not closed |
+| `bracket in name` | a sqlite name in square brackets followed right away by another `]`, as in `[a]]` |
 | `escape string` | a postgres `E'...'` string |
-| `prefixed string` | a word touching a quote (`B'`, `X'`, `N'`, `_utf8'`), or `U&'...'` |
-| `character not allowed` | a backtick in postgres, any character beyond ASCII outside a quote |
-| `more than one statement` | a `;` that is not the last word |
+| `prefixed string` | a word touching a quote (`B'`, `X'` but a sqlite blob, `N'`, `_utf8'`, in sqlite also `a[`), or `U&'...'` |
+| `character not allowed` | a backtick in postgres, `@`, `:` or `#` in sqlite, any character beyond ASCII outside a quote |
+| `more than one statement` | a `;` that is not the last word, or in sqlite a line of only `go` or `/` |
 | `empty statement` | nothing but spaces and one `;` |
 | `client command` | a mysql statement that starts with a word of the mysql client |
 | `rest not last` | a rule with three dots that are not its last word |
+| `string as name` | in sqlite, a single-quoted text where sqlite reads a name or refuses it (see sqliteNameAt) |
 
 ## src/kinds/engines/sql-service.js
 
-What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `fixedRefusal`, `program`, `invocation`, the notes, the tool name, and for mysql `clientFamily`, which open calls before the TLS check, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind.
+What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `fixedRefusal`, `program`, `invocation`, the notes, the tool name, and for mysql `clientFamily`, which open calls before the TLS check, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow` and `writesData` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and refuses a write on a read-only target the same way.
 
 ### validate: checkDbHost, checkDbName, checkReadOnly and checkSqlAllow
 
@@ -10013,6 +10225,257 @@ flowchart TD
 | `server object` | CREATE, ALTER, DROP or RENAME of a server object |
 | `server function` | a call of `load_file`, `sys_exec`, `sys_eval`, `sys_get` or `sys_set` |
 | `waiting function` | a call of one of `WAIT_FUNCTIONS` |
+
+## src/kinds/sqlite/index.js
+
+The `sqlite` kind: key `sqlite`, no flag (its targets are chosen with the picker or `--all`, and `ksproxy check sqlite NAME ...` names it by its key), label `sqlt`, word `sqlite`, tool `sqlite_query { target, query, timeout_seconds? }`. It is brokered and has `tunnelRuns`: a file is on this machine, or on the last server of a `tunnel` route, where `sqlite3` runs through `tunnel.run` of the core (see `src/kinds/engines/tunnel.js`). There is no credential, so it has no `secrets`, no `hiddenForms` and no `secretFiles`, and its `sample` is empty: `ksproxy init` writes no sqlite target (`sampleInventory` leaves it out). It is not built by `sqlServiceKind`, which is for a host, a password and TLS, but it uses the SQL reader with the `sqlite` dialect and `checkReadOnly`, `checkSqlAllow` and `writesData` of `src/kinds/engines/sql-service.js`.
+
+The agent's statement goes to `sqlite3` on standard input only, exactly as written: no `BEGIN`, `COMMIT`, `;` or newline is added (the owner's decision). `sqlite3` runs a last statement that has no `;` and no newline when its input ends (checked on 3.50.4). No command line holds a word of the statement: on this machine the arguments are `sqliteArgs`, on a server the words are `remoteWords`, each from the kind or the inventory.
+
+### The inventory: validate, checkFile and tunnelProblem
+
+```mermaid
+flowchart TD
+    V1["validate of an entry, which the core gave without tunnel and maxOutputKiB"] --> V2["checkKeys: name, file, readOnly, description, allow, review"]
+    V2 -->|"another key"| E0["ERROR: unknown key KEY"]
+    V2 --> F1{"checkFile: a text, a slash first, then only letters, digits, underscore, dot, slash and dash?"}
+    F1 -->|"no"| E1["ERROR: file: must be an absolute path of letters, digits, underscore, dot, slash and dash"]
+    F1 -->|"yes"| F2{"a part between two slashes is two dots?"}
+    F2 -->|"yes"| E2["ERROR: file: must not have a two-dot part"]
+    F2 -->|"no"| R1["checkReadOnly: true when absent, else a boolean, or ERROR: readOnly: must be true or false"]
+    R1 --> A1["checkSqlAllow with the sqlite dialect: never any, each word rule split by the reader, else ERROR: allow or allow N"]
+    A1 --> A2["checkReview without programs, a programs list is an ERROR"]
+    A2 --> A3["OK: kind sqlite, name, file, readOnly, description or empty, allow, review"]
+    A3 --> T1{"the entry had a tunnel, a file on a server?"}
+    T1 -->|"no"| T2["a file of this machine, read-only, or read-write with readOnly false"]
+    T1 -->|"yes"| T3{"tunnelProblem: readOnly is false?"}
+    T3 -->|"yes"| E3["ERROR: KIND NAME: tunnel: READ_WRITE_TUNNEL"]
+    T3 -->|"no"| T4["OK: the core keeps the route beside the target, never in it, and the file is read-only"]
+```
+
+- `READ_WRITE_TUNNEL` reads `"readOnly": false cannot be used through a tunnel: a statement cut short on its way to the server would still run, so a file on a server is read-only`. The statement reaches `sqlite3` on the server over the standard input of ssh; when the connection breaks in the middle of it, `sqlite3` gets the end of its input and runs the part it received, so `delete from t where id = 5` could run as `delete from t`. The owner chose to refuse writes on a server rather than add any text around the statement. On this machine the whole statement is written to the pipe before it is closed.
+- The exact errors of checkFile, with WHERE such as `sqlite "shop"`: `WHERE: file: must be an absolute path of letters, digits, "_", ".", "/" and "-"` for a value that is not a text, does not start with `/` or holds another character, and `WHERE: file: must not have a ".." part`.
+- The file holds only plain characters, so each shell on the way to a server reads it as it is written, and `runArgs` accepts it as a word. It cannot be a URI (`file:` needs a colon) or `:memory:`, and it never starts with a dash. A missing file is created by `sqlite3` on a read-write target, and fails on a read-only one.
+
+### decide and localProblem
+
+```mermaid
+flowchart TD
+    D1["decide of the target, the query and env"] --> G1{"the target is recorded onServer, a file on a server, or marked so by forCheck?"}
+    G1 -->|"yes: the file is the server's, and no guard of this machine applies"| D2
+    G1 -->|"no: a file of this machine"| G2["localProblem of the target and env"]
+    G2 --> G3["fileProblem of the file and guardOf of the protected list of the record, or of an empty list when it has none, as the local kind does: ksproxy's own folders are always in it"]
+    G3 -->|"a problem"| R0["REFUSE: file cannot be resolved: FILE, short unresolvable file, or OWN_FILES, short ksproxy files, never reviewed"]
+    G3 -->|"null"| D2["readStatement with the sqlite dialect"]
+    D2 -->|"throws"| R1["REFUSE: the reader's reason and short text, never reviewed"]
+    D2 --> S1["sqliteRefusal of the text as written and the words, drawn below"]
+    S1 -->|"a refusal"| R2["REFUSE: its reason and short text, never reviewed"]
+    S1 -->|"null"| D3{"readOnly is not false, and writeWord gives a word: the first word when writesData says the words write, else a call of optimize, one of WRITE_FUNCTIONS?"}
+    D3 -->|"yes"| R3["REFUSE: WORD can change data or the schema, and this target is read-only, short read-only target"]
+    D3 -->|"no"| D4["decide of the allowlist with the words, the allow list and match, matchStatementRule with the sqlite dialect"]
+    D4 --> D5["OK: the decision with the words as argv: allowed with its rule, or not on allowlist, unmatched, for the reviewer"]
+```
+
+- A file of this machine is checked again on every call, as `open` checked it, so a file swapped after `start` for a link to a protected path, or for a link that leads nowhere, is refused at the next call with the guard's text, and `sqlite3` does not run. `perform` and `probe` check it once more right before the run (see below), since a review can wait between `decide` and the run.
+- Every target is guarded but one whose record says `onServer`, which `record` writes for a file on a server only. A target with neither the mark nor a list is guarded with an empty list, so ksproxy's own folders are refused there too. `ksproxy check` decides on the target that `forCheck` gives (below), so it guards as `start` does.
+
+### sqliteRefusal and nameIn
+
+```mermaid
+flowchart TD
+    S1["sqliteRefusal of the text as written and the words"] --> S2{"a line, split at each CR and LF, whose first character after spaces and tabs is a dot?"}
+    S2 -->|"yes"| R1["REFUSE: a line that starts with a dot is a command of the sqlite3 client, not SQL, short dot command"]
+    S2 -->|"no"| S3{"an unquoted word attach or detach?"}
+    S3 -->|"yes"| R2["REFUSE: WORD opens or closes another database file, short attach"]
+    S3 -->|"no"| S4{"an unquoted word vacuum?"}
+    S4 -->|"yes"| R3["REFUSE: vacuum rewrites the database file, and VACUUM INTO writes a new file, short vacuum"]
+    S4 -->|"no"| S5{"setsPragma: the word pragma, then an equals sign or an open bracket after it?"}
+    S5 -->|"yes"| R4["REFUSE: a PRAGMA with a value can change the database or how sqlite3 reads it, PRAGMA NAME alone is left to the rules, short pragma"]
+    S5 -->|"no"| S6{"calledFunction: one of FILE_FUNCTIONS followed by an open bracket, by its plain name, alone or after its schema?"}
+    S6 -->|"yes"| R5["REFUSE: the function NAME reads or writes files, or loads code, on the machine where sqlite3 runs, short file function"]
+    S6 -->|"no"| S7{"the first word whose nameIn is a name of ANYWHERE, in any place, any quotes and any letter case?"}
+    S7 -->|"a file name"| R6["REFUSE: NAME reads or writes files, or the raw pages of the database file, short file function"]
+    S7 -->|"a query name"| R7["REFUSE: NAME runs or prepares SQL given as text, which these checks and the rules never see, short query function"]
+    S7 -->|"a pragma name"| R8["REFUSE: NAME runs a PRAGMA that can write to the database, short pragma"]
+    S7 -->|"none"| N1["null"]
+    I1["nameIn of a word"] --> I2{"in single quotes?"}
+    I2 -->|"yes"| I3["the text inside, a doubled quote made single, in lower case: sqlite takes a string where only a name can stand"]
+    I2 -->|"no"| I4["plainName: without double quotes, backticks or square brackets, in lower case"]
+```
+
+- None of the refusals before the rules has `unmatched`, so no rule, `regex(...)` rule, reviewer or `ksproxy check` gets past them.
+- `FILE_FUNCTIONS`, refused when called, are the functions without a table form that read or write files, run a program or load code: `load_extension`, `readfile`, `writefile`, `edit`, `fts3_tokenizer`, `zipfile_cds` and `realpath`. `-safe` blocks most of them too, but not `realpath`. A column of the same name is not a call.
+- `ANYWHERE` holds the names refused wherever they stand, with their short text. A table function takes its arguments through hidden columns as well as in brackets, so it needs no brackets: on 3.50.4 and 3.51.0, with `-safe` and `-readonly`, `select name, data from fsdir where path = 'FILE'` printed the file and `select name, data from zipfile where z = 'ZIP'` printed a member. File names (`file function`): `fsdir` (lists folders and reads files), `zipfile` (reads and writes zip files, also as `create virtual table t using zipfile(...)` and as an aggregate), `sqlite_dbpage` (reads and writes the raw pages of the database file), `sqlite_dbdata` and `sqlite_dbptr` (read the raw pages, deleted rows included). Query names (`query function`): `bytecode` and `tables_used` (prepare the statement given as text, in brackets or through the hidden column `stmt`; preparing `pragma writable_schema = 1` set it, which defeats the pragma refusal), `sha3_query` and `sha1_query` (run the query given as text and give its hash; a function inside the text, such as `fsdir`, would pass these checks). A pragma name (`pragma`): `pragma_optimize`, the table form of `PRAGMA optimize`, which can run ANALYZE: `select count(*) from pragma_optimize(65538)` created `sqlite_stat1` in a writable file.
+- A name counts in any form: a call, a table, after a schema, in double quotes, backticks, square brackets or single quotes (sqlite reads `from 'sqlite_master'` as the table, checked on 3.50.4), in any letter case, in a view, a subquery or a write. A string with exactly such a name is refused as well, which costs nothing. The reader already refuses a single-quoted text where sqlite reads a name (see sqliteNameAt in `src/kinds/engines/sql.js`), so `select * from 'fsdir'` gets `string as name` before nameIn sees it; nameIn still reads single quotes for the places the reader keeps, such as the arguments of a virtual table.
+- Every module and function of `sqlite3` was judged as in "The judged modules and functions" below.
+- The dot line is checked on the text as written, every line, after the reader accepted it: the reader reads `.shell id` as words. `-safe` alone is not trusted: on 3.50.4 `.trace FILE` passes `-safe` and creates the file. sqlite3 3.50.4 takes a dot command only at the very start of a line, but a line with blanks before the dot is refused too, and so is such a line inside a quoted string.
+- A word counts only unquoted: `"attach"` is a name. `explain attach ...` and `explain pragma x = 1` are refused, since the word is anywhere in the statement; some pragmas act while the statement is prepared.
+- A `PRAGMA name` alone, or a `pragma_NAME(...)` table, is left to the rules. On a read-only target `-readonly` stops a pragma that would write; `PRAGMA name(value)` is refused even for a pragma that only reads, such as `table_info`, for which `select * from pragma_table_info('t')` is the way.
+- `writesData` refuses `REPLACE INTO`, `INSERT OR REPLACE`, an upsert (`INSERT ... ON CONFLICT DO UPDATE`), and a `WITH` or `EXPLAIN` that holds a write, through its first word, `into` followed by a name, or its nested words. `writeWord` adds a call of `optimize`, which merges a full-text index from a `select` (`select optimize(ft) from ft`). `-readonly` is the second layer: the library refuses every write.
+
+### The judged modules and functions
+
+Every virtual-table module and every function of `sqlite3` 3.50.4 and 3.51.0, and of 3.39.4 and 3.49.1 for the names those add, was judged by one question: does it touch files, run SQL given as text, write outside the database, or load code? A module that the client was not built with cannot appear, since `load_extension` is refused.
+
+| Name | Verdict | Reason |
+| --- | --- | --- |
+| `fsdir` | refused anywhere, `file function` | lists folders and reads files, also through its hidden columns `path` and `dir` |
+| `zipfile` | refused anywhere, `file function` | reads and writes zip files, also through its hidden column `z`, `create virtual table` and as an aggregate |
+| `sqlite_dbpage` | refused anywhere, `file function` | reads and writes the raw pages of the database file |
+| `sqlite_dbdata`, `sqlite_dbptr` | refused anywhere, `file function` | read the raw pages of the database file, deleted rows included |
+| `bytecode`, `tables_used` | refused anywhere, `query function` | prepare SQL given as text, also through the hidden column `stmt`; preparing some pragmas sets them |
+| `sha3_query`, `sha1_query` | refused anywhere, `query function` | run SQL given as text |
+| `pragma_optimize` | refused anywhere, `pragma` | runs `PRAGMA optimize`, which can run ANALYZE and write the statistics tables |
+| `load_extension`, `readfile`, `writefile`, `edit`, `fts3_tokenizer`, `zipfile_cds`, `realpath` | refused when called, `file function` | load code, read or write a file, run an editor, register a tokenizer by a pointer, read the directory of a zip file, resolve a path |
+| `optimize` | refused on a read-only target, `read-only target` | merges a full-text index inside the database |
+| the other `pragma_NAME` tables | allowed | sqlite makes a table of each pragma that gives a result; its argument is the pragma's own argument for those that only read (`table_info`, `index_list`, `integrity_check` and the like), and only the schema for a setter such as `journal_mode`, whose table then only reads |
+| `json_each`, `json_tree`, `generate_series`, `completion`, `dbstat`, `sqlite_stmt` | allowed | rows of a value, a series, completion words, page statistics, the statements of this connection |
+| `fts1` to `fts5`, `fts3tokenize`, `fts4aux`, `fts5vocab`, `rtree`, `rtree_i32`, `geopoly` | allowed | index tables inside the database; making one is a write |
+| the core, math, date, text, JSON, number, hash, encoding and random functions (`abs` to `zeroblob`, `json_*`, `decimal_*`, `ieee754_*`, `sha1`, `sha3`, `base64`, `uuid`, `regexp` and the like) | allowed | give a value from values |
+| the full-text and spatial helpers (`bm25`, `highlight`, `snippet`, `matchinfo`, `offsets`, `fts5`, `geopoly_*`, `rtreecheck` and the like) | allowed | read an index or give a value |
+| `sqlar_compress`, `sqlar_uncompress`, `lsmode`, the `shell_*` helpers, `sqlite_version`, `sqlite_source_id`, `sqlite_compileoption_*` | allowed | text and facts, no file |
+| `sqlite_log`, `icu_load_collation`, `usleep`, `unknown` | allowed | writes only to a log that the refused `.log` opens; adds a collation to this connection; waits until the time limit; gives NULL |
+
+### Short reasons in the log
+
+| Short reason | When it is given |
+| --- | --- |
+| `dot command` | a line whose first character after blanks is `.` |
+| `attach` | the word `attach` or `detach` |
+| `vacuum` | the word `vacuum`, with or without `into` |
+| `pragma` | the word `pragma` with `=` or `(` after it, or the name `pragma_optimize` in any place |
+| `file function` | a call of one of `FILE_FUNCTIONS`, or a file name of `ANYWHERE` in any place |
+| `query function` | a query name of `ANYWHERE` in any place: `bytecode`, `tables_used`, `sha3_query`, `sha1_query` |
+| `read-only target` | `writesData`, or a call of `optimize`, on a target that does not say `"readOnly": false` |
+| `ksproxy files` | a file of this machine that is now, or now lies inside, a protected path |
+| `unresolvable file` | a file of this machine that is now a link that cannot be resolved |
+
+### open, guardOf and fileProblem
+
+```mermaid
+flowchart TD
+    O1["open of the target and the context"] --> O2{"the context has a tunnel, a file on a server?"}
+    O2 -->|"yes"| K1["OK: no extras, nothing runs here: the trial ran the doctor check on the server before open"]
+    O2 -->|"no"| O3{"secretFilesProblem: another inventory file could not be read?"}
+    O3 -->|"yes"| F0["FAIL: that text, as the local kind says it"]
+    O3 -->|"no"| P0["guardOf of sessionProtected of the secretFiles of every inventory, and env: protectedPaths, the root state and configuration folders and each secret file of any inventory, as written and by real path"]
+    P0 --> P1["fileProblem of the file and those paths"]
+    P1 --> P2{"realish of the file gives null: a link that leads nowhere, a loop, or a folder this user cannot read?"}
+    P2 -->|"yes"| F1["FAIL: file cannot be resolved: FILE, short unresolvable file in decide"]
+    P2 -->|"no"| P4{"for one of the paths: the file as resolved is it or inside it, the real file is it or inside it, or it lies inside the real file?"}
+    P4 -->|"yes"| F2["FAIL: OWN_FILES, ksproxy's own files are off limits, the text of the local guard, short ksproxy files in decide, and nothing runs"]
+    P4 -->|"no"| O4["resolveProgram of sqlite3Bin"]
+    O4 -->|"an error"| F3["FAIL: its text: not found on PATH, not an executable file, or inside ksproxy's own folders"]
+    O4 --> O5["runClient of the program with -init /dev/null --version, VERSION_MS 5 seconds, 4 KiB, HOME in the empty folder, the signal of open, no input"]
+    O5 --> O6["versionProblem of the result, not remote"]
+    O6 -->|"a text"| F4["FAIL: that text, the target is skipped: SKIPPED at start, FAIL in doctor"]
+    O6 -->|"null"| K2["OK: the program as an extra"]
+```
+
+- The guard is the one of local targets: `rootStateDir` and `configDir` (every project, never the temporary state folder of `doctor`), every kubeconfig and every secret file that any inventory names, the extra CA files of every inventory, and the files of `--extra-ca-file`, which `start` and `doctor` add to `secretFiles` as they add them for local targets. The text is the local guard's, `ksproxy's own files are off limits`. The file itself holds no secret, so it is in no `secretFiles`.
+- The guard runs at `start` and at `doctor`, which opens the target the same way, and again through `localProblem` in `decide`, `perform` and `probe`, with the protected list of the record, or an empty list for a target without one (`ksproxy check`, which opens nothing). `fileProblem` gives `{ reason, short }`: `open` says the reason, `decide` refuses with both, `perform` answers with the reason and exit code 1, `probe` says down.
+- `-init /dev/null` comes first in the version check too: `sqlite3` reads `~/.sqliterc` before it prints its version. On 3.50.4 a `.sqliterc` in the folder that `HOME` names was not read at all, so `HOME` does not decide which file is read; `-init /dev/null` does.
+- The kind uses no TLS: `sqlite3` reads a file, here or through ssh on a server, and connects to no service. So `open`, `openingMessage` and `doctor` never read `ctx.extraCaBundle`, which the core gives every kind, the trial of a target on a server included.
+
+### versionProblem, sqliteNotFound, versionOf, newEnough and failureText
+
+```mermaid
+flowchart TD
+    V1["versionProblem of the result, remote and the signal"] --> V2{"timed out, or stopped by the signal?"}
+    V2 -->|"yes"| T1["the version check of sqlite3 timed out, or stopped"]
+    V2 -->|"no"| V3{"remote, exit code 127, and sqliteNotFound: the first line of stderr names sqlite3 and says not found?"}
+    V3 -->|"yes"| T2["NOT_ON_SERVER: sqlite3 was not found on the server"]
+    V3 -->|"no"| V4{"exit code not 0?"}
+    V4 -->|"yes"| T3["failureText: the first line of stderr, cleaned by shown and cut to 160 characters, or sqlite3 --version exited with code N when there is none"]
+    V4 -->|"no"| V5["versionOf of stdout, trimmed: digits, a dot, digits, any more dot and digits, then a space or the end"]
+    V5 --> V6{"a version, and newEnough: a major above 3, or 3 with a minor of 37 or more?"}
+    V6 -->|"yes"| N1["null: -safe is there"]
+    V6 -->|"no"| T4["sqlite3 3.37 or later is needed for -safe, found VERSION, or found no version"]
+```
+
+`-safe` came with sqlite3 3.37. On a server the version check runs in the `doctor` hook, which is the trial before `open`; a code 255 there is a failed route, which the trial names itself (`the route failed: ...`). A code 127 whose first line does not both name `sqlite3` and say `not found` is another program's, such as a jump server without `ssh` (`bash: line 1: ssh: command not found`), or the program's own, such as a `sqlite3` that cannot load its libraries (`sqlite3: error while loading shared libraries: ...`): failureText shows that line, and the text never says that `sqlite3` is missing when it is not known. bash (`bash: line 1: sqlite3: command not found`), dash (`sh: 1: sqlite3: not found`) and zsh (`zsh:1: command not found: sqlite3`) all say both.
+
+### sqliteArgs, remoteWords, runSqlite, perform, probe and downMessage
+
+```mermaid
+flowchart TD
+    A1["sqliteArgs of the target"] --> A2["FIXED_ARGS: -init /dev/null -safe -bail -batch, then -readonly unless readOnly is false, then the file"]
+    A3["remoteWords of the target"] --> A4["sqlite3, then sqliteArgs: every word from the kind or the inventory, none from the agent"]
+    R1["runSqlite of the target, the opened entry, the input, env, timeoutMs, maxBytes and the signal"] --> R2{"the opened entry has a tunnel?"}
+    R2 -->|"yes, a file on a server"| R3["tunnel.run of remoteWords with the input on standard input, the time limit, the read limit and the signal"]
+    R3 --> R4{"the run timed out or was stopped?"}
+    R4 -->|"yes"| R5["its result with an empty stderr"]
+    R4 -->|"no"| R6["its result, as it is"]
+    R2 -->|"no, a file here"| R7["runClient of the program of open with sqliteArgs, the input on standard input, HOME in the empty private folder"]
+    P1["perform of the target, the decision, env, timeoutMs, maxBytes, signal, input and opened"] --> P0{"no tunnel, and localProblem of the target and env gives a problem?"}
+    P0 -->|"yes"| P3["exit code 1, no stdout, stderr: the reason, then sqlite3 did not run"]
+    P0 -->|"no"| P2["runSqlite with the query exactly as the agent sent it, nothing added"]
+    Q1["probe of the target, env and opened"] --> Q0{"no tunnel, and localProblem gives a problem?"}
+    Q0 -->|"yes"| Q6["the guard's reason as the state: downMessage gives it as it is, such as ksproxy's own files are off limits"]
+    Q0 -->|"no"| Q2["runSqlite of select 1, PROBE_MS 10 seconds, 16 KiB, no signal"]
+    Q2 --> Q3{"exit code 0?"}
+    Q3 -->|"yes"| Q4["up"]
+    Q3 -->|"no"| Q5["down: downMessage gives select 1 did not answer, then backMessage select 1 answers again"]
+```
+
+- A run on a server that the time limit or the signal stopped has `RUN_FAILED` as its stderr, which names a failed route; the answer already says `timed out after Ns` first, so that text is dropped. A run that failed on its own keeps it.
+- After a review the decision holds only the words, so `perform` gives `sqlite3` the query as sent: the same text the reader read.
+- `perform` and `probe` run the guard of a file of this machine once more right before the run, since a review can wait between `decide` and `perform`, and a probe runs every health round. A refused file never reaches `sqlite3`: a read-write `sqlite3` would create a missing file at the end of a link.
+- `-bail` stops at the first error, `-batch` keeps the client from waiting for a terminal, `-safe` blocks most of the dot commands and functions that reach files, programs or other databases. The probe runs every health round of `start` (30 seconds by default); on a server it is one ssh run over the shared connection, and with jumps a login on every hop after the first server. `downMessage(target, state)` gives the DOWN line: `select 1 did not answer` for the state `down`, else the state, which is the guard's reason for a file here; a file here that the guard refuses is never given to `sqlite3`.
+
+### doctor and checkVerdict
+
+```mermaid
+flowchart TD
+    D1["doctor of opened, env, timeoutMs and the signal: the check of ksproxy doctor, and the trial of a file on a server, before open"] --> D2{"opened has a tunnel?"}
+    D2 -->|"yes"| D3["tunnel.run of sqlite3 -init /dev/null --version, the time limit, 16 KiB, the signal, no input"]
+    D3 --> D4["versionProblem of the result, remote"]
+    D4 -->|"a text"| F1["FAIL: that text. The trial makes it the SKIPPED line, unless the route failed"]
+    D4 -->|"null"| D5
+    D2 -->|"no, the program comes from open"| D5["runSqlite of select 1 with the time limit, 16 KiB and the signal"]
+    D5 --> C1["checkVerdict of the result"]
+    C1 --> C2{"timed out or stopped?"}
+    C2 -->|"yes"| F2["FAIL: timed out, or stopped"]
+    C2 -->|"no"| C3{"exit code 0?"}
+    C3 -->|"no"| F3["FAIL: failureText: the first line of stderr, or sqlite3 exited with code N"]
+    C3 -->|"yes"| C4{"stdout trimmed is 1?"}
+    C4 -->|"yes"| K1["OK: select 1 answered"]
+    C4 -->|"no"| F4["FAIL: sqlite3 gave an answer that was not as expected"]
+```
+
+`select 1` fails on a missing file of a read-only target and on a file that is not a database, so the check proves that `sqlite3` can read the file. There is no secret, so a detail hides nothing; it is cleaned by `shown` of `src/kinds/engines/doctor.js`.
+
+### The session: record, forCheck, hint, openingMessage, ruleWarnings, the tool and agentSection
+
+```mermaid
+flowchart TD
+    R1["record of opened, env, secretFiles and reviewed"] --> R2["the validated target without its review settings, state up, review true when reviewed, and for a file of this machine, an opened entry without a tunnel, the program and protected: sessionProtected of the secretFiles and env, else onServer true"]
+    C1["forCheck of the inventory target, env, secretFiles, secretFilesProblem and route, for ksproxy check"] --> C2{"route is not null, a file on a server?"}
+    C2 -->|"yes"| C3["the target with onServer true, as record marks it: no guard of this machine, also when secretFilesProblem is set, as open"]
+    C2 -->|"no"| C4{"secretFilesProblem is set?"}
+    C4 -->|"yes"| C5["refusal: the problem, cannot read FILE to protect the files it names"]
+    C4 -->|"no"| C6["the target with protected: sessionProtected of the secretFiles and env, the list of record"]
+    H1["hint"] --> H2{"a description?"}
+    H2 -->|"yes"| H3["the file, a dash and the description"]
+    H2 -->|"no"| H4["the file"]
+    O1["openingMessage"] --> O2["the file, then read-only, or read-write when readOnly is false. start adds the route"]
+    W1["ruleWarnings"] --> W2["sqlRuleWarnings of the allow list with the sqlite dialect"]
+    T1["tool: sqlite_query, nameKey target, detailKey query, a string"] --> T2["toolBullet: run one allowlisted SQL statement on a SQLite target, and the cutHint of postgres and mysql"]
+    N1["agentSection"] --> N2["the heading SQLite target and the name, then a dash and the description when there is one"]
+    N2 --> N3["the tool, the allowed statements, one statement of plain SQL with no parameter and no line that starts with a dot, a single-quoted text is a value only, how a rule is written"]
+    N3 --> N4{"readOnly is false?"}
+    N4 -->|"yes"| N5["the user allowed changes on this target"]
+    N4 -->|"no"| N6["read-only: sqlite3 opens the file read-only, a statement that changes data or the schema is refused"]
+    N5 --> N7["never allowed: dot lines, ATTACH and DETACH, VACUUM, a PRAGMA with a value, PRAGMA NAME alone left to the rules as some act, the FILE_FUNCTIONS, the names of ANYWHERE wherever they stand, then the output limit"]
+    N6 --> N7
+    N7 --> N8{"reviewed?"}
+    N8 -->|"yes"| N9["REVIEWED"]
+    N8 -->|"no"| N10["nothing more"]
+```
+
+A file on a server has no program and no protected list in its record, only `onServer: true`, and nothing of its route: the core keeps the route outside the target. The protected list of a file of this machine is written to `session.json` with the record, as the local kind writes its own.
+
+`ksproxy check` has no session, so `forCheck` makes the target that `decide` would see in one: a file on a server is marked `onServer`, and its path, which names a file of the server, is never looked at on this machine; a file here gets the list of `record`, so `check` refuses what `start` refuses. `check` has no `--listen` and no `--extra-ca-file`, so its list leaves out the TLS key of `--listen` and the files of `--extra-ca-file`, which `start` adds.
 
 ## src/kinds/engines/mcp-client.js
 
@@ -11299,7 +11762,7 @@ flowchart TD
 | `the MCP server answered with an error, without a message` | `rpcError` whose message is empty after `plain` and trimming |
 | `ksproxy cannot send this call: ...` | `rpcError` whose message starts so: given as it is, without the prefix |
 | `the MCP server answered HTTP STATUS` and `, retry after N seconds` | `httpError`, the second part for a whole number of seconds that is 0 or more. STATUS is `?` when it is not a whole number |
-| `the MCP server could not be reached` and `: REASON` | `unreachable`, the reason when there is one (the fixed list of `reachReason`, see MCP-SERVERS.md) |
+| `the MCP server could not be reached` and `: REASON` | `unreachable`, the reason when there is one (the fixed list of `reachReason`, see kinds/mcp.md) |
 | `the answer of the MCP server was cut off` | `cutOff` |
 | `the MCP server stopped (signal S)`, `the MCP server stopped (exit N)` | `ended`, a signal first, then an exit code |
 | `the connection to the MCP server was closed` | `ended` with neither a code nor a signal |

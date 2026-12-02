@@ -22,10 +22,12 @@ export function workRoot(env) {
 // ksproxy start, of which only PATH, HOME, LANG, LC_ALL and TMPDIR reach the child. childEnv: the secrets and plain
 // values the child gets in its environment. folderPaths: entries of the child's environment whose value is the path of
 // the given file name inside the working folder; the file is not created. homeInWorkFolder: HOME of the child is the
-// working folder, so what a client keeps in its home folder (a log, its settings) goes away with it. The working
-// folder is removed in every case; a failure to create it throws.
+// working folder, so what a client keeps in its home folder (a log, its settings) goes away with it. input: text the
+// child reads on its standard input (a statement that must not reach a command line), passed on to run; without it
+// standard input is /dev/null. The working folder is removed in every case; a failure to create it throws.
 export async function runClient({
   program, fixedArgs = [], words = [], env, childEnv = {}, folderPaths = {}, homeInWorkFolder = false, timeoutMs, maxBytes, signal,
+  input,
 }) {
   const cwd = fs.mkdtempSync(path.join(workRoot(env), WORK_PREFIX));
   try {
@@ -33,7 +35,7 @@ export async function runClient({
     const inFolder = Object.fromEntries(Object.entries(folderPaths).map(([key, name]) => [key, path.join(cwd, name)]));
     const home = homeInWorkFolder ? { HOME: cwd } : {};
     const result = await run(program, [...fixedArgs, ...words], {
-      env: minimalEnv(env, { ...childEnv, ...inFolder, ...home }, { own: false }), cwd, timeoutMs, maxBytes, signal, stopAtLimit: true,
+      env: minimalEnv(env, { ...childEnv, ...inFolder, ...home }, { own: false }), cwd, timeoutMs, maxBytes, signal, stopAtLimit: true, input,
     });
     if (result.spawnError !== null) {
       return {

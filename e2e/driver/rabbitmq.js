@@ -1,4 +1,4 @@
-// The rabbitmq examples of docs/EXAMPLES.md against the management API of RabbitMQ 3.10.5 over https. The broker loads
+// The examples of docs/kinds/rabbitmq.md against the management API of RabbitMQ 3.10.5 over https. The broker loads
 // its users, the queue orders, the exchange orders and their binding from the definitions of the run, and start.sh
 // publishes three messages to orders. The access log of the API shows which requests reached it, with the user of
 // each; the seed's own publish requests come from the user e2e-seed.

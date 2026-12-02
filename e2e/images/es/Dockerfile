@@ -1,4 +1,4 @@
-# Elasticsearch for the e2e tests: the cluster of the elasticsearch examples of docs/EXAMPLES.md, one node with security
+# Elasticsearch for the e2e tests: the cluster of the examples of docs/kinds/elasticsearch.md, one node with security
 # on and https with the certificate of the run, seeded at each run (see start.sh). The image is the Docker Official
 # Image elasticsearch from Docker Hub: docker.elastic.co serves its layers through links that a proxy which replaces TLS
 # certificates can break. Nothing is downloaded here. The request log of the HTTP layer (HttpTracer) goes to /eslog.

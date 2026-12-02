@@ -84,7 +84,7 @@ A command that fails one of these checks is refused like any unlisted command. T
 | local | The folder exists. |
 | local | The first word is in `review.programs`. |
 | local | A flag looks like `-x` or `--word-word`: letters, digits and `-` only. A flag with a value (`--format=x`), `--` and a lone `-` are refused. |
-| local | Every other argument is a plain name or path that passes the folder checks: no `..`, links followed, inside `cwd`, not a ksproxy file, not a protected path and not a secret-looking name. See [LOCAL-TARGETS.md](LOCAL-TARGETS.md). |
+| local | Every other argument is a plain name or path that passes the folder checks: no `..`, links followed, inside `cwd`, not a ksproxy file, not a protected path and not a secret-looking name. See [kinds/local.md](kinds/local.md). |
 | local | A value glued to a flag (`-oout`) passes the same folder checks when its tail (`out`) names an existing entry in the folder or a `protect` entry. |
 | SQL kinds | A comma, a bracket and a dot are words of their own, and a quoted string or name is one word, so a statement with a quoted text that holds a space is refused instead of reviewed. See [SERVICES.md](SERVICES.md). |
 

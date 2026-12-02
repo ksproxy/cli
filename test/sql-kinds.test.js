@@ -316,7 +316,7 @@ test('the tools are listed when the inventory holds a target of their kind, and 
   const names = (tools) => tools.map((t) => t.name);
   assert.ok(!names(toolDefinitions({ ssh: [{}] })).includes('postgres_query'));
   assert.deepEqual(names(toolDefinitions({ postgres: [{}], mysql: [{}] })).slice(-2), ['postgres_query', 'mysql_query']);
-  assert.deepEqual(names(toolDefinitions(null)).slice(-4, -2), ['postgres_query', 'mysql_query']);
+  assert.deepEqual(names(toolDefinitions(null)).slice(-5, -3), ['postgres_query', 'mysql_query']);
   const text = agentMdText({ targets: [{ ...onePg({}), program: fakePsql, state: 'up' }, { ...oneMy({}), program: fakeMysql, state: 'up' }] });
   assert.ok(text.includes('- `postgres_query { target, query, timeout_seconds? }`'));
   assert.ok(text.includes('### MySQL target `crm`'));

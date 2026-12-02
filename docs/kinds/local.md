@@ -1,6 +1,8 @@
-# Local targets: the exact rules
+# The local kind
 
-The README has the short version. This page is the full reference: every check, limit and refusal message.
+A `local` target is a folder on this machine, where the agent runs listed commands as you. The agent uses the `local_exec` tool, and the word for `ksproxy check` is `local`. The fields that every kind shares, the rule tokens and how to test a rule are in [RULES.md](../RULES.md), and the [README](../../README.md#targets-and-rules) has the short version of every kind.
+
+The first section, [In short](#in-short), is the short version. The rest of this page is the full reference: every check, limit and refusal message.
 
 A `local` target lets the agent run allowlisted commands on this machine, in the folder named by `cwd`, through the `local_exec` tool. It is the riskiest kind: the command runs as you, on the machine that holds your keys. Every call goes through these steps, in this order, and the first one that fails refuses the call:
 
@@ -10,7 +12,7 @@ A `local` target lets the agent run allowlisted commands on this machine, in the
    - **Protected path.** For each `protect` entry, taken as `<real cwd>/<entry>` and by its real path: the argument (as resolved, or by real path) may not be that path, lie inside it or contain it. Refusal: `the argument <value> is, lies inside or contains a path this target protects` (short `protected path`).
    - **Secret-looking name.** No part of the argument as written, and no part of its real path relative to the real `cwd`, may be a name that usually holds secrets. Refusal: `the argument <value> names a file or folder that usually holds secrets` (short `secret file`).
 4. **The program names itself.** The first token is the program. Every allow rule of a local target must start with a literal program name (never `*` or `...`), so the program is always chosen by you and is exempt from the path checks: `venv/bin/python`, a link to a system interpreter, keeps working.
-5. **The allowlist.** The tokens must match one of the target's rules, as described under "Allowlist rules", in order. The first rule that matches and whose wildcard arguments pass the checks above allows the call; if a rule matches but its wildcard arguments are refused, the next rule is tried, and when none allows it the most useful refusal is reported (a specific reason rather than `not a plain argument`). `"any"` is refused here too, in case a session file was edited. A call that no rule allows and whose program is in the target's `programs` list is checked as described in "Listed programs inside chosen paths".
+5. **The allowlist.** The tokens must match one of the target's rules, as described under [Rule tokens](#rule-tokens) and in [RULES.md](../RULES.md#rule-tokens), in order. The first rule that matches and whose wildcard arguments pass the checks above allows the call; if a rule matches but its wildcard arguments are refused, the next rule is tried, and when none allows it the most useful refusal is reported (a specific reason rather than `not a plain argument`). `"any"` is refused here too, in case a session file was edited. A call that no rule allows and whose program is in the target's `programs` list is checked as described in "Listed programs inside chosen paths".
 
 Folders that cannot be a local target: when `start` opens the target (and in `ksproxy check local`, and again on every call, against the protected locations recorded by `start`) the real path of `cwd` must not be the filesystem root, your home directory or a parent of it (`folder is too broad: pick a project folder, not <cwd>`), nor equal, contain or lie inside ksproxy's state folder or configuration folder (`folder overlaps ksproxy's own files`), nor contain a file that ksproxy keeps from local targets: a kubeconfig, a `caFile`, a Kafka client file or an `extraCaFiles` entry named in any of your inventory files (the default and every project file), and, during a run of `start` or `doctor`, the TLS key of `--listen` and the files of `--extra-ca-file`. The refusal is `folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)`. The folder must also be resolvable and not go through a link into `/proc`, `/dev` or `/sys` (`folder cannot be resolved`), and its real path may be at most 400 bytes (`folder path is too long`). Such a target is `SKIPPED`, with those messages, or with `folder not found` or `not a directory`. The other inventory files are read as JSON without being checked; when one of them cannot be read or is not valid JSON, the files it names are not known, so every local target is `SKIPPED` with `cannot read <file> to protect the files it names`, before any of the checks above. The agent is not told which of them applies, only that the folder is not acceptable and that you can run `ksproxy check local <name>`, or `ksproxy check --project NAME local <name>` for a target of a project; that command, like `start`, shows you the detailed message. `ksproxy check local` applies the same checks and the same protected files of the inventory files as a live session; it cannot know the files named only on the command line of `start`.
 
@@ -18,6 +20,11 @@ The program runs with `cwd` as its working folder and with only the minimal envi
 
 **Contents**
 
+- [In short](#in-short)
+- [The fields](#the-fields)
+- [How commands arrive](#how-commands-arrive)
+- [Rule tokens](#rule-tokens)
+- [Regex rules](#regex-rules)
 - [Listed programs inside chosen paths](#listed-programs-inside-chosen-paths)
   - [The inventory rules](#the-inventory-rules)
   - [Which checks apply](#which-checks-apply)
@@ -35,6 +42,57 @@ The program runs with `cwd` as its working folder and with only the minimal envi
   - [To open one file](#to-open-one-file)
   - [What the agent sees](#what-the-agent-sees)
 - [The honest limits](#the-honest-limits)
+- [Examples](#examples)
+
+## In short
+
+The riskiest kind: **the command runs as you, on the machine that holds your keys.** Keep the list short.
+
+```json
+{ "name": "infra", "cwd": "~/projects/infra", "allow": ["git status", "ls -l ...", "cat *"], "protect": ["secrets"] }
+```
+
+- **No shell, plain words only.** Every rule starts with a program, and `*` and `...` never match a flag.
+- **Paths stay in the folder,** and secret-looking names and `protect` entries are refused.
+- **What it cannot stop:** what a program opens by itself, a recursive command reading the whole folder, and code a program runs from the folder (`git` hooks, `make`, `npm` scripts). Output is not scrubbed.
+
+Details: the rest of this page.
+
+**Listed programs inside chosen paths**
+
+`"programs": ["cat", "grep", "ls"], "paths": ["docs"]` lets the agent run those programs **with any flags, as you,** while every path a command names stays inside `paths`.
+
+- **A program that can act as you** (a shell, an interpreter, a network client, an archive program) gives away your whole account. `start` and `check` warn when you list one.
+- **Words that are not paths are free,** and a command with no path (`grep -r word`) reads the whole folder.
+
+Details: [Listed programs inside chosen paths](#listed-programs-inside-chosen-paths).
+
+## The fields
+
+| Field | Rule |
+|---|---|
+| `local[].cwd` | The folder the commands run in. Required; absolute or `~/`. It is never shown to the agent. |
+| `local[].protect` (optional) | Local targets only. Up to 50 files and folders inside `cwd` that no wildcard argument or argument sent to the model reviewer may name, enter or contain. Plain paths relative to `cwd`, no patterns. See [The `protect` field](#the-protect-field). |
+| `local[].paths` (optional) | Local targets only. Up to 50 files, folders and patterns inside `cwd` that every path of a call must lie inside: a wildcard argument of a rule, a path of a listed program, a path of a reviewed command. See [Listed programs inside chosen paths](#listed-programs-inside-chosen-paths). |
+| `local[].programs` (optional) | Local targets only. Up to 50 bare program names that may run with any arguments inside `paths`; it needs `paths`. |
+| `allow` | For a `local` target, list the commands, and every `local` rule must start with the program name (not `*` or `...`), or list programs with `programs` and `paths`. |
+
+## How commands arrive
+
+- **Local commands** arrive as one string and go through the same strict tokeniser as ssh commands, then through the checks in [the steps at the top of this page](#the-local-kind).
+
+## Rule tokens
+
+A local rule uses the tokens of [RULES.md](../RULES.md#rule-tokens), with these limits:
+
+| Token | Matches in a local rule |
+|---|---|
+| `*` | one plain name or relative path |
+| `...` | never a word that starts with `-`, and only plain names and relative paths: write every flag into the rule |
+
+## Regex rules
+
+- **On a local target** a regex rule must start with the program name, written literally (`\.` for a dot). When it matches, the first word must be that program, and every other word is checked like a word matched by `*`. So a regex rule there never allows a flag.
 
 ## Listed programs inside chosen paths
 
@@ -254,3 +312,51 @@ Write the path into a rule as it is: `cat .env.production` allows exactly that c
 - **Protected locations are those recorded by `ksproxy start`**, not whatever the agent host's environment says: ksproxy's own state and configuration folders and every kubeconfig of the inventory. If you later move one of these, start a new session.
 
 `"any"` is refused for local targets on purpose; list the commands, or list programs with `programs` and `paths`. The limits of that mode are in "Listed programs inside chosen paths".
+
+## Examples
+
+A folder on your own machine. There is no secret: the commands run as you, so this is the riskiest kind. `"allow": "any"` is refused, and a wildcard never matches a flag.
+
+**Read-only:** look at a repository.
+
+```json
+{
+  "name": "shop-repo",
+  "cwd": "~/projects/shop",
+  "description": "shop source, read only",
+  "allow": [
+    "git status",
+    "git log --oneline -n * ...",
+    "git diff ...",
+    "ls -l ...",
+    "cat *",
+    "grep -rn * src"
+  ],
+  "protect": ["config/secrets"]
+}
+```
+
+- **Can do:** see the git state, the history and the changes, list folders, read one file at a time, and search `src`.
+- **Allowed:** `ksproxy check local shop-repo git log --oneline -n 20`
+- **Refused:** `ksproxy check local shop-repo cat config/secrets/stripe.json`: the path is inside a `protect` entry.
+- **Refused:** `ksproxy check local shop-repo cat certs/server.key`: the name usually holds a secret.
+- **Safety:** every path must stay inside the folder, but a program can still read what its own configuration names. `git` reads its configuration and hooks from the folder: allow it only on a repository you trust. `git diff` prints a tracked secret, also one inside `protect`, and `grep -rn word src` reads every file below `src` (a `src/.env` too). Keep secrets untracked and out of `src`.
+
+**Read and write:** a few listed programs may change files in one folder.
+
+```json
+{
+  "name": "shop-docs",
+  "cwd": "~/projects/shop",
+  "description": "may change files in docs; new names can land in the folder root",
+  "allow": ["git status", "git diff ..."],
+  "programs": ["ls", "cat", "grep", "mkdir", "cp", "mv"],
+  "paths": ["docs"],
+  "protect": ["docs/private"]
+}
+```
+
+- **Can do:** run `ls`, `cat`, `grep`, `mkdir`, `cp` and `mv` with any flags; every path the command names must be inside `docs`. A new name without a `/` (`cp docs/a.md notes`) lands in the folder root, and a command with no path (`grep -r password`) reads the whole folder, `protect` entries and secret-looking files included. Also `git status` and `git diff`.
+- **Allowed:** `ksproxy check local shop-docs mv docs/old-setup.md docs/setup.md`
+- **Refused:** `ksproxy check local shop-docs cp src/config.js docs/config.js`: `src/config.js` is outside `paths`.
+- **Safety:** a listed program takes any flags and arguments. List only programs you would let the agent use freely on that folder: no shell, interpreter, archive program or program that starts other programs. `ksproxy start` and `ksproxy check` warn when you list one. Leave `grep` out if the folder holds secrets.

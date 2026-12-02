@@ -1,4 +1,4 @@
-# k3s for the e2e tests: the cluster of the kubernetes examples of docs/EXAMPLES.md, one server node, with the
+# k3s for the e2e tests: the cluster of the examples of docs/kinds/kubernetes.md, one server node, with the
 # namespace shop, the deployment web and the two identities of the examples made at each run (see start.sh and
 # seed.sh). The image is rancher/k3s; nothing is downloaded here. The images that the cluster runs come from the
 # build context airgap: scripts/e2e.sh saves them there to images.tar (the system images that this version of k3s

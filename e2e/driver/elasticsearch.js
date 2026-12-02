@@ -1,4 +1,4 @@
-// The elasticsearch examples of docs/EXAMPLES.md against Elasticsearch 8.19, one node with security on, over https with
+// The examples of docs/kinds/elasticsearch.md against Elasticsearch 8.19, one node with security on, over https with
 // the CA of the run. es-logs uses an API key that the seed makes at each run, which may read the log indices only;
 // search-rw uses the user e2e-search, which may read and update products only (e2e/images/es/start.sh, with the seed
 // documents). The node logs every HTTP request that reaches it (HttpTracer), which shows that every allowed request

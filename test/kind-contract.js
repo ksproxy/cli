@@ -16,9 +16,12 @@ const OPTIONAL_FUNCTIONS = [
 ];
 const DETAIL_SHAPES = ['object'];
 // A brokered kind is carried out inside ksproxy start by perform; every other kind names the one process to start with command.
-// tunnelTo says a kind can be tunnelled; tunnelProblem, tunnelListener and tunnelChecksCertificate only refine it.
-const BROKERED_ONLY = ['perform', 'probe', 'hiddenForms', 'tunnelTo', 'tunnelProblem', 'tunnelListener', 'tunnelChecksCertificate'];
-const TUNNEL_EXTRAS = ['tunnelProblem', 'tunnelListener', 'tunnelChecksCertificate'];
+// tunnelTo says a kind can be tunnelled; tunnelListener and tunnelChecksCertificate only refine it. tunnelRuns says
+// instead that the client of the kind runs on the last server of its route. tunnelProblem refines either.
+const BROKERED_ONLY = [
+  'perform', 'probe', 'hiddenForms', 'tunnelTo', 'tunnelProblem', 'tunnelListener', 'tunnelChecksCertificate', 'tunnelRuns',
+];
+const TUNNEL_EXTRAS = ['tunnelListener', 'tunnelChecksCertificate'];
 const UNBROKERED_ONLY = ['command', 'state'];
 
 const identifiers = (kind) => [kind.key, kind.label, kind.tool.name];
@@ -26,7 +29,9 @@ const identifiers = (kind) => [kind.key, kind.label, kind.tool.name];
 const ONE_LINE = /^[^\n]+$/;
 
 // Throws an assertion error when the kind breaks the contract; list is every kind in the list, the kind included.
-export function checkKind(kind, list) {
+// entries are entries of the kind that validate takes, for the checks of the hint: the sample by default. A kind may
+// have an empty sample (ksproxy init writes nothing for it, as for sqlite); its test then gives the entries.
+export function checkKind(kind, list, entries = kind.sample) {
   const at = (what) => `${kind.key}: ${what}`;
   for (const name of NAME_FIELDS) {
     if (OPTIONAL_NAMES.includes(name) && kind[name] === undefined) continue;
@@ -59,7 +64,12 @@ export function checkKind(kind, list) {
     if (kind.tunnelTo === undefined) {
       for (const name of TUNNEL_EXTRAS) assert.equal(kind[name], undefined, at(`${name} is only for a kind with tunnelTo`));
     }
+    if (kind.tunnelTo === undefined && kind.tunnelRuns === undefined) {
+      assert.equal(kind.tunnelProblem, undefined, at('tunnelProblem is only for a kind with tunnelTo or tunnelRuns'));
+    }
     assert.ok(kind.tunnelListener === undefined || kind.tunnelListener === true, at('tunnelListener is true or left out'));
+    assert.ok(kind.tunnelRuns === undefined || kind.tunnelRuns === true, at('tunnelRuns is true or left out'));
+    assert.ok(kind.tunnelRuns === undefined || kind.tunnelTo === undefined, at('tunnelRuns and tunnelTo exclude each other'));
     // The route is the owner's: ksproxy init never writes one (the kubernetes kind, not brokered, has its own tunnel).
     assert.ok(kind.sample.every((entry) => entry.tunnel === undefined), at('a sample has no tunnel'));
   } else {
@@ -102,9 +112,10 @@ export function checkKind(kind, list) {
     assert.equal(tool.detailText, undefined, at('tool.detailText is only for an object call'));
   }
 
-  assert.ok(Array.isArray(kind.sample) && kind.sample.length > 0, at('sample'));
-  const inventory = validateInventory({ [kind.key]: structuredClone(kind.sample) });
-  assert.deepEqual(inventory[kind.key].map((t) => t.kind), kind.sample.map(() => kind.key), at('validate sets kind'));
+  assert.ok(Array.isArray(kind.sample), at('sample'));
+  assert.ok(Array.isArray(entries) && entries.length > 0, at('entries to validate: the sample, or the entries the test gives'));
+  const inventory = validateInventory({ [kind.key]: structuredClone(entries) });
+  assert.deepEqual(inventory[kind.key].map((t) => t.kind), entries.map(() => kind.key), at('validate sets kind'));
   const [target] = inventory[kind.key];
   assert.equal(typeof kind.hint(target), 'string', at('hint'));
   assert.ok(kind.hint({ ...target, description: '' }).length > 0, at('hint without a description'));

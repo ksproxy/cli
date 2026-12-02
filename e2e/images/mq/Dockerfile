@@ -1,4 +1,4 @@
-# RabbitMQ for the e2e tests: the broker of the rabbitmq examples of docs/EXAMPLES.md. The image is
+# RabbitMQ for the e2e tests: the broker of the examples of docs/kinds/rabbitmq.md. The image is
 # rabbitmq:3.10.5-management, the version at hand: it is old, but its management API serves every call of the
 # examples. Nothing is downloaded here. The defaults file of the image, which lets the user guest in from anywhere, is
 # replaced by e2e.conf.
