@@ -61,6 +61,7 @@ claude mcp add --transport http ksproxy-shop http://192.168.1.20:7443/p/shop/mcp
 
 - **Plain HTTP is the default.** Anyone who can record the traffic of that network can read the token and every answer.
 - **On a shared network use TLS** with your own certificate: `--tls-cert FILE --tls-key FILE` (both or neither, only with `--listen`). The URLs then start with `https`.
+- Each file must be a regular file of at most 4 MiB, or the pipe of a process substitution, so that the key need not be on the disk: `--tls-key <(pass show ksproxy/tls-key)`. A folder, a named pipe made with `mkfifo` or a device is refused at once with `--tls-cert: cannot read FILE: is not a regular file` (or `--tls-key: ...`), and a larger file with `: is larger than 4 MiB`. A file that cannot be read for another reason, such as a missing file, gives `--tls-cert: cannot read FILE`.
 - A pair that does not belong together is refused before anything opens with `--tls-cert and --tls-key cannot be used together: MESSAGE`.
 - The key file is read once, and a local target can never reach it. `ksproxy check` cannot know about this file.
 

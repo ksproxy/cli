@@ -91,7 +91,7 @@ The audit log is not in the session folder. It sits in `~/.ksproxy/logs/` (mode 
 | `ERROR` | an allowed call whose program could not start |
 | `DENIED` | a refused call, with the short reason |
 | `STARTED` | an allowed call that started and has no end in the log: it was running when ksproxy was killed, or it is still running. Only `ksproxy log` shows it; `start` prints nothing for it |
-| `OPENING` `UP` `SKIPPED` `WARN` | a target opening, open, not opened (a local target says `folder not found: <cwd>`, `not a directory: <cwd>`, `folder is too broad: ...`, `folder overlaps ksproxy's own files`, `folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)`, `folder cannot be resolved` or `cannot read <file> to protect the files it names`), or opened with a warning (empty allowlist, token rejected, cluster not answering, a secret shorter than 8 characters) |
+| `OPENING` `UP` `SKIPPED` `WARN` | a target opening, open, not opened (a local target says `folder not found: <cwd>`, `not a directory: <cwd>`, `folder is too broad: ...`, `folder overlaps ksproxy's own files`, `folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)`, `folder cannot be resolved` or `cannot read <file> to protect the files it names`, followed by `: is not a regular file` or `: is larger than 4 MiB` when that is the reason), or opened with a warning (empty allowlist, token rejected, cluster not answering, a secret shorter than 8 characters) |
 | `DOWN` `UP` | the health check found an open target gone, then back |
 | `REVIEW` | a target uses model review: `reviewer NAME, accepts LEVELS` |
 | `LIST` | the agent called `list_targets` |
