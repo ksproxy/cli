@@ -12,7 +12,7 @@ import { withProject } from '../src/paths.js';
 import { BUNDLE_FILE, bundleText, removeBundle, writeBundle } from '../src/trust.js';
 import { main } from '../src/cli.js';
 import { callTool } from '../src/tools.js';
-import { testCertificate } from './fixtures/self-signed.js';
+import { caOf, fakeTls as makeFakeTls } from './trust-helpers.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
@@ -51,8 +51,6 @@ const MY_SECRET = 'my-S3CR3T-5be912-unmistakable';
 const BUNDLE = '/nonexistent-ks/st/session/extra-ca-bundle.pem';
 const BAD = 'bad-cert.example.com';
 const OLD = 'old-libpq.example.com';
-const UNTIL = new Date('2049-12-31T00:00:00Z');
-const caOf = (name) => testCertificate({ subject: [['CN', name]], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: UNTIL }).cert;
 // Node's own CAs as the tls module gives them: the first one without a newline at the end, as Node gives its own.
 const DEFAULTS = [caOf('Default Root One').trimEnd(), caOf('Default Root Two')];
 // The CAs of the system's store as the tls module gives them: one of its own, and the first default one again with a
@@ -72,25 +70,10 @@ const myEntry = (extra = {}) => ({
 const onePg = (extra) => validateInventory({ postgres: [pgEntry(extra)] }).postgres[0];
 const oneMy = (extra) => validateInventory({ mysql: [myEntry(extra)] }).mysql[0];
 
-// A tls module of the test's own. After the set it gives the list back in another order, as Node gives it in its own
-// order and text: the bundle must hold the CAs of before the set, never the list read after it. The system's list
-// differs from the default one, and how often it was read is counted.
-function fakeTls(defaults = DEFAULTS) {
-  const fake = { sets: [], current: defaults, systemReads: 0 };
-  fake.getCACertificates = (type) => {
-    if (type === 'system') {
-      fake.systemReads += 1;
-      return SYSTEM;
-    }
-    assert.equal(type, 'default');
-    return fake.current;
-  };
-  fake.setDefaultCACertificates = (list) => {
-    fake.sets.push(list);
-    fake.current = [...list].reverse();
-  };
-  return fake;
-}
+// A tls module of the test's own (see trust-helpers.js). After the set it gives the list back in another order, as Node
+// gives it in its own order and text: the bundle must hold the CAs of before the set, never the list read after it.
+// The system's list differs from the default one, and how often it was read is counted.
+const fakeTls = (defaults = DEFAULTS) => makeFakeTls(defaults, { system: SYSTEM, reverseAfterSet: true });
 
 // A stand-in client that writes what it got to log, one JSON line per start: the CA file it was given (PGSSLROOTCERT,
 // or the value of --ssl-ca), and, when that is a file, its mode and its text as they were while the client ran. Then
@@ -413,7 +396,7 @@ test('start writes the bundle before the targets open, mode 0600, uses it only f
   await ready(run);
   const err = run.proc.stderr.text;
   assert.equal(fake.sets.length, 1);
-  assert.equal(fake.systemReads, 1);
+  assert.equal(fake.systemGets, 1);
   // The bundle: the default CAs as they were before the set, then the system's own one, then the extra one; the list
   // read after the set is not it, and the system's copy of a default CA is not there twice.
   const text = bundleOf(w.pem);
@@ -497,7 +480,7 @@ test('start --all writes one bundle in the session folder of each project, and r
   await waitFor(() => ['shop', 'ops'].every((name) => proc.stdout.text.includes(`[${name}] Leave this running`)), 20000, 'both sessions');
   assert.equal(fake.sets.length, 1);
   // The system's CAs are read once for every project, with the default list.
-  assert.equal(fake.systemReads, 1);
+  assert.equal(fake.systemGets, 1);
   const bundles = {};
   for (const project of ['shop', 'ops']) {
     bundles[project] = path.join(w.env[STATE_KEY], 'p', project, 'session', BUNDLE_FILE);
@@ -522,7 +505,7 @@ test('doctor writes the bundle in its temporary folder before the targets open, 
   const proc = fakeProcess();
   const fake = fakeTls();
   const code = await main(['doctor', '--pg', 'bundled,oldpq,req,own,badcert', '--mysql', 'myver,myown'], w.env, { process: proc, tlsModule: fake });
-  assert.equal(fake.systemReads, 1);
+  assert.equal(fake.systemGets, 1);
   const out = proc.stdout.text;
   assert.equal(code, 1, out);
   assert.match(out, /-- +extra CAs +OK +extra CA: Proxy Root CA, until 2049-12-31 \(from /);

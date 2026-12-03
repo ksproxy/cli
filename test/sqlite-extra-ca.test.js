@@ -15,6 +15,7 @@ import {
 import {
   SQLITE3_KEY, CONFIG_KEY, steering, writeWrapper,
 } from './sqlite-helpers.js';
+import { fakeTls } from './trust-helpers.js';
 
 // A sqlite file may not be, link to or hold an extra CA file, of the inventory or of --extra-ca-file, as it may not
 // reach a kubeconfig or a caFile: a local target that could replace one could read the traffic of every TLS target.
@@ -27,13 +28,6 @@ const HEALTH_KEY = ['KSPROXY', 'HEALTH_MS'].join('_');
 const caPem = () => testCertificate({
   subject: [['CN', 'Proxy Root CA']], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: new Date('2049-12-31T00:00:00Z'),
 }).cert;
-
-function fakeTls() {
-  return {
-    getCACertificates: (type) => (type === 'system' ? ['SYSTEM CA'] : ['DEFAULT CA']),
-    setDefaultCACertificates: () => {},
-  };
-}
 
 async function world() {
   const w = await makeWorld({ ssh: [], extraEnv: { [HEALTH_KEY]: '600000', NO_COLOR: '1' } });

@@ -11,6 +11,7 @@ import {
 } from '../src/trust.js';
 import { selfSigned, testCertificate } from './fixtures/self-signed.js';
 import { tempDir } from './temp.js';
+import { fakeTls } from './trust-helpers.js';
 
 // One test below changes Node's default CA list for real: it is put back after the file.
 const originalCAs = tls.getCACertificates('default');
@@ -38,19 +39,6 @@ function refuses(fn, message) {
     assert.equal(err.message, message);
     return true;
   });
-}
-
-// A tls module that records what is set, with the default list given.
-function fakeTls(defaults) {
-  const set = [];
-  return {
-    set,
-    getCACertificates: (type) => {
-      assert.equal(type, 'default');
-      return defaults;
-    },
-    setDefaultCACertificates: (list) => set.push(list),
-  };
 }
 
 test('readExtraCas gives every certificate of a file in order, with its common name, end date and the path as written', () => {
@@ -273,11 +261,11 @@ test('trustExtraCas on a Node without setDefaultCACertificates says which Node i
 test('trustExtraCas adds the certificates after the default ones, gives the default ones of before, and refuses a second call', () => {
   const root = certOf(PROXY_ROOT);
   const other = certOf([['CN', 'Other Proxy CA']]);
-  const fake = fakeTls(['A', 'B']);
+  const fake = fakeTls(['A', 'B'], { system: null });
   assert.deepEqual(trustExtraCas([{ pem: root }, { pem: other }], fake), ['A', 'B']);
-  assert.deepEqual(fake.set, [['A', 'B', root, other]]);
+  assert.deepEqual(fake.sets, [['A', 'B', root, other]]);
   refuses(() => trustExtraCas([{ pem: root }], fake), 'extra CAs were already set');
-  assert.equal(fake.set.length, 1);
+  assert.equal(fake.sets.length, 1);
   // With nothing to add, a later call still does nothing.
   assert.equal(trustExtraCas([], fake), null);
 });

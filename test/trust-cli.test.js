@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
-import { testCertificate } from './fixtures/self-signed.js';
+import { caOf, fakeTls } from './trust-helpers.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
@@ -20,25 +20,7 @@ after(() => {
 
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
-const UNTIL = new Date('2049-12-31T00:00:00Z');
-const caOf = (name) => testCertificate({ subject: [['CN', name]], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: UNTIL }).cert;
 const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from ${written})`;
-
-// A tls module of the test's own, so that the real list of CAs is never touched: the default list given, a system list
-// that differs from it, every list set, and how often the default list was read.
-function fakeTls(defaults = ['DEFAULT CA']) {
-  const fake = { sets: [], gets: 0 };
-  fake.getCACertificates = (type) => {
-    if (type === 'system') return ['SYSTEM CA'];
-    assert.equal(type, 'default');
-    fake.gets += 1;
-    return defaults;
-  };
-  fake.setDefaultCACertificates = (list) => {
-    fake.sets.push(list);
-  };
-  return fake;
-}
 
 // A config folder whose inventory holds the keys given, and no target, and a state folder: start --all then stops at
 // nothing selected, after the extra CAs.
