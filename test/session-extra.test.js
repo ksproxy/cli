@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  readSession, isLive, psEnv, parseLstart, processStartTime,
+  commandLine, readSession, isLive, pidGone, psEnv, parseLstart, processStartTime,
 } from '../src/session.js';
 import { tempDir } from './temp.js';
 
@@ -43,4 +43,17 @@ test('parseLstart turns a ps start time into milliseconds and rejects garbage', 
 test('a process owned by someone else is still treated as alive (EPERM from signal 0)', () => {
   assert.equal(isLive({ pid: 1 }), true);
   assert.equal(typeof processStartTime(1), 'number');
+});
+
+test('commandLine returns the command of a live process and null for a missing one', () => {
+  assert.ok(commandLine(process.pid).includes(process.execPath.split('/').pop()));
+  assert.equal(commandLine(2 ** 22 + 54321), null);
+});
+
+test('pidGone is true only when signal 0 fails with ESRCH', () => {
+  assert.equal(pidGone(process.pid, (pid, signal) => process.kill(pid, signal)), false);
+  const gone = () => { throw Object.assign(new Error('no such process'), { code: 'ESRCH' }); };
+  assert.equal(pidGone(42, gone), true);
+  const other = () => { throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' }); };
+  assert.equal(pidGone(42, other), false);
 });

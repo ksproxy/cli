@@ -78,7 +78,7 @@ test('openMaster reports ssh exiting with an error code and succeeds with the st
     );
     assert.deepEqual(failing, { ok: false, error: 'ssh exited with code 255' });
     const good = await openMaster({ socket, host: 'good' }, envWith({ KSPROXY_SSH: fakeSsh }));
-    assert.deepEqual(good, { ok: true });
+    assert.deepEqual(good, { ok: true, pid: null });
     await closeMaster({ socket, host: 'good' }, envWith({ KSPROXY_SSH: fakeSsh }));
     assert.equal(fs.existsSync(socket), false);
   } finally {

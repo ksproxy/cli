@@ -8,6 +8,7 @@ import {
   REJECT_PATHS, kubeconfigText, proxyArgs, kubectlArgs, hardRefusal, hardRefusalDetail,
   portListening, probeVersion, openCluster, closeCluster,
 } from '../src/kinds/kubernetes/cluster.js';
+import { commandLine, pidAlive } from '../src/session.js';
 import { tempDir } from './temp.js';
 
 const fakeKubectl = fileURLToPath(new URL('./fixtures/fake-kubectl.js', import.meta.url));
@@ -364,12 +365,51 @@ test('openCluster opens and closes a tunnel first', async () => {
   const handle = await openCluster(target, { sessionDir: dir }, env);
   try {
     assert.equal(handle.ok, true);
-    assert.deepEqual(handle.tunnel, { host: 'jump', socket: path.join(dir, 's', 'tun-lab') });
+    assert.deepEqual(handle.tunnel, { host: 'jump', socket: path.join(dir, 's', 'tun-lab'), pid: null });
     assert.ok(fs.existsSync(handle.tunnel.socket));
   } finally {
     if (handle.ok) await closeCluster(handle, env);
   }
   assert.equal(fs.existsSync(path.join(dir, 's', 'tun-lab')), false);
+});
+
+test('closeCluster stops the tunnel by the pid that open kept when the exit hangs', async () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 's'));
+  const kubeconfig = path.join(dir, 'kc.yaml');
+  fs.writeFileSync(kubeconfig, 'x');
+  const port = await freePort();
+  const key = (name) => ['KSPROXY', name].join('_');
+  const env = {
+    ...process.env,
+    [key('KUBECTL')]: fakeKubectl,
+    [key('SSH')]: fakeSsh,
+    [key('STATE_DIR')]: dir,
+    [key('FAKE_SSH_MASTER_PROCESS')]: '1',
+  };
+  const target = {
+    name: 'lab',
+    kubeconfig,
+    proxyPort: port,
+    tunnel: { host: 'jump', localPort: 16443, remote: '127.0.0.1:6443' },
+  };
+  const socket = path.join(dir, 's', 'tun-lab');
+  const handle = await openCluster(target, { sessionDir: dir }, env);
+  const { pid } = handle.tunnel ?? {};
+  let closed = false;
+  try {
+    assert.equal(handle.ok, true);
+    assert.ok(Number.isInteger(pid) && pid > 0, `a pid: ${pid}`);
+    assert.deepEqual(handle.tunnel, { host: 'jump', socket, pid });
+    assert.ok(commandLine(pid).includes(socket));
+    closed = true;
+    await closeCluster(handle, { ...env, [key('FAKE_SSH_EXIT_HANG')]: '1' });
+    assert.equal(await eventually(() => !pidAlive(pid)), true);
+    assert.equal(fs.existsSync(socket), false);
+  } finally {
+    if (handle.ok && !closed) await closeCluster(handle, env);
+    if (Number.isInteger(pid) && pidAlive(pid) && (commandLine(pid) ?? '').includes(socket)) process.kill(pid, 'SIGKILL');
+  }
 });
 
 test('openCluster reports a tunnel failure', async () => {

@@ -11,6 +11,7 @@ import {
   MAX_JUMP_CONNECTIONS, MAX_LISTENER_CONNECTIONS, MAX_TARGET_JUMP_CONNECTIONS, STDERR_CAP, openListener, openStream, sharedMasters, streamArgs,
 } from '../src/kinds/engines/tunnel.js';
 import { ensureDir, socketDir } from '../src/paths.js';
+import { commandLine } from '../src/session.js';
 import { tempDir } from './temp.js';
 
 const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
@@ -642,6 +643,26 @@ test('sharedMasters: after closeAll, and for a connection that never opened, che
   assert.equal(await masters.check('bastion1'), false);
   assert.equal(asked(), before);
   assert.throws(() => masters.connector({ host: 'bastion1', jumps: [] }, 'db:1')(), { message: 'the shared connection is not open' });
+});
+
+test('sharedMasters: closeAll stops a shared connection by the pid its open gave when the exit hangs', async () => {
+  const { env } = setup(1, { [key('FAKE_SSH_MASTER_PROCESS')]: '1' });
+  const masters = sharedMasters(env);
+  assert.deepEqual(await masters.open('bastion1'), { ok: true });
+  const socket = masters.socketFor('bastion1');
+  // The fake keeps the pid of the process it left in the socket file, and its -O check gives it to openMaster.
+  const pid = Number(fs.readFileSync(socket, 'utf8'));
+  try {
+    assert.ok(Number.isInteger(pid) && pid > 0, `a pid: ${pid}`);
+    assert.equal(alive(pid), true);
+    // sharedMasters keeps this env object: from now on the exit of the fake never ends by itself.
+    env[key('FAKE_SSH_EXIT_HANG')] = '1';
+    await masters.closeAll();
+    await until(() => !alive(pid), 'the shared connection to end');
+    assert.equal(fs.existsSync(socket), false);
+  } finally {
+    if (pid > 0 && alive(pid) && (commandLine(pid) ?? '').includes(socket)) process.kill(pid, 'SIGKILL');
+  }
 });
 
 test('sharedMasters: after closeAll nothing opens, for a host first seen by socketFor or a new one', async () => {

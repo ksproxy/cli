@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A shared ssh connection is no longer left running when its exit request does not get through.** When `ksproxy start` or `doctor` closes a shared ssh connection and the exit request does not get through in time, as on a very busy machine, the connection is now stopped by its process id instead of being left running with no way to reach it. This holds for ssh targets, for the tunnel of a Kubernetes target and for the shared connections of the service tunnels. ksproxy takes the process id from `ssh -O check` when the connection opens, and signals that process only while its command line still names the connection's socket, so a process that got the same id later is never touched.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added

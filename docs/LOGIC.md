@@ -2668,7 +2668,7 @@ flowchart TD
 
 ### The session: reapStale, prepare, open, close, record and the files
 
-What `start` calls for this kind, drawn in diagrams 2a to 5 of Part 1. An opened ssh target is kept as `{ kind, target, socket }`.
+What `start` calls for this kind, drawn in diagrams 2a to 5 of Part 1. An opened ssh target is kept as `{ kind, target, socket, pid }`: `pid` is the pid of its shared connection that `openMaster` gave, or null, and `close` gives it to `closeMaster`.
 
 ```mermaid
 flowchart TD
@@ -2683,9 +2683,9 @@ flowchart TD
     M2 -->|"yes"| M4["the host, then 1 jump, or then N jumps"]
     O1["open of a target, with its prepared socket"] --> O2["openMaster on that socket, to the host only, the jumps are not tried"]
     O2 --> O3{"ok?"}
-    O3 -->|"yes"| O4["OK: extras with the socket"]
+    O3 -->|"yes"| O4["OK: extras with the socket and the pid that openMaster gave, or null"]
     O3 -->|"no"| O5["not ok, with the ssh error"]
-    C1["close of an opened target, closeLimit sshCloseMs, closeMs 15000, no onCloseTimeout"] --> C2["closeMaster of the socket and the host"]
+    C1["close of an opened target, closeLimit sshCloseMs, closeMs 15000, no onCloseTimeout"] --> C2["closeMaster of the socket, the host and the pid"]
     D1["record of an opened target"] --> D2["kind, name, description, allow, host, jumps when the inventory has it, socket, state up, review true when reviewed"]
     F1["sessionFiles of the opened ssh targets"] --> F2["ssh_config: sshConfigText of their names and sockets, also when there are none"]
     H1["downMessage"] --> H2["connection lost"]
@@ -2694,7 +2694,7 @@ flowchart TD
 
 ### doctor
 
-What `ksproxy doctor` asks of an opened ssh target, `{ kind, target, socket }`, after `open` and before `close`. Nothing is run on the server.
+What `ksproxy doctor` asks of an opened ssh target, `{ kind, target, socket, pid }`, after `open` and before `close`. Nothing is run on the server.
 
 ```mermaid
 flowchart TD
@@ -3278,7 +3278,7 @@ flowchart TD
 
 ## src/kinds/kubernetes/cluster.js
 
-The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`), the proxy process (`openCluster`, `closeCluster`, `probeVersion`, `portListening`, `reapStaleProxies`, `commandLine`) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS`, `kubectlArgs`). `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
+The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`), the proxy process (`openCluster`, `closeCluster`, `probeVersion`, `portListening`, `reapStaleProxies`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS`, `kubectlArgs`). `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
 
 ### hardRefusalDetail, in order
 
@@ -3369,7 +3369,8 @@ flowchart TD
     O4 -->|"yes"| O5["openMaster on socket tun-NAME with a local forward<br/>127.0.0.1 LOCALPORT to REMOTE"]
     O5 --> O6{"ok?"}
     O6 -->|"no"| X3["FAIL: ssh tunnel: the ssh error"]
-    O6 -->|"yes"| O7["spawn kubectl proxy with proxyArgs,<br/>output appended to kube-NAME.log in the session folder"]
+    O6 -->|"yes"| O6a["the tunnel is the host, the socket and the pid that openMaster gave, or null"]
+    O6a --> O7["spawn kubectl proxy with proxyArgs,<br/>output appended to kube-NAME.log in the session folder"]
     O4 -->|"no"| O7
     O7 --> O8{"the child has a pid?"}
     O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin"]
@@ -3395,7 +3396,7 @@ flowchart TD
     C4 -->|"no"| C6{"tunnel?"}
     C5 --> C6
     C2 -->|"no"| C6
-    C6 -->|"yes"| C7["closeMaster of the tunnel"]
+    C6 -->|"yes"| C7["closeMaster of the tunnel: its socket, host and pid"]
     C6 -->|"no"| C8{"pid file?"}
     C7 --> C8
     C8 -->|"yes"| C9["remove it"]
@@ -3432,7 +3433,9 @@ flowchart TD
     A4 -->|"yes"| A6["OK: detail server and the gitVersion, control characters made spaces, at most 64 characters"]
 ```
 
-### reapStaleProxies and commandLine
+### reapStaleProxies
+
+`commandLine` and `pidGone` are drawn in the `src/session.js` section.
 
 ```mermaid
 flowchart TD
@@ -3445,13 +3448,13 @@ flowchart TD
     R6 -->|"no"| R14
     R6 -->|"yes"| R7{"processStartTime known and within 5 s of startedAt?"}
     R7 -->|"no"| R14
-    R7 -->|"yes"| R8["commandLine: ps -o command= -p PID, 2 s timeout,<br/>trimmed output when ps exits 0, else null"]
+    R7 -->|"yes"| R8["commandLine of src/session.js: ps -o command= -p PID, 2 s timeout,<br/>trimmed output when ps exits 0, else null"]
     R8 --> R9{"isProxyCommand: known, and contains the word proxy with a space on each side,<br/>or is exactly the program name of the record, a text, for a kubectl that hides its arguments?"}
     R9 -->|"no"| R14
     R9 -->|"yes"| R10{"SIGTERM works?"}
     R10 -->|"no"| R14
     R10 -->|"yes"| R11["count it, then every 50 ms for up to 2 s check whether the pid is gone"]
-    R11 --> R12{"pidGone: signal 0 fails with ESRCH?"}
+    R11 --> R12{"pidGone of src/session.js: signal 0 fails with ESRCH?"}
     R12 -->|"no"| R13["SIGKILL, errors ignored"]
     R12 -->|"yes"| R14
     R13 --> R14
@@ -5739,7 +5742,23 @@ flowchart TD
 
 ## src/session.js
 
-Reads, writes and clears session.json (`SESSION_FILE`) and decides whether the session in it is still running: `writeSession`, `readSession`, `liveSession`, `clearSession`, `isLive`, `pidAlive`, `processStartTime`, `parseLstart` and `psEnv`. `pidAlive` alone starts no program: the poll of `ksproxy mcp` uses it through `toolsStamp`.
+Reads, writes and clears session.json (`SESSION_FILE`) and decides whether the session in it is still running: `writeSession`, `readSession`, `liveSession`, `clearSession`, `isLive`, `pidAlive`, `processStartTime`, `parseLstart` and `psEnv`. `pidAlive` alone starts no program: the poll of `ksproxy mcp` uses it through `toolsStamp`. It also holds two helpers about a process that `reapStaleProxies` of `src/kinds/kubernetes/cluster.js` and `stopMaster` of `src/kinds/ssh/master.js` share: `commandLine` and `pidGone`, which moved here from `src/kinds/kubernetes/cluster.js`.
+
+### commandLine and pidGone
+
+```mermaid
+flowchart TD
+    C1["commandLine of pid"] --> C2["ps -o command= -p PID with psEnv, 2 s timeout"]
+    C2 --> C3{"ps exits 0?"}
+    C3 -->|"yes"| C4["the output, trimmed"]
+    C3 -->|"no, no such process or ps failed"| C5["null"]
+    G1["pidGone of pid and kill"] --> G2["kill of the pid and signal 0"]
+    G2 --> G3{"it throws?"}
+    G3 -->|"no"| G4["false: the process is there"]
+    G3 -->|"yes"| G5{"the code is ESRCH?"}
+    G5 -->|"yes"| G6["true: the process is gone"]
+    G5 -->|"no, EPERM or another"| G4
+```
 
 ### isLive, pidAlive and processStartTime
 
@@ -5832,33 +5851,75 @@ flowchart TD
 
 ## src/kinds/ssh/master.js
 
-Opens, checks and closes OpenSSH ControlMaster connections (`openMaster`, `checkMaster`, `closeMaster`) and builds ssh arguments and the session ssh_config (`masterArgs`, `controlArgs`, `execArgs`, `sshConfigText`). It also checks the jumps of a target (`parseJump`, `HOST_RE`, `MAX_JUMPS`, the accepted `-o` keys `JUMP_SETTINGS`, the word rule `zshEqualsWord`) and builds the words of one jump (`jumpWords`, which the service tunnels use too) and the text that goes before the agent's command (`jumpPrefix`).
+Opens, checks and closes OpenSSH ControlMaster connections (`openMaster`, `checkMaster`, `closeMaster`, with `stopMaster` and `masterPid`) and builds ssh arguments and the session ssh_config (`masterArgs`, `controlArgs`, `execArgs`, `sshConfigText`). It also checks the jumps of a target (`parseJump`, `HOST_RE`, `MAX_JUMPS`, the accepted `-o` keys `JUMP_SETTINGS`, the word rule `zshEqualsWord`) and builds the words of one jump (`jumpWords`, which the service tunnels use too) and the text that goes before the agent's command (`jumpPrefix`).
 
-### openMaster, checkMaster, closeMaster
+The shared connection runs with `-f`, so it is not a child of ksproxy, and its socket file is the only way to reach it. On a very busy machine the exit request can run out of time before it gets through: the time limit then ends only the small ssh that sent it. So `openMaster` keeps the pid that `ssh -O check` writes (`Master running (pid=N)`, read with `MASTER_PID_RE`), every caller keeps it with its connection, and `closeMaster` stops that process by its pid (`stopMaster`) before it removes the socket file. A pid is signalled only while the command line of its process holds the socket path, so a pid that another process got since is never signalled. `closeStaleSockets` knows no pid, and closes as before.
+
+### openMaster and checkMaster
 
 ```mermaid
 flowchart TD
-    O1["openMaster of socket, host, extra"] --> O2["closeMaster first, which clears an old socket"]
+    O1["openMaster of socket, host, extra"] --> O2["closeMaster first, without a pid, which clears an old socket"]
     O2 --> O3["run ssh with masterArgs, the terminal inherited for passwords, 120 s timeout"]
     O3 --> O4{"spawn error?"}
     O4 -->|"yes"| X1["FAIL: the spawn error"]
     O4 -->|"no"| O5{"exit code 0?"}
     O5 -->|"no"| X2["FAIL: ssh exited with code N"]
-    O5 -->|"yes"| O6{"checkMaster?"}
-    O6 -->|"no"| X3["FAIL: the connection did not stay open"]
-    O6 -->|"yes"| OK1["OK: ok"]
-    K1["checkMaster of socket and host"] --> K2["run ssh with controlArgs check, 5 s timeout"]
+    O5 -->|"yes"| O6["its own last check: run ssh with controlArgs check, 5 s timeout"]
+    O6 --> O7{"exit code 0?"}
+    O7 -->|"no"| X3["FAIL: the connection did not stay open"]
+    O7 -->|"yes"| OK1["OK: ok, and pid: masterPid of the stderr of that check"]
+    K1["checkMaster of socket and host, for the health checks and doctor"] --> K2["run ssh with controlArgs check, 5 s timeout"]
     K2 --> K3{"exit code 0?"}
     K3 -->|"yes"| K4["true"]
     K3 -->|"no"| K5["false"]
-    C1["closeMaster of socket and host"] --> C2["run ssh with controlArgs exit, 5 s timeout, errors ignored"]
-    C2 --> C3["remove the socket file, errors ignored"]
+    P1["masterPid of a text"] --> P2{"MASTER_PID_RE finds Master running and the pid in brackets?"}
+    P2 -->|"no"| P5["null"]
+    P2 -->|"yes"| P3{"the number is a safe integer over 0?"}
+    P3 -->|"yes"| P4["that pid"]
+    P3 -->|"no"| P5
+```
+
+### closeMaster and closeStaleSockets
+
+```mermaid
+flowchart TD
+    C1["closeMaster of socket, host and pid, null when not given,<br/>env, and exitMs 5000, waitMs 1000, termMs 2000"] --> C2["run ssh with controlArgs exit, within exitMs, errors ignored"]
+    C2 --> C3["stopMaster of the pid and the socket, with waitMs and termMs"]
+    C3 --> C4["remove the socket file, errors ignored"]
+    C4 --> C5["OK: done, never throws"]
     S1["closeStaleSockets of dir and env, the reapStale of the ssh kind"] --> S2{"readable?"}
     S2 -->|"no"| S4["nothing"]
-    S2 -->|"yes"| S3["one after another, for each entry not ending in .pid and not named review-sock or call-sock:<br/>closeMaster with host stale"]
+    S2 -->|"yes"| S3["one after another, for each entry not ending in .pid and not named review-sock or call-sock:<br/>closeMaster with host stale and no pid"]
 ```
 
 `closeStaleSockets` moved here from `src/start.js`, which no longer exports it.
+
+### stopMaster, waitGone and holdsSocket
+
+```mermaid
+flowchart TD
+    T1["stopMaster of pid, socket, and waitMs 1000, termMs 2000, kill process.kill"] --> T2{"pid a positive integer?"}
+    T2 -->|"no"| T9["OK: nothing is signalled"]
+    T2 -->|"yes"| T3["waitGone of the pid within waitMs"]
+    T3 --> T4{"gone?"}
+    T4 -->|"yes"| T9
+    T4 -->|"no"| T5{"holdsSocket of commandLine of the pid and the socket?"}
+    T5 -->|"no, a reused pid or no command line"| T9
+    T5 -->|"yes"| T6{"SIGTERM sent?"}
+    T6 -->|"no, kill threw"| T9
+    T6 -->|"yes"| T7["waitGone within termMs, then the same two checks"]
+    T7 -->|"still there and still holds the path"| T8["SIGKILL, a throw ignored"]
+    T7 -->|"gone, or no longer holds the path"| T9
+    T8 --> T9
+    W1["waitGone of pid, ms and kill"] --> W2["pidGone of src/session.js, every 50 ms, until it is true or ms passed"]
+    W2 --> W3["pidGone once more: true when the process is gone"]
+    H1["holdsSocket of a command line and the socket"] --> H2{"a command line, null is none?"}
+    H2 -->|"no"| H5["false"]
+    H2 -->|"yes"| H3{"the socket path, escaped, after the start, a space or an equals sign,<br/>and before the end or a space?"}
+    H3 -->|"yes"| H4["true"]
+    H3 -->|"no, a longer path that starts or ends with it"| H5
+```
 
 ### Argument and config builders
 
@@ -6127,7 +6188,7 @@ flowchart TD
     O0 -->|"yes"| O5["FAIL: ok false and the shared connections are closed, ssh does not run, for any host"]
     O0 -->|"no"| O2{"socketFor throws?"}
     O2 -->|"yes"| O3["FAIL: ok false and its message"]
-    O2 -->|"no"| O4["openMaster once, the same promise on every later call, ok is kept"]
+    O2 -->|"no"| O4["openMaster once, the same promise on every later call, ok is kept,<br/>the pid it gave, or null, is kept for closeAll and left out of the result: ok, or ok false and the error"]
     N1["connector of host, jumps and to"] --> N2["the entry of the host, which throws for a path too long or a socket of another host, then streamArgs now, which may throw"]
     N2 --> N3["connect"]
     N3 --> N4{"the connection is open, and closeAll was not called, for any host?"}
@@ -6173,7 +6234,7 @@ flowchart TD
     A1["closeAll"] --> A0["at once: remember that it was called, which stops every open, check and connect for every host, and mark every connection closed and not open, so that no connect works on any of them<br/>from now on, also one whose close has not come yet, and no check makes one open again"]
     A0 --> A2["one after another, each host whose open was tried"]
     A2 --> A3["wait for its open to end"]
-    A3 --> A4["mark it not open again, then closeMaster"]
+    A3 --> A4["mark it not open again, then closeMaster with the pid its open gave, or null"]
 ```
 
 ## src/start.js

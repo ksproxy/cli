@@ -4,6 +4,7 @@ import { tokenizeSshCommand } from '../../allowlist.js';
 import { HOST_RE } from '../../checks.js';
 import { run } from '../../exec.js';
 import { CALL_SOCKET_NAME, REVIEW_SOCKET_NAME, sshBin } from '../../paths.js';
+import { commandLine, pidGone } from '../../session.js';
 
 export const MAX_JUMPS = 5;
 const JUMP_OPTIONS = ['-i', '-p', '-l', '-o', '-J'];
@@ -121,12 +122,54 @@ export async function checkMaster({ socket, host }, env = process.env) {
   return r.exitCode === 0;
 }
 
-export async function closeMaster({ socket, host }, env = process.env) {
+// What ssh -O check writes on stderr for a live shared connection, then \r\n.
+const MASTER_PID_RE = /Master running \(pid=(\d+)\)/;
+
+// The pid of the shared connection in the stderr text of ssh -O check: a positive integer, or null without it.
+export function masterPid(text) {
+  const match = MASTER_PID_RE.exec(text);
+  const pid = match === null ? 0 : Number(match[1]);
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+}
+
+// Whether a command line holds the socket path whole: after the start of the line, a space or an equals sign, and
+// before the end of the line or a space. A longer path that starts or ends with it does not count.
+function holdsSocket(command, socket) {
+  return command !== null && new RegExp(`(?:^|[\\s=])${RegExp.escape(String(socket))}(?:\\s|$)`).test(command);
+}
+
+// Waits up to ms, looking every 50 ms, for the process pid to be gone; true when it is.
+async function waitGone(pid, ms, kill) {
+  const deadline = Date.now() + ms;
+  while (!pidGone(pid, kill) && Date.now() < deadline) await new Promise((resolve) => { setTimeout(resolve, 50); });
+  return pidGone(pid, kill);
+}
+
+// Stops the shared connection of socket by its pid, when -O exit did not end it: only a positive integer pid is used.
+// It waits up to waitMs for the process to be gone; if it is still there and its command line holds the socket path,
+// it sends SIGTERM, waits up to termMs, and sends SIGKILL if it is still there and still holds the path. A process
+// whose command line does not hold the path, as one that got a reused pid, is never signalled. Never throws.
+export async function stopMaster(pid, socket, { waitMs = 1000, termMs = 2000, kill = (p, s) => process.kill(p, s) } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  for (const [ms, signal] of [[waitMs, 'SIGTERM'], [termMs, 'SIGKILL']]) {
+    if ((await waitGone(pid, ms, kill)) || !holdsSocket(commandLine(pid), socket)) return;
+    try {
+      kill(pid, signal);
+    } catch {
+      return;
+    }
+  }
+}
+
+// Asks the shared connection to exit (-O exit, within exitMs), stops it by its pid when that did not end it
+// (stopMaster, with waitMs and termMs), then removes the socket file. Never throws.
+export async function closeMaster({ socket, host, pid = null }, env = process.env, { exitMs = 5000, waitMs = 1000, termMs = 2000 } = {}) {
   try {
-    await run(sshBin(env), controlArgs(socket, 'exit', host), { timeoutMs: 5000, env });
+    await run(sshBin(env), controlArgs(socket, 'exit', host), { timeoutMs: exitMs, env });
   } catch {
     // run never rejects; guard anyway
   }
+  await stopMaster(pid, socket, { waitMs, termMs });
   try {
     fs.rmSync(socket, { force: true });
   } catch {
@@ -134,15 +177,16 @@ export async function closeMaster({ socket, host }, env = process.env) {
   }
 }
 
+// Gives { ok: true, pid }: pid comes from the stderr of the last -O check (masterPid), so that closeMaster can stop
+// the connection by it; null when ssh does not write it.
 export async function openMaster({ socket, host, extra = [] }, env = process.env) {
   await closeMaster({ socket, host }, env);
   const r = await run(sshBin(env), masterArgs(socket, host, extra), { inherit: true, timeoutMs: 120000, env });
   if (r.spawnError) return { ok: false, error: r.spawnError };
   if (r.exitCode !== 0) return { ok: false, error: `ssh exited with code ${r.exitCode}` };
-  if (!(await checkMaster({ socket, host }, env))) {
-    return { ok: false, error: 'the connection did not stay open' };
-  }
-  return { ok: true };
+  const check = await run(sshBin(env), controlArgs(socket, 'check', host), { timeoutMs: 5000, env });
+  if (check.exitCode !== 0) return { ok: false, error: 'the connection did not stay open' };
+  return { ok: true, pid: masterPid(check.stderr) };
 }
 
 export async function closeStaleSockets(dir, env) {

@@ -51,7 +51,7 @@ test('master lifecycle with the stub', async () => {
   const dir = tmp();
   const socket = path.join(dir, 'ssh-web1');
   const env = { ...process.env, KSPROXY_SSH: fakeSsh };
-  assert.deepEqual(await openMaster({ socket, host: 'h' }, env), { ok: true });
+  assert.deepEqual(await openMaster({ socket, host: 'h' }, env), { ok: true, pid: null });
   assert.equal(fs.existsSync(socket), true);
   assert.equal(await checkMaster({ socket, host: 'h' }, env), true);
   await closeMaster({ socket, host: 'h' }, env);
