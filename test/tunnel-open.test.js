@@ -297,6 +297,83 @@ test('a trial whose connection could not be made is a failure of the route', asy
   await s.masters.closeAll();
 });
 
+test('a trial that fails with no reason of its route, while the shared connection no longer answers, is a failure of the route', async () => {
+  // The stream gave no reason (none was made here), so only a check of the shared connection can tell that the route,
+  // not the service, failed. With a way out, and for a client on a server, the route still comes first.
+  for (const answer of [{ ok: false, detail: 'no answer to PING' }, { ok: false, detail: 'reason-1', wayOut: 'way-out-1' }]) {
+    for (const kind of [streamKind, { ...streamKind, tunnelRuns: true }]) {
+      const s = setup();
+      const gone = {
+        ...kind,
+        doctor: async () => {
+          fs.rmSync(s.masters.socketFor('bastion1'));
+          return answer;
+        },
+      };
+      assert.deepEqual(await opening(gone, TARGET(streamKind), ROUTE, s), { skipped: 'the route failed: the shared connection to bastion1 does not answer' });
+      await s.masters.closeAll();
+    }
+  }
+});
+
+test('the check after a failed trial runs once and leaves the shared connection alone: a check that fails once does not stop the next target', async () => {
+  service.silent = true;
+  const s = setup();
+  const once = path.join(s.dir, 'fail-once');
+  s.env.KSPROXY_FAKE_SSH_CHECK_FAIL_ONCE = once;
+  let asked = 0;
+  const masters = { ...s.masters, answers: (host) => { asked += 1; return s.masters.answers(host); } };
+  // The first server is open before the check fails once, as the open runs a check of its own.
+  assert.equal((await s.masters.open('bastion1')).ok, true);
+  fs.writeFileSync(once, 'bastion1');
+  assert.deepEqual(await opening(streamKind, TARGET(streamKind), ROUTE, { ...s, masters }), { skipped: 'the route failed: the shared connection to bastion1 does not answer' });
+  assert.equal(asked, 1);
+  assert.equal(fs.existsSync(once), false);
+  // The next target behind the same first server still gets its own trial, which works once the service answers.
+  service.silent = false;
+  const made = await opening(streamKind, TARGET(streamKind, 'b'), ROUTE, { ...s, masters });
+  assert.deepEqual(Object.keys(made), ['tunnel']);
+  assert.equal(await s.masters.check('bastion1'), true);
+  await tunnelControl({ tunnel: made.tunnel }).close();
+  await noChildLeft(s.env);
+  await s.masters.closeAll();
+});
+
+test('answers of the shared connections: false for a host never opened and after closeAll, else the check, which changes nothing', async () => {
+  const s = setup();
+  assert.equal(await s.masters.answers('bastion1'), false);
+  assert.equal((await s.masters.open('bastion1')).ok, true);
+  assert.equal(await s.masters.answers('bastion1'), true);
+  fs.rmSync(s.masters.socketFor('bastion1'));
+  assert.equal(await s.masters.answers('bastion1'), false);
+  fs.writeFileSync(s.masters.socketFor('bastion1'), '');
+  assert.equal(await s.masters.answers('bastion1'), true);
+  await s.masters.closeAll();
+  assert.equal(await s.masters.answers('bastion1'), false);
+});
+
+test('a stop during the check of the shared connection after a failed trial says nothing more', async () => {
+  const s = setup();
+  const controller = new AbortController();
+  let tried = false;
+  const masters = {
+    ...s.masters,
+    answers: async (host) => {
+      if (tried) controller.abort();
+      return s.masters.answers(host);
+    },
+  };
+  const kind = {
+    ...streamKind,
+    doctor: async () => {
+      tried = true;
+      return { ok: false, detail: 'no answer to PING' };
+    },
+  };
+  assert.deepEqual(await opening(kind, TARGET(streamKind), ROUTE, { ...s, masters }, { signal: controller.signal }), { late: true });
+  await s.masters.closeAll();
+});
+
 test('a trial that fails through a route that works is a failure of the service', async () => {
   service.silent = true;
   for (const kind of [streamKind, listenerKind]) {
@@ -378,7 +455,11 @@ test('a stop that comes while a failed trial waits for its reason gives late, an
       return { ok: false, detail: 'reason-1', wayOut: 'way-out-1' };
     },
   };
-  assert.deepEqual(await opening(kind, TARGET(streamKind), ROUTE, s, { signal: controller.signal }), { late: true });
+  // No check of the shared connection runs once the stop has come.
+  let asked = 0;
+  const masters = { ...s.masters, answers: (host) => { asked += 1; return s.masters.answers(host); } };
+  assert.deepEqual(await opening(kind, TARGET(streamKind), ROUTE, { ...s, masters }, { signal: controller.signal }), { late: true });
+  assert.equal(asked, 0);
   await noChildLeft(s.env);
   await s.masters.closeAll();
 });

@@ -6235,7 +6235,7 @@ flowchart TD
     U9 --> U11["OK: ranOver of its result, the result and the reason"]
 ```
 
-#### check and closeAll
+#### check, answers and closeAll
 
 ```mermaid
 flowchart TD
@@ -6245,6 +6245,9 @@ flowchart TD
     K4 --> K5{"it passed, and closeAll was still not asked?"}
     K5 -->|"yes"| K6["true: master.ok is true again, so connect works. Nothing is opened"]
     K5 -->|"no"| K7["false: master.ok is false, so connect throws until a later check passes"]
+    W1["answers of host"] --> W2{"closeAll not asked, the host known, and its open gave ok?"}
+    W2 -->|"no"| W3["false, and no ssh runs"]
+    W2 -->|"yes"| W4["what checkMaster gives. master.ok is left as it is, so one failed or slow check never stops the targets after it"]
     A1["closeAll"] --> A0["at once: remember that it was called, which stops every open, check and connect for every host, and mark every connection closed and not open, so that no connect works on any of them<br/>from now on, also one whose close has not come yet, and no check makes one open again"]
     A0 --> A2["one after another, each host whose open was tried"]
     A2 --> A3["wait for its open to end"]
@@ -6669,8 +6672,12 @@ flowchart TD
     U15["the trial ended, its gate released"] --> U16{"the signal fired?"}
     U16 -->|"yes"| U17["close, gives late"]
     U16 -->|"no, passed"| U18["gives the tunnel"]
-    U16 -->|"no, failed"| U19a["routeFailure, then close"]
-    U19a --> U19b{"the signal fired meanwhile?"}
+    U16 -->|"no, failed"| U19a["routeFailure"]
+    U19a --> U19d{"no reason, the signal has not fired, and answers of the masters<br/>for the first server, run once, is false?"}
+    U19d -->|"yes"| U19e["the reason: the shared connection to HOST does not answer"]
+    U19d -->|"no"| U19f["close"]
+    U19e --> U19f
+    U19f --> U19b{"the signal fired meanwhile?"}
     U19b -->|"yes"| U19c["gives late, nothing is said"]
     U19b -->|"no"| U19{"a reason?"}
     U19 -->|"yes"| U20["skipped: the route failed: oneLine of it, no way out"]

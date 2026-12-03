@@ -631,7 +631,11 @@ export async function openTunnel(kind, t, secrets, {
     return { late: true };
   }
   if (trial.ok) return { tunnel };
-  const reason = await routeFailure(trialSeen);
+  let reason = await routeFailure(trialSeen);
+  // No reason from the route: its streams may still have ended because the shared connection stopped answering, which
+  // one check of that connection tells, so that the service is not blamed for a failure of the route. The check only
+  // asks (answers): its answer is not kept, so the targets after this one are not refused for it.
+  if (reason === null && !signal.aborted && !(await masters.answers(route.host))) reason = `the shared connection to ${route.host} does not answer`;
   await control.close();
   // A stop during the wait for the reason: nothing more is said.
   if (signal.aborted) return { late: true };
