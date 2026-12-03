@@ -1,12 +1,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 import * as tlsNamespace from 'node:tls';
 import {
-  TrustError, applyExtraCas, bundleText, hasExpired, readExtraCas, trustExtraCas, trustLines,
+  MAX_CA_FILE_BYTES, TrustError, applyExtraCas, bundleText, hasExpired, readExtraCas, trustExtraCas, trustLines,
 } from '../src/trust.js';
 import { selfSigned, testCertificate } from './fixtures/self-signed.js';
 import { tempDir } from './temp.js';
@@ -133,10 +134,8 @@ test('a file that cannot be read, holds no certificate, or holds one that cannot
     'cut.pem': `${root}${root.slice(0, 120)}`,
     'second-broken.pem': `${root}-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n`,
   });
-  fs.mkdirSync(path.join(dir, 'a-folder.pem'));
   const one = (name) => () => readExtraCas([entry(dir, 'good.pem'), entry(dir, name)]);
   refuses(one('missing.pem'), 'extra CA file ~/certs/missing.pem: cannot be read');
-  refuses(one('a-folder.pem'), 'extra CA file ~/certs/a-folder.pem: cannot be read');
   for (const name of ['empty.pem', 'key.pem', 'text.pem']) refuses(one(name), `extra CA file ~/certs/${name}: holds no certificate`);
   for (const name of ['broken.pem', 'cut.pem', 'second-broken.pem']) {
     refuses(one(name), `extra CA file ~/certs/${name}: holds a certificate that cannot be read`);
@@ -147,6 +146,29 @@ test('a file that cannot be read, holds no certificate, or holds one that cannot
     throw new Error('no');
   };
   refuses(() => readExtraCas([entry(dir, 'good.pem')], { read }), 'extra CA file ~/certs/good.pem: cannot be read');
+});
+
+test('an extra CA file must be a regular file of at most 4 MiB: a folder, a named pipe or a device is refused at once, and a larger file is not read', () => {
+  assert.equal(MAX_CA_FILE_BYTES, 4 * 1024 * 1024);
+  const dir = folder({ 'good.pem': certOf(PROXY_ROOT) });
+  fs.mkdirSync(path.join(dir, 'a-folder.pem'));
+  // A named pipe that no program writes: opening it to read would wait for a writer, and Ctrl-C could not stop start.
+  assert.equal(spawnSync('mkfifo', [path.join(dir, 'pipe.pem')]).status, 0);
+  // Sparse files: the size counts, not what they hold. One at the limit is read (and holds no certificate), one byte
+  // more is refused before it is read.
+  const sized = (name, size) => {
+    fs.writeFileSync(path.join(dir, name), '');
+    fs.truncateSync(path.join(dir, name), size);
+  };
+  sized('at-limit.pem', MAX_CA_FILE_BYTES);
+  sized('over.pem', MAX_CA_FILE_BYTES + 1);
+  const one = (second) => () => readExtraCas([entry(dir, 'good.pem'), second]);
+  refuses(one(entry(dir, 'a-folder.pem')), 'extra CA file ~/certs/a-folder.pem: is not a regular file');
+  refuses(one(entry(dir, 'pipe.pem')), 'extra CA file ~/certs/pipe.pem: is not a regular file');
+  // A device that never ends: read whole, it would fill the memory.
+  refuses(one({ written: '/dev/zero', path: '/dev/zero' }), 'extra CA file /dev/zero: is not a regular file');
+  refuses(one(entry(dir, 'over.pem')), 'extra CA file ~/certs/over.pem: is larger than 4 MiB');
+  refuses(one(entry(dir, 'at-limit.pem')), 'extra CA file ~/certs/at-limit.pem: holds no certificate');
 });
 
 test('a block with no END line stops at the next BEGIN line, so it is refused and never hides the certificate after it', () => {

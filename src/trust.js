@@ -21,7 +21,28 @@ const SOON_MS = 30 * 86400000;
 // The name of the bundle file in a session folder: start writes it in its own, doctor in that of its temporary folder.
 export const BUNDLE_FILE = 'extra-ca-bundle.pem';
 
-const readText = (file) => fs.readFileSync(file, 'utf8');
+// The most bytes an extra CA file may hold. A bundle of every CA of a system is about 220 KB.
+export const MAX_CA_FILE_BYTES = 4 * 1024 * 1024;
+
+// Why a file is not read, as the refusal says it after the file's name.
+class FileProblem extends Error {}
+
+// The text of an extra CA file, as UTF-8. The file is opened without waiting, so a named pipe that no program writes
+// never blocks start (a blocked open would also keep Ctrl-C from running), and only a regular file of at most
+// MAX_CA_FILE_BYTES, by the size of the file opened, is read: a folder, a pipe or a device such as /dev/zero throws a
+// FileProblem, and so does a larger file, before anything is read. It is closed in every case. Any other failure, such
+// as a missing file, throws as it is.
+function readCaText(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new FileProblem('is not a regular file');
+    if (stat.size > MAX_CA_FILE_BYTES) throw new FileProblem('is larger than 4 MiB');
+    return fs.readFileSync(fd, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 // The name of a certificate for the owner: the common name of its subject as crypto gives it, one ATTRIBUTE=value a
 // line with control characters escaped; else the whole subject on one line; else, for an empty subject, certificate
@@ -37,9 +58,10 @@ function nameOf(certificate) {
 // The certificates of the files, in order, a file named twice read once: [{ pem, name, notAfter, written }], pem the
 // clean PEM text of crypto, name what nameOf gives (the common name, else the whole subject, else a name made from the
 // fingerprint), notAfter its end date, written the path as the inventory gives it.
-// entries are { written, path } as validateInventory gives them. A file that cannot be read, holds no certificate, or
-// holds one that cannot be read throws a TrustError that names it as written.
-export function readExtraCas(entries, { read = readText } = {}) {
+// entries are { written, path } as validateInventory gives them. A file that is not a regular file, is larger than
+// MAX_CA_FILE_BYTES, cannot be read, holds no certificate, or holds one that cannot be read throws a TrustError that
+// names it as written.
+export function readExtraCas(entries, { read = readCaText } = {}) {
   const seen = new Set();
   const certificates = [];
   for (const { written, path } of entries) {
@@ -48,8 +70,8 @@ export function readExtraCas(entries, { read = readText } = {}) {
     let text;
     try {
       text = read(path);
-    } catch {
-      throw new TrustError(`extra CA file ${written}: cannot be read`);
+    } catch (err) {
+      throw new TrustError(`extra CA file ${written}: ${err instanceof FileProblem ? err.message : 'cannot be read'}`);
     }
     const blocks = text.match(BLOCK_RE) ?? [];
     if (blocks.length === 0) throw new TrustError(`extra CA file ${written}: holds no certificate`);
