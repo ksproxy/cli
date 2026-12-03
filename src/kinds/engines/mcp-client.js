@@ -88,15 +88,20 @@ export function shownText(text, { hidden, max, clean }) {
   return whole.length <= max ? whole : `${whole.slice(0, max - 1)}\u2026`;
 }
 
-// The last count lines of a server's stderr, for the owner's terminal only. Every hidden text is hidden in the whole
-// text first, so a secret that spans lines is found. Then a cut hidden text is dropped at the start, where the 64 KiB
-// ring may have cut one (the replacement characters of a character cut in two are looked past), and at the end, where
-// the server may still be writing one. Only then is the text split into lines, each cleaned and hidden again (cleaning
-// can join the pieces of one); empty lines are left out.
+// A text cleaned line by line (cleanLine), its line ends kept: a carriage return and a newline is one line end.
+const cleanLines = (text) => text.split(/\r?\n/).map(cleanLine).join('\n');
+
+// The last count lines of a server's stderr, for the owner's terminal only. The replacement characters at the very
+// start, of a character that the 64 KiB ring cut in two, are left out. Every hidden text is hidden in the whole text,
+// so a secret that spans lines is found; the whole text is cleaned, its line ends kept, and hidden again, with each
+// hidden text also as cleanLines gives it, as cleaning can join the pieces of one. Then a cut one is dropped at the
+// start, where the ring may have cut it, and at the end, where the server may still be writing it. Only then is the
+// text split into lines; empty lines are left out.
 function stderrLines(text, hidden, count) {
-  const whole = hideSecrets(text.replace(/^\ufffd+/, ''), hidden);
-  const kept = dropCut(dropCut(whole, hidden, true), hidden, false);
-  const all = kept.split('\n').map((line) => hideSecrets(cleanLine(line), hidden)).filter((line) => line.trim() !== '');
+  const forms = [...hidden, ...hidden.map(cleanLines)];
+  const cleaned = hideSecrets(cleanLines(hideSecrets(text.replace(/^\ufffd+/, ''), hidden)), forms);
+  const kept = dropCut(dropCut(cleaned, forms, true), forms, false);
+  const all = kept.split('\n').filter((line) => line.trim() !== '');
   return all.slice(Math.max(0, all.length - count));
 }
 

@@ -537,7 +537,7 @@ function runStdio(given) {
     send: (message) => process.stdout.write(`${JSON.stringify(message)}\n`),
     raw: (value) => process.stdout.write(value),
     record,
-    exit: (code) => process.stdout.write('', () => process.exit(code)),
+    exit: (code) => process.stderr.write('', () => process.stdout.write('', () => process.exit(code))),
     // The line is ended at once when asked, so that nothing written later lands inside it.
     endless: () => {
       const chunk = 'x'.repeat(65536);

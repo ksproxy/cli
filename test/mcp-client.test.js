@@ -483,29 +483,52 @@ test('stderr is kept in a 64 KiB ring: only the newest lines stay', async (t) =>
   assert.ok(tail.slice(1).every((line) => line === 'a'.repeat(99)));
 });
 
-test('stderrTail hides a secret that spans lines, and drops one that the 64 KiB ring or the end of stderr cut', async (t) => {
+// The stderr lines of a stand-in that writes stderrText and exits at initialize: connectStdio rejects only after the
+// program closed its streams, so all of stderr was read.
+async function failedTail(stderrText, hidden) {
+  const server = standIn({ exitAt: 1, stderrText });
+  let tail;
+  await assert.rejects(connectStdio({
+    argv: server.argv, env: ENV, cwd: server.dir, limitMs: 20000, hidden,
+  }), (err) => {
+    tail = err.stderrTail(5);
+    return true;
+  });
+  return tail;
+}
+
+// stderrText of a stand-in whose ring of 65,536 bytes starts cut bytes into written, then a long line of a.
+function ringText(written, cut) {
+  const filler = 65536 + 10 + cut - (10 + Buffer.byteLength(written) + 2);
+  return { text: `${'b'.repeat(10)}${written}\n${'a'.repeat(filler)}\n`, last: 'a'.repeat(filler) };
+}
+
+test('stderrTail hides a secret that spans lines, and drops one that the 64 KiB ring or the end of stderr cut', async () => {
   const secret = 'line-one-of-shop-key\nline-two-of-shop-key';
   const hidden = [secret, JSON.stringify(secret).slice(1, -1)];
-  const { client: whole } = await open(t, { stderrText: `bad key: ${secret}\nnext\n` }, { hidden });
-  assert.deepEqual(await waitFor(() => (whole.stderrTail(5).at(-1) === 'next' ? whole.stderrTail(5) : null), 'the stderr lines'), ['bad key: [hidden]', 'next']);
+  assert.deepEqual(await failedTail(`bad key: ${secret}\nnext\n`, hidden), ['bad key: [hidden]', 'next']);
+  // Written with a carriage return at the line end, or with a terminal escape inside it, it is still hidden whole.
+  assert.deepEqual(await failedTail('bad key: line-one-of-shop-key\r\nline-two-of-shop-key\r\nnext\r\n', hidden), ['bad key: [hidden]', 'next']);
+  assert.deepEqual(await failedTail('bad key: line-one-of-\u001b[0mshop-key\nline-two-of-shop-key\n', hidden), ['bad key: [hidden]']);
 
-  // The ring keeps the last 65,536 bytes: 15 bytes into the secret, past its first line end.
-  const filler = 65536 + 15 - (10 + secret.length + 2);
-  const { client: ring } = await open(t, { stderrText: `${'b'.repeat(10)}${secret}\n${'a'.repeat(filler)}\n` }, { hidden });
-  const cut = await waitFor(() => (ring.stderrTail(5).at(-1)?.length === filler ? ring.stderrTail(5) : null), 'the stderr lines');
-  assert.deepEqual(cut, ['a'.repeat(filler)]);
+  // The ring cuts 15 bytes into the secret, past its first line end.
+  const ring = ringText(secret, 15);
+  assert.deepEqual(await failedTail(ring.text, hidden), [ring.last]);
+  // A secret written with an escape inside it, cut 15 bytes before its end: cleaning joins the piece, which then goes.
+  const escaped = ringText('shop-token-01\u001b[0m23456789', 25 - 15);
+  assert.deepEqual(await failedTail(escaped.text, ['shop-token-0123456789']), [escaped.last]);
+  // A secret that holds a carriage return and a line end, cut after its start: its cleaned form is looked for too.
+  const windows = 'line-one-of-shop-key\r\nline-two-of-shop-key';
+  const crlf = ringText(windows, 5);
+  assert.deepEqual(await failedTail(crlf.text, [windows]), [crlf.last]);
 
   // A character of two bytes cut in two by the ring is looked past.
   const accented = 'line-one-\u00e9-of-shop\nline-two-of-shop-key';
-  const before = 10 + Buffer.byteLength('line-one-') + 1;
-  const room = 65536 + before - (10 + Buffer.byteLength(accented) + 2);
-  const { client: split } = await open(t, { stderrText: `${'b'.repeat(10)}${accented}\n${'a'.repeat(room)}\n` }, { hidden: [accented] });
-  assert.deepEqual(await waitFor(() => (split.stderrTail(5).at(-1)?.length === room ? split.stderrTail(5) : null), 'the stderr lines'), ['a'.repeat(room)]);
+  const split = ringText(accented, Buffer.byteLength('line-one-') + 1);
+  assert.deepEqual(await failedTail(split.text, [accented]), [split.last]);
 
   // A server that stops while it writes a secret leaves its start at the end of stderr.
-  const { client: end } = await open(t, { stderrText: 'first\nkey: line-one-of-shop-key\nline-tw' }, { hidden });
-  await waitFor(() => end.stderrTail(5).at(-1)?.startsWith('key: '), 'the stderr lines');
-  assert.deepEqual(end.stderrTail(5), ['first', 'key: ']);
+  assert.deepEqual(await failedTail('first\nkey: line-one-of-shop-key\nline-tw', hidden), ['first', 'key: ']);
 });
 
 test('close: a server that exits when stdin closes is not signalled', async (t) => {
