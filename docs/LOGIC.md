@@ -9944,7 +9944,7 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 
 ## src/kinds/engines/sql-service.js
 
-What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `fixedRefusal`, `program`, `invocation`, the notes, the tool name, and for mysql `clientFamily`, which open calls before the TLS check, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow` and `writesData` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and refuses a write on a read-only target the same way.
+What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `fixedRefusal`, `program`, `invocation`, the notes, the tool name, and for mysql `clientFamily`, which open calls for every `tls` mode, before the TLS check of `verify` and `require`, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow` and `writesData` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and refuses a write on a read-only target the same way.
 
 ### validate: checkDbHost, checkDbName, checkReadOnly and checkSqlAllow
 
@@ -10055,18 +10055,17 @@ flowchart TD
 flowchart TD
     O1["open of the target, with env, secrets, signal, say and extraCaBundle"] --> O2["resolveProgram of program of the kind: psqlBin, or mysqlBin with the client"]
     O2 -->|"an error"| F1["FAIL: the error, the target is skipped"]
-    O2 --> O3{"tls is prefer?"}
-    O3 -->|"yes"| K1["OK: the program as an extra, and nothing runs, as before"]
-    O3 -->|"no"| O4{"a caFile, and isReadableFile says it is not a file this user can read?"}
+    O2 --> O4{"a caFile, which only verify has, and isReadableFile says it is not a file this user can read?"}
     O4 -->|"yes"| F2["FAIL: caFile PATH is not a file that can be read"]
     O4 -->|"no"| O4b["caBundle: bundleOf the target and ctx.extraCaBundle, the bundle only for verify without a caFile, else null"]
     O4b --> O5{"the kind has clientFamily?"}
-    O5 -->|"no, postgres"| C1["tlsCheck of the target, with caBundle"]
-    O5 -->|"yes, mysql"| O6["clientFamily of the target, the program and the context"]
-    O6 -->|"a family"| C2["tlsCheck of the target with its family, with caBundle"]
+    O5 -->|"no, postgres"| O3{"tls is prefer?"}
+    O5 -->|"yes, mysql, for every tls mode"| O6["clientFamily of the target, the program and the context"]
+    O6 -->|"a family"| O3
     O6 -->|"an error and a way out"| S1["say the way out, on a line of its own that is never cut"]
+    O3 -->|"yes"| K1["OK: the program and the family when there is one, as extras, and no TLS check runs"]
+    O3 -->|"no"| C1["tlsCheck of the target with its family when there is one, with caBundle"]
     C1 --> C3{"a failure?"}
-    C2 --> C3
     C3 -->|"no"| K2["OK: the program, caBundle when it is not null, and the family when there is one, as extras"]
     C3 -->|"yes"| S1
     S1 --> F3["FAIL: the short reason, the target is skipped: SKIPPED at start, FAIL in doctor"]
@@ -10091,7 +10090,7 @@ flowchart TD
     F2 -->|"yes"| R1["this psql cannot use the system's CAs, way out: that needs libpq 16 or later, name the CA in caFile"]
     F2 -->|"no"| F3{"does not support SSL, does not support it, or doesn't support it?"}
     F3 -->|"yes"| R2["the server does not offer TLS, way out: tls MODE needs TLS, set tls to prefer to connect without it"]
-    F3 -->|"no"| F3a["withoutNames: the text in lower case, with the host, the user and the database of the target taken out as plain text only when the name holds the word certificate, in any case, and is longer than the word, the longest first; every other name stays, a name that is exactly the word too"]
+    F3 -->|"no"| F3a["withoutNames: the text in lower case, with the host, the user and the database of the target taken out as plain text only when the name holds the word certificate, in any case, and is longer than the word, the longest first. Every other name stays, a name that is exactly the word too"]
     F3a --> F4{"tls is verify, and the word certificate, in any case, in that text?"}
     F4 -->|"no"| N2["null: not about TLS, the target opens and a call shows the failure. With require nothing checks a certificate"]
     F4 -->|"yes"| F5{"certificateWayOut: a caFile?"}
@@ -10164,7 +10163,7 @@ flowchart TD
     D9 -->|"an error: the program cannot be found"| D10a["FAIL: the error as the detail, never a way out"]
     D9 --> D9a{"a caFile, and isReadableFile says it is not a file this user can read?"}
     D9a -->|"yes"| D10b["FAIL: caFile PATH is not a file that can be read, the text of open, never a way out"]
-    D9a -->|"no"| D11{"the family is known, or tls is prefer, or the kind has no clientFamily?"}
+    D9a -->|"no"| D11{"the family is known, or the kind has no clientFamily?"}
     D8 -->|"yes, open made it, and nothing is checked again"| D11
     D11 -->|"yes"| D12["the program, and the family opened has, if any"]
     D11 -->|"no"| D13["clientFamily of the target, the program and the context with the tunnel of opened"]
@@ -10179,7 +10178,7 @@ flowchart TD
     D4 --> D5["OK: select 1 answered, or FAIL: authentication failed, connection refused, could not connect, exited with code N, could not be started, timed out or stopped"]
 ```
 
-- At a start with a tunnel the trial runs this check before `open`, so the entry has no program and no family. `clientOf` finds them as `open` does, and checks the `caFile` as `open` does, with the same text and no way out, so the check works on that entry; an entry that `open` made has them, and nothing runs or is checked again. `caFileError` gives the text of a `caFile` that cannot be read, for `open` and for `clientOf`. The trial never learns a family for `prefer`, which needs none. The entry of the trial has no `caBundle` either: the core gives the trial `extraCaBundle` in its context, so a `postgres` target that uses the bundle of the extra CAs is checked with it through the tunnel as `open` checks it after; the check of `doctor` after `open` gets the `caBundle` of the entry.
+- At a start with a tunnel the trial runs this check before `open`, so the entry has no program and no family. `clientOf` finds them as `open` does, and checks the `caFile` as `open` does, with the same text and no way out, so the check works on that entry; an entry that `open` made has them, and nothing runs or is checked again. `caFileError` gives the text of a `caFile` that cannot be read, for `open` and for `clientOf`. The trial learns the family for `prefer` too, as `open` does, because the MariaDB client gets TLS options on `prefer`. The entry of the trial has no `caBundle` either: the core gives the trial `extraCaBundle` in its context, so a `postgres` target that uses the bundle of the extra CAs is checked with it through the tunnel as `open` checks it after; the check of `doctor` after `open` gets the `caBundle` of the entry.
 - A TLS failure gives the reason and the way out of `open`'s TLS check, also when the text of the client names the loopback address and port of a tunnel; the way out names the fields and the host name of the target, never the route or the port. A family that cannot be learned, or the MariaDB client with `require`, gives the way out of `clientFamily`. The trial passes `wayOut` to `openTunnel`, and `openTarget` says it on a line of its own before SKIPPED (`start`) and before SKIPPED and FAIL (`doctor`). The check of `doctor` after `open` keeps only the detail.
 - Any other failure, such as a wrong password or a server that is down, is the client's verdict without a way out; through a tunnel it still skips the target at `start`.
 
@@ -10342,7 +10341,9 @@ A password with one of those characters, in a row that a call reads, is shown by
 flowchart TD
     F1["clientFamily of the target, the program, env, signal and tunnel"] --> F2["runClient of the program with --version, 5 seconds, at most 4 KiB"]
     F2 --> F3{"exit code 0?"}
-    F3 -->|"no"| E1["error: could not run PROGRAM --version, way out: ksproxy reads the version to choose the TLS options, check that the program runs, or set tls to prefer"]
+    F3 -->|"no"| F3a{"tls is prefer?"}
+    F3a -->|"yes"| E0["error: could not run PROGRAM --version, way out: ksproxy reads the version to choose the TLS options, check that the program runs"]
+    F3a -->|"no"| E1["the same error, way out: the same text, or set tls to prefer"]
     F3 -->|"yes"| F4{"MariaDB in the output?"}
     F4 -->|"yes"| F5{"tls is require?"}
     F5 -->|"yes"| F6{"through a tunnel: the context has a tunnel?"}
@@ -10350,8 +10351,14 @@ flowchart TD
     F6 -->|"yes"| E3["the same error, way out: set tls to prefer: through a tunnel verify cannot be used, and the MariaDB client cannot require TLS without a check"]
     F5 -->|"no"| M1["family mariadb"]
     F4 -->|"no"| M2["family mysql"]
+```
+
+```mermaid
+flowchart TD
     T1["tlsArgs of the target and caBundle"] --> T2{"tls is prefer?"}
-    T2 -->|"yes"| T3["none, as before: the MySQL client uses TLS when the server offers it,<br/>a MariaDB client before 11.4 does not try TLS at all"]
+    T2 -->|"yes"| T2a{"family mariadb?"}
+    T2a -->|"yes"| T3a["--ssl and --skip-ssl-verify-server-cert: TLS when the server offers it, with no check, else plain text"]
+    T2a -->|"no"| T3b["none: the MySQL client uses TLS when the server offers it"]
     T2 -->|"no"| T4{"family mariadb?"}
     T4 -->|"yes"| T5["--ssl and --ssl-verify-server-cert"]
     T4 -->|"no"| T6["--ssl-mode=VERIFY_IDENTITY for verify, --ssl-mode=REQUIRED for require"]
@@ -10363,7 +10370,8 @@ flowchart TD
 
 - The program named by `client` can be either client: on Debian and Ubuntu, `mysql` is the MariaDB client, and Homebrew's `mariadb` also installs a `mysql`. The two take different TLS options, and each stops with an unknown-option error at the options of the other, so the family comes from the version text, not from the name.
 - The MariaDB client requires TLS only when it checks the certificate: `--ssl` alone, or with `--skip-ssl-verify-server-cert`, goes on in plain text when the server offers no TLS. So `require` is refused for it, and the target is skipped.
-- `--ssl-verify-server-cert` checks the CA and the host name; without `--ssl-ca` the MariaDB client and the MySQL client both use the default CAs of their TLS library, the CAs of this system.
+- `prefer` gives the MariaDB client `--ssl --skip-ssl-verify-server-cert`, for every version of that client. From 11.4 the MariaDB client turns TLS on, and the check of the certificate on, when it gets no TLS option, so without these options it could not connect to a server without TLS. So `open` and `clientOf` learn the family for `prefer` too; `prefer` still runs no TLS check when the target opens. A `prefer` target whose client cannot say its version is skipped, and its way out does not tell it to set `prefer`.
+- `--ssl-verify-server-cert` checks the CA and the host name; without `--ssl-ca` the MariaDB client and the MySQL client both use the default CAs of their TLS library, the CAs of this system. A MariaDB client of 11.4 or later without `--ssl-ca` also accepts a certificate it cannot check when the server proves that it knows the password, MariaDB's own check, which checks neither the CA nor the host name; with `--ssl-ca` (a `caFile`, or the bundle of the extra CAs) it does not.
 - `caBundle` is the bundle of the extra CAs, which `sql-service.js` gives only to a `verify` target without a `caFile`, else null: then `--ssl-ca` names it, so the client trusts the default CAs of the process, the system's CAs and the extra ones. `verify` through a tunnel is still refused by `mysqlTunnelProblem`, so the bundle never goes to a tunnelled mysql target.
 
 ### Short reasons in the log

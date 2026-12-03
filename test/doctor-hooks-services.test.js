@@ -309,8 +309,10 @@ function world() {
 }
 const node = process.execPath;
 
-// "tls": "prefer", so that open runs nothing and these tests see the doctor check alone; the TLS check that open runs
-// for verify and require is tested in sql-kinds.test.js.
+// "tls": "prefer", so that open runs no TLS check and these tests see the doctor check alone; the TLS check that open
+// runs for verify and require is tested in sql-kinds.test.js. open of a mysql target still reads the version of the
+// client, for its TLS options, so a mysql script of these tests answers --version first (VERSION_FIRST), and an entry
+// made here without open has the family that open would have kept.
 const pgTarget = (extra = {}) => validateInventory({
   postgres: [{
     name: 'shop', host: 'db1.example.com', port: 5432, database: 'shop', user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD', tls: 'prefer', allow: [], ...extra,
@@ -331,12 +333,13 @@ async function sqlOpenedOf(kind, target, env, secrets) {
   return { kind: kind.key, target, ...result.extras };
 }
 
+const VERSION_FIRST = "if [ \"$1\" = --version ]; then echo 'mysql  Ver 8.4.3 for Linux on x86_64 (MySQL Community Server - GPL)'; exit 0; fi\n";
 const SQL_KINDS = [
-  ['psql', postgres, pgTarget, 'PSQL', fakePsql],
-  ['mysql', mysql, myTarget, 'MYSQL', fakeMysql],
+  ['psql', postgres, pgTarget, 'PSQL', fakePsql, '', {}],
+  ['mysql', mysql, myTarget, 'MYSQL', fakeMysql, VERSION_FIRST, { family: 'mysql' }],
 ];
 
-for (const [name, kind, make, variable, fake] of SQL_KINDS) {
+for (const [name, kind, make, variable, fake, first, learned] of SQL_KINDS) {
   test(`${kind.key}: select 1 through the client, the credential only in its environment, the stand-in's echo not shown`, async () => {
     const w = world();
     const echoing = w.script(`${name}-echo`, `printf '%s\\n' "$@" > '${w.log}'\nexec '${node}' '${fake}' "$@"`);
@@ -360,7 +363,7 @@ for (const [name, kind, make, variable, fake] of SQL_KINDS) {
       [`echo "something odd ${SECRET} ${USER}" >&2; echo "${SECRET}"; exit 3`, `${kind.word} exited with code 3`],
     ];
     for (const [body, detail] of cases) {
-      const env = withProgram(w.env, variable, w.script(`${name}-fail`, body));
+      const env = withProgram(w.env, variable, w.script(`${name}-fail`, `${first}${body}`));
       const answer = await kind.doctor(await sqlOpenedOf(kind, make(), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS));
       assert.deepEqual(answer, { ok: false, detail });
       noLeak(answer);
@@ -370,10 +373,10 @@ for (const [name, kind, make, variable, fake] of SQL_KINDS) {
   test(`${kind.key}: a client that cannot be started, a time-out and Ctrl-C fail`, async () => {
     const w = world();
     const missing = withProgram(w.env, variable, '/nonexistent-folder/client');
-    const opened = { kind: kind.key, target: make(), program: '/nonexistent-folder/client' };
+    const opened = { kind: kind.key, target: make(), program: '/nonexistent-folder/client', ...learned };
     assert.deepEqual(await kind.doctor(opened, ctxOf(missing, SQL_SECRETS)), { ok: false, detail: `${kind.word} could not be started` });
     const started = path.join(w.base, 'started');
-    const slow = w.script(`${name}-slow`, `echo up > '${started}'\nexec sleep 60`);
+    const slow = w.script(`${name}-slow`, `${first}echo up > '${started}'\nexec sleep 60`);
     const env = withProgram(w.env, variable, slow);
     const slowOpened = await sqlOpenedOf(kind, make(), env, SQL_SECRETS);
     assert.deepEqual(await kind.doctor(slowOpened, ctxOf(env, SQL_SECRETS, { timeoutMs: 400 })), { ok: false, detail: 'timed out' });

@@ -99,4 +99,5 @@ export const TLS_TEXT = {
   MARIADB_WAY: 'set "tls" to "verify" (with "caFile" when this system does not trust the CA), or to "prefer"',
   MARIADB_TUNNEL_WAY: 'set "tls" to "prefer": through a tunnel "verify" cannot be used, and the MariaDB client cannot require TLS without a check',
   VERSION_WAY: (program) => `ksproxy reads the version of the client to choose its TLS options; check that ${program} runs, or set "tls" to "prefer"`,
+  PREFER_VERSION_WAY: (program) => `ksproxy reads the version of the client to choose its TLS options; check that ${program} runs`,
 };

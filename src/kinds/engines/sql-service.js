@@ -166,7 +166,7 @@ async function clientOf(spec, opened, ctx) {
     ({ program } = resolved);
     if (target.caFile !== null && !isReadableFile(target.caFile)) return { error: caFileError(target.caFile) };
   }
-  if (opened.family !== undefined || target.tls === 'prefer' || spec.clientFamily === undefined) {
+  if (opened.family !== undefined || spec.clientFamily === undefined) {
     return { program, learned: learnedOf(opened) };
   }
   const learned = await spec.clientFamily(target, program, { ...ctx, tunnel: opened.tunnel });
@@ -291,19 +291,20 @@ export function sqlServiceKind(spec) {
       const tls = tlsText(target, bundleOf(target, ctx.extraCaBundle));
       return `${address(target)}, ${target.readOnly === false ? 'read-write' : 'read-only'}, ${tls}`;
     },
-    // The program; for verify and require also the CA file, what the kind learns about its client, and the TLS check,
-    // with the bundle of the extra CAs for a target that uses it, which the extras keep for every call and the doctor
-    // check. A failure skips the target, and the way out is said on a line of its own, which is never cut.
+    // The program and what the kind learns about its client, for every mode; for verify and require also the CA file
+    // and the TLS check, with the bundle of the extra CAs for a target that uses it, which the extras keep for every
+    // call and the doctor check. prefer checks no TLS. A failure skips the target, and the way out is said on a line
+    // of its own, which is never cut.
     async open(target, ctx) {
       const resolved = resolveProgram(spec.program(target, ctx.env), ctx.env);
       if (resolved.error !== undefined) return { ok: false, error: resolved.error };
       const { program } = resolved;
-      if (target.tls === 'prefer') return { ok: true, extras: { program } };
       if (target.caFile !== null && !isReadableFile(target.caFile)) {
         return { ok: false, error: caFileError(target.caFile) };
       }
       const caBundle = bundleOf(target, ctx.extraCaBundle);
       const learned = spec.clientFamily === undefined ? {} : await spec.clientFamily(target, program, ctx);
+      if (learned.error === undefined && target.tls === 'prefer') return { ok: true, extras: { program, ...learned } };
       const failure = learned.error === undefined
         ? await tlsCheck(spec, { ...target, ...learned }, program, { ...ctx, caBundle })
         : learned;

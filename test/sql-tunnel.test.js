@@ -199,19 +199,28 @@ test('doctor on an entry without extras (the trial before open) finds the progra
   assert.deepEqual(pg.slice(-2), ['PGHOSTADDR=127.0.0.1', 'PGSSLMODE=require']);
   assert.equal(pg[pg.indexOf('--port') + 1], '40123');
   assert.equal(pg[pg.indexOf('--host') + 1], 'db.internal');
-  // mysql prefer: the family is not needed, so the client is not asked for its version.
+  // mysql prefer: the family is learned once, from the client's version; the MySQL client gets no TLS option.
   assert.deepEqual(await mysql.doctor({ ...trial(mysql, oneMy()), tunnel: TUNNEL }, w.ctx({ KSPROXY_MYSQL: my })), OK);
-  assert.equal(w.versions(), 0);
+  assert.equal(w.versions(), 1);
   assert.deepEqual(w.got().slice(0, 3), ['--no-defaults', '--batch', '--quick'].slice(0, 3));
   assert.ok(w.got().includes('--host=127.0.0.1') && w.got().includes('--port=40123') && w.got().includes('--protocol=TCP'));
+  assert.ok(!w.got().some((arg) => arg.startsWith('--ssl')), w.got().join(' '));
+  // mysql prefer with the MariaDB client: TLS without a check, which goes on in plain text when the server has no TLS.
+  const maria = w.script('mariadb-got', `if [ "$1" = --version ]; then echo 'mariadb from 11.4.5-MariaDB, client 15.2 for Linux (x86_64)'; echo v >> '${path.join(w.base, 'versions')}'; exit 0; fi\nprintf '%s\\n' "$@" > '${w.log}'`);
+  assert.deepEqual(await mysql.doctor({ ...trial(mysql, oneMy()), tunnel: TUNNEL }, w.ctx({ KSPROXY_MYSQL: maria })), OK);
+  assert.equal(w.versions(), 2);
+  assert.deepEqual(w.got().slice(-4, -2), ['--ssl', '--skip-ssl-verify-server-cert']);
   // mysql require: the family is learned once, from the client's version, and the TLS option is the MySQL client's.
   assert.deepEqual(await mysql.doctor({ ...trial(mysql, oneMy({ tls: 'require' })), tunnel: TUNNEL }, w.ctx({ KSPROXY_MYSQL: my })), OK);
-  assert.equal(w.versions(), 1);
+  assert.equal(w.versions(), 3);
   assert.ok(w.got().includes('--ssl-mode=REQUIRED'));
-  // An entry that open made has both, and nothing is asked again.
+  // An entry that open made has both, and nothing is asked again, for require and for prefer.
   const made = { ...trial(mysql, oneMy({ tls: 'require' }), { program: my, family: 'mysql' }), tunnel: TUNNEL };
   assert.deepEqual(await mysql.doctor(made, w.ctx()), OK);
-  assert.equal(w.versions(), 1);
+  const madePrefer = { ...trial(mysql, oneMy(), { program: maria, family: 'mariadb' }), tunnel: TUNNEL };
+  assert.deepEqual(await mysql.doctor(madePrefer, w.ctx()), OK);
+  assert.deepEqual(w.got().slice(-4, -2), ['--ssl', '--skip-ssl-verify-server-cert']);
+  assert.equal(w.versions(), 3);
   const noTunnel = trial(mysql, oneMy({ tls: 'require' }), { program: my, family: 'mysql' });
   assert.deepEqual(await mysql.doctor(noTunnel, w.ctx()), OK);
   assert.ok(w.got().includes('--host=db.internal') && !w.got().includes('--protocol=TCP'));
@@ -226,6 +235,8 @@ test('doctor on an entry without extras: a program that is missing, a family tha
   const broken = w.script('mysql-broken', 'exit 1');
   // A family that cannot be learned, or the MariaDB client with require, gives the way out that open says.
   assert.deepEqual(await mysql.doctor(trial(oneMy({ tls: 'require' })), w.ctx({ KSPROXY_MYSQL: broken })), { ok: false, detail: `could not run ${broken} --version`, wayOut: TLS_TEXT.VERSION_WAY(broken) });
+  // For prefer the way out does not tell the target to set prefer.
+  assert.deepEqual(await mysql.doctor(trial(oneMy()), w.ctx({ KSPROXY_MYSQL: broken })), { ok: false, detail: `could not run ${broken} --version`, wayOut: TLS_TEXT.PREFER_VERSION_WAY(broken) });
   // Through a tunnel verify cannot be used, so the way out of the MariaDB client with require names only prefer.
   assert.deepEqual(await mysql.doctor(trial(oneMy({ tls: 'require', client: 'mariadb' })), w.ctx()), { ok: false, detail: MARIADB_REQUIRE, wayOut: TLS_TEXT.MARIADB_TUNNEL_WAY });
   const untunnelled = { kind: 'mysql', target: oneMy({ tls: 'require', client: 'mariadb' }) };
@@ -410,10 +421,10 @@ test('a real start: postgres and mysql targets behind a tunnel open (trial, then
     assert.match(err, /pg +shop +OPENING +agent_ro@db\.internal:5433\/shop, read-only, TLS prefer, through bastion1, then 1 jump\n/);
     assert.match(err, /my +crm +OPENING +agent_ro@db\.internal:3306\/crm, read-only, TLS prefer, through bastion1\n/);
     assert.equal(/SKIPPED/.test(err), false, err);
-    // The trial runs one select 1 for each target (postgres and mysql prefer need nothing else); require and verify
-    // check TLS again when they open, and mysql reads its version for each of the two runs.
-    // shop 1, sec 2, ver 2, crm 1, crm2 2 + 2 versions for the trial and the open.
-    assert.equal(w.starts(), 1 + 2 + 2 + 1 + 4);
+    // The trial runs one select 1 for each target (postgres prefer needs nothing else); require and verify check TLS
+    // again when they open, and mysql reads its version for each of the two runs, also on prefer, which gives the
+    // MariaDB client its TLS options. shop 1, sec 2, ver 2, crm 1 + 2 versions, crm2 2 + 2 versions.
+    assert.equal(w.starts(), 1 + 2 + 2 + 3 + 4);
     // One WARN for each target that does not check a certificate: all but ver.
     const warned = auditOf(w).filter((e) => e.event === 'target_warn' && e.message === NO_CERTIFICATE_WHY).map((e) => e.target);
     assert.deepEqual(warned, ['shop', 'sec', 'crm', 'crm2']);

@@ -326,7 +326,7 @@ test('the tools are listed when the inventory holds a target of their kind, and 
 // ---------- TLS: the fields tls and caFile ----------
 
 const {
-  CERT, NO_TLS, OLD_PSQL, MARIADB_REQUIRE, SYSTEM_WAY, CA_WAY, NONE_WAY, OLD_WAY, MARIADB_WAY, VERSION_WAY,
+  CERT, NO_TLS, OLD_PSQL, MARIADB_REQUIRE, SYSTEM_WAY, CA_WAY, NONE_WAY, OLD_WAY, MARIADB_WAY, VERSION_WAY, PREFER_VERSION_WAY,
 } = TLS_TEXT;
 
 test('tls: prefer by default for every host, verify when the entry names a caFile; caFile: a path that only verify uses', () => {
@@ -384,9 +384,12 @@ test('the TLS settings of each client and mode; the statement stays the one argu
   assert.deepEqual(myTls({ tls: 'verify', caFile: '/ca/db.pem', family: 'mariadb' }), ['--ssl', '--ssl-verify-server-cert', '--ssl-ca=/ca/db.pem']);
   // open never lets require reach the MariaDB client; if it did, the certificate would still be checked.
   assert.deepEqual(myTls({ tls: 'require', caFile: null, family: 'mariadb' }), ['--ssl', '--ssl-verify-server-cert']);
-  // prefer gives no TLS option to either client, as before: each uses TLS when the server offers it.
+  // prefer gives the MySQL client no TLS option: it uses TLS when the server offers it. The MariaDB client gets TLS
+  // without a check, which goes on in plain text when the server offers no TLS: from 11.4 that client requires TLS
+  // and checks the certificate when it gets no TLS option.
+  assert.deepEqual(myTls({ tls: 'prefer', caFile: null, family: 'mysql' }), []);
+  assert.deepEqual(myTls({ tls: 'prefer', caFile: null, family: 'mariadb' }), ['--ssl', '--skip-ssl-verify-server-cert']);
   assert.deepEqual(myTls({ tls: 'prefer', caFile: null }), []);
-  assert.deepEqual(myTls({ tls: 'prefer', caFile: null, family: 'mariadb' }), []);
   // A statement that looks like an option is the value of the last --command, or glued to --execute=.
   const pg = psqlInvocation({ ...base, tls: 'verify', caFile: null }, '--set=sslmode=disable', { password: 'pw', timeoutMs: 1000 });
   assert.deepEqual([pg.fixedArgs.at(-1), pg.words], ['--command', ['--set=sslmode=disable']]);
@@ -498,25 +501,27 @@ function openWorld() {
   };
 }
 
-test('open: prefer runs nothing; verify and require learn the client family and connect once with select 1', async () => {
+test('open: prefer checks no TLS, and mysql only learns its client family; verify and require learn it and connect once with select 1', async () => {
   const w = openWorld();
   const [mysqlProgram, mariadbProgram, fromMaria] = ['mysql', 'mariadb', 'mysql-from-mariadb'].map((name) => path.join(w.bin, name));
   assert.deepEqual(await postgres.open(onePg({ tls: 'prefer' }), w.ctx()), { ok: true, extras: { program: fakePsql } });
-  assert.deepEqual(await mysql.open(oneMy({ host: '127.0.0.1' }), w.ctx()), { ok: true, extras: { program: mysqlProgram } });
+  assert.deepEqual(await mysql.open(oneMy({ host: '127.0.0.1' }), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
   // A remote host without tls is prefer too.
   assert.deepEqual(await postgres.open(onePg(), w.ctx()), { ok: true, extras: { program: fakePsql } });
-  assert.deepEqual(await mysql.open(oneMy(), w.ctx()), { ok: true, extras: { program: mysqlProgram } });
-  assert.equal(w.starts(), 0, 'nothing runs for prefer');
+  assert.deepEqual(await mysql.open(oneMy(), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
+  assert.deepEqual(await mysql.open(oneMy({ client: 'mariadb' }), w.ctx()), { ok: true, extras: { program: mariadbProgram, family: 'mariadb' } });
+  assert.deepEqual(await mysql.open(oneMy(), w.ctx({ KSPROXY_MYSQL: fromMaria })), { ok: true, extras: { program: fromMaria, family: 'mariadb' } });
+  assert.equal(w.starts(), 4, 'prefer runs only --version, once for each mysql target, and nothing for postgres');
   assert.deepEqual(await postgres.open(onePg({ tls: 'verify' }), w.ctx()), { ok: true, extras: { program: fakePsql } });
   assert.deepEqual(await postgres.open(onePg({ tls: 'require' }), w.ctx()), { ok: true, extras: { program: fakePsql } });
   assert.deepEqual(await postgres.open(onePg({ caFile: w.ca }), w.ctx()), { ok: true, extras: { program: fakePsql } });
-  assert.equal(w.starts(), 3, 'one select 1 for each');
+  assert.equal(w.starts(), 4 + 3, 'one select 1 for each');
   assert.deepEqual(await mysql.open(oneMy({ tls: 'verify' }), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
   assert.deepEqual(await mysql.open(oneMy({ tls: 'require' }), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
   assert.deepEqual(await mysql.open(oneMy({ client: 'mariadb', caFile: w.ca }), w.ctx()), { ok: true, extras: { program: mariadbProgram, family: 'mariadb' } });
   // The family comes from the version, not from the name: here the program mysql is the MariaDB client.
   assert.deepEqual(await mysql.open(oneMy({ tls: 'verify' }), w.ctx({ KSPROXY_MYSQL: fromMaria })), { ok: true, extras: { program: fromMaria, family: 'mariadb' } });
-  assert.equal(w.starts(), 3 + 8, '--version, then select 1, for each');
+  assert.equal(w.starts(), 4 + 3 + 8, '--version, then select 1, for each');
   assert.deepEqual(await clientFamily(oneMy(), mysqlProgram, w.ctx()), { family: 'mysql' });
   assert.deepEqual(w.said, [], 'nothing is said when the check passes');
 
@@ -524,7 +529,31 @@ test('open: prefer runs nothing; verify and require learn the client family and 
   assert.deepEqual(await mysql.open(oneMy({ tls: 'require' }), w.ctx({ KSPROXY_MYSQL: fromMaria })), { ok: false, error: MARIADB_REQUIRE });
   const broken = w.script('mysql-broken', 'exit 1');
   assert.deepEqual(await mysql.open(oneMy({ tls: 'verify' }), w.ctx({ KSPROXY_MYSQL: broken })), { ok: false, error: `could not run ${broken} --version` });
-  assert.deepEqual(w.said, [MARIADB_WAY, MARIADB_WAY, VERSION_WAY(broken)]);
+  // A prefer target whose client cannot say its version is skipped too, and its way out does not name prefer.
+  assert.deepEqual(await mysql.open(oneMy(), w.ctx({ KSPROXY_MYSQL: broken })), { ok: false, error: `could not run ${broken} --version` });
+  assert.deepEqual(await clientFamily(oneMy({ tls: 'require' }), broken, w.ctx()), { error: `could not run ${broken} --version`, wayOut: VERSION_WAY(broken) });
+  assert.deepEqual(w.said, [MARIADB_WAY, MARIADB_WAY, VERSION_WAY(broken), PREFER_VERSION_WAY(broken)]);
+});
+
+test('prefer: a call and the session record keep the family that open learned, and the MariaDB client gets TLS without a check', async () => {
+  const w = openWorld();
+  const mariadbProgram = path.join(w.bin, 'mariadb');
+  const target = oneMy({ client: 'mariadb' });
+  const opened = await mysql.open(target, w.ctx());
+  assert.deepEqual(opened, { ok: true, extras: { program: mariadbProgram, family: 'mariadb' } });
+  const entry = { kind: 'mysql', target, ...opened.extras };
+  const record = mysql.record(entry, { reviewed: false });
+  assert.deepEqual([record.tls, record.program, record.family, record.state], ['prefer', mariadbProgram, 'mariadb', 'up']);
+  // A server without TLS: the stand-in, as the real client, goes on in plain text with these options.
+  for (const host of ['crm-db.internal', 'no-tls.example.com', 'bad-cert.example.com']) {
+    const result = await mysql.perform({ ...record, host }, {}, {
+      env: w.env, secrets: w.secrets, timeoutMs: 10000, maxBytes: 65536, signal: new AbortController().signal, input: 'select 1', opened: entry,
+    });
+    assert.equal(result.exitCode, 0, host);
+    const { argv } = JSON.parse(result.stdout);
+    assert.deepEqual(argv.slice(-4, -2), ['--ssl', '--skip-ssl-verify-server-cert'], host);
+  }
+  assert.equal(w.starts(), 1 + 3, 'one --version at open, then one start for each call');
 });
 
 test('open: a TLS failure skips the target with a fixed reason and says the way out; any other failure, or a stop, opens it', async () => {
