@@ -386,7 +386,11 @@ async function sqlWorld({ postgres: pgs = POSTGRES, mysql: mys = MYSQL, own = tr
   return w;
 }
 
-const reportOf = (reply) => JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
+// A call that must work: a failed one stops the test with its own error text.
+const reportOf = (reply) => {
+  assert.equal(reply.isError, false, reply.text);
+  return JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
+};
 
 // What each target's call got: its arguments, and the variables of the client that are about the server and TLS.
 async function callsOf(w, env = w.agentEnv) {
