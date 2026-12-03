@@ -6594,8 +6594,12 @@ flowchart TD
     U15["the trial ended, its gate released"] --> U16{"the signal fired?"}
     U16 -->|"yes"| U17["close, gives late"]
     U16 -->|"no, passed"| U18["gives the tunnel"]
-    U16 -->|"no, failed"| U19a["routeFailure, then close"]
-    U19a --> U19b{"the signal fired meanwhile?"}
+    U16 -->|"no, failed"| U19a["routeFailure"]
+    U19a --> U19d{"no reason, the signal has not fired, and check of the control,<br/>the check of the shared connection of the route, fails?"}
+    U19d -->|"yes: its streams ended with no word"| U19e["the reason: the shared connection to HOST does not answer"]
+    U19d -->|"no"| U19f["close"]
+    U19e --> U19f
+    U19f --> U19b{"the signal fired meanwhile?"}
     U19b -->|"yes"| U19c["gives late, nothing is said"]
     U19b -->|"no"| U19{"a reason?"}
     U19 -->|"yes"| U20["skipped: the route failed: oneLine of it, no way out"]

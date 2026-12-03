@@ -297,6 +297,47 @@ test('a trial whose connection could not be made is a failure of the route', asy
   await s.masters.closeAll();
 });
 
+test('a trial that fails with no reason of its route, while the shared connection no longer answers, is a failure of the route', async () => {
+  // The stream gave no reason (none was made here), so only a check of the shared connection can tell that the route,
+  // not the service, failed. With a way out, and for a client on a server, the route still comes first.
+  for (const answer of [{ ok: false, detail: 'no answer to PING' }, { ok: false, detail: 'reason-1', wayOut: 'way-out-1' }]) {
+    for (const kind of [streamKind, { ...streamKind, tunnelRuns: true }]) {
+      const s = setup();
+      const gone = {
+        ...kind,
+        doctor: async () => {
+          fs.rmSync(s.masters.socketFor('bastion1'));
+          return answer;
+        },
+      };
+      assert.deepEqual(await opening(gone, TARGET(streamKind), ROUTE, s), { skipped: 'the route failed: the shared connection to bastion1 does not answer' });
+      await s.masters.closeAll();
+    }
+  }
+});
+
+test('a stop during the check of the shared connection after a failed trial says nothing more', async () => {
+  const s = setup();
+  const controller = new AbortController();
+  let tried = false;
+  const masters = {
+    ...s.masters,
+    check: async (host) => {
+      if (tried) controller.abort();
+      return s.masters.check(host);
+    },
+  };
+  const kind = {
+    ...streamKind,
+    doctor: async () => {
+      tried = true;
+      return { ok: false, detail: 'no answer to PING' };
+    },
+  };
+  assert.deepEqual(await opening(kind, TARGET(streamKind), ROUTE, { ...s, masters }, { signal: controller.signal }), { late: true });
+  await s.masters.closeAll();
+});
+
 test('a trial that fails through a route that works is a failure of the service', async () => {
   service.silent = true;
   for (const kind of [streamKind, listenerKind]) {

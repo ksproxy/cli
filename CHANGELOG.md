@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A target behind a `tunnel` whose trial failed while the shared ssh connection had stopped answering was `SKIPPED` (or `FAIL` in `doctor`) with `the service did not answer through the tunnel: ...`, which blamed the service. `start` and `doctor` now check the shared connection in that case and say `the route failed: the shared connection to <host> does not answer`.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added
