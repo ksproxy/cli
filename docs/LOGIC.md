@@ -3448,7 +3448,7 @@ flowchart TD
     R6 -->|"no"| R14
     R6 -->|"yes"| R7{"processStartTime known and within 5 s of startedAt?"}
     R7 -->|"no"| R14
-    R7 -->|"yes"| R8["commandLine of src/session.js: ps -o command= -p PID, 2 s timeout,<br/>trimmed output when ps exits 0, else null"]
+    R7 -->|"yes"| R8["commandLine of src/session.js: ps -ww -o command= -p PID, 2 s timeout,<br/>the whole output trimmed when ps exits 0, else null"]
     R8 --> R9{"isProxyCommand: known, and contains the word proxy with a space on each side,<br/>or is exactly the program name of the record, a text, for a kubectl that hides its arguments?"}
     R9 -->|"no"| R14
     R9 -->|"yes"| R10{"SIGTERM works?"}
@@ -5748,7 +5748,7 @@ Reads, writes and clears session.json (`SESSION_FILE`) and decides whether the s
 
 ```mermaid
 flowchart TD
-    C1["commandLine of pid"] --> C2["ps -o command= -p PID with psEnv, 2 s timeout"]
+    C1["commandLine of pid"] --> C2["ps -ww -o command= -p PID with psEnv, 2 s timeout:<br/>-ww so that BSD ps on macOS does not cut the line at about 79 columns without a terminal"]
     C2 --> C3{"ps exits 0?"}
     C3 -->|"yes"| C4["the output, trimmed"]
     C3 -->|"no, no such process or ps failed"| C5["null"]

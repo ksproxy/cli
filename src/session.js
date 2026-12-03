@@ -37,9 +37,11 @@ export function processStartTime(pid) {
   return parseLstart(out.stdout);
 }
 
-// The command line of a pid as ps shows it, trimmed, or null when ps does not show the pid or fails.
+// The command line of a pid as ps shows it, whole and trimmed, or null when ps does not show the pid or fails. -ww:
+// BSD ps on macOS cuts each line at about 79 columns when no stream is a terminal, so a long socket path would be
+// lost; Linux ps accepts -ww too.
 export function commandLine(pid) {
-  const out = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], {
+  const out = spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], {
     encoding: 'utf8', env: psEnv(), timeout: 2000,
   });
   return out.status === 0 ? out.stdout.trim() : null;

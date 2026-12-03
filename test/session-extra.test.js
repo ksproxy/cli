@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import {
   commandLine, readSession, isLive, pidGone, psEnv, parseLstart, processStartTime,
 } from '../src/session.js';
@@ -9,6 +10,15 @@ import { tempDir } from './temp.js';
 
 function tmp() {
   return tempDir('ks-sx-');
+}
+
+// The promise, or an error once ms have passed.
+function within(promise, ms, what) {
+  let timer;
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 test('readSession is null when the file holds JSON that is not an object', () => {
@@ -48,6 +58,22 @@ test('a process owned by someone else is still treated as alive (EPERM from sign
 test('commandLine returns the command of a live process and null for a missing one', () => {
   assert.ok(commandLine(process.pid).includes(process.execPath.split('/').pop()));
   assert.equal(commandLine(2 ** 22 + 54321), null);
+});
+
+// BSD ps on macOS cuts each line at about 79 columns when no stream is a terminal, unless -ww is given.
+test('commandLine gives a command line of at least 300 characters whole', async (t) => {
+  const word = `ControlPath=/tmp/${'x'.repeat(300)}/ssh-web1`;
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setInterval(() => {}, 1000)', word], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  t.after(() => child.kill('SIGKILL'));
+  await within(new Promise((resolve) => { child.stdout.once('data', resolve); }), 10000, 'the process to start');
+  const command = commandLine(child.pid);
+  assert.ok(command.length >= 300, `${command.length} characters`);
+  assert.ok(command.endsWith(` ${word}`), command);
+  const exited = new Promise((resolve) => { child.once('exit', resolve); });
+  child.kill('SIGTERM');
+  await within(exited, 10000, 'the process to end');
 });
 
 test('pidGone is true only when signal 0 fails with ESRCH', () => {
