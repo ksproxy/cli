@@ -625,7 +625,7 @@ test('sharedMasters: a check that fails once does not end the connection; a late
   server.close();
 });
 
-test('sharedMasters: after closeAll, and for a connection that never opened, check stays false', async () => {
+test('sharedMasters: after closeAll, and for a connection that never opened, check and answers stay false and run no ssh', async () => {
   const { env } = setup(1, { [key('FAKE_SSH_FAIL_HOST')]: 'badhost' });
   const log = path.join(env[STATE_KEY], 'ssh.log');
   const masters = sharedMasters({ ...env, [LOG_KEY]: log });
@@ -636,10 +636,13 @@ test('sharedMasters: after closeAll, and for a connection that never opened, che
   const asked = () => logged(log).filter((argv) => argv.includes('-O') && argv.includes('check')).length;
   const before = asked();
   assert.equal(await masters.check('badhost'), false);
+  assert.equal(await masters.answers('badhost'), false);
+  assert.equal(await masters.answers('never-seen'), false);
   assert.equal(asked(), before);
   await masters.closeAll();
   fs.writeFileSync(masters.socketFor('bastion1'), '');
   assert.equal(await masters.check('bastion1'), false);
+  assert.equal(await masters.answers('bastion1'), false);
   assert.equal(asked(), before);
   assert.throws(() => masters.connector({ host: 'bastion1', jumps: [] }, 'db:1')(), { message: 'the shared connection is not open' });
 });
