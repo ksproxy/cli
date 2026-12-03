@@ -28,19 +28,25 @@ export const MAX_CA_FILE_BYTES = 4 * 1024 * 1024;
 class FileProblem extends Error {}
 
 // The text of an extra CA file, as UTF-8. The file is opened without waiting, so a named pipe that no program writes
-// never blocks start (a blocked open would also keep Ctrl-C from running), and only a regular file of at most
-// MAX_CA_FILE_BYTES, by the size of the file opened, is read: a folder, a pipe or a device such as /dev/zero throws a
-// FileProblem, and so does a larger file, before anything is read. It is closed in every case. Any other failure, such
-// as a missing file, throws as it is.
-function readCaText(file) {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+// never blocks start (a blocked open would also keep Ctrl-C from running), and only a regular file is read: a folder, a
+// pipe or a device such as /dev/zero throws a FileProblem before anything is read. The read stops one byte past
+// MAX_CA_FILE_BYTES, whatever size the file says it has (a file that grows while it is read, a file of /proc that says
+// it has no size), and a file that gives that byte throws a FileProblem. It is closed in every case. Any other
+// failure, such as a missing file, throws as it is. fsModule is node:fs unless a test gives its own.
+export function readCaText(file, { fsModule = fs } = {}) {
+  const fd = fsModule.openSync(file, fsModule.constants.O_RDONLY | fsModule.constants.O_NONBLOCK);
   try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) throw new FileProblem('is not a regular file');
-    if (stat.size > MAX_CA_FILE_BYTES) throw new FileProblem('is larger than 4 MiB');
-    return fs.readFileSync(fd, 'utf8');
+    if (!fsModule.fstatSync(fd).isFile()) throw new FileProblem('is not a regular file');
+    const buffer = Buffer.alloc(MAX_CA_FILE_BYTES + 1);
+    let length = 0;
+    for (;;) {
+      const n = fsModule.readSync(fd, buffer, length, buffer.length - length, null);
+      if (n === 0) return buffer.toString('utf8', 0, length);
+      length += n;
+      if (length > MAX_CA_FILE_BYTES) throw new FileProblem('is larger than 4 MiB');
+    }
   } finally {
-    fs.closeSync(fd);
+    fsModule.closeSync(fd);
   }
 }
 
