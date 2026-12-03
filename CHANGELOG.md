@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `mysql` target on `"tls": "prefer"` (the default) could not connect with a MariaDB client of 11.4 or later, such as Homebrew's, to a server without TLS, because that client requires TLS when it gets no TLS option. The MariaDB client now gets `--ssl --skip-ssl-verify-server-cert` on `prefer`: TLS when the server offers it, plain text otherwise. So a `prefer` target now reads the version of its client when it opens, as `verify` and `require` do, and is skipped when the client cannot say it. [docs/kinds/mysql.md](docs/kinds/mysql.md) now also says that a MariaDB client of 11.4 or later on `verify` without `caFile` accepts a certificate it cannot check when the server proves that it knows the password; name the CA in `caFile` to have the CA and the host name checked.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added
