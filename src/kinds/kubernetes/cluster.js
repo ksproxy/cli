@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
   ensureDir, kubectlBin, socketDir as socketDirOf, socketPath, writeFileAtomic,
 } from '../../paths.js';
 import { clip } from '../../text.js';
-import { processStartTime, psEnv } from '../../session.js';
+import { commandLine, pidGone, processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 
 export const REJECT_PATHS = '^/api/.*/pods/.*/exec,^/api/.*/pods/.*/attach,^/api/.*/pods/.*/portforward,^/api/.*/secrets,^/api/.*/serviceaccounts/.*/token';
@@ -335,26 +335,10 @@ export async function closeCluster(handle, env = process.env, { graceMs = 2000 }
   }
 }
 
-function pidGone(pid, kill) {
-  try {
-    kill(pid, 0);
-    return false;
-  } catch (err) {
-    return err.code === 'ESRCH';
-  }
-}
-
 // Whether a command line is the proxy a record names: it holds " proxy ", or it is only the recorded program name.
 function isProxyCommand(command, program) {
   if (command.includes(' proxy ')) return true;
   return typeof program === 'string' && program !== '' && command === program;
-}
-
-export function commandLine(pid) {
-  const out = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], {
-    encoding: 'utf8', env: psEnv(), timeout: 2000,
-  });
-  return out.status === 0 ? out.stdout.trim() : null;
 }
 
 // Stop proxies left behind by a start that died without cleaning up.
@@ -437,7 +421,7 @@ export async function openCluster(target, { sessionDir }, env = process.env) {
       extra: ['-L', `127.0.0.1:${target.tunnel.localPort}:${target.tunnel.remote}`],
     }, env);
     if (!opened.ok) return { ok: false, error: `ssh tunnel: ${opened.error}` };
-    tunnel = { host: target.tunnel.host, socket };
+    tunnel = { host: target.tunnel.host, socket, pid: opened.pid };
   }
 
   let child;

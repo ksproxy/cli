@@ -131,9 +131,10 @@ export default {
   openingMessage(t) {
     return t.jumps ? `${t.host}, then ${t.jumps.length} jump${t.jumps.length === 1 ? '' : 's'}` : t.host;
   },
+  // The extras keep the pid of the connection, or null, for close.
   async open(t, { env, prepared: socket }) {
     const r = await openMaster({ socket, host: t.host }, env);
-    return r.ok ? { ok: true, extras: { socket } } : r;
+    return r.ok ? { ok: true, extras: { socket, pid: r.pid } } : r;
   },
   // The check of ksproxy doctor: the control connection that open made is still alive. Nothing runs on the server.
   async doctor(opened, { env }) {
@@ -143,7 +144,7 @@ export default {
   closeLimit: 'sshCloseMs',
   closeMs: 15000,
   close(o, { env }) {
-    return closeMaster({ socket: o.socket, host: o.target.host }, env);
+    return closeMaster({ socket: o.socket, host: o.target.host, pid: o.pid }, env);
   },
   record(o, { reviewed }) {
     return {

@@ -37,6 +37,26 @@ export function processStartTime(pid) {
   return parseLstart(out.stdout);
 }
 
+// The command line of a pid as ps shows it, whole and trimmed, or null when ps does not show the pid or fails. -ww:
+// BSD ps on macOS cuts each line at about 79 columns when no stream is a terminal, so a long socket path would be
+// lost; Linux ps accepts -ww too.
+export function commandLine(pid) {
+  const out = spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], {
+    encoding: 'utf8', env: psEnv(), timeout: 2000,
+  });
+  return out.status === 0 ? out.stdout.trim() : null;
+}
+
+// Whether the process pid is gone: kill(pid, 0) fails with ESRCH. Any other answer, EPERM included, is not gone.
+export function pidGone(pid, kill) {
+  try {
+    kill(pid, 0);
+    return false;
+  } catch (err) {
+    return err.code === 'ESRCH';
+  }
+}
+
 // Whether a process has this pid: a positive integer to which signal 0 can be sent, or is refused with EPERM (the
 // process of another user). It does not tell a reused pid; isLive does, with the start time.
 export function pidAlive(pid) {

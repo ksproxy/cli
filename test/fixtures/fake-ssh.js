@@ -241,13 +241,38 @@ function streamMode(socket, rest) {
   sock.pipe(out);
 }
 
+// The pid that the -M of KSPROXY_FAKE_SSH_MASTER_PROCESS wrote in a socket file, or null: a file without one, a file
+// that cannot be read, or no file.
+function heldPid(socket) {
+  let text = '';
+  try {
+    text = fs.readFileSync(socket, 'utf8');
+  } catch {
+    return null;
+  }
+  return /^[1-9][0-9]*$/.test(text) ? Number(text) : null;
+}
+
+// The shared connection as ssh -f leaves it: a process of its own, in its own group, that is not a child of the
+// caller, whose command line holds ControlPath=SOCKET, and that stays until it is killed. It ends by itself after
+// 10 minutes only so that a test that fails can never leave it behind for good.
+const MASTER_SCRIPT = 'setTimeout(() => {}, 600000)';
+
 if (argv[0] === '-F' && argv[1] === '/dev/null') {
   isolatedMode();
 } else if (argv.includes('-M')) {
   if (process.env.KSPROXY_FAKE_SSH_FAIL_HOST && process.env.KSPROXY_FAKE_SSH_FAIL_HOST === last) process.exit(255);
   const opt = argv.find((a, i) => argv[i - 1] === '-o' && a.startsWith('ControlPath='));
   if (!opt) process.exit(64);
-  fs.writeFileSync(opt.slice('ControlPath='.length), '');
+  const socket = opt.slice('ControlPath='.length);
+  // KSPROXY_FAKE_SSH_MASTER_PROCESS=1: the socket file holds the pid of that process. Without it the file is empty.
+  if (process.env.KSPROXY_FAKE_SSH_MASTER_PROCESS === '1') {
+    const master = spawn(process.execPath, ['-e', MASTER_SCRIPT, opt], { detached: true, stdio: 'ignore' });
+    master.unref();
+    fs.writeFileSync(socket, String(master.pid));
+  } else {
+    fs.writeFileSync(socket, '');
+  }
   process.exit(0);
 } else if (argv.includes('-O') && valueAfter('-O') === 'check') {
   const trace = (word) => {
@@ -263,18 +288,39 @@ if (argv[0] === '-F' && argv[1] === '/dev/null') {
     fs.rmSync(file, { force: true });
     return true;
   };
+  // A socket file that holds a pid: the check also writes the line of real ssh that names it.
   const finishCheck = () => {
     trace('end');
     if (failOnce()) process.exit(255);
-    process.exit(fs.existsSync(valueAfter('-S')) ? 0 : 255);
+    const socket = valueAfter('-S');
+    if (!fs.existsSync(socket)) process.exit(255);
+    const pid = heldPid(socket);
+    if (pid === null) process.exit(0);
+    process.stderr.write(`Master running (pid=${pid})\r\n`, () => process.exit(0));
   };
   trace('begin');
   const delay = Number(process.env.KSPROXY_FAKE_SSH_CHECK_MS ?? 0);
   if (delay > 0) setTimeout(finishCheck, delay);
   else finishCheck();
 } else if (argv.includes('-O') && valueAfter('-O') === 'exit') {
-  fs.rmSync(valueAfter('-S'), { force: true });
-  process.exit(0);
+  // KSPROXY_FAKE_SSH_EXIT_HANG=1: the exit request never gets through and the process never ends by itself, as on a
+  // machine so busy that the time limit of the caller ends it. Else the process whose pid the socket file holds, if
+  // any, gets SIGTERM, as the shared connection ends at an exit request, and the file is removed.
+  if (process.env.KSPROXY_FAKE_SSH_EXIT_HANG === '1') {
+    setInterval(() => {}, 60000);
+  } else {
+    const socket = valueAfter('-S');
+    const pid = heldPid(socket);
+    if (pid !== null) {
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch {
+        // already gone
+      }
+    }
+    fs.rmSync(socket, { force: true });
+    process.exit(0);
+  }
 } else if (argv.includes('-F')) {
   const sep = argv.indexOf('--');
   const name = argv[sep - 1];

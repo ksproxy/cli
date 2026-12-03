@@ -7,10 +7,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
-  closeCluster, commandLine, hardRefusal, hardRefusalDetail, openCluster, portListening, probeVersion,
-  reapStaleProxies,
+  closeCluster, hardRefusal, hardRefusalDetail, openCluster, portListening, probeVersion, reapStaleProxies,
 } from '../src/kinds/kubernetes/cluster.js';
-import { processStartTime } from '../src/session.js';
+import { commandLine, processStartTime } from '../src/session.js';
 import { tempDir } from './temp.js';
 
 function tmp() {
@@ -340,9 +339,4 @@ test('reapStaleProxies tolerates a record it cannot read or remove', async () =>
   } finally {
     rm(dir);
   }
-});
-
-test('commandLine returns the command of a live process and null for a missing one', () => {
-  assert.ok(commandLine(process.pid).includes(process.execPath.split('/').pop()));
-  assert.equal(commandLine(2 ** 22 + 54321), null);
 });

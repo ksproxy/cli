@@ -436,8 +436,8 @@ function masterSocket(host, env) {
 //     is kept: connect() throws while the last check failed, and works again once a check passes. Nothing is ever
 //     opened again.
 //   closeAll(): marks every connection closed and not open at once, so that no connect works on any of them from
-//     then on, then closes every connection that was opened or tried (closeMaster), one at a time, after its open
-//     has ended.
+//     then on, then closes every connection that was opened or tried (closeMaster, with the pid that its open kept),
+//     one at a time, after its open has ended.
 export function sharedMasters(env = process.env) {
   const masters = new Map();
   const owners = new Map();
@@ -452,18 +452,21 @@ export function sharedMasters(env = process.env) {
       throw new Error(`the shared connections to ${other} and ${host} would use the same socket; write one of them in another form`);
     }
     // sessions: the streams with jumps and the runs open over the connection, each one session on the first server.
+    // pid: the pid of the connection that openMaster gave, or null, for closeMaster.
     const master = {
-      host, socket, opening: null, ok: false, opened: false, closed: false, sessions: 0,
+      host, socket, opening: null, ok: false, opened: false, closed: false, sessions: 0, pid: null,
     };
     masters.set(host, master);
     owners.set(socket, host);
     return master;
   };
 
+  // The pid stays in the entry: open gives { ok } or { ok: false, error } as before.
   const opened = async (master) => {
-    const result = await openMaster({ socket: master.socket, host: master.host }, env);
+    const { pid = null, ...result } = await openMaster({ socket: master.socket, host: master.host }, env);
     master.ok = result.ok;
     master.opened = result.ok;
+    master.pid = pid;
     return result;
   };
 
@@ -548,7 +551,7 @@ export function sharedMasters(env = process.env) {
         if (master.opening === null) continue;
         await master.opening;
         master.ok = false;
-        await closeMaster({ socket: master.socket, host: master.host }, env);
+        await closeMaster({ socket: master.socket, host: master.host, pid: master.pid }, env);
       }
     },
   };
