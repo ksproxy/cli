@@ -148,8 +148,8 @@ async function waitGone(pid, ms, kill) {
 // Stops the shared connection of socket by its pid, when -O exit did not end it: only a positive integer pid is used.
 // It waits up to waitMs for the process to be gone; if it is still there and its command line holds the socket path,
 // it sends SIGTERM, waits up to termMs, and sends SIGKILL if it is still there and still holds the path. A process
-// whose command line does not hold the path, as one that got a reused pid, is not signalled, apart from the few
-// milliseconds between a check and its signal. Never throws.
+// whose command line does not hold the path, as one that got a reused pid, is not signalled, apart from the short
+// time between a check and its signal. Never throws.
 export async function stopMaster(pid, socket, { waitMs = 1000, termMs = 2000, kill = (p, s) => process.kill(p, s) } = {}) {
   if (!Number.isInteger(pid) || pid <= 0) return;
   for (const [ms, signal] of [[waitMs, 'SIGTERM'], [termMs, 'SIGKILL']]) {
