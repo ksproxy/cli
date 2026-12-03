@@ -865,9 +865,12 @@ export async function answerCall(request, {
   const release = holdTunnel(open.opened);
   try {
     values = hiddenTexts(kindObject, open);
+    // Everything that can fail before the run is worked out before the call_start, so that a call_start always
+    // stands for a call that runs.
+    const maxBytes = readLimit(visible, values);
     auditStart(env, entry, decision, reviewed, stderr);
     result = await performWithin(kindObject, open, decision, {
-      env, timeoutMs: request.timeoutSeconds * 1000, maxBytes: readLimit(visible, values), signal, input,
+      env, timeoutMs: request.timeoutSeconds * 1000, maxBytes, signal, input,
     });
   } catch {
     return failed();

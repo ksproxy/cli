@@ -822,9 +822,9 @@ This diagram shows the run of an allowed brokered call, its limits and its answe
 
 ```mermaid
 flowchart TD
-    Y2["comes from: 8.2, an allowed decision"] --> P0["hiddenTexts: the secret values of the target and the forms from hiddenForms of the kind, a throw is call failed, with no callId"]
+    Y2["comes from: 8.2, an allowed decision"] --> P0["hiddenTexts: the secret values of the target and the forms from hiddenForms of the kind,<br/>then the read limit, readLimit of visibleLimit of the target in memory and the hidden texts.<br/>A throw of either is call failed, with no callId, and nothing has run"]
     P0 --> PS["auditStart: a new callId on the entry of the call, then the call_start entry with decision allowed, rule and review.<br/>Every entry that ends the call from here on, allowed or REFUSE, carries that callId"]
-    PS --> P1["performWithin: perform of the kind with env, the target's secrets, timeoutMs, maxBytes the read limit,<br/>readLimit of visibleLimit of the target in memory and the hidden texts, a signal, the input, and opened: the opened entry with the extras of open"]
+    PS --> P1["performWithin: perform of the kind with env, the target's secrets, timeoutMs, maxBytes the read limit,<br/>a signal, the input, and opened: the opened entry with the extras of open"]
     P1 --> P2{"what settles first?"}
     P2 -->|"perform"| P3{"it threw?"}
     P3 -->|"yes"| R1["REFUSE: call failed, audited, nothing of the error is kept"]
@@ -7337,7 +7337,7 @@ flowchart TD
 
 ### auditStart and allowedFields
 
-An allowed call is audited twice: a `call_start` entry just before it runs, and the entry that ends it. Both carry the same `callId`, so `ksproxy log` can tell a call that ended from one that was cut off when `ksproxy mcp` or `ksproxy start` was killed during it. `execTool` calls `auditStart` right before `run`, after the decision, the review and every refusal check; `answerCall` calls it right before `performWithin`, after `hiddenTexts`. A call refused before that point has no `call_start` and no `callId`.
+An allowed call is audited twice: a `call_start` entry just before it runs, and the entry that ends it. Both carry the same `callId`, so `ksproxy log` can tell a call that ended from one that was cut off when `ksproxy mcp` or `ksproxy start` was killed during it. `execTool` calls `auditStart` right before `run`, after the decision, the review and every refusal check; `answerCall` calls it right before `performWithin`, after `hiddenTexts` and the read limit, so that nothing that can fail before the run comes after it. A call refused before that point has no `call_start` and no `callId`.
 
 ```mermaid
 flowchart TD

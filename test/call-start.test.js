@@ -196,7 +196,7 @@ test('a direct call that has not ended shows STARTED in ksproxy log, and one lin
 });
 
 // A stand-in brokered kind: every call is decided by its words, and perform does what the test sets.
-const state = { perform: null, hiddenThrows: false };
+const state = { perform: null, hiddenThrows: false, forms: [] };
 const probe = {
   key: 'startprobe',
   flag: 'startprobe',
@@ -211,7 +211,7 @@ const probe = {
   },
   hiddenForms() {
     if (state.hiddenThrows) throw new Error('no forms');
-    return [];
+    return state.forms;
   },
   async perform(target, decision, context) {
     return state.perform(context);
@@ -240,6 +240,7 @@ function ask(input = 'show', {
 beforeEach(() => {
   state.perform = () => ({ exitCode: 0, stdout: 'ran', stderr: '' });
   state.hiddenThrows = false;
+  state.forms = [];
 });
 
 test('the brokered path writes call_start before perform runs, and the end entry has the same callId', async () => {
@@ -278,8 +279,18 @@ test('a refused brokered call, or one the session stopped before it ran, writes 
   state.hiddenThrows = true;
   const failed = await ask();
   assert.match(failed.text, /^REFUSED \(probe p1\): /);
+  // A hidden form that is not a text makes the read limit throw: the call fails before it runs, so it has no start.
+  state.hiddenThrows = false;
+  state.forms = [undefined];
+  let ran = false;
+  state.perform = () => {
+    ran = true;
+    return { exitCode: 0, stdout: 'ran', stderr: '' };
+  };
+  assert.match((await ask()).text, /^REFUSED \(probe p1\): /);
+  assert.equal(ran, false);
   assert.deepEqual(entries().map((e) => [e.event, e.short, Object.hasOwn(e, 'callId')]), [
-    ['call', 'no', false], ['call', 'session stopped', false], ['call', 'call failed', false],
+    ['call', 'no', false], ['call', 'session stopped', false], ['call', 'call failed', false], ['call', 'call failed', false],
   ]);
 });
 
@@ -395,6 +406,7 @@ test('ksproxy log shows a call_start only when no call with its callId was read,
   const a = startOf(1, 'a');
   const b = startOf(2, 'b', { from: '192.0.2.7', client: 'claude-code' });
   const c = startOf(5, 'c', { tool: 'kubectl', kind: 'kube', target: 'lab', args: ['get', 'pods'], command: undefined });
+  const d = startOf(7, 'd', { from: '192.0.2.7' });
   const lines = [
     a,
     b,
@@ -404,6 +416,8 @@ test('ksproxy log shows a call_start only when no call with its callId was read,
     },
     c,
     { ts: at(6), event: 'call_start', target: 'web1', command: 'no-id' },
+    d,
+    endOf(8, d),
   ];
   put('audit.log', lines);
   try {
@@ -413,12 +427,17 @@ test('ksproxy log shows a call_start only when no call with its callId was read,
       `${clock(at(4))} ssh  web1       DENIED          cat /etc/shadow  [not on allowlist]`,
       `${clock(at(5))} kube lab        STARTED         get pods  (rule: r)`,
       `${clock(at(6))} ssh  web1       STARTED         no-id`,
+      `${clock(at(8))} ssh  web1       ok       0.1s   from 192.0.2.7  cmd-7  (rule: r, out 1B, err 0B)`,
     ]);
-    assert.deepEqual(await log(['-n', '4']), (await log()).slice(1));
+    assert.deepEqual(await log(['-n', '5']), (await log()).slice(1));
     assert.deepEqual(await log(['--denied']), [`${clock(at(4))} ssh  web1       DENIED          cat /etc/shadow  [not on allowlist]`]);
-    assert.deepEqual(await log(['--from', '192.0.2.7']), [`${clock(at(2))} ssh  web1       STARTED         from 192.0.2.7  cmd-2  (rule: r)`]);
+    // The call of d, ended, is one line with --from too: its call_start is not shown.
+    assert.deepEqual(await log(['--from', '192.0.2.7']), [
+      `${clock(at(2))} ssh  web1       STARTED         from 192.0.2.7  cmd-2  (rule: r)`,
+      `${clock(at(8))} ssh  web1       ok       0.1s   from 192.0.2.7  cmd-7  (rule: r, out 1B, err 0B)`,
+    ]);
     assert.deepEqual((await log(['--json'])).map((line) => JSON.parse(line)), JSON.parse(JSON.stringify(lines)));
-    assert.deepEqual((await log(['--json', '-n', '2'])).map((line) => JSON.parse(line).ts), [at(5), at(6)]);
+    assert.deepEqual((await log(['--json', '-n', '2'])).map((line) => JSON.parse(line).ts), [at(7), at(8)]);
   } finally {
     fs.rmSync(auditLog, { force: true });
   }
