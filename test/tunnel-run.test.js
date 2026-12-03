@@ -8,9 +8,9 @@ import {
   MAX_JUMP_CONNECTIONS, MAX_TARGET_JUMP_CONNECTIONS, RUN_FAILED, TUNNEL_DESTINATION, quieted, runArgs, sharedMasters, streamArgs,
 } from '../src/kinds/engines/tunnel.js';
 import { run as exec } from '../src/exec.js';
-import { ensureDir, socketDir } from '../src/paths.js';
 import { HOLD_WORDS, RUN_WORDS, echoed } from './fixtures/kind-tunnelled.js';
-import { tempDir } from './temp.js';
+import { alive } from './start-helpers.js';
+import { closed, pidsOf, sshWorld, until } from './tunnel-helpers.js';
 
 // A client on a server: runArgs builds the ssh arguments of one run, and the runner of sharedMasters runs it over the
 // shared connection of a route, with the fake ssh in run mode. The fake runs the fake client in place of the first word.
@@ -19,8 +19,6 @@ const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url)
 const fakeClient = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
 // The names of the fake's settings, built from parts.
 const key = (name) => ['KSPROXY', name].join('_');
-const SSH_KEY = key('SSH');
-const STATE_KEY = key('STATE_DIR');
 const LOG_KEY = key('FAKE_SSH_LOG');
 const PID_KEY = key('FAKE_SSH_PID_LOG');
 const PROGRAM_KEY = key('FAKE_SSH_RUN_PROGRAM');
@@ -74,25 +72,6 @@ const NO_PROXY_JUMP = 'a jump of a run cannot use -J or ProxyJump; list each ser
 const NOT_OPEN = 'the shared connection is not open';
 const TARGET_CAP = 'at most 6 runs may be open at once for one target';
 const SHARED_CAP = 'at most 8 runs and connections with jumps may be open at once over one shared connection';
-
-async function until(check, what, ms = 10000) {
-  const end = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10);
-    });
-  }
-}
-
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 test('without jumps the shared connection runs the words: -T -e none, the token --, the fixed name, then each word', () => {
   assert.equal(TUNNEL_DESTINATION, 'ksproxy-tunnel');
@@ -202,24 +181,11 @@ test('jumps that are not a list of at most five, or a jump that breaks the gramm
 });
 
 // A folder for the state of one runner, the env of the fake ssh, and shared connections opened by the fake.
-function setup(extra = {}) {
-  const dir = tempDir('ksproxy-tnlr-');
-  const env = {
-    ...process.env,
-    [SSH_KEY]: fakeSsh,
-    [STATE_KEY]: dir,
-    [PROGRAM_KEY]: fakeClient,
-    [LOG_KEY]: path.join(dir, 'ssh.log'),
-    [PID_KEY]: path.join(dir, 'pids'),
-    ...extra,
-  };
-  ensureDir(socketDir(env));
-  return { dir, env, masters: sharedMasters(env) };
-}
+const setup = (extra = {}) => sshWorld('ksproxy-tnlr-', { [PROGRAM_KEY]: fakeClient }, extra);
 
 const logged = (env) => (fs.existsSync(env[LOG_KEY]) ? fs.readFileSync(env[LOG_KEY], 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 const runLines = (env) => logged(env).filter((argv) => argv[0] === '-F' && argv[1] === '/dev/null');
-const pids = (env) => (fs.existsSync(env[PID_KEY]) ? fs.readFileSync(env[PID_KEY], 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
+const pids = (env) => pidsOf(env[PID_KEY]);
 const LIMITS = { timeoutMs: 10000, maxBytes: 65536 };
 
 test('a run gives the result of the client on the server, the statement on its standard input and on no command line', async () => {
@@ -359,11 +325,6 @@ async function quiet() {
     },
   };
 }
-
-const closed = (stream) => new Promise((resolve) => {
-  if (stream.closed) resolve();
-  else stream.once('close', resolve);
-});
 
 test('runs and streams with jumps share the 8 places of one shared connection; a stream without jumps is not counted', async () => {
   const service = await quiet();

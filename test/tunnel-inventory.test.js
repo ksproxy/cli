@@ -13,6 +13,7 @@ import { callTool, toolDefinitions } from '../src/tools.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
+import { JUMP, filesUnder } from './tunnel-helpers.js';
 
 // A stand-in for a kind that can be tunnelled: the test vault with the two hooks, and a doctor hook (the trial of
 // start) that sends PING through the stream. No real kind has them yet.
@@ -38,7 +39,6 @@ after(async () => {
 });
 
 const HOST = 'bastion1';
-const JUMP = 'ssh -i .ssh/app_key opsuser@192.0.2.10';
 // The parts of the route that must never reach the agent.
 const ROUTE_PARTS = [HOST, 'app_key', 'opsuser', '192.0.2.10'];
 const JUMP_PARTS = ['app_key', 'opsuser', '192.0.2.10'];
@@ -237,14 +237,6 @@ test('no copy, text or listing of the inventory or of its targets holds the rout
   assert.deepEqual(Reflect.ownKeys(inventory), [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles']);
   assert.deepEqual(Object.getOwnPropertyNames(target), Object.keys(target));
 });
-
-function filesUnder(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return filesUnder(full);
-    return entry.isFile() ? [full] : [];
-  });
-}
 
 test('a session of a target with a route: session.json, AGENT.md, list_targets and the session files hold none of it', async () => {
   // The fake ssh in stream mode joins the stream of the trial to the service of the test.

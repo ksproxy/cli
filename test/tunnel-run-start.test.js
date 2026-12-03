@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
 import { tunnelRoute, validateInventory } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { RUN_FAILED } from '../src/kinds/engines/tunnel.js';
@@ -12,8 +11,11 @@ import { callTool } from '../src/tools.js';
 import { checkKind } from './kind-contract.js';
 import { resetSteer, runsKind, steer } from './fixtures/kind-tunnelled.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import {
+  JUMP, auditEntries, doctorOf, entry, filesUnder, noChildLeft as sharedNoChildLeft, pidsOf, said, tnlSockets, writeProject,
+} from './tunnel-helpers.js';
 
 // A real start, and a real doctor, of targets whose client runs on the last server of their route, through the fake
 // ssh in run mode, with a stand-in kind (tunnelRuns: true). The fake runs the fake client in place of the first word.
@@ -41,12 +43,8 @@ beforeEach(() => {
   resetSteer();
 });
 
-const JUMP = 'ssh -i .ssh/app_key opsuser@192.0.2.10';
 // The parts of a route that must never reach the agent.
 const ROUTE_PARTS = ['bastion1', 'bastion2', 'app_key', 'opsuser', '192.0.2.10'];
-const entry = (name, tunnel, extra = {}) => ({
-  name, tokenEnv: 'TVS_TOKEN', allow: ['read *', 'hold'], tunnel, ...extra,
-});
 const A = entry('a', { host: 'bastion1' });
 const B = entry('b', { host: 'bastion1', jumps: [JUMP] });
 const C = entry('c', { host: 'bastion2' });
@@ -98,19 +96,8 @@ async function runsWorld({ tvr = [], extraEnv = {} } = {}) {
 
 const logged = (w) => (fs.existsSync(w.log) ? fs.readFileSync(w.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 const runLines = (w) => logged(w).filter((argv) => argv[0] === '-F' && argv[1] === '/dev/null');
-const auditEntries = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-const said = (w, event) => auditEntries(w).filter((e) => e.event === event).map((e) => `${e.target} ${e.message ?? ''}`.trim());
-const pids = (w) => (fs.existsSync(w.env[PID_KEY]) ? fs.readFileSync(w.env[PID_KEY], 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
-const noChildLeft = (w) => waitFor(() => pids(w).every((pid) => !alive(pid)), 10000, 'every run to end');
-const tnlSockets = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.startsWith('tnl-')) : []);
-
-function filesUnder(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((item) => {
-    const full = path.join(dir, item.name);
-    if (item.isDirectory()) return filesUnder(full);
-    return item.isFile() ? [full] : [];
-  });
-}
+const pids = (w) => pidsOf(w.env[PID_KEY]);
+const noChildLeft = (w) => sharedNoChildLeft(w.env[PID_KEY], 'every run to end');
 
 test('start opens runs targets through their routes, a call runs the client on the server, and Ctrl-C closes all', async () => {
   const w = await runsWorld({ tvr: [A, B, C] });
@@ -220,19 +207,6 @@ test('a dead shared connection makes a runs target DOWN, and a call on it is ref
   }
   await noChildLeft(w);
 });
-
-// doctor of one project, from the command line.
-async function doctorOf(w, args) {
-  const proc = fakeProcess();
-  const code = await main(['doctor', ...args], w.env, { process: proc });
-  return { code, out: proc.stdout.text };
-}
-
-function writeProject(w, project, inventory) {
-  const dir = path.join(w.env[CONFIG_KEY], 'projects');
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(dir, `${project}.json`), JSON.stringify(inventory));
-}
 
 test('doctor opens a runs target as start does, checks it through a run, and names the layer that failed', async () => {
   const w = await runsWorld();

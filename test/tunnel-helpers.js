@@ -139,3 +139,8 @@ export function tunnelTo(prefix, port, to, extra = {}) {
   });
   return { tunnel, made, pids: env[PID_KEY] };
 }
+
+// An inventory entry of a stand-in kind that is reached through the route of its tunnel.
+export const entry = (name, tunnel, extra = {}) => ({
+  name, tokenEnv: 'TVS_TOKEN', allow: ['read *', 'hold'], tunnel, ...extra,
+});
