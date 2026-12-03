@@ -188,8 +188,8 @@ Starting a local server can take a while, because the first `uvx` run downloads 
 10:00:09 mcp  jira       UP
 ```
 
-- **Warnings.** `start` warns when a rule names a tool the server does not list, when a tool is not exported, and for the secret-looking plain values of `env`.
-- **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden, also a secret that spans lines) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token.
+- **Warnings.** `start` warns when a rule names a tool the server does not list, when a tool is not exported, and for the secret-looking plain values of `env`. It also warns when a secret is shorter than 8 characters, or, for a local server, when a part of it is that short once the spaces and line ends at its ends are taken off: hiding it in output can give it away.
+- **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden, also a secret that spans lines) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token. A few cut or escaped pieces of a secret can still show there; see [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
 - **A remote server that cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons are: the server's certificate is not trusted (set `extraCaFiles`, or `NODE_EXTRA_CA_CERTS` for `start`, to its CA; see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
 - **A server that stops** makes its target `down`. It is not restarted.
 

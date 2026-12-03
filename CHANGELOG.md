@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-03
+
 ### Fixed
 
 - **A call that ran while ksproxy was killed now has a line in the audit log.** A call that ran while `ksproxy start` or `ksproxy mcp` was killed left no line in the audit log, as the line was written when the call ended. A `call_start` entry is now written just before a call runs, with a `callId` that the entry at the end of the call also has, and `ksproxy log` shows `STARTED` for a call that has no end. A call that ends shows one line, as before; `start` prints nothing for a `call_start` and does not count it. See [docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md#the-audit-log-entries).
@@ -227,6 +229,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.11.1]: https://github.com/ksproxy/cli/releases/tag/v0.11.1
 [0.11.0]: https://github.com/ksproxy/cli/releases/tag/v0.11.0
 [0.10.0]: https://github.com/ksproxy/cli/releases/tag/v0.10.0
 [0.9.3]: https://github.com/ksproxy/cli/releases/tag/v0.9.3

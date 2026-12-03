@@ -42,7 +42,7 @@ The README has the short version. This page lists every file that `ksproxy start
 ## Sockets, proxies and clean-up
 
 - **Proxy records.** Next to the sockets (`~/.ksproxy/s/`), `start` keeps `kube-<name>.pid` for each proxy process (pid and start time), so a later `start` can stop a proxy left by a killed run.
-- **A clean stop.** `start` closes everything on SIGINT, SIGTERM and SIGHUP, and also when writing to its terminal fails or an unexpected error occurs.
+- **A clean stop.** `start` closes everything on SIGINT, SIGTERM and SIGHUP, and also when writing to its terminal fails or an unexpected error occurs. If a shared ssh connection does not exit when asked, `start` and `doctor` stop it by its process id, and only while that process still shows the path of the connection's socket.
 - **After a hard kill.** If `start` is killed with SIGKILL or the machine loses power, ssh connections and `kubectl proxy` processes it opened can outlive it. The next `ksproxy start` closes the leftover ssh connections and the proxy processes it recorded. It signals a recorded pid only if that process still has the recorded start time and is the proxy: its command line contains ` proxy `, or, for a `kubectl` that hides its arguments (the `kubectl` of k3s shows only its name in the process list), it is exactly the program name recorded with the pid.
 
 ## The audit log files
@@ -59,7 +59,7 @@ The audit log is not in the session folder. It sits in `~/.ksproxy/logs/` (mode 
 
 ## The log lines
 
-`start` prints every call and every event in one format (with several projects each line starts with `[NAME] `), and `ksproxy log` shows the same lines afterwards:
+`start` prints every call and every event in one format (with several projects each line starts with `[NAME] `), and `ksproxy log` shows the same lines afterwards, plus a `STARTED` line for a call that has no end (one that was running when `start` was killed):
 
 ```
 12:18:40 ssh  web1       OPENING         web1
