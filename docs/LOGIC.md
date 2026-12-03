@@ -11849,7 +11849,7 @@ The description of a definition is `[from the MCP server "TARGET"] ` and the ser
 
 The hidden characters are one set, `HIDDEN_CHARS`, both for cleaning and for refusing: control characters but the newline and the tab, format characters (direction marks, Unicode tags, zero-width marks), lone surrogates, U+2028, U+2029, and the variation selectors U+FE00 to U+FE0F and U+E0100 to U+E01EF. In a description or a title they are removed, as these are only read; anywhere else in a schema (a property name, a default, an enum value, an example, a pattern) they cannot be removed without changing what the server checks, so the tool is not exported. A newline or a tab in a value is not hidden.
 
-### cleanText, schemaHidesText, agentSchema and copySchema
+### cleanText, schemaHidesText, agentSchema, copySchema and hiddenNumber
 
 ```mermaid
 flowchart TD
@@ -11868,7 +11868,12 @@ flowchart TD
     C2 -->|"no"| C4{"an object?"}
     C4 -->|"yes"| C5["Object.fromEntries: each key hidden, a key such as __proto__ stays an ordinary key"]
     C5 --> C6["a text under description or title through cleanText, every other value copied"]
-    C4 -->|"no"| C7["a text hidden, anything else as it is"]
+    C4 -->|"no"| C8{"a number?"}
+    C8 -->|"yes"| N1["hiddenNumber: its text as JSON writes it, every hidden text hidden"]
+    N1 --> N2{"the text changed?"}
+    N2 -->|"yes"| N3["that text, a string, in place of the number"]
+    N2 -->|"no"| N4["the number as it is"]
+    C8 -->|"no"| C7["a text hidden, a boolean or null as it is"]
     E1["the description of a definition"] --> E2["the server's description through cleanText, clipped to MAX_DESCRIPTION, then the prefix from the MCP server TARGET in brackets, then trimmed at the end"]
 ```
 

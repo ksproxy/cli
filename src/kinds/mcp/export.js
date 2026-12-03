@@ -10,7 +10,8 @@ import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
 // no oneOf, anyOf or allOf there, at most MAX_SCHEMA_BYTES and MAX_JSON_DEPTH levels, and no hidden character in a key or in
 // a value the server checks. Never outputSchema or annotations. Descriptions and titles lose their hidden characters,
 // and a description is clipped; pinned arguments leave the schema; every secret value of the target is hidden in every
-// text, before it is cleaned or clipped. Anything else is not exported, with a warning.
+// text and in every number of the schema (a number then becomes a text), before it is cleaned or clipped. Anything else
+// is not exported, with a warning.
 
 export const MAX_EXPORTED = 200;
 export const MAX_NAME = 50;
@@ -55,8 +56,16 @@ function schemaHidesText(schema) {
   return false;
 }
 
-// A copy of a schema value with every key and text hidden, and description and title texts cleaned. Object.fromEntries
-// makes a key such as __proto__ an ordinary key.
+// A number as the agent may see it: the number itself, or, when its text as JSON writes it holds a secret, that text
+// with the secret hidden, a string, as a number cannot hold [hidden].
+function hiddenNumber(value, hidden) {
+  const text = JSON.stringify(value);
+  const shown = hideSecrets(text, hidden);
+  return shown === text ? value : shown;
+}
+
+// A copy of a schema value with every key, text and number hidden, and description and title texts cleaned.
+// Object.fromEntries makes a key such as __proto__ an ordinary key. A boolean and null hold no secret.
 function copySchema(value, hidden) {
   if (Array.isArray(value)) return value.map((item) => copySchema(item, hidden));
   if (isObject(value)) {
@@ -65,6 +74,7 @@ function copySchema(value, hidden) {
       TEXT_KEYS.includes(key) && typeof item === 'string' ? cleanText(item, hidden) : copySchema(item, hidden),
     ]));
   }
+  if (typeof value === 'number') return hiddenNumber(value, hidden);
   return typeof value === 'string' ? hideSecrets(value, hidden) : value;
 }
 
