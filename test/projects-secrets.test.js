@@ -107,17 +107,18 @@ test('the session of a local target records the files that every inventory file 
 test('another inventory file that cannot be read or is not JSON skips every local target of this start; check refuses the same way', async () => {
   const w = await world();
   writeInventory(w, 'shop', { ssh: [web1], local: [local('infra', w.elsewhere), local('docs', w.repo)] });
+  // A text that is not JSON gives no reason; a folder is not a regular file, and the refusal says so.
   const cases = [
-    [() => writeRaw(w, 'ops', '{"kubernetes": ['), fileOf(w, 'ops')],
-    [() => { fs.rmSync(fileOf(w, 'ops')); fs.mkdirSync(fileOf(w, null), { recursive: true }); }, fileOf(w, null)],
+    [() => writeRaw(w, 'ops', '{"kubernetes": ['), `${fileOf(w, 'ops')} to protect the files it names`],
+    [() => { fs.rmSync(fileOf(w, 'ops')); fs.mkdirSync(fileOf(w, null), { recursive: true }); }, `${fileOf(w, null)} to protect the files it names: is not a regular file`],
   ];
   fs.rmSync(fileOf(w, null));
-  for (const [arrange, file] of cases) {
+  for (const [arrange, problem] of cases) {
     arrange();
-    const message = `cannot read ${file} to protect the files it names`;
+    const message = `cannot read ${problem}`;
     const shop = launch({ env: withProject(w.env, 'shop') }, { all: true });
     await ready(shop);
-    assert.deepEqual(skippedLines(shop), [`loc infra SKIPPED ${message}`, `loc docs SKIPPED ${message}`], file);
+    assert.deepEqual(skippedLines(shop), [`loc infra SKIPPED ${message}`, `loc docs SKIPPED ${message}`], problem);
     assert.equal(await stopWith(shop), 0);
     assert.deepEqual(await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `REFUSED: ${message}\n`, err: '' });
     // A kind that does not protect files is checked as before.
@@ -141,7 +142,7 @@ test('otherSecretFiles keeps what secretFiles of each kind gives for the other f
   assert.deepEqual(everySecretFile(own, inventories), {
     files: ['/k/own.yaml', '/k/a.yaml', path.join(os.homedir(), 'k', 'b.yaml'), '/k/c.properties'], problem: null,
   });
-  assert.deepEqual(everySecretFile(own, { others: [], unreadable: '/cfg/x.json' }), {
+  assert.deepEqual(everySecretFile(own, { others: [], unreadable: '/cfg/x.json', reason: null }), {
     files: ['/k/own.yaml'], problem: 'cannot read /cfg/x.json to protect the files it names',
   });
 });

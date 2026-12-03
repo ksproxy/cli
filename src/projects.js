@@ -7,6 +7,7 @@ import {
   withProject,
 } from './paths.js';
 import { liveSession } from './session.js';
+import { FileProblem, readLimitedFile } from './trust.js';
 
 // Where a port comes from, in a message: a project, the default, or projects/default.json, which no command uses as a
 // project.
@@ -42,8 +43,10 @@ export function liveSessions(env) {
 // Every inventory file but the one of this command, read as JSON and not checked: the default inventory.json, then each
 // projects/NAME.json whose NAME passes the project rule, in name order. A missing file is left out.
 // projects/default.json is one of them: no command uses it as a project, since the name default means inventory.json,
-// but the secret files and the ports it names are still kept from every command. unreadable is the first file, or the
-// projects folder, that exists but cannot be read or is not JSON; the files after it are not read.
+// but the secret files and the ports it names are still kept from every command. Each file is read by readLimitedFile
+// without pipes, so any pipe or a device is refused at once and a file is read up to 4 MiB. unreadable is the first
+// file, or the projects folder, that exists but cannot be read or is not JSON; the files after it are not read. reason is
+// what readLimitedFile says of that file, is not a regular file or is larger than 4 MiB, else null.
 export function otherInventories(env) {
   const own = projectOf(env);
   const folder = projectsDir(env);
@@ -52,7 +55,7 @@ export function otherInventories(env) {
     names = fs.readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length))
       .filter((name) => PROJECT_RE.test(name)).sort();
   } catch (err) {
-    if (!NO_FOLDER.includes(err.code)) return { others: [], unreadable: folder };
+    if (!NO_FOLDER.includes(err.code)) return { others: [], unreadable: folder, reason: null };
   }
   const others = [];
   for (const project of [null, ...names]) {
@@ -60,14 +63,14 @@ export function otherInventories(env) {
     const file = project === null ? inventoryPath(withProject(env, null)) : path.join(folder, `${project}.json`);
     let raw;
     try {
-      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      raw = JSON.parse(readLimitedFile(file).toString('utf8'));
     } catch (err) {
       if (err.code === 'ENOENT') continue;
-      return { others, unreadable: file };
+      return { others, unreadable: file, reason: err instanceof FileProblem ? err.message : null };
     }
     others.push({ where: whereOf(project), raw });
   }
-  return { others, unreadable: null };
+  return { others, unreadable: null, reason: null };
 }
 
 // The entries of one kind in an inventory read as JSON: the objects in its list, or none.
@@ -77,7 +80,8 @@ function entriesOf(raw, key) {
 }
 
 // The ports that the other inventory files and the live sessions of the other projects, or of the default, name, by
-// the ports of each kind that has them: used maps each integer port to where it is named first. unreadable is passed on.
+// the ports of each kind that has them: used maps each integer port to where it is named first. unreadable and reason are
+// passed on.
 export function usedPorts(env, inventories = otherInventories(env)) {
   const own = projectOf(env);
   const sessions = liveSessions(env).filter((live) => live.project !== own);
@@ -96,7 +100,7 @@ export function usedPorts(env, inventories = otherInventories(env)) {
       }
     }
   }
-  return { used, unreadable: inventories.unreadable };
+  return { used, unreadable: inventories.unreadable, reason: inventories.reason };
 }
 
 // The items of the extraCaFiles list of an inventory read as JSON, whatever they are, or none.
@@ -118,13 +122,16 @@ export function otherSecretFiles(inventories) {
     .map((file) => path.resolve(file));
 }
 
+// The end of a refusal for a file that could not be read: the reason readLimitedFile gave after a colon, or nothing.
+const reasonOf = ({ reason }) => (reason === null ? '' : `: ${reason}`);
+
 // The files that local targets may never reach: those of this command's inventory, its extra CA files, then those of
 // every other inventory file. problem says why no local target may open, when another file could not be read, else it
 // is null.
 export function everySecretFile(inventory, inventories) {
   return {
     files: [...secretFilesOf(inventory), ...inventory.extraCaFiles.map((entry) => entry.path), ...otherSecretFiles(inventories)],
-    problem: inventories.unreadable === null ? null : `cannot read ${inventories.unreadable} to protect the files it names`,
+    problem: inventories.unreadable === null ? null : `cannot read ${inventories.unreadable} to protect the files it names${reasonOf(inventories)}`,
   };
 }
 
@@ -132,7 +139,7 @@ export function everySecretFile(inventory, inventories) {
 // could not be read every such target is refused, else one whose port another file or live session names.
 export function portProblem(kind, target, ports) {
   if (kind.ports === undefined) return null;
-  if (ports.unreadable !== null) return `cannot read ${ports.unreadable} to check its ports`;
+  if (ports.unreadable !== null) return `cannot read ${ports.unreadable} to check its ports${reasonOf(ports)}`;
   const port = kind.ports([target]).find((p) => ports.used.has(p));
   return port === undefined ? null : `port ${port} is also used by ${ports.used.get(port)}; give each project its own port`;
 }

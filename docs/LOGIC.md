@@ -2434,9 +2434,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    L1["loadInventory of file and initHint, ksproxy init when not given"] --> L2{"read works?"}
+    L1["loadInventory of file and initHint, ksproxy init when not given"] --> L2{"readLimitedFile of the file without pipes, see src/trust.js, as UTF-8 text: works?"}
     L2 -->|"ENOENT"| E1["ERROR: inventory not found: FILE, run: the initHint, for a project ksproxy init --project NAME"]
-    L2 -->|"another error"| E2["ERROR: cannot read inventory"]
+    L2 -->|"another error"| E2["ERROR: cannot read inventory FILE: its message"]
+    L2 -->|"a FileProblem: a folder, any pipe or a device, at once, or over 4 MiB"| E8["ERROR: cannot read inventory FILE: is not a regular file, or: is larger than 4 MiB"]
     L2 -->|"yes"| L3{"valid JSON?"}
     L3 -->|"no"| L4{"the text holds a backslash before a star, the backslash not itself after a backslash?"}
     L4 -->|"no"| E3["ERROR: inventory FILE is not valid JSON: the parser message"]
@@ -5453,7 +5454,7 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/projects.js
 
-What one command needs to know of the other inventory files and the other live sessions. `liveSessions` gives every live session, for `ksproxy status` and for the ports; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files and their extra CA files, which `extraCaFilesOf` gives, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON.
+What one command needs to know of the other inventory files and the other live sessions. `liveSessions` gives every live session, for `ksproxy status` and for the ports; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files and their extra CA files, which `extraCaFilesOf` gives, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
 
 ### liveSessions
 
@@ -5482,21 +5483,22 @@ flowchart TD
     O1["otherInventories of env"] --> O2["readdir of projectsDir"]
     O2 --> O3{"it works?"}
     O3 -->|"no, ENOENT or ENOTDIR"| O4["no project names"]
-    O3 -->|"no, any other error"| O5["OK: no others, unreadable is the projects folder"]
+    O3 -->|"no, any other error"| O5["OK: no others, unreadable is the projects folder, reason null"]
     O3 -->|"yes"| O6["the names that end in .json, without it, that match PROJECT_RE, sorted,<br/>default among them: projects/default.json is read for its files and ports"]
     O4 --> O7["the default first, then each name in order"]
     O6 --> O7
     O7 --> O8{"the project of this command, or the default for none? Never default, which projectOf gives as none"}
     O8 -->|"yes"| O9["skip it"]
-    O8 -->|"no"| O10["read inventory.json for the default, else projectsDir/NAME.json, then JSON.parse"]
+    O8 -->|"no"| O10["readLimitedFile without pipes, see src/trust.js, of inventory.json for the default,<br/>else projectsDir/NAME.json, then JSON.parse of its UTF-8 text"]
     O10 --> O11{"thrown?"}
     O11 -->|"ENOENT, also a link to a file that is gone"| O9
-    O11 -->|"any other error, or not JSON"| O12["OK: the others so far, unreadable is that file, the later files are not read"]
+    O11 -->|"a FileProblem: a folder, any pipe or a device, at once, or over 4 MiB"| O16["OK: the others so far, unreadable is that file, reason is its message,<br/>is not a regular file or is larger than 4 MiB, the later files are not read"]
+    O11 -->|"any other error, or not JSON"| O12["OK: the others so far, unreadable is that file, reason null, the later files are not read"]
     O11 -->|"no"| O13["add whereOf of the project and the value read, not checked:<br/>the default inventory, projects/default.json for default, else project NAME"]
     O9 --> O14{"more?"}
     O13 --> O14
     O14 -->|"yes"| O8
-    O14 -->|"no"| O15["OK: the others, unreadable null"]
+    O14 -->|"no"| O15["OK: the others, unreadable null, reason null"]
 ```
 
 ### usedPorts and entriesOf
@@ -5515,7 +5517,7 @@ flowchart TD
     U8 --> U6
     U6 -->|"no port left"| U9{"more kinds?"}
     U9 -->|"yes"| U3
-    U9 -->|"no"| U10["OK: used, and unreadable of the inventories"]
+    U9 -->|"no"| U10["OK: used, and unreadable and reason of the inventories"]
     E1["entriesOf of a value read and a key"] --> E2{"the value is an object and its key holds a list?"}
     E2 -->|"yes"| E3["the objects in that list"]
     E2 -->|"no"| E4["none"]
@@ -5538,7 +5540,7 @@ flowchart TD
     S7 -->|"yes"| S8["kept, normalised by path.resolve"]
     A1["everySecretFile of the inventory of this command and the other inventories"] --> A2["files: secretFilesOf of the inventory, as before projects,<br/>then the path of each of its extraCaFiles, then otherSecretFiles"]
     A2 --> A3{"unreadable is set?"}
-    A3 -->|"yes"| A4["problem: cannot read FILE to protect the files it names"]
+    A3 -->|"yes"| A4["problem: cannot read FILE to protect the files it names,<br/>then reasonOf of the inventories: a colon and the reason, or nothing when it is null"]
     A3 -->|"no"| A5["problem: null"]
     A4 --> A6["start gives files and problem to open and record, ksproxy check to forCheck:<br/>the local kind refuses every folder while problem is set"]
     A5 --> A6
@@ -5560,7 +5562,7 @@ flowchart TD
     P1["portProblem of kind, target and the used ports"] --> P2{"the kind has ports?"}
     P2 -->|"no, every kind but kubernetes today"| P3["OK: null"]
     P2 -->|"yes"| P4{"unreadable is set?"}
-    P4 -->|"yes"| P5["cannot read FILE to check its ports"]
+    P4 -->|"yes"| P5["cannot read FILE to check its ports,<br/>then reasonOf of the used ports: a colon and the reason, or nothing when it is null"]
     P4 -->|"no"| P6{"a port of the target, from ports of the kind, is in used?"}
     P6 -->|"no"| P3
     P6 -->|"yes"| P7["port N is also used by WHERE, give each project its own port, for the first such port"]
@@ -6888,8 +6890,9 @@ flowchart TD
     L2 -->|"yes"| X1["ERROR: its message, such as --listen: HOST is not a loopback or private address of this machine"]
     L2 -->|"no"| L3{"4, readTls of the two file names: TLS files given?"}
     L3 -->|"no"| L6["tls null"]
-    L3 -->|"yes"| L4{"the cert file, then the key file: can it be read?"}
-    L4 -->|"no"| X2["ERROR: --tls-cert: cannot read FILE, or --tls-key: cannot read FILE"]
+    L3 -->|"yes"| L4{"the cert file, then the key file: readLimitedFile with pipes, see src/trust.js,<br/>so a process substitution such as a pass command works: can it be read?"}
+    L4 -->|"no, a FileProblem: a folder, a named pipe or a device, at once, or over 4 MiB"| X6["ERROR: --tls-cert: cannot read FILE: is not a regular file, or: is larger than 4 MiB, --tls-key the same"]
+    L4 -->|"no, another error"| X2["ERROR: --tls-cert: cannot read FILE, or --tls-key: cannot read FILE"]
     L4 -->|"yes"| L5["tls: both files as buffers, read once here and kept in memory"]
     L5 --> L10{"createSecureContext of the cert and the key throws?"}
     L10 -->|"yes: not PEM, or a key of another certificate"| X5["ERROR: --tls-cert and --tls-key cannot be used together: MESSAGE"]
@@ -7776,7 +7779,7 @@ The state folder hidden is the root, not the `stateDir` of the session, so a pat
 
 ## src/trust.js
 
-The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. The helpers: `readCaText` reads an extra CA file as UTF-8, only a regular file, at most `MAX_CA_FILE_BYTES` (4 MiB) and one byte of it whatever size it says it has, refuses a file that gives that byte, and opens it without waiting so that a named pipe never blocks; it takes `fsModule` so that a test can give a file that grows; `FileProblem` is the error that gives its reason, `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, and `done` is the `WeakSet` of the `setDefaultCACertificates` functions already called. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
+The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. `readLimitedFile` is the one reader of ksproxy's own files that are not its state: the extra CA files, the inventory (`loadInventory` of `src/inventory.js`), the inventories of other projects (`otherInventories` of `src/projects.js`) and the `--tls-cert` and `--tls-key` files of `--listen` (`readTls` of `src/start-many.js`). It reads only a regular file, at most `MAX_FILE_BYTES` (4 MiB) and one byte of it whatever size it says it has, refuses a file that gives that byte, and opens it without waiting so that a named pipe never blocks. With `pipes`, which only `readTls` gives, since only a TLS file can have a path that a process substitution gives, it also reads a pipe whose path is `/dev/fd/N` or `/proc/self/fd/N` (`SUBSTITUTION_RE`), what a process substitution such as `<(pass show ...)` gives on Linux and macOS: that pipe has a program that writes it, so it is opened with waiting and read with the same limit. Any other pipe, a named pipe made with `mkfifo`, is refused at once. It takes `fsModule` so that a test can give a file that grows. `FileProblem` is the error that gives its reason, `is not a regular file` or `is larger than 4 MiB`, and is exported so that each caller can put it after the file's name. The helpers: `readCaText` reads an extra CA file as UTF-8 with `readLimitedFile` without pipes, and `MAX_CA_FILE_BYTES` is `MAX_FILE_BYTES`; `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, and `done` is the `WeakSet` of the `setDefaultCACertificates` functions already called. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
 
 ### readExtraCas and nameOf
 
@@ -7814,24 +7817,32 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["readCaText of a file, and fsModule, node:fs unless a test gives its own"] --> C2["open it read only and without waiting, O_NONBLOCK,<br/>so a named pipe that no program writes never blocks"]
-    C2 -->|"throws, such as a missing file"| E1["THROWS that error: readExtraCas says cannot be read"]
-    C2 -->|"OK"| C3["fstat of the file opened"]
-    C3 --> C4{"a regular file?"}
-    C4 -->|"no, such as a folder, a named pipe or a device such as /dev/zero"| E2["FileProblem: is not a regular file"]
-    C4 -->|"yes"| C5["read into a buffer of MAX_CA_FILE_BYTES and one byte,<br/>whatever size the file says it has"]
-    C5 --> C6{"the read gave no more bytes?"}
-    C6 -->|"yes"| C7["the text of what was read, as UTF-8"]
-    C6 -->|"no"| C8{"more than MAX_CA_FILE_BYTES, 4 MiB, read so far?"}
-    C8 -->|"no"| C5
-    C8 -->|"yes"| E3["FileProblem: is larger than 4 MiB, nothing more read"]
-    C3 -->|"fstat throws"| E4["that error: readExtraCas says cannot be read"]
-    C5 -->|"throws"| E4
-    E2 --> C9["the file is closed in every case once it is open"]
-    E3 --> C9
-    E4 --> C9
-    C7 --> C9
-    C9 --> C10["THROWS the FileProblem or the error, else OK: the text"]
+    L1["readLimitedFile of a file, pipes false unless given, and fsModule, node:fs unless a test gives its own"] --> L2{"pipes, and the path is /dev/fd/N or /proc/self/fd/N,<br/>what a process substitution gives, SUBSTITUTION_RE?"}
+    L2 -->|"yes"| L3{"stat of the path, the link followed: a pipe?"}
+    L3 -->|"yes"| L4["pipe: open it read only, with waiting,<br/>such a pipe has a program that writes it"]
+    L2 -->|"no"| L5["open it read only and without waiting, O_NONBLOCK,<br/>so a named pipe that no program writes never blocks"]
+    L3 -->|"no"| L5
+    L3 -->|"stat throws, such as a missing file"| E1["THROWS that error: the caller says cannot be read"]
+    L4 & L5 -->|"throws"| E1
+    L4 & L5 -->|"OK"| L6{"fstat of the file opened: a regular file,<br/>or a pipe when the path was one of a substitution?"}
+    L6 -->|"no, such as a folder, a socket, a named pipe or a device such as /dev/zero"| E2["FileProblem: is not a regular file"]
+    L6 -->|"yes"| L7["read into a buffer of MAX_FILE_BYTES and one byte,<br/>whatever size the file says it has"]
+    L7 --> L8{"the read gave no more bytes?"}
+    L8 -->|"yes"| L9["a copy of the bytes read"]
+    L8 -->|"no"| L10{"more than MAX_FILE_BYTES, 4 MiB, read so far?"}
+    L10 -->|"no"| L7
+    L10 -->|"yes"| E3["FileProblem: is larger than 4 MiB, nothing more read"]
+    L6 -->|"fstat throws"| E4["that error: the caller says cannot be read"]
+    L7 -->|"throws"| E4
+    E2 & E3 & E4 & L9 --> L11["the file is closed in every case once it is open"]
+    L11 --> L12["THROWS the FileProblem or the error, else OK: the bytes"]
+```
+
+```mermaid
+flowchart TD
+    C1["readCaText of a file, and fsModule, node:fs unless a test gives its own"] --> C2["readLimitedFile of the file without pipes:<br/>an extra CA file is never a pipe, not even one of a substitution"]
+    C2 -->|"throws a FileProblem or another error"| E1["THROWS it: readExtraCas says its reason or cannot be read"]
+    C2 -->|"OK"| C3["the bytes as UTF-8 text"]
 ```
 
 The first file that fails stops it all: nothing is trusted from a list that holds a bad file. Since a block never runs past another begin line, a certificate that lost its END line is a block of its own that fails to parse, and the file is refused; read up to the END line of the next certificate, crypto would give the first one alone and drop the next without a word.

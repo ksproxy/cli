@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, NAME_RE, absolutePath, checkCommon, checkInteger, checkKeys, checkSecretVariable,
@@ -6,6 +5,7 @@ import {
 } from './checks.js';
 import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
+import { readLimitedFile } from './trust.js';
 
 export { InventoryError };
 
@@ -132,7 +132,7 @@ export function validateInventory(raw) {
 export function loadInventory(file, initHint = 'ksproxy init') {
   let text;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    text = readLimitedFile(file).toString('utf8');
   } catch (err) {
     if (err.code === 'ENOENT') {
       throw new InventoryError(`inventory not found: ${file}; run: ${initHint}`);

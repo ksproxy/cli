@@ -7,9 +7,11 @@ import path from 'node:path';
 import tls from 'node:tls';
 import * as tlsNamespace from 'node:tls';
 import {
-  MAX_CA_FILE_BYTES, TrustError, applyExtraCas, bundleText, hasExpired, readCaText, readExtraCas, trustExtraCas, trustLines,
+  FileProblem, MAX_CA_FILE_BYTES, MAX_FILE_BYTES, TrustError, applyExtraCas, bundleText, hasExpired, readCaText, readExtraCas,
+  readLimitedFile, trustExtraCas, trustLines,
 } from '../src/trust.js';
 import { selfSigned, testCertificate } from './fixtures/self-signed.js';
+import { importOf, inBash } from './substitution.js';
 import { tempDir } from './temp.js';
 import { fakeTls } from './trust-helpers.js';
 
@@ -227,6 +229,75 @@ test('the read of an extra CA file stops one byte past the limit, whatever size 
   const pem = certOf(PROXY_ROOT);
   const dir = folder({ 'good.pem': pem });
   assert.equal(readCaText(path.join(dir, 'good.pem')), pem);
+});
+
+// A script for inBash that reads each of its arguments with readLimitedFile, pipes allowed or not, and prints the text
+// or the error message of each, as a JSON list.
+const readEach = (pipes) => [
+  importOf(['readLimitedFile'], 'trust.js'),
+  'const out = [];',
+  `for (const file of process.argv.slice(1)) { try { out.push(readLimitedFile(file, { pipes: ${pipes} }).toString()); } catch (err) { out.push(err.message); } }`,
+  'console.log(JSON.stringify(out));',
+].join('\n');
+
+test('readLimitedFile takes a pipe of a process substitution, <(...), only when pipes are allowed, with the same 4 MiB limit', () => {
+  assert.equal(MAX_FILE_BYTES, 4 * 1024 * 1024);
+  assert.equal(MAX_CA_FILE_BYTES, MAX_FILE_BYTES);
+  const env = { ONE: 'first é text\n', TWO: 'second text' };
+  const words = '<(printf %s "$ONE") <(printf %s "$TWO") <(head -c 5000000 /dev/zero)';
+  assert.deepEqual(JSON.parse(inBash(readEach(true), words, { env })), ['first é text\n', 'second text', 'is larger than 4 MiB']);
+  // Pipes not allowed, as for the extra CA files: the same pipe is refused before anything is read.
+  assert.deepEqual(JSON.parse(inBash(readEach(false), words, { env })), Array(3).fill('is not a regular file'));
+  // readCaText keeps that: an extra CA file never comes from a pipe.
+  const ca = [importOf(['readCaText'], 'trust.js'), 'try { readCaText(process.argv[1]); } catch (err) { console.log(err.message); }'].join('\n');
+  assert.equal(inBash(ca, '<(printf %s "$ONE")', { env }), 'is not a regular file');
+});
+
+test('readLimitedFile refuses a named pipe at once, pipes allowed or not, and a device; /dev/fd/N of a regular file is read', () => {
+  const dir = folder({ 'plain.json': '{"a": 1}' });
+  // A named pipe that no program writes: opening it to read would wait for a writer, and Ctrl-C could not stop start.
+  assert.equal(spawnSync('mkfifo', [path.join(dir, 'pipe.json')]).status, 0);
+  const env = { FIFO: path.join(dir, 'pipe.json'), PLAIN: path.join(dir, 'plain.json') };
+  for (const pipes of [true, false]) {
+    assert.deepEqual(JSON.parse(inBash(readEach(pipes), '"$FIFO" /dev/zero /dev/fd/9', { before: 'exec 9< "$PLAIN"', env })), [
+      'is not a regular file', 'is not a regular file', '{"a": 1}',
+    ]);
+  }
+});
+
+test('readLimitedFile takes /proc/self/fd/N of a process substitution too, as Linux names it', { skip: !fs.existsSync('/proc/self/fd') }, () => {
+  const env = { ONE: 'from proc' };
+  assert.deepEqual(JSON.parse(inBash(readEach(true), '/proc/self/fd/9', { before: 'exec 9< <(printf %s "$ONE")', env })), ['from proc']);
+  assert.deepEqual(JSON.parse(inBash(readEach(false), '/proc/self/fd/9', { before: 'exec 9< <(printf %s "$ONE")', env })), ['is not a regular file']);
+});
+
+test('readLimitedFile opens a pipe of a process substitution with waiting, any other file without, and checks the open file again', () => {
+  const calls = [];
+  const fsModule = {
+    constants: fs.constants,
+    statSync: (file) => {
+      calls.push(`stat ${file}`);
+      return { isFIFO: () => true };
+    },
+    openSync: (file, flags) => {
+      calls.push(`open ${file} ${flags & fs.constants.O_NONBLOCK ? 'without waiting' : 'with waiting'}`);
+      return 7;
+    },
+    // The path named a pipe, but the file opened is neither a regular file nor a pipe: it is refused and closed.
+    fstatSync: () => ({ isFile: () => false, isFIFO: () => false }),
+    readSync: () => { throw new Error('never read'); },
+    closeSync: (fd) => calls.push(`close ${fd}`),
+  };
+  assert.throws(() => readLimitedFile('/dev/fd/63', { pipes: true, fsModule }), /^Error: is not a regular file$/);
+  assert.deepEqual(calls, ['stat /dev/fd/63', 'open /dev/fd/63 with waiting', 'close 7']);
+  // Other paths, or pipes not allowed: no stat by path, and the open never waits.
+  for (const [file, pipes] of [['/dev/fd/63', false], ['/dev/fd/x', true], ['/x/dev/fd/1', true], ['/proc/1/fd/3', true], ['/dev/stdin', true]]) {
+    calls.length = 0;
+    assert.throws(() => readLimitedFile(file, { pipes, fsModule }), /^Error: is not a regular file$/);
+    assert.deepEqual(calls, [`open ${file} without waiting`, 'close 7'], file);
+  }
+  // A FileProblem is what readLimitedFile throws for a file it refuses, so that a caller can tell it from a failure.
+  assert.throws(() => readLimitedFile('/x/folder', { fsModule }), (err) => err instanceof FileProblem);
 });
 
 test('a block with no END line stops at the next BEGIN line, so it is refused and never hides the certificate after it', () => {
