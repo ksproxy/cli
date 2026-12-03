@@ -37,7 +37,7 @@ The README has the short version. This page lists every file that `ksproxy start
 - **Tools:** `list_targets`, `ssh_exec { server, command, timeout_seconds? }`, `kubectl { cluster, args, timeout_seconds? }`, `local_exec { target, command, timeout_seconds? }`, and one tool for each service kind (see [SERVICES.md](SERVICES.md)), listed only when the inventory holds a target of that kind. The tools of `mcp` targets are in [kinds/mcp.md](kinds/mcp.md#what-the-agent-sees).
 - **Service calls** are sent over the private socket `call-sock` in the socket folder to `ksproxy start`, which decides each call, carries it out and writes its audit entry.
 - **Limits.** Timeouts are 1-600 seconds (default 60). stdout and stderr are each capped at 256 KiB, or at the `maxOutputKiB` of the target.
-- **Audit entries.** Each call of a target tool appends an audit entry with the time, tool, target, the call (`command`, `args`, `query` or `request`), the decision, the reason when refused, and when run the exit code, duration and output sizes. Output is not logged.
+- **Audit entries.** Each call of a target tool appends an audit entry with the time, tool, target, the call (`command`, `args`, `query` or `request`), the decision, the reason when refused, and when run the exit code, duration and output sizes. Just before an allowed call runs, a `call_start` entry is written as well, with a `callId` that the entry at the end of the call also has. So a call that was running when `ksproxy start` or `ksproxy mcp` was killed still has a line in the log. Output is not logged.
 
 ## Sockets, proxies and clean-up
 
@@ -51,7 +51,7 @@ The audit log is not in the session folder. It sits in `~/.ksproxy/logs/` (mode 
 
 | File | Content |
 |---|---|
-| `audit.log` | JSON lines, one per call, `list_targets` call and session event (kept after exit) |
+| `audit.log` | JSON lines, one per call, `list_targets` call and session event, and one more just before each allowed call runs (kept after exit) |
 | `audit-YYYYMMDD-HHMMSS.log` | an earlier `audit.log`, renamed when it grew past 5 MiB (UTC time; `-2`, `-3` if the name is taken); the newest 5 are kept |
 
 - **Rotation.** `ksproxy start` renames `audit.log` to `audit-YYYYMMDD-HHMMSS.log` when it is larger than 5 MiB, at the start of a session and during one. The 5 newest old files are kept and older ones are deleted, so the log folder holds about 30 MiB at most.
@@ -90,6 +90,7 @@ The audit log is not in the session folder. It sits in `~/.ksproxy/logs/` (mode 
 | `TIMEOUT` | an allowed call that ran out of time (duration `0.4s`, or `1m05s` from a minute up) |
 | `ERROR` | an allowed call whose program could not start |
 | `DENIED` | a refused call, with the short reason |
+| `STARTED` | an allowed call that started and has no end in the log: it was running when ksproxy was killed, or it is still running. Only `ksproxy log` shows it; `start` prints nothing for it |
 | `OPENING` `UP` `SKIPPED` `WARN` | a target opening, open, not opened (a local target says `folder not found: <cwd>`, `not a directory: <cwd>`, `folder is too broad: ...`, `folder overlaps ksproxy's own files`, `folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)`, `folder cannot be resolved` or `cannot read <file> to protect the files it names`), or opened with a warning (empty allowlist, token rejected, cluster not answering, a secret shorter than 8 characters) |
 | `DOWN` `UP` | the health check found an open target gone, then back |
 | `REVIEW` | a target uses model review: `reviewer NAME, accepts LEVELS` |
@@ -107,7 +108,8 @@ The audit log is not in the session folder. It sits in `~/.ksproxy/logs/` (mode 
 
 | `event` | Other fields |
 |---|---|
-| `call` | `tool`, `kind`, `target`, the call as `command`, `args`, `query` or `request` (the field named by the tool of the kind; `request` is an object, see [KINDS.md](KINDS.md)), `decision`; when refused `reason` and `short`; when run `rule` (`review` when a model approved it, with `review.certainty` and `review.reason`), `exitCode`, `timedOut`, `spawnError`, `durationMs`, `stdoutBytes`, `stderrBytes`; for a call that came over the network `from` (the address) and `client` (the client name) |
+| `call` | `tool`, `kind`, `target`, the call as `command`, `args`, `query` or `request` (the field named by the tool of the kind; `request` is an object, see [KINDS.md](KINDS.md)), `decision`; when refused `reason` and `short`; when run `rule` (`review` when a model approved it, with `review.certainty` and `review.reason`), `exitCode`, `timedOut`, `spawnError`, `durationMs`, `stdoutBytes`, `stderrBytes`; for a call that came over the network `from` (the address) and `client` (the client name); `callId` when the call started to run (see `call_start`), also when it was then refused, for example because the session stopped during the call |
+| `call_start` | written just before an allowed call runs: `tool`, `kind`, `target`, the call, `from` and `client` as in `call`, `callId` (16 lower-case hex characters, new for each call), `decision` (`allowed`), `rule`, and `review` when a model approved it. A call refused before it runs has no `call_start` and no `callId` |
 | `list` | none |
 | `target_opening`, `target_up`, `target_skipped`, `target_warn`, `target_review`, `target_down`, `target_recovered` | `kind`, `target`, `message` |
 | `session_start` | `project` (for a project only), `pid`, `targets` (`kind`, `name`, `state`), `message` |
@@ -120,8 +122,9 @@ An entry without `event` (from an older version) is read as a call.
 
 `ksproxy log` prints the last 50 entries. It always includes the verbose detail, and with no log it prints `no log yet`.
 
-- `-n N` (1 to 5000) changes the count. When the current file has fewer entries than `-n`, it reads on into the old files, newest first.
-- `--denied` keeps only refused calls.
-- `--from ADDRESS` keeps only the calls that came over the network from that address. Their line shows `from ADDRESS` before the detail.
-- `--json` prints the raw lines, with control and bidirectional characters escaped, so each line is still valid JSON.
+- **A call with no end.** A `call_start` entry is shown only when no `call` entry with the same `callId` is among the entries that `ksproxy log` read. A call that ended shows one line, as before. A call that was running when ksproxy was killed, or that is still running, shows a line with the status `STARTED` and no duration, for example `12:19:19 ssh  web1       STARTED         uptime  (rule: uptime)`.
+- `-n N` (1 to 5000) changes the count. When the current file has fewer entries than `-n`, it reads on into the old files, newest first. A `call_start` that is not shown is not counted.
+- `--denied` keeps only refused calls, so it never shows a `call_start`.
+- `--from ADDRESS` keeps only the calls that came over the network from that address, `STARTED` lines included. Their line shows `from ADDRESS` before the detail.
+- `--json` prints the raw lines, with control and bidirectional characters escaped, so each line is still valid JSON. It prints every `call_start` line too, also one whose call ended.
 - `--project NAME` shows the log of that project; without it, the default log.

@@ -274,10 +274,16 @@ function isCall(entry) {
   return entry.event === undefined || entry.event === 'call';
 }
 
-function logLines(file, options, format) {
+// The lines of one log file. ended holds the callIds of the calls among the entries read so far, this file's added: a
+// call_start whose callId is among them has its end, and is shown only with --json, which prints every line.
+function logLines(file, options, format, ended) {
   let rows = readAuditEntries(file);
+  for (const { entry } of rows) {
+    if (isCall(entry) && typeof entry.callId === 'string') ended.add(entry.callId);
+  }
   if (options.denied) rows = rows.filter(({ entry }) => isCall(entry) && entry.decision === 'refused');
   if (options.from !== undefined) rows = rows.filter(({ entry }) => entry.from === options.from);
+  if (!options.json) rows = rows.filter(({ entry }) => entry.event !== 'call_start' || !ended.has(entry.callId));
   const lines = [];
   for (const { entry, raw } of rows) {
     try {
@@ -298,10 +304,12 @@ function showLog(options, env, { proc, out }) {
     return 0;
   }
   const format = { ...logOptionsFor(proc.stdout, env), verbose: true };
-  let lines = logLines(file, options, format);
+  // The files are read newest first, so the end of a call is read before its call_start in an older file.
+  const ended = new Set();
+  let lines = logLines(file, options, format, ended);
   for (const name of older) {
     if (lines.length >= options.count) break;
-    lines = [...logLines(path.join(logDir(env), name), options, format), ...lines];
+    lines = [...logLines(path.join(logDir(env), name), options, format, ended), ...lines];
   }
   for (const line of lines.slice(-options.count)) out(line);
   return 0;
