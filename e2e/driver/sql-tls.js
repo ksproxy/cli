@@ -4,8 +4,9 @@
 // caFile is SKIPPED at start and FAIL in doctor, with a fixed reason and a line that gives the way out; a require target
 // works without caFile with psql; the MariaDB client cannot require TLS without a check, so such a target is skipped
 // too. A target without tls and without caFile is prefer: it is OK in doctor and opens at start, with no check of the
-// certificate. At the end the logs of both servers show that every connection of the run used TLS, but the one of the
-// mysql target with prefer, as the MariaDB client 10.11 gets no TLS option for prefer and so uses no TLS.
+// certificate. At the end the logs of both servers show that every connection of the run used TLS, also the one of the
+// mysql target with prefer: the MariaDB client gets --ssl --skip-ssl-verify-server-cert for prefer, and so uses TLS,
+// without a check, when the server offers it, as crm-db does.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -112,13 +113,13 @@ export async function sqlTlsScenario({ checks, env }) {
     authorized.length > 0 && authorized.every((line) => line.includes(' SSL enabled (protocol=TLSv1.')),
     authorized.filter((line) => !line.includes(' SSL enabled')).join('\n'),
   );
-  // my-prefer connects once, for the select 1 of doctor (open runs nothing for prefer). Prefer gives the client no TLS
-  // option, and the MariaDB client 10.11 then uses no TLS, so that one connection of agent_ro may be without it.
+  // my-prefer connects once, for the select 1 of doctor (open only reads the version of the client for prefer). Prefer
+  // gives the MariaDB client --ssl --skip-ssl-verify-server-cert, so that connection used TLS too.
   const connects = fs.readFileSync(MY_LOG, 'utf8').split('\n').filter((line) => line.includes('Connect\tagent_'));
   const plain = connects.filter((line) => !line.endsWith(' using SSL/TLS'));
   checks.check(
-    `every connection of agent_ro and agent_rw to MariaDB used TLS (${connects.length}), but at most the one of my-prefer`,
-    connects.length > plain.length && plain.length <= 1 && plain.every((line) => line.includes('Connect\tagent_ro@')),
+    `every connection of agent_ro and agent_rw to MariaDB used TLS (${connects.length}), also the one of my-prefer`,
+    connects.length > 0 && plain.length === 0,
     plain.join('\n'),
   );
   return [ran.text, text];

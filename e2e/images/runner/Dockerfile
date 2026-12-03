@@ -14,13 +14,15 @@ FROM apache/kafka:4.4.0 AS kafka
 # version as the cluster in e2e/images/k3s.
 FROM rancher/k3s:v1.37.2-k3s1 AS k3s
 
-FROM node:24
+# Debian 12 (bookworm), named so that its mariadb-client stays 10.11: the checks of "tls": "verify" without caFile
+# rely on it. A MariaDB client of 11.4 or later accepts a certificate it cannot check when the password is right.
+FROM node:24-bookworm
 
 COPY --from=pgdg /usr/local/share/keyrings/postgres.gpg.asc /usr/local/share/keyrings/postgres.gpg.asc
 
-# node:24 already has openssh-client, openssl, script (util-linux) and ca-certificates. Its libpq-dev is pinned to
-# the libpq of Debian, which postgresql-client-17 replaces, so it goes first. apt checks every package against the
-# key, so the repository is read over plain http, as the postgres image does.
+# node:24-bookworm already has openssh-client, openssl, script (util-linux) and ca-certificates. Its libpq-dev is
+# pinned to the libpq of Debian, which postgresql-client-17 replaces, so it goes first. apt checks every package
+# against the key, so the repository is read over plain http, as the postgres image does.
 RUN set -eux; \
     echo 'deb [signed-by=/usr/local/share/keyrings/postgres.gpg.asc] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' \
       > /etc/apt/sources.list.d/pgdg.list; \
