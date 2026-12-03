@@ -12,7 +12,7 @@ import postgres from '../src/kinds/postgres/index.js';
 import mysql from '../src/kinds/mysql/index.js';
 import mongodb from '../src/kinds/mongodb/index.js';
 import kafka from '../src/kinds/kafka/index.js';
-import { shown } from '../src/kinds/engines/doctor.js';
+import { httpVerdict, shown } from '../src/kinds/engines/doctor.js';
 import { validateInventory } from '../src/inventory.js';
 import { respServer } from './fixtures/resp-server.js';
 import { waitFor } from './start-helpers.js';
@@ -158,7 +158,7 @@ test('elasticsearch: another status, a redirect and an answer that is not the he
 
 test('elasticsearch: a host that is down, a time-out and Ctrl-C fail with a short reason', async () => {
   const down = await elasticsearch.doctor(openedOf(elasticsearch, esTarget(await deadUrl()), {}, ES_SECRETS), ctxOf({}, ES_SECRETS));
-  assert.deepEqual(down, { ok: false, detail: 'could not connect' });
+  assert.deepEqual(down, { ok: false, detail: 'could not connect: the connection was refused' });
   const silent = await httpService(() => {});
   const opened = openedOf(elasticsearch, esTarget(silent.url), {}, ES_SECRETS);
   const slow = await elasticsearch.doctor(opened, ctxOf({}, ES_SECRETS, { timeoutMs: 250 }));
@@ -206,7 +206,7 @@ test('rabbitmq: a refused login, a wrong answer, a host that is down and a time-
     assert.deepEqual(odd, { ok: false, detail: 'HTTP 200 from GET /api/whoami, but the answer was not as expected' });
   }
   const down = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(await deadUrl()), {}, secrets), ctxOf({}, secrets));
-  assert.deepEqual(down, { ok: false, detail: 'could not connect' });
+  assert.deepEqual(down, { ok: false, detail: 'could not connect: the connection was refused' });
   const silent = await httpService(() => {});
   const slow = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(silent.url), {}, secrets), ctxOf({}, secrets, { timeoutMs: 250 }));
   assert.deepEqual(slow, { ok: false, detail: 'timed out' });
@@ -546,4 +546,16 @@ test('shown: every hidden text replaced, longest first, control characters and r
 
 test('every service kind has the doctor hook', () => {
   for (const kind of [elasticsearch, rabbitmq, redis, postgres, mysql, mongodb, kafka]) assert.equal(typeof kind.doctor, 'function', kind.key);
+});
+
+test('the http check: a service not reached says the fixed reason that send found, or could not connect without one', () => {
+  const options = {
+    request: 'GET /x', describe: () => 'fine', hidden: [], signal: new AbortController().signal,
+  };
+  const unreached = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
+  assert.deepEqual(httpVerdict(unreached, options), { ok: false, detail: 'could not connect' });
+  const named = { ...unreached, reason: "the server's certificate is for another host name" };
+  assert.deepEqual(httpVerdict(named, options), { ok: false, detail: "could not connect: the server's certificate is for another host name" });
+  // A reason that is not a text that is not empty counts as none.
+  for (const reason of ['', 7, null]) assert.deepEqual(httpVerdict({ ...unreached, reason }, options), { ok: false, detail: 'could not connect' });
 });

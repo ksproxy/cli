@@ -528,6 +528,28 @@ function requestAgent(transport) {
   return { agent, destroy: () => made.forEach((socket) => socket.destroy()) };
 }
 
+// The reason a request got no response, from a fixed list and chosen by the code of the error only, never by its
+// message, which may hold a header value. Node's fetch keeps the code on the cause of its TypeError; node:http and
+// node:https keep it on the error. Used by send, for the doctor check of elasticsearch and rabbitmq (httpVerdict), and by
+// the MCP client.
+const REASONS = new Map([
+  ...[
+    'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_GET_ISSUER_CERT',
+    'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_UNTRUSTED',
+  ].map((code) => [code, "the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)"]),
+  ...['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID'].map((code) => [code, "the server's certificate has expired or is not valid yet"]),
+  ...['ERR_TLS_CERT_ALTNAME_INVALID', 'HOSTNAME_MISMATCH'].map((code) => [code, "the server's certificate is for another host name"]),
+  ['ECONNREFUSED', 'the connection was refused'],
+  ...['ENOTFOUND', 'EAI_AGAIN'].map((code) => [code, 'the host name was not found']),
+  ...['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].map((code) => [code, 'the connection timed out']),
+  ...['ECONNRESET', 'UND_ERR_SOCKET'].map((code) => [code, 'the connection was closed by the other side']),
+]);
+
+// The fixed reason for the error of a failed request, or undefined when its code is not in the list.
+export function reachReason(err) {
+  return REASONS.get(err?.cause?.code) ?? REASONS.get(err?.code);
+}
+
 // Sends the request with node:http or node:https and waits for the head of the reply: { response, release }, or a
 // rejection when there is none (a port fetch refused, a header that cannot be sent, no connection, no answer, a 100
 // Continue that was not asked for, a 101 switch of protocol, a status below 100, the stop signal). A throw of making or
@@ -706,9 +728,15 @@ export async function send({
     ({ response, release } = await exchange(url, {
       method, headers: requestHeaders(url, method, headers, body), body, signal: stop, connect,
     }));
-  } catch {
+  } catch (err) {
     if (stop.aborted) return { ...TIMED_OUT };
-    return { exitCode: 1, stdout: '', stderr: REACH_FAILED };
+    // The fixed reason of the code of the error, when it has one, for the doctor check (httpVerdict) only: a property
+    // that is not enumerable, so that no copy of the result and no answer of a call carries it; the detail of the check
+    // that holds it may be said and logged, as any detail of a check.
+    const failed = { exitCode: 1, stdout: '', stderr: REACH_FAILED };
+    const reason = reachReason(err);
+    if (reason !== undefined) Object.defineProperty(failed, 'reason', { value: reason });
+    return failed;
   }
   const status = response.statusCode;
   const encoding = method === 'HEAD' || NO_BODY.includes(status) ? null : headerOf(response, 'content-encoding');

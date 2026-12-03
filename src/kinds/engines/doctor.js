@@ -45,7 +45,10 @@ export function httpVerdict(result, {
   if (result.timedOut) return say(false, stopped(signal));
   const status = STATUS.exec(result.stdout)?.[1];
   if (result.exitCode !== 0) {
-    if (status === undefined) return say(false, 'could not connect');
+    if (status === undefined) {
+      const { reason } = result;
+      return say(false, typeof reason === 'string' && reason !== '' ? `could not connect: ${reason}` : 'could not connect');
+    }
     const why = status === '401' || status === '403' ? ': authentication failed' : '';
     return say(false, `HTTP ${status} from ${request}${why}`);
   }
