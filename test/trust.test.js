@@ -161,7 +161,7 @@ function readInChild(file, written) {
   return child.stdout.trim();
 }
 
-test('an extra CA file must be a regular file of at most 4 MiB: a folder, a named pipe or a device is refused at once, and a larger file is not read', () => {
+test('an extra CA file must be a regular file of at most 4 MiB: a folder, a named pipe or a device is refused at once, and a larger file after 4 MiB and one byte', () => {
   assert.equal(MAX_CA_FILE_BYTES, 4 * 1024 * 1024);
   const dir = folder({ 'good.pem': certOf(PROXY_ROOT) });
   fs.mkdirSync(path.join(dir, 'a-folder.pem'));
@@ -214,6 +214,27 @@ test('the read of an extra CA file stops one byte past the limit, whatever size 
     refuses(() => readExtraCas([{ written: 'bad.pem', path: '/x/bad.pem' }], { read: (file) => readCaText(file, { fsModule }) }), 'extra CA file bad.pem: cannot be read');
     assert.deepEqual(calls.filter((call) => typeof call === 'string'), ['close 7']);
   }
+  // Short reads that end: the text comes back whole and in order, as UTF-8 also where a character is split between two
+  // reads, and the file is closed once.
+  const text = 'é-Proxy Root CA-ü\n'.repeat(3);
+  const bytes = Buffer.from(text);
+  let at = 0;
+  calls.length = 0;
+  const chunked = {
+    ...growing,
+    readSync: (fd, buffer, offset, length) => {
+      const n = Math.min(length, 1 + (at % 3), bytes.length - at);
+      bytes.copy(buffer, offset, at, at + n);
+      at += n;
+      return n;
+    },
+  };
+  assert.equal(readCaText('/x/short.pem', { fsModule: chunked }), text);
+  assert.deepEqual(calls, ['close 7']);
+  // A file that is not a regular file is closed too, before anything is read.
+  calls.length = 0;
+  assert.throws(() => readCaText('/x/folder', { fsModule: { ...growing, fstatSync: () => ({ isFile: () => false }) } }), /^Error: is not a regular file$/);
+  assert.deepEqual(calls, ['close 7']);
   // A small file is read whole, as UTF-8.
   const pem = certOf(PROXY_ROOT);
   const dir = folder({ 'good.pem': pem });

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- An extra CA file (`extraCaFiles`, `--extra-ca-file`) that is a named pipe no longer makes `start` and `doctor` wait for ever, with Ctrl-C unable to stop them, a device such as `/dev/zero` is no longer read without end, and no more than 4 MiB of a file is read, whatever size the file says it has. Such a file now stops them before any target opens, with `extra CA file <path>: is not a regular file` or `: is larger than 4 MiB`. A folder now gives `is not a regular file` instead of `cannot be read`.
+- An extra CA file (`extraCaFiles`, `--extra-ca-file`) that is a named pipe no longer makes `start` and `doctor` wait for ever, with Ctrl-C unable to stop them, a device such as `/dev/zero` is no longer read without end, and a file larger than 4 MiB is refused after at most 4 MiB and one byte is read, whatever size it says it has. Such a file now stops them before any target opens, with `extra CA file <path>: is not a regular file` or `: is larger than 4 MiB`. A folder now gives `is not a regular file` instead of `cannot be read`.
 
 ## [0.11.0] - 2026-12-03
 
