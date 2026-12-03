@@ -4232,7 +4232,7 @@ flowchart TD
     G1["authHeader of auth and the secrets"] --> G2["null: no header. bearer: authorization Bearer TOKEN.<br/>basic: authorization Basic and base64 of user, colon, password. header: the lower-cased name and the value"]
 ```
 
-### hideSecrets, sentValue and encodedForms
+### hideSecrets, sentValue, trimmedForms and encodedForms
 
 `hideSecrets` hides every place of the text that a value covers. It finds every occurrence of every value in the text as it came (`indexOf`, going on one character after each place, so occurrences that overlap are found too), and each run of covered characters becomes one `[hidden]`; two occurrences that only touch give two. Three older ways each had a leak. Replacing the values one after the other, the longest first, looked at earlier `[hidden]` words again: a value that is a piece of that word (such as `[`) was replaced inside them, and a cut piece of a secret could grow past what `cutRoom` leaves out. It also left the start of a shorter value in clear when a longer one overlapped its end. Taking the value that starts first left the rest of a longer value in clear when a shorter one overlapped its start: an agent that wrote a user name less its last characters before a password that the target printed could see the rest of that password. Covering every place leaves nothing of either value. No regular expression is built from the values: the engine refused one built from a very long hidden text, and the call then answered with no output.
 
@@ -4264,6 +4264,9 @@ flowchart TD
     E4 --> E5
     E8 --> E5
     V1["sentValue of a header value"] --> V2["OK: the value without spaces, tabs or line ends at its two ends, as fetch sent it.<br/>requestHeaders sends every value so, and encodedForms hides a secret so"]
+    T1["trimmedForms of a value"] --> T2{"sentValue of it empty, or the same as the value?"}
+    T2 -->|"yes"| T3["OK: no form"]
+    T2 -->|"no"| T4["OK: that one form. encodedForms uses it, and hiddenForms of the mcp kind for a local server"]
 ```
 
 `sentValue` is the one place that says how a header value goes on the wire, so the form that is hidden is the form that is sent. Basic auth sends the spaces at the ends of the user name and the password inside the base64, but a server that decodes the header and trims them shows them without them, so those forms are hidden too; the bytes sent do not change. A token with a space at its end is sent without it, and a server that shows the request headers back shows it without it: the value as given is then not found. A space at the start of a bearer token or an API key stays inside its header (after `Bearer` or `ApiKey`), so the form without it is a piece of what is sent, and hiding that piece hides the credential. When that form is shorter than 8 characters, start warns as for any short form (`shortFormSources` in the `src/start.js` section).
@@ -11354,7 +11357,8 @@ flowchart TD
     S2 -->|"yes"| S3["authSecrets of engineAuth: the user of basic auth also in users, so it gets no short secret warning"]
     S2 -->|"no"| S4["env: each name of a fromEnv value of env, once. files: none"]
     F1["hiddenForms of the target and its secrets"] --> F2["url: encodedForms of engineAuth, the base64 credential of basic auth, and jsonBodyForms of the secret values and of that credential, as the http engine gives them"]
-    F1 --> F3["command: jsonBodyForms of the secret values: each as JSON writes it inside a string, with a slash escaped and with the signs less-than, greater-than and ampersand escaped, where that differs from every value"]
+    F1 --> F5["command: trimmedForms of each secret value, from the http engine: the value without spaces, tabs or line ends at its two ends,<br/>where that is not empty and not the value, as a server that trims it shows it"]
+    F5 --> F3["then jsonBodyForms of the secret values and of those forms: each as JSON writes it inside a string, with a slash escaped and with the signs less-than, greater-than and ampersand escaped, where that differs from every value"]
     F2 --> F4["the core hides these with the values. hiddenOf: the values and these forms, for what the kind hides itself"]
     F3 --> F4
 ```

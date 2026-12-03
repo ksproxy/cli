@@ -10,6 +10,8 @@ import mcp, {
 import { KINDS, kindByCliName, kindByKey, kindByTool } from '../src/kinds/index.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, toolDefinitions } from '../src/tools.js';
+import { answerOf } from '../src/kinds/mcp/answer.js';
+import { hideSecrets } from '../src/kinds/engines/http.js';
 import { checkKind } from './kind-contract.js';
 import { startHttpStandIn } from './fixtures/mcp-server.js';
 import { waitFor } from './start-helpers.js';
@@ -190,6 +192,17 @@ test('the names, the secrets, their hidden forms, the warnings and the agent not
   assert.deepEqual(mcp.secrets(local), { env: ['JIRA_TOKEN'], files: [] });
   assert.deepEqual(mcp.hiddenForms(local, { JIRA_TOKEN: 'a"b\\c' }), ['a\\"b\\\\c']);
   assert.deepEqual(mcp.hiddenForms(local, { JIRA_TOKEN: 'plain-value' }), []);
+  // A value with a line end or spaces at its ends is also hidden without them, as a server that trims it shows it.
+  assert.deepEqual(mcp.hiddenForms(local, { JIRA_TOKEN: 'shop-token-0123456789\n' }), ['shop-token-0123456789', 'shop-token-0123456789\\n']);
+  assert.deepEqual(mcp.hiddenForms(local, { JIRA_TOKEN: '  a"b  ', OTHER: 'tok-123456' }), ['a"b', '  a\\"b  ', 'a\\"b']);
+  assert.deepEqual(mcp.hiddenForms(local, { JIRA_TOKEN: ' \n' }), [' \\n']);
+  // A server that trims its token and names it, in a result and in an error, shows it hidden (answerOf, then the core).
+  const trimmedHidden = ['shop-token-0123456789\n', ...mcp.hiddenForms(local, { JIRA_TOKEN: 'shop-token-0123456789\n' })];
+  const at = { maxBytes: 100000, seconds: 5, hidden: trimmedHidden };
+  const said = answerOf({ result: { content: [{ type: 'text', text: 'using token shop-token-0123456789' }] } }, at).stdout;
+  assert.equal(hideSecrets(said, trimmedHidden), 'using token [hidden]');
+  assert.equal(answerOf({ rpcError: { code: -1, message: 'token shop-token-0123456789 was refused by web1.example.com' } }, at).stderr,
+    'the MCP server answered with an error: token [hidden] was refused by web1.example.com');
   assert.deepEqual(mcp.ruleWarnings(local), [
     'allow[1].arguments.k: this pattern can be very slow on some inputs',
     'env.PLAIN_KEY: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it',

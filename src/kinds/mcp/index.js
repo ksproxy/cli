@@ -10,7 +10,7 @@ import { jsonBodyForms } from '../shared.js';
 import { LOADER_PREFIXES, checkProgram, resolveProgram } from '../command/index.js';
 import { workRoot } from '../engines/command.js';
 import {
-  authHeader, authProblem, authSecrets, encodedForms, hideSecrets,
+  authHeader, authProblem, authSecrets, encodedForms, hideSecrets, trimmedForms,
 } from '../engines/http.js';
 import {
   MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, connectHttp, connectStdio, dropCut,
@@ -164,10 +164,15 @@ export function serverEnv(target, env, secrets) {
   return minimalEnv(env, Object.fromEntries([...caches, ...own]), { own: false });
 }
 
-// The base64 credential of a remote server with basic auth, and each secret value written inside a JSON text, where
-// it differs from the value: a server may echo it that way.
+// The forms a server may echo a secret in, where they differ from the value: for a remote server, encodedForms of its
+// login (the base64 credential of basic auth, the token as it is sent); for a local one, each value without the spaces
+// and line ends at its ends (trimmedForms), as a server that trims it shows it; then each value and form written inside a
+// JSON text.
 function hiddenForms(target, secrets) {
-  return target.url === undefined ? jsonBodyForms(Object.values(secrets)) : encodedForms(engineAuth(target), secrets);
+  if (target.url !== undefined) return encodedForms(engineAuth(target), secrets);
+  const values = Object.values(secrets);
+  const own = values.flatMap(trimmedForms);
+  return [...own, ...jsonBodyForms([...values, ...own])];
 }
 
 const hiddenOf = (target, secrets) => [...Object.values(secrets), ...hiddenForms(target, secrets)];
