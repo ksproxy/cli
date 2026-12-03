@@ -375,7 +375,9 @@ test('nothing of the route or the port reaches the agent: session files, list_ta
     // The agent's input never reaches the ssh command line of a tunnel: every stream goes to the target's address.
     for (const argv of streamArgs(w)) {
       const text = argv.join(' ');
-      assert.ok(!text.includes('10.9.9.9') && !text.includes('ProxyCommand=x') && !text.includes('k1'), text);
+      assert.ok(!text.includes('10.9.9.9') && !text.includes('ProxyCommand=x'), text);
+      // k1 is looked for as a whole word: the random part of a temporary folder name in these lines can hold it.
+      assert.ok(!text.split(/[\s/=:,]+/).includes('k1'), text);
       assert.match(text, /svc\.example\.com:5432/);
     }
   } finally {

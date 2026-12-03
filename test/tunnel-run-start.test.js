@@ -117,9 +117,9 @@ test('start opens runs targets through their routes, a call runs the client on t
     // The call's words never reach a command line: every run has the fixed words only.
     const last = runLines(w).at(-1);
     assert.equal(last.at(-1), 'ssh -T -e none -o BatchMode=yes -o LogLevel=ERROR -i .ssh/app_key -o ConnectTimeout=10 opsuser@192.0.2.10 -- client -init /dev/null stdin');
-    // The statement goes on standard input, never on a command line. Its whole text is looked for, as the short word
-    // alone could be in the random part of a temporary folder name of the run.
-    assert.equal(JSON.stringify(runLines(w)).includes('read k1'), false);
+    // The statement goes on standard input, never on a command line. k1 is looked for as a whole word: the random part
+    // of a temporary folder name in these lines can hold it.
+    for (const argv of runLines(w)) assert.ok(!argv.join(' ').split(/[\s/=:,]+/).includes('k1'), argv.join(' '));
   } finally {
     await stopWith(run);
   }
