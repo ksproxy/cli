@@ -279,7 +279,7 @@ test('a refused brokered call, or one the session stopped before it ran, writes 
   state.hiddenThrows = true;
   const failed = await ask();
   assert.match(failed.text, /^REFUSED \(probe p1\): /);
-  // A hidden form that is not a text makes the read limit throw: the call fails before it runs, so it has no start.
+  // A hidden form of undefined makes the read limit throw: the call fails before it runs, so it has no start.
   state.hiddenThrows = false;
   state.forms = [undefined];
   let ran = false;

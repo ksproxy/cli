@@ -7635,7 +7635,7 @@ flowchart TD
     H2 -->|"yes"| H4["hold of the control: the listener's hold, or a release that does nothing for a stream or while down"]
     A1["answerCall, after the review and the stop check"] --> A2{"the target's tunnel is down?"}
     A2 -->|"yes"| A3["REFUSED with TUNNEL_DOWN: the connection to this target is down,<br/>short target down, audited, perform is not called"]
-    A2 -->|"no"| A4["holdTunnel of the opened entry, then hiddenTexts and performWithin, the gate released after, also when they throw"]
+    A2 -->|"no"| A4["holdTunnel of the opened entry, then hiddenTexts, the read limit, auditStart and performWithin,<br/>the gate released after, also when they throw"]
 ```
 
 ### Short reasons in the log
@@ -7644,7 +7644,7 @@ flowchart TD
 | --- | --- |
 | `target not open` | `answerCall`: the brokered target is not in the list of targets `start` opened, with the text `this target is not open in the session` |
 | `target down` | `answerCall`: the last check of the shared connection of the target's tunnel failed, with the text `the connection to this target is down`; `perform` is not called |
-| `call failed` | `answerCall`: `auditedDetailOf`, `decide`, `hiddenForms` or `perform` threw, or `perform` gave a result of the wrong shape, with the text `the call failed inside the session` |
+| `call failed` | `answerCall`: `auditedDetailOf`, `decide`, `hiddenForms`, the read limit or `perform` threw, or `perform` gave a result of the wrong shape, with the text `the call failed inside the session` |
 | `session stopped` | `answerCall`: the session stopped while `perform` ran, the reason is `the session stopped during the call`; or it stopped while the reviewer was asked, the reason is `the session stopped before the call ran` and `perform` is not called |
 | `invalid arguments` | `execTool` and `answerCall`: the call does not have the type the tool takes; or `execTool`: `auditedDetailOf` threw, with the text `invalid arguments: the call could not be written to the log` |
 | `session did not answer` | `execTool`: the call socket path of a brokered kind cannot be used, with the reason `the session did not answer` |
