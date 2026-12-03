@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A target behind a `tunnel` whose trial failed while the shared ssh connection had stopped answering was `SKIPPED` (or `FAIL` in `doctor`) with `the service did not answer through the tunnel: ...`, which blamed the service. `start` and `doctor` now check the shared connection in that case and say `the route failed: the shared connection to <host> does not answer`.
+- A target behind a `tunnel` whose trial failed while the shared ssh connection to its first server no longer answered its check was `SKIPPED` (or `FAIL` in `doctor`) with the reason of the service, such as `the service did not answer through the tunnel: ...`, which blamed the service. When the route gives no reason of its own, `start` and `doctor` now check the shared connection once and, when it does not answer, say `the route failed: the shared connection to bastion1 does not answer`, with the name of the first server. That check changes nothing for the targets after it.
 
 ## [0.11.0] - 2026-12-03
 

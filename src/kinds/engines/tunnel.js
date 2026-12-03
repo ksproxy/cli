@@ -435,6 +435,8 @@ function masterSocket(host, env) {
 //   check(host): false for a connection that never opened or that closeAll closed; else checkMaster, whose answer
 //     is kept: connect() throws while the last check failed, and works again once a check passes. Nothing is ever
 //     opened again.
+//   answers(host): the same check, but its answer is only given, never kept, so that one check that fails or is too
+//     slow on a busy machine never makes the connection not open for the targets after it.
 //   closeAll(): marks every connection closed and not open at once, so that no connect works on any of them from
 //     then on, then closes every connection that was opened or tried (closeMaster), one at a time, after its open
 //     has ended.
@@ -537,6 +539,11 @@ export function sharedMasters(env = process.env) {
       const ok = await checkMaster({ socket: master.socket, host }, env);
       master.ok = ok && !master.closed;
       return master.ok;
+    },
+    async answers(host) {
+      const master = masters.get(host);
+      if (shut || master === undefined || !master.opened || master.closed) return false;
+      return checkMaster({ socket: master.socket, host }, env);
     },
     async closeAll() {
       shut = true;
