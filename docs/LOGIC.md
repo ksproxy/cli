@@ -161,6 +161,7 @@ sequenceDiagram
     participant Log
     participant Server
     Note over Tools: comes from 1.2, an allowed call
+    Tools->>Log: auditStart, just before the run: a call_start entry with a new callId, decision allowed, rule and the review when there is one
     alt ssh_exec
         Tools->>Runner: run ssh with the session ssh_config, the target name and the checked command, after the fixed jump prefix when the target has jumps
         Runner->>Target: ssh reuses the ControlMaster socket the user opened
@@ -173,7 +174,7 @@ sequenceDiagram
     end
     Target-->>Runner: exit code, stdout and stderr
     Runner-->>Tools: result with output caps, every byte counted, the last 53248 bytes of each stream, timeout and cut-off flags and duration
-    Tools->>Log: append a call entry with decision allowed, rule, the reviewer certainty and reason when the review approved it, exit code, timed out, spawn error, duration and sizes
+    Tools->>Log: append a call entry with the same callId, decision allowed, rule, the reviewer certainty and reason when the review approved it, exit code, timed out, spawn error, duration and sizes
     Tools->>Tools: fitCounted on both streams: scrubOutput, drop the end of a stream that reached the read limit, cut to the visible limit of the target, 262144 bytes unless maxOutputKiB raised it, then streamsText: a cut stream gets a line after the first line with the bytes shown and written, its first part, a marker and its last 16 KiB, then the hint of the kind. A throw there gives the first line and the output could not be shown
     Tools-->>Server: text, isError on timeout, spawn error or non-zero exit
     Note over Server: continues in 1.4, the answer to the agent
@@ -808,7 +809,7 @@ flowchart TD
     C8 -->|"allowed"| C9{"the session stopped meanwhile, the signal of the server is aborted?"}
     C9 -->|"yes"| R7["REFUSE: session stopped, reason the session stopped before the call ran, perform is not called"]
     C9 -->|"no"| Z1["continues in: 8.3, perform and the answer"]
-    R3 --> AU["each REFUSE is audited by start with decision refused, reason and short"]
+    R3 --> AU["each REFUSE is audited by start with decision refused, reason and short, and no callId: the call never ran, so it has no call_start"]
     R4 --> AU
     R5 --> AU
     R6 --> AU
@@ -821,8 +822,9 @@ This diagram shows the run of an allowed brokered call, its limits and its answe
 
 ```mermaid
 flowchart TD
-    Y2["comes from: 8.2, an allowed decision"] --> P0["hiddenTexts: the secret values of the target and the forms from hiddenForms of the kind, a throw is call failed"]
-    P0 --> P1["performWithin: perform of the kind with env, the target's secrets, timeoutMs, maxBytes the read limit,<br/>readLimit of visibleLimit of the target in memory and the hidden texts, a signal, the input, and opened: the opened entry with the extras of open"]
+    Y2["comes from: 8.2, an allowed decision"] --> P0["hiddenTexts: the secret values of the target and the forms from hiddenForms of the kind, a throw is call failed, with no callId"]
+    P0 --> PS["auditStart: a new callId on the entry of the call, then the call_start entry with decision allowed, rule and review.<br/>Every entry that ends the call from here on, allowed or REFUSE, carries that callId"]
+    PS --> P1["performWithin: perform of the kind with env, the target's secrets, timeoutMs, maxBytes the read limit,<br/>readLimit of visibleLimit of the target in memory and the hidden texts, a signal, the input, and opened: the opened entry with the extras of open"]
     P1 --> P2{"what settles first?"}
     P2 -->|"perform"| P3{"it threw?"}
     P3 -->|"yes"| R1["REFUSE: call failed, audited, nothing of the error is kept"]
@@ -832,7 +834,7 @@ flowchart TD
     P2 -->|"the session stops"| P6["abort the signal, REFUSE: session stopped, audited, the agent already got the session did not answer"]
     P3 -->|"no"| P7{"validResult: exitCode an integer or null, stdout and stderr strings?"}
     P7 -->|"no"| R1
-    P7 -->|"yes"| P9["audit: decision allowed, rule, review, exitCode, timedOut, spawnError null, durationMs, stdoutBytes and stderrBytes before the cut"]
+    P7 -->|"yes"| P9["audit: the callId, decision allowed, rule, review, exitCode, timedOut, spawnError null, durationMs, stdoutBytes and stderrBytes before the cut"]
     P5 --> P9
     P9 --> P8["fitStreams with fitOf, not counted, ended unless timed out, cutOff or truncated, stderr ended when ownStderr: fitBrokered on each stream: hide every secret value and form,<br/>a stream that did not end on its own or reached the read limit loses its last cutRoom bytes, every count before scrubOutput, at most the visible limit shown. See fitBrokered in the src/tools.js section"]
     P8 -->|"the hiding or the scrub throws"| PF["outputFailed: exit code N or timed out, then the output could not be shown, isError true, the call is audited already"]
@@ -1257,6 +1259,8 @@ flowchart TD
 
 ### Audit entry types and formatLogLine
 
+A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `formatLogLine` shows it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logLines` in the `src/cli.js` section), and `start` never prints it.
+
 #### formatLogLine, a call or a list entry
 
 This diagram shows how the event decides the kind, the target, the status and the detail.
@@ -1265,10 +1269,10 @@ This diagram shows how the event decides the kind, the target, the status and th
 flowchart TD
     F1["formatLogLine of entry, width, color, verbose"] --> F2["event is entry.event, or call when missing"]
     F2 --> F3{"event?"}
-    F3 -->|"call"| C1{"callKind: among the kinds other than the one named by DEFAULT_CALL_KIND, the first in list order whose tool name the entry carries or that namesKind finds by the entry kind field matching its label or key?"}
+    F3 -->|"call or call_start"| C1{"callKind: among the kinds other than the one named by DEFAULT_CALL_KIND, the first in list order whose tool name the entry carries or that namesKind finds by the entry kind field matching its label or key?"}
     C1 -->|"yes"| C2["callKind is that kind, kind column is its label"]
     C1 -->|"no"| C5["callKind is the kind named by DEFAULT_CALL_KIND, ssh, kind column is its label"]
-    C2 --> C6["target, status from callStatus,<br/>duration from formatDuration unless refused, detail from callDetail"]
+    C2 --> C6["target, status from callStatus for a call, STARTED for a call_start,<br/>duration from formatDuration for a call that was not refused, none for a call_start, detail from callDetail"]
     C5 --> C6
     F3 -->|"list"| L1["kind two dashes, target agent, status LIST, detail list_targets"]
     F3 -->|"a lifecycle event"| Z1["continues in: formatLogLine, a lifecycle entry"]
@@ -1298,7 +1302,7 @@ This diagram shows how the columns are padded, the line is clipped and the statu
 
 ```mermaid
 flowchart TD
-    X0["comes from: formatLogLine, a call, list or lifecycle entry"] --> J0{"the entry has a from that is a string?"}
+    X0["comes from: formatLogLine, a call, call_start, list or lifecycle entry"] --> J0{"the entry has a from that is a string?"}
     J0 -->|"yes"| J0a["detail is from, a space, the address sanitized and clipped to 64 characters, then two spaces and the detail when it is not empty"]
     J0 -->|"no"| J1
     J0a --> J1["clock of ts, then pad fills each column with spaces: kind to 4, target sanitized and clipped to 10 and padded to 10,<br/>status to 8, duration to 6, then the detail, one space apart"]
@@ -1848,32 +1852,42 @@ flowchart TD
 
 #### showLog
 
-This diagram shows how the lines of the log are read, filtered and printed.
+This diagram shows how the files of the log are read, newest first, and printed.
 
 ```mermaid
 flowchart TD
     L1["showLog"] --> L2{"logs/audit.log exists, or any rotated file?"}
     L2 -->|"no"| L3["OK: print no log yet, 0"]
-    L2 -->|"yes"| L4["logLines of logs/audit.log: readAuditEntries"]
-    L4 --> L5{"--denied?"}
-    L5 -->|"yes"| L6["isCall keeps only calls, event missing or call, that were refused"]
-    L5 -->|"no"| L5b{"--from ADDRESS?"}
-    L6 --> L5b
-    L5b -->|"yes"| L5c["keep only the rows whose entry.from is exactly ADDRESS"]
-    L5b -->|"no"| L7["each row"]
-    L5c --> L7
-    L7 --> L8{"--json?"}
-    L8 -->|"yes"| L9["the raw line, sanitized"]
-    L8 -->|"no"| L10["formatLogLine, always verbose"]
-    L9 --> L11{"null, or it threw?"}
-    L10 --> L11
-    L11 -->|"yes"| L12["row skipped"]
-    L11 -->|"no"| L13["kept"]
-    L13 --> L15{"fewer lines than count, and a rotated file left?"}
-    L12 --> L15
-    L15 -->|"yes"| L16["logLines of the next rotated file, newest first, put before the lines so far"]
+    L2 -->|"yes"| L4["ended: an empty set of callIds, kept across the files: they are read newest first,<br/>so the end of a call is read before its call_start in an older file"]
+    L4 --> L5["logLines of logs/audit.log with ended, next diagram"]
+    L5 --> L15{"fewer lines than count, and a rotated file left?"}
+    L15 -->|"yes"| L16["logLines of the next rotated file, newest first, with the same ended, put before the lines so far"]
     L16 --> L15
     L15 -->|"no"| L14["OK: print the last count lines, oldest first, 0"]
+```
+
+#### logLines
+
+This diagram shows how the lines of one log file are read and filtered. A call that ended shows one line, its `call` entry; a call that has no end in the entries read shows its `call_start` as `STARTED`.
+
+```mermaid
+flowchart TD
+    G1["logLines of a file, the options, the format and ended"] --> G2["readAuditEntries of the file"]
+    G2 --> G3["add to ended the callId of every call entry, event missing or call, whose callId is a string"]
+    G3 --> G4{"--denied?"}
+    G4 -->|"yes"| G5["isCall keeps only calls, event missing or call, that were refused, so never a call_start"]
+    G4 -->|"no"| G6{"--from ADDRESS?"}
+    G5 --> G6
+    G6 -->|"yes"| G7["keep only the rows whose entry.from is exactly ADDRESS, a call_start row too"]
+    G6 -->|"no"| G8{"--json?"}
+    G7 --> G8
+    G8 -->|"no"| G9["drop every call_start whose callId is in ended: its call has an end, which is shown"]
+    G8 -->|"yes"| G10["each row: the raw line, sanitized, every call_start included"]
+    G9 --> G11["each row: formatLogLine, always verbose, so a call_start left is a STARTED line"]
+    G10 --> G12{"null, or it threw?"}
+    G11 --> G12
+    G12 -->|"yes"| G13["row skipped"]
+    G12 -->|"no"| G14["kept"]
 ```
 
 ### token
@@ -6371,7 +6385,7 @@ flowchart TD
     E1["the follower delivers an entry"] --> E2{"event list?"}
     E2 -->|"yes"| E3["print on stdout"]
     E2 -->|"no"| E4{"event set and not call?"}
-    E4 -->|"yes"| E5["ignored, lifecycle lines are printed when recorded"]
+    E4 -->|"yes"| E5["ignored: lifecycle lines are printed when recorded,<br/>and a call_start is neither printed nor counted, the line of the call follows when it ends"]
     E4 -->|"no"| E6{"decision refused?"}
     E6 -->|"yes"| E7["denied plus 1"]
     E6 -->|"no"| E8{"spawnError set, timedOut, or exitCode not 0?"}
@@ -7128,7 +7142,7 @@ The real warning has a semicolon after the day: `the token expires on DAY; type 
 
 ## src/tools.js
 
-The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listFieldsOf` (what the kind of a target adds in `list_targets`), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. The exec path shares three helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it) and `reviewStep` (the review route, the reviewer and the refusal texts). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
+The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listFieldsOf` (what the kind of a target adds in `list_targets`), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
 
 The decisions, the commands, the state checks and the output rewrites of each kind live in the kind objects (`src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js`, `src/kinds/local/index.js`). This file finds the kind with `kindByTool` or `kindByKey` and calls it. It imports nothing under `src/kinds/` except the list.
 
@@ -7301,7 +7315,7 @@ This diagram shows what every refusal of execTool does before the answer is retu
 
 ```mermaid
 flowchart TD
-    Y1["comes from: execTool, checking the arguments and the target, invalid arguments, unknown target,<br/>a call socket path that cannot be used, or an answer of askCall marked notSent, for every kind, brokered or not"] --> A1["every refusal: audit with decision refused, reason and short, answer isError. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
+    Y1["comes from: execTool, checking the arguments and the target, invalid arguments, unknown target,<br/>a call socket path that cannot be used, or an answer of askCall marked notSent, for every kind, brokered or not"] --> A1["every refusal: audit with decision refused, reason and short, and no callId, as nothing ran, answer isError.<br/>A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
     Y2["comes from: execTool, the decision and the review, refused by the rules or by the reviewer"] --> A1
 ```
 
@@ -7310,14 +7324,33 @@ flowchart TD
 ```mermaid
 flowchart TD
     Y0["visibleLimit of the target as session.json has it: outputKiB times 1024, 262144 by default, at most 4 MiB"] --> Y1["command of the kind, with the target, the decision and dir, env, session and the input,<br/>gives program, args and options, drawn in the kind sections"]
-    Y1 --> Y5["run program and args with the timeout in ms, at most the read limit,<br/>readLimit of the visible limit and no hidden texts, the visible limit plus 32768, bytes kept per stream, the last END_RING bytes of each stream, 53248, the kind's options,<br/>and the signal when given: its abort kills the process group at once, the result is audited as any other"]
-    Y5 --> Y6["audit: the entry of the call, with from and client when there is an origin, decision allowed, rule, review certainty and reason when reviewed, exitCode, timedOut, spawnError,<br/>durationMs, stdoutBytes, stderrBytes. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
+    Y1 --> YS["auditStart: a new callId on the entry of the call, then the call_start entry, see auditStart and allowedFields"]
+    YS --> Y5["run program and args with the timeout in ms, at most the read limit,<br/>readLimit of the visible limit and no hidden texts, the visible limit plus 32768, bytes kept per stream, the last END_RING bytes of each stream, 53248, the kind's options,<br/>and the signal when given: its abort kills the process group at once, the result is audited as any other"]
+    Y5 --> Y6["audit: the entry of the call, with from and client when there is an origin and the callId, allowedFields: decision allowed, rule, review certainty and reason when reviewed,<br/>then exitCode, timedOut, spawnError, durationMs, stdoutBytes, stderrBytes. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
     Y6 --> Y7["fitStreams with fitOf: no secret values, counted, ended unless timed out, cut off by the grace or the signal aborted:<br/>fitCounted on stdout and stderr, scrubOutput, drop the end of a stream that reached the read limit, cut to the visible limit"]
     Y7 -->|"the hiding or the scrub throws, after the audit"| YF["outputFailed: the first line of formatResult with no output and no cut line, then the output could not be shown, isError true"]
     Y7 --> Y8["streamsText within the visible limit: could not start, or timed out after N s, or exit code N, then a cut line for each cut stream<br/>and the hint of the kind, then a stdout and a stderr section when not empty. See The cut line, the end part and the hint"]
     Y8 --> Y9{"timed out, spawn error, or exit code not 0?"}
     Y9 -->|"yes"| O1["OK: the text, isError true"]
     Y9 -->|"no"| O2["OK: the text, isError false"]
+```
+
+### auditStart and allowedFields
+
+An allowed call is audited twice: a `call_start` entry just before it runs, and the entry that ends it. Both carry the same `callId`, so `ksproxy log` can tell a call that ended from one that was cut off when `ksproxy mcp` or `ksproxy start` was killed during it. `execTool` calls `auditStart` right before `run`, after the decision, the review and every refusal check; `answerCall` calls it right before `performWithin`, after `hiddenTexts`. A call refused before that point has no `call_start` and no `callId`.
+
+```mermaid
+flowchart TD
+    S1["auditStart of env, the entry of the call, the decision, the reviewer's answer or null, stderr"] --> S2["callId: crypto.randomBytes of 8 bytes as 16 lower-case hex characters, new for each call"]
+    S2 --> S3["the callId goes on the entry of the call itself, so every entry written from it later carries it:<br/>the allowed end entry, and a refusal after the start, such as call failed or the session stopped during the call"]
+    S3 --> S4["audit of the entry with event call_start and allowedFields: tool, kind, target, the call, from and client when there, callId, decision, rule, review"]
+    S4 --> S5{"the write failed?"}
+    S5 -->|"yes"| S6["ksproxy: could not write audit log: MESSAGE on stderr, as for any entry, and the call still runs"]
+    S5 -->|"no"| S7["OK: the call runs next"]
+    A1["allowedFields of the decision and the reviewer's answer"] --> A2["decision allowed, rule of the decision"]
+    A2 --> A3{"a reviewer approved it?"}
+    A3 -->|"yes"| A4["OK: with review, its certainty and reason"]
+    A3 -->|"no, null"| A5["OK: without review"]
 ```
 
 ### targetState
@@ -7339,7 +7372,7 @@ A target whose kind is in no kind's key can only come from a session file edited
 
 ### answerCall
 
-The flow of `answerCall` is drawn in Part 1, 8.2 (finding the target in memory, the type of the call, `decide`, `reviewStep`) and 8.3 (the run and the answer). Its audit entry has the fields of `execTool`: event call, tool, the kind's label, the target clipped to 64, the call from `auditedDetailOf`, `from` and `client` when `checkedOriginFields` accepts the origin of the request, then the decision fields. `checkedOriginFields` gives both fields only when the origin is a plain object and each of `from` and `client` is a string of 1 to 64 printable ASCII characters (0x20 to 0x7E); otherwise it gives none, and the call runs as a local one. It never refuses a call. `originFields` is the other side: for the origin that `callTool` was given, it gives `from` and `client`, or none when the origin is undefined. The audit write goes through the terminal of `start` when it fails. Before the cut, `hideSecrets` of the http engine replaces every secret value of the target, and every form of one that the kind's `hiddenForms` gives, in both streams by `[hidden]`, for every brokered kind, so that a program that prints its own environment gives nothing away. No kind hides the output it reads in `perform`: hiding there would shorten a stream that reached the read limit, and the core could no longer tell that it was cut. (The mcp kind hides the secrets in the texts of the server that it writes itself, such as an error message or a link, before it clips them; see `src/kinds/mcp/answer.js`.) The texts to hide are used for nothing else; the byte counts of the audit entry are those of the output that `perform` gave. The audit entry is written before the streams are fitted, in `execTool` too, so a call that ran is audited even when the hiding or the scrub throws; the agent then gets the first line of the answer and `the output could not be shown`, without any output. This diagram shows the helpers of the run and the check of the origin.
+The flow of `answerCall` is drawn in Part 1, 8.2 (finding the target in memory, the type of the call, `decide`, `reviewStep`) and 8.3 (the run and the answer). Its audit entry has the fields of `execTool`: event call, tool, the kind's label, the target clipped to 64, the call from `auditedDetailOf`, `from` and `client` when `checkedOriginFields` accepts the origin of the request, the `callId` once `auditStart` wrote the `call_start` entry just before `performWithin`, then the decision fields. `checkedOriginFields` gives both fields only when the origin is a plain object and each of `from` and `client` is a string of 1 to 64 printable ASCII characters (0x20 to 0x7E); otherwise it gives none, and the call runs as a local one. It never refuses a call. `originFields` is the other side: for the origin that `callTool` was given, it gives `from` and `client`, or none when the origin is undefined. The audit write goes through the terminal of `start` when it fails. Before the cut, `hideSecrets` of the http engine replaces every secret value of the target, and every form of one that the kind's `hiddenForms` gives, in both streams by `[hidden]`, for every brokered kind, so that a program that prints its own environment gives nothing away. No kind hides the output it reads in `perform`: hiding there would shorten a stream that reached the read limit, and the core could no longer tell that it was cut. (The mcp kind hides the secrets in the texts of the server that it writes itself, such as an error message or a link, before it clips them; see `src/kinds/mcp/answer.js`.) The texts to hide are used for nothing else; the byte counts of the audit entry are those of the output that `perform` gave. The audit entry is written before the streams are fitted, in `execTool` too, so a call that ran is audited even when the hiding or the scrub throws; the agent then gets the first line of the answer and `the output could not be shown`, without any output. This diagram shows the helpers of the run and the check of the origin.
 
 ```mermaid
 flowchart TD

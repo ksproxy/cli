@@ -544,12 +544,14 @@ test('one session prints the standard lines, reports DOWN and UP, and closes wit
     assert.match(lines[lines.length - 2], /^\d\d:\d\d:\d\d -- {3}session {4}CLOSING {9}Ctrl-C$/);
     assert.match(lines[lines.length - 1], /^\d\d:\d\d:\d\d -- {3}session {4}CLOSED {10}2 calls: 1 ok, 0 failed, 1 denied$/);
     assert.ok(!run.out.stdout.includes('CLOSING'));
+    // The call_start of the allowed call is neither printed nor counted: its end line follows.
+    assert.ok(!`${run.out.stdout}${run.out.stderr}`.includes('STARTED'));
 
     const entries = auditEntries(s.auditLog);
     const events = entries.map((e) => e.event);
     assert.deepEqual(events.filter((e) => e !== 'call'), [
       'target_opening', 'target_up', 'target_opening', 'target_up', 'session_start',
-      'list', 'target_down', 'target_recovered', 'session_closing', 'session_end',
+      'call_start', 'list', 'target_down', 'target_recovered', 'session_closing', 'session_end',
     ]);
     const started = entries.find((e) => e.event === 'session_start');
     assert.equal(started.pid, run.child.pid);

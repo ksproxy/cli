@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { run } from './exec.js';
 import { appendAudit } from './audit.js';
@@ -517,6 +518,25 @@ function audit(env, entry, stderr) {
   }
 }
 
+// The fields of an allowed call that its call_start entry and the entry that ends it both have: decision allowed, the
+// rule, and the certainty and reason of the reviewer when a model approved it.
+function allowedFields(decision, reviewed) {
+  return {
+    decision: 'allowed',
+    rule: decision.rule,
+    ...(reviewed === null ? {} : { review: { certainty: reviewed.certainty, reason: reviewed.reason } }),
+  };
+}
+
+// Just before an allowed call runs: a new callId, 16 lower-case hex characters from 8 random bytes, goes on the entry
+// of the call, so that every entry that ends the call, allowed or refused, carries it, and the call_start entry is
+// written with it. So a call cut off by a killed process still has a line in the log. A failed write is reported as
+// any other, and the call still runs.
+function auditStart(env, entry, decision, reviewed, stderr) {
+  entry.callId = crypto.randomBytes(8).toString('hex');
+  audit(env, { ...entry, event: 'call_start', ...allowedFields(decision, reviewed) }, stderr);
+}
+
 function listOpen(session, kind) {
   const names = session.targets.filter((t) => t.kind === kind).map((t) => t.name);
   return names.length > 0 ? names.join(', ') : 'none';
@@ -685,12 +705,11 @@ async function execTool(tool, args, session, dir, env, stderr, review, origin, s
   const spec = kindObject.command(target, decision, {
     dir, env, session, input: detail,
   });
+  auditStart(env, entry, decision, reviewed, stderr);
   const result = await run(spec.program, spec.args, { ...limits, ...spec.options, signal });
   audit(env, {
     ...entry,
-    decision: 'allowed',
-    rule: decision.rule,
-    ...(reviewed === null ? {} : { review: { certainty: reviewed.certainty, reason: reviewed.reason } }),
+    ...allowedFields(decision, reviewed),
     exitCode: result.exitCode,
     timedOut: result.timedOut,
     spawnError: result.spawnError ?? null,
@@ -846,6 +865,7 @@ export async function answerCall(request, {
   const release = holdTunnel(open.opened);
   try {
     values = hiddenTexts(kindObject, open);
+    auditStart(env, entry, decision, reviewed, stderr);
     result = await performWithin(kindObject, open, decision, {
       env, timeoutMs: request.timeoutSeconds * 1000, maxBytes: readLimit(visible, values), signal, input,
     });
@@ -859,9 +879,7 @@ export async function answerCall(request, {
   const timedOut = result.timedOut === true;
   audit(env, {
     ...entry,
-    decision: 'allowed',
-    rule: decision.rule,
-    ...(reviewed === null ? {} : { review: { certainty: reviewed.certainty, reason: reviewed.reason } }),
+    ...allowedFields(decision, reviewed),
     exitCode: result.exitCode,
     timedOut,
     spawnError: null,

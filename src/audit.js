@@ -240,11 +240,13 @@ export function formatLogLine(entry, { width = DEFAULT_WIDTH, color = false, ver
   let status;
   let duration = '';
   let detail;
-  if (event === 'call') {
+  if (event === 'call' || event === 'call_start') {
+    // A call_start, written just before an allowed call runs, is shown as a call, STARTED and with no duration.
+    const started = event === 'call_start';
     kind = callKind(entry).label;
     target = entry.target ?? '';
-    status = callStatus(entry);
-    if (entry.decision !== 'refused') duration = formatDuration(entry.durationMs);
+    status = started ? 'STARTED' : callStatus(entry);
+    if (!started && entry.decision !== 'refused') duration = formatDuration(entry.durationMs);
     detail = callDetail(entry, verbose);
   } else if (event === 'list') {
     kind = '--';

@@ -182,6 +182,11 @@ test('an allowed call runs and an unlisted one is refused, each audited once and
   assert.equal(allowed[0].stderrBytes, 0);
   assert.equal(await stopWith(run), 0);
   assert.match(run.proc.stderr.text, /CLOSED +3 calls: 1 ok, 1 failed, 1 denied/);
+  // Each call that ran has a call_start with the callId of its end, and start neither prints nor counts it.
+  assert.ok(!`${run.proc.stdout.text}${run.proc.stderr.text}`.includes('STARTED'));
+  const started = auditOf(world).filter((e) => e.event === 'call_start');
+  assert.deepEqual(started.map((e) => e.command), ['fail key9', 'read alpha']);
+  for (const start of started) assert.equal(callsOf(world, start.command)[0].callId, start.callId);
 });
 
 test('an audit entry start cannot write is reported on its terminal and the answer is unchanged', async () => {

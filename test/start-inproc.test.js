@@ -66,6 +66,9 @@ test('a full session: opens ssh, a tunnelled cluster and writes the session fold
   assert.ok(events.includes('session_start'));
   assert.ok(events.includes('session_closing'));
   assert.equal(events.at(-1), 'session_end');
+  // The two calls that ran each have a call_start, which start neither prints nor counts.
+  assert.equal(events.filter((event) => event === 'call_start').length, 2);
+  assert.ok(!`${run.proc.stdout.text}${run.proc.stderr.text}`.includes('STARTED'));
 });
 
 test('SIGTERM, SIGHUP and an output error each stop the session with their own reason', async () => {

@@ -33,7 +33,10 @@ async function world() {
 
 const entriesOf = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   .filter((e) => e.event === 'call' || e.event === 'list');
-const withoutTime = ({ ts, durationMs, ...rest }) => rest;
+// The callId of an allowed call is new for every call.
+const withoutTime = ({
+  ts, durationMs, callId, ...rest
+}) => rest;
 
 test('entries written for a call with an origin carry from and client; without one they are as before', async () => {
   const w = await world();
