@@ -64,10 +64,10 @@ function cleanLine(text) {
   return text.replace(ESCAPES, '').replace(/\t/g, ' ').replace(CONTROLS, '');
 }
 
-// For the lines of a server's stderr in the owner's terminal only (tailLines of the mcp kind), never for a text that the
-// agent gets. The text without the piece at one end that is a cut hidden text: at the start, a piece of CUT_PIECE characters or more
+// For the stderr of a server in the owner's terminal only (stderrLines), never for a text that the agent gets. The
+// text without the piece at one end that is a cut hidden text: at the start, a piece of CUT_PIECE characters or more
 // that ends a hidden text; at the end, one that starts it. The longest such piece goes.
-export function dropCut(text, hidden, atStart) {
+function dropCut(text, hidden, atStart) {
   const longest = hidden.reduce((most, value) => Math.max(most, value.length), 0);
   for (let size = Math.min(text.length, longest - 1); size >= CUT_PIECE; size -= 1) {
     const piece = atStart ? text.slice(0, size) : text.slice(text.length - size);
@@ -86,6 +86,18 @@ export function dropCut(text, hidden, atStart) {
 export function shownText(text, { hidden, max, clean }) {
   const whole = hideSecrets(clean(hideSecrets(String(text), hidden)), hidden);
   return whole.length <= max ? whole : `${whole.slice(0, max - 1)}\u2026`;
+}
+
+// The last count lines of a server's stderr, for the owner's terminal only. Every hidden text is hidden in the whole
+// text first, so a secret that spans lines is found. Then a cut hidden text is dropped at the start, where the 64 KiB
+// ring may have cut one (the replacement characters of a character cut in two are looked past), and at the end, where
+// the server may still be writing one. Only then is the text split into lines, each cleaned and hidden again (cleaning
+// can join the pieces of one); empty lines are left out.
+function stderrLines(text, hidden, count) {
+  const whole = hideSecrets(text.replace(/^\ufffd+/, ''), hidden);
+  const kept = dropCut(dropCut(whole, hidden, true), hidden, false);
+  const all = kept.split('\n').map((line) => hideSecrets(cleanLine(line), hidden)).filter((line) => line.trim() !== '');
+  return all.slice(Math.max(0, all.length - count));
 }
 
 const infoText = (value, hidden) => (typeof value === 'string' ? shownText(value, { hidden, max: INFO_CHARS, clean: cleanLine }) : '');
@@ -490,10 +502,7 @@ function startStdio({ argv, env, cwd }, session) {
       killGroup();
       return done;
     },
-    stderrTail(lines) {
-      const all = stderr.toString('utf8').split('\n').map((line) => cleanLine(hideSecrets(line, session.hidden))).filter((line) => line.trim() !== '');
-      return all.slice(Math.max(0, all.length - lines));
-    },
+    stderrTail: (lines) => stderrLines(stderr.toString('utf8'), session.hidden, lines),
     spawnError: () => spawnError,
   };
 }

@@ -13,7 +13,7 @@ import {
   authHeader, authProblem, authSecrets, encodedForms, hideSecrets, trimmedForms,
 } from '../engines/http.js';
 import {
-  MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, connectHttp, connectStdio, dropCut,
+  MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, connectHttp, connectStdio,
 } from '../engines/mcp-client.js';
 import { answerOf, endText } from './answer.js';
 import {
@@ -196,15 +196,10 @@ function commandWarnings(command) {
   });
 }
 
-// The last lines of the server's stderr as the terminal may show them: every secret hidden, a cut secret dropped from
-// the start of the first line (the 64 KiB buffer may have cut it) and from the end of the last, each line clipped.
+// The last lines of the server's stderr as the terminal may show them: each line clipped, after every secret is hidden
+// again. The engine (stderrLines) already hid the secrets in the whole text and dropped a cut one at its ends.
 export function tailLines(lines, hidden) {
-  return lines.map((line, i) => {
-    let text = hideSecrets(line, hidden);
-    if (i === 0) text = dropCut(text, hidden, true);
-    if (i === lines.length - 1) text = dropCut(text, hidden, false);
-    return clip(text, TAIL_CHARS);
-  });
+  return lines.map((line) => clip(hideSecrets(line, hidden), TAIL_CHARS));
 }
 
 function sayTail(say, tail, hidden) {

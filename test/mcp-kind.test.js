@@ -361,6 +361,15 @@ test('open: a server that fails says why and its last stderr lines, every secret
   const refused = await openWith(listing, { env, secrets: { JIRA_TOKEN: SECRET } });
   assert.deepEqual(refused.result, { ok: false, error: 'the MCP server failed; its last lines are in the start terminal' });
   assert.deepEqual(refused.said, ['the MCP server failed: the MCP server refused tools/list: no list for [hidden]']);
+
+  // A secret that spans two lines, such as a key, is hidden whole in the stderr lines.
+  const multiLine = 'line-one-of-shop-key\nline-two-of-shop-key';
+  const key = validated({
+    command: standIn({ secretVar: 'TOKEN_OF_TEST', stderrText: 'bad key: @SECRET@\n', exitAt: 1 }),
+    env: { TOKEN_OF_TEST: { fromEnv: 'JIRA_TOKEN' } },
+  });
+  const keyed = await openWith(key, { env, secrets: { JIRA_TOKEN: multiLine } });
+  assert.deepEqual(keyed.said, ['the MCP server failed: the MCP server stopped (exit 3)', 'stderr: bad key: [hidden]']);
 });
 
 test('open: the limit covers the start and tools/list, and a stop ends the wait without saying more', async () => {
@@ -567,12 +576,11 @@ test('onEnd: a server that stops makes the target down and says its last lines, 
   assert.equal(said.length, 3);
 });
 
-test('tailLines: secrets hidden, a cut secret dropped at the start of the first line and the end of the last', () => {
+test('tailLines: secrets hidden again and each line clipped; the engine already dropped a cut secret from the whole text', () => {
   const hidden = ['ABCDEFGHIJKL'];
   assert.deepEqual(tailLines(['GHIJKL first', 'middle ABCDEFGHIJKL and GHIJ', 'last ABCD'], hidden), [
-    ' first', 'middle [hidden] and GHIJ', 'last ',
+    'GHIJKL first', 'middle [hidden] and GHIJ', 'last ABCD',
   ]);
-  assert.deepEqual(tailLines(['JKL short pieces stay ABC'], hidden), ['JKL short pieces stay ABC']);
   assert.deepEqual(tailLines([], hidden), []);
   assert.deepEqual(tailLines(['x'.repeat(600)], []), [`${'x'.repeat(499)}…`]);
 });

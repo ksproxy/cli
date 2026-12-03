@@ -10658,7 +10658,7 @@ The MCP client engine: `ksproxy start` talks to one MCP server through it (the `
 
 `connectStdio` and `connectHttp` are the functions that connect. The constants: `MODERN_VERSION` (`2026-07-28`), `LEGACY_VERSION` (`2025-11-25`, asked at `initialize`), `MAX_TOOLS` (2000), `MAX_MESSAGE_BYTES` (16 MiB, the default limit of one line of stdout, of one HTTP JSON body, and of one SSE line and one SSE event) and `MAX_LIST_BYTES` (16 MiB, the default limit of all the pages of `tools/list` together, as received: what one message may hold, so a server whose list fits one message works as before, while a list ten times the 1 MiB that a session may export serves no one).
 
-Both take `hidden`, the texts the caller hides (the kind gives the secret values of the target and their forms, `hiddenOf`). Every server text the engine shows, an error of `initialize`, `server/discover` or `tools/list`, `serverInfo`, the name of an argument in a header refusal and the lines of `stderrTail`, has them hidden before it is cleaned or clipped, through `shownText`, which the kind uses too. So a clip never cuts a secret that the server wrote whole in two. Nothing is dropped from such a text for being a start of a secret, at its end or at the clip: the agent can make a server repeat its own words in an error message or a link, and a drop there would tell whether a guess starts a secret. `dropCut` is used only by `tailLines` of the mcp kind, for the lines of a server's stderr in the owner's terminal, which the agent never gets.
+Both take `hidden`, the texts the caller hides (the kind gives the secret values of the target and their forms, `hiddenOf`). Every server text the engine shows, an error of `initialize`, `server/discover` or `tools/list`, `serverInfo`, the name of an argument in a header refusal and the lines of `stderrTail`, has them hidden before it is cleaned or clipped, through `shownText`, which the kind uses too. So a clip never cuts a secret that the server wrote whole in two. Nothing is dropped from such a text for being a start of a secret, at its end or at the clip: the agent can make a server repeat its own words in an error message or a link, and a drop there would tell whether a guess starts a secret. `dropCut` is used only by `stderrLines`, for the stderr of a server in the owner's terminal, which the agent never gets.
 
 The client it gives: `era` (the version in use), `serverInfo` (`name` and `version`), `listTools({ signal })` giving `{ tools, capped }`, `callTool(name, args, { timeoutMs, maxBytes, signal })` giving one of `{ result, truncated }`, `{ rpcError: { code, message } }`, `{ inputRequired: true }`, `{ timedOut: true }`, `{ tooLarge: true }` or `{ ended: { code, signal } }`, `ping({ signal })` giving true or false, `stderrTail(lines)`, `onEnd(callback)` and `close()`, a promise of the end.
 
@@ -10902,11 +10902,11 @@ flowchart TD
     R6 -->|"no"| R8["null: no text of the server is kept"]
 ```
 
-### shownText and dropCut
+### shownText, stderrLines and dropCut
 
 The one order for every text of the server that ksproxy clips: hide, clean, hide again, clip. The engine uses it for its own texts, and the kind for an error message, a link, a MIME type and a part type of an answer (`src/kinds/mcp/answer.js`) and for a description (`src/kinds/mcp/export.js`). A secret is hidden while it is whole, so the clip, which the agent can move by the length of its own arguments, never shows a piece of a secret that the server wrote whole. Nothing is dropped for being a start of a hidden text, at the end of the text or at the clip: the agent can make a server repeat a guess in an error message or a link, and such a drop told whether the guess starts a secret. A start of a secret that the server itself wrote is shown as it is.
 
-`dropCut` is used only by `tailLines` of the mcp kind (`src/kinds/mcp/index.js`), for the lines of a server's stderr that the owner's terminal shows, never for a text that the agent gets.
+`stderrLines` gives the last lines of a local server's stderr (`stderrTail`), which only the owner's terminal shows (`tailLines` of the mcp kind), never the agent. It hides every hidden text in the whole text of the 64 KiB ring before it splits it into lines, so a secret that spans lines, such as a key or a JSON credential written over several lines, is found whole. `dropCut` is used only there, on the whole text: at the start, where the ring may have cut a secret, and at the end, where the server may still be writing one. A character that the ring cut in two leaves replacement characters at the start; they are left out first, so the rest of the secret is still found. A cut piece of 1 to 3 characters at either end stays, and so does a cut piece with a character in it that cleaning removes later, such as a terminal escape.
 
 ```mermaid
 flowchart TD
@@ -10915,9 +10915,20 @@ flowchart TD
     S3 --> S5{"at most max characters?"}
     S5 -->|"yes"| S6["OK: the text, nothing dropped at its end"]
     S5 -->|"no"| S7["OK: the first max less 1 characters, nothing dropped at the clip, then an ellipsis"]
-    D0["dropCut, only for tailLines of the mcp kind, the stderr lines in the owner's terminal"] --> D1
+    D0["dropCut, only for stderrLines, the stderr lines in the owner's terminal"] --> D1
     D1["dropCut of a text, the hidden texts, the end"] --> D2["from the size of the longest hidden text less one down to 4: the first piece at that end<br/>that a longer hidden text ends with, at the start, or starts with, at the end, is cut off"]
     D2 --> D3["none: the text as it is. Pieces of 1 to 3 characters stay, as in the stderr lines"]
+```
+
+```mermaid
+flowchart TD
+    L1["stderrLines of the text of the ring, the hidden texts and count"] --> L2["replacement characters at the very start left out: a character that the ring cut in two"]
+    L2 --> L3["every hidden text hidden in the whole text, so a secret that spans lines is found"]
+    L3 --> L4["dropCut at the start: the ring may have cut a secret"]
+    L4 --> L5["dropCut at the end: the server may still be writing one"]
+    L5 --> L6["split at newlines, each line through cleanLine, then every hidden text hidden again: cleaning can join the pieces of one"]
+    L6 --> L7["lines empty after cleaning are left out"]
+    L7 --> L8["OK: the last count of them, none for 0"]
 ```
 
 ### cleanLine, tell, watchEnd, versionOf, isObject, isId, ignore and unanswered
@@ -11000,9 +11011,7 @@ flowchart TD
     C4 --> C7["done settles at the close event, when the program is gone, with the exit code and signal"]
     C6 --> C7
     K1["kill"] --> K2["SIGKILL to the group at once, errors ignored, then done"]
-    T1["stderrTail of lines"] --> T2["the ring as UTF-8, split at newlines, in each line the hidden texts of the session hidden, then cleanLine"]
-    T2 --> T3["lines empty after cleaning are left out"]
-    T3 --> T4["OK: the last lines of them, none for 0. The kind hides secrets, since it knows them"]
+    T1["stderrTail of lines"] --> T2["OK: stderrLines of the ring as UTF-8, the hidden texts of the session and lines"]
 ```
 
 ### The HTTP transport: requests at the same time
@@ -11455,11 +11464,9 @@ flowchart TD
     O6 --> O7["onEnd of the client: ended is the exit. Unless closing: say END TEXT, the target is down, then sayTail"]
     O7 --> O8["say: N tools listed, M exported. The UP line of the core has no text"]
     O8 --> O9["OK true: extras live, notes as WARN lines, which go to the log too: they hold only names the rules hold"]
-    T1["tailLines of lines and the hidden texts, for the owner's terminal only, never for the agent"] --> T2["each line: hideSecrets first"]
-    T2 --> T3["the first line: dropCut at the start, a piece of 4 or more characters that ends a hidden text: the 64 KiB ring may have cut it"]
-    T3 --> T4["the last line: dropCut at the end, a piece of 4 or more characters that starts a hidden text"]
-    T4 --> T5["each line clipped to 500 characters"]
-    D1["dropCut of the engine, src/kinds/engines/mcp-client.js"] --> D2["the longest piece from the size of the longest value less one down to 4 that a value longer than it ends or starts with is cut off"]
+    T1["tailLines of lines and the hidden texts, for the owner's terminal only, never for the agent"] --> T2["each line: hideSecrets again"]
+    T2 --> T5["each line clipped to 500 characters"]
+    D1["stderrTail of the engine, src/kinds/engines/mcp-client.js"] --> D2["the lines given: stderrLines already hid every secret in the whole text and dropped a cut one at its ends"]
 ```
 
 | Note or line | When |

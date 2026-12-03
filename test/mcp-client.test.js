@@ -483,6 +483,31 @@ test('stderr is kept in a 64 KiB ring: only the newest lines stay', async (t) =>
   assert.ok(tail.slice(1).every((line) => line === 'a'.repeat(99)));
 });
 
+test('stderrTail hides a secret that spans lines, and drops one that the 64 KiB ring or the end of stderr cut', async (t) => {
+  const secret = 'line-one-of-shop-key\nline-two-of-shop-key';
+  const hidden = [secret, JSON.stringify(secret).slice(1, -1)];
+  const { client: whole } = await open(t, { stderrText: `bad key: ${secret}\nnext\n` }, { hidden });
+  assert.deepEqual(await waitFor(() => (whole.stderrTail(5).at(-1) === 'next' ? whole.stderrTail(5) : null), 'the stderr lines'), ['bad key: [hidden]', 'next']);
+
+  // The ring keeps the last 65,536 bytes: 15 bytes into the secret, past its first line end.
+  const filler = 65536 + 15 - (10 + secret.length + 2);
+  const { client: ring } = await open(t, { stderrText: `${'b'.repeat(10)}${secret}\n${'a'.repeat(filler)}\n` }, { hidden });
+  const cut = await waitFor(() => (ring.stderrTail(5).at(-1)?.length === filler ? ring.stderrTail(5) : null), 'the stderr lines');
+  assert.deepEqual(cut, ['a'.repeat(filler)]);
+
+  // A character of two bytes cut in two by the ring is looked past.
+  const accented = 'line-one-\u00e9-of-shop\nline-two-of-shop-key';
+  const before = 10 + Buffer.byteLength('line-one-') + 1;
+  const room = 65536 + before - (10 + Buffer.byteLength(accented) + 2);
+  const { client: split } = await open(t, { stderrText: `${'b'.repeat(10)}${accented}\n${'a'.repeat(room)}\n` }, { hidden: [accented] });
+  assert.deepEqual(await waitFor(() => (split.stderrTail(5).at(-1)?.length === room ? split.stderrTail(5) : null), 'the stderr lines'), ['a'.repeat(room)]);
+
+  // A server that stops while it writes a secret leaves its start at the end of stderr.
+  const { client: end } = await open(t, { stderrText: 'first\nkey: line-one-of-shop-key\nline-tw' }, { hidden });
+  await waitFor(() => end.stderrTail(5).at(-1)?.startsWith('key: '), 'the stderr lines');
+  assert.deepEqual(end.stderrTail(5), ['first', 'key: ']);
+});
+
 test('close: a server that exits when stdin closes is not signalled', async (t) => {
   const { server, client } = await open(t, {});
   const closing = client.close();
