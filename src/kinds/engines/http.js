@@ -530,7 +530,8 @@ function requestAgent(transport) {
 
 // The reason a request got no response, from a fixed list and chosen by the code of the error only, never by its
 // message, which may hold a header value. Node's fetch keeps the code on the cause of its TypeError; node:http and
-// node:https keep it on the error. Used by send, for the doctor check of the http kinds, and by the MCP client.
+// node:https keep it on the error. Used by send, for the doctor check of elasticsearch and rabbitmq (httpVerdict), and by
+// the MCP client.
 const REASONS = new Map([
   ...[
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_GET_ISSUER_CERT',
@@ -730,7 +731,8 @@ export async function send({
   } catch (err) {
     if (stop.aborted) return { ...TIMED_OUT };
     // The fixed reason of the code of the error, when it has one, for the doctor check (httpVerdict) only: a property
-    // that is not enumerable, so that no copy of the result, no answer of a call and no record carries it.
+    // that is not enumerable, so that no copy of the result and no answer of a call carries it; the detail of the check
+    // that holds it may be said and logged, as any detail of a check.
     const failed = { exitCode: 1, stdout: '', stderr: REACH_FAILED };
     const reason = reachReason(err);
     if (reason !== undefined) Object.defineProperty(failed, 'reason', { value: reason });

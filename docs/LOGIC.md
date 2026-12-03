@@ -4270,13 +4270,14 @@ flowchart TD
     N6 -->|"yes, and stop fired"| T1["OK: timed out, exit code null, no output"]
     N6 -->|"yes, any other error"| F1["OK: exit code 1, stderr the service could not be reached, nothing of the error"]
     F1 --> F2{"reachReason of the error gives a reason?"}
-    F2 -->|"yes"| F3["the reason also kept on the result as a property that is not enumerable, for httpVerdict only: no copy, answer or record carries it"]
+    F2 -->|"yes"| F3["the reason also kept on the result as a property that is not enumerable, for httpVerdict only: no copy of the result and no answer of a call carries it"]
+    F2 -->|"no"| F4["no reason: httpVerdict says could not connect alone"]
     N6 -->|"no"| Z1["the reply and release, continues in: send, the reply"]
 ```
 
 ### reachReason and REASONS
 
-`reachReason` gives the fixed reason of a request that got no response, chosen by the code of its error only: `send` keeps it for the doctor check of the http kinds (see `httpVerdict`), and the MCP client gives it with `unreachable` (`fetchOnce`).
+`reachReason` gives the fixed reason of a request that got no response, chosen by the code of its error only: `send` keeps it for the doctor check of elasticsearch and rabbitmq (see `httpVerdict`), and the MCP client gives it with `unreachable` (`fetchOnce`).
 
 ```mermaid
 flowchart TD
