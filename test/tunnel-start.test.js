@@ -1,7 +1,6 @@
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { main } from '../src/cli.js';
 import { KINDS } from '../src/kinds/index.js';
@@ -11,8 +10,11 @@ import {
   resetSteer, startService, steer, tunnelledKind,
 } from './fixtures/kind-tunnelled.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import {
+  JUMP, auditEntries, doctorOf, entry, noChildLeft as sharedNoChildLeft, pidsOf, refused, said, tnlSockets, writeProject,
+} from './tunnel-helpers.js';
 
 // A real start, and a real doctor, of targets with a route, through the fake ssh in stream mode, with stand-in
 // kinds: tvs takes the stream (tunnel.connect), tvl connects to a loopback listener (tunnel.host and tunnel.port),
@@ -48,12 +50,8 @@ beforeEach(() => {
   service.lines.length = 0;
 });
 
-const JUMP = 'ssh -i .ssh/app_key opsuser@192.0.2.10';
 // The parts of a route, and the service address, that must never reach the agent.
 const ROUTE_PARTS = ['bastion1', 'bastion2', 'app_key', 'opsuser', '192.0.2.10', 'svc.example.com'];
-const entry = (name, tunnel, extra = {}) => ({
-  name, tokenEnv: 'TVS_TOKEN', allow: ['read *', 'hold'], tunnel, ...extra,
-});
 const A = entry('a', { host: 'bastion1' });
 const B = entry('b', { host: 'bastion1', jumps: [JUMP] }, { description: 'checked' });
 const C = entry('c', { host: 'bastion2' });
@@ -101,23 +99,8 @@ const tunnelEvents = (w) => events(w).filter((e) => !e.endsWith('web1.example.co
 const streamArgs = (w) => fs.readFileSync(w.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   .filter((item) => Array.isArray(item) && item[0] === '-F' && item[1] === '/dev/null');
 
-const auditEntries = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-const said = (w, event) => auditEntries(w).filter((e) => e.event === event).map((e) => `${e.target} ${e.message ?? ''}`.trim());
-const pids = (w) => (fs.existsSync(w.env[PID_KEY]) ? fs.readFileSync(w.env[PID_KEY], 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
-const noChildLeft = (w) => waitFor(() => pids(w).every((pid) => !alive(pid)), 10000, 'every stream ssh to end');
-const tnlSockets = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.startsWith('tnl-')) : []);
-
-function refused(port) {
-  return new Promise((resolve) => {
-    const s = net.connect({ port, host: '127.0.0.1' });
-    s.on('error', () => resolve(true));
-    s.on('connect', () => {
-      s.destroy();
-      resolve(false);
-    });
-  });
-}
-
+const pids = (w) => pidsOf(w.env[PID_KEY]);
+const noChildLeft = (w) => sharedNoChildLeft(w.env[PID_KEY]);
 const OPENED = [
   'master bastion1', 'check bastion1', 'master bastion2', 'check bastion2',
   'tvs tunnelTo a', 'tvs doctor a', 'stream svc.example.com:5432', 'tvs open a',
@@ -392,7 +375,9 @@ test('nothing of the route or the port reaches the agent: session files, list_ta
     // The agent's input never reaches the ssh command line of a tunnel: every stream goes to the target's address.
     for (const argv of streamArgs(w)) {
       const text = argv.join(' ');
-      assert.ok(!text.includes('10.9.9.9') && !text.includes('ProxyCommand=x') && !text.includes('k1'), text);
+      assert.ok(!text.includes('10.9.9.9') && !text.includes('ProxyCommand=x'), text);
+      // k1 is looked for as a whole word: the random part of a temporary folder name in these lines can hold it.
+      assert.ok(!text.split(/[^A-Za-z0-9]+/).includes('k1'), text);
       assert.match(text, /svc\.example\.com:5432/);
     }
   } finally {
@@ -408,19 +393,6 @@ test('a socket path of a first server that is too long stops start before anythi
   assert.match(run.proc.stderr.text, /socket path too long \(90 bytes, limit 83\)/);
   assert.deepEqual(events(w), []);
 });
-
-// doctor of one project, from the command line.
-async function doctorOf(w, args) {
-  const proc = fakeProcess();
-  const code = await main(['doctor', ...args], w.env, { process: proc });
-  return { code, out: proc.stdout.text };
-}
-
-function writeProject(w, project, inventory) {
-  const dir = path.join(w.env[CONFIG_KEY], 'projects');
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(dir, `${project}.json`), JSON.stringify(inventory));
-}
 
 test('doctor of one project while a session of another project uses the same first server', async () => {
   const w = await tunnelWorld({ tvs: [A], ssh: [] });

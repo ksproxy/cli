@@ -10,16 +10,17 @@ import { fileURLToPath } from 'node:url';
 import {
   MAX_JUMP_CONNECTIONS, MAX_LISTENER_CONNECTIONS, MAX_TARGET_JUMP_CONNECTIONS, STDERR_CAP, openListener, openStream, sharedMasters, streamArgs,
 } from '../src/kinds/engines/tunnel.js';
-import { ensureDir, socketDir } from '../src/paths.js';
+import { socketDir } from '../src/paths.js';
 import { commandLine } from '../src/session.js';
+import { alive } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { closed, pidsOf, streamWorld, until } from './tunnel-helpers.js';
 
 const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
 // The names of the fake's settings, built from parts.
 const key = (name) => ['KSPROXY', name].join('_');
 const SSH_KEY = key('SSH');
 const STATE_KEY = key('STATE_DIR');
-const PORT_KEY = key('FAKE_SSH_STREAM_PORT');
 const FAIL_KEY = key('FAKE_SSH_STREAM_FAIL');
 const LINGER_KEY = key('FAKE_SSH_STREAM_LINGER');
 const DONE_KEY = key('FAKE_SSH_STREAM_DONE');
@@ -28,26 +29,6 @@ const PID_KEY = key('FAKE_SSH_PID_LOG');
 const LOG_KEY = key('FAKE_SSH_LOG');
 const CHECK_FAIL_KEY = key('FAKE_SSH_CHECK_FAIL_ONCE');
 const CHECK_MS_KEY = key('FAKE_SSH_CHECK_MS');
-
-// Waits for a real condition, with a deadline.
-async function until(check, what, ms = 10000) {
-  const end = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10);
-    });
-  }
-}
-
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 // A loopback server of the test. handler gets each socket; the server counts the open ones.
 async function service(handler) {
@@ -79,18 +60,9 @@ const quiet = () => service((s) => {
 });
 
 // A folder with a socket file, as a shared connection that the fake opened, and the env of the fake.
-function setup(port, extra = {}) {
-  const dir = tempDir('ksproxy-tnl-');
-  const env = {
-    ...process.env, [SSH_KEY]: fakeSsh, [STATE_KEY]: dir, [PORT_KEY]: String(port), [PID_KEY]: path.join(dir, 'pids'), ...extra,
-  };
-  ensureDir(socketDir(env));
-  const socket = path.join(socketDir(env), 'tnl-test');
-  fs.writeFileSync(socket, '');
-  return { dir, env, socket };
-}
+const setup = (port, extra = {}) => streamWorld('ksproxy-tnl-', port, extra);
 
-const pids = (env) => (fs.existsSync(env[PID_KEY]) ? fs.readFileSync(env[PID_KEY], 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
+const pids = (env) => pidsOf(env[PID_KEY]);
 
 function collect(s) {
   const chunks = [];
@@ -100,11 +72,6 @@ function collect(s) {
     s.once('error', reject);
   });
 }
-
-const closed = (s) => new Promise((resolve) => {
-  if (s.closed) resolve();
-  else s.once('close', resolve);
-});
 
 function client(port) {
   return new Promise((resolve, reject) => {

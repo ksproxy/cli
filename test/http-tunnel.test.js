@@ -11,25 +11,22 @@ import esKind from '../src/kinds/elasticsearch/index.js';
 import {
   connectOf, readRequest, send, tunnelConnect, urlAddress,
 } from '../src/kinds/engines/http.js';
-import { openStream, streamArgs } from '../src/kinds/engines/tunnel.js';
+import { streamArgs } from '../src/kinds/engines/tunnel.js';
 import httpKind from '../src/kinds/http/index.js';
 import { hostAnswers } from '../src/kinds/http/reach.js';
 import mqKind from '../src/kinds/rabbitmq/index.js';
-import { ensureDir, socketDir } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
-import { tempDir } from './temp.js';
+import { noChildLeft, tunnelTo as sharedTunnelTo } from './tunnel-helpers.js';
 
 // The http kinds through a tunnel: the stream of a fake ssh in stream mode, joined to a loopback server of this file,
 // is the socket of each request, plain and over TLS. Unit tests call the hooks of the kinds with a tunnel they build
 // from openStream; the start tests run a real start and a real doctor of a target of each kind that has a route.
 
 const key = (name) => ['KSPROXY', name].join('_');
-const SSH_KEY = key('SSH');
-const STATE_KEY = key('STATE_DIR');
 const CONFIG_KEY = key('CONFIG_DIR');
 const PORT_KEY = key('FAKE_SSH_STREAM_PORT');
 const FAIL_KEY = key('FAKE_SSH_STREAM_FAIL');
@@ -44,7 +41,6 @@ const USER_VAR = 'HT_TUNNEL_USER';
 const USER = 'opsreader';
 const PASSWORD_VAR = 'HT_TUNNEL_PASSWORD';
 const PASSWORD = 'pw-T7NNEL-77aa-unmistakable';
-const fakeSsh = new URL('./fixtures/fake-ssh.js', import.meta.url).pathname;
 const engine = new URL('../src/kinds/engines/http.js', import.meta.url).pathname;
 
 const closers = [];
@@ -100,30 +96,7 @@ const reply = (status, headers, body = '') => (socket) => {
 };
 const OK_JSON = reply('200 OK', [['content-type', 'application/json']], '{"status":"green","name":"opsreader"}');
 
-const pidsOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
-const noChildLeft = (file) => waitFor(() => pidsOf(file).every((pid) => !alive(pid)), 10000, 'every stream ssh to end');
-
-// The env of the fake ssh with a socket file that stands for the shared connection, and a tunnel of the shape the core
-// gives a kind: { connect }, which makes one stream to the server at port, and keeps them.
-function tunnelTo(port, { to = 'web1.example.com:8080', extra = {} } = {}) {
-  const dir = tempDir('ksproxy-ht-');
-  const env = {
-    ...process.env, [SSH_KEY]: fakeSsh, [STATE_KEY]: dir, [PORT_KEY]: String(port), [PID_KEY]: path.join(dir, 'pids'), ...extra,
-  };
-  ensureDir(socketDir(env));
-  const socket = path.join(socketDir(env), 'tnl-test');
-  fs.writeFileSync(socket, '');
-  const args = streamArgs({ socket, jumps: [], to });
-  const made = [];
-  const tunnel = Object.freeze({
-    connect() {
-      const stream = openStream(args, env);
-      made.push(stream);
-      return stream;
-    },
-  });
-  return { tunnel, made, pids: env[PID_KEY] };
-}
+const tunnelTo = (port, { to = 'web1.example.com:8080', extra = {} } = {}) => sharedTunnelTo('ksproxy-ht-', port, to, extra);
 
 // Each made stream is destroyed and its child is gone.
 async function allClosed(t) {

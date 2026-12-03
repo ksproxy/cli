@@ -3,25 +3,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
-  NO_CERTIFICATE_WHY, TUNNEL_STEP_MS, checkRouteSockets, closeTarget, openFirstServers, openTarget, openTunnel, routeText,
+  NO_CERTIFICATE_WHY, TUNNEL_STEP_MS, checkRouteSockets, closeTarget, openFirstServers, routeText,
   routesOf, tunnelChecked, tunnelGoneText,
 } from '../src/start.js';
-import { sharedMasters } from '../src/kinds/engines/tunnel.js';
 import { validateInventory } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
-import { ensureDir, socketDir } from '../src/paths.js';
 import { holdTunnel, keepTunnel, tunnelControl } from '../src/tools.js';
 import { checkKind } from './kind-contract.js';
 import {
   resetSteer, startService, steer, tunnelledKind,
 } from './fixtures/kind-tunnelled.js';
+import {
+  JUMPED, ROUTE, SECRETS, noChildLeft as sharedNoChildLeft, openOf, opening, pidsOf, refused, sshWorld,
+} from './tunnel-helpers.js';
 import { tempDir } from './temp.js';
 
-const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
 const key = (name) => ['KSPROXY', name].join('_');
-const SSH_KEY = key('SSH');
 const STATE_KEY = key('STATE_DIR');
 const PORT_KEY = key('FAKE_SSH_STREAM_PORT');
 const FAIL_KEY = key('FAKE_SSH_STREAM_FAIL');
@@ -44,58 +42,13 @@ beforeEach(() => {
   service.lines.length = 0;
 });
 
-const ROUTE = Object.freeze({ host: 'bastion1', jumps: Object.freeze([]) });
-const JUMPED = Object.freeze({ host: 'bastion1', jumps: Object.freeze(['ssh -i .ssh/app_key opsuser@192.0.2.10']) });
 const TARGET = (kind, name = 'a', extra = {}) => ({
   kind: kind.key, name, tokenEnv: 'TVS_TOKEN', description: '', allow: ['read *'], ...extra,
 });
-const SECRETS = { TVS_TOKEN: 'tok-unit-value' };
+const setup = (extra = {}) => sshWorld('ksproxy-tnlo-', { [PORT_KEY]: String(service.port) }, extra);
 
-async function until(check, what, ms = 10000) {
-  const end = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => { setTimeout(resolve, 10); });
-  }
-}
-
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-function setup(extra = {}) {
-  const dir = tempDir('ksproxy-tnlo-');
-  const env = {
-    ...process.env,
-    [SSH_KEY]: fakeSsh,
-    [STATE_KEY]: dir,
-    [PORT_KEY]: String(service.port),
-    [PID_KEY]: path.join(dir, 'pids'),
-    [LOG_KEY]: path.join(dir, 'ssh.log'),
-    ...extra,
-  };
-  ensureDir(socketDir(env));
-  return { dir, env, masters: sharedMasters(env) };
-}
-
-const pids = (env) => (fs.existsSync(env[PID_KEY]) ? fs.readFileSync(env[PID_KEY], 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
-const noChildLeft = (env) => until(() => pids(env).every((pid) => !alive(pid)), 'every stream ssh to end');
-
-function refused(port) {
-  return new Promise((resolve) => {
-    const s = net.connect({ port, host: '127.0.0.1' });
-    s.on('error', () => resolve(true));
-    s.on('connect', () => {
-      s.destroy();
-      resolve(false);
-    });
-  });
-}
+const pids = (env) => pidsOf(env[PID_KEY]);
+const noChildLeft = (env) => sharedNoChildLeft(env[PID_KEY], 'every stream ssh to end', 10);
 
 // A connection to a listener answers PING only while its gate is held; else it is closed at once.
 function ping(port) {
@@ -111,10 +64,6 @@ function ping(port) {
     s.write('PING\n');
   });
 }
-
-const opening = (kind, t, route, setupOf, extra = {}) => openTunnel(kind, t, SECRETS, {
-  route, masters: setupOf.masters, env: setupOf.env, signal: new AbortController().signal, ...extra,
-});
 
 test('the stand-in kinds meet the contract', () => {
   for (const kind of [streamKind, listenerKind, bareKind]) checkKind(kind, KINDS);
@@ -532,26 +481,6 @@ test('closeTarget: the kind closes first, then its tunnel, within the limit of e
   assert.deepEqual(order, ['kind', 'tunnel', 'kind']);
   await s.masters.closeAll();
 });
-
-// openTarget with a tunnel, as start and doctor call it.
-function openOf(kind, t, s, extra = {}) {
-  const lines = [];
-  const opened = [];
-  const secretsSeen = [];
-  const run = openTarget(kind, t, {
-    held: new Map([['TVS_TOKEN', SECRETS.TVS_TOKEN]]),
-    ports: { used: new Map(), unreadable: null },
-    context: { env: s.env, signal: extra.signal ?? new AbortController().signal, say: () => {} },
-    lifecycle: (entry) => lines.push(`${entry.event} ${entry.message ?? ''}`.trim()),
-    open: extra.open ?? ((call) => call()),
-    onOpened: (o) => opened.push(o),
-    onSecrets: (secrets) => secretsSeen.push(secrets),
-    tunnel: { route: extra.route ?? JUMPED, masters: s.masters },
-  });
-  return {
-    run, lines, opened, secretsSeen,
-  };
-}
 
 test('openTarget with a tunnel: OPENING names the route, one WARN without a checked certificate, the entry gets the tunnel', async () => {
   const s = setup();
