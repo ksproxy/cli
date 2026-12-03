@@ -12,9 +12,10 @@ import { main } from '../src/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import { testCertificate } from './fixtures/self-signed.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { noChildLeft } from './tunnel-helpers.js';
 import { TLS_TEXT } from './sql-fixed.js';
 
 // postgres and mysql through a tunnel: what the client program gets with and without one, the refusals, the doctor
@@ -406,8 +407,6 @@ async function sqlTunnelWorld({ postgres: pgs, mysql: mys }) {
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const reportOf = (reply) => JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
 const auditOf = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-const pidsOf = (w) => (fs.existsSync(w.env[PID_KEY]) ? fs.readFileSync(w.env[PID_KEY], 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
-
 test('a real start: postgres and mysql targets behind a tunnel open (trial, then open); a call gets the tunnel; nothing of the route or the port is shown', async () => {
   const w = await sqlTunnelWorld({
     postgres: [pgTunnelled('shop'), pgTunnelled('sec', { tls: 'require' }), pgTunnelled('ver', { tls: 'verify' })],
@@ -466,7 +465,7 @@ test('a real start: postgres and mysql targets behind a tunnel open (trial, then
   } finally {
     await stopWith(run);
   }
-  await waitFor(() => pidsOf(w).every((pid) => !alive(pid)), 10000, 'every ssh to end');
+  await noChildLeft(w.env[PID_KEY], 'every ssh to end');
 });
 
 test('a real doctor: tunnelled postgres and mysql targets pass, through the same open path', async () => {
@@ -483,7 +482,7 @@ test('a real doctor: tunnelled postgres and mysql targets pass, through the same
   assert.equal(proc.stdout.text.match(new RegExp(NO_CERTIFICATE_WHY, 'g')).length, 3);
   assert.equal(new RegExp(`pg +ver +WARN +${NO_CERTIFICATE_WHY}`).test(proc.stdout.text), false);
   assert.match(proc.stdout.text, /4 of 4 targets OK/);
-  await waitFor(() => pidsOf(w).every((pid) => !alive(pid)), 10000, 'every ssh to end');
+  await noChildLeft(w.env[PID_KEY], 'every ssh to end');
 });
 
 test('a real doctor: a TLS failure through a tunnel is named as without one, once, with its way out before SKIPPED and FAIL', async () => {
@@ -519,7 +518,7 @@ test('a real doctor: a TLS failure through a tunnel is named as without one, onc
   }
   assert.equal(/did not answer through the tunnel/.test(proc.stdout.text), false, proc.stdout.text);
   assert.match(proc.stdout.text, /0 of 3 targets OK/);
-  await waitFor(() => pidsOf(w).every((pid) => !alive(pid)), 10000, 'every ssh to end');
+  await noChildLeft(w.env[PID_KEY], 'every ssh to end');
 });
 
 test('the extra CAs through a tunnel: the trial, the TLS check of open and a call of a postgres verify target get the bundle, in start and in doctor', async () => {
@@ -550,5 +549,5 @@ test('the extra CAs through a tunnel: the trial, the TLS check of open and a cal
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--pg', 'oldver'], w.env, { process: proc, tlsModule: tlsModule() }), 0, proc.stdout.text);
   assert.match(proc.stdout.text, /pg +oldver +OK +select 1 answered\n/);
-  await waitFor(() => pidsOf(w).every((pid) => !alive(pid)), 10000, 'every ssh to end');
+  await noChildLeft(w.env[PID_KEY], 'every ssh to end');
 });

@@ -6,23 +6,19 @@ import tls from 'node:tls';
 import { main } from '../src/cli.js';
 import redisKind from '../src/kinds/redis/index.js';
 import { streamConnector } from '../src/kinds/engines/resp.js';
-import { openStream, streamArgs } from '../src/kinds/engines/tunnel.js';
-import { ensureDir, socketDir } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
-import { tempDir } from './temp.js';
+import { noChildLeft, tunnelTo as sharedTunnelTo } from './tunnel-helpers.js';
 
 // The redis kind through a tunnel: the stream of a fake ssh in stream mode, joined to a loopback RESP stand-in, is
 // the socket of the exchange, with and without TLS. Unit tests call the kind's hooks with a tunnel they build from
 // openStream; the start tests run a real start and a real doctor of a redis target that has a route.
 
 const key = (name) => ['KSPROXY', name].join('_');
-const SSH_KEY = key('SSH');
-const STATE_KEY = key('STATE_DIR');
 const CONFIG_KEY = key('CONFIG_DIR');
 const PORT_KEY = key('FAKE_SSH_STREAM_PORT');
 const FAIL_KEY = key('FAKE_SSH_STREAM_FAIL');
@@ -33,7 +29,6 @@ const HEALTH_KEY = key('HEALTH_MS');
 const PROJECT_KEY = key('PROJECT');
 const PASSWORD_VAR = 'REDIS_TUNNEL_PASSWORD';
 const PASSWORD = 'pw-T7NNEL-5e1d-unmistakable';
-const fakeSsh = new URL('./fixtures/fake-ssh.js', import.meta.url).pathname;
 
 const servers = [];
 const originalCAs = tls.getCACertificates('default');
@@ -48,30 +43,7 @@ async function serve(answer = simpleAnswer, options = {}) {
   return s;
 }
 
-const pidsOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
-const noChildLeft = (file) => waitFor(() => pidsOf(file).every((pid) => !alive(pid)), 10000, 'every stream ssh to end');
-
-// The env of the fake ssh with a socket file that stands for the shared connection, and a tunnel of the shape the core
-// gives a kind: { connect }, which makes one stream, and counts them.
-function tunnelTo(port, { to = 'cache.internal:6379', extra = {} } = {}) {
-  const dir = tempDir('ksproxy-rt-');
-  const env = {
-    ...process.env, [SSH_KEY]: fakeSsh, [STATE_KEY]: dir, [PORT_KEY]: String(port), [PID_KEY]: path.join(dir, 'pids'), ...extra,
-  };
-  ensureDir(socketDir(env));
-  const socket = path.join(socketDir(env), 'tnl-test');
-  fs.writeFileSync(socket, '');
-  const args = streamArgs({ socket, jumps: [], to });
-  const made = [];
-  const tunnel = Object.freeze({
-    connect() {
-      const stream = openStream(args, env);
-      made.push(stream);
-      return stream;
-    },
-  });
-  return { tunnel, made, pids: env[PID_KEY] };
-}
+const tunnelTo = (port, { to = 'cache.internal:6379', extra = {} } = {}) => sharedTunnelTo('ksproxy-rt-', port, to, extra);
 
 const target = (extra = {}) => ({
   kind: 'redis', name: 'cache', host: 'cache.internal', port: 6379, tls: false, db: 2, userEnv: null, passwordEnv: PASSWORD_VAR, allow: ['GET *'], ...extra,
