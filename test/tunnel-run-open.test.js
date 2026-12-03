@@ -4,28 +4,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  NO_CERTIFICATE_WHY, closeTarget, openTarget, openTunnel,
+  NO_CERTIFICATE_WHY, closeTarget, openTunnel,
 } from '../src/start.js';
-import { RUN_FAILED, sharedMasters } from '../src/kinds/engines/tunnel.js';
+import { RUN_FAILED } from '../src/kinds/engines/tunnel.js';
 import { KINDS } from '../src/kinds/index.js';
-import { ensureDir, socketDir } from '../src/paths.js';
 import { holdTunnel, tunnelControl } from '../src/tools.js';
 import { checkKind } from './kind-contract.js';
+import { alive } from './start-helpers.js';
 import {
   HOLD_WORDS, RUN_WORDS, echoed, resetSteer, runsKind, steer,
 } from './fixtures/kind-tunnelled.js';
-import { tempDir } from './temp.js';
+import {
+  JUMPED, ROUTE, SECRETS, noChildLeft as sharedNoChildLeft, openOf as sharedOpenOf, opening as sharedOpening, pidsOf, sshWorld, until,
+} from './tunnel-helpers.js';
 
 // openTunnel and openTarget of a kind whose client runs on the last server of its route (tunnelRuns: true), with a
 // stand-in kind and the fake ssh in run mode, which runs the fake client in place of the first word.
 
-const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
 const fakeClient = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
 const key = (name) => ['KSPROXY', name].join('_');
-const SSH_KEY = key('SSH');
-const STATE_KEY = key('STATE_DIR');
 const PID_KEY = key('FAKE_SSH_PID_LOG');
-const LOG_KEY = key('FAKE_SSH_LOG');
 const PROGRAM_KEY = key('FAKE_SSH_RUN_PROGRAM');
 const RUN_FAIL_KEY = key('FAKE_SSH_RUN_FAIL');
 const HOST_FAIL_KEY = key('FAKE_SSH_FAIL_HOST');
@@ -39,52 +37,17 @@ beforeEach(() => {
   resetSteer();
 });
 
-const ROUTE = Object.freeze({ host: 'bastion1', jumps: Object.freeze([]) });
-const JUMPED = Object.freeze({ host: 'bastion1', jumps: Object.freeze(['ssh -i .ssh/app_key opsuser@192.0.2.10']) });
 const TARGET = (name = 'a', extra = {}) => ({
   kind: 'tvr', name, tokenEnv: 'TVS_TOKEN', description: '', allow: ['read *'], ...extra,
 });
-const SECRETS = { TVS_TOKEN: 'tok-unit-value' };
 const LIMITS = { timeoutMs: 10000, maxBytes: 65536 };
 
-async function until(check, what, ms = 10000) {
-  const end = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => { setTimeout(resolve, 10); });
-  }
-}
+const setup = (extra = {}) => sshWorld('ksproxy-tnlro-', { [PROGRAM_KEY]: fakeClient }, extra);
 
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+const pids = (env) => pidsOf(env[PID_KEY]);
+const noChildLeft = (env) => sharedNoChildLeft(env[PID_KEY], 'every run to end', 10);
 
-function setup(extra = {}) {
-  const dir = tempDir('ksproxy-tnlro-');
-  const env = {
-    ...process.env,
-    [SSH_KEY]: fakeSsh,
-    [STATE_KEY]: dir,
-    [PROGRAM_KEY]: fakeClient,
-    [PID_KEY]: path.join(dir, 'pids'),
-    [LOG_KEY]: path.join(dir, 'ssh.log'),
-    ...extra,
-  };
-  ensureDir(socketDir(env));
-  return { dir, env, masters: sharedMasters(env) };
-}
-
-const pids = (env) => (fs.existsSync(env[PID_KEY]) ? fs.readFileSync(env[PID_KEY], 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
-const noChildLeft = (env) => until(() => pids(env).every((pid) => !alive(pid)), 'every run to end');
-
-const opening = (t, route, setupOf, extra = {}) => openTunnel(runKind, t, SECRETS, {
-  route, masters: setupOf.masters, env: setupOf.env, signal: new AbortController().signal, ...extra,
-});
+const opening = (t, route, setupOf, extra = {}) => sharedOpening(runKind, t, route, setupOf, extra);
 
 test('the stand-in runs kind meets the contract', () => {
   checkKind(runKind, KINDS);
@@ -257,21 +220,7 @@ test('a stop during the trial stops its run and gives late', async () => {
   await s.masters.closeAll();
 });
 
-// openTarget with a route, as start and doctor call it.
-function openOf(t, s, route) {
-  const lines = [];
-  const opened = [];
-  const run = openTarget(runKind, t, {
-    held: new Map([['TVS_TOKEN', SECRETS.TVS_TOKEN]]),
-    ports: { used: new Map(), unreadable: null },
-    context: { env: s.env, signal: new AbortController().signal, say: () => {} },
-    lifecycle: (entry) => lines.push(`${entry.event} ${entry.message ?? ''}`.trim()),
-    open: (call) => call(),
-    onOpened: (o) => opened.push(o),
-    tunnel: { route, masters: s.masters },
-  });
-  return { run, lines, opened };
-}
+const openOf = (t, s, route) => sharedOpenOf(runKind, t, s, { route });
 
 test('openTarget of a runs kind: OPENING names the route, no WARN about a certificate, open and the entry get the tunnel', async () => {
   const s = setup();
