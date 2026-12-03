@@ -15,7 +15,8 @@ FROM apache/kafka:4.4.0 AS kafka
 FROM rancher/k3s:v1.37.2-k3s1 AS k3s
 
 # Debian 12 (bookworm), named so that its mariadb-client stays 10.11: the checks of "tls": "verify" without caFile
-# rely on it. A MariaDB client of 11.4 or later accepts a certificate it cannot check when the password is right.
+# rely on it, as a MariaDB client of 11.4 or later accepts a certificate it cannot check when the password is right.
+# The bookworm-pgdg line of psql and openjdk-17-jre-headless, which Debian 13 does not have, need Debian 12 too.
 FROM node:24-bookworm
 
 COPY --from=pgdg /usr/local/share/keyrings/postgres.gpg.asc /usr/local/share/keyrings/postgres.gpg.asc

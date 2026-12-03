@@ -5,8 +5,8 @@
 // works without caFile with psql; the MariaDB client cannot require TLS without a check, so such a target is skipped
 // too. A target without tls and without caFile is prefer: it is OK in doctor and opens at start, with no check of the
 // certificate. At the end the logs of both servers show that every connection of the run used TLS, also the one of the
-// mysql target with prefer: the MariaDB client gets --ssl --skip-ssl-verify-server-cert for prefer, and so uses TLS,
-// without a check, when the server offers it, as crm-db does.
+// mysql target with prefer: the MariaDB client gets --ssl --skip-ssl-verify-server-cert for prefer and uses TLS, without
+// a check, when the server offers it, as crm-db does (the 10.11 client of the runner would also use it with no option).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -113,8 +113,9 @@ export async function sqlTlsScenario({ checks, env }) {
     authorized.length > 0 && authorized.every((line) => line.includes(' SSL enabled (protocol=TLSv1.')),
     authorized.filter((line) => !line.includes(' SSL enabled')).join('\n'),
   );
-  // my-prefer connects once, for the select 1 of doctor (open only reads the version of the client for prefer). Prefer
-  // gives the MariaDB client --ssl --skip-ssl-verify-server-cert, so that connection used TLS too.
+  // my-prefer connects once, for the select 1 of doctor (open only reads the version of the client for prefer). On
+  // prefer the MariaDB client gets --ssl --skip-ssl-verify-server-cert and uses TLS when crm-db offers it; the 10.11
+  // client of the runner does that with no option too, so this check does not tell the two apart (the unit tests do).
   const connects = fs.readFileSync(MY_LOG, 'utf8').split('\n').filter((line) => line.includes('Connect\tagent_'));
   const plain = connects.filter((line) => !line.endsWith(' using SSL/TLS'));
   checks.check(

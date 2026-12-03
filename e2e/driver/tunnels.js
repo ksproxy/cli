@@ -421,9 +421,9 @@ export async function tunnelScenario(context) {
   const connects = mariadbConnects(myLog, 'tunnel_ro');
   checks.check(`crm-db: every connection of my-tunnel came from app1 (${app1}), none from the runner (${runner})`,
     connects.length > 0 && connects.every((c) => c.host === app1), connects.map((c) => c.host).join(', '));
-  // On prefer the MariaDB client gets --ssl --skip-ssl-verify-server-cert, so it uses TLS through the tunnel, without a
-  // check, as crm-db offers it: the server names the cipher of the call, and the general log shows TLS for every
-  // connection.
+  // On prefer the MariaDB client gets --ssl --skip-ssl-verify-server-cert and uses TLS through the tunnel, without a
+  // check, as crm-db offers it (the 10.11 client of the runner would also use it with no option): the server names the
+  // cipher of the call, and the general log shows TLS for every connection.
   const tls = connects.length > 0 && connects.every((c) => c.tls);
   checks.check(
     `my-tunnel, TLS prefer: the MariaDB client used TLS (${cipher}) through the tunnel, and the general log says the same for its ${connects.length} connections`,
