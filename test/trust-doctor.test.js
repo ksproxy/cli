@@ -8,6 +8,7 @@ import { main } from '../src/cli.js';
 import { PROJECT_KEY } from '../src/paths.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { testCertificate } from './fixtures/self-signed.js';
+import { caOf, fakeTls } from './trust-helpers.js';
 import { cleanupAll, fakeProcess, makeWorld } from './start-helpers.js';
 
 // The extra CA files in ksproxy doctor: trusted once by the process, one line that says so, and no target checked when
@@ -21,28 +22,7 @@ after(() => {
 
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
-const UNTIL = new Date('2049-12-31T00:00:00Z');
-const caOf = (name) => testCertificate({ subject: [['CN', name]], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: UNTIL }).cert;
 const trustText = (name, written) => `extra CA: ${name}, until 2049-12-31 (from ${written})`;
-
-// A tls module of the test's own: the default list given, a system list that differs from it, every list set, and how
-// often each list was read.
-function fakeTls(defaults = ['DEFAULT CA']) {
-  const fake = { sets: [], gets: 0, systemGets: 0 };
-  fake.getCACertificates = (type) => {
-    if (type === 'system') {
-      fake.systemGets += 1;
-      return ['SYSTEM CA'];
-    }
-    assert.equal(type, 'default');
-    fake.gets += 1;
-    return defaults;
-  };
-  fake.setDefaultCACertificates = (list) => {
-    fake.sets.push(list);
-  };
-  return fake;
-}
 
 // The default inventory with the local folder infra, and the projects shop and ops with a folder each, in one world;
 // certs is a folder outside them for CA files.

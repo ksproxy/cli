@@ -6,7 +6,7 @@ import { main } from '../src/cli.js';
 import { PROJECT_KEY, withProject } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
-import { testCertificate } from './fixtures/self-signed.js';
+import { caOf, fakeTls } from './trust-helpers.js';
 import {
   cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
@@ -32,29 +32,8 @@ after(async () => {
 
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
-const UNTIL = new Date('2049-12-31T00:00:00Z');
-const caOf = (name) => testCertificate({ subject: [['CN', name]], notBefore: new Date('2026-01-01T00:00:00Z'), notAfter: UNTIL }).cert;
 const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from ${written})`;
 const OFF_LIMITS = "REFUSED (local infra): ksproxy's own files are off limits";
-
-// A tls module of the test's own: the default list given, a system list that differs from it, every list set, and how
-// often each list was read.
-function fakeTls(defaults = ['DEFAULT CA']) {
-  const fake = { sets: [], gets: 0, systemGets: 0 };
-  fake.getCACertificates = (type) => {
-    if (type === 'system') {
-      fake.systemGets += 1;
-      return ['SYSTEM CA'];
-    }
-    assert.equal(type, 'default');
-    fake.gets += 1;
-    return defaults;
-  };
-  fake.setDefaultCACertificates = (list) => {
-    fake.sets.push(list);
-  };
-  return fake;
-}
 
 const inventoryFile = (w, project = null) => (project === null
   ? path.join(w.env[CONFIG_KEY], 'inventory.json')
