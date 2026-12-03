@@ -19,7 +19,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 ## Making and starting a project
 
 1. `ksproxy init --project shop` writes a sample to `~/.config/ksproxy/projects/shop.json` (folder mode 0700, file mode 0600). The file has the same format as `inventory.json`, with its own `reviewers`. It never overwrites a file.
-2. `ksproxy start --project shop --all` opens the targets of that file only. The picker, `--all` and the kind flags choose among them. The session files and the log are in `~/.ksproxy/p/shop/`. If the file is missing, `start` says `inventory not found: <path>; run: ksproxy init --project shop`. An inventory file, `inventory.json` as well as a project file, must be a regular file of at most 4 MiB: a folder, a named pipe or a device is refused at once with `cannot read inventory <path>: is not a regular file`, so `start` never waits for a program to write a pipe, and a larger file with `cannot read inventory <path>: is larger than 4 MiB`.
+2. `ksproxy start --project shop --all` opens the targets of that file only. The picker, `--all` and the kind flags choose among them. The session files and the log are in `~/.ksproxy/p/shop/`. If the file is missing, `start` says `inventory not found: <path>; run: ksproxy init --project shop`. An inventory file, `inventory.json` as well as a project file, must be a regular file of at most 4 MiB: a folder, a pipe or a device is refused at once with `cannot read inventory <path>: is not a regular file`, so `start` never waits for a program to write a pipe, and a larger file with `cannot read inventory <path>: is larger than 4 MiB`.
 3. The MCP config and the Claude Code line that `start` prints end with `mcp --project shop`. Add them to the MCP configuration of the repository of that agent:
 
    ```
@@ -72,7 +72,7 @@ Kubernetes ports are checked across files:
 
 - A `proxyPort` or `tunnel.localPort` may be named in one inventory file only, because the port is what ties a cluster to its proxy.
 - When another inventory file, or a live session of another project or of the default, names the same port, `start` skips that cluster with `port 8001 is also used by project ops; give each project its own port`. So a call through one project never reaches the cluster of another.
-- When another inventory file cannot be read or is not valid JSON, `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a named pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for.
+- When another inventory file cannot be read or is not valid JSON, `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for.
 - `ksproxy init`, with or without `--project`, writes a sample whose ports no other inventory file and no live session uses.
 
 ## From another machine over ssh

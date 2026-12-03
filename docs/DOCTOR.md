@@ -31,7 +31,7 @@ Doctor runs them in the order of `start`:
 2. No session of the project runs.
 3. The extra CA files are regular files of at most 4 MiB that can be read and hold certificates. Doctor checks this only when some are named, by `extraCaFiles` in an inventory it loaded or by `--extra-ca-file`.
 4. The `--listen` values are valid.
-5. The TLS files can be read and belong together.
+5. The TLS files are regular files of at most 4 MiB, or the pipes of a process substitution such as `<(pass show ksproxy/tls-key)`, that can be read and belong together.
 6. No other program listens on the address.
 7. The token file can be read.
 

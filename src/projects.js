@@ -44,7 +44,7 @@ export function liveSessions(env) {
 // projects/NAME.json whose NAME passes the project rule, in name order. A missing file is left out.
 // projects/default.json is one of them: no command uses it as a project, since the name default means inventory.json,
 // but the secret files and the ports it names are still kept from every command. Each file is read by readLimitedFile
-// with pipes, so a named pipe or a device is refused at once and a file is read up to 4 MiB. unreadable is the first
+// without pipes, so any pipe or a device is refused at once and a file is read up to 4 MiB. unreadable is the first
 // file, or the projects folder, that exists but cannot be read or is not JSON; the files after it are not read. reason is
 // what readLimitedFile says of that file, is not a regular file or is larger than 4 MiB, else null.
 export function otherInventories(env) {
@@ -63,7 +63,7 @@ export function otherInventories(env) {
     const file = project === null ? inventoryPath(withProject(env, null)) : path.join(folder, `${project}.json`);
     let raw;
     try {
-      raw = JSON.parse(readLimitedFile(file, { pipes: true }).toString('utf8'));
+      raw = JSON.parse(readLimitedFile(file).toString('utf8'));
     } catch (err) {
       if (err.code === 'ENOENT') continue;
       return { others, unreadable: file, reason: err instanceof FileProblem ? err.message : null };

@@ -132,7 +132,7 @@ export function validateInventory(raw) {
 export function loadInventory(file, initHint = 'ksproxy init') {
   let text;
   try {
-    text = readLimitedFile(file, { pipes: true }).toString('utf8');
+    text = readLimitedFile(file).toString('utf8');
   } catch (err) {
     if (err.code === 'ENOENT') {
       throw new InventoryError(`inventory not found: ${file}; run: ${initHint}`);
