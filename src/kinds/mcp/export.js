@@ -10,8 +10,8 @@ import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
 // no oneOf, anyOf or allOf there, at most MAX_SCHEMA_BYTES and MAX_JSON_DEPTH levels, and no hidden character in a key or in
 // a value the server checks. Never outputSchema or annotations. Descriptions and titles lose their hidden characters,
 // and a description is clipped; pinned arguments leave the schema; every secret value of the target is hidden in every
-// text and in every number of the schema (a number then becomes a text), before it is cleaned or clipped. Anything else
-// is not exported, with a warning.
+// text and in every number of the schema (in default, enum, const and examples such a number becomes a text, elsewhere
+// it is left out with its keyword), before it is cleaned or clipped. Anything else is not exported, with a warning.
 
 export const MAX_EXPORTED = 200;
 export const MAX_NAME = 50;
@@ -56,26 +56,52 @@ function schemaHidesText(schema) {
   return false;
 }
 
-// A number as the agent may see it: the number itself, or, when its text as JSON writes it holds a secret, that text
-// with the secret hidden, a string, as a number cannot hold [hidden].
-function hiddenNumber(value, hidden) {
-  const text = JSON.stringify(value);
-  const shown = hideSecrets(text, hidden);
-  return shown === text ? value : shown;
+// Where a value of a schema is: KEYWORDS, an object whose keys are keywords (the schema itself, a schema in it);
+// NAMES, an object whose keys are names and whose values are schemas (properties and the like); VALUES, a value the
+// schema gives as data (default, enum, const, examples), at any depth.
+const KEYWORDS = 'keywords';
+const NAMES = 'names';
+const VALUES = 'values';
+const VALUE_KEYS = ['default', 'enum', 'const', 'examples'];
+const NAME_KEYS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas'];
+const LEFT_OUT = Symbol('left out');
+// A secret written as a decimal number, which a server may write in a schema as that number.
+const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// The numbers that the secrets written as decimal numbers are, as JSON.parse reads them: a long one is rounded, and
+// its text then no longer holds the secret.
+function secretNumbers(hidden) {
+  return hidden.filter((text) => DECIMAL.test(text)).map(Number).filter(Number.isFinite);
 }
 
-// A copy of a schema value with every key, text and number hidden, and description and title texts cleaned.
-// Object.fromEntries makes a key such as __proto__ an ordinary key. A boolean and null hold no secret.
-function copySchema(value, hidden) {
-  if (Array.isArray(value)) return value.map((item) => copySchema(item, hidden));
+function placeOf(key, place) {
+  if (place === VALUES || (place === KEYWORDS && VALUE_KEYS.includes(key))) return VALUES;
+  return place === KEYWORDS && NAME_KEYS.includes(key) ? NAMES : KEYWORDS;
+}
+
+// A number as the agent may see it. One that equals a secret number, or whose text as JSON writes it holds a secret,
+// is in VALUES that text with the secret hidden, a string, as a number cannot hold [hidden]; anywhere else, where the
+// schema needs a number, it is LEFT_OUT, so that the schema stays valid. Any other number stays as it is.
+function hiddenNumber(value, { hidden, numbers }, place) {
+  const text = JSON.stringify(value);
+  const shown = numbers.includes(value) ? hideSecrets(text, [text]) : hideSecrets(text, hidden);
+  if (shown === text) return value;
+  return place === VALUES ? shown : LEFT_OUT;
+}
+
+// A copy of a schema value with every key, text and number hidden, and description and title texts cleaned; an entry
+// or an item that hiddenNumber leaves out is not in the copy. Object.fromEntries makes a key such as __proto__ an
+// ordinary key. A boolean and null hold no secret. secrets: the hidden texts and their secretNumbers.
+function copySchema(value, secrets, place = KEYWORDS) {
+  if (Array.isArray(value)) return value.map((item) => copySchema(item, secrets, place)).filter((item) => item !== LEFT_OUT);
   if (isObject(value)) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-      hideSecrets(key, hidden),
-      TEXT_KEYS.includes(key) && typeof item === 'string' ? cleanText(item, hidden) : copySchema(item, hidden),
-    ]));
+      hideSecrets(key, secrets.hidden),
+      TEXT_KEYS.includes(key) && typeof item === 'string' ? cleanText(item, secrets.hidden) : copySchema(item, secrets, placeOf(key, place)),
+    ]).filter(([, item]) => item !== LEFT_OUT));
   }
-  if (typeof value === 'number') return hiddenNumber(value, hidden);
-  return typeof value === 'string' ? hideSecrets(value, hidden) : value;
+  if (typeof value === 'number') return hiddenNumber(value, secrets, place);
+  return typeof value === 'string' ? hideSecrets(value, secrets.hidden) : value;
 }
 
 // The schema the agent sees: pinned arguments out of properties and required, then the copy of copySchema.
@@ -99,7 +125,7 @@ function definitionOf(target, tool, hidden) {
   if (TOP_COMBINERS.some((key) => Object.hasOwn(schema, key))) return { reason: 'its input schema has oneOf, anyOf or allOf at the top' };
   if (tooDeep(schema, MAX_JSON_DEPTH)) return { reason: `its input schema is nested more than ${MAX_JSON_DEPTH} levels deep` };
   if (schemaHidesText(schema)) return { reason: HIDDEN_REASON };
-  const inputSchema = copySchema(agentSchema(schema, target.arguments), hidden);
+  const inputSchema = copySchema(agentSchema(schema, target.arguments), { hidden, numbers: secretNumbers(hidden) });
   if (Buffer.byteLength(JSON.stringify(inputSchema)) > MAX_SCHEMA_BYTES) return { reason: `its input schema is larger than ${MAX_SCHEMA_BYTES / 1024} KiB` };
   const description = shownText(typeof tool.description === 'string' ? tool.description : '', { hidden, max: MAX_DESCRIPTION, clean: cleaned });
   return {
