@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `sqlite` reader took `with recursive` as the start of a WITH clause also where it is a table named `with` with the alias `recursive` (`select * from with recursive, orders, ('users')`), so a single-quoted text in a bracket after other tables of that list was kept as a value, while SQLite reads it as a table. A WITH clause is now counted only when a name and `as`, or a name, a bracket and `as`, follow `with recursive`, and such a text is refused. The known limit of 0.11.0 is gone.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added

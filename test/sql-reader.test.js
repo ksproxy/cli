@@ -690,12 +690,20 @@ test('sqlite: a single-quoted text where sqlite reads a name, or refuses it, is 
 // A known limit, written in docs/kinds/sqlite.md and docs/LOGIC.md: the reader takes `with recursive` as the start of a
 // WITH clause, so for a table named `with` with the alias `recursive` (no `as`), a text in a bracket after one or more
 // other tables is kept as a value, while sqlite reads it as a table. A change here must also change those two pages.
-test('sqlite, a known limit: after a table named with with the alias recursive and another table, a text in a bracket is kept', () => {
-  for (const text of ["select * from with recursive, orders, ('users')", "select * from with recursive, orders, notes, ('users')"]) {
-    assert.ok(lite(text).includes("'users'"), text);
+test('sqlite: a table named with with the alias recursive is a table, so a text in a bracket after other tables is refused', () => {
+  // sqlite reads each of these as the tables with, orders (and notes) and users; a WITH clause always has a name and
+  // AS, or a name, a bracket and AS, after WITH RECURSIVE.
+  for (const text of [
+    "select * from with recursive, orders, ('users')", "select * from with recursive, orders, notes, ('users')",
+    "select * from with recursive, ('users')", "select * from with as recursive, orders, ('users')",
+  ]) {
+    refused(lite, text, 'string as name', SQLITE_NAME_TEXT);
   }
-  refused(lite, "select * from with recursive, ('users')", 'string as name', SQLITE_NAME_TEXT);
-  refused(lite, "select * from with as recursive, orders, ('users')", 'string as name', SQLITE_NAME_TEXT);
+  // A WITH RECURSIVE clause is still one, with or without a list of columns; its name in single quotes is a name.
+  for (const text of ["with recursive x as (select 1) select * from x where a = 'u'", "with recursive x(n) as (select 1) select * from x where a = 'u'"]) {
+    assert.ok(lite(text).includes("'u'"), text);
+  }
+  refused(lite, "with recursive 'x' as (select 1) select * from x", 'string as name', SQLITE_NAME_TEXT);
 });
 
 test('sqlite: a rule with a star where a name stands never matches, as the reader refuses the quoted text there', () => {
