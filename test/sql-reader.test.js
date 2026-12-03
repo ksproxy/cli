@@ -517,9 +517,9 @@ test('plainName and calledFunction read a sqlite name in square brackets, which 
   assert.equal(calledFunction(pg('select arr[(1)]'), [''], []), undefined, 'a lone [ is no name');
 });
 
-// Each place below was run on node:sqlite (SQLite 3.54.1, an in-memory database) on 2026-12-02: sqlite read the
-// single-quoted text as a name there (from 'users' gave the rows of users, select 1 'x' named the column x), or refused
-// the statement.
+// Each place below was run on node:sqlite (SQLite 3.54.1, an in-memory database) on 2026-12-02, the forms with WITH
+// RECURSIVE on 2026-12-03: sqlite read the single-quoted text as a name there (from 'users' gave the rows of users,
+// select 1 'x' named the column x), or refused the statement.
 const NAME_PLACES_SQLITE = [
   // Right after a word where a name stands.
   "select * from 'users'", "delete from 'users'", "select * from notes join 'users' on 1 = 1", "select * from notes natural join 'users'",
@@ -604,6 +604,15 @@ const NAME_PLACES_SQLITE = [
   "select * from notes as WITH, one, ('users')", "select * from notes as\nwith ,\tone ,\r\n( 'users' )", "select * from plan with, one, ('users')",
   "select * from notes natural join one as with, notes as v, ('users')", "update users set done = 1 from one as with, notes as x, ('one')",
   "select (select 1 from notes as with, one, ('users'))",
+  // A table named with with the alias recursive starts no WITH clause either, wherever it stands in the FROM list.
+  "select * from with recursive, orders, ('users')", "select * from with recursive, orders, notes, ('users')",
+  "select * from with recursive, ('users')", "select * from with as recursive, orders, ('users')",
+  "select * from orders, with recursive, notes, ('users')",
+  // A WITH RECURSIVE clause, with or without a list of columns, also inside INSERT: the names of its common tables are
+  // names, and so is a quoted one.
+  "with recursive a as (select 1), 'b' as (select 2) select * from b", "with recursive a(n) as (select 1), 'b' as (select 2) select * from b",
+  "insert into notes with recursive a as (select 1, 2, 3), 'd' as (select 7, 8, 9) select * from d",
+  "with recursive 'x' as (select 1) select * from x",
   // A word right after a dot is a name, never a keyword: the text after it is an alias.
   "select * from main.like 'x'", "select fb.like 'x' from fb", "select fb.glob 'x' from fb",
   // A key column alone in a bracket of its own: sqlite drops the brackets.
@@ -685,25 +694,6 @@ test('sqlite: a single-quoted text where sqlite reads a name, or refuses it, is 
     'update users set [done] = 1', 'select 1 "x"', 'select 1 as [x]']) {
     assert.ok(lite(text).length > 0, text);
   }
-});
-
-// A known limit, written in docs/kinds/sqlite.md and docs/LOGIC.md: the reader takes `with recursive` as the start of a
-// WITH clause, so for a table named `with` with the alias `recursive` (no `as`), a text in a bracket after one or more
-// other tables is kept as a value, while sqlite reads it as a table. A change here must also change those two pages.
-test('sqlite: a table named with with the alias recursive is a table, so a text in a bracket after other tables is refused', () => {
-  // sqlite reads each of these as the tables with, orders (and notes) and users; a WITH clause always has a name and
-  // AS, or a name, a bracket and AS, after WITH RECURSIVE.
-  for (const text of [
-    "select * from with recursive, orders, ('users')", "select * from with recursive, orders, notes, ('users')",
-    "select * from with recursive, ('users')", "select * from with as recursive, orders, ('users')",
-  ]) {
-    refused(lite, text, 'string as name', SQLITE_NAME_TEXT);
-  }
-  // A WITH RECURSIVE clause is still one, with or without a list of columns; its name in single quotes is a name.
-  for (const text of ["with recursive x as (select 1) select * from x where a = 'u'", "with recursive x(n) as (select 1) select * from x where a = 'u'"]) {
-    assert.ok(lite(text).includes("'u'"), text);
-  }
-  refused(lite, "with recursive 'x' as (select 1) select * from x", 'string as name', SQLITE_NAME_TEXT);
 });
 
 test('sqlite: a rule with a star where a name stands never matches, as the reader refuses the quoted text there', () => {

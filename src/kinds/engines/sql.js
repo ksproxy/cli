@@ -278,8 +278,8 @@ function endsValue(words, at) {
 // Whether the word at i starts a part of a statement: a word of SQLITE_CLAUSES, but not the FROM of IS DISTINCT FROM, a
 // WITH that NAME AS or NAME (...) AS does not follow, after the word RECURSIVE when it comes next, as every WITH clause
 // starts so (also the WITH of a query inside INSERT), or a WINDOW that NAME AS does not follow: sqlite takes such a WITH
-// or WINDOW as a column name, a table or an alias (from t as with, u; from with recursive, u, a table with with the
-// alias recursive).
+// or WINDOW as a column name, a table or an alias (from t as with, u; from with recursive, u, a table named with, with
+// the alias recursive).
 function clauseAt(words, i, statement) {
   const word = words[i];
   if (word === 'from') return words[i - 1] !== 'distinct';
