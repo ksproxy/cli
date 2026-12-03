@@ -64,10 +64,10 @@ function cleanLine(text) {
   return text.replace(ESCAPES, '').replace(/\t/g, ' ').replace(CONTROLS, '');
 }
 
-// For the lines of a server's stderr in the owner's terminal only (tailLines of the mcp kind), never for a text that the
-// agent gets. The text without the piece at one end that is a cut hidden text: at the start, a piece of CUT_PIECE characters or more
+// For the stderr of a server in the owner's terminal only (stderrLines), never for a text that the agent gets. The
+// text without the piece at one end that is a cut hidden text: at the start, a piece of CUT_PIECE characters or more
 // that ends a hidden text; at the end, one that starts it. The longest such piece goes.
-export function dropCut(text, hidden, atStart) {
+function dropCut(text, hidden, atStart) {
   const longest = hidden.reduce((most, value) => Math.max(most, value.length), 0);
   for (let size = Math.min(text.length, longest - 1); size >= CUT_PIECE; size -= 1) {
     const piece = atStart ? text.slice(0, size) : text.slice(text.length - size);
@@ -86,6 +86,23 @@ export function dropCut(text, hidden, atStart) {
 export function shownText(text, { hidden, max, clean }) {
   const whole = hideSecrets(clean(hideSecrets(String(text), hidden)), hidden);
   return whole.length <= max ? whole : `${whole.slice(0, max - 1)}\u2026`;
+}
+
+// A text cleaned line by line (cleanLine), its line ends kept: a carriage return and a newline is one line end.
+const cleanLines = (text) => text.split(/\r?\n/).map(cleanLine).join('\n');
+
+// The last count lines of a server's stderr, for the owner's terminal only. The replacement characters at the very
+// start and the very end, of a character that the 64 KiB ring or a server that stopped cut in two, are left out. Every
+// hidden text is hidden in the whole text, so a secret that spans lines is found; the whole text is cleaned, its line
+// ends kept, and hidden again, with each hidden text also as cleanLines gives it, as cleaning can join the pieces of
+// one. Then a cut one is dropped at the start, where the ring may have cut it, and at the end, where the server may
+// still be writing it. Only then is the text split into lines; empty lines are left out.
+function stderrLines(text, hidden, count) {
+  const forms = [...hidden, ...hidden.map(cleanLines)];
+  const cleaned = hideSecrets(cleanLines(hideSecrets(text.replace(/^\ufffd+|\ufffd+$/g, ''), hidden)), forms);
+  const kept = dropCut(dropCut(cleaned, forms, true), forms, false);
+  const all = kept.split('\n').filter((line) => line.trim() !== '');
+  return all.slice(Math.max(0, all.length - count));
 }
 
 const infoText = (value, hidden) => (typeof value === 'string' ? shownText(value, { hidden, max: INFO_CHARS, clean: cleanLine }) : '');
@@ -490,10 +507,7 @@ function startStdio({ argv, env, cwd }, session) {
       killGroup();
       return done;
     },
-    stderrTail(lines) {
-      const all = stderr.toString('utf8').split('\n').map((line) => cleanLine(hideSecrets(line, session.hidden))).filter((line) => line.trim() !== '');
-      return all.slice(Math.max(0, all.length - lines));
-    },
+    stderrTail: (lines) => stderrLines(stderr.toString('utf8'), session.hidden, lines),
     spawnError: () => spawnError,
   };
 }

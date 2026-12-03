@@ -47,6 +47,13 @@ test('a hidden form shorter than 8 characters names the variable it came from, o
   const userEdge = readSecrets(http, basic, held({ H_USER: '  ann  ', H_PASS: LONG }));
   assert.deepEqual([userEdge.short, userEdge.shortForms], [[], []], 'the trimmed user name is short, and not named');
 
+  // A local MCP server's secret of 8 characters with a line end is hidden, trimmed, as 7.
+  const mcp = kindByKey('mcp');
+  const local = { command: ['shop-mcp'], env: { SHOP_TOKEN: { fromEnv: 'M_TOK' } } };
+  const lineEnd = readSecrets(mcp, local, held({ M_TOK: 'abcdefg\n' }));
+  assert.deepEqual([lineEnd.short, lineEnd.shortForms], [[], ['M_TOK']], 'the trimmed form is short');
+  assert.deepEqual(readSecrets(mcp, local, held({ M_TOK: `${LONG}\n` })).shortForms, []);
+
   const redis = kindByKey('redis');
   const userOnly = readSecrets(redis, { userEnv: 'R_USER', passwordEnv: 'R_PASS' }, held({ R_USER: 'bob', R_PASS: LONG }));
   assert.deepEqual(userOnly.shortForms, [], 'the escaped form of a short user name');

@@ -540,6 +540,79 @@ test('exportTools: a hidden character in a key or a value of the schema keeps th
   }
 });
 
+test('exportTools: a number of the schema whose decimal text holds a secret is hidden as a text; other values stay as they are', () => {
+  const secret = '20261128';
+  const pin = {
+    type: 'integer', default: 20261128, enum: [20261128, 120261128001, 7], examples: ['20261128'], minimum: 0, maximum: 2.5, const: true, x: null,
+  };
+  const tool = { name: 'find', description: `pin ${secret}`, inputSchema: { type: 'object', properties: { pin } } };
+  const { exported: [{ definition }] } = exportTools({ name: 'shop', allow: ['find'], arguments: {} }, indexTools([tool]), [secret]);
+  assert.ok(!JSON.stringify(definition).includes(secret), JSON.stringify(definition));
+  assert.deepEqual(definition.inputSchema.properties.pin, {
+    type: 'integer', default: '[hidden]', enum: ['[hidden]', '1[hidden]001', 7], examples: ['[hidden]'], minimum: 0, maximum: 2.5, const: true, x: null,
+  });
+  // A number is matched as JSON writes it, as the agent reads it.
+  const big = { name: 'big', inputSchema: { type: 'object', default: 1e21 } };
+  const { exported: [{ definition: shown }] } = exportTools({ name: 'shop', allow: ['big'], arguments: {} }, indexTools([big]), ['1e+21']);
+  assert.equal(shown.inputSchema.default, '[hidden]');
+});
+
+const exportedSchema = (inputSchema, hiddenTexts) => exportTools(
+  { name: 'shop', allow: ['find'], arguments: {} }, indexTools([{ name: 'find', inputSchema }]), hiddenTexts,
+).exported[0].definition.inputSchema;
+
+test('exportTools: a number that JSON rounded is hidden when it equals a secret written as a decimal number', () => {
+  // JSON.parse keeps about 17 digits: 12345678901234567890 arrives as 12345678901234567000.
+  const long = '12345678901234567890';
+  const rounded = exportedSchema({ type: 'object', default: JSON.parse(long), enum: [JSON.parse('1234567890123456789012345'), 5] }, [long, '1234567890123456789012345']);
+  assert.deepEqual(rounded, { type: 'object', default: '[hidden]', enum: ['[hidden]', 5] });
+  assert.ok(!JSON.stringify(rounded).includes('1234567890123456'), JSON.stringify(rounded));
+  // Only a secret written as a decimal number counts; a secret of other text never hides a number by its value.
+  assert.deepEqual(exportedSchema({ type: 'object', default: 16, enum: [1000, 0.5, -2, 7] }, ['0x10', ' 1e3', '.5', '-2', 'abc']), {
+    type: 'object', default: 16, enum: [1000, '0[hidden]', '[hidden]', 7],
+  });
+});
+
+test('exportTools: a secret number of fewer than 8 characters hides no number by its value, only by its text', () => {
+  // 00000042 is the number 42: hiding every 42 would tell the value of the secret.
+  assert.deepEqual(exportedSchema({ type: 'object', enum: [42, 7], maximum: 42, default: 0 }, ['00000042', '0000000000']), {
+    type: 'object', enum: [42, 7], maximum: 42, default: 0,
+  });
+  // The text match stays: a number whose text holds the secret is hidden.
+  assert.deepEqual(exportedSchema({ type: 'object', enum: [100000042, 12345678], maximum: 12345678 }, ['00000042', '12345678']), {
+    type: 'object', enum: ['1[hidden]', '[hidden]'],
+  });
+});
+
+test('exportTools: a number that holds a secret where the schema needs a number is left out with its keyword', () => {
+  const secret = '20261128';
+  const schema = {
+    type: 'object',
+    maximum: 20261128,
+    minimum: 0,
+    'x-range': [0, 20261128, 1],
+    properties: {
+      default: { type: 'integer', maxLength: 20261128, minLength: 1 },
+      pin: { type: 'integer', const: 20261128, examples: [{ at: 20261128 }] },
+    },
+    $defs: { enum: { maximum: 20261128, multipleOf: 2 } },
+    dependencies: { default: { maximum: 20261128 }, pin: ['default'] },
+    items: [{ maxItems: 20261128 }, { maxItems: 3 }],
+  };
+  assert.deepEqual(exportedSchema(schema, [secret]), {
+    type: 'object',
+    minimum: 0,
+    'x-range': [0, 1],
+    properties: {
+      default: { type: 'integer', minLength: 1 },
+      pin: { type: 'integer', const: '[hidden]', examples: [{ at: '[hidden]' }] },
+    },
+    $defs: { enum: { multipleOf: 2 } },
+    dependencies: { default: {}, pin: ['default'] },
+    items: [{}, { maxItems: 3 }],
+  });
+});
+
 test('exportTools: at most MAX_EXPORTED tools a target, in the order the rules name them', () => {
   const tools = Array.from({ length: 500 }, (_, i) => toolOf(`tool_${i}`));
   const allow = allowOf([...Array.from({ length: 250 }, (_, i) => `tool_${249 - i}`), 'tool_249']);

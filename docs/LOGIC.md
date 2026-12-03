@@ -4232,7 +4232,7 @@ flowchart TD
     G1["authHeader of auth and the secrets"] --> G2["null: no header. bearer: authorization Bearer TOKEN.<br/>basic: authorization Basic and base64 of user, colon, password. header: the lower-cased name and the value"]
 ```
 
-### hideSecrets, sentValue and encodedForms
+### hideSecrets, sentValue, trimmedForms and encodedForms
 
 `hideSecrets` hides every place of the text that a value covers. It finds every occurrence of every value in the text as it came (`indexOf`, going on one character after each place, so occurrences that overlap are found too), and each run of covered characters becomes one `[hidden]`; two occurrences that only touch give two. Three older ways each had a leak. Replacing the values one after the other, the longest first, looked at earlier `[hidden]` words again: a value that is a piece of that word (such as `[`) was replaced inside them, and a cut piece of a secret could grow past what `cutRoom` leaves out. It also left the start of a shorter value in clear when a longer one overlapped its end. Taking the value that starts first left the rest of a longer value in clear when a shorter one overlapped its start: an agent that wrote a user name less its last characters before a password that the target printed could see the rest of that password. Covering every place leaves nothing of either value. No regular expression is built from the values: the engine refused one built from a very long hidden text, and the call then answered with no output.
 
@@ -4264,6 +4264,9 @@ flowchart TD
     E4 --> E5
     E8 --> E5
     V1["sentValue of a header value"] --> V2["OK: the value without spaces, tabs or line ends at its two ends, as fetch sent it.<br/>requestHeaders sends every value so, and encodedForms hides a secret so"]
+    T1["trimmedForms of a value"] --> T2{"sentValue of it empty, or the same as the value?"}
+    T2 -->|"yes"| T3["OK: no form"]
+    T2 -->|"no"| T4["OK: that one form. encodedForms uses it, and hiddenForms of the mcp kind for a local server"]
 ```
 
 `sentValue` is the one place that says how a header value goes on the wire, so the form that is hidden is the form that is sent. Basic auth sends the spaces at the ends of the user name and the password inside the base64, but a server that decodes the header and trims them shows them without them, so those forms are hidden too; the bytes sent do not change. A token with a space at its end is sent without it, and a server that shows the request headers back shows it without it: the value as given is then not found. A space at the start of a bearer token or an API key stays inside its header (after `Bearer` or `ApiKey`), so the form without it is a piece of what is sent, and hiding that piece hides the credential. When that form is shorter than 8 characters, start warns as for any short form (`shortFormSources` in the `src/start.js` section).
@@ -10655,7 +10658,7 @@ The MCP client engine: `ksproxy start` talks to one MCP server through it (the `
 
 `connectStdio` and `connectHttp` are the functions that connect. The constants: `MODERN_VERSION` (`2026-07-28`), `LEGACY_VERSION` (`2025-11-25`, asked at `initialize`), `MAX_TOOLS` (2000), `MAX_MESSAGE_BYTES` (16 MiB, the default limit of one line of stdout, of one HTTP JSON body, and of one SSE line and one SSE event) and `MAX_LIST_BYTES` (16 MiB, the default limit of all the pages of `tools/list` together, as received: what one message may hold, so a server whose list fits one message works as before, while a list ten times the 1 MiB that a session may export serves no one).
 
-Both take `hidden`, the texts the caller hides (the kind gives the secret values of the target and their forms, `hiddenOf`). Every server text the engine shows, an error of `initialize`, `server/discover` or `tools/list`, `serverInfo`, the name of an argument in a header refusal and the lines of `stderrTail`, has them hidden before it is cleaned or clipped, through `shownText`, which the kind uses too. So a clip never cuts a secret that the server wrote whole in two. Nothing is dropped from such a text for being a start of a secret, at its end or at the clip: the agent can make a server repeat its own words in an error message or a link, and a drop there would tell whether a guess starts a secret. `dropCut` is used only by `tailLines` of the mcp kind, for the lines of a server's stderr in the owner's terminal, which the agent never gets.
+Both take `hidden`, the texts the caller hides (the kind gives the secret values of the target and their forms, `hiddenOf`). Every server text the engine shows, an error of `initialize`, `server/discover` or `tools/list`, `serverInfo`, the name of an argument in a header refusal and the lines of `stderrTail`, has them hidden before it is cleaned or clipped, through `shownText`, which the kind uses too. So a clip never cuts a secret that the server wrote whole in two. Nothing is dropped from such a text for being a start of a secret, at its end or at the clip: the agent can make a server repeat its own words in an error message or a link, and a drop there would tell whether a guess starts a secret. `dropCut` is used only by `stderrLines`, for the stderr of a server in the owner's terminal, which the agent never gets.
 
 The client it gives: `era` (the version in use), `serverInfo` (`name` and `version`), `listTools({ signal })` giving `{ tools, capped }`, `callTool(name, args, { timeoutMs, maxBytes, signal })` giving one of `{ result, truncated }`, `{ rpcError: { code, message } }`, `{ inputRequired: true }`, `{ timedOut: true }`, `{ tooLarge: true }` or `{ ended: { code, signal } }`, `ping({ signal })` giving true or false, `stderrTail(lines)`, `onEnd(callback)` and `close()`, a promise of the end.
 
@@ -10899,11 +10902,11 @@ flowchart TD
     R6 -->|"no"| R8["null: no text of the server is kept"]
 ```
 
-### shownText and dropCut
+### shownText, stderrLines and dropCut
 
 The one order for every text of the server that ksproxy clips: hide, clean, hide again, clip. The engine uses it for its own texts, and the kind for an error message, a link, a MIME type and a part type of an answer (`src/kinds/mcp/answer.js`) and for a description (`src/kinds/mcp/export.js`). A secret is hidden while it is whole, so the clip, which the agent can move by the length of its own arguments, never shows a piece of a secret that the server wrote whole. Nothing is dropped for being a start of a hidden text, at the end of the text or at the clip: the agent can make a server repeat a guess in an error message or a link, and such a drop told whether the guess starts a secret. A start of a secret that the server itself wrote is shown as it is.
 
-`dropCut` is used only by `tailLines` of the mcp kind (`src/kinds/mcp/index.js`), for the lines of a server's stderr that the owner's terminal shows, never for a text that the agent gets.
+`stderrLines` gives the last lines of a local server's stderr (`stderrTail`), which only the owner's terminal shows (`tailLines` of the mcp kind), never the agent. It hides every hidden text in the whole text of the 64 KiB ring, cleans the whole text with its line ends kept (`cleanLines`; `\r\n` is one line end) and hides again, each hidden text also in its cleaned form, before it splits the text into lines. So a secret that spans lines, such as a key or a JSON credential written over several lines, also with `\r\n` or with a terminal escape inside it, is found whole. `dropCut` is used only there, on the whole cleaned text: at the start, where the ring may have cut a secret, and at the end, where the server may still be writing one. A character that the ring, or a server that stopped, cut in two leaves replacement characters at the start or the end; they are left out first, so the rest of the secret is still found. Three things can still show: a cut piece of 1 to 3 characters at either end; the rest of a secret when the cut falls inside a terminal escape written inside that secret, as cleaning then leaves a piece of the escape next to it; and a secret with a sequence inside it that starts with a single C1 control character (such as U+009B and then 0m), as cleaning takes out only that character.
 
 ```mermaid
 flowchart TD
@@ -10912,9 +10915,21 @@ flowchart TD
     S3 --> S5{"at most max characters?"}
     S5 -->|"yes"| S6["OK: the text, nothing dropped at its end"]
     S5 -->|"no"| S7["OK: the first max less 1 characters, nothing dropped at the clip, then an ellipsis"]
-    D0["dropCut, only for tailLines of the mcp kind, the stderr lines in the owner's terminal"] --> D1
+    D0["dropCut, only for stderrLines, the stderr lines in the owner's terminal"] --> D1
     D1["dropCut of a text, the hidden texts, the end"] --> D2["from the size of the longest hidden text less one down to 4: the first piece at that end<br/>that a longer hidden text ends with, at the start, or starts with, at the end, is cut off"]
     D2 --> D3["none: the text as it is. Pieces of 1 to 3 characters stay, as in the stderr lines"]
+```
+
+```mermaid
+flowchart TD
+    L1["stderrLines of the text of the ring, the hidden texts and count"] --> L2["replacement characters at the very start and the very end left out: a character that the ring or a server that stopped cut in two"]
+    L2 --> L3["every hidden text hidden in the whole text, so a secret that spans lines is found"]
+    L3 --> L6["cleanLines of the whole text: split at a newline or a carriage return and a newline, each line through cleanLine, joined by newlines"]
+    L6 --> L9["forms: the hidden texts, and each as cleanLines gives it. Every form hidden again: cleaning can join the pieces of one"]
+    L9 --> L4["dropCut at the start with the forms: the ring may have cut a secret"]
+    L4 --> L5["dropCut at the end with the forms: the server may still be writing one"]
+    L5 --> L7["split at newlines, lines empty after cleaning left out"]
+    L7 --> L8["OK: the last count of them, none for 0"]
 ```
 
 ### cleanLine, tell, watchEnd, versionOf, isObject, isId, ignore and unanswered
@@ -10997,9 +11012,7 @@ flowchart TD
     C4 --> C7["done settles at the close event, when the program is gone, with the exit code and signal"]
     C6 --> C7
     K1["kill"] --> K2["SIGKILL to the group at once, errors ignored, then done"]
-    T1["stderrTail of lines"] --> T2["the ring as UTF-8, split at newlines, in each line the hidden texts of the session hidden, then cleanLine"]
-    T2 --> T3["lines empty after cleaning are left out"]
-    T3 --> T4["OK: the last lines of them, none for 0. The kind hides secrets, since it knows them"]
+    T1["stderrTail of lines"] --> T2["OK: stderrLines of the ring as UTF-8, the hidden texts of the session and lines"]
 ```
 
 ### The HTTP transport: requests at the same time
@@ -11354,7 +11367,8 @@ flowchart TD
     S2 -->|"yes"| S3["authSecrets of engineAuth: the user of basic auth also in users, so it gets no short secret warning"]
     S2 -->|"no"| S4["env: each name of a fromEnv value of env, once. files: none"]
     F1["hiddenForms of the target and its secrets"] --> F2["url: encodedForms of engineAuth, the base64 credential of basic auth, and jsonBodyForms of the secret values and of that credential, as the http engine gives them"]
-    F1 --> F3["command: jsonBodyForms of the secret values: each as JSON writes it inside a string, with a slash escaped and with the signs less-than, greater-than and ampersand escaped, where that differs from every value"]
+    F1 --> F5["command: trimmedForms of each secret value, from the http engine: the value without spaces, tabs or line ends at its two ends,<br/>where that is not empty and not the value, as a server that trims it shows it"]
+    F5 --> F3["then jsonBodyForms of the secret values and of those forms: each as JSON writes it inside a string, with a slash escaped and with the signs less-than, greater-than and ampersand escaped, where that differs from every value"]
     F2 --> F4["the core hides these with the values. hiddenOf: the values and these forms, for what the kind hides itself"]
     F3 --> F4
 ```
@@ -11451,11 +11465,9 @@ flowchart TD
     O6 --> O7["onEnd of the client: ended is the exit. Unless closing: say END TEXT, the target is down, then sayTail"]
     O7 --> O8["say: N tools listed, M exported. The UP line of the core has no text"]
     O8 --> O9["OK true: extras live, notes as WARN lines, which go to the log too: they hold only names the rules hold"]
-    T1["tailLines of lines and the hidden texts, for the owner's terminal only, never for the agent"] --> T2["each line: hideSecrets first"]
-    T2 --> T3["the first line: dropCut at the start, a piece of 4 or more characters that ends a hidden text: the 64 KiB ring may have cut it"]
-    T3 --> T4["the last line: dropCut at the end, a piece of 4 or more characters that starts a hidden text"]
-    T4 --> T5["each line clipped to 500 characters"]
-    D1["dropCut of the engine, src/kinds/engines/mcp-client.js"] --> D2["the longest piece from the size of the longest value less one down to 4 that a value longer than it ends or starts with is cut off"]
+    T1["tailLines of lines and the hidden texts, for the owner's terminal only, never for the agent"] --> T2["each line: hideSecrets again"]
+    T2 --> T5["each line clipped to 500 characters"]
+    D1["stderrTail of the engine, src/kinds/engines/mcp-client.js"] --> D2["the lines given: stderrLines already hid every secret in the whole text and dropped a cut one at its ends"]
 ```
 
 | Note or line | When |
@@ -11849,7 +11861,7 @@ The description of a definition is `[from the MCP server "TARGET"] ` and the ser
 
 The hidden characters are one set, `HIDDEN_CHARS`, both for cleaning and for refusing: control characters but the newline and the tab, format characters (direction marks, Unicode tags, zero-width marks), lone surrogates, U+2028, U+2029, and the variation selectors U+FE00 to U+FE0F and U+E0100 to U+E01EF. In a description or a title they are removed, as these are only read; anywhere else in a schema (a property name, a default, an enum value, an example, a pattern) they cannot be removed without changing what the server checks, so the tool is not exported. A newline or a tab in a value is not hidden.
 
-### cleanText, schemaHidesText, agentSchema and copySchema
+### cleanText, schemaHidesText, agentSchema, copySchema, placeOf, hiddenNumber and secretNumbers
 
 ```mermaid
 flowchart TD
@@ -11863,13 +11875,31 @@ flowchart TD
     H4 -->|"no, for every value"| H5["false"]
     D1["tooDeep and MAX_JSON_DEPTH, 64 levels, from src/kinds/shared.js"] --> D2["the input schema checked with them, see the shared.js section"]
     A1["agentSchema of the schema and the pinned arguments"] --> A2["a shallow copy, the pinned names out of the top-level properties and required"]
-    C1["copySchema of a value"] --> C2{"an array?"}
-    C2 -->|"yes"| C3["each item copied"]
+    E1["the description of a definition"] --> E2["the server's description through cleanText, clipped to MAX_DESCRIPTION, then the prefix from the MCP server TARGET in brackets, then trimmed at the end"]
+```
+
+```mermaid
+flowchart TD
+    C1["copySchema of a value, the hidden texts with their secretNumbers, and the place, KEYWORDS at the top"] --> C2{"an array?"}
+    C2 -->|"yes"| C3["each item copied in the same place, an item LEFT_OUT not kept"]
     C2 -->|"no"| C4{"an object?"}
     C4 -->|"yes"| C5["Object.fromEntries: each key hidden, a key such as __proto__ stays an ordinary key"]
-    C5 --> C6["a text under description or title through cleanText, every other value copied"]
-    C4 -->|"no"| C7["a text hidden, anything else as it is"]
-    E1["the description of a definition"] --> E2["the server's description through cleanText, clipped to MAX_DESCRIPTION, then the prefix from the MCP server TARGET in brackets, then trimmed at the end"]
+    C5 --> C6["a text under description or title through cleanText, every other value copied in placeOf its key, an entry LEFT_OUT not kept"]
+    C4 -->|"no"| C8{"a number?"}
+    C8 -->|"yes"| N1["hiddenNumber"]
+    C8 -->|"no"| C7["a text hidden, a boolean or null as it is"]
+    P1["placeOf a key in a place"] --> P2{"VALUES, or KEYWORDS and the key default, enum, const or examples?"}
+    P2 -->|"yes"| P3["VALUES: data, at any depth"]
+    P2 -->|"no"| P4{"KEYWORDS and the key properties, patternProperties, defs, definitions, dependentSchemas or dependencies?"}
+    P4 -->|"yes"| P5["NAMES: its keys are names, its values schemas"]
+    P4 -->|"no"| P6["KEYWORDS: a property named default is a schema, not data"]
+    N1 --> N2["its text as JSON writes it: all of it hidden when the number is one of secretNumbers, else every hidden text hidden in it"]
+    N2 --> N3{"the text changed?"}
+    N3 -->|"no"| N4["the number as it is"]
+    N3 -->|"yes, in VALUES"| N5["that text, a string, in place of the number"]
+    N3 -->|"yes, elsewhere"| N6["LEFT_OUT: the schema needs a number there, so the keyword or item goes"]
+    S1["secretNumbers of the hidden texts"] --> S2["each one written as a decimal number, as Number reads it, when finite: a long one is rounded as JSON.parse rounds it"]
+    S2 --> S3["only a number whose JSON text has SHORT_NUMBER, 8, characters or more: 42 of the secret 00000042 would tell its value"]
 ```
 
 ### toolsFileText

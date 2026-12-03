@@ -319,6 +319,10 @@ export function authHeader(auth, secrets) {
 // requestHeaders sends every value this way, and encodedForms hides a secret in this form.
 const sentValue = (value) => value.replace(EDGE_SPACE, '');
 
+// The value without the spaces, tabs and line ends at its ends (sentValue), in a list: empty when that is the value
+// itself or empty. A server that trims a secret, as most clients do, shows it in this form.
+export const trimmedForms = (value) => [sentValue(value)].filter((form) => form !== '' && form !== value);
+
 // The forms of the secrets that are not a secret value as it is: the base64 credential that basic auth sends with the
 // user name and the password each without the spaces at its ends (a server that decodes the header and trims them
 // shows them so), or the bearer token or header value as it is sent, and each value and that form as a JSON body shows
@@ -326,12 +330,11 @@ const sentValue = (value) => value.replace(EDGE_SPACE, '');
 // not empty. The core hides them with the values. A space at the start of a token stays inside its header, so the form
 // without it is a piece of what is sent: hiding it hides that.
 export function encodedForms(auth, secrets) {
-  const trimmed = (value) => [sentValue(value)].filter((form) => form !== '' && form !== value);
   let own = [];
   if (auth !== null && auth.basicUserEnv !== undefined) {
     own = [authHeader(auth, secrets).authorization.slice('Basic '.length),
-      ...trimmed(secrets[auth.basicUserEnv]), ...trimmed(secrets[auth.basicPasswordEnv])];
-  } else if (auth !== null) own = trimmed(secrets[authVariables(auth)[0]]);
+      ...trimmedForms(secrets[auth.basicUserEnv]), ...trimmedForms(secrets[auth.basicPasswordEnv])];
+  } else if (auth !== null) own = trimmedForms(secrets[authVariables(auth)[0]]);
   return [...own, ...jsonBodyForms([...Object.values(secrets), ...own])];
 }
 
