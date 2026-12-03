@@ -369,7 +369,11 @@ async function sqlWorld({ postgres: pgs = POSTGRES, mysql: mys = MYSQL, own = tr
   return w;
 }
 
-const reportOf = (reply) => JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
+// A call that must work: a failed one stops the test with its own error text.
+const reportOf = (reply) => {
+  assert.equal(reply.isError, false, reply.text);
+  return JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
+};
 
 // What each target's call got: its arguments, and the variables of the client that are about the server and TLS.
 async function callsOf(w, env = w.agentEnv) {
@@ -378,7 +382,7 @@ async function callsOf(w, env = w.agentEnv) {
     for (const name of names) {
       const reply = await callTool(tool, { target: name, query: 'select 1' }, env);
       if (reply.isError) {
-        got[name] = null;
+        got[name] = { error: reply.text };
         continue;
       }
       const { argv, env: childEnv } = reportOf(reply);
@@ -386,6 +390,12 @@ async function callsOf(w, env = w.agentEnv) {
     }
   }
   return got;
+}
+
+// Fails with the name and the error text of every call that gave an error, except the names that must give one.
+function assertCallsWorked(got, except = []) {
+  const failed = Object.entries(got).filter(([name, call]) => call.error !== undefined && !except.includes(name));
+  assert.deepEqual(failed.map(([name, call]) => `${name}: ${call.error}`), []);
 }
 
 test('start writes the bundle before the targets open, mode 0600, uses it only for verify without a caFile, and removes it when it stops', async () => {
@@ -419,6 +429,7 @@ test('start writes the bundle before the targets open, mode 0600, uses it only f
   assert.equal(/SKIPPED/.test(err), false, err);
 
   const calls = await callsOf(w);
+  assertCallsWorked(calls);
   assert.equal(calls.bundled.env.PGSSLROOTCERT, w.shown(w.bundle));
   assert.equal(calls.oldpq.env.PGSSLROOTCERT, w.shown(w.bundle));
   assert.equal(calls.own.env.PGSSLROOTCERT, w.ca);
@@ -444,11 +455,12 @@ test('start writes the bundle before the targets open, mode 0600, uses it only f
   assert.match(plain.proc.stderr.text, new RegExp(`pg +oldpq +SKIPPED +${escaped(TLS_TEXT.OLD_PSQL)}\\n`));
   assert.equal(fs.existsSync(w.bundle), false);
   const before = await callsOf(w);
+  assertCallsWorked(before, ['oldpq']);
   for (const name of ['req', 'pref', 'own', 'myreq', 'myown']) assert.deepEqual(before[name], calls[name], name);
   assert.equal(before.bundled.env.PGSSLROOTCERT, 'system');
   assert.deepEqual({ ...calls.bundled, env: { ...calls.bundled.env, PGSSLROOTCERT: 'system' } }, before.bundled);
   assert.deepEqual(before.myver.argv, calls.myver.argv.filter((arg) => arg !== `--ssl-ca=${w.shown(w.bundle)}`));
-  assert.equal(before.oldpq, null);
+  assert.equal(before.oldpq.error, 'unknown postgres target "oldpq". Open targets: bundled, req, pref, own');
   assert.equal(await stopWith(plain), 0);
 });
 
