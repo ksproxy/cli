@@ -1,5 +1,4 @@
 import { EventEmitter } from 'node:events';
-import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
@@ -18,6 +17,7 @@ import {
 import {
   expiryWarning, newToken, tokenPath, tokenState,
 } from './token.js';
+import { FileProblem, readLimitedFile } from './trust.js';
 
 // Several projects in one ksproxy start, and the network listener that serves them. Each project runs the start of
 // src/start.js, unchanged, with a stand-in process whose output lines carry the project's name; this module checks
@@ -155,15 +155,17 @@ export function parseAddresses(listen) {
 }
 
 // Pre-check 4: the TLS files, null or the two file names, are read into memory and make a TLS context together.
+// Each is read by readLimitedFile with pipes, so that it may come from a process substitution such as
+// <(pass show ...), and a named pipe, a device or a file over 4 MiB is refused with its reason.
 // Gives { tls }, null without files, or { error }.
 export function readTls(files) {
   if (files === null) return { tls: null };
   const tls = {};
   for (const [key, flag] of [['cert', '--tls-cert'], ['key', '--tls-key']]) {
     try {
-      tls[key] = fs.readFileSync(files[key]);
-    } catch {
-      return { error: `${flag}: cannot read ${files[key]}` };
+      tls[key] = readLimitedFile(files[key], { pipes: true });
+    } catch (err) {
+      return { error: `${flag}: cannot read ${files[key]}${err instanceof FileProblem ? `: ${err.message}` : ''}` };
     }
   }
   try {

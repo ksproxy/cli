@@ -475,7 +475,7 @@ test('the other inventories still read projects/default.json, for its secret fil
   fs.writeFileSync(old, 'not json');
   const shop = withProject(env, 'shop');
   assert.deepEqual(otherInventories(shop), {
-    others: [{ where: 'the default inventory', raw: inventoryOf('web0') }], unreadable: old,
+    others: [{ where: 'the default inventory', raw: inventoryOf('web0') }], unreadable: old, reason: null,
   }, 'a file that cannot be read keeps every local target closed, as any other file');
   writeInventory(old, {
     kubernetes: [{ name: 'old', kubeconfig: '/k/old.yaml', context: 'old', proxyPort: 8012, allow: ['get ...'] }],

@@ -21,33 +21,48 @@ const SOON_MS = 30 * 86400000;
 // The name of the bundle file in a session folder: start writes it in its own, doctor in that of its temporary folder.
 export const BUNDLE_FILE = 'extra-ca-bundle.pem';
 
-// The most bytes an extra CA file may hold. A bundle of every CA of a system is about 220 KB.
-export const MAX_CA_FILE_BYTES = 4 * 1024 * 1024;
+// The most bytes that readLimitedFile reads from a file: the inventory, the inventory of another project, the TLS files
+// of --listen and the extra CA files. A bundle of every CA of a system is about 220 KB.
+export const MAX_FILE_BYTES = 4 * 1024 * 1024;
+// The most bytes an extra CA file may hold.
+export const MAX_CA_FILE_BYTES = MAX_FILE_BYTES;
 
-// Why a file is not read, as the refusal says it after the file's name.
-class FileProblem extends Error {}
+// Why readLimitedFile does not read a file, as a refusal says it after the file's name.
+export class FileProblem extends Error {}
 
-// The text of an extra CA file, as UTF-8. The file is opened without waiting, so a named pipe that no program writes
-// never blocks start (a blocked open would also keep Ctrl-C from running), and only a regular file is read: a folder, a
-// pipe or a device such as /dev/zero throws a FileProblem before anything is read. The read stops one byte past
-// MAX_CA_FILE_BYTES, whatever size the file says it has (a file that grows while it is read, a file of /proc that says
-// it has no size), and a file that gives that byte throws a FileProblem. It is closed in every case. Any other
-// failure, such as a missing file, throws as it is. fsModule is node:fs unless a test gives its own.
-export function readCaText(file, { fsModule = fs } = {}) {
-  const fd = fsModule.openSync(file, fsModule.constants.O_RDONLY | fsModule.constants.O_NONBLOCK);
+// The paths that a process substitution, <(...), gives on Linux and macOS: /dev/fd/N, and /proc/self/fd/N on Linux.
+const SUBSTITUTION_RE = /^\/(?:dev|proc\/self)\/fd\/\d+$/;
+
+// The bytes of a file of ksproxy's own. Only a regular file is read: a folder, a socket, a device such as /dev/zero or a
+// named pipe throws a FileProblem before anything is read. With pipes, a pipe is read too when the path is one that a
+// process substitution gives, as in --tls-key <(pass show ...): such a pipe has a program that writes it. Any other
+// path is opened without waiting, so a named pipe that no program writes never blocks (a blocked open would also keep
+// Ctrl-C from running). The read stops one byte past MAX_FILE_BYTES, whatever size the file says it has (a file that
+// grows while it is read, a file of /proc that says it has no size, a pipe), and a file that gives that byte throws a
+// FileProblem. It is closed in every case. Any other failure, such as a missing file, throws as it is. fsModule is
+// node:fs unless a test gives its own.
+export function readLimitedFile(file, { pipes = false, fsModule = fs } = {}) {
+  const pipe = pipes && SUBSTITUTION_RE.test(file) && fsModule.statSync(file).isFIFO();
+  const fd = fsModule.openSync(file, fsModule.constants.O_RDONLY | (pipe ? 0 : fsModule.constants.O_NONBLOCK));
   try {
-    if (!fsModule.fstatSync(fd).isFile()) throw new FileProblem('is not a regular file');
-    const buffer = Buffer.alloc(MAX_CA_FILE_BYTES + 1);
+    const stat = fsModule.fstatSync(fd);
+    if (!stat.isFile() && !(pipe && stat.isFIFO())) throw new FileProblem('is not a regular file');
+    const buffer = Buffer.alloc(MAX_FILE_BYTES + 1);
     let length = 0;
     for (;;) {
       const n = fsModule.readSync(fd, buffer, length, buffer.length - length, null);
-      if (n === 0) return buffer.toString('utf8', 0, length);
+      if (n === 0) return Buffer.from(buffer.subarray(0, length));
       length += n;
-      if (length > MAX_CA_FILE_BYTES) throw new FileProblem('is larger than 4 MiB');
+      if (length > MAX_FILE_BYTES) throw new FileProblem('is larger than 4 MiB');
     }
   } finally {
     fsModule.closeSync(fd);
   }
+}
+
+// The text of an extra CA file, as UTF-8, read by readLimitedFile without pipes: an extra CA file is never a pipe.
+export function readCaText(file, { fsModule = fs } = {}) {
+  return readLimitedFile(file, { fsModule }).toString('utf8');
 }
 
 // The name of a certificate for the owner: the common name of its subject as crypto gives it, one ATTRIBUTE=value a

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { InventoryError, loadInventory, validateInventory } from '../src/inventory.js';
+import { spawnSync } from 'node:child_process';
+import { importOf, inBash } from './substitution.js';
 import { tempDir } from './temp.js';
 
 const KUBE = { name: 'lab', kubeconfig: '/tmp/k.yaml', proxyPort: 18001 };
@@ -51,6 +53,37 @@ test('a tunnel remote that is missing or not a string is rejected as host:port',
 test('manifestRoots must be an array of absolute paths', () => {
   rejects({ kubernetes: [{ ...KUBE, manifestRoots: '/srv' }] }, /manifestRoots: must be an array/);
   rejects({ kubernetes: [{ ...KUBE, manifestRoots: ['relative/dir'] }] }, /manifestRoots\[0\]: must be an absolute path/);
+});
+
+// A script for inBash that loads each of its arguments as the inventory and prints the names of its ssh targets or the
+// error message of each, as a JSON list.
+const LOAD_EACH = [
+  importOf(['loadInventory'], 'inventory.js'),
+  'const out = [];',
+  'for (const file of process.argv.slice(1)) { try { out.push(loadInventory(file).ssh.map((t) => t.name)); } catch (err) { out.push(err.message); } }',
+  'console.log(JSON.stringify(out));',
+].join('\n');
+
+test('loadInventory reads only a regular file of at most 4 MiB, or the pipe of a process substitution; a named pipe is refused at once', () => {
+  const dir = tempDir('ks-ivx-');
+  try {
+    const fifo = path.join(dir, 'pipe.json');
+    // A named pipe that no program writes: opening it to read would wait for a writer, and Ctrl-C could not stop start.
+    assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+    const over = path.join(dir, 'over.json');
+    fs.writeFileSync(over, '');
+    fs.truncateSync(over, 4 * 1024 * 1024 + 1);
+    const env = { FIFO: fifo, OVER: over, INVENTORY: JSON.stringify({ ssh: [{ name: 'web1', host: 'web1.example.com' }] }) };
+    assert.deepEqual(JSON.parse(inBash(LOAD_EACH, '<(printf %s "$INVENTORY") "$FIFO" /dev/zero "$OVER"', { env })), [
+      ['web1'],
+      `cannot read inventory ${fifo}: is not a regular file`,
+      'cannot read inventory /dev/zero: is not a regular file',
+      `cannot read inventory ${over}: is larger than 4 MiB`,
+    ]);
+    assert.throws(() => loadInventory(dir), (err) => err instanceof InventoryError && err.message === `cannot read inventory ${dir}: is not a regular file`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a valid tunnel and manifest roots are kept', () => {

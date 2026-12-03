@@ -6,10 +6,11 @@ import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import vault from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
+import { importOf, inBash } from './substitution.js';
 import { KINDS } from '../src/kinds/index.js';
 import { main, takeProject } from '../src/cli.js';
 import { listenPath } from '../src/listen.js';
@@ -509,6 +510,41 @@ test('the expiry warning at start and on each tick, with an injected clock, and 
   assert.equal(count(run.proc.stdout.text, warning), seen);
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
+});
+
+// A script for inBash that reads its two arguments as --tls-cert and --tls-key with readTls and prints the error, or ok
+// with the size of each file read.
+const READ_TLS = [
+  importOf(['readTls'], 'start-many.js'),
+  'const read = readTls({ cert: process.argv[1], key: process.argv[2] });',
+  'console.log(read.error ?? `ok ${read.tls.cert.length} ${read.tls.key.length}`);',
+].join('\n');
+
+test('--tls-cert and --tls-key may come from a process substitution, <(...); a named pipe, a device or a file over 4 MiB is refused at once', async () => {
+  const w = await world();
+  const pair = selfSigned('localhost');
+  const env = { CERT: pair.cert, KEY: pair.key };
+  assert.equal(inBash(READ_TLS, '<(printf %s "$CERT") <(printf %s "$KEY")', { env }), `ok ${pair.cert.length} ${pair.key.length}`);
+  const cert = path.join(w.base, 'cert.pem');
+  const key = path.join(w.base, 'key.pem');
+  fs.writeFileSync(cert, pair.cert);
+  fs.writeFileSync(key, pair.key);
+  // Each of the two from a pipe, the other a regular file.
+  Object.assign(env, { CERT_FILE: cert, KEY_FILE: key });
+  assert.equal(inBash(READ_TLS, '<(printf %s "$CERT") "$KEY_FILE"', { env }), `ok ${pair.cert.length} ${pair.key.length}`);
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" <(printf %s "$KEY")', { env }), `ok ${pair.cert.length} ${pair.key.length}`);
+  // A named pipe that no program writes: opening it to read would wait for a writer, and Ctrl-C could not stop start.
+  const fifo = path.join(w.base, 'pipe.pem');
+  assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+  const over = path.join(w.base, 'over.pem');
+  fs.writeFileSync(over, '');
+  fs.truncateSync(over, 4 * 1024 * 1024 + 1);
+  Object.assign(env, { FIFO: fifo, OVER: over });
+  assert.equal(inBash(READ_TLS, '"$FIFO" "$KEY_FILE"', { env }), `--tls-cert: cannot read ${fifo}: is not a regular file`);
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$FIFO"', { env }), `--tls-key: cannot read ${fifo}: is not a regular file`);
+  assert.equal(inBash(READ_TLS, '/dev/zero "$KEY_FILE"', { env }), '--tls-cert: cannot read /dev/zero: is not a regular file');
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$OVER"', { env }), `--tls-key: cannot read ${over}: is larger than 4 MiB`);
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$KEY_FILE"x', { env }), `--tls-key: cannot read ${key}x`);
 });
 
 test('each pre-check in order: the first failure is printed, exit 1, and nothing opens', async () => {
