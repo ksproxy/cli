@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { hideSecrets } from './http.js';
+import { hideSecrets, reachReason } from './http.js';
 
 // The MCP client engine: ksproxy start talks to one MCP server through it. The protocol layer (makeClient,
 // listEveryTool, callOne: paging, answers, limits) knows nothing of the transport. Over stdio, createSession (ids, one
@@ -96,26 +96,6 @@ export function endText({ code, signal }) {
   if (signal !== null) return `the MCP server stopped (signal ${signal})`;
   if (code !== null) return `the MCP server stopped (exit ${code})`;
   return 'the connection to the MCP server was closed';
-}
-
-// The reason a request got no response, from a fixed list and chosen by the code of the error only, never by its
-// message, which may hold a header value. Node's fetch keeps the code on the cause of its TypeError.
-const REASONS = new Map([
-  ...[
-    'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_GET_ISSUER_CERT',
-    'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_UNTRUSTED',
-  ].map((code) => [code, "the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)"]),
-  ...['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID'].map((code) => [code, "the server's certificate has expired or is not valid yet"]),
-  ...['ERR_TLS_CERT_ALTNAME_INVALID', 'HOSTNAME_MISMATCH'].map((code) => [code, "the server's certificate is for another host name"]),
-  ['ECONNREFUSED', 'the connection was refused'],
-  ...['ENOTFOUND', 'EAI_AGAIN'].map((code) => [code, 'the host name was not found']),
-  ...['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].map((code) => [code, 'the connection timed out']),
-  ...['ECONNRESET', 'UND_ERR_SOCKET'].map((code) => [code, 'the connection was closed by the other side']),
-]);
-
-// The fixed reason for the error of a failed fetch, or undefined when its code is not in the list.
-export function reachReason(err) {
-  return REASONS.get(err?.cause?.code) ?? REASONS.get(err?.code);
 }
 
 // An HTTP status as a sentence: a redirect is never followed; Retry-After is given in seconds when there is one.

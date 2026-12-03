@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `ksproxy doctor` check of an `elasticsearch` or `rabbitmq` target, and the trial of one behind a `tunnel`, said only `could not connect` when the service was not reached, also when its certificate was not trusted or was for another host name. It now adds the reason when it is known, for example `could not connect: the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`. The answer of a call is unchanged.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added

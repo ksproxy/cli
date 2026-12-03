@@ -4269,7 +4269,33 @@ flowchart TD
     N5 --> N6{"it rejected?"}
     N6 -->|"yes, and stop fired"| T1["OK: timed out, exit code null, no output"]
     N6 -->|"yes, any other error"| F1["OK: exit code 1, stderr the service could not be reached, nothing of the error"]
+    F1 --> F2{"reachReason of the error gives a reason?"}
+    F2 -->|"yes"| F3["the reason also kept on the result as a property that is not enumerable, for httpVerdict only: no copy, answer or record carries it"]
     N6 -->|"no"| Z1["the reply and release, continues in: send, the reply"]
+```
+
+### reachReason and REASONS
+
+`reachReason` gives the fixed reason of a request that got no response, chosen by the code of its error only: `send` keeps it for the doctor check of the http kinds (see `httpVerdict`), and the MCP client gives it with `unreachable` (`fetchOnce`).
+
+```mermaid
+flowchart TD
+    R1["reachReason of an error"] --> R2{"the code of its cause, else its own code, is in the fixed list?"}
+    R2 -->|"yes"| R3["OK: the fixed reason of that code"]
+    R2 -->|"no"| R4["OK: undefined, so no reason. The message of the error is never read"]
+```
+
+The fixed list of `reachReason`, `REASONS`, gives one text for each group of codes:
+
+```mermaid
+flowchart TD
+    Q1["REASONS, by the code of the error"] --> Q2["UNABLE_TO_VERIFY_LEAF_SIGNATURE, SELF_SIGNED_CERT_IN_CHAIN, DEPTH_ZERO_SELF_SIGNED_CERT,<br/>UNABLE_TO_GET_ISSUER_CERT, UNABLE_TO_GET_ISSUER_CERT_LOCALLY, CERT_UNTRUSTED:<br/>the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)"]
+    Q1 --> Q3["CERT_HAS_EXPIRED, CERT_NOT_YET_VALID: the server's certificate has expired or is not valid yet"]
+    Q1 --> Q4["ERR_TLS_CERT_ALTNAME_INVALID, HOSTNAME_MISMATCH: the server's certificate is for another host name"]
+    Q1 --> Q5["ECONNREFUSED: the connection was refused"]
+    Q1 --> Q6["ENOTFOUND, EAI_AGAIN: the host name was not found"]
+    Q1 --> Q7["ETIMEDOUT, UND_ERR_CONNECT_TIMEOUT: the connection timed out"]
+    Q1 --> Q8["ECONNRESET, UND_ERR_SOCKET: the connection was closed by the other side"]
 ```
 
 ### requestHeaders and exchange
@@ -8066,7 +8092,9 @@ flowchart TD
     V2 -->|"yes"| V3["FAIL: stopped or timed out"]
     V2 -->|"no"| V4{"exit code not 0?"}
     V4 -->|"yes"| V5{"a status line in the output?"}
-    V5 -->|"no, the service was not reached"| V6["FAIL: could not connect"]
+    V5 -->|"no, the service was not reached"| V12{"the result has a reason, a text that is not empty, from reachReason?"}
+    V12 -->|"yes"| V13["FAIL: could not connect: the reason, such as the server's certificate is not trusted"]
+    V12 -->|"no"| V6["FAIL: could not connect"]
     V5 -->|"yes"| V7["FAIL: HTTP status from the request, with authentication failed added for 401 and 403. Never the body"]
     V4 -->|"no"| V8["describe of the JSON body after the head, null when it does not parse or throws"]
     V8 --> V9{"a detail?"}
@@ -10937,28 +10965,12 @@ flowchart TD
     P10 --> P12["done: what was not read is closed"]
     P11 --> P12
     F1["fetchOnce of an init and signals"] --> F2["fetchImpl of url with headersFor, redirect manual so a 3xx comes back as it is, and the signals"]
-    F2 -->|"throws: out of reach, a header that cannot be sent, headers throws, a stop"| F3["no response, so unreachable, with reachReason of the error. No text of the error is kept, as it may hold a header value"]
+    F2 -->|"throws: out of reach, a header that cannot be sent, headers throws, a stop"| F3["no response, so unreachable, with reachReason of the error, of src/kinds/engines/http.js. No text of the error is kept, as it may hold a header value"]
     F2 --> F4["the response, and done, which aborts its own controller"]
-    R1["reachReason of an error"] --> R2{"the code of its cause, else its own code, is in the fixed list?"}
-    R2 -->|"yes"| R3["OK: the fixed reason of that code"]
-    R2 -->|"no"| R4["OK: undefined, so no reason. The message of the error is never read"]
     O1["ownHeaders of a message"] --> O2["accept application/json and text/event-stream, content-type application/json"]
     O2 --> O3{"initialize?"}
     O3 -->|"yes"| O4["MCP-Protocol-Version LEGACY_VERSION, and no session"]
     O3 -->|"no"| O5["MCP-Protocol-Version the era, Mcp-Session-Id when there is one, Mcp-Method in the 2026-07-28 era for a message with a method"]
-```
-
-The fixed list of `reachReason`, `REASONS`, gives one text for each group of codes:
-
-```mermaid
-flowchart TD
-    Q1["REASONS, by the code of the error"] --> Q2["UNABLE_TO_VERIFY_LEAF_SIGNATURE, SELF_SIGNED_CERT_IN_CHAIN, DEPTH_ZERO_SELF_SIGNED_CERT,<br/>UNABLE_TO_GET_ISSUER_CERT, UNABLE_TO_GET_ISSUER_CERT_LOCALLY, CERT_UNTRUSTED:<br/>the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)"]
-    Q1 --> Q3["CERT_HAS_EXPIRED, CERT_NOT_YET_VALID: the server's certificate has expired or is not valid yet"]
-    Q1 --> Q4["ERR_TLS_CERT_ALTNAME_INVALID, HOSTNAME_MISMATCH: the server's certificate is for another host name"]
-    Q1 --> Q5["ECONNREFUSED: the connection was refused"]
-    Q1 --> Q6["ENOTFOUND, EAI_AGAIN: the host name was not found"]
-    Q1 --> Q7["ETIMEDOUT, UND_ERR_CONNECT_TIMEOUT: the connection timed out"]
-    Q1 --> Q8["ECONNRESET, UND_ERR_SOCKET: the connection was closed by the other side"]
 ```
 
 ### headersFor and hide: the token

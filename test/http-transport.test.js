@@ -147,6 +147,17 @@ test('a header value that cannot be sent, a port that fetch refused and a closed
       baseUrl: `http://127.0.0.1:${port}/`, headers: {}, ...readRequest(GET), timeoutMs: 2000, maxBytes: 100,
     }), REACH, String(port));
   }
+  // A failure with a code of the fixed list of reachReason gives that reason too, for the doctor check, as a property
+  // that is not enumerable, so that no copy carries it; never the message of the error. Without a code, no reason.
+  const closed = await rawServer(reply('200 OK', [], 'ok'));
+  await closed.close();
+  const refused = await call(closed.port, GET);
+  assert.deepEqual(refused, REACH);
+  assert.equal(refused.reason, 'the connection was refused');
+  assert.deepEqual(Object.keys(refused), ['exitCode', 'stdout', 'stderr']);
+  assert.deepEqual({ ...refused }, REACH);
+  assert.equal(JSON.stringify(refused).includes('refused'), false);
+  assert.equal(Object.hasOwn(await call(server.port, GET, { headers: { authorization: 'Bearer a\nb' } }), 'reason'), false);
 });
 
 test('the encodings fetch decoded, the last first; an unknown one gives the body as it came; the limit counts decoded bytes', async (t) => {

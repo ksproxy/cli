@@ -40,6 +40,7 @@ const USER = 'proof-reader';
 const PASSWORD_VAR = 'CA_PROOF_PASSWORD';
 const PASSWORD = 'pw-PR00F-2b7c-unmistakable';
 const UNTRUSTED = 'UNABLE_TO_VERIFY_LEAF_SIGNATURE';
+const NOT_TRUSTED = "the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)";
 const PING_EVERY_MS = limits.pingEveryMs;
 
 const { caCert, cert, key: certKey } = caSigned('localhost');
@@ -178,7 +179,7 @@ const HTTP_KINDS = [
     target: basicTarget('elasticsearch'),
     secrets: BASIC,
     input: { method: 'GET', path: '/_cat/indices' },
-    refusedCheck: () => ({ ok: false, detail: 'could not connect' }),
+    refusedCheck: () => ({ ok: false, detail: `could not connect: ${NOT_TRUSTED}` }),
     trustedCheck: { ok: true, detail: 'cluster green' },
   },
   {
@@ -186,7 +187,7 @@ const HTTP_KINDS = [
     target: basicTarget('rabbitmq'),
     secrets: BASIC,
     input: { method: 'GET', path: '/api/queues/%2F' },
-    refusedCheck: () => ({ ok: false, detail: 'could not connect' }),
+    refusedCheck: () => ({ ok: false, detail: `could not connect: ${NOT_TRUSTED}` }),
     trustedCheck: { ok: true, detail: 'user monitoring' },
   },
 ];

@@ -153,10 +153,10 @@ export const SKIPPED = [
   ['http', 'gf-fwd80', ...REFUSED_CHANNEL],
   // docs/TUNNELS.md, with jumps: the forced command wins. web1 runs the jump to app1 and -W grafana:443 whatever the
   // route of mq-forced says, so its stream reaches grafana, whose certificate is not valid for the name mq.
-  // The check of a rabbitmq target says only "could not connect" when the TLS handshake fails; mq-tunnel, with the same
-  // jump and address through web1, opens.
-  ['mq', 'mq-forced', 'the service did not answer through the tunnel: could not connect (it reached grafana:443)',
-    'the service did not answer through the tunnel: could not connect'],
+  // The check of a rabbitmq target names the reason of the failed TLS handshake; mq-tunnel, with the same jump and
+  // address through web1, opens.
+  ['mq', 'mq-forced', "the service did not answer through the tunnel: could not connect: the server's certificate is for another host name (it reached grafana:443)",
+    "the service did not answer through the tunnel: could not connect: the server's certificate is for another host name"],
 ];
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -5,8 +5,9 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import {
-  LEGACY_VERSION, MODERN_VERSION, connectHttp, reachReason,
+  LEGACY_VERSION, MODERN_VERSION, connectHttp,
 } from '../src/kinds/engines/mcp-client.js';
+import { reachReason } from '../src/kinds/engines/http.js';
 import { ERROR_BODY, startHttpStandIn } from './fixtures/mcp-server.js';
 import { selfSigned } from './fixtures/self-signed.js';
 

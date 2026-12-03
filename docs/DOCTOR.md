@@ -65,6 +65,7 @@ The check is fixed by ksproxy. It is never taken from your `allow` rules, and it
 | `mcp` | The server starts and its tools are listed. A local server is never called; see [kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor). |
 
 - **A kind with no check of its own** is `OK` once it has opened.
+- **An `elasticsearch` or `rabbitmq` service that is not reached** is `could not connect`, followed by the reason when it is known: `the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`, `... has expired or is not valid yet`, `... is for another host name`, `the connection was refused`, `the host name was not found`, `the connection timed out` or `the connection was closed by the other side`. The reason is chosen by the code of the error, never by its message.
 - **Time limits.** Each target has its open time limit and then 30 seconds for the check, so a dead host does not hang the run.
 - **Ctrl-C** stops the run, closes what is open and exits 1.
 
