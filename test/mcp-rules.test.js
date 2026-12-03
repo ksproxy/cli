@@ -569,7 +569,18 @@ test('exportTools: a number that JSON rounded is hidden when it equals a secret 
   assert.ok(!JSON.stringify(rounded).includes('1234567890123456'), JSON.stringify(rounded));
   // Only a secret written as a decimal number counts; a secret of other text never hides a number by its value.
   assert.deepEqual(exportedSchema({ type: 'object', default: 16, enum: [1000, 0.5, -2, 7] }, ['0x10', ' 1e3', '.5', '-2', 'abc']), {
-    type: 'object', default: 16, enum: [1000, '[hidden]', '[hidden]', 7],
+    type: 'object', default: 16, enum: [1000, '0[hidden]', '[hidden]', 7],
+  });
+});
+
+test('exportTools: a secret number of fewer than 8 characters hides no number by its value, only by its text', () => {
+  // 00000042 is the number 42: hiding every 42 would tell the value of the secret.
+  assert.deepEqual(exportedSchema({ type: 'object', enum: [42, 7], maximum: 42, default: 0 }, ['00000042', '0000000000']), {
+    type: 'object', enum: [42, 7], maximum: 42, default: 0,
+  });
+  // The text match stays: a number whose text holds the secret is hidden.
+  assert.deepEqual(exportedSchema({ type: 'object', enum: [100000042, 12345678], maximum: 12345678 }, ['00000042', '12345678']), {
+    type: 'object', enum: ['1[hidden]', '[hidden]'],
   });
 });
 
@@ -585,6 +596,7 @@ test('exportTools: a number that holds a secret where the schema needs a number 
       pin: { type: 'integer', const: 20261128, examples: [{ at: 20261128 }] },
     },
     $defs: { enum: { maximum: 20261128, multipleOf: 2 } },
+    dependencies: { default: { maximum: 20261128 }, pin: ['default'] },
     items: [{ maxItems: 20261128 }, { maxItems: 3 }],
   };
   assert.deepEqual(exportedSchema(schema, [secret]), {
@@ -596,6 +608,7 @@ test('exportTools: a number that holds a secret where the schema needs a number 
       pin: { type: 'integer', const: '[hidden]', examples: [{ at: '[hidden]' }] },
     },
     $defs: { enum: { multipleOf: 2 } },
+    dependencies: { default: {}, pin: ['default'] },
     items: [{}, { maxItems: 3 }],
   });
 });

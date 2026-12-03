@@ -10906,7 +10906,7 @@ flowchart TD
 
 The one order for every text of the server that ksproxy clips: hide, clean, hide again, clip. The engine uses it for its own texts, and the kind for an error message, a link, a MIME type and a part type of an answer (`src/kinds/mcp/answer.js`) and for a description (`src/kinds/mcp/export.js`). A secret is hidden while it is whole, so the clip, which the agent can move by the length of its own arguments, never shows a piece of a secret that the server wrote whole. Nothing is dropped for being a start of a hidden text, at the end of the text or at the clip: the agent can make a server repeat a guess in an error message or a link, and such a drop told whether the guess starts a secret. A start of a secret that the server itself wrote is shown as it is.
 
-`stderrLines` gives the last lines of a local server's stderr (`stderrTail`), which only the owner's terminal shows (`tailLines` of the mcp kind), never the agent. It hides every hidden text in the whole text of the 64 KiB ring, cleans the whole text with its line ends kept (`cleanLines`; `\r\n` is one line end) and hides again, each hidden text also in its cleaned form, before it splits the text into lines. So a secret that spans lines, such as a key or a JSON credential written over several lines, also with `\r\n` or with a terminal escape inside it, is found whole. `dropCut` is used only there, on the whole cleaned text: at the start, where the ring may have cut a secret, and at the end, where the server may still be writing one. A character that the ring cut in two leaves replacement characters at the start; they are left out first, so the rest of the secret is still found. Two things can still show: a cut piece of 1 to 3 characters at either end, and the rest of a secret when the cut falls inside a terminal escape written inside that secret, as cleaning then leaves a piece of the escape in front of it.
+`stderrLines` gives the last lines of a local server's stderr (`stderrTail`), which only the owner's terminal shows (`tailLines` of the mcp kind), never the agent. It hides every hidden text in the whole text of the 64 KiB ring, cleans the whole text with its line ends kept (`cleanLines`; `\r\n` is one line end) and hides again, each hidden text also in its cleaned form, before it splits the text into lines. So a secret that spans lines, such as a key or a JSON credential written over several lines, also with `\r\n` or with a terminal escape inside it, is found whole. `dropCut` is used only there, on the whole cleaned text: at the start, where the ring may have cut a secret, and at the end, where the server may still be writing one. A character that the ring, or a server that stopped, cut in two leaves replacement characters at the start or the end; they are left out first, so the rest of the secret is still found. Three things can still show: a cut piece of 1 to 3 characters at either end; the rest of a secret when the cut falls inside a terminal escape written inside that secret, as cleaning then leaves a piece of the escape next to it; and a secret with a sequence inside it that starts with a single C1 control character (such as U+009B and then 0m), as cleaning takes out only that character.
 
 ```mermaid
 flowchart TD
@@ -10922,7 +10922,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    L1["stderrLines of the text of the ring, the hidden texts and count"] --> L2["replacement characters at the very start left out: a character that the ring cut in two"]
+    L1["stderrLines of the text of the ring, the hidden texts and count"] --> L2["replacement characters at the very start and the very end left out: a character that the ring or a server that stopped cut in two"]
     L2 --> L3["every hidden text hidden in the whole text, so a secret that spans lines is found"]
     L3 --> L6["cleanLines of the whole text: split at a newline or a carriage return and a newline, each line through cleanLine, joined by newlines"]
     L6 --> L9["forms: the hidden texts, and each as cleanLines gives it. Every form hidden again: cleaning can join the pieces of one"]
@@ -11890,7 +11890,7 @@ flowchart TD
     C8 -->|"no"| C7["a text hidden, a boolean or null as it is"]
     P1["placeOf a key in a place"] --> P2{"VALUES, or KEYWORDS and the key default, enum, const or examples?"}
     P2 -->|"yes"| P3["VALUES: data, at any depth"]
-    P2 -->|"no"| P4{"KEYWORDS and the key properties, patternProperties, defs, definitions or dependentSchemas?"}
+    P2 -->|"no"| P4{"KEYWORDS and the key properties, patternProperties, defs, definitions, dependentSchemas or dependencies?"}
     P4 -->|"yes"| P5["NAMES: its keys are names, its values schemas"]
     P4 -->|"no"| P6["KEYWORDS: a property named default is a schema, not data"]
     N1 --> N2["its text as JSON writes it: all of it hidden when the number is one of secretNumbers, else every hidden text hidden in it"]
@@ -11899,6 +11899,7 @@ flowchart TD
     N3 -->|"yes, in VALUES"| N5["that text, a string, in place of the number"]
     N3 -->|"yes, elsewhere"| N6["LEFT_OUT: the schema needs a number there, so the keyword or item goes"]
     S1["secretNumbers of the hidden texts"] --> S2["each one written as a decimal number, as Number reads it, when finite: a long one is rounded as JSON.parse rounds it"]
+    S2 --> S3["only a number whose JSON text has SHORT_NUMBER, 8, characters or more: 42 of the secret 00000042 would tell its value"]
 ```
 
 ### toolsFileText

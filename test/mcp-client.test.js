@@ -529,6 +529,15 @@ test('stderrTail hides a secret that spans lines, and drops one that the 64 KiB 
 
   // A server that stops while it writes a secret leaves its start at the end of stderr.
   assert.deepEqual(await failedTail('first\nkey: line-one-of-shop-key\nline-tw', hidden), ['first', 'key: ']);
+  // A server that stops inside a character of two bytes of a secret: the replacement character at the end is looked past.
+  const bytes = Buffer.concat([Buffer.from('first\nt=shop-t'), Buffer.from('\u00f6').subarray(0, 1)]).toString('base64');
+  const program = `process.stderr.write(Buffer.from('${bytes}', 'base64'), () => process.exit(3))`;
+  await assert.rejects(connectStdio({
+    argv: [process.execPath, '-e', program], env: ENV, cwd: process.cwd(), limitMs: 20000, hidden: ['shop-t\u00f6k\u00e9n-0123456789'],
+  }), (err) => {
+    assert.deepEqual(err.stderrTail(5), ['first', 't=']);
+    return true;
+  });
 });
 
 test('close: a server that exits when stdin closes is not signalled', async (t) => {

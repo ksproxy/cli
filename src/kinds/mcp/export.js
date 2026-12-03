@@ -63,15 +63,20 @@ const KEYWORDS = 'keywords';
 const NAMES = 'names';
 const VALUES = 'values';
 const VALUE_KEYS = ['default', 'enum', 'const', 'examples'];
-const NAME_KEYS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas'];
+const NAME_KEYS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies'];
 const LEFT_OUT = Symbol('left out');
 // A secret written as a decimal number, which a server may write in a schema as that number.
 const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
+// The fewest characters of the JSON text of a secret number, as SHORT_SECRET of start: a shorter one, such as 42 of
+// the secret 00000042, would be hidden wherever it is and so tell the value of the secret.
+const SHORT_NUMBER = 8;
+
 // The numbers that the secrets written as decimal numbers are, as JSON.parse reads them: a long one is rounded, and
-// its text then no longer holds the secret.
+// its text then no longer holds the secret. Only a number whose JSON text has SHORT_NUMBER characters or more counts.
 function secretNumbers(hidden) {
-  return hidden.filter((text) => DECIMAL.test(text)).map(Number).filter(Number.isFinite);
+  return hidden.filter((text) => DECIMAL.test(text)).map(Number)
+    .filter((value) => Number.isFinite(value) && JSON.stringify(value).length >= SHORT_NUMBER);
 }
 
 function placeOf(key, place) {
