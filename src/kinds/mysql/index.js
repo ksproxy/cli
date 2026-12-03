@@ -84,15 +84,17 @@ function checkClient(entry, where) {
 // Which client the program is, for its TLS options: the MariaDB client says MariaDB in its version, whatever its name
 // (the mysql of Debian is the MariaDB client), and any other is the MySQL client. Gives { family }, or { error, wayOut }.
 // The MariaDB client has no option that requires TLS without checking the certificate, so require is refused there;
-// through a tunnel (ctx.tunnel is given) verify cannot be used either, so that way out names only prefer.
+// through a tunnel (ctx.tunnel is given) verify cannot be used either, so that way out names only prefer. A prefer
+// target needs the family too, so its way out when the version cannot be read does not name prefer.
 export async function clientFamily(target, program, { env, signal, tunnel }) {
   const result = await runClient({
     program, words: ['--version'], env, timeoutMs: VERSION_MS, maxBytes: VERSION_MAX_BYTES, signal,
   });
   if (result.exitCode !== 0) {
+    const runs = `ksproxy reads the version of the client to choose its TLS options; check that ${program} runs`;
     return {
       error: `could not run ${program} --version`,
-      wayOut: `ksproxy reads the version of the client to choose its TLS options; check that ${program} runs, or set "tls" to "prefer"`,
+      wayOut: target.tls === 'prefer' ? runs : `${runs}, or set "tls" to "prefer"`,
     };
   }
   const family = result.stdout.includes('MariaDB') ? 'mariadb' : 'mysql';
@@ -105,14 +107,14 @@ export async function clientFamily(target, program, { env, signal, tunnel }) {
   return { family };
 }
 
-// The TLS options of a call: none for prefer, as before: the MySQL client then uses TLS when the server offers it, and
-// a MariaDB client before 11.4 does not try TLS at all. The MariaDB
-// client checks the certificate and the host name with --ssl-verify-server-cert, the MySQL client with
+// The TLS options of a call. For prefer the MySQL client gets none: it then uses TLS when the server offers it. The
+// MariaDB client gets TLS without a check, which goes on in plain text when the server offers no TLS: from 11.4 that
+// client requires TLS and checks the certificate when it gets no TLS option. The MariaDB client checks the certificate and the host name with --ssl-verify-server-cert, the MySQL client with
 // --ssl-mode=VERIFY_IDENTITY; both read the CA file from --ssl-ca: the caFile of the target, else the bundle of the
 // extra CAs (caBundle), which holds the default CAs of the process, the system's CAs and the extra ones, else none
 // and the client takes the CAs of this system. open never lets require reach the MariaDB client.
 function tlsArgs(target, caBundle) {
-  if (target.tls === 'prefer') return [];
+  if (target.tls === 'prefer') return target.family === 'mariadb' ? ['--ssl', '--skip-ssl-verify-server-cert'] : [];
   const file = target.caFile ?? caBundle ?? null;
   const ca = file === null ? [] : [`--ssl-ca=${file}`];
   if (target.family === 'mariadb') return ['--ssl', '--ssl-verify-server-cert', ...ca];
