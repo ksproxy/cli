@@ -7681,17 +7681,18 @@ The state folder hidden is the root, not the `stateDir` of the session, so a pat
 
 ## src/trust.js
 
-The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. The helpers: `readText` reads a file as UTF-8, `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, and `done` is the `WeakSet` of the `setDefaultCACertificates` functions already called. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
+The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. The helpers: `readCaText` reads an extra CA file as UTF-8, only a regular file, at most `MAX_CA_FILE_BYTES` (4 MiB) and one byte of it whatever size it says it has, refuses a file that gives that byte, and opens it without waiting so that a named pipe never blocks; it takes `fsModule` so that a test can give a file that grows; `FileProblem` is the error that gives its reason, `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, and `done` is the `WeakSet` of the `setDefaultCACertificates` functions already called. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
 
 ### readExtraCas and nameOf
 
 ```mermaid
 flowchart TD
-    R1["readExtraCas of entries, each written and path, and read, readText when not given"] --> R2["next entry, in order"]
+    R1["readExtraCas of entries, each written and path, and read, readCaText when not given"] --> R2["next entry, in order"]
     R2 --> R3{"its path already read?"}
     R3 -->|"yes, the same file named twice"| R12
     R3 -->|"no"| R4["read of the path"]
-    R4 -->|"throws, such as a missing file or a folder"| E1["THROWS TrustError: extra CA file WRITTEN: cannot be read"]
+    R4 -->|"throws a FileProblem, see readCaText"| E4["THROWS TrustError: extra CA file WRITTEN: and its reason,<br/>is not a regular file or is larger than 4 MiB"]
+    R4 -->|"throws anything else, such as a missing file"| E1["THROWS TrustError: extra CA file WRITTEN: cannot be read"]
     R4 -->|"OK"| R5["the blocks, BLOCK_RE: each BEGIN line of a sort that ends in CERTIFICATE, such as TRUSTED CERTIFICATE,<br/>up to the next END line of such a sort, else, with no END line first, up to the next BEGIN line of any sort or the end of the text"]
     R5 --> R6{"at least one block?"}
     R6 -->|"no, such as an empty file, or one that holds only a key or a request"| E2["THROWS TrustError: extra CA file WRITTEN: holds no certificate"]
@@ -7714,6 +7715,28 @@ flowchart TD
     N5 -->|"no"| N2{"one ATTRIBUTE=value a line, control characters escaped: a line starts with CN=?"}
     N2 -->|"yes"| N3["the rest of the first such line"]
     N2 -->|"no"| N4["the whole subject, its lines joined by a comma and a space"]
+```
+
+```mermaid
+flowchart TD
+    C1["readCaText of a file, and fsModule, node:fs unless a test gives its own"] --> C2["open it read only and without waiting, O_NONBLOCK,<br/>so a named pipe that no program writes never blocks"]
+    C2 -->|"throws, such as a missing file"| E1["THROWS that error: readExtraCas says cannot be read"]
+    C2 -->|"OK"| C3["fstat of the file opened"]
+    C3 --> C4{"a regular file?"}
+    C4 -->|"no, such as a folder, a named pipe or a device such as /dev/zero"| E2["FileProblem: is not a regular file"]
+    C4 -->|"yes"| C5["read into a buffer of MAX_CA_FILE_BYTES and one byte,<br/>whatever size the file says it has"]
+    C5 --> C6{"the read gave no more bytes?"}
+    C6 -->|"yes"| C7["the text of what was read, as UTF-8"]
+    C6 -->|"no"| C8{"more than MAX_CA_FILE_BYTES, 4 MiB, read so far?"}
+    C8 -->|"no"| C5
+    C8 -->|"yes"| E3["FileProblem: is larger than 4 MiB, nothing more read"]
+    C3 -->|"fstat throws"| E4["that error: readExtraCas says cannot be read"]
+    C5 -->|"throws"| E4
+    E2 --> C9["the file is closed in every case once it is open"]
+    E3 --> C9
+    E4 --> C9
+    C7 --> C9
+    C9 --> C10["THROWS the FileProblem or the error, else OK: the text"]
 ```
 
 The first file that fails stops it all: nothing is trusted from a list that holds a bad file. Since a block never runs past another begin line, a certificate that lost its END line is a block of its own that fails to parse, and the file is refused; read up to the END line of the next certificate, crypto would give the first one alone and drop the next without a word.
@@ -7779,8 +7802,8 @@ flowchart TD
 flowchart TD
     A1["applyExtraCas of entries, each written and path, and read, tlsModule, the real node:tls when not given, say and now"] --> A2{"no entry?"}
     A2 -->|"yes"| A3["OK: null, nothing read, said or set, and the system's CAs are not read"]
-    A2 -->|"no"| A4["readExtraCas of the entries with read, readText when not given"]
-    A4 -->|"throws a TrustError: a file that cannot be read, holds no certificate, or holds one that cannot be read"| E1["THROWS it: nothing said and nothing set"]
+    A2 -->|"no"| A4["readExtraCas of the entries with read, readCaText when not given"]
+    A4 -->|"throws a TrustError: a file that is not a regular file, is larger than 4 MiB, cannot be read, holds no certificate, or holds one that cannot be read"| E1["THROWS it: nothing said and nothing set"]
     A4 -->|"OK: the certificates, a file named twice read once, under the text first written"| A5["say each line of trustLines of the certificates and now, in order"]
     A5 --> A6["trustExtraCas of the certificates and tlsModule"]
     A6 -->|"throws a TrustError: a Node before 24.5.0, or a second call"| E2["THROWS it: the lines are said already, nothing set"]

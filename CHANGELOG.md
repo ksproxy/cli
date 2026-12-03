@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A call that ran while ksproxy was killed now has a line in the audit log.** A call that ran while `ksproxy start` or `ksproxy mcp` was killed left no line in the audit log, as the line was written when the call ended. A `call_start` entry is now written just before a call runs, with a `callId` that the entry at the end of the call also has, and `ksproxy log` shows `STARTED` for a call that has no end. A call that ends shows one line, as before; `start` prints nothing for a `call_start` and does not count it. See [docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md#the-audit-log-entries).
+- An extra CA file (`extraCaFiles`, `--extra-ca-file`) that is a named pipe no longer makes `start` and `doctor` wait for ever, with Ctrl-C unable to stop them, a device such as `/dev/zero` is no longer read without end, and a file larger than 4 MiB is refused after at most 4 MiB and one byte is read, whatever size it says it has. Such a file now stops them before any target opens, with `extra CA file <path>: is not a regular file` or `: is larger than 4 MiB`. A folder now gives `is not a regular file` instead of `cannot be read`.
 
 ## [0.11.0] - 2026-12-03
 
