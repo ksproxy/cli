@@ -13,7 +13,7 @@ function tmp() {
 }
 
 // The promise, or an error once ms have passed.
-function within(promise, ms, what) {
+function within(promise, what, ms) {
   let timer;
   const late = new Promise((resolve, reject) => {
     timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
@@ -67,13 +67,13 @@ test('commandLine gives a command line of at least 300 characters whole', async 
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   t.after(() => child.kill('SIGKILL'));
-  await within(new Promise((resolve) => { child.stdout.once('data', resolve); }), 10000, 'the process to start');
+  await within(new Promise((resolve) => { child.stdout.once('data', resolve); }), 'the process to start', 10000);
   const command = commandLine(child.pid);
   assert.ok(command.length >= 300, `${command.length} characters`);
   assert.ok(command.endsWith(` ${word}`), command);
   const exited = new Promise((resolve) => { child.once('exit', resolve); });
   child.kill('SIGTERM');
-  await within(exited, 10000, 'the process to end');
+  await within(exited, 'the process to end', 10000);
 });
 
 test('pidGone is true only when signal 0 fails with ESRCH', () => {
