@@ -116,3 +116,8 @@ test('a target with jumps may still use review', () => {
   };
   assert.equal(validateInventory(raw).ssh[0].review.reviewer, 'r');
 });
+
+test('a jump with a hop that starts with "-" is refused with the full text the owner sees', () => {
+  rejects(withJumps(['ssh -J a,-oProxyCommand=x web2']), /^ssh "app1": jumps\[0\]: a hop of -J may not start with "-"$/);
+  rejects(withJumps(['ssh -o ProxyJump=-x web2']), /^ssh "app1": jumps\[0\]: the value of ProxyJump may not start with "-"$/);
+});

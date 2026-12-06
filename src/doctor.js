@@ -4,23 +4,29 @@ import path from 'node:path';
 import { formatLogLine, formatSaidLine, logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
 import { hideSecrets } from './kinds/engines/http.js';
+import { credentialVariables } from './inventory.js';
+import { secretSources } from './secret-sources.js';
 import { KINDS } from './kinds/index.js';
 import {
-  STATE_FOLDER, ensureDir, inventoryPath, sessionDir, socketDir, withProject,
+  STATE_FOLDER, ensureDir, inventoryPath, projectOf, sessionDir, socketDir, withProject,
 } from './paths.js';
-import { everySecretFile, otherInventories, usedPorts } from './projects.js';
+import {
+  everyCredential, everySecretFile, otherInventories, usedPorts,
+} from './projects.js';
 import {
   LineStream, listenerProblem, loadProject, nameOf, parseAddresses, readTls, runningSession, tokenProblem,
 } from './start-many.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import {
-  checkRouteSockets, chooseTargets, closeTarget, credentialVariables, namesByKind, openFirstServers, openTarget, prepareTargets,
+  checkRouteSockets, chooseTargets, closeTarget, namesByKind, openFirstServers, openTarget, prepareTargets,
   routesOf, stopSignals, trustCas, withoutVariables,
 } from './start.js';
+import { makeTerminal } from './terminal.js';
 import { holdTunnel } from './tools.js';
 import { clip } from './text.js';
 import { tokenState } from './token.js';
 import { hasExpired, writeBundle } from './trust.js';
+import { vaultAccess } from './vault-access.js';
 
 // ksproxy doctor: the pre-checks of start, each one reported, then every target that start would open with the same
 // arguments, opened as start opens it, checked by the doctor hook of its kind when it has one, and closed again, one
@@ -50,8 +56,9 @@ function bindOnce(address, text) {
 }
 
 // The selection of one project as start makes it from the options, without the picker: the names of the kind flags,
-// by kind key, and each plain name added to every kind that holds a target of that name, a kind without a flag too;
-// with neither --all nor a name every target is chosen. Gives { selection } or { error }.
+// by kind key, and each plain name added to the kind that holds the target of that name, a kind without a flag too (a
+// name is used once in one inventory file, so a plain name means at most one target); with neither --all nor a name
+// every target is chosen. Gives { selection } or { error }.
 async function selectionOf(inventory, options, names, proc) {
   const named = namesByKind(options);
   for (const name of names) {
@@ -128,6 +135,9 @@ export async function doctor(plan, env, host) {
   const stopped = new Promise((resolve) => { wake = resolve; });
   // ctx.signal of each open, as start gives it: it fires when a stop is asked.
   const signals = stopSignals();
+  // One terminal for the run: doctor asks no question for a secret, only the passphrase of the store, and only on a
+  // terminal.
+  const terminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
   const requestStop = (why) => {
     if (stopping) return;
     stopping = true;
@@ -185,7 +195,7 @@ export async function doctor(plan, env, host) {
   // Every credential of the project, the target's own secrets and their hidden forms are hidden in each line, also in
   // a line the kind says through ctx.say, which goes with the other lines of the target, never clipped.
   const checkTarget = async (kind, t, {
-    stream, held, heldValues, ports, context, tunnel,
+    stream, lookup, heldValues, ports, context, tunnel,
   }) => {
     const { env: openEnv } = context;
     let hide = heldValues;
@@ -207,7 +217,7 @@ export async function doctor(plan, env, host) {
       return { ok: false, late: true };
     };
     const result = await openTarget(kind, t, {
-      held, ports, context: { ...context, signal: signals.signal(), say }, lifecycle, open, onOpened: () => {}, onSecrets, tunnel,
+      lookup: (name) => lookup(name, t.name), ports, context: { ...context, signal: signals.signal(), say }, lifecycle, open, onOpened: () => {}, onSecrets, tunnel,
     });
     if (result.skipped !== undefined) {
       // A failure of a first server names it: the text of ssh alone does not say which layer failed.
@@ -236,8 +246,8 @@ export async function doctor(plan, env, host) {
   // selected target in a temporary state folder, removed at the end. credentials are the variables of every loaded
   // inventory: no target gets any of them in its env. extraCas is what trustCas trusted, null without any extra CA:
   // its bundle for psql and mysql, the default CAs of before, the system's CAs and the extra ones, is written in the
-  // session folder of the temporary folder, and goes with it.
-  const checkProject = async (project, inventory, stream, credentials, extraCas) => {
+  // session folder of the temporary folder, and goes with it. vault is the store of the run: it is read, never made.
+  const checkProject = async (project, inventory, stream, credentials, extraCas, vault) => {
     const own = withProject(env, project);
     const held = new Map(credentialVariables(inventory).map((name) => [name, env[name]]));
     const heldValues = [...held.values()].filter((value) => typeof value === 'string');
@@ -257,6 +267,19 @@ export async function doctor(plan, env, host) {
     const { files, problem: secretFilesProblem } = everySecretFile(inventory, inventories);
     const ports = usedPorts(own, inventories);
     const bare = withoutVariables(own, credentials);
+    // A variable, the command of the inventory, then the store; never a question. A value found is hidden in every
+    // line of the project from then on, as a variable's value is. doctor never calls remember, the only user of say,
+    // so it gives none: it writes nothing to the store. The command gets no credential variable of any valid inventory
+    // file, of this project or of another one.
+    const commandEnv = withoutVariables(bare, everyCredential(own, inventories));
+    const sources = secretSources({
+      held, commands: inventory.secrets, commandEnv, vault, terminal, ask: false, signal: signals.signal(),
+    });
+    const lookup = async (name, about) => {
+      const got = await sources.lookup(name, about);
+      if (got.value !== undefined) heldValues.push(got.value);
+      return got;
+    };
     const routes = routesOf(inventory, selection);
     try {
       prepareTargets(selection, bare);
@@ -301,9 +324,14 @@ export async function doctor(plan, env, host) {
           secretFilesProblem,
           extraCaBundle,
           prepared: prepared.get(kind.key).get(t.name),
+          // ctx.login of a kind that logs in through the browser: the store and the terminal of the run, and no
+          // browser: doctor uses a remembered login, renews it, and never makes a new one.
+          login: {
+            vault, terminal, label: label(project), project: projectOf(own), browser: false, openBrowser: null,
+          },
         };
         await checkTarget(kind, t, {
-          stream, held, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
+          stream, lookup, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
         });
       }
     } finally {
@@ -329,6 +357,8 @@ export async function doctor(plan, env, host) {
     });
     const loadedInventories = inventories.filter((inventory) => inventory !== null);
     const credentials = loadedInventories.flatMap(credentialVariables);
+    // The store, and the keychain program it may run, get no credential variable of any valid inventory file.
+    const vault = vaultAccess({ env: withoutVariables(env, [...credentials, ...everyCredential(env)]), terminal });
     // The extra CA files of every loaded inventory and of --extra-ca-file, trusted once by the whole process, as a
     // start of several projects does. With any, one line on stdout with no project prefix: OK with the lines of what
     // is trusted, or FAIL with the error, which has no result (undefined, so not null), and then no target is checked.
@@ -351,7 +381,7 @@ export async function doctor(plan, env, host) {
     for (const [i, project] of projects.entries()) {
       if (stopping) break;
       if (inventories[i] !== null && !live[i] && trusted.error === undefined) {
-        await checkProject(project, inventories[i], streams[i], credentials, trusted.result);
+        await checkProject(project, inventories[i], streams[i], credentials, trusted.result, vault);
       }
     }
     if (stopping) report(proc.stdout, false, { target: 'doctor', message: `stopped: ${reason}` }, []);

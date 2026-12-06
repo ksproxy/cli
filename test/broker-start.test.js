@@ -311,7 +311,8 @@ test('a missing or empty variable, or an unreadable or empty token file, skips t
   await ready(run1);
   assert.match(run1.proc.stderr.text, /vlt +v1 +OPENING +token from VAULT_TEST_TOKEN\n[^\n]*vlt +v1 +SKIPPED +VAULT_TEST_TOKEN is not set\n/);
   assert.deepEqual(sessionOf(missing).targets.map((t) => t.kind), ['ssh']);
-  assert.equal(fs.existsSync(missing.callSocket), false);
+  // The call service starts when a brokered target is selected, also when none of them opened.
+  assert.ok(fs.statSync(missing.callSocket).isSocket());
   assert.equal(await stopWith(run1), 0);
 
   const empty = await vaultWorld({ extraEnv: { [TOKEN_VAR]: '' } });

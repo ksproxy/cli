@@ -262,6 +262,8 @@ session_end no kind | plain | 09:05:07 --   session    CLOSED          message f
 session_end no kind | verbose | 09:05:07 --   session    CLOSED          message for session_end
 session_end bogus | plain | 09:05:07 --   session    CLOSED          message for session_end
 session_end bogus | verbose | 09:05:07 --   session    CLOSED          message for session_end
+target_reconnect | plain | 09:05:07 ssh  web1       REOPEN          the owner asked to connect this target again
+target_reconnect | verbose | 09:05:07 ssh  web1       REOPEN          the owner asked to connect this target again
 lifecycle without a message | plain | 09:05:07 ssh  web1       UP
 lifecycle without a message | verbose | 09:05:07 ssh  web1       UP
 lifecycle with an unprintable message | plain | 09:05:07 kube lab        DOWN            a\u001bb

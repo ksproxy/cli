@@ -15,6 +15,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -24,6 +26,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -50,6 +55,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -59,6 +66,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -84,6 +94,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -93,6 +105,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -118,6 +133,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -127,6 +144,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -152,6 +172,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -161,6 +183,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -186,6 +211,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -195,6 +222,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -220,6 +250,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -229,6 +261,87 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
+
+Options:
+  -h, --help                                show this help
+  --version                                 show the version
+  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
+
+### reconnect without a target
+code: 2
+--- stdout
+--- stderr
+usage: ksproxy reconnect [--project NAME] TARGET
+Usage: ksproxy <command>
+
+Commands:
+  init [--project NAME]                     write a sample inventory (never overwrites)
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
+        [--extra-ca-file FILE]...
+                                            pick targets, open them, stay in the foreground
+  start ... --project a,b                   run several projects in one start
+  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
+                                            serve its projects over HTTP on the local network
+  doctor ... [NAME...]                      check each target start ... would open, then close it
+  status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
+  log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
+                                            show the last N log entries (default 50)
+  check [--project NAME]
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <name> <command...>
+                                            say whether a command would be allowed
+  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  token                                     show when the network token was made, expires and was last used
+  token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
+
+Options:
+  -h, --help                                show this help
+  --version                                 show the version
+  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
+
+### reconnect with two words
+code: 2
+--- stdout
+--- stderr
+usage: ksproxy reconnect [--project NAME] TARGET
+Usage: ksproxy <command>
+
+Commands:
+  init [--project NAME]                     write a sample inventory (never overwrites)
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
+        [--extra-ca-file FILE]...
+                                            pick targets, open them, stay in the foreground
+  start ... --project a,b                   run several projects in one start
+  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
+                                            serve its projects over HTTP on the local network
+  doctor ... [NAME...]                      check each target start ... would open, then close it
+  status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
+  log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
+                                            show the last N log entries (default 50)
+  check [--project NAME]
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <name> <command...>
+                                            say whether a command would be allowed
+  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  token                                     show when the network token was made, expires and was last used
+  token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -401,7 +514,7 @@ REFUSED: not on the allowlist for this target. Allowed: cat *; ls .... It was no
 ### check local bad ls
 code: 1
 --- stdout
-REFUSED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)
+REFUSED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)
 --- stderr
 
 ### check local broad ls
@@ -441,6 +554,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -450,6 +565,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -475,6 +593,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -484,6 +604,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -509,6 +632,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
   check [--project NAME]
@@ -518,6 +643,9 @@ Commands:
   mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -560,4 +688,194 @@ session pid <pid>, started 2026-11-20T00:00:00.000Z
   up    ssh   web1
   up    loc   infra
 --- stderr
+
+### list
+code: 0
+--- stdout
+project default
+  ssh
+    web1
+project empty
+  (no targets)
+project shop
+  kubernetes
+    lab
+  postgres
+    orders-db
+  mcp
+    cloudflare
+    jira
+--- stderr
+
+### list --project shop
+code: 0
+--- stdout
+project shop
+  kubernetes
+    lab
+  postgres
+    orders-db
+  mcp
+    cloudflare
+    jira
+--- stderr
+
+### list --project default
+code: 0
+--- stdout
+project default
+  ssh
+    web1
+--- stderr
+
+### list kube
+code: 0
+--- stdout
+project shop
+  kubernetes
+    lab
+--- stderr
+
+### list postgres
+code: 0
+--- stdout
+project shop
+  postgres
+    orders-db
+--- stderr
+
+### list mongo
+code: 0
+--- stdout
+no mongodb targets
+--- stderr
+
+### list db
+code: 2
+--- stdout
+--- stderr
+unknown kind: db
+Usage: ksproxy <command>
+
+Commands:
+  init [--project NAME]                     write a sample inventory (never overwrites)
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
+        [--extra-ca-file FILE]...
+                                            pick targets, open them, stay in the foreground
+  start ... --project a,b                   run several projects in one start
+  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
+                                            serve its projects over HTTP on the local network
+  doctor ... [NAME...]                      check each target start ... would open, then close it
+  status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
+  log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
+                                            show the last N log entries (default 50)
+  check [--project NAME]
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <name> <command...>
+                                            say whether a command would be allowed
+  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  token                                     show when the network token was made, expires and was last used
+  token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
+
+Options:
+  -h, --help                                show this help
+  --version                                 show the version
+  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
+
+### list ssh kube
+code: 2
+--- stdout
+--- stderr
+list takes at most one kind
+Usage: ksproxy <command>
+
+Commands:
+  init [--project NAME]                     write a sample inventory (never overwrites)
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
+        [--extra-ca-file FILE]...
+                                            pick targets, open them, stay in the foreground
+  start ... --project a,b                   run several projects in one start
+  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
+                                            serve its projects over HTTP on the local network
+  doctor ... [NAME...]                      check each target start ... would open, then close it
+  status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
+  log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
+                                            show the last N log entries (default 50)
+  check [--project NAME]
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <name> <command...>
+                                            say whether a command would be allowed
+  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  token                                     show when the network token was made, expires and was last used
+  token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
+
+Options:
+  -h, --help                                show this help
+  --version                                 show the version
+  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
+
+### list --all
+code: 2
+--- stdout
+--- stderr
+unknown option: --all
+Usage: ksproxy <command>
+
+Commands:
+  init [--project NAME]                     write a sample inventory (never overwrites)
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
+        [--extra-ca-file FILE]...
+                                            pick targets, open them, stay in the foreground
+  start ... --project a,b                   run several projects in one start
+  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
+                                            serve its projects over HTTP on the local network
+  doctor ... [NAME...]                      check each target start ... would open, then close it
+  status [--project NAME]                   show every live session and each target's state
+  list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
+  reconnect [--project NAME] TARGET         connect one target of the running start again
+  log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
+                                            show the last N log entries (default 50)
+  check [--project NAME]
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <name> <command...>
+                                            say whether a command would be allowed
+  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  token                                     show when the network token was made, expires and was last used
+  token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
+
+Options:
+  -h, --help                                show this help
+  --version                                 show the version
+  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
+
+### list --project nope
+code: 1
+--- stdout
+--- stderr
+inventory not found: <tmp>/cfg3/projects/nope.json; run: ksproxy init --project nope
+
+### list without an inventory
+code: 1
+--- stdout
+--- stderr
+no inventory — run: ksproxy init
 

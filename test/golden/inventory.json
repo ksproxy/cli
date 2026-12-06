@@ -15,7 +15,8 @@
     "kafka": [],
     "mcp": [],
     "reviewers": {},
-    "extraCaFiles": []
+    "extraCaFiles": [],
+    "secrets": {}
   },
   "full": {
     "ssh": [
@@ -82,7 +83,10 @@
           "accept": [
             "sure"
           ]
-        }
+        },
+        "fileRoots": [
+          "/srv/lab/config"
+        ]
       },
       {
         "kind": "kubernetes",
@@ -158,6 +162,7 @@
         "maxCalls": 50
       }
     },
-    "extraCaFiles": []
+    "extraCaFiles": [],
+    "secrets": {}
   }
 }

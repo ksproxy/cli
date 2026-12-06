@@ -3,21 +3,24 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
 import { sanitizeForTerminal } from './audit.js';
-import { InventoryError, loadInventory } from './inventory.js';
+import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
 import { liveListener, parseListen, startListener } from './listen.js';
 import {
   PROJECT_DEFAULT, initCommand, inventoryPath, sessionDir, withProject,
 } from './paths.js';
 import { checkbox } from './select.js';
+import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
 import {
-  chooseTargets, credentialVariables, namesByKind, start, trustCas, withoutVariables,
+  chooseTargets, namesByKind, start, trustCas, withoutVariables,
 } from './start.js';
+import { makeTerminal } from './terminal.js';
 import {
   expiryWarning, newToken, tokenPath, tokenState,
 } from './token.js';
 import { FileProblem, readLimitedFile } from './trust.js';
+import { vaultAccess } from './vault-access.js';
 
 // Several projects in one ksproxy start, and the network listener that serves them. Each project runs the start of
 // src/start.js, unchanged, with a stand-in process whose output lines carry the project's name; this module checks
@@ -263,31 +266,52 @@ export async function startMany(plan, env, host) {
   const show = (text) => proc.stdout.write(`${text}\n`);
 
   const wrappers = projects.map((project) => wrapProcess(proc, label(project)));
+  // One terminal and one store for every project: one question at a time for the whole process, on the real stderr,
+  // as a LineStream would hold a question that has no line end; and the passphrase of the store asked once. A command
+  // and a keychain program get no credential variable of any valid inventory file, of these projects or of another.
+  const allCredentials = loaded.inventories.flatMap(credentialVariables);
+  const sharedTerminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+  const sharedVault = vaultAccess({
+    env: withoutVariables(env, [...allCredentials, ...everyCredential(env)]), terminal: sharedTerminal,
+  });
   const stoppers = [];
   let stopping = false;
   let failed = false;
   let listenerStart = Promise.resolve(null);
+  let listenerOpened = false;
   let typed = null;
   let warnTimer = null;
   let readyCount = 0;
   let wake;
   const settled = new Promise((resolve) => { wake = resolve; });
+  // Every session is ready: only then may a reconnect of any session begin, so that none joins a question of another
+  // session's begin. Unlike settled, a session that ends never makes it come.
+  let allReady;
+  const everyReady = new Promise((resolve) => { allReady = resolve; });
 
   const closeListener = async () => {
     const listener = await listenerStart;
     if (listener !== null) await listener.close();
   };
-  // Stops every session with one close reason, after the listener is closed; only the first call does anything.
+  // Stops every session with one close reason; only the first call does anything. When a listener was opened, it is
+  // closed first; else every session is told in the same step, as relay tells them, with nothing awaited before. The
+  // shared terminal is not stopped here: each session stops it when it hears its stop, so a question it ends is never
+  // answered before every session was told. The listener opens only once every session is ready, and a ready session
+  // asks nothing more. A session calls this only after a step of its own run, never while startMany starts it, so
+  // every stopper is there.
   const stopAll = async (reason) => {
     if (stopping) return;
     stopping = true;
-    await closeListener();
+    if (listenerOpened) await closeListener();
     for (const stop of stoppers) stop(reason);
   };
+  // A signal reaches every session at once when no listener was opened: a question ended by the same signal, or by the
+  // Ctrl-C typed at it, gives its answer only after every session heard the stop. Else after the listener is closed.
   const relay = (name) => async (...args) => {
     stopping = true;
-    await closeListener();
+    if (listenerOpened) await closeListener();
     for (const wrapper of wrappers) wrapper.emit(name, ...args);
+    sharedTerminal.stop();
   };
   const handlers = RELAYED.map((name) => [name, relay(name)]);
   const streamErrors = ['stdout', 'stderr'].map((name) => [name, (err) => {
@@ -359,8 +383,30 @@ export async function startMany(plan, env, host) {
       warnTimer = setInterval(warn, limits.warnMs);
       warnTimer.unref();
       if (proc.stdin.isTTY) {
-        typed = readline.createInterface({ input: proc.stdin, terminal: false });
-        typed.on('line', onLine(bound));
+        const onTyped = onLine(bound);
+        const read = () => {
+          typed = readline.createInterface({ input: proc.stdin, terminal: false });
+          typed.on('line', onTyped);
+        };
+        read();
+        // The reader lends the input to the terminal: it is closed while a question, or a block of questions such as the
+        // passphrase of the store at a reconnect, takes the input, so that no byte of an answer reaches it as a line, and
+        // made again once the input is given back. Neither ever throws: a reader that cannot be made again is lost, and
+        // the answer of the question stands.
+        const lent = (fn) => () => {
+          try {
+            fn();
+          } catch {
+            typed = null;
+          }
+        };
+        sharedTerminal.lendInput({
+          stop: lent(() => {
+            typed.close();
+            typed = null;
+          }),
+          again: lent(read),
+        });
       }
       return listener;
     } catch (err) {
@@ -376,7 +422,10 @@ export async function startMany(plan, env, host) {
       const wrapper = wrappers[i];
       const ready = () => {
         readyCount += 1;
-        if (readyCount === projects.length) wake();
+        if (readyCount === projects.length) {
+          allReady();
+          wake();
+        }
       };
       return start(picked.chosen[i], withProject(env, project), {
         ...host,
@@ -384,9 +433,19 @@ export async function startMany(plan, env, host) {
         stop: stopped,
         secretFiles,
         ready,
+        everyReady,
         extraCasApplied: true,
         extraCaFiles: plan.extraCaFiles,
         extraCaResult: trusted.result,
+        terminal: sharedTerminal,
+        vault: sharedVault,
+        terminalLabel: label(project),
+        allCredentials,
+        // A session that begins to end on its own, before its clean-up: the run fails, and every other one is stopped.
+        ended: () => {
+          if (!stopping) failed = true;
+          stopAll(ANOTHER_STOPPED);
+        },
       }).catch((err) => {
         wrapper.stderr.write(`ksproxy: ${err.message}\n`);
         return 1;
@@ -402,6 +461,7 @@ export async function startMany(plan, env, host) {
     });
     await settled;
     if (!stopping && listen.length > 0) {
+      listenerOpened = true;
       listenerStart = openListener();
       const listener = await listenerStart;
       if (listener === null) {

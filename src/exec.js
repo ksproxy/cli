@@ -22,11 +22,16 @@ function lastBytes(size) {
 // tailBytes: keep the last tailBytes bytes of each stream, whatever maxBytes kept, as stdoutTail and stderrTail.
 // input: a string written whole to the child's standard input, a pipe that is then ended. Without it standard input
 // is /dev/null; with inherit it is the terminal and input is not used. Without them run behaves as it always did.
+// terminal: for a credential command that may ask a question; standard input and standard error are those of this
+// process, standard output is collected, and the child stays in this process group, as a child in its own group cannot
+// read the terminal (and Ctrl-C reaches it with ksproxy); inherit and input are not used then. The result gains
+// stdoutBuffer, the bytes kept, in this mode. keepStdout: the result gains stdoutBuffer without terminal too, for a
+// credential command run without the terminal; nothing else changes with it.
 // cutOff is true when the grace period after the exit ended with a stream still open (a child of the program still
 // writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
   timeoutMs = 60000, maxBytes = 262144, env = process.env, inherit = false, cwd, graceMs = 500, signal, stopAtLimit = false,
-  tailBytes = 0, input,
+  tailBytes = 0, input, terminal = false, keepStdout = false,
 } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -55,7 +60,7 @@ export function run(file, args, {
       if (settled) return;
       settled = true;
       if (onAbort !== null) signal.removeEventListener('abort', onAbort);
-      if (!inherit && child && Number.isInteger(child.pid)) {
+      if (grouped && child && Number.isInteger(child.pid)) {
         try {
           process.kill(-child.pid, 'SIGKILL');
         } catch {
@@ -69,12 +74,16 @@ export function run(file, args, {
       resolve(result);
     };
 
-    const piped = !inherit && typeof input === 'string';
+    // shared: the whole terminal. grouped: the child's own process group, with every stream piped or ignored.
+    const shared = inherit && !terminal;
+    const grouped = !inherit && !terminal;
+    const piped = grouped && typeof input === 'string';
+    let stdio = [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'];
+    if (terminal) stdio = ['inherit', 'pipe', 'inherit'];
+    else if (shared) stdio = 'inherit';
     let child;
     try {
-      child = spawn(file, args, {
-        env, cwd, stdio: inherit ? 'inherit' : [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: !inherit,
-      });
+      child = spawn(file, args, { env, cwd, stdio, detached: grouped });
     } catch (err) {
       result.spawnError = err.message;
       finish();
@@ -99,7 +108,7 @@ export function run(file, args, {
       }
     };
     const signalChild = (signal) => {
-      if (inherit) {
+      if (!grouped) {
         child.kill(signal);
         return;
       }
@@ -111,7 +120,9 @@ export function run(file, args, {
     };
 
     const collectOutput = () => {
-      result.stdout = Buffer.concat(chunks.stdout).toString('utf8');
+      const stdout = Buffer.concat(chunks.stdout);
+      result.stdout = stdout.toString('utf8');
+      if (terminal || keepStdout) result.stdoutBuffer = stdout;
       result.stderr = Buffer.concat(chunks.stderr).toString('utf8');
       result.stdoutTail = tails?.stdout.bytes() ?? null;
       result.stderrTail = tails?.stderr.bytes() ?? null;
@@ -125,15 +136,16 @@ export function run(file, args, {
         finish();
       }
     };
-    if (!inherit) {
-      for (const [name, stream] of [['stdout', child.stdout], ['stderr', child.stderr]]) {
-        open += 1;
-        stream.on('data', collect(name));
-        stream.on('close', () => {
-          open -= 1;
-          maybeDone();
-        });
-      }
+    let streams = [];
+    if (terminal) streams = [['stdout', child.stdout]];
+    else if (grouped) streams = [['stdout', child.stdout], ['stderr', child.stderr]];
+    for (const [name, stream] of streams) {
+      open += 1;
+      stream.on('data', collect(name));
+      stream.on('close', () => {
+        open -= 1;
+        maybeDone();
+      });
     }
 
     if (signal !== undefined) {
@@ -156,17 +168,16 @@ export function run(file, args, {
       result.exitCode = code;
       result.signal = signal;
       exited = true;
-      if (inherit) return;
+      if (shared) return;
       graceTimer = setTimeout(() => {
         result.cutOff = true;
-        child.stdout.destroy();
-        child.stderr.destroy();
+        for (const [, stream] of streams) stream.destroy();
         collectOutput();
         finish();
       }, graceMs);
       maybeDone();
     });
-    if (inherit) {
+    if (shared) {
       child.on('close', () => {
         collectOutput();
         finish();

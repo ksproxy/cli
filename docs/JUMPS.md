@@ -46,7 +46,7 @@ ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o LogLevel=ERROR -o ConnectTime
 | Count | 1 to 5 jumps on an ssh target. |
 | Characters | Plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes and no `~`. |
 | First word | `ssh`. |
-| Options | `-i`, `-p`, `-l`, `-o` and `-J`, each followed by its value as a separate word. `-p2222` and other flags are refused. |
+| Options | `-i`, `-p`, `-l`, `-o` and `-J`, each followed by its value as a separate word. `-p2222` and other flags are refused. Neither the login nor the host of a hop of `-J` or `ProxyJump` may start with `-`: `-J a,-x` and `-o ProxyJump=a@-x` are refused. |
 | `-o` settings | `Port`, `User`, `IdentityFile`, `IdentitiesOnly`, `StrictHostKeyChecking`, `UserKnownHostsFile`, `HostKeyAlias`, `ConnectTimeout`, `AddressFamily`, `LogLevel`, `ServerAliveInterval`, `ServerAliveCountMax`, `ProxyJump`, `Compression`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, `KexAlgorithms`, `Ciphers`, `MACs`, `PreferredAuthentications`. Written as `-o Key=Value`. |
 | Server | One word after the options, such as `opsuser@192.0.2.10`. Nothing may follow it. |
 | Rules | The target needs a list of rules. `"allow": "any"` is an error. |

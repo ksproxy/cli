@@ -4,7 +4,7 @@ import {
   clock, formatLogLine, logOptionsFor, readAuditEntries, rotatedLogs, sanitizeForTerminal,
 } from './audit.js';
 import { allowWarnings } from './allowlist.js';
-import { absolutePath } from './checks.js';
+import { NAME_RE, absolutePath, isObject } from './checks.js';
 import { doctor } from './doctor.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
@@ -12,17 +12,22 @@ import {
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
 } from './kinds/index.js';
+import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import { listenerLines } from './listen-status.js';
 import { serve, SERVER_INFO } from './mcp.js';
+import { reconnectCommand } from './reconnect-cli.js';
+import { secretsCommand } from './secrets-cli.js';
 import {
   PROJECT_DEFAULT, PROJECT_RE, PROJECT_RULE, auditLogPath, ensureDir, initCommand, inventoryPath, logDir, projectOf,
   projectsDir, rootStateDir, startCommand, withProject, writeFileAtomic,
 } from './paths.js';
 import {
-  everySecretFile, liveSessions, otherInventories, usedPorts,
+  everyCredential, everySecretFile, liveSessions, otherInventories, usedPorts,
 } from './projects.js';
-import { start } from './start.js';
+import { start, withoutVariables } from './start.js';
 import { startMany } from './start-many.js';
+import { makeTerminal } from './terminal.js';
+import { vaultAccess } from './vault-access.js';
 import {
   revokeToken, tokenLines, tokenPath, tokenState,
 } from './token.js';
@@ -41,6 +46,8 @@ const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
 // The commands that take the arguments of start, a list of projects among them.
 const START_LIKE = ['start', 'doctor'];
+// The reconnect line of the usage.
+const RECONNECT_USAGE_LINE = `${'  reconnect [--project NAME] TARGET'.padEnd(DESCRIPTION_INDENT.length)}connect one target of the running start again`;
 const NAMES_OF_ONE = 'target names belong to one project; use them with a single --project';
 
 // The start line of the usage, from the list of kinds: the flag of each kind that is not brokered, then --all and
@@ -79,6 +86,8 @@ ${START_LISTEN_USAGE}
 ${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
 ${DOCTOR_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
+  list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
+${RECONNECT_USAGE_LINE}
   log [-n N] [--denied] [--json] [--from ADDRESS] ${PROJECT_USAGE}
 ${DESCRIPTION_INDENT}show the last N log entries (default 50)
 ${checkUsage()}
@@ -86,6 +95,9 @@ ${DESCRIPTION_INDENT}say whether a command would be allowed
   mcp ${PROJECT_USAGE}                      run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
+  secrets                                   list the names that the store remembers
+  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets forget NAME                       forget the remembered value of NAME
 
 Options:
   -h, --help                                show this help
@@ -117,8 +129,11 @@ function oldDefaultProject(env) {
 // start with a dash are looked at: the words after the kind are the command being checked. The name default is the
 // default inventory, as no flag is, for every command, unless an old project of that name is still there: with env,
 // a given default is then refused. With list (start) the value may be a comma-separated list of names, none twice, and
-// projects gives them in order; any other command refuses a list.
-export function takeProject(args, { beforeKind = false, list = false, env = null } = {}) {
+// projects gives them in order; any other command refuses a list. With named (list) the result also says whether the
+// flag was given, so that no flag and default, which both give null, can be told apart.
+export function takeProject(args, {
+  beforeKind = false, list = false, env = null, named = false,
+} = {}) {
   let projects = [null];
   let given = false;
   const rest = [];
@@ -144,7 +159,8 @@ export function takeProject(args, { beforeKind = false, list = false, env = null
     given = true;
     projects = names.map((name) => (name === PROJECT_DEFAULT ? null : name));
   }
-  return list ? { project: projects[0], projects, rest } : { project: projects[0], rest };
+  const taken = list ? { project: projects[0], projects, rest } : { project: projects[0], rest };
+  return named ? { ...taken, named: given } : taken;
 }
 
 // The start options that take a value: --listen, given once per address, the two TLS files, given once each, and
@@ -351,18 +367,63 @@ function init(env, { out }) {
   return 0;
 }
 
+// The entries of session.selected, the whole selection of start in its order, when it is a list of { kind, name } with a
+// known kind and a name that passes NAME_RE; else null. A value of the file is never trusted: anything else is ignored.
+// A kind and name that the list holds twice keep their first place: the repeat is dropped.
+function selectionOf(session) {
+  const { selected } = session;
+  const valid = Array.isArray(selected) && selected.every((entry) => isObject(entry)
+    && kindByKey(entry.kind) !== undefined && typeof entry.name === 'string' && NAME_RE.test(entry.name));
+  if (!valid) return null;
+  const seen = new Set();
+  return selected.filter(({ kind, name }) => {
+    const key = `${kind}:${name}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// What each line of status is about, in order: { target } for a record of session.targets, { skipped: { kind, name } }
+// for a selected target without a record. With a valid selection the order is the selection's, and a record that it does
+// not name comes last; without one it is the order of session.targets.
+function lineSubjects(session) {
+  const selection = selectionOf(session);
+  if (selection === null) return session.targets.map((target) => ({ target }));
+  const records = new Map();
+  for (const target of session.targets) {
+    const key = `${target.kind}:${target.name}`;
+    if (!records.has(key)) records.set(key, target);
+  }
+  const named = selection.map((entry) => {
+    const target = records.get(`${entry.kind}:${entry.name}`);
+    return target === undefined ? { skipped: entry } : { target };
+  });
+  const used = new Set(named.map((item) => item.target));
+  return [...named, ...session.targets.filter((t) => !used.has(t)).map((target) => ({ target }))];
+}
+
+// The state column: 6 characters wide, and a longer state (connecting, skipped) keeps one space after it.
+const stateCell = (state) => (state.length > 6 ? `${state} ` : state.padEnd(6));
+
 // The lines of one live session and whether each of its targets is up, or null when its file is malformed: a target
-// whose state cannot be found, or whose state is not a text. Such a session is left out, as one that is not live.
+// whose state cannot be found, or whose state is not a text. Such a session is left out, as one that is not live. A
+// selected target without a record is skipped: it has a line and does not change up.
 async function sessionLines({ project, session, env }) {
   const lines = [`${project === null ? '' : `project ${project}: `}session pid ${session.pid}, started ${session.startedAt}`];
   let up = true;
   try {
-    for (const target of session.targets) {
+    for (const { target, skipped } of lineSubjects(session)) {
+      if (skipped !== undefined) {
+        lines.push(`  ${stateCell('skipped')}${kindByKey(skipped.kind).label.padEnd(6)}${skipped.name}`);
+        continue;
+      }
       const state = await targetState(target, env);
       if (typeof state !== 'string') return null;
       if (state !== 'up') up = false;
       const label = kindByKey(target.kind)?.label ?? '--';
-      lines.push(`  ${state.padEnd(6)}${label.padEnd(6)}${target.name}`);
+      const refused = state === 'down' && target.state === 'down' && REFUSED_REASONS.includes(target.reason);
+      lines.push(`  ${stateCell(state)}${label.padEnd(6)}${target.name}${refused ? `: ${target.reason}` : ''}`);
     }
   } catch {
     return null;
@@ -389,6 +450,67 @@ async function status(env, { out }) {
   }
   for (const line of listenerLines(env)) out(line);
   return shown.every((block) => block.up) ? 0 : 1;
+}
+
+const NO_INVENTORY = 'no inventory \u2014 run: ksproxy init';
+
+// The names of the project files in projects/, sorted: each file NAME.json whose NAME passes the project rule, but not
+// default, which means inventory.json. problem is a text when the folder cannot be read, else null; a folder that is
+// missing, or is a file, holds no project.
+function projectFileNames(env) {
+  const folder = projectsDir(env);
+  try {
+    const names = fs.readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length))
+      .filter((name) => PROJECT_RE.test(name) && name !== PROJECT_DEFAULT).sort();
+    return { names, problem: null };
+  } catch (e) {
+    return { names: [], problem: ['ENOENT', 'ENOTDIR'].includes(e.code) ? null : `cannot read ${folder}: ${e.message}` };
+  }
+}
+
+// The lines of one project: its name, then each kind that has targets (only, when it is not null, is the one kind to
+// show) with the names of its targets. A project without any target shows (no targets) when no kind is asked for, and
+// no line when one is.
+function projectLines(name, inventory, only) {
+  const kinds = KINDS.filter((kind) => (only === null || kind === only) && inventory[kind.key].length > 0);
+  if (kinds.length === 0) return only === null ? [`project ${name}`, '  (no targets)'] : [];
+  return [`project ${name}`, ...kinds.flatMap((kind) => [`  ${kind.key}`, ...inventory[kind.key].map((target) => `    ${target.name}`)])];
+}
+
+// ksproxy list: the targets that the inventory files define, by project and kind, read from the files alone. taken is
+// what takeProject gave with named: the given project, or the default and every project file. Exit 1 when no file
+// exists or a file or the folder cannot be read; 2 for a word that is no kind, a second word or an option.
+function list(taken, env, ctx) {
+  const { out, err } = ctx;
+  const option = taken.rest.find((arg) => arg.startsWith('-'));
+  if (option !== undefined) return usageError(ctx, `unknown option: ${option}`);
+  if (taken.rest.length > 1) return usageError(ctx, 'list takes at most one kind');
+  const [word] = taken.rest;
+  // The key of a kind, or the word that check takes.
+  const only = word === undefined ? null : (kindByKey(word) ?? kindByCliName(word));
+  if (only === undefined) return usageError(ctx, `unknown kind: ${word}`);
+  const found = taken.named ? { names: [], problem: null } : projectFileNames(env);
+  const sources = taken.named ? [taken.project] : [...(fs.existsSync(inventoryPath(env)) ? [null] : []), ...found.names];
+  if (sources.length === 0 && found.problem === null) {
+    err(NO_INVENTORY);
+    return 1;
+  }
+  let failed = found.problem !== null;
+  if (failed) err(found.problem);
+  let shown = 0;
+  for (const project of sources) {
+    const own = withProject(env, project);
+    try {
+      const lines = projectLines(project ?? PROJECT_DEFAULT, loadInventory(inventoryPath(own), initCommand(own)), only);
+      for (const line of lines) out(line);
+      if (lines.length > 0) shown += 1;
+    } catch (e) {
+      err(taken.named ? e.message : `project ${project ?? PROJECT_DEFAULT}: ${e.message}`);
+      failed = true;
+    }
+  }
+  if (only !== null && shown === 0 && !failed) out(`no ${only.key} targets`);
+  return failed ? 1 : 0;
 }
 
 function check(args, env, ctx) {
@@ -495,7 +617,18 @@ export async function main(argv, env = process.env, host = {}) {
     return 0;
   }
   if (command === 'token') return token(args, withProject(env, null), ctx);
-  const taken = takeProject(args, { beforeKind: command === 'check', list: START_LIKE.includes(command), env });
+  if (command === 'secrets') {
+    const secretsEnv = withProject(env, null);
+    const terminal = host.terminal ?? makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+    // The store, and the keychain program it runs, get no credential variable of any valid inventory file.
+    const vault = host.vault ?? vaultAccess({
+      env: withoutVariables(secretsEnv, everyCredential(secretsEnv)), terminal,
+    });
+    return secretsCommand(args, { ...ctx, usage: (message) => usageError(ctx, message) }, { terminal, vault });
+  }
+  const taken = takeProject(args, {
+    beforeKind: command === 'check', list: START_LIKE.includes(command), env, named: command === 'list' || command === 'reconnect',
+  });
   if (taken.error) return usageError(ctx, taken.error);
   const projectEnv = withProject(env, taken.project);
   switch (command) {
@@ -518,6 +651,10 @@ export async function main(argv, env = process.env, host = {}) {
     }
     case 'status':
       return status(projectEnv, ctx);
+    case 'list':
+      return list(taken, withProject(env, null), ctx);
+    case 'reconnect':
+      return reconnectCommand(taken, withProject(env, null), { ...ctx, usage: (message) => usageError(ctx, message) }, { openBrowser: host.openBrowser });
     case 'log': {
       const parsed = parseLogArgs(taken.rest);
       if (parsed.error) return usageError(ctx, parsed.error);

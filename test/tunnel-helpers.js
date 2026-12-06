@@ -57,7 +57,7 @@ export function openOf(kind, t, s, extra = {}) {
   const opened = [];
   const secretsSeen = [];
   const run = openTarget(kind, t, {
-    held: new Map([['TVS_TOKEN', SECRETS.TVS_TOKEN]]),
+    lookup: async (name) => (name === 'TVS_TOKEN' ? { value: SECRETS.TVS_TOKEN } : { error: `${name} is not set` }),
     ports: { used: new Map(), unreadable: null },
     context: { env: s.env, signal: extra.signal ?? new AbortController().signal, say: () => {} },
     lifecycle: (entry) => lines.push(`${entry.event} ${entry.message ?? ''}`.trim()),

@@ -52,6 +52,66 @@
     "message": "inventory: extraCaFiles[1]: names the same file as extraCaFiles[0]"
   },
   {
+    "label": "secrets an array",
+    "message": "inventory: secrets: must be an object"
+  },
+  {
+    "label": "secrets a string",
+    "message": "inventory: secrets: must be an object"
+  },
+  {
+    "label": "secrets a key in lower case",
+    "message": "inventory: secrets: a key must be the name of an environment variable (capitals, digits and \"_\") that does not start with KSPROXY_"
+  },
+  {
+    "label": "secrets a key the session needs",
+    "message": "inventory: secrets: PATH: PATH is a variable the session needs; name a variable that must hold only the secret"
+  },
+  {
+    "label": "secrets an entry an array",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: must be an object"
+  },
+  {
+    "label": "secrets an entry with a shell",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: unknown key \"shell\""
+  },
+  {
+    "label": "secrets command missing",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: must be a list of 1 to 32 non-empty strings"
+  },
+  {
+    "label": "secrets command empty",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: must be a list of 1 to 32 non-empty strings"
+  },
+  {
+    "label": "secrets command of 33 words",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: must be a list of 1 to 32 non-empty strings"
+  },
+  {
+    "label": "secrets command with an empty word",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: must be a list of 1 to 32 non-empty strings"
+  },
+  {
+    "label": "secrets command with a number",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: must be a list of 1 to 32 non-empty strings"
+  },
+  {
+    "label": "secrets command with a NUL character",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: must be a list of 1 to 32 non-empty strings"
+  },
+  {
+    "label": "secrets program ./op",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: the program must be a name found on PATH or an absolute path"
+  },
+  {
+    "label": "secrets program bin/op",
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: command: the program must be a name found on PATH or an absolute path"
+  },
+  {
+    "label": "secrets a name nobody uses",
+    "message": "inventory: secrets: OTHER_TOKEN: no target or reviewer uses it"
+  },
+  {
     "label": "ssh entry a string",
     "message": "ssh #0: must be an object"
   },
@@ -418,6 +478,30 @@
   {
     "label": "kubernetes manifestRoots item a number",
     "message": "kubernetes \"lab\": manifestRoots[0]: must be a non-empty path"
+  },
+  {
+    "label": "kubernetes fileRoots a string",
+    "message": "kubernetes \"lab\": fileRoots: must be an array"
+  },
+  {
+    "label": "kubernetes fileRoots item relative",
+    "message": "kubernetes \"lab\": fileRoots[1]: must be an absolute path or start with \"~/\""
+  },
+  {
+    "label": "kubernetes fileRoots item empty",
+    "message": "kubernetes \"lab\": fileRoots[0]: must be a non-empty path"
+  },
+  {
+    "label": "kubernetes fileRoots item a number",
+    "message": "kubernetes \"lab\": fileRoots[0]: must be a non-empty path"
+  },
+  {
+    "label": "ssh fileRoots a string",
+    "message": "ssh \"web1\": fileRoots: must be an array"
+  },
+  {
+    "label": "local fileRoots item relative",
+    "message": "local \"infra\": fileRoots[0]: must be an absolute path or start with \"~/\""
   },
   {
     "label": "kubernetes allow a string other than any",

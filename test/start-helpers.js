@@ -168,7 +168,8 @@ export async function makeWorld({
     const [proxyPort, localPort] = await freePorts(2);
     kube.push({
       name: 'lab', kubeconfig, proxyPort, description: 'lab cluster', allow: ['get ...'], ...k,
-      ...(k.tunnel ? { tunnel: { host: 'tunhost', localPort, remote: '127.0.0.1:6443' } } : {}),
+      // A tunnel given as an object adds its fields, such as identityFile, to the tunnel of the world.
+      ...(k.tunnel ? { tunnel: { host: 'tunhost', localPort, remote: '127.0.0.1:6443', ...k.tunnel } } : {}),
     });
   }
   fs.writeFileSync(path.join(configDir, 'inventory.json'), JSON.stringify({ ssh, kubernetes: kube, local: localEntries }));

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   ACK_LINE, CALL_FAILED, GO_LINE, MAX_ACK_WAIT_MS, MAX_ANSWER_BYTES, MAX_CALL_BYTES, MAX_CONNECTIONS, STOP_GO_WAIT_MS, askCall, callRefusal,
   callSocketOpen, sendAndClose, startCallServer,
@@ -797,4 +799,42 @@ test('with acks, a caller that was frozen past its limit reads the acknowledgeme
     assert.deepEqual(await askCall(socket, call(), 200, 'vault', { acks: true }), notSent(CALL_FAILED.timedOut, 'session did not answer'));
   });
   assert.equal(after.includes(GO_LINE), false);
+});
+
+// Runs test/fixtures/broker-child.js and gives { code, out } once the child ends BY ITSELF; a child that is still running
+// after waitMs is killed and gives code null. The child is also ended when the test ends.
+function runChild(t, scenario, waitMs) {
+  const script = fileURLToPath(new URL('./fixtures/broker-child.js', import.meta.url));
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [script, path.join(tmp(), 'call-sock'), scenario], { stdio: ['ignore', 'pipe', 'inherit'] });
+    t.after(() => child.kill('SIGKILL'));
+    let out = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    const killer = setTimeout(() => child.kill('SIGKILL'), waitMs);
+    child.on('close', (code) => {
+      clearTimeout(killer);
+      resolve({ code, out });
+    });
+  });
+}
+
+test('after close() and a call that settles later, no timer of the server is left: the process ends by itself', { timeout: 30000 }, async (t) => {
+  assert.deepEqual(await runChild(t, 'close', 10000), { code: 0, out: 'done\n' });
+});
+
+test('after the client left and a call that settles later, no timer of the server is left: the process ends by itself', { timeout: 30000 }, async (t) => {
+  assert.deepEqual(await runChild(t, 'leave', 10000), { code: 0, out: 'done\n' });
+});
+
+test('sendAndClose of a connection that is already destroyed writes nothing, starts no timer and listens to nothing', () => {
+  const used = [];
+  const conn = {
+    destroyed: true,
+    on: (name) => used.push(`on ${name}`),
+    end: () => used.push('end'),
+    destroy: () => used.push('destroy'),
+  };
+  sendAndClose(conn, 'line\n', 60000);
+  assert.deepEqual(used, []);
 });

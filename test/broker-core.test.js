@@ -105,6 +105,80 @@ test('the forms a kind gives are hidden with the values, leave the read limit as
   }
 });
 
+test('the texts a kind names in hiddenNow at the call are hidden too, after hiddenForms, and never reach the log', async () => {
+  const LATER = `later-${'L'.repeat(40)}-unmistakable`;
+  const live = { hidden: [] };
+  const opened = { kind: 'probe', target, live };
+  const asked = [];
+  calls.set('probe:p1', { target, secrets: { TOK: TOKEN }, opened });
+  probe.hiddenNow = (given) => {
+    asked.push(given);
+    return given.live.hidden;
+  };
+  try {
+    state.perform = () => ({ exitCode: 0, stdout: `${LATER} and ${TOKEN}`, stderr: '' });
+    assert.equal(stdoutOf((await ask()).text), `${LATER} and [hidden]`);
+    // A text the kind got after the open, such as a renewed token, is hidden from the next call on.
+    live.hidden.push(LATER);
+    assert.equal(stdoutOf((await ask()).text), '[hidden] and [hidden]');
+    // It is asked before the call, for the read limit, and again once perform came back, for the hiding.
+    assert.deepEqual(asked, [opened, opened, opened, opened]);
+    assert.ok(!fs.readFileSync(path.join(root, 'st', 'logs', 'audit.log'), 'utf8').includes('later-'));
+  } finally {
+    delete probe.hiddenNow;
+    calls.set('probe:p1', { target, secrets: { TOK: TOKEN } });
+  }
+});
+
+test('a text that hiddenNow gains while perform runs, such as a token renewed for the call, is hidden in its answer', async () => {
+  const DURING = `during-${'D'.repeat(40)}-unmistakable`;
+  const live = { hidden: [] };
+  const opened = { kind: 'probe', target, live };
+  calls.set('probe:p1', { target, secrets: { TOK: TOKEN }, opened });
+  probe.hiddenNow = (given) => given.live.hidden;
+  try {
+    state.perform = () => {
+      live.hidden.push(DURING);
+      return { exitCode: 0, stdout: `${DURING} and ${TOKEN}`, stderr: `${JSON.stringify(DURING)}` };
+    };
+    const answer = await ask();
+    assert.equal(stdoutOf(answer.text), '[hidden] and [hidden]');
+    assert.ok(!answer.text.includes('during-'), answer.text);
+    assert.ok(!fs.readFileSync(path.join(root, 'st', 'logs', 'audit.log'), 'utf8').includes('during-'));
+  } finally {
+    delete probe.hiddenNow;
+    calls.set('probe:p1', { target, secrets: { TOK: TOKEN } });
+  }
+});
+
+test('the read limit after a call stays the one perform was given, also when the call added a long hidden text', async () => {
+  // A text far longer than 128 characters, which the list held before the call has none of.
+  const LONG = `long-${'Q'.repeat(590)}-end`;
+  const half = LONG.slice(0, 300);
+  const live = { hidden: [] };
+  calls.set('probe:p1', { target, secrets: { TOK: TOKEN }, opened: { kind: 'probe', target, live } });
+  probe.hiddenNow = (given) => given.live.hidden;
+  try {
+    // perform got the new text during the call and filled exactly its maxBytes, with no truncated mark: copies of the
+    // text, which hiding makes short, then the first half of it, where the limit cut it.
+    state.perform = ({ maxBytes }) => {
+      live.hidden.push(LONG);
+      const copies = Math.floor((maxBytes - half.length) / LONG.length);
+      const pad = 'x'.repeat(maxBytes - half.length - copies * LONG.length);
+      return { exitCode: 0, stdout: `${LONG.repeat(copies)}${pad}${half}`, stderr: '' };
+    };
+    const answer = await ask();
+    assert.ok(!answer.text.includes('long-'), 'a piece of the long text is shown');
+    assert.ok(!answer.text.includes('QQQQ'), 'a piece of the long text is shown');
+    // The stream reached the limit perform was given: its end, where the text was cut, is left out (with no newline in
+    // what is left, nothing of it is shown).
+    assert.equal(answer.text, `exit code: 0\n${END_LEFT_OUT()}`);
+  } finally {
+    delete probe.hiddenNow;
+    calls.set('probe:p1', { target, secrets: { TOK: TOKEN } });
+  }
+});
+
 test('a kind whose hiddenForms throws refuses the call without running it', async () => {
   probe.hiddenForms = () => {
     throw new Error('no forms');
@@ -382,6 +456,34 @@ test('a call that the reviewer approves after the session stopped is not run', a
   assert.equal(entry.decision, 'refused');
   assert.equal(entry.short, 'session stopped');
   assert.equal(entry.reason, 'the session stopped before the call ran');
+});
+
+test('a call whose entry a reconnect cut while the reviewer was asked is refused as reconnecting, and is not run', async () => {
+  const reviewed = { kind: 'probe', name: 'p4', allow: ['show'], review: true };
+  const cut = new AbortController();
+  calls.set('probe:p4', {
+    target: reviewed, secrets: {}, running: new Set(), cut,
+  });
+  state.perform = () => ({ exitCode: 0, stdout: 'ran', stderr: '' });
+  const answer = await answerCall({
+    kind: 'probe', name: 'p4', input: 'drop all', timeoutSeconds: 30,
+  }, {
+    calls,
+    session: { targets: [reviewed] },
+    env,
+    signal: new AbortController().signal,
+    review: async () => {
+      cut.abort();
+      return { allowed: true, certainty: 'sure', reason: 'fine' };
+    },
+    stderr: process.stderr,
+  });
+  assert.deepEqual(answer, { text: 'REFUSED (probe p4): this target is being connected again by the owner; try again in a moment', isError: true });
+  assert.equal(state.calls.length, 0);
+  const entry = auditEntries().at(-1);
+  assert.equal(entry.decision, 'refused');
+  assert.equal(entry.short, 'target reconnecting');
+  assert.equal(entry.callId, undefined);
 });
 
 test('a call whose audited form cannot be made is refused and still audited', async () => {

@@ -69,7 +69,7 @@ test('defaults: allow and description', () => {
 
 test('an empty inventory has an empty local list, and the folder is tidied', () => {
   assert.deepEqual(validateInventory({}), {
-    ssh: [], kubernetes: [], local: [], http: [], command: [], elasticsearch: [], rabbitmq: [], redis: [], postgres: [], mysql: [], sqlite: [], mongodb: [], kafka: [], mcp: [], reviewers: {}, extraCaFiles: [],
+    ssh: [], kubernetes: [], local: [], http: [], command: [], elasticsearch: [], rabbitmq: [], redis: [], postgres: [], mysql: [], sqlite: [], mongodb: [], kafka: [], mcp: [], reviewers: {}, extraCaFiles: [], secrets: {},
   });
   assert.equal(validateInventory({ local: [{ name: 'a', cwd: '/srv/a/' }] }).local[0].cwd, '/srv/a');
   assert.equal(validateInventory({ local: [{ name: 'a', cwd: '/srv/b/../a' }] }).local[0].cwd, '/srv/a');
@@ -107,14 +107,19 @@ test('unknown keys and a bad description are errors', () => {
   rejects({ local: [{ ...LOCAL, description: 7 }] }, /^local "infra": description: must be a string$/);
 });
 
-test('names follow the same rules, are unique within local and may repeat across kinds', () => {
+test('names follow the same rules, are unique within local and across kinds', () => {
   rejects({ local: [{ ...LOCAL, name: 'Infra' }] }, /^local #0: name: must match/);
   rejects({ local: [LOCAL, { ...LOCAL }] }, /^local "infra": name: duplicate name$/);
   rejects({ local: 'infra' }, /^inventory: local: must be an array$/);
   rejects({ local: [5] }, /^local #0: must be an object$/);
-  assert.doesNotThrow(() => validateInventory({
+  rejects({
     ssh: [{ name: 'infra', host: 'h' }],
-    kubernetes: [{ name: 'infra', kubeconfig: '/k.yaml', proxyPort: 9000 }],
+    kubernetes: [{ name: 'infra2', kubeconfig: '/k.yaml', proxyPort: 9000 }],
+    local: [LOCAL],
+  }, /^local "infra": name: duplicate name: "ssh" already has a target of this name$/);
+  assert.doesNotThrow(() => validateInventory({
+    ssh: [{ name: 'web1', host: 'h' }],
+    kubernetes: [{ name: 'lab', kubeconfig: '/k.yaml', proxyPort: 9000 }],
     local: [LOCAL],
   }));
 });

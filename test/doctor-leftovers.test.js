@@ -227,6 +227,21 @@ test('two clean-ups at once, as the starts of several projects run them: the fir
   assert.equal(fs.existsSync(path.join(w.base, 'none')), false);
 });
 
+test('the clean-up of leftovers leaves the folder vault of the store and its files alone', async () => {
+  const w = await world([]);
+  const vault = path.join(w.root, 'vault');
+  fs.mkdirSync(vault, { recursive: true, mode: 0o700 });
+  const files = { 'key.json': '{"format":1}', [`${'0a'.repeat(32)}.json`]: '{"format":1,"file":"item"}' };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(vault, name), text, { mode: 0o600 });
+  const folder = path.join(w.root, 'd-gone03');
+  fs.mkdirSync(path.join(folder, 's'), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'owner.json'), JSON.stringify({ pid: deadPid(), processStartedAt: null }));
+  assert.deepEqual(await reapDoctorFolders(w.env, process.pid), []);
+  assert.equal(fs.existsSync(folder), false, 'the leftover of a killed doctor is removed');
+  assert.deepEqual(fs.readdirSync(vault).sort(), Object.keys(files).sort());
+  for (const [name, text] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(vault, name), 'utf8'), text);
+});
+
 test('a connection that arrives while doctor binds a --listen address is closed, and the check does not wait for it', async () => {
   const w = await world([]);
   const [port] = await freePorts(1);

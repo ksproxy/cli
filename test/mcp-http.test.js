@@ -78,7 +78,7 @@ test('modern, JSON: server/discover finds the era, and every request carries the
     result: { content: [{ type: 'text', text: 'called tool_2 with {"key":"SHOP-1"}' }], isError: false, resultType: 'complete' },
     truncated: false,
   });
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
   assert.deepEqual(await client.close(), END);
 
   const requests = server.requests();
@@ -139,7 +139,7 @@ test('legacy, JSON and SSE: the session id and the answered version go on every 
     assert.deepEqual(client.serverInfo, { name: 'jira', version: '0.24.8' });
     assert.equal((await client.listTools()).tools.length, 3);
     assert.equal(textOf(await client.callTool('tool_1', { key: 'a' }, { timeoutMs: 10000 })), 'called tool_1 with {"key":"a"}');
-    assert.equal(await client.ping(), true);
+    assert.equal(await client.ping(), 'up');
     assert.deepEqual(await client.close(), END);
     const requests = server.requests();
     assert.deepEqual(requests.map((request) => request.message?.method ?? request.method), [
@@ -345,7 +345,7 @@ test('an HTTP error gives the status and Retry-After in seconds, never its body'
   assert.ok(answers[1].httpError.retryAfter >= 55 && answers[1].httpError.retryAfter <= 61, JSON.stringify(answers[1]));
   assert.deepEqual(answers[2], { httpError: { status: 503, retryAfter: 0 } });
   assert.deepEqual(answers[3], { httpError: { status: 500, retryAfter: null } });
-  assert.deepEqual(answers[4], { httpError: { status: 401, retryAfter: null } });
+  assert.deepEqual(answers[4], { httpError: { status: 401, retryAfter: null, challenge: null } });
   assert.ok(!JSON.stringify(answers).includes(ERROR_BODY));
 
   server.options.status = 500;
@@ -451,7 +451,7 @@ test('at the time limit a modern stream is closed; an older call is also cancell
     const cancel = await waitFor(() => cancelsOf(older)[0], 'the cancel');
     assert.equal(cancel.message.params.requestId, callsOf(older)[0].message.id);
     assert.equal(cancel.headers['mcp-session-id'], 'session-1');
-    assert.equal(await legacy.ping({ signal: AbortSignal.abort() }), false);
+    assert.equal(await legacy.ping({ signal: AbortSignal.abort() }), 'down');
     assert.deepEqual(await legacy.callTool('tool_2', {}, { signal: AbortSignal.abort() }), { timedOut: true });
     assert.equal(callsOf(older).length, 1);
     assert.equal((await legacy.listTools({ signal: AbortSignal.timeout(5000) })).tools.length, 3);
@@ -505,27 +505,36 @@ test('the token from headers() goes on every request, ksproxy\'s own headers win
   assert.deepEqual(plain.requests(), []);
 });
 
-test('ping: true for a result, a JSON-RPC error or a 429; false for another HTTP error, no answer or a stopped wait', async (t) => {
+test('ping: up for a result, a JSON-RPC error or a 429; refused for a 401; down for another HTTP error, no answer or a stopped wait', { timeout: 30000 }, async (t) => {
   const { server, client } = await open(t, { pingError: true });
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
   delete server.options.pingError;
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
   server.options.status = 429;
-  assert.equal(await client.ping(), true);
-  server.options.status = 503;
-  assert.equal(await client.ping(), false);
+  assert.equal(await client.ping(), 'up');
+  server.options.status = 401;
+  assert.equal(await client.ping(), 'refused');
+  for (const status of [403, 404, 500, 503]) {
+    server.options.status = status;
+    assert.equal(await client.ping(), 'down', String(status));
+  }
   delete server.options.status;
   server.options.hang = ['ping'];
-  assert.equal(await client.ping({ signal: AbortSignal.timeout(200) }), false);
+  assert.equal(await client.ping({ signal: AbortSignal.timeout(200) }), 'down');
   await server.close();
-  assert.equal(await client.ping(), false);
+  assert.equal(await client.ping(), 'down');
   assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), { unreachable: true, reason: 'the connection was refused' });
   await assert.rejects(client.listTools(), /^Error: the MCP server could not be reached for tools\/list: the connection was refused$/);
 });
 
 test('the start: limitMs, the signal, a signal already aborted, a server out of reach, and failures of initialize', async (t) => {
   const hanging = await serve(t, { hang: ['server/discover'] });
-  await assert.rejects(connectHttp({ url: hanging.url, limitMs: 300 }), /^Error: the MCP server did not answer within 0\.3 seconds$/);
+  // The time limit is marked timedOut, so a caller tells it from every other failure.
+  await assert.rejects(connectHttp({ url: hanging.url, limitMs: 300 }), (err) => {
+    assert.equal(err.message, 'the MCP server did not answer within 0.3 seconds');
+    assert.equal(err.timedOut, true);
+    return true;
+  });
   const stop = new AbortController();
   const starting = connectHttp({ url: hanging.url, signal: stop.signal });
   await waitFor(() => hanging.requests().length === 2, 'the request to arrive');
@@ -580,7 +589,7 @@ test('close: a call in flight ends, onEnd is told, later requests see the end, a
   assert.deepEqual(await call, { ended: END });
   assert.deepEqual(ends, [END]);
   assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), { ended: END });
-  assert.equal(await client.ping(), false);
+  assert.equal(await client.ping(), 'down');
   await assert.rejects(client.listTools(), /^Error: the connection to the MCP server was closed$/);
   const late = await new Promise((resolve) => {
     client.onEnd(resolve);
@@ -771,4 +780,210 @@ test('a token that holds a space is hidden whole in a server error, at the start
       await client.close();
     }
   }
+});
+
+// The login of an oauth target: the stand-in takes the bearer tokens of good; anything else gets 401, or 403 for a
+// token of short (a login that lacks a scope).
+async function guarded(t, { good, short = new Set(), challenge } = {}) {
+  const accept = (token) => {
+    if (good.has(token)) return 'ok';
+    return short.has(token) ? 'insufficient_scope' : 'refused';
+  };
+  return serve(t, { oauth: { authServer: 'http://127.0.0.1:9', accept, challenge } });
+}
+const metadataOf = (server) => `${server.base}/.well-known/oauth-protected-resource/mcp`;
+
+test('headers may be async: each request waits for it and carries what it gave', async (t) => {
+  const server = await guarded(t, { good: new Set(['T1']) });
+  let asked = 0;
+  const client = await connectHttp({
+    url: server.url,
+    headers: async () => {
+      asked += 1;
+      await new Promise((resolve) => { setImmediate(resolve); });
+      return { authorization: 'Bearer T1' };
+    },
+    limitMs: 10000,
+  });
+  t.after(() => client.close());
+  assert.equal(textOf(await client.callTool('tool_1', {}, { timeoutMs: 10000 })), 'called tool_1 with {}');
+  assert.equal(asked, server.requests().length);
+  assert.ok(server.requests().every((request) => request.headers.authorization === 'Bearer T1'));
+});
+
+test('a request whose headers() throws is marked notSent and reaches no server; a fetch that fails after the header is not', { timeout: 30000 }, async (t) => {
+  const server = await guarded(t, { good: new Set(['T1']) });
+  let refuse = false;
+  let fail = false;
+  const client = await connectHttp({
+    url: server.url,
+    headers: async () => {
+      if (refuse) throw new Error('the login ended: log in again');
+      return { authorization: 'Bearer T1' };
+    },
+    fetchImpl: (url, init) => (fail ? Promise.reject(new TypeError('fetch failed')) : fetch(url, init)),
+    limitMs: 10000,
+  });
+  t.after(() => client.close());
+  const before = server.requests().length;
+  refuse = true;
+  assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), { unreachable: true, notSent: true });
+  assert.equal(server.requests().length, before);
+  refuse = false;
+  fail = true;
+  assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), { unreachable: true });
+});
+
+test('a 401 whose resend cannot make its header keeps the first 401: the request went out once and was refused', { timeout: 30000 }, async (t) => {
+  const good = new Set(['T1']);
+  const server = await guarded(t, { good });
+  let ended = false;
+  const client = await connectHttp({
+    url: server.url,
+    headers: async () => {
+      if (ended) throw new Error('the login ended: log in again');
+      return { authorization: 'Bearer T1' };
+    },
+    // The renewal gives true, then the login ends before the resend asks for its header.
+    onUnauthorized: async () => {
+      ended = true;
+      return true;
+    },
+    limitMs: 10000,
+  });
+  t.after(() => client.close());
+  good.clear();
+  const outcome = await client.callTool('tool_1', {}, { timeoutMs: 10000 });
+  assert.deepEqual(outcome, {
+    httpError: {
+      status: 401, retryAfter: null, challenge: { error: 'invalid_token', scope: null, resourceMetadata: metadataOf(server) },
+    },
+  });
+  assert.equal(callsOf(server).length, 1);
+});
+
+test('onUnauthorized: called once on a 401 with the header sent; true sends the request once more with the new header', async (t) => {
+  const good = new Set(['T2']);
+  const server = await guarded(t, { good });
+  let current = 'T1';
+  const told = [];
+  const client = await connectHttp({
+    url: server.url,
+    headers: async () => ({ authorization: `Bearer ${current}` }),
+    onUnauthorized: async (sent) => {
+      told.push(sent);
+      current = 'T2';
+      return true;
+    },
+    limitMs: 10000,
+  });
+  t.after(() => client.close());
+  assert.deepEqual(told, ['Bearer T1']);
+  const sent = server.requests().map((request) => [request.message?.method, request.headers.authorization]);
+  assert.deepEqual(sent.slice(0, 2), [['server/discover', 'Bearer T1'], ['server/discover', 'Bearer T2']]);
+  assert.ok(sent.slice(1).every(([, header]) => header === 'Bearer T2'));
+
+  // A call refused later renews once and is sent once more; one refused again keeps the 401 with its challenge.
+  good.clear();
+  good.add('T3');
+  told.length = 0;
+  const before = callsOf(server).length;
+  current = 'T2';
+  const renewTo = async (sentHeader, next) => {
+    told.push(sentHeader);
+    current = next;
+    return true;
+  };
+  const healed = await connectHttp({
+    url: server.url, headers: async () => ({ authorization: `Bearer ${current}` }), onUnauthorized: (h) => renewTo(h, 'T3'), limitMs: 10000,
+  });
+  t.after(() => healed.close());
+  assert.equal(textOf(await healed.callTool('tool_1', {}, { timeoutMs: 10000 })), 'called tool_1 with {}');
+  good.clear();
+  told.length = 0;
+  const refused = await healed.callTool('tool_1', {}, { timeoutMs: 10000 });
+  assert.deepEqual(refused, {
+    httpError: {
+      status: 401, retryAfter: null, challenge: { error: 'invalid_token', scope: null, resourceMetadata: metadataOf(server) },
+    },
+  });
+  assert.deepEqual(told, ['Bearer T3']);
+  assert.equal(callsOf(server).length - before, 3, 'the healed call once, the refused call twice');
+});
+
+test('onUnauthorized that gives false, or rejects: the 401 stands, with its challenge, and nothing is sent again', async (t) => {
+  const good = new Set(['T1']);
+  const server = await guarded(t, { good, challenge: { scope: 'user:read' } });
+  for (const onUnauthorized of [async () => false, async () => { throw new Error('a mistake'); }]) {
+    good.add('T1');
+    let told = 0;
+    const client = await connectHttp({
+      url: server.url,
+      headers: () => ({ authorization: 'Bearer T1' }),
+      onUnauthorized: (sent) => {
+        told += 1;
+        return onUnauthorized(sent);
+      },
+      limitMs: 10000,
+    });
+    good.clear();
+    const before = callsOf(server).length;
+    assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), {
+      httpError: {
+        status: 401, retryAfter: null, challenge: { error: 'invalid_token', scope: 'user:read', resourceMetadata: metadataOf(server) },
+      },
+    });
+    assert.equal(told, 1);
+    assert.equal(callsOf(server).length - before, 1);
+    await client.close();
+  }
+});
+
+test('a 403 carries its challenge and calls no onUnauthorized; a refused connect names its HTTP status', async (t) => {
+  const short = new Set();
+  const good = new Set(['T1']);
+  const server = await guarded(t, { good, short, challenge: { scope: 'dns.read dns.write' } });
+  let told = 0;
+  const client = await connectHttp({
+    url: server.url,
+    headers: () => ({ authorization: 'Bearer T1' }),
+    onUnauthorized: async () => {
+      told += 1;
+      return true;
+    },
+    limitMs: 10000,
+  });
+  t.after(() => client.close());
+  good.clear();
+  short.add('T1');
+  assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), {
+    httpError: {
+      status: 403, retryAfter: null, challenge: { error: 'insufficient_scope', scope: 'dns.read dns.write', resourceMetadata: metadataOf(server) },
+    },
+  });
+  assert.equal(told, 0);
+  // A connect that the server refuses: the error names the status of the refusal; an answer that is not HTTP, none.
+  await assert.rejects(connectHttp({ url: server.url, headers: () => ({ authorization: 'Bearer T9' }), limitMs: 10000 }), (err) => {
+    assert.equal(err.message, 'the MCP server answered initialize with HTTP 401');
+    assert.equal(err.status, 401);
+    return true;
+  });
+  const echoing = await serve(t, { echoAuth: true });
+  await assert.rejects(connectHttp({ url: echoing.url, headers: auth, limitMs: 10000 }), (err) => {
+    assert.equal(err.status, null);
+    return true;
+  });
+});
+
+test('a caller without onUnauthorized: a 401 is given at once with its challenge, sent once', async (t) => {
+  const good = new Set(['T1']);
+  const server = await guarded(t, { good, challenge: { resourceMetadata: null } });
+  const client = await connectHttp({ url: server.url, headers: () => ({ authorization: 'Bearer T1' }), limitMs: 10000 });
+  t.after(() => client.close());
+  good.clear();
+  const before = callsOf(server).length;
+  assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), {
+    httpError: { status: 401, retryAfter: null, challenge: { error: 'invalid_token', scope: null, resourceMetadata: null } },
+  });
+  assert.equal(callsOf(server).length - before, 1);
 });

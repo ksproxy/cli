@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { tokenizeSshCommand } from '../../allowlist.js';
-import { HOST_RE } from '../../checks.js';
+import { SAFE_TOKEN, tokenizeSshCommand } from '../../allowlist.js';
+import { HOST_RE, InventoryError } from '../../checks.js';
 import { run } from '../../exec.js';
-import { CALL_SOCKET_NAME, REVIEW_SOCKET_NAME, sshBin } from '../../paths.js';
+import {
+  CALL_SOCKET_NAME, CONTROL_SOCKET_NAME, REVIEW_SOCKET_NAME, expandHome, sshBin,
+} from '../../paths.js';
 import { commandLine, pidGone } from '../../session.js';
 
 export const MAX_JUMPS = 5;
@@ -20,6 +22,14 @@ export function zshEqualsWord(word) {
   return word.startsWith('=') || word.includes('==') || word.includes(':=');
 }
 
+// A "-" where ssh would read the start of the login or of the host of a ProxyJump hop: after a comma, an "@" or
+// "//". The start of the whole value is checked before.
+const HOP_DASH_RE = /(?:,|@|\/\/)-/;
+
+// Checks the value of one -o option of a jump, Key=Value: the form, the key (in any letter case, one of
+// JUMP_SETTINGS), and for ProxyJump the value, which may not start with "-" and whose hops may not either
+// (HOP_DASH_RE, so neither the login nor the host of a hop starts with "-"), the same rule as for -J in parseJump.
+// Names the key as the owner wrote it. Throws an Error.
 function checkSetting(value) {
   const match = SETTING_RE.exec(value);
   if (match === null) throw new Error('the value of -o must have the form Key=Value');
@@ -27,9 +37,75 @@ function checkSetting(value) {
   if (!JUMP_SETTINGS.some((setting) => setting.toLowerCase() === key)) {
     throw new Error(`the setting ${match[1]} is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}`);
   }
+  if (key !== 'proxyjump') return;
+  if (match[2].startsWith('-')) throw new Error(`the value of ${match[1]} may not start with "-"`);
+  if (HOP_DASH_RE.test(match[2])) throw new Error(`a hop of ${match[1]} may not start with "-"`);
 }
 
-// Checks the words of one jump and returns its options (flags and values, in order) and its server.
+export const MAX_SSH_OPTIONS = 16;
+
+// The optional ssh settings of an ssh connection that start opens: [] when they are left out, else a copy of the list.
+// Each is one plain word (SAFE_TOKEN) of the form Key=Value, not a word that zsh may rewrite (zshEqualsWord, as in a
+// jump: ssh runs a ProxyJump with the user's shell), its key one of JUMP_SETTINGS in any case, but IdentityFile, which
+// has its own field, and named once. Its value may not start with "-", and for ProxyJump, a list of hops separated by
+// commas, each [ssh://][user@]host[:port], neither the login nor the host of a hop may (HOP_DASH_RE), so that no value
+// can carry an option of ssh. A ProxyJump value may also not hold "%": ssh replaces a % token, as %h, with a text that
+// this check never sees. Other values may (UserKnownHostsFile=/x/%h). With these rules none of the listed settings lets
+// the inventory name a program to run.
+// where names the field, for example: ssh "web1": options.
+export function checkSshOptions(value, where) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_SSH_OPTIONS) {
+    throw new InventoryError(`${where}: must be a list of 1 to ${MAX_SSH_OPTIONS} ssh settings, each "Key=Value"`);
+  }
+  const seen = new Set();
+  value.forEach((item, j) => {
+    const at = `${where}[${j}]`;
+    const match = typeof item === 'string' && SAFE_TOKEN.test(item) ? SETTING_RE.exec(item) : null;
+    if (match === null) {
+      throw new InventoryError(`${at}: must have the form Key=Value, with only letters, digits and _ @ % + = : , . / -`);
+    }
+    if (zshEqualsWord(item)) throw new InventoryError(`${at}: a word may not start with "=" or contain "==" or ":="`);
+    const key = match[1].toLowerCase();
+    if (key === 'identityfile') throw new InventoryError(`${at}: the setting IdentityFile is not supported here; use "identityFile"`);
+    const supported = JUMP_SETTINGS.filter((setting) => setting !== 'IdentityFile');
+    if (!supported.some((setting) => setting.toLowerCase() === key)) {
+      throw new InventoryError(`${at}: the setting ${match[1]} is not supported; supported: ${supported.join(' ')}`);
+    }
+    // A value that ssh could read as an option, as -oProxyCommand=... after ProxyJump=, also as the login or the host
+    // of a hop of it.
+    if (match[2].startsWith('-')) throw new InventoryError(`${at}: the value of ${match[1]} may not start with "-"`);
+    if (key === 'proxyjump' && HOP_DASH_RE.test(match[2])) {
+      throw new InventoryError(`${at}: a hop of ${match[1]} may not start with "-"`);
+    }
+    if (key === 'proxyjump' && match[2].includes('%')) {
+      throw new InventoryError(`${at}: the value of ${match[1]} may not contain "%"`);
+    }
+    if (seen.has(key)) throw new InventoryError(`${at}: names ${match[1]} twice`);
+    seen.add(key);
+  });
+  return [...value];
+}
+
+const KNOWN_HOSTS_RE = /^userknownhostsfile=(.+)$/i;
+
+// The known hosts files that the UserKnownHostsFile of options names, which ssh trusts for the key of the server, so
+// that no local target may change them: each value with a leading ~/ expanded, kept when it is an absolute path without
+// "%". ssh replaces a "%" token, so the real file of such a value cannot be known, and reads a relative value from the
+// folder that start runs in: neither is kept. options may be anything, as an entry of another inventory file is not
+// checked: what is not a list of texts gives none.
+export function knownHostsFiles(options) {
+  if (!Array.isArray(options)) return [];
+  return options.flatMap((item) => {
+    const match = typeof item === 'string' ? KNOWN_HOSTS_RE.exec(item) : null;
+    const file = match === null ? '' : expandHome(match[1]);
+    return path.isAbsolute(file) && !file.includes('%') ? [file] : [];
+  });
+}
+
+// Checks the words of one jump and returns its options (flags and values, in order) and its server. The value of
+// -J, as the value of -o ProxyJump=, may not start with "-" and no hop of it may (HOP_DASH_RE), so that neither the
+// login nor the host of a hop can be read by ssh as an option. A "%" stays allowed here.
 export function parseJump(words) {
   if (words[0] !== 'ssh') throw new Error('must start with "ssh"');
   if (words.some(zshEqualsWord)) throw new Error('a word may not start with "=" or contain "==" or ":="');
@@ -43,6 +119,7 @@ export function parseJump(words) {
     const value = words[i + 1];
     if (value === undefined) throw new Error(`option ${flag} needs a value`);
     if (value.startsWith('-')) throw new Error(`the value of ${flag} may not start with "-"`);
+    if (flag === '-J' && HOP_DASH_RE.test(value)) throw new Error('a hop of -J may not start with "-"');
     if (flag === '-o') checkSetting(value);
     options.push(flag, value);
     i += 2;
@@ -77,12 +154,20 @@ export function jumpPrefix(jumps) {
   return parts.join(' ');
 }
 
-export function masterArgs(socket, host, extra = []) {
+// The words of the ssh that opens a shared connection. The owner's options and the key come after the three settings
+// that the owner can never change and before the ones the owner may: ssh keeps the first value it gets for a setting.
+// -i takes the path as one word; IdentitiesOnly=yes makes ssh offer only that key.
+// batch, only at a reconnect: -o BatchMode=yes comes before every other -o, so that no setting of options can switch
+// it off (ssh keeps the first value of a setting). Without it the words are as they always were.
+export function masterArgs(socket, host, extra = [], { identityFile, options = [], batch = false } = {}) {
   return [
     '-M', '-N', '-f',
+    ...(batch ? ['-o', 'BatchMode=yes'] : []),
     '-o', `ControlPath=${socket}`,
     '-o', 'ControlPersist=no',
     '-o', 'ExitOnForwardFailure=yes',
+    ...options.flatMap((setting) => ['-o', setting]),
+    ...(identityFile === undefined ? [] : ['-i', identityFile, '-o', 'IdentitiesOnly=yes']),
     '-o', 'ServerAliveInterval=30',
     '-o', 'ServerAliveCountMax=3',
     ...extra,
@@ -178,14 +263,58 @@ export async function closeMaster({ socket, host, pid = null }, env = process.en
   }
 }
 
+// Why the identity file cannot be given to ssh, or null: it must be there and be a regular file, a link to one
+// included. Only stat looks at it; the file is never opened or read. ssh would only warn about a missing file and then
+// try its default keys, which is not what the owner wrote.
+function identityProblem(file) {
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    return `identity file not found: ${file}`;
+  }
+  return stat.isFile() ? null : `identity file is not a regular file: ${file}`;
+}
+
+const STOPPED = 'stopped';
+
+// The environment of an ssh that may not ask a question: any question (a password, a passphrase, a host key) goes to
+// the program /usr/bin/false, by its full path so that no search of PATH finds another one, which answers nothing,
+// also in an ssh that this ssh starts. OpenSSH 8.4 or later reads it.
+export function noQuestionEnv(env) {
+  return { ...env, SSH_ASKPASS: '/usr/bin/false', SSH_ASKPASS_REQUIRE: 'force' };
+}
+
+// The end of an open that its signal stopped: the connection, if the ssh already made one, is closed by the pid that
+// a check gives, and the socket file is removed. Gives the stopped result.
+async function stoppedOpen(socket, host, env) {
+  const check = await run(sshBin(env), controlArgs(socket, 'check', host), { timeoutMs: 5000, env });
+  await closeMaster({ socket, host, pid: masterPid(check.stderr) }, env);
+  return { ok: false, error: STOPPED };
+}
+
 // Gives { ok: true, pid }: pid comes from the stderr of the last -O check (masterPid), so that closeMaster can stop
-// the connection by it; null when ssh does not write it.
-export async function openMaster({ socket, host, extra = [] }, env = process.env) {
+// the connection by it; null when ssh does not write it. identityFile and options go to the ssh that opens the
+// connection (masterArgs) only; with an identityFile that identityProblem refuses, nothing runs. signal, only at a
+// reconnect: once it fired no -M starts, the -M that runs is killed at once (run), and a connection it made already
+// is closed again; the result is then { ok: false, error: 'stopped' }. Without signal nothing changes. batch, only
+// at a reconnect: the -M cannot ask a question (masterArgs with batch), and an ssh that it starts itself for a
+// ProxyJump of options, which gets no -o of it, gets noQuestionEnv, so it cannot ask either.
+export async function openMaster({
+  socket, host, extra = [], identityFile, options = [], signal, batch = false,
+}, env = process.env) {
+  const problem = identityFile === undefined ? null : identityProblem(identityFile);
+  if (problem !== null) return { ok: false, error: problem };
   await closeMaster({ socket, host }, env);
-  const r = await run(sshBin(env), masterArgs(socket, host, extra), { inherit: true, timeoutMs: 120000, env });
+  if (signal?.aborted) return { ok: false, error: STOPPED };
+  const r = await run(sshBin(env), masterArgs(socket, host, extra, { identityFile, options, batch }), {
+    inherit: true, timeoutMs: 120000, env: batch ? noQuestionEnv(env) : env, signal,
+  });
+  if (signal?.aborted) return stoppedOpen(socket, host, env);
   if (r.spawnError) return { ok: false, error: r.spawnError };
   if (r.exitCode !== 0) return { ok: false, error: `ssh exited with code ${r.exitCode}` };
   const check = await run(sshBin(env), controlArgs(socket, 'check', host), { timeoutMs: 5000, env });
+  if (signal?.aborted) return stoppedOpen(socket, host, env);
   if (check.exitCode !== 0) return { ok: false, error: 'the connection did not stay open' };
   return { ok: true, pid: masterPid(check.stderr) };
 }
@@ -198,7 +327,8 @@ export async function closeStaleSockets(dir, env) {
     return;
   }
   for (const name of names) {
-    if (name.endsWith('.pid') || name === REVIEW_SOCKET_NAME || name === CALL_SOCKET_NAME) continue;
+    if (name.endsWith('.pid') || name === REVIEW_SOCKET_NAME
+      || name === CALL_SOCKET_NAME || name === CONTROL_SOCKET_NAME) continue;
     await closeMaster({ socket: path.join(dir, name), host: 'stale' }, env);
   }
 }

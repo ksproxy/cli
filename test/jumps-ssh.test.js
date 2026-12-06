@@ -116,3 +116,30 @@ test('zshEqualsWord names the three shapes', () => {
   assert.equal(zshEqualsWord('a:=b'), true);
   assert.equal(zshEqualsWord('a=b:c'), false);
 });
+
+test('a hop of -J or ProxyJump that starts with "-" is refused, with the key as written', () => {
+  const refuse = (words, message) => assert.throws(() => parseJump(words), { message }, words.join(' '));
+  refuse(['ssh', '-J', 'a,-oProxyCommand=x', 'b'], 'a hop of -J may not start with "-"');
+  refuse(['ssh', '-J', 'bastion1,ssh://-x', 'web2'], 'a hop of -J may not start with "-"');
+  refuse(['ssh', '-J', 'a@-x', 'web2'], 'a hop of -J may not start with "-"');
+  refuse(['ssh', '-J', 'ssh://-user@bastion1', 'web2'], 'a hop of -J may not start with "-"');
+  refuse(['ssh', '-J', 'a,-user@bastion1', 'web2'], 'a hop of -J may not start with "-"');
+  refuse(['ssh', '-J', '-x', 'web2'], 'the value of -J may not start with "-"');
+  refuse(['ssh', '-o', 'ProxyJump=a@-x', 'b'], 'a hop of ProxyJump may not start with "-"');
+  refuse(['ssh', '-o', 'proxyjump=bastion1,-x', 'web2'], 'a hop of proxyjump may not start with "-"');
+  refuse(['ssh', '-o', 'PROXYJUMP=a@-x', 'web2'], 'a hop of PROXYJUMP may not start with "-"');
+  refuse(['ssh', '-o', 'ProxyJump=-x', 'b'], 'the value of ProxyJump may not start with "-"');
+  refuse(['ssh', '-o', 'ProxyJump=ssh://-x', 'b'], 'a hop of ProxyJump may not start with "-"');
+});
+
+test('a hop with a "-" inside, and a "%", are still accepted with the same result', () => {
+  assert.deepEqual(parseJump(['ssh', '-J', 'deploy@bastion1:2222,ssh://ops@bastion2:22', 'web2']), {
+    options: ['-J', 'deploy@bastion1:2222,ssh://ops@bastion2:22'], server: 'web2',
+  });
+  assert.deepEqual(parseJump(['ssh', '-J', 'a-b@bastion-1', 'web2']), { options: ['-J', 'a-b@bastion-1'], server: 'web2' });
+  assert.deepEqual(parseJump(['ssh', '-o', 'ProxyJump=bastion-1,bastion-2', 'web2']), {
+    options: ['-o', 'ProxyJump=bastion-1,bastion-2'], server: 'web2',
+  });
+  assert.deepEqual(parseJump(['ssh', '-J', '%h', 'web2']), { options: ['-J', '%h'], server: 'web2' });
+  assert.deepEqual(parseJump(['ssh', '-o', 'Port=-1', 'web2']).options, ['-o', 'Port=-1']);
+});

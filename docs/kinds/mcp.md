@@ -23,6 +23,8 @@ Before you add a local server, read "What the MCP server changes" in [SECURITY.m
 - [What the agent sees](#what-the-agent-sees)
 - [What you see at `ksproxy start`](#what-you-see-at-ksproxy-start)
   - [`ksproxy check` and `ksproxy doctor`](#ksproxy-check-and-ksproxy-doctor)
+- [After a reconnect](#after-a-reconnect)
+- [The OAuth login in a browser](#the-oauth-login-in-a-browser)
 - [Remote Atlassian server](#remote-atlassian-server)
 - [What is not supported](#what-is-not-supported)
 - [Two checks to make by hand](#two-checks-to-make-by-hand)
@@ -38,7 +40,7 @@ The agent uses the tools of an MCP server without holding its credential:
             "allow": ["jira_get_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }] }] }
 ```
 
-- **Local (`command`) or remote (`url`,** with `login` `none`, `token` or `basic`). Secrets go in `env` with `fromEnv`, or in `login`.
+- **Local (`command`) or remote (`url`,** with `login` `none`, `token`, `basic` or `oauth`, a login in your browser). Secrets go in `env` with `fromEnv`, or in `login`.
 - **Pin the version:** package runners need an exact version. The pin does not fix the package's dependencies.
 - **Tools appear as `TARGET__TOOL`.** Reconnect the agent's ksproxy server once after you add your first `mcp` target.
 - **A local server is third-party code that runs as you,** and a rule cannot limit what a query (JQL, a search) reads.
@@ -88,7 +90,9 @@ Each target has exactly one of `command` and `url`.
 |---|---|
 | `command` | Runs a local server over stdio: a list of words, started without a shell, in an empty private folder. `uvx`, `npx`, `pipx`, `bunx`, `docker run -i --rm` and a program on your `PATH` all work. The program in `command[0]` is checked the way the `command` kind checks its program, and a package runner must be pinned (see [Pinning](#pinning)). |
 | `url` | Connects to a remote server over HTTP. It may be `https` or `http`, for any host: TLS is your choice. With plain `http` to a host other than `localhost`, `127.0.0.1` or `[::1]`, `ksproxy start` and `ksproxy check` warn that the credential and every answer can be read by anyone on the way. Any other scheme is refused. It may not hold a user name or password. A query such as `?tools=all` is allowed. No redirect is followed. |
-| `login` | With `url`: `none` (the default), `token` (`tokenEnv` names the variable that holds the token, sent as a bearer token) or `basic` (`userEnv` and `tokenEnv`). The OAuth login in a browser is not supported yet (see [What is not supported](#what-is-not-supported)). |
+| `login` | With `url`: `none` (the default), `token` (`tokenEnv` names the variable that holds the token, sent as a bearer token), `basic` (`userEnv` and `tokenEnv`) or `oauth` (a login in your browser, see [The OAuth login in a browser](#the-oauth-login-in-a-browser); it takes no `tokenEnv` or `userEnv`). |
+| `scopes` (optional) | Only with `login` `oauth`: a list of 1 to 64 scope names, each 1 to 128 characters without spaces, double quotes or backslashes, for example `["user:read", "dns.read"]`. Left out, the login asks for the scopes the server names in its answer when it refuses the first request, else the scopes its metadata lists, else none; it also adds `offline_access` when the authorization server lists it. |
+| `callbackPort` (optional) | Only with `login` `oauth`: an integer from 1024 to 65535, the port on `127.0.0.1` where the browser's answer is waited for. Left out, a free port is used. |
 | `env` | With `command`: the server's environment variables. A value is a plain string, or `{ "fromEnv": "NAME" }` for a value that `ksproxy start` holds in its own environment; that value is treated as a secret and hidden everywhere, also without the spaces and line ends at its ends, as a server that trims it shows it. A name that starts with `LD_` or `DYLD_` is refused, as for the `command` kind. `start` warns when a plain value has a name that looks like a secret (it holds `TOKEN`, `PASSWORD`, `KEY` or `SECRET`): use `fromEnv` for it. |
 | `arguments` (optional) | Pins arguments; see [Pinned arguments](#pinned-arguments). |
 | `timeoutSeconds` (optional) | 1 to 600, default 60. The time limit of one call. A tool argument named `timeout_seconds` goes to the server unchanged. |
@@ -192,11 +196,66 @@ Starting a local server can take a while, because the first `uvx` run downloads 
 - **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden, also a secret that spans lines) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token. A few cut or escaped pieces of a secret can still show there; see [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
 - **A remote server that cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons are: the server's certificate is not trusted (set `extraCaFiles`, or `NODE_EXTRA_CA_CERTS` for `start`, to its CA; see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
 - **A server that stops** makes its target `down`. It is not restarted.
+- **A token refused while `start` runs.** When the server of a remote target with `login` `token` or `basic` answers `401` to a call or a ping after the target opened, ksproxy gets no new token and sends nothing more to that server for the target, not even the end of its session at the stop. The call that met the refusal answers `the target TARGET is not available: its login must be renewed by the owner`, and every later call is refused at once with `REFUSED (mcp TARGET): the target TARGET is not available: its login must be renewed by the owner`, without a request. The `start` terminal and the audit log get one `DOWN` line with `the server refused the token` at once, and the target is `down` in `session.json` with that reason; the health check passes over it, so no other `DOWN` line and no `UP` follow. ksproxy gets no new token by itself: it does not run the command again, ask in the terminal or read the store. To connect again, give the new value where it comes from (the source of its command, or `ksproxy secrets set NAME` for a value kept in the store), then run `ksproxy reconnect TARGET` (see [RECONNECT.md](../RECONNECT.md)). A value that a variable gives needs a stop of `start` and a new start with the new value. A `401` when the target opens still skips it, as before, and a target with `login` `none` keeps the answer `the MCP server answered HTTP 401`.
 
 ### `ksproxy check` and `ksproxy doctor`
 
 - `ksproxy check mcp NAME TOOL` and `ksproxy check mcp NAME TOOL '{"issue_key":"SHOP-1"}'` answer from the rules alone (there is no session). `mcp` here is the kind word, not a flag.
 - `ksproxy doctor` starts the server and lists its tools. For a local server it reports `N tools listed, M exported; the credential is checked only by a call`: doctor never calls a tool, so it cannot show that the token works. For a remote server the authenticated list of tools proves the token.
+
+## After a reconnect
+
+`ksproxy reconnect NAME` (see [RECONNECT.md](../RECONNECT.md)) closes one `mcp` target and opens it again while `start` keeps running. At that open the server lists its tools again, so the tools of the target can change. The rules are those of the inventory that `start` loaded: a new tool is exported only when a rule names it.
+
+- **The new list.** `mcp-tools.json` is written again with the new list of that target. The pid and the start time in the file stay the same. For example, with the rules `["search", "fetch"]` and a server that lists `fetch` now too, the agent sees `cloudflare__fetch` beside `cloudflare__search`, and `list_targets` names both.
+- **The agent is told.** Over the local `ksproxy mcp`, the agent is told within about 2 seconds that the list changed (`list_changed`). Over the network listener nothing is pushed: a client sees the new list when it asks for the list again.
+- **The 1 MiB of a session.** All the `mcp` targets of a session share it. At a reconnect, only the list of the target that was connected again is cut when the room runs out: it gets what the lists of the other targets leave, and `start` says `N more tools are not exported: the tools of a session take at most 1 MiB` for that target only. A reconnect never changes the list of another target, in the file or in `list_targets`: it is not cut, and it does not grow either, also when room is free now. A reconnect of that other target gives it the room that is free then.
+- **A reconnect that fails.** The target leaves the file, and the lists of the other targets stay as they were. When no `mcp` target is open any more, the file is removed.
+
+**A new login at a reconnect.** A target with `"login": "oauth"` uses its remembered login at a reconnect, and renews it when it can. When the login has ended or there is none, the running `start` logs in again. It listens for the browser on `127.0.0.1`, as at its begin, and gives `ksproxy reconnect` the login address only. The command prints `open this address in a browser to log in:`, the address and `waiting for the login in the browser`, and opens your browser at it, on macOS, or on Linux with a display. `start` itself opens no browser then, and it needs no terminal: the terminal of `start` shows the address too, and asks `or paste here the address the browser ended on (hidden): ` only when it can ask. When you are logged in, `start` opens the target, then writes the new login to the store, and then the command prints `mcp TARGET UP`. With no answer within 5 minutes, the result is `mcp TARGET SKIPPED the browser login failed: no answer from the browser within 5 minutes`. No token and no code goes to the command. The address holds no token, no code and no verifier: besides the address of the authorization server, it holds the client id, the answer address on `127.0.0.1`, the scopes, the address of the MCP server, the `state` and the PKCE challenge of the login, as the address that `start` prints at its begin. Logins at a reconnect run one at a time: a login holds the terminal of `start` until it ends, so a second login waits for it. See [RECONNECT.md](../RECONNECT.md#a-new-browser-login).
+
+## The OAuth login in a browser
+
+Some remote MCP servers take no token that you make yourself: you log in to them in your browser, once. For such a server, set `"login": "oauth"`:
+
+```json
+{ "name": "cloudflare", "url": "https://mcp.example.com/mcp", "login": "oauth",
+  "scopes": ["user:read", "dns.read"],
+  "allow": ["search"] }
+```
+
+`scopes` and `callbackPort` are optional (see [Adding a server](#adding-a-server)). The target has no `tokenEnv` and no `userEnv`: the login is the secret, and ksproxy keeps it.
+
+**The first start.** Run `ksproxy start` in a terminal. ksproxy asks the server without a login, reads where its authorization server is, registers itself there as a client (dynamic registration, a public client with no secret; the client is kept for that authorization server and that answer address, so with a fixed `callbackPort` it is used again), then prints the address of the login, one whole line, and opens it in your browser on macOS or on a Linux desktop:
+
+```text
+10:00:01 mcp  cloudflare OPENING         https://mcp.example.com/mcp, browser login
+10:00:02 mcp  cloudflare                 open this address in a browser to log in:
+https://auth.example.com/authorize?response_type=code&client_id=...
+10:00:02 mcp  cloudflare                 waiting for the login in the browser
+or paste here the address the browser ended on (hidden): 
+10:00:30 mcp  cloudflare                 logged in
+10:00:31 mcp  cloudflare                 12 tools listed, 1 exported
+10:00:31 mcp  cloudflare UP
+```
+
+Log in and allow ksproxy in the browser. The browser then comes back to ksproxy on `127.0.0.1` and shows `ksproxy: the browser's part of the login is done; you can close this tab.` When the browser runs on another machine (you reached this one over ssh), copy the address it ended on, the one that starts with `http://127.0.0.1`, and paste it at the question `or paste here the address the browser ended on (hidden): `. The wait lasts at most 5 minutes, and Ctrl-C ends it. Once the target is `UP`, the login is remembered in the store (see [Logins](../SECRETS.md#logins)). The address holds no token, and it is never written to the audit log.
+
+**Later starts.** Every open first reads the server's metadata and that of its authorization server, without a login, also when a login is remembered. When the authorization server cannot be reached, the target is skipped with `the browser login failed: a server of the login could not be reached`, although no browser was used. A remembered login is used with no browser and no question of the login (the passphrase of the store may still be asked); only the plain-http warning, or a failed write, says a line. The login holds the short token (the access token) and the long token (the refresh token). The short token is renewed with the long one when it is about to end, also while `start` runs, and once more when the server answers `401`; the request is then sent again, once. A lock file next to the login makes two processes take turns to renew it. In a rare race both may renew; the server then refuses one, and that login ends. A server that gives no long token cannot renew: the login ends at the first `401` after the short token ended, and the next `start` in a terminal logs in again. When the server refuses the remembered login at the start, `start` logs in through the browser again, in a terminal. When the server refuses the short token at a start (`401`), or the connect to the MCP server runs out of its time limit (30 seconds), and the renewal of the login cannot be done now (the authorization server cannot be reached, or answers with an error that is not a refusal), the target is skipped with `the login could not be renewed: REASON`, in a terminal or not: the login is kept as it is, no browser opens and nothing is asked. Start again later: the next start renews the login. When it keeps failing at every start, as with a server that answers a dead login in a way ksproxy does not know as a refusal, run `ksproxy secrets forget PROJECT/TARGET` and start once in a terminal to log in again. REASON is one of `a server of the login could not be reached`, `a server of the login answered with a redirect, which is not followed`, `the token address answered HTTP N` (such as `503`), `a server of the login gave an answer that cannot be used`, `the lock of the login cannot be taken` (another ksproxy held the lock of the renewal for more than 30 seconds, or took it over, or the lock file cannot be made), an error of the store, or `the renewal failed`.
+
+**When a login ends.** When the authorization server refuses a renewal (the login was taken back, or it was not used for too long), when the login must be renewed and has no long token to renew with, or when the MCP server answers `401` again to a renewed token, ksproxy renews nothing more and sends nothing more to the server for that target. The call that met the refusal answers `the target TARGET is not available: its login must be renewed by the owner`, and every later call is refused at once with `REFUSED (mcp TARGET): ` before that text; any other failure of a call under way keeps its own answer. The `start` terminal and the audit log get one `DOWN` line with `the login ended: log in again` at once, the target is `down` in `session.json` with that reason, and no other `DOWN` line and no `UP` follow. By itself, ksproxy opens no browser and asks nothing while `start` runs. A `401` after a renewal that could not be done now (the authorization server cannot be reached, or answers with an error that is not a refusal), or after a stop, does not end the login: the call answers `the MCP server answered HTTP 401`, and the next request tries the renewal again. To connect again, run `ksproxy reconnect TARGET`: the running `start` logs in again through the browser, see [After a reconnect](#after-a-reconnect).
+
+**Permissions.** When the server of an `oauth` target answers `403` with `insufficient_scope`, the call answers `the login does not allow this: the server asks for SCOPES; add them to "scopes" and start again`. SCOPES is the list the server names, or `more scopes` when it names none, more than 20, or a word that is not a scope name; then ask the server's documentation which scopes are needed. Any other `403`, and every `403` of a target with another login (`token`, `basic` or `none`, which take no `scopes`), gives `the MCP server answered HTTP 403`. Without `scopes`, the login asks for the scopes that the server names (see the `scopes` row in [Adding a server](#adding-a-server)). A `403` never opens the browser: you choose what ksproxy asks for. After you add names to `scopes`, the next `start` in a terminal logs in again. A remembered login with more scopes than `scopes` names is still used: to log in again with fewer permissions, run `ksproxy secrets forget PROJECT/TARGET` first.
+
+**One login for each target.** A login belongs to the project, the target's name and its `url`. Two targets with the same `url` are two logins, so they can be two accounts. A changed `url` makes a new login. `start` with several projects logs in one target at a time. When you run `ksproxy secrets forget PROJECT/TARGET` while `start` runs, the running `start` keeps the login in memory and writes nothing back; when the server took the login back, the next renewal is refused and the target goes `DOWN` with `the login ended: log in again`. The same holds when the folder of the store is removed while `start` runs: the login is renewed in memory with its own long token, and nothing is written.
+
+**Without a terminal.** `start` cannot log in at its begin when it does not run in a terminal. A target with a remembered login opens; one without is skipped with `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs`. `ksproxy reconnect TARGET` can then log it in, as the command shows the address and opens the browser (see [After a reconnect](#after-a-reconnect)).
+
+**`ksproxy doctor`** uses the remembered login and renews it when it is about to end. It never opens a browser and asks no question of the login (the passphrase of the store may still be asked): without a login it reports `FAIL` with `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs`, and when the server refuses the short token (`401`), or the connect to the MCP server runs out of its time limit (30 seconds), and the renewal cannot be done now, it reports `FAIL` with `the login could not be renewed: REASON` and keeps the login.
+
+**When the login fails,** a remembered login whose renewal could not be done is skipped with `the login could not be renewed: REASON` and kept (see **Later starts**). Any other failure skips the target with `the browser login failed: REASON`, for example `the authorization server does not offer S256` or `no answer from the browser within 5 minutes`. ksproxy registers itself only by dynamic registration: a server that offers none gives `the authorization server offers no registration`, and a server that needs a client secret refuses the registration (`the registration was refused (HTTP N)`) or the code (`the token address refused the code (HTTP N)`). For such a server, keep `"login": "token"` with a token you make yourself.
+
+**Plain http.** TLS stays your choice: an address of the login may be plain `http`. For each such host that is not this machine, ksproxy then says once `the browser login: plain http: its tokens travel without TLS, and anyone on the way to HOST can read them; use https when the server has it`, and goes on. No request of the login follows a redirect.
 
 ## Remote Atlassian server
 
@@ -210,11 +269,14 @@ For Atlassian's remote server:
   curl -s -u someone@example.com:"$JIRA_TOKEN" https://<your-site>.atlassian.net/rest/api/3/myself
   ```
 
-  If this shows your account, API tokens work. If it is refused, the remote server needs the OAuth login, which is not supported yet.
+  If this shows your account, API tokens work. If it is refused, try [the OAuth login in a browser](#the-oauth-login-in-a-browser), `"login": "oauth"`: it can work when that server offers dynamic registration to a public client (see When the login fails in [the OAuth login in a browser](#the-oauth-login-in-a-browser)).
 
 ## What is not supported
 
-- The OAuth login in a browser (a later phase).
+- A new login while `start` runs: after a login ended, start `start` again.
+- A Client ID Metadata Document, a client you registered by hand, and a client secret: the browser login uses dynamic registration only.
+- A device login (a code typed on another device).
+- An authorization server other than the first one the server lists.
 - Model review of `mcp` calls.
 - A whole-rule regex or dotted paths in rules.
 - Following a change of the server's tools while the target is open: the list is taken once, when the target opens, and the next `start` takes the new one.

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { parseChallenge } from '../mcp/oauth-http.js';
 import { hideSecrets, reachReason } from './http.js';
 
 // The MCP client engine: ksproxy start talks to one MCP server through it. The protocol layer (makeClient,
@@ -33,7 +34,7 @@ const GRACE_MS = 500;
 const INFO_CHARS = 64;
 const ERROR_CHARS = 300;
 const CLIENT_INFO = Object.freeze({ name: 'ksproxy', version: pkg.version });
-const MODERN_META = Object.freeze({
+export const MODERN_META = Object.freeze({
   'io.modelcontextprotocol/protocolVersion': MODERN_VERSION,
   'io.modelcontextprotocol/clientInfo': CLIENT_INFO,
   'io.modelcontextprotocol/clientCapabilities': {},
@@ -42,7 +43,8 @@ const NOT_SUPPORTED = 'ksproxy does not support requests from an MCP server';
 const NOT_JSON = 'the MCP server sent a line that is not JSON';
 const NO_RESULT = 'the MCP server sent an answer without a result';
 const CANCEL_REASON = 'ksproxy stopped waiting for the answer';
-const STOPPED = 'the start of the MCP server was stopped';
+// Also the text of a login that a stop ended (browser-login.js gives it on).
+export const STOPPED = 'the start of the MCP server was stopped';
 const CONNECT_STOPPED = 'the connection to the MCP server was stopped';
 const BAD_SESSION = 'the MCP server sent a session id that is not visible ASCII';
 const END = Object.freeze({ code: null, signal: null });
@@ -378,10 +380,12 @@ function makeClient(session, { era, info }) {
       return listed;
     },
     callTool: (name, args, options) => callOne(context, name, args, options),
-    // Any answer shows the server is there; over HTTP a 429 too, as it is only busy.
+    // 'up' for any answer, as it shows the server is there, and over HTTP for a 429 too, as the server is only busy;
+    // 'refused' for a 401, the server's refusal of the credential; 'down' for anything else.
     async ping({ signal } = {}) {
       const outcome = await session.request('ping', { ...context.meta }, { signal, queued: false });
-      return outcome.result !== undefined || outcome.rpcError !== undefined || outcome.httpError?.status === 429;
+      if (outcome.httpError?.status === 401) return 'refused';
+      return outcome.result !== undefined || outcome.rpcError !== undefined || outcome.httpError?.status === 429 ? 'up' : 'down';
     },
     onEnd: session.onEnd,
   };
@@ -608,7 +612,7 @@ function callHeaders({ name, arguments: args }, marks, hidden) {
 // read for that request's id only, so requests run at the same time. A 2025-11-25 session id is kept, sent and
 // renewed; close aborts everything and ends the session with DELETE. Nothing here rejects.
 function createHttpSession({
-  url, headers, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden,
+  url, headers, onUnauthorized, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden,
 }) {
   const closing = new AbortController();
   const live = new Set();
@@ -635,29 +639,37 @@ function createHttpSession({
   };
   const hide = (text) => hideSecrets(text, [...hidden, ...shown]);
 
-  // The caller's headers, asked for each request, then ksproxy's own, which win.
-  const headersFor = (own) => {
-    const out = new Headers(headers());
+  // The caller's headers, asked for each request and waited for, then ksproxy's own, which win.
+  const headersFor = async (own) => {
+    const out = new Headers(await headers());
     for (const value of out.values()) remember(value);
     for (const [name, value] of Object.entries(own)) out.set(name, value);
     return out;
   };
 
   // One HTTP request that never follows a redirect: the response, or null when fetch failed (out of reach, a header
-  // that cannot be sent, a stop; no text of the error is kept, only reason, from the code of the error, or undefined).
-  // done releases what was not read.
+  // that cannot be sent, headers that threw, a stop; no text of the error is kept, only reason, from the code of the
+  // error, or undefined). sent is the Authorization header the request carried, or null. unmade is true when headers()
+  // threw or its headers could not be made: then nothing at all was sent. done releases what was not read.
   const fetchOnce = async (init, signals) => {
     const own = new AbortController();
     let response = null;
     let reason;
+    let sent = null;
+    let unmade = true;
     try {
+      const all = await headersFor(init.headers);
+      unmade = false;
+      sent = all.get('authorization');
       response = await fetchImpl(url, {
-        ...init, headers: headersFor(init.headers), redirect: 'manual', signal: AbortSignal.any([...signals, own.signal]),
+        ...init, headers: all, redirect: 'manual', signal: AbortSignal.any([...signals, own.signal]),
       });
     } catch (err) {
       reason = reachReason(err);
     }
-    return { response, reason, done: () => own.abort() };
+    return {
+      response, reason, sent, unmade, done: () => own.abort(),
+    };
   };
 
   // ksproxy's headers of a message: initialize asks LEGACY_VERSION and carries no session; anything else the era, the
@@ -781,19 +793,45 @@ function createHttpSession({
 
   // One POST of a request and the reading of its answer; the stream is closed once the outcome is known. Mcp-Name and
   // the Mcp-Param headers are built from the message that is sent, and a value they cannot carry stops the call here.
+  // entry.sentAuthorization keeps the Authorization header the POST carried. A 401 or a 403 also gives the challenge of
+  // its WWW-Authenticate header (parseChallenge), or null. A request whose headers could not be made is unreachable and
+  // marked notSent: it never left this process.
   const post = async (entry, signal) => {
     const named = era === MODERN_VERSION && entry.message.method === 'tools/call' ? callHeaders(entry.message.params, marks, hidden) : {};
     if (typeof named === 'string') return { rpcError: { code: -32602, message: named } };
-    const { response, reason, done } = await fetchOnce({
+    const {
+      response, reason, sent, unmade, done,
+    } = await fetchOnce({
       method: 'POST', headers: { ...ownHeaders(entry.message), ...named }, body: entry.body,
     }, [closing.signal, signal]);
-    if (response === null) return reason === undefined ? { unreachable: true } : { unreachable: true, reason };
+    entry.sentAuthorization = sent;
+    if (response === null) {
+      if (unmade) return { unreachable: true, notSent: true };
+      return reason === undefined ? { unreachable: true } : { unreachable: true, reason };
+    }
     entry.sessionHeader = response.headers.get('mcp-session-id');
-    const outcome = response.ok
-      ? await readAnswer(response, entry.id)
-      : { httpError: { status: response.status, retryAfter: retryAfterOf(response.headers.get('retry-after')) } };
+    let outcome;
+    if (response.ok) {
+      outcome = await readAnswer(response, entry.id);
+    } else {
+      const httpError = { status: response.status, retryAfter: retryAfterOf(response.headers.get('retry-after')) };
+      if (response.status === 401 || response.status === 403) httpError.challenge = parseChallenge(response.headers.get('www-authenticate'));
+      outcome = { httpError };
+    }
     done();
     return outcome;
+  };
+
+  // A POST, and on a 401 with onUnauthorized given: onUnauthorized(the Authorization header it carried), once; when it
+  // gives true, the POST is sent once more, and its outcome is the answer. A false, or a rejection, keeps the 401, and
+  // so does a resend marked notSent (its header could not be made): the request did go out once, and was refused.
+  const authorized = async (entry, signal) => {
+    const first = await post(entry, signal);
+    if (onUnauthorized === undefined || first.httpError?.status !== 401) return first;
+    const renewed = await Promise.resolve().then(() => onUnauthorized(entry.sentAuthorization)).catch(() => false);
+    if (renewed !== true) return first;
+    const again = await post(entry, signal);
+    return again.notSent === true ? first : again;
   };
 
   const entryOf = (method, params) => {
@@ -811,8 +849,10 @@ function createHttpSession({
   // answered, the session the id given, if any. Throws a plain sentence, or the signal's reason.
   const initialize = async (signal) => {
     const entry = entryOf('initialize', { protocolVersion: LEGACY_VERSION, capabilities: {}, clientInfo: CLIENT_INFO });
-    const init = await post(entry, signal);
-    if (init.result === undefined) throw new Error(failure('initialize', init, { maxMessageBytes, hidden }));
+    const init = await authorized(entry, signal);
+    if (init.result === undefined) {
+      throw Object.assign(new Error(failure('initialize', init, { maxMessageBytes, hidden })), { status: init.httpError?.status ?? null });
+    }
     const version = versionOf(init.result);
     if (entry.sessionHeader !== null && !SESSION_FORM.test(entry.sessionHeader)) throw new Error(BAD_SESSION);
     era = version;
@@ -834,13 +874,14 @@ function createHttpSession({
   };
 
   // A request waits for a renewal under way; a 404 on the session it carried renews it, and the request is sent once more.
+  // Each sending is authorized: a 401 may renew the login once.
   const exchange = async (entry, signal) => {
     await renewing;
     const sent = sessionId;
-    const first = await post(entry, signal);
+    const first = await authorized(entry, signal);
     if (sent === null || first.httpError === undefined || first.httpError.status !== 404) return first;
     await renew(sent);
-    return post(entry, signal);
+    return authorized(entry, signal);
   };
 
   const request = (method, params, { signal, timeoutMs, call = false } = {}) => new Promise((resolve) => {
@@ -918,18 +959,22 @@ async function negotiateHttp(session, signal) {
   return session.initialize(signal);
 }
 
-// Connects to a remote MCP server and finds its era. headers() is asked before every request (for a token) and never
-// shown. limitMs and signal end the wait: the promise rejects with a plain sentence. hidden: as for connectStdio.
+// Connects to a remote MCP server and finds its era. headers() is asked before every request (for a token), waited for
+// when it gives a promise, and never shown; a request whose headers() throws is not sent. onUnauthorized(sent), when
+// given, is told of a 401 to a request that carried sent, the Authorization header, and gives whether to send it once
+// more (see authorized). limitMs and signal end the wait: the promise rejects with a plain sentence, marked timedOut for
+// limitMs; a refused initialize carries the HTTP status as status (null when the refusal was not HTTP). hidden: as for
+// connectStdio.
 export async function connectHttp({
-  url, headers = () => ({}), fetchImpl = fetch, signal, limitMs = CONNECT_LIMIT_MS, maxMessageBytes = MAX_MESSAGE_BYTES,
+  url, headers = () => ({}), onUnauthorized, fetchImpl = fetch, signal, limitMs = CONNECT_LIMIT_MS, maxMessageBytes = MAX_MESSAGE_BYTES,
   maxListBytes = MAX_LIST_BYTES, hidden = [],
 }) {
   if (signal?.aborted) throw new Error(CONNECT_STOPPED);
   const session = createHttpSession({
-    url, headers, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden,
+    url, headers, onUnauthorized, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden,
   });
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(new Error(`the MCP server did not answer within ${limitMs / 1000} seconds`)), limitMs);
+  const timer = setTimeout(() => stop.abort(Object.assign(new Error(`the MCP server did not answer within ${limitMs / 1000} seconds`), { timedOut: true })), limitMs);
   const onAbort = () => stop.abort(new Error(CONNECT_STOPPED));
   signal?.addEventListener('abort', onAbort, { once: true });
   let found;

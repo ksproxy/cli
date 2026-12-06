@@ -196,7 +196,7 @@ test('a dead shared connection makes a runs target DOWN, and a call on it is ref
     const [socket] = tnlSockets(w.socketDir);
     fs.rmSync(path.join(w.socketDir, socket));
     await waitFor(() => said(w, 'target_down').length === 1, 10000, 'the DOWN line');
-    assert.ok([`a ${tunnelGoneText('bastion1')}`, 'a tvr is not answering'].includes(said(w, 'target_down')[0]));
+    assert.ok([`a ${tunnelGoneText('bastion1', 'a')}`, 'a tvr is not answering'].includes(said(w, 'target_down')[0]));
     const refusal = 'the connection to this target is down';
     let answer;
     await waitFor(async () => {

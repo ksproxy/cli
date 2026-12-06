@@ -87,9 +87,32 @@ function fakeProgram(dir, name) {
   return file;
 }
 
+// The folders of fileRoots are made under base, and a word of a sample call that names a path in one of them names
+// it there instead; such a path that is not the folder itself is made as an empty file. word gives the word to send.
+function fileRootsWorld(entry, base) {
+  const roots = entry.fileRoots ?? [];
+  for (const root of roots) fs.mkdirSync(path.join(base, root), { recursive: true });
+  const word = (text) => {
+    for (const root of roots) {
+      const at = text.indexOf(root);
+      const after = text[at + root.length];
+      if (at === -1 || (after !== undefined && after !== '/')) continue;
+      const named = path.join(base, text.slice(at));
+      if (named !== path.join(base, root)) {
+        fs.mkdirSync(path.dirname(named), { recursive: true });
+        fs.writeFileSync(named, '');
+      }
+      return `${text.slice(0, at)}${named}`;
+    }
+    return text;
+  };
+  return { fileRoots: roots.map((root) => path.join(base, root)), word };
+}
+
 // A temporary config folder whose inventory holds the entry, with what the kind's check looks up made next to it: the
 // folder of a local target, the program of a command target, the clients and the client configuration of a kafka
-// target. The environment names only that folder, the state folder and the temporary PATH.
+// target, the folders of fileRoots. The environment names only that folder, the state folder and the temporary PATH;
+// word gives the word of a sample call to send (see fileRootsWorld).
 function worldFor(kind, entry) {
   const base = fs.realpathSync(tempDir('ks-examples-'));
   const bin = path.join(base, 'bin');
@@ -113,8 +136,10 @@ function worldFor(kind, entry) {
       fs.writeFileSync(target.clientConfig, '');
     }
   }
+  const { fileRoots, word } = fileRootsWorld(entry, base);
+  if (entry.fileRoots !== undefined) target.fileRoots = fileRoots;
   fs.writeFileSync(path.join(config, 'inventory.json'), JSON.stringify({ [kind.key]: [target] }));
-  return { PATH: bin, [CONFIG_DIR]: config, [STATE_DIR]: path.join(base, 'st') };
+  return { env: { PATH: bin, [CONFIG_DIR]: config, [STATE_DIR]: path.join(base, 'st') }, word };
 }
 
 test('every kind has its page in docs/kinds, and there is no page for a kind that does not exist', () => {
@@ -163,9 +188,9 @@ test('the examples of a kind have different names', () => {
 for (const { kind, label, json, samples } of EXAMPLES) {
   test(`${kind.key}, ${label}: ksproxy check decides each sample call as the page says`, async () => {
     const entry = JSON.parse(json);
-    const env = worldFor(kind, entry);
+    const { env, word } = worldFor(kind, entry);
     for (const { expected, line } of samples) {
-      const words = shellWords(line);
+      const words = shellWords(line).map(word);
       assert.deepEqual(words.slice(0, 4), ['ksproxy', 'check', cliName(kind), entry.name], line);
       assert.ok(words.length > 4, `no call in: ${line}`);
       const proc = fakeProcess();

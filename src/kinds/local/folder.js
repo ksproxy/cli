@@ -133,7 +133,7 @@ export function crossesPseudoFs(p, fsImpl = fs) {
   return false;
 }
 
-export const FOLDER_HOLDS_PROTECTED = 'folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)';
+export const FOLDER_HOLDS_PROTECTED = 'folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)';
 
 export function localFolderProblem(cwd, env = process.env, protectedList = [], platform = process.platform) {
   const real = realish(cwd, undefined, platform);

@@ -1,10 +1,12 @@
 import path from 'node:path';
 import { decide, describeAllow } from '../../allowlist.js';
 import {
-  InventoryError, absolutePath, checkAllow, checkHost, checkKeys, checkPort, checkReview, isObject,
+  InventoryError, absolutePath, checkAllow, checkHost, checkIdentityFile, checkKeys, checkPort, checkReview, isObject,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { kubectlBin, socketPath } from '../../paths.js';
+import { checkSshOptions, knownHostsFiles } from '../ssh/master.js';
+import { sessionProtected } from '../local/folder.js';
 import {
   READ_VERBS, closeCluster, hardRefusalDetail, kubeconfigText, kubectlArgs, openCluster, portListening, reapStaleProxies, versionCheck,
 } from './cluster.js';
@@ -12,7 +14,7 @@ import { REVIEWED } from '../shared.js';
 
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
 const KUBE_KEYS = ['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'review'];
-const TUNNEL_KEYS = ['host', 'localPort', 'remote'];
+const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options'];
 
 function downMessage(target, state) {
   if (state === 'auth') return 'token rejected by the cluster';
@@ -32,6 +34,17 @@ const SAMPLE = [
   },
 ];
 
+// The fields that a target with fileRoots adds to its session record: fileRoots, the files that ksproxy protects, and
+// protectedProblem when they could not all be known. None for a target without the key.
+function filesOf(target, secretFiles, env, unknown) {
+  if (target.fileRoots === undefined) return {};
+  return {
+    fileRoots: target.fileRoots,
+    protected: sessionProtected(secretFiles, env),
+    ...(unknown ? { protectedProblem: true } : {}),
+  };
+}
+
 // The first port from port upward that used does not hold; it is added to used, so the next call skips it.
 function nextFree(port, used) {
   let next = port;
@@ -40,8 +53,12 @@ function nextFree(port, used) {
   return next;
 }
 
-function decideKube(target, args) {
-  const refusal = hardRefusalDetail(args, target.manifestRoots ?? []);
+// The gate first, with the manifestRoots and the fileRoots of the target, and the protected files that a session or
+// ksproxy check gave it; then the rules.
+function decideKube(target, args, env = process.env) {
+  const refusal = hardRefusalDetail(args, target.manifestRoots ?? [], {
+    fileRoots: target.fileRoots ?? [], protectedList: target.protected, protectedProblem: target.protectedProblem === true, env,
+  });
   if (refusal !== null) return { allowed: false, reason: refusal.reason, short: refusal.short };
   const decision = decide(args, target.allow);
   return decision.allowed ? decision : { ...decision, argv: [...args] };
@@ -83,7 +100,15 @@ export default {
         || remotePort < 1 || remotePort > 65535) {
         throw new InventoryError(`${where}: tunnel.remote: must be host:port`);
       }
-      tunnel = { host: entry.tunnel.host, localPort: entry.tunnel.localPort, remote: entry.tunnel.remote };
+      const identityFile = checkIdentityFile(entry.tunnel.identityFile, `${where}: tunnel.identityFile`);
+      const options = checkSshOptions(entry.tunnel.options, `${where}: tunnel.options`);
+      tunnel = {
+        host: entry.tunnel.host,
+        localPort: entry.tunnel.localPort,
+        remote: entry.tunnel.remote,
+        ...(identityFile === undefined ? {} : { identityFile }),
+        ...(options.length === 0 ? {} : { options }),
+      };
     }
 
     let manifestRoots = [];
@@ -105,8 +130,11 @@ export default {
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
+  // The kubeconfig of every entry, and the key file and the known hosts files of its tunnel when it names them. The
+  // entries of another inventory file come here as they are written; otherSecretFiles keeps the texts that are paths.
   secretFiles(targets) {
-    return targets.map((k) => k.kubeconfig);
+    return targets.flatMap((k) => [k.kubeconfig, k.tunnel?.identityFile, ...knownHostsFiles(k.tunnel?.options)])
+      .filter((file) => typeof file === 'string');
   },
   // The ports on this machine that the entries listen on: the proxy port and the tunnel port of each. The entries are
   // validated targets, the entries of another inventory file read as JSON, or the targets of a session file.
@@ -128,10 +156,17 @@ export default {
   openingMessage(t) {
     return `port ${t.proxyPort}`;
   },
-  async open(t, { sessionDir, env }) {
-    const r = await openCluster(t, { sessionDir }, env);
+  // secretFilesProblem is set when another inventory file could not be read: record then marks the protected files of
+  // a target with fileRoots as unknown, so that --from-file is refused.
+  async open(t, {
+    sessionDir, env, signal, reconnect, secretFilesProblem,
+  }) {
+    // At a reconnect the stop signal of the open goes to the ssh of its tunnel, which cannot ask a question, as for an
+    // ssh target.
+    const r = await openCluster(t, { sessionDir, ...(reconnect === true ? { signal, batch: true } : {}) }, env);
     if (!r.ok) return r;
-    return { ok: true, extras: { handle: r }, ...(r.state === 'up' ? {} : { warn: downMessage(t, r.state) }) };
+    const extras = secretFilesProblem ? { handle: r, secretFilesProblem: true } : { handle: r };
+    return { ok: true, extras, ...(r.state === 'up' ? {} : { warn: downMessage(t, r.state) }) };
   },
   // The check of ksproxy doctor: GET /version through the proxy that open started.
   doctor(opened, { timeoutMs, signal }) {
@@ -145,7 +180,9 @@ export default {
   onCloseTimeout(o) {
     o.handle.child?.kill('SIGKILL');
   },
-  record(o, { reviewed }) {
+  // A target with fileRoots also keeps the files that ksproxy protects, as a local target does, and whether they were
+  // unknown; a target without the key is recorded as before.
+  record(o, { env, secretFiles, reviewed }) {
     return {
       kind: 'kubernetes',
       name: o.target.name,
@@ -153,6 +190,7 @@ export default {
       allow: o.target.allow,
       proxyPort: o.target.proxyPort,
       manifestRoots: o.target.manifestRoots,
+      ...filesOf(o.target, secretFiles, env, o.secretFilesProblem === true),
       tunnel: o.handle.tunnel,
       state: o.handle.state,
       ...(reviewed ? { review: true } : {}),
@@ -167,6 +205,11 @@ export default {
   downMessage,
   backMessage: 'connection is back',
   decide: decideKube,
+  // ksproxy check has no session: a target with fileRoots gets what record gives it. It never refuses: when another
+  // inventory file cannot be read, only --from-file is refused.
+  forCheck(target, { env, secretFiles, secretFilesProblem }) {
+    return { target: { ...target, ...filesOf(target, secretFiles, env, Boolean(secretFilesProblem)) } };
+  },
   notForReview(argv) {
     if (!READ_VERBS.has(argv[0])) return `only read verbs are reviewed, and ${argv[0]} is not one`;
     return null;
@@ -210,6 +253,11 @@ export default {
       lines.push(`- \`-f\` and \`--patch-file\` each take one regular file (not a directory) inside: ${target.manifestRoots.join(', ')}`);
     } else {
       lines.push('- File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.');
+    }
+    if (Array.isArray(target.fileRoots) && target.fileRoots.length > 0) {
+      lines.push(`- \`--from-file\` (only with \`create configmap\`) takes the absolute path of one file, or of one folder for the regular files directly in it, inside: ${target.fileRoots.join(', ')}`);
+    } else {
+      lines.push('- `--from-file` is refused: this cluster has no file folders configured.');
     }
     if (target.state !== 'up') {
       lines.push(`- Connection state is \`${target.state}\`: calls may fail until the user fixes it.`);

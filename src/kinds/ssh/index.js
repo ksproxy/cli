@@ -3,17 +3,17 @@ import {
   AllowError, checkRawSshCommand, decide, describeAllow, tokenizeSshCommand,
 } from '../../allowlist.js';
 import {
-  InventoryError, checkAllow, checkHost, checkKeys, checkReview,
+  InventoryError, checkAllow, checkHost, checkIdentityFile, checkKeys, checkReview,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { socketPath, sshBin, startCommand } from '../../paths.js';
 import {
-  MAX_JUMPS, checkMaster, closeMaster, closeStaleSockets, execArgs, jumpPrefix, openMaster, parseJump, sshConfigText,
-  zshEqualsWord,
+  MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, closeStaleSockets, execArgs, jumpPrefix, knownHostsFiles, openMaster,
+  parseJump, sshConfigText, zshEqualsWord,
 } from './master.js';
 import { REVIEWED } from '../shared.js';
 
-const SSH_KEYS = ['name', 'host', 'jumps', 'description', 'allow', 'review'];
+const SSH_KEYS = ['name', 'host', 'identityFile', 'options', 'jumps', 'description', 'allow', 'review'];
 
 function decideSsh(target, input, env = process.env) {
   const jumped = target.jumps !== undefined;
@@ -109,16 +109,26 @@ export default {
   validate(entry, where, { reviewers }) {
     checkKeys(entry, SSH_KEYS, where);
     checkHost(entry.host, `${where}: host`);
+    const identityFile = checkIdentityFile(entry.identityFile, `${where}: identityFile`);
+    const options = checkSshOptions(entry.options, `${where}: options`);
     const allow = checkAllow(entry, where);
     return {
       kind: 'ssh',
       name: entry.name,
       host: entry.host,
+      ...(identityFile === undefined ? {} : { identityFile }),
+      ...(options.length === 0 ? {} : { options }),
       ...checkJumps(entry, where, allow),
       description: entry.description ?? '',
       allow,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
+  },
+  // The key file and the known hosts files of options (knownHostsFiles), which no local target may reach. The entries
+  // of another inventory file come here as they are written; otherSecretFiles keeps the texts that are paths.
+  secretFiles(targets) {
+    return targets.flatMap((target) => [target.identityFile, ...knownHostsFiles(target.options)])
+      .filter((file) => typeof file === 'string');
   },
   // Closes every socket a killed run left in the socket folder, the tunnels of clusters included.
   async reapStale({ socketDir, env }) {
@@ -131,9 +141,16 @@ export default {
   openingMessage(t) {
     return t.jumps ? `${t.host}, then ${t.jumps.length} jump${t.jumps.length === 1 ? '' : 's'}` : t.host;
   },
-  // The extras keep the pid of the connection, or null, for close.
-  async open(t, { env, prepared: socket }) {
-    const r = await openMaster({ socket, host: t.host }, env);
+  // The extras keep the pid of the connection, or null, for close. The key and the settings go to openMaster only:
+  // record does not carry them.
+  // At a reconnect (ctx.reconnect) the stop signal of the open goes to openMaster, so a stop ends its ssh at once, and
+  // that ssh cannot ask a question (batch); at the begin of start and in doctor neither, as before.
+  async open(t, {
+    env, prepared: socket, signal, reconnect,
+  }) {
+    const r = await openMaster({
+      socket, host: t.host, identityFile: t.identityFile, options: t.options, ...(reconnect === true ? { signal, batch: true } : {}),
+    }, env);
     return r.ok ? { ok: true, extras: { socket, pid: r.pid } } : r;
   },
   // The check of ksproxy doctor: the control connection that open made is still alive. Nothing runs on the server.

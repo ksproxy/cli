@@ -10,13 +10,14 @@ export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,30}$/;
 const REVIEW_KEYS = ['reviewer', 'policy', 'accept', 'programs'];
 const PROGRAM_RE = /^[A-Za-z0-9_./][A-Za-z0-9_./-]{0,199}$/;
 const ACCEPTABLE = ['sure', 'likely'];
-const SECRET_VARIABLE_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
+export const SECRET_VARIABLE_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const SESSION_ENV = [
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'OLDPWD', 'TERM', 'TMPDIR', 'LANG', 'LANGUAGE', 'TZ', 'DISPLAY', 'KUBECONFIG',
 ];
 const SESSION_ENV_PREFIXES = ['LC_', 'SSH_', 'NODE_', 'NPM_', 'XDG_'];
 
-const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+// The names of this machine: plain http to one of them gives no warning (plainHttpWarnings, and the browser login).
+export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
 function parseUrl(value) {
   try {
@@ -91,6 +92,29 @@ export function absolutePath(value, where) {
   return expanded;
 }
 
+// The optional fileRoots of a target of any kind: the folders that a command may read data files from. undefined when
+// it is left out, else the list of the paths with "~/" expanded, as absolutePath gives them. An empty list is valid, a
+// path may be there twice, and the count has no limit. where names the entry, for example: ssh "web1".
+export function checkFileRoots(value, where) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new InventoryError(`${where}: fileRoots: must be an array`);
+  return value.map((entry, j) => absolutePath(entry, `${where}: fileRoots[${j}]`));
+}
+
+// A character that ssh reads in another way in the path of an identity file, or a control character: ssh replaces "%"
+// tokens and ${NAME} in that path when it connects, so the file ksproxy checks would not be the file ssh uses.
+const NOT_IN_KEY_PATH = /[%$\u0000-\u001f\u007f]/;
+
+// The optional private key of an ssh connection that start opens: undefined when it is left out, else the path with
+// "~/" expanded, as absolutePath gives it. where names the field, for example: ssh "web1": identityFile. The file is
+// not looked at here; openMaster checks that it is a regular file, and never reads it.
+export function checkIdentityFile(value, where) {
+  if (value === undefined) return undefined;
+  const file = absolutePath(value, where);
+  if (NOT_IN_KEY_PATH.test(file)) throw new InventoryError(`${where}: may not contain "%", "$" or a control character`);
+  return file;
+}
+
 export function checkAllow(entry, where, { any = true, program = false } = {}) {
   if (entry.allow === undefined) return [];
   if (entry.allow === 'any') {
@@ -126,8 +150,13 @@ export function checkCommon(kind, entry, index, seenNames) {
   if (typeof entry.name !== 'string' || !NAME_RE.test(entry.name)) {
     throw new InventoryError(`${where}: name: must match ${NAME_RE}`);
   }
-  if (seenNames.has(entry.name)) throw new InventoryError(`${where}: name: duplicate name`);
-  seenNames.add(entry.name);
+  // seenNames maps a name to the inventory key of the kind that holds it: a name is used once in one inventory file.
+  const holder = seenNames.get(entry.name);
+  if (holder === kind) throw new InventoryError(`${where}: name: duplicate name`);
+  if (holder !== undefined) {
+    throw new InventoryError(`${where}: name: duplicate name: "${holder}" already has a target of this name`);
+  }
+  seenNames.set(entry.name, kind);
   if (entry.description !== undefined && typeof entry.description !== 'string') {
     throw new InventoryError(`${where}: description: must be a string`);
   }

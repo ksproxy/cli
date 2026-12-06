@@ -19,12 +19,13 @@ npm test
 - Each kind of target is one folder, and the core walks the list of kinds. How to add a kind is in [KINDS.md](KINDS.md).
 
 ```
-src/kinds/index.js         the ordered list of kinds
-src/kinds/<name>/index.js  one kind: ssh, kubernetes, local or one of the service kinds
-src/kinds/<name>/*.js      the mechanics of that kind (master.js, cluster.js, folder.js)
-src/kinds/engines/*.js     what several kinds share (http, http-service, command, resp, sql, sql-service, mcp-client, doctor)
-src/*.js                   the core: inventory, start, tools, review, audit, cli
-test/fixtures/kind-echo.js a test-only kind, the smallest example
+src/kinds/index.js          the ordered list of kinds
+src/kinds/<name>/index.js   one kind: ssh, kubernetes, local or one of the service kinds
+src/kinds/<name>/*.js       the mechanics of that kind (master.js, cluster.js, folder.js)
+src/kinds/engines/*.js      what several kinds share (http, http-service, command, resp, sql, sql-service, mcp-client, doctor)
+src/*.js                    the core: inventory, start, tools, review, audit, cli
+test/fixtures/kind-echo.js  a test-only kind, the smallest example
+test/fixtures/kind-again.js a test-only brokered kind for the tests of a target that is connected again (see below)
 ```
 
 ## Coverage
@@ -43,7 +44,7 @@ test/fixtures/kind-echo.js a test-only kind, the smallest example
 
 ## Stand-in programs
 
-No test of `npm test` contacts a real server or cluster. `ssh` and `kubectl` are replaced through `KSPROXY_SSH` and `KSPROXY_KUBECTL` with the stubs in `test/fixtures/`. The service kinds have stand-ins too: `fake-psql.js`, `fake-mysql.js`, `fake-mongosh.js`, `fake-client.js` and `fake-kafka.js` for the client programs, `resp-server.js` for Redis, `mcp-server.js` for an MCP server, and `self-signed.js` for the TLS tests. The first four stubs are:
+No test of `npm test` contacts a real server or cluster. `ssh` and `kubectl` are replaced through `KSPROXY_SSH` and `KSPROXY_KUBECTL` with the stubs in `test/fixtures/`. The service kinds have stand-ins too: `fake-psql.js`, `fake-mysql.js`, `fake-mongosh.js`, `fake-client.js` and `fake-kafka.js` for the client programs, `resp-server.js` for Redis, `mcp-server.js` for an MCP server, `self-signed.js` for the TLS tests, and `fake-security.js` and `fake-secret-tool.js` for the keychain programs of the store, through `KSPROXY_SECURITY` and `KSPROXY_SECRET_TOOL`, so that no test reaches a real keychain. The keychain stand-ins keep their items in the JSON file that `FAKE_KEYCHAIN_FILE` names and append each call's arguments and standard input to `FAKE_KEYCHAIN_LOG`, which is how a test shows that the key of the store is never an argument; `FAKE_KEYCHAIN_MODE=unreachable` makes them answer as a keychain that cannot be reached (`security` exits 36, `secret-tool` exits 1 with a message). The first four stubs are:
 
 | Stub | What it does |
 |---|---|
@@ -52,8 +53,11 @@ No test of `npm test` contacts a real server or cluster. `ssh` and `kubectl` are
 | `fake-ssh-nostay.js` | Opens a master without leaving a socket, so `-O check` fails. |
 | `fake-ssh-flood.js` | Prints 300000 bytes. |
 
+- **A brokered test kind that can be steered.** `test/fixtures/kind-again.js` gives `againKind(key)`, a brokered kind named after a key of at most 4 characters, built on `liveKind` of `kind-live.js`, and `againControl`, which a test sets and reads. A target has `tokenEnv`, `needs: true` (its open fails with `the token was refused` unless the token is `againControl.good`, `good-value` by default) and `review`. `againControl.slow` is a `Set` of target names: the next open of each name waits for `againControl.letOpen()` or for its signal (it records the name in `aborted` and fails with `stopped`). `againControl.holdCalls` makes a call wait for `letCalls()` or for its signal (the name goes to `cutCalls`), `holdProbes` makes a probe wait for `letProbes()`. A held probe or call waits once, until it is released, its signal fires or `againControl.waitMs` (20000) passed, so that a test that forgets to release leaves nothing running. `probe` is the answer of a probe, `up` by default. `opened`, `closed`, `probes` and `calls` hold `{ name, nonce }`, and `secretLengths` the length of each token a target got, never a value. `againControl.reset()` empties it all and lets every waiting open, call and probe go on.
+- **A list of tools that changes.** `mcp-server.js` takes the option `toolsFile`, a file that holds a list of tool definitions (as `tools` does): each `tools/list` reads the list from that file again, so that a test rewrites the file while the server runs. It wins over `tools`.
 - **No test touches your home folder.** Each test passes its own environment with `KSPROXY_CONFIG_DIR` and `KSPROXY_STATE_DIR` pointing into a fresh directory under `/tmp`.
 - **Real programs in temporary folders.** The local-target tests run real programs (`cat`, `ls`, `env` and small node scripts) in temporary folders.
+- **The browser login on loopback only.** `mcp-server.js` also holds the servers of the browser login of a remote MCP server, each on `127.0.0.1` at a free port in the test's own process. `startHttpStandIn({ oauth: { authServer, accept, resourceMetadata, challenge } })` answers each request to `/mcp` without a bearer token that `accept(token)` takes with `401` (or `403` for `insufficient_scope`) and a `WWW-Authenticate: Bearer resource_metadata="..."` header, and serves its resource metadata, which names `authServer`. `startAuthStandIn(options)` is the authorization server: its metadata at the well-known place of its issuer (which may have a path), `/register`, `/authorize` (a `302` back to the redirect address with `code`, `state` and `iss`), `/token` (a code once, with its S256 proof; a refresh token once, with a new one at each renewal; `refuse` answers `invalid_grant`) and `/revoke`, with a `log` of every request and its form, and `issued()`, every token it gave, for the tests that look for a token where it must not be. Every request of these tests goes through `loopbackFetch`, which throws for any host but `127.0.0.1` and never follows a redirect, as its guard sees the first address only: a caller that asks for `redirect: 'manual'` gets the redirect itself, and any other request that gets one fails. So a test of the login never reaches another machine. `playUser(address, { change })` stands in for the browser: it asks the authorization address with `redirect: 'manual'`, reads its `Location` itself, lets the test change the address it is sent back to, and calls it, so that no test opens a browser. A test that runs `start` or `doctor` with an `oauth` target sets `connectors.fetch` of the `mcp` kind to `loopbackFetch` and gives `host.openBrowser` (`playUser`, or a stand-in that records the address), so that no test starts the real `open` or `xdg-open`; `test/mcp-oauth-start.test.js` holds these tests.
 
 ## End-to-end tests
 

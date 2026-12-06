@@ -62,7 +62,7 @@ test('allow "any" is preserved', () => {
 
 test('empty and ssh-only inventories', () => {
   assert.deepEqual(validateInventory({}), {
-    ssh: [], kubernetes: [], local: [], http: [], command: [], elasticsearch: [], rabbitmq: [], redis: [], postgres: [], mysql: [], sqlite: [], mongodb: [], kafka: [], mcp: [], reviewers: {}, extraCaFiles: [],
+    ssh: [], kubernetes: [], local: [], http: [], command: [], elasticsearch: [], rabbitmq: [], redis: [], postgres: [], mysql: [], sqlite: [], mongodb: [], kafka: [], mcp: [], reviewers: {}, extraCaFiles: [], secrets: {},
   });
   const inv = validateInventory({ ssh: [{ name: 'a', host: 'h' }] });
   assert.deepEqual(inv.kubernetes, []);
@@ -85,10 +85,14 @@ test('name rules', () => {
   bad((inv) => { inv.ssh.push({ ...inv.ssh[0] }); }, /duplicate/);
 });
 
-test('same name is allowed across kinds', () => {
+test('the same name under two kinds is refused, and two different names are accepted', () => {
+  assert.equal(
+    THROWS({ ssh: [{ name: 'x', host: 'h' }], kubernetes: [kubeEntry('x', 9000)] }),
+    'kubernetes "x": name: duplicate name: "ssh" already has a target of this name',
+  );
   assert.doesNotThrow(() => validateInventory({
     ssh: [{ name: 'x', host: 'h' }],
-    kubernetes: [kubeEntry('x', 9000)],
+    kubernetes: [kubeEntry('y', 9000)],
   }));
 });
 
@@ -153,4 +157,142 @@ test('tunnel.remote port must be 1 to 65535', () => {
   const inv = clone();
   inv.kubernetes[0].tunnel.remote = 'h:65535';
   assert.doesNotThrow(() => validateInventory(inv));
+});
+
+function brokenFile(text) {
+  const dir = fs.realpathSync(tempDir('ks-inv-'));
+  const file = path.join(dir, 'inventory.json');
+  fs.writeFileSync(file, text);
+  return { dir, file };
+}
+
+const BACKSLASH_HINT = '; in the inventory file a backslash is written twice: \\\\*';
+
+test('loadInventory says the line and column of the mistake, and nothing else, when the place is known', () => {
+  const { dir, file } = brokenFile('{\n  "ssh": [\n    { "name": "web1" },\n  ]\n}');
+  try {
+    assert.throws(() => loadInventory(file), (err) => {
+      assert.ok(err instanceof InventoryError);
+      assert.equal(err.message, `inventory ${file} is not valid JSON at line 4, column 3`);
+      return true;
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadInventory says no place when the scan finds none', () => {
+  const { dir, file } = brokenFile('{}');
+  const real = JSON.parse;
+  try {
+    JSON.parse = () => { throw new SyntaxError('stand-in'); };
+    assert.throws(() => loadInventory(file), (err) => {
+      assert.equal(err.message, `inventory ${file} is not valid JSON`);
+      return true;
+    });
+  } finally {
+    JSON.parse = real;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // The hint comes after the place; a lone backslash before a star always breaks the scan, so no place never has the hint.
+  const second = brokenFile('{"a": "\\*"}');
+  try {
+    assert.throws(() => loadInventory(second.file), (err) => {
+      assert.equal(err.message, `inventory ${second.file} is not valid JSON at line 1, column 9${BACKSLASH_HINT}`);
+      return true;
+    });
+  } finally {
+    fs.rmSync(second.dir, { recursive: true, force: true });
+  }
+});
+
+test('loadInventory never shows text of the file next to the mistake, not even 3 characters of a secret', () => {
+  const secret = 's3cr3tVALUE';
+  const head = '{"mcp": [{"name": "m", "env": {"TOKEN": ';
+  const cases = [
+    [`${head}${secret}, "OTHER": "x"}}]}`, 41],
+    [`${head}"${secret}" "OTHER": "x"}}]}`, 55],
+    [`${head}"${secret}",}}]}`, 55],
+    [`${head}"${secret}"`, 54],
+    [`${head}"${secret}\\q"}}]}`, 54],
+    [`${head}${secret.slice(2)}}}]}`, 41],
+  ];
+  for (const [text, column] of cases) {
+    const { dir, file } = brokenFile(text);
+    try {
+      assert.throws(() => loadInventory(file), (err) => {
+        assert.equal(err.message, `inventory ${file} is not valid JSON at line 1, column ${column}`);
+        for (let i = 0; i + 3 <= secret.length; i += 1) assert.ok(!err.message.includes(secret.slice(i, i + 3)), err.message);
+        return true;
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+// A target name is used once in one inventory file, whatever the kind.
+const THROWS = (raw) => {
+  try {
+    validateInventory(raw);
+  } catch (err) {
+    assert.ok(err instanceof InventoryError);
+    return err.message;
+  }
+  return assert.fail('the inventory was accepted');
+};
+const SSH_WEB1 = { name: 'web1', host: 'web1.example.com', allow: ['uptime'] };
+const LOCAL_WEB1 = { name: 'web1', cwd: '/srv/web1', allow: ['git status'] };
+const SQLITE_WEB1 = { name: 'web1', file: '/srv/web1.db' };
+
+test('one name under two kinds that have a flag is refused, and the first holder is named', () => {
+  assert.equal(
+    THROWS({ ssh: [SSH_WEB1], local: [LOCAL_WEB1] }),
+    'local "web1": name: duplicate name: "ssh" already has a target of this name',
+  );
+  assert.equal(
+    THROWS({ ssh: [SSH_WEB1], postgres: [{ name: 'web1' }] }),
+    'postgres "web1": name: duplicate name: "ssh" already has a target of this name',
+  );
+});
+
+test('one name under two kinds, one of them a kind that has no flag, is refused', () => {
+  assert.equal(
+    THROWS({ ssh: [SSH_WEB1], sqlite: [SQLITE_WEB1] }),
+    'sqlite "web1": name: duplicate name: "ssh" already has a target of this name',
+  );
+  assert.equal(
+    THROWS({ sqlite: [SQLITE_WEB1], mcp: [{ name: 'web1' }] }),
+    'mcp "web1": name: duplicate name: "sqlite" already has a target of this name',
+  );
+});
+
+test('one name under three kinds names the first holder, in the order of the kinds', () => {
+  assert.equal(
+    THROWS({ mcp: [{ name: 'web1' }], sqlite: [SQLITE_WEB1], ssh: [SSH_WEB1] }),
+    'sqlite "web1": name: duplicate name: "ssh" already has a target of this name',
+  );
+  assert.equal(
+    THROWS({ ssh: [SSH_WEB1], local: [{ name: 'other', cwd: '/srv/o' }, LOCAL_WEB1], mcp: [{ name: 'web1' }] }),
+    'local "web1": name: duplicate name: "ssh" already has a target of this name',
+  );
+});
+
+test('two targets of one kind with one name give the text without a holder', () => {
+  assert.equal(THROWS({ ssh: [SSH_WEB1, { ...SSH_WEB1, host: 'other.example.com' }] }), 'ssh "web1": name: duplicate name');
+});
+
+test('different names under different kinds are accepted, and so is a reviewer name that is a target name', () => {
+  const inv = validateInventory({ ssh: [SSH_WEB1], local: [{ ...LOCAL_WEB1, name: 'web2' }] });
+  assert.equal(inv.ssh[0].name, 'web1');
+  assert.equal(inv.local[0].name, 'web2');
+  const withReviewer = validateInventory({ reviewers: { web1: { baseUrl: 'https://review.example.com/v1', model: 'm' } }, ssh: [SSH_WEB1] });
+  assert.equal(withReviewer.ssh[0].name, 'web1');
+});
+
+test('the same name in the default inventory and in a project file, and in two project files, loads', () => {
+  const dir = tempDir('ks-inv-');
+  const files = ['inventory.json', 'shop.json', 'ops.json'].map((name) => path.join(dir, name));
+  for (const file of files) fs.writeFileSync(file, JSON.stringify({ ssh: [SSH_WEB1] }));
+  for (const file of files) assert.equal(loadInventory(file).ssh[0].name, 'web1');
 });

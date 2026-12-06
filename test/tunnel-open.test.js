@@ -1,13 +1,15 @@
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {
-  NO_CERTIFICATE_WHY, TUNNEL_STEP_MS, checkRouteSockets, closeTarget, openFirstServers, routeText,
+  NO_CERTIFICATE_WHY, TUNNEL_STEP_MS, checkRouteSockets, closeTarget, openFirstServers, openTarget, routeText,
   routesOf, tunnelChecked, tunnelGoneText,
 } from '../src/start.js';
 import { validateInventory } from '../src/inventory.js';
+import { openMaster } from '../src/kinds/ssh/master.js';
 import { KINDS } from '../src/kinds/index.js';
 import { holdTunnel, keepTunnel, tunnelControl } from '../src/tools.js';
 import { checkKind } from './kind-contract.js';
@@ -74,7 +76,7 @@ test('routeText names the first server and the number of jumps', () => {
   assert.equal(routeText(JUMPED), 'through bastion1, then 1 jump');
   assert.equal(routeText({ host: 'web1.example.com', jumps: ['ssh a@b', 'ssh c@d'] }), 'through web1.example.com, then 2 jumps');
   assert.equal(TUNNEL_STEP_MS, 10000);
-  assert.equal(tunnelGoneText('bastion1'), 'the shared connection to bastion1 does not answer: run ksproxy start again if it stays down');
+  assert.equal(tunnelGoneText('bastion1', 'web1'), 'the shared connection to bastion1 does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again');
 });
 
 test('routesOf gives the route of each selected target that has one, in the order start opens them', () => {
@@ -563,4 +565,409 @@ test('openTarget with a tunnel: a skip of the tunnel, a failed open, a late open
   assert.equal(steer.tunnels.has('e'), false);
   await noChildLeft(s.env);
   await s.masters.closeAll();
+});
+
+// masters.openAgain: the shared connection of a first server opened again for a reconnect, only when it does not answer.
+const MASTER_KEY = key('FAKE_SSH_MASTER_PROCESS');
+const FAIL_FILE_KEY = key('FAKE_SSH_FAIL_HOST_FILE');
+const EXIT_WAIT_KEY = key('FAKE_SSH_EXIT_WAIT');
+const CHECK_HOLD_KEY = key('FAKE_SSH_CHECK_HOLD');
+const MASTER_WAIT_KEY = key('FAKE_SSH_MASTER_WAIT');
+const CHECK_ONCE_KEY = key('FAKE_SSH_CHECK_FAIL_ONCE');
+const CLOSED = { ok: false, error: 'the shared connections are closed' };
+// The ssh commands of the shared connections that the fake saw, from count on: master, check or exit, and the host.
+const sshSeen = (env, count = 0) => (fs.existsSync(env[LOG_KEY]) ? fs.readFileSync(env[LOG_KEY], 'utf8').trim().split('\n').filter(Boolean) : [])
+  .map((line) => JSON.parse(line)).filter((argv) => argv.includes('-M') || argv.includes('-O'))
+  .slice(count).map((argv) => `${argv.includes('-M') ? 'master' : argv[argv.indexOf('-O') + 1]} ${argv.at(-1)}`);
+
+test('the log reader gives nothing for a log that is made but still empty', () => {
+  const env = { [LOG_KEY]: path.join(tempDir('ksp-logread-'), 'ssh.log') };
+  fs.writeFileSync(env[LOG_KEY], '');
+  assert.deepEqual(sshSeen(env), []);
+  fs.appendFileSync(env[LOG_KEY], `${JSON.stringify(['-M', 'bastion1'])}\n`);
+  assert.deepEqual(sshSeen(env), ['master bastion1']);
+});
+// The pid of the process of a shared connection, from its socket file, or null.
+const masterPidOf = (masters, host) => {
+  try {
+    return Number(fs.readFileSync(masters.socketFor(host), 'utf8')) || null;
+  } catch {
+    return null;
+  }
+};
+// A world whose shared connections are processes, and whose switches are files of its folder.
+function againWorld() {
+  const dir = tempDir('ksp-again-');
+  const files = {
+    fail: path.join(dir, 'fail-host'), exit: path.join(dir, 'exit-wait'), hold: path.join(dir, 'check-hold'),
+    master: path.join(dir, 'master-wait'), once: path.join(dir, 'check-once'),
+  };
+  const s = setup({
+    [MASTER_KEY]: '1', [FAIL_FILE_KEY]: files.fail, [EXIT_WAIT_KEY]: files.exit, [CHECK_HOLD_KEY]: files.hold,
+    [MASTER_WAIT_KEY]: files.master, [CHECK_ONCE_KEY]: files.once,
+  });
+  const started = [];
+  // Every process of a shared connection seen, so that the test ends each one.
+  const seen = () => {
+    const pid = masterPidOf(s.masters, 'bastion1');
+    if (pid !== null && !started.includes(pid)) started.push(pid);
+    return pid;
+  };
+  const end = async () => {
+    await s.masters.closeAll();
+    for (const pid of started) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // gone already
+      }
+    }
+  };
+  return {
+    ...s, files, seen, started, end,
+  };
+}
+// The pids of the processes whose command line holds the socket path, as ps lists them.
+const holding = (socket) => execFileSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' }).split('\n')
+  .filter((line) => line.includes(`ControlPath=${socket}`) && !line.includes(' -O ')).map((line) => Number(line.trim().split(' ')[0]));
+const killMaster = (w) => {
+  const pid = w.seen();
+  process.kill(pid, 'SIGKILL');
+  fs.rmSync(w.masters.socketFor('bastion1'), { force: true });
+  return pid;
+};
+const until = async (check, what) => {
+  const end = Date.now() + 10000;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+  }
+};
+const gone = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+test('masters.openAgain: a connection that answers is kept, with one check and no exit, no new master', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    assert.deepEqual(await w.masters.open('bastion1', ROUTE), { ok: true });
+    const pid = w.seen();
+    const count = sshSeen(w.env).length;
+    assert.deepEqual(await w.masters.openAgain('bastion1', ROUTE), { ok: true });
+    assert.deepEqual(sshSeen(w.env, count), ['check bastion1']);
+    assert.equal(w.seen(), pid);
+    assert.equal(gone(pid), false);
+    assert.doesNotThrow(() => w.masters.connector(ROUTE, 'svc.example.com:5432')().destroy());
+  } finally {
+    await w.end();
+  }
+  await noChildLeft(w.env);
+});
+
+test('masters.openAgain: a connection that does not answer is closed by its pid, then opened again with the setting given', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    assert.deepEqual(await w.masters.open('bastion1', ROUTE), { ok: true });
+    // The socket is gone, but the process of the old connection still runs, as one that hangs.
+    const old = w.seen();
+    fs.rmSync(w.masters.socketFor('bastion1'));
+    assert.equal(await w.masters.check('bastion1'), false);
+    assert.throws(() => w.masters.connector(ROUTE, 'svc.example.com:5432')(), /the shared connection is not open/);
+    const count = sshSeen(w.env).length;
+    const setting = { ...ROUTE, options: ['Port=2222'] };
+    assert.deepEqual(await w.masters.openAgain('bastion1', setting), { ok: true });
+    // The check, the exit of closeMaster, the exit of openMaster before its own -M, the -M and its check.
+    assert.deepEqual(sshSeen(w.env, count), ['check bastion1', 'exit bastion1', 'exit bastion1', 'master bastion1', 'check bastion1']);
+    assert.equal(gone(old), true, 'the old process was ended by its pid');
+    const fresh = w.seen();
+    assert.ok(fresh !== old && !gone(fresh));
+    const argv = fs.readFileSync(w.env[LOG_KEY], 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((a) => a.includes('-M')).at(-1);
+    assert.ok(argv.includes('Port=2222'), 'the -M has the options of the setting');
+    // open gives the result of the open again, the connector works, and a check passes.
+    assert.deepEqual(await w.masters.open('bastion1', ROUTE), { ok: true });
+    assert.doesNotThrow(() => w.masters.connector(ROUTE, 'svc.example.com:5432')().destroy());
+    assert.equal(await w.masters.check('bastion1'), true);
+  } finally {
+    await w.end();
+  }
+  await noChildLeft(w.env);
+});
+
+test('masters.openAgain: two calls at once while the connection is down share one open, and open gives the same', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    await w.masters.open('bastion1', ROUTE);
+    killMaster(w);
+    const count = sshSeen(w.env).length;
+    const first = w.masters.openAgain('bastion1', ROUTE);
+    const second = w.masters.openAgain('bastion1', ROUTE);
+    const third = w.masters.open('bastion1', ROUTE);
+    assert.equal(second, first);
+    assert.equal(third, first);
+    assert.deepEqual(await Promise.all([first, second, third]), [{ ok: true }, { ok: true }, { ok: true }]);
+    w.seen();
+    assert.deepEqual(sshSeen(w.env, count).filter((e) => e.startsWith('master')), ['master bastion1']);
+    // Once that open ended, a call checks again: the new connection answers.
+    const later = sshSeen(w.env).length;
+    assert.deepEqual(await w.masters.openAgain('bastion1', ROUTE), { ok: true });
+    assert.deepEqual(sshSeen(w.env, later), ['check bastion1']);
+  } finally {
+    await w.end();
+  }
+});
+
+test('masters.openAgain: a first server that failed is opened, a failure is kept for connector, and nothing closes what never opened', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    fs.writeFileSync(w.files.fail, 'bastion1');
+    const failed = { ok: false, error: 'ssh exited with code 255' };
+    assert.deepEqual(await w.masters.open('bastion1', ROUTE), failed);
+    let count = sshSeen(w.env).length;
+    assert.deepEqual(await w.masters.openAgain('bastion1', ROUTE), failed);
+    // No check and no close of a connection that never opened: the exit is the one of openMaster before its -M.
+    assert.deepEqual(sshSeen(w.env, count), ['exit bastion1', 'master bastion1']);
+    assert.deepEqual(await w.masters.open('bastion1', ROUTE), failed);
+    assert.throws(() => w.masters.connector(ROUTE, 'svc.example.com:5432')(), /^Error: the shared connection is not open$/);
+    assert.equal(await w.masters.check('bastion1'), false);
+    fs.rmSync(w.files.fail);
+    count = sshSeen(w.env).length;
+    assert.deepEqual(await w.masters.openAgain('bastion1', ROUTE), { ok: true });
+    assert.deepEqual(sshSeen(w.env, count), ['exit bastion1', 'master bastion1', 'check bastion1']);
+    w.seen();
+    assert.doesNotThrow(() => w.masters.connector(ROUTE, 'svc.example.com:5432')().destroy());
+    // A host that was never opened is opened as open opens it.
+    assert.deepEqual(await w.masters.openAgain('bastion2', { host: 'bastion2', jumps: [] }), { ok: true });
+  } finally {
+    await w.end();
+  }
+  await noChildLeft(w.env);
+});
+
+test('masters.openAgain after closeAll opens nothing, for a known host and a new one', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  await w.masters.open('bastion1', ROUTE);
+  w.seen();
+  await w.end();
+  const count = sshSeen(w.env).length;
+  for (const host of ['bastion1', 'bastion9']) {
+    assert.deepEqual(await w.masters.openAgain(host, ROUTE), CLOSED, host);
+  }
+  assert.deepEqual(sshSeen(w.env, count), []);
+});
+
+test('masters.openAgain: closeAll during the close of the old connection: nothing new opens, and closeAll waits for it', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    await w.masters.open('bastion1', ROUTE);
+    const old = killMaster(w);
+    fs.writeFileSync(w.files.exit, '');
+    const count = sshSeen(w.env).length;
+    const again = w.masters.openAgain('bastion1', ROUTE);
+    await until(() => sshSeen(w.env, count).includes('exit bastion1'), 'the exit of the old connection');
+    let closed = false;
+    const all = w.masters.closeAll().then(() => { closed = true; });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    assert.equal(closed, false, 'closeAll waits for the open again');
+    fs.rmSync(w.files.exit);
+    assert.deepEqual(await again, CLOSED);
+    await all;
+    assert.deepEqual(sshSeen(w.env, count).filter((e) => e.startsWith('master')), []);
+    assert.equal(gone(old), true);
+  } finally {
+    fs.rmSync(w.files.exit, { force: true });
+    await w.end();
+  }
+});
+
+test('masters.openAgain: a stop, its signal, during the close of the old connection: nothing new opens', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    await w.masters.open('bastion1', ROUTE);
+    killMaster(w);
+    fs.writeFileSync(w.files.exit, '');
+    const count = sshSeen(w.env).length;
+    const stop = new AbortController();
+    const again = w.masters.openAgain('bastion1', ROUTE, stop.signal);
+    await until(() => sshSeen(w.env, count).includes('exit bastion1'), 'the exit of the old connection');
+    stop.abort();
+    fs.rmSync(w.files.exit);
+    assert.deepEqual(await again, CLOSED);
+    assert.deepEqual(sshSeen(w.env, count), ['check bastion1', 'exit bastion1']);
+    assert.throws(() => w.masters.connector(ROUTE, 'svc.example.com:5432')(), /the shared connection is not open/);
+    // A signal that did not fire changes nothing.
+    assert.deepEqual(await w.masters.openAgain('bastion1', ROUTE, new AbortController().signal), { ok: true });
+    w.seen();
+  } finally {
+    fs.rmSync(w.files.exit, { force: true });
+    await w.end();
+  }
+});
+
+test('masters.openAgain: closeAll during its check of a connection that answers: the connection is not made open again', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    await w.masters.open('bastion1', ROUTE);
+    w.seen();
+    fs.writeFileSync(w.files.hold, 'hold');
+    const again = w.masters.openAgain('bastion1', ROUTE);
+    await until(() => fs.readFileSync(w.files.hold, 'utf8') === 'held', 'the check to be held');
+    const all = w.masters.closeAll();
+    fs.rmSync(w.files.hold);
+    assert.deepEqual(await again, CLOSED);
+    await all;
+    assert.throws(() => w.masters.connector(ROUTE, 'svc.example.com:5432')(), /the shared connection is not open/);
+  } finally {
+    fs.rmSync(w.files.hold, { force: true });
+    await w.end();
+  }
+});
+
+test('masters.check: a check that began before an open again ended does not undo it', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    await w.masters.open('bastion1', ROUTE);
+    killMaster(w);
+    // A slow check that finds the connection down, and comes back only after the connection was opened again.
+    fs.writeFileSync(w.files.hold, 'hold');
+    const slow = w.masters.check('bastion1');
+    await until(() => fs.readFileSync(w.files.hold, 'utf8') === 'held', 'the check to be held');
+    assert.deepEqual(await w.masters.openAgain('bastion1', ROUTE), { ok: true });
+    w.seen();
+    fs.rmSync(w.files.hold);
+    assert.equal(await slow, true, 'the check gives the state the open again left');
+    assert.doesNotThrow(() => w.masters.connector(ROUTE, 'svc.example.com:5432')().destroy());
+  } finally {
+    fs.rmSync(w.files.hold, { force: true });
+    await w.end();
+  }
+  await noChildLeft(w.env);
+});
+
+test('closeAll waits for a masters.openAgain whose -M runs, then closes the connection it opened: nothing is left', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    await w.masters.open('bastion1', ROUTE);
+    killMaster(w);
+    fs.writeFileSync(w.files.master, '');
+    const count = sshSeen(w.env).length;
+    const again = w.masters.openAgain('bastion1', ROUTE);
+    await until(() => sshSeen(w.env, count).includes('master bastion1'), 'the -M of the open again');
+    let closed = false;
+    const all = w.masters.closeAll().then(() => { closed = true; });
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    assert.equal(closed, false, 'closeAll waits for the -M');
+    fs.rmSync(w.files.master);
+    await again;
+    await all;
+    assert.equal(closed, true);
+    // No process of a shared connection to that socket is left: the one the -M made was closed by closeAll.
+    await until(() => holding(w.masters.socketFor('bastion1')).length === 0, 'the connection the -M made to end');
+    assert.deepEqual(sshSeen(w.env, count).slice(-1), ['exit bastion1'], 'closeAll closed it last');
+    assert.equal(fs.existsSync(w.masters.socketFor('bastion1')), false, 'no socket file is left');
+    await until(() => pids(w.env).every(gone), 'every ssh process to end');
+  } finally {
+    fs.rmSync(w.files.master, { force: true });
+    await w.end();
+  }
+});
+
+test('masters.openAgain: after a health check that failed, a connection that answers is open again at once, with only a check', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  try {
+    await w.masters.open('bastion1', ROUTE);
+    w.seen();
+    fs.writeFileSync(w.files.once, 'bastion1');
+    assert.equal(await w.masters.check('bastion1'), false);
+    assert.throws(() => w.masters.connector(ROUTE, 'svc.example.com:5432')(), /the shared connection is not open/);
+    const count = sshSeen(w.env).length;
+    assert.deepEqual(await w.masters.openAgain('bastion1', ROUTE), { ok: true });
+    assert.deepEqual(sshSeen(w.env, count), ['check bastion1']);
+    assert.doesNotThrow(() => w.masters.connector(ROUTE, 'svc.example.com:5432')().destroy());
+  } finally {
+    await w.end();
+  }
+  await noChildLeft(w.env);
+});
+
+test('openMaster with a signal: a stop ends the -M at once, also after the -M ended, and nothing is left; one asked before runs no -M', { timeout: 30000 }, async () => {
+  const w = againWorld();
+  const socket = w.masters.socketFor('bastion1');
+  const STOPPED = { ok: false, error: 'stopped' };
+  try {
+    // During the -M.
+    fs.writeFileSync(w.files.master, '');
+    const stop = new AbortController();
+    let count = sshSeen(w.env).length;
+    const during = openMaster({ socket, host: 'bastion1', signal: stop.signal }, w.env);
+    await until(() => sshSeen(w.env, count).includes('master bastion1') && pids(w.env).length > 0, 'the -M');
+    const [held] = pids(w.env);
+    const from = Date.now();
+    stop.abort();
+    assert.deepEqual(await during, STOPPED);
+    assert.ok(Date.now() - from < 3000);
+    assert.equal(gone(held), true, 'the -M was ended');
+    fs.rmSync(w.files.master);
+    assert.equal(fs.existsSync(socket), false);
+
+    // After the -M made the connection, during its check: the connection is closed again.
+    fs.writeFileSync(w.files.hold, 'hold');
+    const late = new AbortController();
+    count = sshSeen(w.env).length;
+    const after = openMaster({ socket, host: 'bastion1', signal: late.signal }, w.env);
+    await until(() => fs.readFileSync(w.files.hold, 'utf8') === 'held', 'the check after the -M');
+    late.abort();
+    fs.rmSync(w.files.hold);
+    assert.deepEqual(await after, STOPPED);
+    assert.equal(fs.existsSync(socket), false, 'the connection the -M made was closed');
+    await until(() => holding(socket).length === 0, 'its process to end');
+
+    // A stop asked before: no -M runs. Only the -O exit of the close that comes first runs: a -M that started, even one
+    // killed before it wrote anything, would be followed by the -O check and -O exit of stoppedOpen.
+    count = sshSeen(w.env).length;
+    assert.deepEqual(await openMaster({ socket, host: 'bastion1', signal: AbortSignal.abort() }, w.env), STOPPED);
+    assert.deepEqual(sshSeen(w.env, count), ['exit bastion1']);
+  } finally {
+    for (const file of [w.files.master, w.files.hold]) fs.rmSync(file, { force: true });
+    await w.end();
+  }
+});
+
+// A tunnel step that fails once the stop signal fired: at the begin of start (and in doctor) it keeps its SKIPPED line,
+// as before; only the open of a reconnect is late then, so that nothing of it comes after CLOSING. The shared
+// connection here is a stand-in whose open fires the stop and then fails, as an ssh -M that the stop ended.
+test('openTarget: a tunnel step that fails after the stop keeps its SKIPPED line at the begin, and is late at a reconnect', async () => {
+  const s = setup();
+  const failing = (stop) => ({
+    open: async () => {
+      stop.abort();
+      return { ok: false, error: 'the shared connection could not be opened' };
+    },
+  });
+  for (const reconnect of [undefined, true]) {
+    const stop = new AbortController();
+    const lines = [];
+    const result = await openTarget(listenerKind, TARGET(listenerKind), {
+      lookup: async () => ({ value: SECRETS.TVS_TOKEN }),
+      ports: { used: new Map(), unreadable: null },
+      context: {
+        env: s.env, signal: stop.signal, say: () => {}, ...(reconnect === undefined ? {} : { reconnect }),
+      },
+      lifecycle: (entry) => lines.push(`${entry.event} ${entry.message ?? ''}`.trim()),
+      open: (call) => call(),
+      onOpened: () => assert.fail('nothing opens'),
+      tunnel: { route: ROUTE, masters: failing(stop) },
+    });
+    if (reconnect === undefined) {
+      assert.deepEqual(result, { skipped: 'the shared connection could not be opened', firstServer: 'bastion1' });
+      assert.equal(lines.at(-1), 'target_skipped the shared connection could not be opened');
+    } else {
+      assert.deepEqual(result, { late: true });
+      assert.ok(lines.every((line) => !line.startsWith('target_skipped')), lines.join('\n'));
+    }
+  }
 });

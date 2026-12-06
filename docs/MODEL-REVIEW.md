@@ -13,6 +13,7 @@ Model review is optional. When no allow rule matches a command and the target ha
 - [In the log](#in-the-log)
 - [Answers, repeats and the call budget](#answers-repeats-and-the-call-budget)
 - [The key and the policy](#the-key-and-the-policy)
+- [After a reconnect](#after-a-reconnect)
 - [What is sent to the provider](#what-is-sent-to-the-provider)
 - [Limits](#limits)
 
@@ -126,11 +127,22 @@ A reviewed call in the log shows the model's reason, or why the review failed:
 
 ## The key and the policy
 
-- The key is read from the variable named by `keyEnv` when `ksproxy start` runs. It is never written to a file or a log.
+- The key is read from the variable named by `keyEnv` when `ksproxy start` runs. When that variable is not set, the key comes from the command that the inventory's `secrets` names for it, then from the value remembered in the store, then from one hidden question, `NAME for the reviewer REVIEWER (hidden, Enter to skip): `. A typed key is remembered in the store at once, before any call, since nothing checks it at start. See [docs/SECRETS.md](SECRETS.md). It is never written to a file in the clear or to a log.
 - That variable is removed from the environment of every program the session starts.
 - `keyEnv` may not name a variable the session needs: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `PWD`, `OLDPWD`, `TERM`, `TMPDIR`, `LANG`, `LANGUAGE`, `TZ`, `DISPLAY`, `KUBECONFIG`, or a name starting with `LC_`, `SSH_`, `NODE_`, `NPM_`, `XDG_` or `KSPROXY_`.
-- If the variable is missing or empty, the log says `review is off` and the target runs with its allow list only.
+- If no source gives the key, the log says `review is off: ` and the reason, and the target runs with its allow list only. The reason is `NAME is not set`, a text of the command, such as `NAME: the command failed (exit code N)`, `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`, or a text of a store that cannot be unlocked (see [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked)).
 - The policy and the reviewer settings stay in the memory of `ksproxy start`. The session folder only records that review is on, and the `programs` of a local target.
+
+## After a reconnect
+
+`ksproxy reconnect TARGET` closes one target of the running `start` and opens it again (see [RECONNECT.md](RECONNECT.md)). The key of the reviewer is not looked up again then: `start` uses what it found for that reviewer when it began.
+
+- While the target is being connected again, the review service has no entry for it, and a call to the target is refused at once.
+- When the target opens again and has `review`, its review is on again when the review service runs and the reviewer needs no key (it has no `keyEnv`), or `start` found the key of that reviewer when it began. `start` then writes `REVIEW` with `reviewer NAME, accepts LEVELS` after the `UP` line of the target, or after the `WARN` line in its place.
+- When the review service does not run, because no target with review opened when `start` began or the service could not start, the line after `UP` is `WARN review is off: the review service is not running`. The target runs with its allow list only.
+- When `start` holds no key of the reviewer, because no target of that reviewer opened when `start` began or no source gave the key then, the line is `WARN review is off: the running start holds no key of the reviewer REVIEWER`. A key given since then is not used: to use it, stop `start` and start it again.
+- The command prints the last `WARN` line of the reconnect as its result, on stdout, with exit code 0: so `ksproxy reconnect` shows that review is off. An earlier `WARN` line of the same reconnect (the `WARN` in place of `UP`, for example) is printed on stderr before it. The `REVIEW` line is never the result: a target that keeps its review prints `UP`, or the `WARN` line in its place.
+- A target whose reconnect fails is not open, and has no review.
 
 ## What is sent to the provider
 

@@ -58,6 +58,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Write short flags separately (`-o json`, not `-ojson`).
 - kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - `-f` and `--patch-file` each take one regular file (not a directory) inside: /srv/m, /srv/n
+- `--from-file` is refused: this cluster has no file folders configured.
 
 ### Kubernetes cluster `noroots`
 
@@ -67,6 +68,17 @@ Every call is checked against the target's allowlist and written to an audit log
 - Write short flags separately (`-o json`, not `-ojson`).
 - kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.
+- `--from-file` is refused: this cluster has no file folders configured.
+
+### Kubernetes cluster `files`
+
+- Tool: `kubectl` with `cluster: "files"`
+- Allowed commands: create configmap ...
+- Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.
+- Write short flags separately (`-o json`, not `-ojson`).
+- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
+- File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.
+- `--from-file` (only with `create configmap`) takes the absolute path of one file, or of one folder for the regular files directly in it, inside: /srv/c, /srv/d
 
 ### Kubernetes cluster `downk`
 
@@ -76,6 +88,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Write short flags separately (`-o json`, not `-ojson`).
 - kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.
+- `--from-file` is refused: this cluster has no file folders configured.
 - Connection state is `down`: calls may fail until the user fixes it.
 - A command that is not on this list is reviewed before it runs and may be refused.
 
@@ -87,6 +100,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Write short flags separately (`-o json`, not `-ojson`).
 - kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - `-f` and `--patch-file` each take one regular file (not a directory) inside: /srv/m
+- `--from-file` is refused: this cluster has no file folders configured.
 - Connection state is `auth`: calls may fail until the user fixes it.
 
 ### Local folder `infra` - terraform repo
@@ -184,6 +198,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Write short flags separately (`-o json`, not `-ojson`).
 - kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - `-f` and `--patch-file` each take one regular file (not a directory) inside: /srv/m, /srv/n
+- `--from-file` is refused: this cluster has no file folders configured.
 
 ### Local folder `downl`
 

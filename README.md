@@ -30,13 +30,14 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - **Count the rows of a large file on a server** and bring back only the number ([ssh examples](docs/kinds/ssh.md#examples), under "Another example").
 - **Call an HTTP API** whose token the agent never sees ([http examples](docs/kinds/http.md#examples)).
 - **Use the tools of an MCP server** through an allow list ([mcp examples](docs/kinds/mcp.md#examples)).
+- **Log in to a remote MCP server in your browser** (`"login": "oauth"`): ksproxy keeps the login in its encrypted store and renews it, and the agent never sees it ([the browser login](docs/kinds/mcp.md#the-oauth-login-in-a-browser)).
 - **Work behind a company TLS proxy** that replaces certificates with its own: name its root CA with `"extraCaFiles"` in the inventory or `--extra-ca-file` on `ksproxy start` ([trusting a proxy's CA](docs/SERVICES.md#trusting-a-proxys-ca)).
 - **Let your agent propose a target** for you to read and apply: a prompt that makes it answer with one entry, the `ksproxy check` lines and the commands ([agent setup](docs/AGENT-SETUP.md)).
 
 ## What it is for, and what it is not
 
 - **For** developing and debugging with an AI agent: read logs, inspect a cluster, read a few rows, check a queue. When ksproxy is not sure, it refuses.
-- **One call, one answer.** No interactive shell, no open connection between calls, no streaming, no file transfer. To work with a large file, let the server filter or count, and bring back only the result: see [ssh examples](docs/kinds/ssh.md#examples), under "Another example".
+- **One call, one answer.** No interactive shell, no open connection between calls, no streaming, no file transfer (one exception: kubectl `create configmap --from-file` sends files of a `fileRoots` folder to the cluster, see [kubernetes](docs/kinds/kubernetes.md#the-kubernetes-command-gate)). To work with a large file, let the server filter or count, and bring back only the result: see [ssh examples](docs/kinds/ssh.md#examples), under "Another example".
 - **Output is cut at 256 KiB** per stream, and the answer says so near its top, where a client that shortens long answers still shows it. On ssh, Kubernetes and local targets the line says how much is shown, and the answer also shows the last 16 KiB; the sizes are close, not exact. On the other targets the answer shows the first 256 KiB (a little less when paths were removed from it) with `[stdout cut at 256 KiB: the rest was left out]` and no end part, and a call that did not end on its own (a time limit, a broken reply) loses its last 1 KiB at least, back to the end of a line, so a short output of a call that timed out is not shown: make such a call end on its own. A hint of the kind says how to narrow the call (`tail -n 200`, a `LIMIT`, the API's paging). Raise `maxOutputKiB` for one target (at most 4 MiB). MongoDB returns at most 100 documents and MySQL 1,000 rows per call.
 - **A call has a time limit:** 60 seconds by default, 600 at most. A command already running on a server may go on there.
 - **Rules match words, not meaning.** The rights of the account behind each target are the real boundary: use read-only accounts.
@@ -57,12 +58,12 @@ npm install -g @ksproxy/cli
 
 1. **`ksproxy init`** writes a sample inventory to `~/.config/ksproxy/inventory.json` (mode 0600). It never overwrites a file.
 2. **Add your targets,** each with an `allow` list. [docs/EXAMPLES.md](docs/EXAMPLES.md) links to a read-only and a read-and-write target for every kind, on the page of each kind. Test a rule without opening anything: `ksproxy check ssh web1 df -h`. An agent can propose an entry for you to read: see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md).
-3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal.
+3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal. A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store: [docs/SECRETS.md](docs/SECRETS.md).
 4. **If it fails, run `ksproxy doctor`** with the same arguments. It checks every target and shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)).
 5. **Connect your agent once** with the line `start` prints. For Claude Code: `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`.
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
-One session runs at a time per project: `start` refuses while one is live.
+One session runs at a time per project: `start` refuses while one is live. To connect one target again while `start` runs, for example after its server was restarted, run `ksproxy reconnect TARGET` in another terminal ([docs/RECONNECT.md](docs/RECONNECT.md)).
 
 | Command | What it does |
 |---|---|
@@ -71,11 +72,14 @@ One session runs at a time per project: `start` refuses while one is live.
 | `ksproxy doctor` | Check every target with the arguments of `start`, without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
+| `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
+| `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
 | `ksproxy log [-n N] [--denied] [--json] [--from ADDRESS]` | The history of calls and events. |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
+| `ksproxy secrets`, `ksproxy secrets set NAME`, `ksproxy secrets forget NAME` | List, set (typed hidden) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. |
 
-Every command but `token` takes `--project NAME`.
+Every command but `token` and `secrets` takes `--project NAME`.
 
 ## Targets and rules
 

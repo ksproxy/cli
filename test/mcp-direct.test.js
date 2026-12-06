@@ -8,7 +8,7 @@ import { PassThrough } from 'node:stream';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
-import { toolsFileText } from '../src/kinds/mcp/export.js';
+import { SESSION_BUDGET, toolsFileText } from '../src/kinds/mcp/export.js';
 import {
   LIST_POLL_MS, handleMessage, listWatch, listedTools, serve,
 } from '../src/mcp.js';
@@ -242,6 +242,132 @@ test('the largest mcp-tools.json that start can write is read whole', () => {
   fs.writeFileSync(path.join(dir, 'mcp-tools.json'), text);
   const session = { pid: process.pid, ...(OWN_START === null ? {} : { processStartedAt: OWN_START }) };
   assert.equal(readSessionTools(dir, session).length, JSON.parse(text).tools.length);
+});
+
+// An opened mcp entry as sessionFiles and toolsFileText read it: exported tools whose definitions have a description of
+// each size given, and toolNames, the names of the first keep of them.
+function openedEntry(name, sizes, { keep = sizes.length, said = [] } = {}) {
+  const exported = sizes.map((size, i) => ({
+    tool: `t${i}`, definition: { name: `${name}__t${i}`, description: 'd'.repeat(size), inputSchema: { type: 'object' } },
+  }));
+  return {
+    target: { name, timeoutSeconds: 30 },
+    live: { exported, toolNames: exported.slice(0, keep).map((item) => item.tool), say: (text) => said.push([name, text]) },
+  };
+}
+const fileNames = (text) => JSON.parse(text).tools.map((t) => `${t.target}:${t.tool}`);
+
+test('toolsFileText with keeps: an entry it keeps has the tools it has and is never cut; the others get what they leave', () => {
+  const ids = { pid: 42, processStartedAt: null };
+  const cut = [];
+  const record = (e, count) => cut.push([e.target.name, count]);
+  // a was cut before to its first tool; b is the entry connected again, which fits whole.
+  const a = openedEntry('a', [100, 100], { keep: 1 });
+  const b = openedEntry('b', [100, 100]);
+  assert.deepEqual(fileNames(toolsFileText([a, b], ids, record, { keeps: (e) => e !== b })), ['a:t0', 'b:t0', 'b:t1']);
+  assert.deepEqual(cut, []);
+  assert.deepEqual(a.live.toolNames, ['t0']);
+
+  // c, after b in the list, fills the budget: b is cut to none, as what c keeps is counted first.
+  const c = openedEntry('c', [SESSION_BUDGET - 200]);
+  assert.deepEqual(fileNames(toolsFileText([b, c], ids, record, { keeps: (e) => e !== b })), ['c:t0']);
+  assert.deepEqual(cut, [['b', 2]]);
+
+  // Every entry kept: every entry keeps its tools, none is cut, also past the budget.
+  cut.length = 0;
+  const d = openedEntry('d', [SESSION_BUDGET - 200]);
+  assert.deepEqual(fileNames(toolsFileText([a, c, d], ids, record, { keeps: () => true })), ['a:t0', 'c:t0', 'd:t0']);
+  assert.deepEqual(cut, []);
+  // Without keeps, as before: the full exported lists, and the budget ends the list.
+  assert.deepEqual(fileNames(toolsFileText([a, c, d], ids, record)), ['a:t0', 'a:t1']);
+  assert.deepEqual(cut, [['c', 1], ['d', 1]]);
+});
+
+test('sessionFiles of mcp: the first write cuts as the budget runs out, and a later write cuts only a new entry', () => {
+  const mcp = kindByKey('mcp');
+  const said = [];
+  const big = 400 * 1024;
+  const a = openedEntry('a', [big, big], { said });
+  const b = openedEntry('b', [big, big], { said });
+  const namesOf = (files) => fileNames(files[0].text);
+  const cutWords = (count) => `${count} more tools are not exported: the tools of a session take at most 1 MiB`;
+  // The first write: a whole, b cut to none by the budget, and said for b.
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b], {})), ['a:t0', 'a:t1']);
+  assert.deepEqual([a.live.toolNames, b.live.toolNames], [['t0', 't1'], []]);
+  assert.deepEqual(said, [['b', cutWords(2)]]);
+  // A later write of the same entries (a reconnect that failed): every list stays, nothing is said again.
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b], {})), ['a:t0', 'a:t1']);
+  assert.deepEqual(namesOf(mcp.sessionFiles([b], {})), []);
+  assert.deepEqual([a.live.toolNames, b.live.toolNames], [['t0', 't1'], []]);
+  assert.equal(said.length, 1);
+  // a connected again with one tool: b keeps its empty list, though a left room.
+  const a2 = openedEntry('a', [big], { said });
+  assert.deepEqual(namesOf(mcp.sessionFiles([a2, b], {})), ['a:t0']);
+  assert.equal(said.length, 1);
+  // b connected again: a2 keeps its tool, and b gets the room that is left, cut by one, said for b only.
+  const b2 = openedEntry('b', [big, big], { said });
+  assert.deepEqual(namesOf(mcp.sessionFiles([a2, b2], {})), ['a:t0', 'b:t0']);
+  assert.deepEqual([a2.live.toolNames, b2.live.toolNames], [['t0'], ['t0']]);
+  assert.deepEqual(said.slice(1), [['b', cutWords(1)]]);
+});
+
+// A tools file is written while the new entry of another target, which its reconnect opened, is not written yet: that
+// entry has never been cut, so it is cut from its full list by what the written entries leave, as every new entry is.
+test('sessionFiles of mcp: a write cuts the new entry of another target that no file holds yet', () => {
+  const mcp = kindByKey('mcp');
+  const said = [];
+  const big = 400 * 1024;
+  const a = openedEntry('a', [big], { said });
+  const b = openedEntry('b', [big], { said });
+  const namesOf = (files) => fileNames(files[0].text);
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b], {})), ['a:t0', 'b:t0']);
+  // c is connected again with three tools and is not written yet; b is connected again too.
+  const c = openedEntry('c', [big, big, big], { said });
+  const b2 = openedEntry('b', [big], { said });
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b2, c], {})), ['a:t0', 'b:t0']);
+  assert.deepEqual([a.live.toolNames, b2.live.toolNames, c.live.toolNames], [['t0'], ['t0'], []]);
+  assert.deepEqual(said, [['c', '3 more tools are not exported: the tools of a session take at most 1 MiB']]);
+});
+
+test('sessionFiles of mcp: a new entry is cut once, by what the written lists leave, and keeps its list at later writes', () => {
+  const mcp = kindByKey('mcp');
+  const said = [];
+  const big = 400 * 1024;
+  const a = openedEntry('a', [big], { said });
+  const b = openedEntry('b', [big], { said });
+  const namesOf = (files) => fileNames(files[0].text);
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b], {})), ['a:t0', 'b:t0']);
+  // c is new and not written yet: a and b keep their tool, unsaid; c gets what they leave, one of its two tools.
+  const c = openedEntry('c', [100, big], { said });
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b, c], {})), ['a:t0', 'b:t0', 'c:t0']);
+  assert.deepEqual([a.live.toolNames, b.live.toolNames, c.live.toolNames], [['t0'], ['t0'], ['t0']]);
+  assert.deepEqual(said, [['c', '1 more tools are not exported: the tools of a session take at most 1 MiB']]);
+  // Once written, c keeps its list too: a later write cuts and says nothing.
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b, c], {})), ['a:t0', 'b:t0', 'c:t0']);
+  assert.equal(said.length, 1);
+});
+
+// A reconnect of c opened its new entry; before c's own write, the write of another target (here b connected again)
+// cut c's new entry by what the others leave. c's own write then keeps that cut: it is not cut again, not said
+// again, and its toolNames are what the file lists.
+test('sessionFiles of mcp: an entry cut by the write of another target keeps that cut at its own write', () => {
+  const mcp = kindByKey('mcp');
+  const said = [];
+  const big = 400 * 1024;
+  const a = openedEntry('a', [big], { said });
+  const b = openedEntry('b', [big], { said });
+  const namesOf = (files) => fileNames(files[0].text);
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b], {})), ['a:t0', 'b:t0']);
+  const c = openedEntry('c', [100, big], { said });
+  const b2 = openedEntry('b', [big], { said });
+  assert.deepEqual(namesOf(mcp.sessionFiles([a, b2, c], {})), ['a:t0', 'b:t0', 'c:t0']);
+  assert.deepEqual(said, [['c', '1 more tools are not exported: the tools of a session take at most 1 MiB']]);
+  const files = mcp.sessionFiles([a, b2, c], {});
+  assert.deepEqual(namesOf(files), ['a:t0', 'b:t0', 'c:t0']);
+  assert.equal(said.length, 1, 'said once');
+  assert.deepEqual(c.live.toolNames, JSON.parse(files[0].text).tools.filter((t) => t.target === 'c').map((t) => t.tool));
+  const used = JSON.parse(files[0].text).tools.reduce((sum, t) => sum + Buffer.byteLength(JSON.stringify(t.definition)), 0);
+  assert.ok(used <= SESSION_BUDGET, 'the file within its budget');
 });
 
 test('a name that a fixed tool has, or that comes twice, is neither listed nor routed', async () => {

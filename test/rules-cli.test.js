@@ -26,8 +26,7 @@ test('loadInventory names the double backslash when a lone backslash before a st
   try {
     assert.throws(() => loadInventory(file), (err) => {
       assert.ok(err instanceof InventoryError);
-      assert.ok(err.message.startsWith(`inventory ${file} is not valid JSON: `), err.message);
-      assert.ok(err.message.endsWith(HINT), err.message);
+      assert.equal(err.message, `inventory ${file} is not valid JSON at line 1, column 58${HINT}`);
       return true;
     });
   } finally {
@@ -36,12 +35,11 @@ test('loadInventory names the double backslash when a lone backslash before a st
 });
 
 test('loadInventory adds no hint for other JSON errors, nor for an escaped backslash before a star', () => {
-  for (const text of ['{ "ssh": [ }', '{ "ssh": [{ "allow": ["a \\\\* b"] }], }']) {
+  for (const [text, column] of [['{ "ssh": [ }', 12], ['{ "ssh": [{ "allow": ["a \\\\* b"] }], }', 38]]) {
     const { dir, file } = inventoryFile(text);
     try {
       assert.throws(() => loadInventory(file), (err) => {
-        assert.ok(err.message.includes('is not valid JSON: '), err.message);
-        assert.ok(!err.message.includes('written twice'), err.message);
+        assert.equal(err.message, `inventory ${file} is not valid JSON at line 1, column ${column}`);
         return true;
       });
     } finally {

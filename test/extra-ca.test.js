@@ -12,6 +12,7 @@ import { openStream, streamArgs } from '../src/kinds/engines/tunnel.js';
 import httpKind from '../src/kinds/http/index.js';
 import { hostAnswers } from '../src/kinds/http/reach.js';
 import mcpKind, { limits } from '../src/kinds/mcp/index.js';
+import { askJson } from '../src/kinds/mcp/oauth-http.js';
 import mqKind from '../src/kinds/rabbitmq/index.js';
 import redisKind from '../src/kinds/redis/index.js';
 import { ensureDir, socketDir } from '../src/paths.js';
@@ -25,11 +26,11 @@ import { tempDir } from './temp.js';
 // The proof that every kind that connects with Node trusts the extra CA files: a made-up proxy root CA signs the
 // certificate of a loopback TLS server for each kind, as a proxy that replaces certificates does. With Node's default
 // CAs every connection is refused as untrusted; after the one real applyExtraCas of this process, with a file that
-// holds the CA, every one succeeds. Each connection is made by the kind's own code (a call, a doctor check, or the
-// open, call and ping of a remote MCP server, which uses fetch), directly and through a fake tunnel for the kinds that
-// take one (mcp takes none). No kind passes a CA of its own: each follows Node's default list. The guard of
-// trustExtraCas, not Node, allows one real set of the list per process, so the tests run in order: refused, then
-// trusted; the list is put back after them.
+// holds the CA, every one succeeds. Each connection is made by the kind's own code (a call, a doctor check, the open,
+// call and ping of a remote MCP server, or a request of its browser login, which use fetch), directly and through a
+// fake tunnel for the kinds that take one (mcp takes none). No kind passes a CA of its own: each follows Node's
+// default list. The guard of trustExtraCas, not Node, allows one real set of the list per process, so the tests run
+// in order: refused, then trusted; the list is put back after them.
 
 const key = (name) => ['KSPROXY', name].join('_');
 const fakeSsh = new URL('./fixtures/fake-ssh.js', import.meta.url).pathname;
@@ -119,6 +120,9 @@ before(async () => {
   servers.mcp = await startHttpStandIn();
   closers.push(() => servers.mcp.close());
   servers.mcpPort = await tlsFront(Number(new URL(servers.mcp.url).port));
+  // A front of its own for the browser login: fetch keeps a connection to an address for later requests, and the
+  // login's request must make a new one.
+  servers.loginPort = await tlsFront(Number(new URL(servers.mcp.url).port));
 });
 
 const pidsOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(Number) : []);
@@ -301,6 +305,13 @@ function ways() {
         },
         state: 'up',
       },
+    },
+    {
+      // The browser login asks with the global fetch, which follows the CA list of the process: nothing of its own.
+      name: 'mcp: a request of the browser login, through fetch',
+      run: () => askJson(`https://localhost:${servers.loginPort}/mcp`),
+      refused: { error: 'a server of the login could not be reached', reason: NOT_TRUSTED },
+      trusted: (got) => assert.deepEqual([got.status, got.body], [400, null]),
     },
   );
   return list;

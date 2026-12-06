@@ -9,7 +9,8 @@ export class AllowError extends Error {
 }
 
 const MAX_BYTES = 4096;
-const SAFE_TOKEN = /^[A-Za-z0-9_@%+=:,./-]+$/;
+// A plain word: of a jump, of an ssh command on a target with rules, and of an ssh setting in "options".
+export const SAFE_TOKEN = /^[A-Za-z0-9_@%+=:,./-]+$/;
 const UNSAFE_CHAR = /[^A-Za-z0-9_@%+=:,./-]/;
 
 const REGEX_OPEN = 'regex(';

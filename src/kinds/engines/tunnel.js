@@ -4,12 +4,12 @@ import net from 'node:net';
 import { Duplex } from 'node:stream';
 import { tokenizeSshCommand } from '../../allowlist.js';
 import {
-  InventoryError, checkHost, checkKeys, isObject,
+  InventoryError, checkHost, checkIdentityFile, checkKeys, isObject,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { socketPath, sshBin } from '../../paths.js';
 import {
-  MAX_JUMPS, checkMaster, closeMaster, jumpWords, openMaster, parseJump, zshEqualsWord,
+  MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, jumpWords, openMaster, parseJump, zshEqualsWord,
 } from '../ssh/master.js';
 import { runClient } from './command.js';
 
@@ -18,7 +18,7 @@ import { runClient } from './command.js';
 // can instead run a client on its last server (runArgs, the runner of sharedMasters): one ssh child per run, with only
 // the words of the kind on its command line and the agent's text on its standard input.
 
-const TUNNEL_KEYS = ['host', 'jumps'];
+const TUNNEL_KEYS = ['host', 'jumps', 'identityFile', 'options'];
 export const MAX_LISTENER_CONNECTIONS = 16;
 export const MAX_JUMP_CONNECTIONS = 8;
 export const MAX_TARGET_JUMP_CONNECTIONS = 6;
@@ -30,7 +30,9 @@ export const TUNNEL_DESTINATION = 'ksproxy-tunnel';
 const EXIT_GRACE_MS = 1000;
 
 // The route of a service target: host as an ssh target's host, jumps 0 to MAX_JUMPS ssh commands as an ssh target's
-// jumps. Gives { host, jumps }, jumps always a list of the jump texts with their words joined by single spaces.
+// jumps, and the optional identityFile and options of the shared connection to host. Gives { host, jumps }, jumps
+// always a list of the jump texts with their words joined by single spaces, with identityFile and options only when
+// they are given.
 export function checkTunnel(value, where) {
   if (!isObject(value)) throw new InventoryError(`${where}: tunnel: must be an object with "host" and optional "jumps"`);
   checkKeys(value, TUNNEL_KEYS, `${where}: tunnel`);
@@ -55,7 +57,14 @@ export function checkTunnel(value, where) {
       throw new InventoryError(`${at}: ${err.message}`);
     }
   });
-  return { host: value.host, jumps };
+  const identityFile = checkIdentityFile(value.identityFile, `${where}: tunnel.identityFile`);
+  const options = checkSshOptions(value.options, `${where}: tunnel.options`);
+  return {
+    host: value.host,
+    jumps,
+    ...(identityFile === undefined ? {} : { identityFile }),
+    ...(options.length === 0 ? {} : { options }),
+  };
 }
 
 const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9])?';
@@ -417,11 +426,23 @@ function masterSocket(host, env) {
   return socketPath('tnl', createHash('sha256').update(host).digest('hex').slice(0, 8), env);
 }
 
+const CLOSED = Object.freeze({ ok: false, error: 'the shared connections are closed' });
+
 // The shared connections of one start (or one doctor run of a project): at most one per first server.
 //   socketFor(host): the socket path, checked for its length (throws), before anything opens.
-//   open(host): opens the connection once (openMaster); every later call gives the same result, { ok } or
-//     { ok: false, error }. After closeAll it opens nothing, for any host, and gives
-//     { ok: false, error: 'the shared connections are closed' }.
+//   open(host, { identityFile, options }): opens the connection once (openMaster), with the identityFile and options
+//     of that first call; every later call gives the same result, { ok } or { ok: false, error }, whatever it gives.
+//     The inventory gives every target behind one host the same identityFile and options, so the first call has them.
+//     After closeAll it opens nothing, for any host, and gives { ok: false, error: 'the shared connections are closed' }.
+//     While an openAgain of the host runs, and after it, it gives the result of that openAgain.
+//   openAgain(host, setting, signal): the open of a reconnect, asked by the owner, never by the health check. After
+//     closeAll, the closed result, as open. While an open or an openAgain of the host runs, that one's promise: two
+//     calls at once share one open. Else, as a new open kept as opening: a connection that opened and still answers
+//     (checkMaster) is kept, ok again, and { ok: true } is given with nothing closed or opened; else the connection
+//     that opened is closed by its pid (closeMaster, bounded, never throws), ok, opened and pid are cleared, and one is
+//     opened with setting, as open does, unless closeAll was called or signal, the stop signal of the reconnect's
+//     open, fired by then: the closed result. signal also goes to openMaster, so a stop ends its ssh at once, and batch,
+//     so it cannot ask a question. A failure is kept, so connect throws until a later openAgain works.
 //   connector({ host, jumps }, to): checks the arguments now (throws streamArgs' errors) and gives connect(), which
 //     makes one stream over that connection (openStream), or throws when the connection is not open or closeAll was
 //     called, when MAX_TARGET_JUMP_CONNECTIONS streams with jumps of this connector are open already, or when
@@ -433,8 +454,9 @@ function masterSocket(host, env) {
 //     and streams with jumps are open over the connection. A run counts toward both while it lasts, with or without
 //     jumps: each is one session on the first server, as a stream with jumps is. Each runner is one target.
 //   check(host): false for a connection that never opened or that closeAll closed; else checkMaster, whose answer
-//     is kept: connect() throws while the last check failed, and works again once a check passes. Nothing is ever
-//     opened again.
+//     is kept: connect() throws while the last check failed, and works again once a check passes. A check never opens
+//     anything. When an open or an openAgain set ok while the check ran, its answer is not kept, and it gives ok as
+//     that open left it.
 //   answers(host): the same check, but its answer is only given, never kept, so that one check that fails or is too
 //     slow on a busy machine never makes the connection not open for the targets after it.
 //   closeAll(): marks every connection closed and not open at once, so that no connect works on any of them from
@@ -454,38 +476,83 @@ export function sharedMasters(env = process.env) {
       throw new Error(`the shared connections to ${other} and ${host} would use the same socket; write one of them in another form`);
     }
     // sessions: the streams with jumps and the runs open over the connection, each one session on the first server.
-    // pid: the pid of the connection that openMaster gave, or null, for closeMaster.
+    // pid: the pid of the connection that openMaster gave, or null, for closeMaster. busy: an open or an open again
+    // runs; opening is then its promise. round: one more each time an open or an open again sets ok, so that a check
+    // that began before does not change ok when it ends.
     const master = {
-      host, socket, opening: null, ok: false, opened: false, closed: false, sessions: 0, pid: null,
+      host, socket, opening: null, busy: false, round: 0, ok: false, opened: false, closed: false, sessions: 0, pid: null,
     };
     masters.set(host, master);
     owners.set(socket, host);
     return master;
   };
 
-  // The pid stays in the entry: open gives { ok } or { ok: false, error } as before.
-  const opened = async (master) => {
-    const { pid = null, ...result } = await openMaster({ socket: master.socket, host: master.host }, env);
+  // The entry of host, or the result that open and openAgain give without one: after closeAll, or when socketFor throws.
+  const reach = (host) => {
+    if (shut) return { result: CLOSED };
+    try {
+      return { master: entry(host) };
+    } catch (err) {
+      return { result: { ok: false, error: err.message } };
+    }
+  };
+
+  // The pid stays in the entry: open gives { ok } or { ok: false, error } as before. again, only for openAgain, is
+  // the signal and batch for openMaster: a stop ends its ssh at once, and it cannot ask a question.
+  const opened = async (master, { identityFile, options }, again = {}) => {
+    const { pid = null, ...result } = await openMaster({
+      socket: master.socket, host: master.host, identityFile, options, ...again,
+    }, env);
     master.ok = result.ok;
     master.opened = result.ok;
     master.pid = pid;
+    master.round += 1;
     return result;
+  };
+
+  // The open of a reconnect: a connection that opened and answers is kept, and is open again; else the one that opened
+  // is closed by its pid, and a new one is opened with setting, unless closeAll was called or signal fired meanwhile.
+  const reopened = async (master, setting, signal) => {
+    if (master.opened) {
+      const answers = await checkMaster({ socket: master.socket, host: master.host }, env);
+      if (shut) return CLOSED;
+      if (answers) {
+        master.ok = true;
+        master.round += 1;
+        return { ok: true };
+      }
+      const { pid } = master;
+      Object.assign(master, { ok: false, opened: false, pid: null });
+      await closeMaster({ socket: master.socket, host: master.host, pid }, env);
+    }
+    if (shut || signal?.aborted) return CLOSED;
+    return opened(master, setting, { signal, batch: true });
+  };
+
+  // Runs work as the open of master, kept as opening while it runs and after.
+  const begin = (master, work) => {
+    master.busy = true;
+    master.opening = work().finally(() => {
+      master.busy = false;
+    });
+    return master.opening;
   };
 
   return {
     socketFor(host) {
       return entry(host).socket;
     },
-    open(host) {
-      if (shut) return Promise.resolve({ ok: false, error: 'the shared connections are closed' });
-      let master;
-      try {
-        master = entry(host);
-      } catch (err) {
-        return Promise.resolve({ ok: false, error: err.message });
-      }
-      master.opening ??= opened(master);
+    open(host, setting = {}) {
+      const { master, result } = reach(host);
+      if (master === undefined) return Promise.resolve(result);
+      if (master.opening === null) begin(master, () => opened(master, setting));
       return master.opening;
+    },
+    openAgain(host, setting = {}, signal) {
+      const { master, result } = reach(host);
+      if (master === undefined) return Promise.resolve(result);
+      if (master.busy) return master.opening;
+      return begin(master, () => reopened(master, setting, signal));
     },
     connector({ host, jumps }, to) {
       const master = entry(host);
@@ -539,8 +606,9 @@ export function sharedMasters(env = process.env) {
     async check(host) {
       const master = masters.get(host);
       if (shut || master === undefined || !master.opened || master.closed) return false;
+      const { round } = master;
       const ok = await checkMaster({ socket: master.socket, host }, env);
-      master.ok = ok && !master.closed;
+      if (master.round === round) master.ok = ok && !master.closed;
       return master.ok;
     },
     async answers(host) {

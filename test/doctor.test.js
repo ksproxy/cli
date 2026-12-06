@@ -421,19 +421,20 @@ test('--listen: each address is bound for a moment and closed, the TLS pair is r
   assertNothingWritten(w, 'ops');
 });
 
-test('target names: one name, a name of two kinds, names with a kind flag, an unknown name, and names with several projects', async () => {
-  const w = await world({ local: [{}, { name: 'web1' }] });
+test('target names: one name means one target, names with a kind flag, an unknown name, and names with several projects', async () => {
+  const w = await world({ local: [{}, { name: 'web2' }] });
   const names = async (args) => checkedTargets((await runDoctor(args, w)).out);
   assert.deepEqual(await names(['infra']), ['loc infra']);
-  assert.deepEqual(await names(['web1']), ['ssh web1', 'loc web1']);
+  assert.deepEqual(await names(['web1']), ['ssh web1']);
+  assert.deepEqual(await names(['web2']), ['loc web2']);
   assert.deepEqual(await names(['--ssh', 'web1', 'infra']), ['ssh web1', 'loc infra']);
-  assert.deepEqual(await names(['--local=infra', 'web1']), ['ssh web1', 'loc infra', 'loc web1']);
-  assert.deepEqual(await names(['--all', 'infra']), ['ssh web1', 'loc infra', 'loc web1']);
+  assert.deepEqual(await names(['--local=infra', 'web1']), ['ssh web1', 'loc infra']);
+  assert.deepEqual(await names(['--all', 'infra']), ['ssh web1', 'loc infra', 'loc web2']);
   assert.deepEqual(await names(['--project', 'shop', 'v1', 'web1']), ['ssh web1', 'vlt v1']);
 
   const unknown = await runDoctor(['infra', 'nope'], w);
   assert.equal(unknown.code, 1);
-  assert.deepEqual(brief(unknown.out).slice(2), ['-- targets FAIL unknown target "nope"; known targets: web1, infra', '0 of 0 targets OK']);
+  assert.deepEqual(brief(unknown.out).slice(2), ['-- targets FAIL unknown target "nope"; known targets: web1, infra, web2', '0 of 0 targets OK']);
   assert.equal(sshCalls(w).filter((argv) => argv.includes('-M')).length, 5, 'nothing opened for the unknown name');
   writeInventory(w, 'empty', {});
   const empty = await runDoctor(['--project', 'empty', 'web1'], w);

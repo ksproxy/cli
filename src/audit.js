@@ -149,6 +149,7 @@ const DEFAULT_WIDTH = 240;
 const STATUS_AT = 8 + 1 + 4 + 1 + 10 + 1;
 const LIFECYCLE_STATUS = {
   target_opening: 'OPENING',
+  target_reconnect: 'REOPEN',
   target_up: 'UP',
   target_skipped: 'SKIPPED',
   target_warn: 'WARN',

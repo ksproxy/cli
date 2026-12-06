@@ -120,6 +120,9 @@ test('the contract check holds a brokered kind to perform, and every other kind 
   // tunnelProblem refines a client on a server too: sqlite refuses a read-write file on a server with it.
   assert.doesNotThrow(() => brokered({ tunnelRuns: true, tunnelProblem: hooks.tunnelProblem }));
   assert.throws(() => brokered({ tunnelRuns: true, tunnelProblem: 'x' }), /vault: tunnelProblem/);
+  // refusedReason, a brokered kind's optional function: a function or left out.
+  assert.doesNotThrow(() => brokered({ refusedReason: () => null }));
+  assert.throws(() => brokered({ refusedReason: 'x' }), /vault: refusedReason/);
   assert.throws(() => brokered({ tunnelProblem: hooks.tunnelProblem }), /tunnelProblem is only for a kind with tunnelTo or tunnelRuns/);
   // A kind may have no sample; the test then gives entries, and without them the contract fails.
   const empty = { ...vault, sample: [] };
@@ -135,7 +138,7 @@ test('the contract check holds a brokered kind to perform, and every other kind 
   assert.throws(() => plain({ perform: async () => ({}) }), /perform is only for a brokered kind/);
   assert.throws(() => plain({ probe: async () => 'up' }), /probe is only for a brokered kind/);
   assert.throws(() => plain({ brokered: false }), /brokered is true or left out/);
-  for (const name of ['tunnelTo', 'tunnelProblem', 'tunnelChecksCertificate']) {
+  for (const name of ['tunnelTo', 'tunnelProblem', 'tunnelChecksCertificate', 'hiddenNow', 'refusedReason']) {
     assert.throws(() => plain({ [name]: () => null }), new RegExp(`${name} is only for a brokered kind`));
   }
   assert.throws(() => plain({ tunnelListener: true }), /tunnelListener is only for a brokered kind/);

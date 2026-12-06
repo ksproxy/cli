@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
-  bounded, emptyDirectory, fileSize, startFollower,
+  bounded, emptyDirectory, fileSize, keptValues, startFollower,
 } from '../src/start.js';
 import { closeStaleSockets } from '../src/kinds/ssh/master.js';
 import { fakeSsh, waitFor } from './start-helpers.js';
@@ -97,10 +97,12 @@ test('closeStaleSockets closes every leftover socket except pid files and tolera
     fs.writeFileSync(path.join(dir, 'tun-b'), '');
     fs.writeFileSync(path.join(dir, 'kube-c.pid'), '{}');
     fs.writeFileSync(path.join(dir, 'review-sock'), '');
+    fs.writeFileSync(path.join(dir, 'call-sock'), '');
+    fs.writeFileSync(path.join(dir, 'ctl-sock'), '');
     const log = path.join(dir, 'ssh.log');
     const env = { ...process.env, KSPROXY_SSH: fakeSsh, KSPROXY_FAKE_SSH_LOG: log };
     await closeStaleSockets(dir, env);
-    assert.deepEqual(fs.readdirSync(dir).sort(), ['kube-c.pid', 'review-sock', 'ssh.log']);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['call-sock', 'ctl-sock', 'kube-c.pid', 'review-sock', 'ssh.log']);
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(calls.map((c) => c.slice(0, 4)).sort(), [
       ['-S', path.join(dir, 'ssh-a'), '-O', 'exit'],
@@ -429,4 +431,16 @@ test('a renamed file is closed after the grace period without waiting for stop',
     follower.stop();
     rm(dir);
   }
+});
+
+test('keptValues keeps only a value that is not empty, for the env names of the secrets of the slots given', () => {
+  const secrets = (target) => ({ env: target.names, files: ['/made/up/file'] });
+  const slots = [
+    { kind: { secrets }, target: { names: ['A_VALUE', 'B_VALUE'] } },
+    { kind: {}, target: { names: ['C_VALUE'] } },
+    { kind: { secrets }, target: { names: ['D_VALUE'] } },
+  ];
+  const held = new Map([['A_VALUE', 'good-value'], ['B_VALUE', ''], ['C_VALUE', 'other-value'], ['E_VALUE', 'not-named'], ['D_VALUE', undefined]]);
+  assert.deepEqual(keptValues(slots, held), new Map([['A_VALUE', 'good-value']]));
+  assert.deepEqual(keptValues([], held), new Map());
 });

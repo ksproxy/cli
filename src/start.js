@@ -8,21 +8,27 @@ import {
 import { agentMdText, mcpConfig } from './agent-md.js';
 import { allowWarnings } from './allowlist.js';
 import { reapDoctorFolders } from './doctor-folder.js';
-import { InventoryError, loadInventory, tunnelRoute } from './inventory.js';
+import {
+  InventoryError, credentialVariables, loadInventory, tunnelRoute,
+} from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import { clip } from './text.js';
 import {
-  auditLogPath, callSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf, reviewSocketPath,
-  rootStateDir, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
+  auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
+  reviewSocketPath, rootStateDir, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
 } from './paths.js';
 import { startCallServer } from './broker.js';
+import { startControlServer } from './control.js';
 import {
   KINDS, cliName, flaggedKinds, kindByKey,
 } from './kinds/index.js';
+import { openBrowser } from './kinds/mcp/browser-login.js';
+import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import {
-  everySecretFile, otherInventories, portProblem, usedPorts,
+  everyCredential, everySecretFile, otherInventories, portProblem, usedPorts,
 } from './projects.js';
 import { startReviewServer } from './review.js';
+import { secretSources } from './secret-sources.js';
 import { checkbox } from './select.js';
 import {
   clearSession, liveSession, processStartTime, writeSession,
@@ -30,9 +36,11 @@ import {
 import {
   answerCall, holdTunnel, keepTunnel, targetState, tunnelControl,
 } from './tools.js';
+import { makeTerminal } from './terminal.js';
 import {
   TrustError, applyExtraCas, removeBundle, writeBundle,
 } from './trust.js';
+import { LOCKED_NO_TERMINAL, vaultAccess } from './vault-access.js';
 
 const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const FOLLOW_INTERVAL_MS = 500;
@@ -43,6 +51,28 @@ const EMPTY_ALLOW = 'allowlist is empty, every command will be refused';
 const SHORT_SECRET = 8;
 const SHORT_SECRET_WHY = `holds a secret shorter than ${SHORT_SECRET} characters: hiding it in output can give it away`;
 const SHORT_FORM_WHY = `holds a secret with a part shorter than ${SHORT_SECRET} characters: hiding it in output can give it away`;
+// The message of the audit entry of a reconnect, and the line start says when its control socket cannot be opened.
+const REOPEN_WHY = 'the owner asked to connect this target again';
+const CONTROL_OFF = 'reconnect is off: the control socket could not be opened';
+// The reason of a SKIPPED result when a step of a reconnect failed in a way that is not a failed open.
+const RECONNECT_FAILED = 'the reconnect failed inside start';
+// The longest text of a result line of a reconnect: far below the line limit of the control socket, also when every
+// character is written out as \uXXXX.
+const RESULT_MAX = 2000;
+// The reason of the result of a reconnect that a stop ended before or during its open, the word the trial of a tunnel
+// gives for an open that saw the stop.
+const STOPPED_WHY = 'stopped';
+// C10: the reason of a reconnect that needs the passphrase of the store when start has no terminal to ask on.
+const STORE_LOCKED_IN_START = 'the store is locked in the running start: stop start and start it again';
+// How long a reconnect lets a brokered call that runs on the old entry go on before it cuts it, and how long it then
+// waits for the cut call to end; and how long a stop waits for the reconnects that run. host.limits sets them in tests.
+const CALL_WAIT_MS = 3000;
+const RECONNECT_STOP_MS = 30000;
+// The WARN of a target whose call service could not start; and C15 and C16, the WARN after a reconnect of a target with
+// a review when the review service does not run, or when start holds no key of its reviewer.
+const CALLS_OFF = 'calls are off: could not start the call service';
+const REVIEW_NOT_RUNNING = 'review is off: the review service is not running';
+const noReviewerKey = (name) => `review is off: the running start holds no key of the reviewer ${name}`;
 
 export function bounded(promise, ms, onTimeout) {
   return new Promise((resolve) => {
@@ -272,15 +302,36 @@ export function startFollower(auditFile, onEntry, fromOffset, intervalMs = FOLLO
   };
 }
 
-// Every variable that holds a credential: the key of each reviewer that names one, then the variables that a kind
-// with secrets names for each of its inventory entries, selected or not.
-export function credentialVariables(inventory) {
-  const names = Object.values(inventory.reviewers).map((r) => r.keyEnv).filter((name) => name !== null);
-  for (const kind of KINDS) {
+// What a reconnect may use for a secret: for the env names of secrets of the target of each slot given, the value that
+// held gives, when it is not empty, by name. A kind without secrets gives nothing, and a held name that no slot names is
+// not kept.
+export function keptValues(slots, held) {
+  const kept = new Map();
+  for (const { kind, target } of slots) {
     if (kind.secrets === undefined) continue;
-    for (const t of inventory[kind.key]) names.push(...kind.secrets(t).env);
+    for (const name of kind.secrets(target).env) {
+      const value = held.get(name);
+      if (value) kept.set(name, value);
+    }
   }
-  return names;
+  return kept;
+}
+
+// The store as one reconnect uses it: each use that may unlock it (read, write, remove, list and itemPath) calls
+// beforeUse first, with nothing, and the text of a store that has no terminal to ask for its passphrase becomes
+// STORE_LOCKED_IN_START, which says what to do. The other three methods of the store are passed through unchanged, as
+// none of them can unlock it or give a text: exists only looks for key.json, needsPassphrase reads key.json only, and
+// forgetLock only drops a kept LOCKED. A test pins the methods of the store, so that a new one is wrapped or passed
+// through by a choice made here.
+export function storeOfReconnect(vault, beforeUse) {
+  const use = (method) => async (...args) => {
+    beforeUse();
+    const got = await vault[method](...args);
+    return got.error === LOCKED_NO_TERMINAL ? { ...got, error: STORE_LOCKED_IN_START } : got;
+  };
+  return {
+    ...vault, read: use('read'), write: use('write'), remove: use('remove'), list: use('list'), itemPath: use('itemPath'),
+  };
 }
 
 export function withoutVariables(env, names) {
@@ -290,18 +341,20 @@ export function withoutVariables(env, names) {
   return out;
 }
 
-// The secrets of one target, from the values held at start and the files it names: { secrets, short, shortForms } or
-// { error }. short names, for each value shorter than SHORT_SECRET characters, where it came from: the variable or the
+// The secrets of one target, from lookup and the files it names: { secrets, short, shortForms } or { error }. lookup of
+// a name gives { value }, a text that is not empty, or { error }; the first error is given, and no name after it is
+// looked up. short names, for each value shorter than SHORT_SECRET characters, where it came from: the variable or the
 // file. A variable the kind names in users holds only a user name and is never named. shortForms names the other
 // sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources).
-export function readSecrets(kind, target, held) {
+export async function readSecrets(kind, target, lookup) {
   if (kind.secrets === undefined) return { secrets: {}, short: [], shortForms: [] };
   const { env: names, files, users = [] } = kind.secrets(target);
   const secrets = {};
   const short = [];
   for (const name of names) {
-    const value = held.get(name);
-    if (!value) return { error: `${name} is not set` };
+    const got = await lookup(name);
+    if (got.error !== undefined) return { error: got.error };
+    const { value } = got;
     secrets[name] = value;
     if (isShort(value) && !users.includes(name)) short.push(name);
   }
@@ -380,10 +433,12 @@ const TRIAL_EXIT_MS = 3000;
 const REASON_MAX = 300;
 const ADDRESS_FAILED = 'the address of the service could not be found';
 // The state a target with a tunnel has while the check of its shared connection fails, and the core's own DOWN text
-// for it. Nothing opens the connection again, so one that really dropped stays down until start is run again.
+// for it. Nothing opens the connection again by itself: one that really dropped stays down until the owner reconnects
+// one of the targets behind it (masters.openAgain, then each of the others comes back at its own health check), or
+// runs start again. The text names the first server, host, and the target of its line, name, for the reconnect.
 const TUNNEL_GONE = 'tunnel gone';
-export function tunnelGoneText(host) {
-  return `the shared connection to ${host} does not answer: run ksproxy start again if it stays down`;
+export function tunnelGoneText(host, name) {
+  return `the shared connection to ${host} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
 }
 export const NO_CERTIFICATE_WHY = 'the servers on the route can read and change the traffic: this target does not check the certificate of the service';
 
@@ -406,11 +461,15 @@ export function checkRouteSockets(routes, masters) {
 }
 
 // The first-server phase: each distinct first server of routes, one at a time in their order, opened once through
-// masters; stopped() is asked before each. A failure is kept by masters and skips the targets behind it later.
+// masters with the identityFile and options of its first route (the inventory gives every route to one host the same
+// ones); stopped() is asked before each. A failure is kept by masters and skips the targets behind it later, until a
+// reconnect of one of them opens that connection again.
 export async function openFirstServers(routes, masters, stopped) {
-  for (const host of new Set([...routes.values()].map((route) => route.host))) {
+  const first = new Map();
+  for (const route of routes.values()) if (!first.has(route.host)) first.set(route.host, route);
+  for (const [host, route] of first) {
     if (stopped()) return;
-    await masters.open(host);
+    await masters.open(host, route);
   }
 }
 
@@ -593,7 +652,7 @@ function runTunnel(raw, watch) {
 export async function openTunnel(kind, t, secrets, {
   route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
 }) {
-  const first = await masters.open(route.host);
+  const first = await masters.open(route.host, route);
   if (!first.ok) return { skipped: first.error, firstServer: route.host };
   const watch = { seen: null };
   const control = {
@@ -649,34 +708,42 @@ export async function openTunnel(kind, t, secrets, {
 
 // The signals that open gets as ctx.signal, one per target, so that no signal gathers the listeners of many targets:
 // signal() gives a new one, and fire(), when a stop is asked, fires every one given so far and each one given later.
+// drop(signal) forgets one that is no longer needed, such as the signal of an entry that a reconnect closed, so that
+// the list does not grow with each reconnect; fire leaves a dropped signal alone.
 export function stopSignals() {
-  const controllers = [];
+  const controllers = new Map();
   let fired = false;
   return {
     signal() {
       const controller = new AbortController();
       if (fired) controller.abort();
-      controllers.push(controller);
+      controllers.set(controller.signal, controller);
       return controller.signal;
     },
     fire() {
       fired = true;
-      for (const controller of controllers) controller.abort();
+      for (const controller of controllers.values()) controller.abort();
+    },
+    drop(signal) {
+      controllers.delete(signal);
     },
   };
 }
 
 // Opens one selected target as start opens it, and prints start's lines for it through lifecycle, which gets one
 // entry at a time: the warnings of its rules, OPENING with the openingMessage of the target and the context, then
-// SKIPPED for a port another file names or for a secret that cannot be read, else open. The trial of a tunnel gets
+// SKIPPED for a port another file names or for a secret that cannot be read, else open. lookup gives the value of a
+// name or why there is none, see readSecrets. The trial of a tunnel gets
 // context.extraCaBundle, as open gets it in its context. open(call, secrets) gets the call of the kind's open with the
 // context and the target's secrets, and the secrets themselves; it gives the result of open, or { late } when it
 // closed a target that opened during a stop. An opened target goes to onOpened with its secrets, then UP or the WARN
 // of open, the notes and the short secrets follow; a failed open is SKIPPED with its error. The way out of a failed
-// trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets },
-// { skipped } with the text of the SKIPPED line, or { late }.
+// trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets, warn,
+// short }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the short
+// secrets in the order written (names of variables or files, never a value), { skipped } with the text of the SKIPPED
+// line, or { late }.
 export async function openTarget(kind, t, {
-  held, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route,
+  lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route,
 }) {
   const line = (event, message) => lifecycle({
     event, kind: kind.label, target: t.name, message,
@@ -695,7 +762,10 @@ export async function openTarget(kind, t, {
     line('target_skipped', blocked);
     return { skipped: blocked };
   }
-  const secrets = readSecrets(kind, t, held);
+  const secrets = await readSecrets(kind, t, lookup);
+  // A stop asked by the time the secrets were looked up: the target is not opened, and what the lookup gave, which may
+  // be the answer the stop gave it, is not shown as a reason.
+  if (context.signal.aborted) return { late: true };
   if (secrets.error !== undefined) {
     line('target_skipped', secrets.error);
     return { skipped: secrets.error };
@@ -707,6 +777,9 @@ export async function openTarget(kind, t, {
       ...route, env: context.env, signal: context.signal, extraCaBundle: context.extraCaBundle,
     });
     if (made.late) return { late: true };
+    // At a reconnect, a tunnel step that failed once the stop signal fired ended at the stop, whatever its text (such
+    // as a shared connection that another open started and the stop ended): late, so that nothing of it is said.
+    if (made.skipped !== undefined && context.reconnect === true && context.signal.aborted) return { late: true };
     if (made.skipped !== undefined) {
       // The way out of a failed trial, said as the open of the kind says one: a line of its own before SKIPPED.
       if (made.wayOut !== undefined) context.say(made.wayOut);
@@ -747,9 +820,14 @@ export async function openTarget(kind, t, {
     line('target_warn', r.warn);
   }
   for (const note of r.notes ?? []) line('target_warn', note);
-  for (const source of secrets.short) line('target_warn', `${source} ${SHORT_SECRET_WHY}`);
-  for (const source of secrets.shortForms) line('target_warn', `${source} ${SHORT_FORM_WHY}`);
-  return { opened, secrets: secrets.secrets };
+  const short = [
+    ...secrets.short.map((source) => `${source} ${SHORT_SECRET_WHY}`),
+    ...secrets.shortForms.map((source) => `${source} ${SHORT_FORM_WHY}`),
+  ];
+  for (const text of short) line('target_warn', text);
+  return {
+    opened, secrets: secrets.secrets, warn: r.warn ?? null, short,
+  };
 }
 
 // The extra CA files of start, startMany and doctor: applyExtraCas of entries, the extra CA files of the inventories
@@ -779,13 +857,19 @@ export async function start(options, startEnv = process.env, host = {}) {
   const { process: proc = process } = host;
   const openReview = host.startReviewServer ?? startReviewServer;
   const openCalls = host.startCallServer ?? startCallServer;
+  const openControl = host.startControlServer ?? startControlServer;
   const pick = host.checkbox ?? ((request) => checkbox({
     ...request, input: proc.stdin, output: proc.stderr, signals: proc,
   }));
   const stateOf = host.targetState ?? targetState;
   const follow = host.startFollower ?? startFollower;
   const limits = {
-    healthWaitMs: 6000, logBytes: MAX_LOG_BYTES, followMs: FOLLOW_INTERVAL_MS, ...host.limits,
+    healthWaitMs: 6000,
+    logBytes: MAX_LOG_BYTES,
+    followMs: FOLLOW_INTERVAL_MS,
+    callWaitMs: CALL_WAIT_MS,
+    reconnectStopMs: RECONNECT_STOP_MS,
+    ...host.limits,
   };
   const verbose = options?.verbose === true;
   const alive = { stdout: true, stderr: true };
@@ -795,11 +879,19 @@ export async function start(options, startEnv = process.env, host = {}) {
   const stopRequested = new Promise((resolve) => { wake = resolve; });
   // ctx.signal of each open: it fires when a stop is asked, so that an open that waits can end.
   const signals = stopSignals();
-  const requestStop = (reason) => {
+  // The terminal of the questions: startMany gives the one its projects share, else this start makes its own. A stop
+  // tells it, so that nothing is asked after it.
+  const terminal = host.terminal ?? makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+  // ended is true when the run ended on its own and only its clean-up asks the stop: the terminal, which startMany shares,
+  // is not stopped then, so another project at a question hears its own stop before that question ends. host.ended,
+  // which only startMany gives, is called then, before the clean-up runs, so that every other project stops at once.
+  const requestStop = (reason, ended = false) => {
     if (reason !== undefined && closeReason === null) closeReason = reason;
     if (stopping) return;
     stopping = true;
     signals.fire();
+    if (ended) host.ended?.();
+    else terminal.stop();
     wake();
   };
   // startMany stops a session with a close reason of its own, such as another project stopped.
@@ -833,12 +925,37 @@ export async function start(options, startEnv = process.env, host = {}) {
     requestStop('output closed');
   };
 
-  const opened = [];
+  // One slot per selected target, in selection order (the kinds in list order, then the targets of a kind in the order
+  // of the selection), made before the first open: { kind, target, key, route, prepared, state, opened, secrets, signal,
+  // record, item, refusal, generation, warnings, earlier }. kind is the kind object and key is KIND:NAME; route and prepared are what the
+  // run found for it. state is skipped until the open loop opens it, then open. After that only a reconnect changes it:
+  // connecting while it runs, then open or skipped. opened, secrets, signal (the stop signal given to that open) and
+  // refusal are set when it opens, record when the records are made and item when the health loop starts; a reconnect
+  // sets them again for its new entry, or sets them all to null when its open failed. generation is 0, and each
+  // reconnect adds one, so that a health check that began before it can tell. warnings: the texts of the WARN lines that
+  // can be the result of the last reconnect that opened the slot, in order (see openedAgain). earlier: the texts of the
+  // WARN lines of that reconnect that the command gets before its result, in the order written: the counted ones but
+  // the result, and the warnings of short secrets.
+  const slots = [];
+  // The reconnects that run, each one's promise, so that a stop waits for them; quiet is set once the stop no longer
+  // waits for them, and from then on a reconnect writes no line and no audit entry.
+  const reconnects = new Set();
+  let quiet = false;
+  // The credential variables read at start, and the sources of the secrets once the run made them: both are cleared
+  // when the run ends, whichever way it ends. kept holds what a variable gave for a secret of a selected target, for a
+  // reconnect: it is filled when held is cleared after the opens, and cleared when the run ends.
+  const held = new Map();
+  let kept = new Map();
+  // reviewerKeys: what the lookup of start gave for the key of each reviewer it looked up, by the reviewer's name, kept
+  // for the run and cleared when it ends; a reconnect does not look a reviewer's key up again.
+  const reviewerKeys = new Map();
+  let sources = null;
   let follower = null;
   let reviewStart = null;
+  // reviewRuns: true once the review service started; a reconnect gives a target its review only then.
+  let reviewRuns = false;
   let callStart = null;
-  // The secrets of each opened target, by kind and name; they live here and nowhere else.
-  const secretsOf = new Map();
+  let controlStart = null;
   let pending = null;
   let cleanupPromise = null;
   let exitCode = 0;
@@ -848,7 +965,16 @@ export async function start(options, startEnv = process.env, host = {}) {
   let healthRun = null;
   let closingShown = false;
   let closedShown = false;
-  // The shared connections of the service tunnels of this start, once the selection is known.
+  // The session record once it is made, { dir, session }, written only by writeSessionFiles; and sessionLive, set once
+  // the session file is written and the health loop runs: from then on a refusal is shown and written at once.
+  let sessionOut = null;
+  let sessionLive = false;
+  // firstWritten is true once the session record was first written; stale is true when a record was made down after that
+  // and before sessionLive was set, so the record must be written again then.
+  let firstWritten = false;
+  let stale = false;
+  // The shared connections of the service tunnels of this start, once the selection is known. Only openFirstServers
+  // and a reconnect (masters.openAgain) open one; the stop closes them all (closeAll), after the wait for reconnects.
   let masters = null;
   const counts = { ok: 0, failed: 0, denied: 0 };
 
@@ -904,13 +1030,20 @@ export async function start(options, startEnv = process.env, host = {}) {
 
   const cleanup = () => {
     if (cleanupPromise) return cleanupPromise;
-    requestStop();
+    requestStop(undefined, true);
     cleanupPromise = (async () => {
+      // Once the stop is asked, the control socket before the other steps: no reconnect request is taken from now on.
+      // Then the health round and the call service, as before: no new call is taken, and a call in flight is ended by the
+      // stop. Then every reconnect that runs, at most reconnectStopMs: its open sees the stop signal, and it closes what
+      // it holds. Past that wait it writes nothing more.
+      if (controlStart) await bounded(controlStart.then((server) => server.close()), 2000);
       clearInterval(healthTimer);
       healthTimer = null;
       const running = healthRun;
       if (running) await bounded(running, limits.healthWaitMs);
       if (callStart) await bounded(callStart.then((server) => server.close()), 2000);
+      await bounded(Promise.allSettled([...reconnects]), limits.reconnectStopMs);
+      quiet = true;
       if (follower) {
         try {
           follower.stop();
@@ -921,8 +1054,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       if (reviewStart) await bounded(reviewStart.then((server) => server.close()), 2000);
       // Each target's kind, then its tunnel; then the shared connections, after their opens ended, before the
       // socket folder is emptied.
-      await Promise.all(opened.filter((o) => kindByKey(o.kind).close !== undefined || o.tunnel !== undefined)
-        .map((o) => closeOne(kindByKey(o.kind), o)));
+      await Promise.all(slots.filter((slot) => slot.state === 'open' && (slot.kind.close !== undefined || slot.opened.tunnel !== undefined))
+        .map((slot) => closeOne(slot.kind, slot.opened)));
       if (masters !== null) await masters.closeAll();
       if (!owns) return;
       try {
@@ -964,19 +1097,101 @@ export async function start(options, startEnv = process.env, host = {}) {
   proc.stdout.on('error', onStdoutError);
   proc.stderr.on('error', onStderrError);
 
-  const startHealth = (sessionTargets) => {
+  // The refusal of one target as this run opens it: onRefused, given to its open as ctx.onRefused, is told the reason
+  // when the target's server refuses its credential. Only the first reason of REFUSED_REASONS counts, and nothing
+  // counts once a stop was asked. Before the records are made the reason is only kept: the record is made down when it
+  // is made. Once the entry has its record, the record is made down at once. Until sessionLive is set (the file written
+  // and the health loop running) nothing more happens now: the item is made refused when the loop starts, the file is
+  // written again if it was already written, and the DOWN line follows. After it: the health item marked so that the
+  // loop passes over it, the DOWN line with the reason, and the session record written again through
+  // writeSessionFiles, without the files of the kinds. A target that did not open has no record, and its refusal does
+  // nothing. The slot of a target that opened holds the refusal of its entry. A reconnect retires the refusal of the
+  // entry it closes (retired): from then on it does nothing.
+  const refusalFor = (kind, t) => {
+    const refusal = {
+      kind: kind.label, name: t.name, reason: null, record: null, item: null, retired: false,
+    };
+    refusal.onRefused = (reason) => {
+      if (stopping || refusal.retired || refusal.reason !== null || !REFUSED_REASONS.includes(reason)) return;
+      refusal.reason = reason;
+      if (refusal.record === null) return;
+      markRefused(refusal);
+      if (!sessionLive) {
+        if (firstWritten) stale = true;
+        return;
+      }
+      refusal.item.up = false;
+      refusal.item.refused = true;
+      showRefused(refusal);
+      writeSessionFiles({ kinds: [] });
+    };
+    return refusal;
+  };
+  // The record of a refused target in session.json: state down and the reason; no other field changes.
+  const markRefused = (refusal) => {
+    refusal.record.state = 'down';
+    refusal.record.reason = refusal.reason;
+  };
+  const showRefused = (refusal) => lifecycle({
+    event: 'target_down', kind: refusal.kind, target: refusal.name, message: refusal.reason,
+  });
+
+  // The names of the files that each kind gave at its last write, so that a file it no longer gives is removed.
+  const kindFiles = new Map();
+  // The one writer of the session record, from the slots: session.targets becomes the records of the slots that have
+  // one, in selection order: the open slots, and a connecting slot that was open before its reconnect, whose record
+  // is written with the state connecting; then the files of each kind in kinds, in the order given, from sessionFiles
+  // of the kind with the opened entries of its open slots (also none) and { env }, and a file that the kind
+  // gave at its last write and gives no more is removed; then AGENT.md; then session.json, last. The other fields of
+  // the session object stay as they were made. Nothing is written when a stop was asked by the time it begins:
+  // cleanup removes session.json, and a write after it would leave a stale file. A stop that comes in the middle of a
+  // write does not cut that write short; cleanup removes session.json after it, as before.
+  const writeSessionFiles = ({ kinds }) => {
+    if (stopping) return;
+    const { dir, session } = sessionOut;
+    session.targets = slots.filter((slot) => slot.record !== null)
+      .map((slot) => (slot.state === 'connecting' ? { ...slot.record, state: 'connecting' } : slot.record));
+    const open = slots.filter((slot) => slot.state === 'open');
+    for (const kind of kinds) {
+      if (kind.sessionFiles === undefined) continue;
+      const entries = open.filter((slot) => slot.kind === kind).map((slot) => slot.opened);
+      const files = kind.sessionFiles(entries, { env });
+      const names = new Set(files.map((file) => file.name));
+      for (const name of kindFiles.get(kind) ?? []) {
+        if (!names.has(name)) fs.rmSync(path.join(dir, name), { force: true });
+      }
+      kindFiles.set(kind, names);
+      for (const file of files) writeFileAtomic(path.join(dir, file.name), file.text);
+    }
+    writeFileAtomic(path.join(dir, 'AGENT.md'), agentMdText(session));
+    writeSession(dir, session);
+  };
+
+  // The health item of an open slot, kept in the slot and in its refusal: up when its record is up, refused when its
+  // refusal has a reason. startHealth makes one for each open slot, and a reconnect one for its new entry.
+  const healthItem = (slot) => {
+    slot.item = {
+      of: slot.kind,
+      kind: slot.kind.label,
+      name: slot.target.name,
+      target: slot.record,
+      opened: slot.opened,
+      secrets: slot.secrets,
+      up: slot.record.state === 'up',
+      refused: slot.refusal.reason !== null,
+      tunnel: tunnelControl(slot.opened),
+    };
+    slot.refusal.item = slot.item;
+  };
+
+  const startHealth = () => {
     const parsed = Number.parseInt(env.KSPROXY_HEALTH_MS ?? '', 10);
     const every = Number.isFinite(parsed) ? Math.max(MIN_HEALTH_MS, parsed) : DEFAULT_HEALTH_MS;
-    const items = opened.map((o, i) => ({
-      of: kindByKey(o.kind),
-      kind: logKind(o.kind),
-      name: o.target.name,
-      target: sessionTargets[i],
-      opened: o,
-      secrets: secretsOf.get(`${o.kind}:${o.target.name}`),
-      up: sessionTargets[i].state === 'up',
-      tunnel: tunnelControl(o),
-    }));
+    // One item for each open slot, kept in the slot and in its refusal. An item of a refused target has refused true,
+    // and up false as its record is down.
+    for (const slot of slots) {
+      if (slot.state === 'open') healthItem(slot);
+    }
     // A target with a tunnel asks its shared connection first, on every round: while that check fails the target is
     // down, its listener takes no connection and its kind is not asked; once a check passes again it is no longer
     // down, unless its control was closed (tunnelChecked). Then a kind with probe is asked with the target's secrets and its opened entry, while the listener's gate
@@ -994,11 +1209,19 @@ export async function start(options, startEnv = process.env, host = {}) {
       }
     };
     const downText = (item, state) => (state === TUNNEL_GONE
-      ? tunnelGoneText(item.tunnel.host)
+      ? tunnelGoneText(item.tunnel.host, item.name)
       : item.of.downMessage(item.target, state, item.opened));
+    // Each round walks the slots in selection order. A slot that is not open is passed over. A refused item is passed
+    // over, before its check and after it (a refusal can come while it is checked): its one DOWN line is the refusal's,
+    // and no UP follows.
+    // A reconnect that began while a slot was checked changed its generation: that result is of the old entry, and is
+    // dropped, with no line and nothing set on the new item.
     const checkOnce = async () => {
-      for (const item of items) {
+      for (const slot of slots) {
         if (stopping) return;
+        if (slot.state !== 'open') continue;
+        const { item, generation } = slot;
+        if (item.refused) continue;
         let state;
         try {
           state = await stateNow(item);
@@ -1006,6 +1229,8 @@ export async function start(options, startEnv = process.env, host = {}) {
           continue;
         }
         if (stopping) return;
+        if (slot.generation !== generation) continue;
+        if (item.refused) continue;
         const up = state === 'up';
         if (up === item.up) continue;
         item.up = up;
@@ -1033,6 +1258,10 @@ export async function start(options, startEnv = process.env, host = {}) {
     healthTimer.unref();
   };
 
+  // The open of a kind: one that ends ok once a stop was asked is closed through closeFn, when the kind has close, and
+  // gives late. It is kept in pending, which the fatal path waits for. That wait matters for the open loop only: a
+  // reconnect runs once the opens are done, while the run waits for the stop, so the run ends first on the fatal path,
+  // and the open of a reconnect never replaces the pending of the open loop.
   const openGuarded = (openFn, closeFn) => {
     const p = (async () => {
       const r = await openFn();
@@ -1048,6 +1277,18 @@ export async function start(options, startEnv = process.env, host = {}) {
     };
     p.then(clear, clear);
     return p;
+  };
+  // The lines and audit entries of a reconnect: none once the stop no longer waits for it. reconnectSay is the ctx.say
+  // of the open of a reconnect: sayAbout, silent once a stop has begun, as what an open says then (such as the login
+  // was not remembered, after the stop ended a question) is said after CLOSING and is not about the reconnect's end.
+  const reconnectLine = (entry) => {
+    if (!quiet) lifecycle(entry);
+  };
+  const reconnectSay = (kind, t) => {
+    const said = sayAbout(kind, t);
+    return (text) => {
+      if (!stopping) said(text);
+    };
   };
 
   const run = async () => {
@@ -1066,11 +1307,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     // The credentials are read once, here, and the run goes on with an environment that no longer holds them.
     const credentials = credentialVariables(inventory);
-    const held = new Map(credentials.map((name) => [name, env[name]]));
-    const reviewKeys = new Map();
-    for (const reviewer of Object.values(inventory.reviewers)) {
-      if (reviewer.keyEnv !== null) reviewKeys.set(reviewer.name, held.get(reviewer.keyEnv));
-    }
+    for (const name of credentials) held.set(name, env[name]);
     env = withoutVariables(env, credentials);
 
     const sessionDir = sessionDirOf(env);
@@ -1119,6 +1356,30 @@ export async function start(options, startEnv = process.env, host = {}) {
     // reach them either. The extra CA files of the inventories are among files already.
     const secretFiles = [...files, ...(host.secretFiles ?? []), ...extraCaFiles.map((entry) => entry.path)];
     const ports = usedPorts(env, inventories);
+    // A name that no variable gives comes from its command, the store or one question, see src/secret-sources.js. A
+    // command and a keychain program get no credential variable of any valid inventory file (everyCredential of
+    // src/projects.js), nor, from startMany, of its projects. startMany gives one store to all its projects; a start
+    // of its own makes it here.
+    const bare = withoutVariables(env, [...(host.allCredentials ?? []), ...everyCredential(env, inventories)]);
+    const vault = host.vault ?? vaultAccess({ env: bare, terminal });
+    sources = secretSources({
+      held,
+      commands: inventory.secrets,
+      commandEnv: bare,
+      vault,
+      terminal,
+      ask: true,
+      label: host.terminalLabel,
+      signal: signals.signal(),
+      say,
+    });
+    // ctx.login, for a kind that logs in through the browser: the store, the terminal, the label of the project and
+    // the project, and the opener of the browser (host.openBrowser of a test, else the real one), started with the
+    // environment of a credential command, bare, which holds no credential variable.
+    const opener = host.openBrowser ?? openBrowser;
+    const login = {
+      vault, terminal, label: host.terminalLabel ?? '', project, browser: true, openBrowser: (address) => opener(address, { env: bare }),
+    };
     if (KINDS.every((kind) => selection[kind.key].length === 0)) {
       say('nothing selected');
       return 1;
@@ -1154,49 +1415,96 @@ export async function start(options, startEnv = process.env, host = {}) {
       say(err.message);
       return 1;
     }
+    // One slot per selected target, in the order start opens them; each one is skipped until it opens.
+    for (const kind of KINDS) {
+      for (const t of selection[kind.key]) {
+        const key = `${kind.key}:${t.name}`;
+        slots.push({
+          kind,
+          target: t,
+          key,
+          route: routes.get(key),
+          prepared: prepared.get(kind.key).get(t.name),
+          state: 'skipped',
+          opened: null,
+          secrets: null,
+          signal: null,
+          record: null,
+          item: null,
+          refusal: null,
+          generation: 0,
+          warnings: [],
+          earlier: [],
+        });
+      }
+    }
+    // The open context of the target of a slot: what openTarget gets besides the kind and the target, with lookup,
+    // which the caller gives: the sources of the run for the open loop, null for a reconnect, whose openFresh gives its
+    // own. Its open gets a new signal of signals and a new refusal (refusalFor), whose onRefused goes to the open as
+    // ctx.onRefused; a kind with close is closed again when a stop arrived while it opened. onOpened gives the slot the
+    // opened entry, its secrets, that signal and that refusal; the caller makes the slot open. For a reconnect
+    // (reconnecting), the lines go through reconnectLine, its say through reconnectSay, the context has reconnect: true,
+    // and an open that failed once its stop signal fired is late.
+    const openOptions = (slot, lookup, reconnecting = false) => {
+      const { kind, target: t } = slot;
+      const refusal = refusalFor(kind, t);
+      const signal = signals.signal();
+      return {
+        tunnel: slot.route === undefined ? undefined : { route: slot.route, masters, stepMs: limits.tunnelStepMs },
+        lookup,
+        ports,
+        context: {
+          env,
+          sessionDir,
+          secretFiles,
+          secretFilesProblem,
+          extraCaBundle,
+          prepared: slot.prepared,
+          signal,
+          say: reconnecting ? reconnectSay(kind, t) : sayAbout(kind, t),
+          login,
+          onRefused: refusal.onRefused,
+          // Only at a reconnect: a kind may then do what the begin of start does not, such as end its ssh at a stop.
+          ...(reconnecting ? { reconnect: true } : {}),
+        },
+        lifecycle: reconnecting ? reconnectLine : lifecycle,
+        // At a reconnect, an open that failed once its stop signal fired ended at the stop, whatever its text: it is late,
+        // as one that opened during the stop, so the result is SKIPPED stopped for every kind, and no line or audit entry
+        // of it comes after CLOSING. In the open loop a failed open is SKIPPED with its own text, also at a stop.
+        open: async (call) => {
+          const r = await openGuarded(
+            call,
+            kind.close === undefined ? undefined : (made) => closeOne(kind, { kind: kind.key, target: t, ...made.extras }),
+          );
+          return reconnecting && !r.ok && signal.aborted ? { ok: false, late: true } : r;
+        },
+        onOpened: (o, secrets) => {
+          slot.opened = o;
+          slot.secrets = secrets;
+          slot.signal = signal;
+          slot.refusal = refusal;
+        },
+      };
+    };
     let firstServers = false;
 
     try {
-      for (const kind of KINDS) {
-        for (const t of selection[kind.key]) {
+      for (const slot of slots) {
+        if (stopping) break;
+        // Before the first target with a route, every first server of this start, once.
+        if (slot.route !== undefined && !firstServers) {
+          firstServers = true;
+          await openFirstServers(routes, masters, () => stopping);
           if (stopping) break;
-          const route = routes.get(`${kind.key}:${t.name}`);
-          // Before the first target with a route, every first server of this start, once.
-          if (route !== undefined && !firstServers) {
-            firstServers = true;
-            await openFirstServers(routes, masters, () => stopping);
-            if (stopping) break;
-          }
-          // A kind with close is closed again when a stop arrived while it opened.
-          const result = await openTarget(kind, t, {
-            tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
-            held,
-            ports,
-            context: {
-              env,
-              sessionDir,
-              secretFiles,
-              secretFilesProblem,
-              extraCaBundle,
-              prepared: prepared.get(kind.key).get(t.name),
-              signal: signals.signal(),
-              say: sayAbout(kind, t),
-            },
-            lifecycle,
-            open: (call) => openGuarded(
-              call,
-              kind.close === undefined ? undefined : (r) => closeOne(kind, { kind: kind.key, target: t, ...r.extras }),
-            ),
-            onOpened: (o, secrets) => {
-              opened.push(o);
-              secretsOf.set(`${kind.key}:${t.name}`, secrets);
-            },
-          });
-          if (result.late) break;
         }
+        const { kind, target: t } = slot;
+        const result = await openTarget(kind, t, openOptions(slot, (name) => sources.lookup(name, t.name)));
+        if (result.late) break;
+        if (result.opened === undefined) continue;
+        slot.state = 'open';
+        // A typed value is remembered only now that its target opened, with UP or a WARN.
+        if (kind.secrets !== undefined) await sources.remember(kind.secrets(t).env);
       }
-      // Only the secrets of the opened targets are kept.
-      held.clear();
 
       if (stopping) {
         announceClosing();
@@ -1204,30 +1512,60 @@ export async function start(options, startEnv = process.env, host = {}) {
         announceClosed();
         return exitCode;
       }
-      if (opened.length === 0) {
+      // The open slots, in selection order: the order of the opens, of the records and of the reviews.
+      const open = slots.filter((slot) => slot.state === 'open');
+      if (open.length === 0) {
         say('nothing could be opened');
         return 1;
       }
 
       const reviewed = new Map();
-      for (const o of opened) {
+      // The entry of a reviewed target, as the review service reads it at each request, the same at the begin and at a
+      // reconnect: by KIND:NAME, the kind key, the name, the reviewer, its key (null for a reviewer without keyEnv) and
+      // the review settings of the target.
+      const putReviewed = (kindKey, t, reviewer, key) => reviewed.set(`${kindKey}:${t.name}`, {
+        kind: kindKey, name: t.name, reviewer, key, review: t.review,
+      });
+      for (const { opened: o } of open) {
         const { review } = o.target;
         if (!review) continue;
         const reviewer = inventory.reviewers[review.reviewer];
-        const key = reviewer.keyEnv === null ? null : reviewKeys.get(reviewer.name);
-        if (reviewer.keyEnv !== null && !key) {
-          lifecycle({
-            event: 'target_warn', kind: logKind(o.kind), target: o.target.name, message: `review is off: ${reviewer.keyEnv} is not set`,
-          });
-          continue;
+        let key = null;
+        if (reviewer.keyEnv !== null) {
+          // Looked up once per name; nothing checks a key at start, so a typed one is remembered at once.
+          const got = await sources.lookup(reviewer.keyEnv, `the reviewer ${reviewer.name}`);
+          // A stop asked by the time of the answer: no other key is looked up, and no line shows that answer.
+          if (stopping) break;
+          reviewerKeys.set(reviewer.name, got);
+          if (got.error !== undefined) {
+            lifecycle({
+              event: 'target_warn', kind: logKind(o.kind), target: o.target.name, message: `review is off: ${got.error}`,
+            });
+            continue;
+          }
+          await sources.remember([reviewer.keyEnv]);
+          // A stop asked while the key was remembered: no other key is looked up.
+          if (stopping) break;
+          key = got.value;
         }
-        reviewed.set(`${o.kind}:${o.target.name}`, {
-          kind: o.kind, name: o.target.name, reviewer, key, review,
-        });
+        putReviewed(o.kind, o.target, reviewer, key);
+      }
+      // Only the secrets of the opened targets and the keys of their reviewers are kept, and in kept, for a reconnect, the
+      // value that a variable gave for a secret of each selected target, also a skipped one: nothing that a command, the
+      // store or a question gave.
+      kept = keptValues(slots, held);
+      held.clear();
+      sources.clear();
+      if (stopping) {
+        announceClosing();
+        await cleanup();
+        announceClosed();
+        return exitCode;
       }
       if (reviewed.size > 0) {
         reviewStart = Promise.resolve().then(() => openReview({ socket: reviewSocketPath(env), targets: reviewed }));
         const started = await reviewStart.then(() => true, () => false);
+        reviewRuns = started;
         if (stopping) {
           announceClosing();
           await cleanup();
@@ -1248,22 +1586,48 @@ export async function start(options, startEnv = process.env, host = {}) {
           event: 'target_review', kind: logKind(kind), target: name, message: `reviewer ${reviewer.name}, accepts ${review.accept.join(' and ')}`,
         });
       }
-      const sessionTargets = opened.map((o) => withOutputLimit(kindByKey(o.kind).record(o, {
-        env, selected: selection[o.kind], secretFiles, reviewed: reviewed.has(`${o.kind}:${o.target.name}`),
-      }), o.target));
+      for (const slot of open) {
+        slot.record = withOutputLimit(slot.kind.record(slot.opened, {
+          env, selected: selection[slot.kind.key], secretFiles, reviewed: reviewed.has(slot.key),
+        }), slot.target);
+      }
+      // The session object, written only by writeSessionFiles. A project's session file and session_start entry name the
+      // project; the default's carry no project field. selected is the whole selection, by kind key and name, in
+      // selection order, also the targets that did not open.
+      const projectField = project === null ? {} : { project };
+      const session = {
+        version: 1,
+        ...projectField,
+        pid: proc.pid,
+        startedAt: new Date().toISOString(),
+        callGo: true,
+        targets: open.map((slot) => slot.record),
+        selected: slots.map((slot) => ({ kind: slot.kind.key, name: slot.target.name })),
+      };
+      const ownStart = processStartTime(proc.pid);
+      if (ownStart !== null) session.processStartedAt = ownStart;
+      sessionOut = { dir: sessionDir, session };
 
       // The brokered targets as this run opened and recorded them: the only ones the call service acts on. perform gets
-      // the opened entry too, with what open kept in its extras, which no file ever holds.
+      // the opened entry too, with what open kept in its extras, which no file ever holds. The entry of a slot also holds
+      // running, the calls in flight on it, and cut, which a reconnect aborts to end them (see answerCall). The call
+      // service starts when a brokered target is selected, also when none of them opened; its session is the session
+      // object, whose targets writeSessionFiles keeps.
       const calls = new Map();
-      opened.forEach((o, i) => {
-        if (kindByKey(o.kind).brokered !== true) return;
-        const key = `${o.kind}:${o.target.name}`;
-        calls.set(key, { target: sessionTargets[i], secrets: secretsOf.get(key), opened: o });
+      const callEntry = (slot) => ({
+        target: slot.record, secrets: slot.secrets, opened: slot.opened, running: new Set(), cut: new AbortController(),
       });
-      if (calls.size > 0) {
+      for (const slot of open) {
+        if (slot.kind.brokered !== true) continue;
+        calls.set(slot.key, callEntry(slot));
+      }
+      // callsOff: true when the call service of a selected brokered target could not start; a reconnect of a brokered
+      // target then says so again.
+      let callsOff = false;
+      if (slots.some((slot) => slot.kind.brokered === true)) {
         const context = {
           calls,
-          session: { targets: sessionTargets },
+          session,
           env,
           review: (subject) => reviewStart.then((server) => server.ask(subject)),
           stderr: { write: (text) => write('stderr', text) },
@@ -1278,49 +1642,39 @@ export async function start(options, startEnv = process.env, host = {}) {
           return exitCode;
         }
         if (!started) {
+          callsOff = true;
           for (const { target } of calls.values()) {
             lifecycle({
-              event: 'target_warn', kind: logKind(target.kind), target: target.name, message: 'calls are off: could not start the call service',
+              event: 'target_warn', kind: logKind(target.kind), target: target.name, message: CALLS_OFF,
             });
           }
         }
       }
-      // A project's session file and session_start entry name the project; the default's carry no project field.
-      const projectField = project === null ? {} : { project };
-      const session = {
-        version: 1,
-        ...projectField,
-        pid: proc.pid,
-        startedAt: new Date().toISOString(),
-        callGo: true,
-        targets: sessionTargets,
-      };
-      const ownStart = processStartTime(proc.pid);
-      if (ownStart !== null) session.processStartedAt = ownStart;
+      // The refusal of each open slot gets its record. A refusal kept until now makes its record down, so the
+      // session_start entry and the first session.json have it; its DOWN line follows once the file is written.
+      for (const { refusal, record: made } of open) {
+        refusal.record = made;
+        if (refusal.reason !== null) markRefused(refusal);
+      }
 
       const followFrom = fileSize(auditFile);
       const ready = record({
         event: 'session_start',
         ...projectField,
         pid: proc.pid,
-        targets: sessionTargets.map((t) => ({
+        targets: session.targets.map((t) => ({
           kind: logKind(t.kind), name: t.name, state: t.state,
         })),
-        message: `${sessionTargets.length} targets, pid ${proc.pid}`,
+        message: `${session.targets.length} targets, pid ${proc.pid}`,
       });
 
       const config = mcpConfig(proc.execPath, BIN_PATH, project);
       const configText = `${JSON.stringify(config, null, 2)}\n`;
-      // Each kind's own files, in list order, written even when no target of that kind is open.
-      for (const kind of KINDS) {
-        if (kind.sessionFiles === undefined) continue;
-        for (const file of kind.sessionFiles(opened.filter((o) => o.kind === kind.key), { env })) {
-          writeFileAtomic(path.join(sessionDir, file.name), file.text);
-        }
-      }
-      writeFileAtomic(path.join(sessionDir, 'AGENT.md'), agentMdText(session));
+      // mcp.json, which never changes; then the session record: each kind's own files, in list order, written even when
+      // no target of that kind is open, AGENT.md, and session.json last.
       writeFileAtomic(path.join(sessionDir, 'mcp.json'), configText);
-      writeSession(sessionDir, session);
+      writeSessionFiles({ kinds: KINDS });
+      firstWritten = true;
 
       out([
         `Session folder: ${sessionDir}`,
@@ -1334,7 +1688,344 @@ export async function start(options, startEnv = process.env, host = {}) {
 
       show(ready, 'stdout');
       follower = follow(auditFile, onEntry, followFrom, limits.followMs, limits.logBytes);
-      startHealth(sessionTargets);
+      startHealth();
+      sessionLive = true;
+      // A record made down after the first write is written now; then one DOWN line for each refusal kept.
+      if (stale) writeSessionFiles({ kinds: [] });
+      for (const { refusal } of open) {
+        if (refusal.reason !== null) showRefused(refusal);
+      }
+
+      // A reconnect: the handle of the control socket, for one request of the owner. A name is one target of the session
+      // (the inventory allows a name once), so byName gives its one slot.
+      const byName = new Map(slots.map((slot) => [slot.target.name, slot]));
+      // The credentials of the open of one reconnect, looked up fresh: a new secretSources over kept, what a variable gave
+      // when start began, then the command of the inventory, run again without the terminal and outside its lock, then
+      // the store, read again; it asks for no secret. forgetLock first, so that a store locked at an earlier reconnect
+      // (three wrong passphrases, a cancelled question) is asked again. The store of the lookup and of ctx.login is
+      // storeOfReconnect. The command is told once to wait for the passphrase (tell): before a use of the store, while the
+      // store needs its passphrase and the terminal can ask (also while the question of another reconnect waits), and
+      // just before a block of questions of the store that this open asks (beforeBlock of openFresh), such as the new
+      // passphrase of a store that a login makes. No question follows when the keychain gives the key or the store is
+      // unlocked: then nothing is told. A use after the reconnect ended sends to a connection that is gone, which sends
+      // nothing. The login of a browser login gives its address to the command through showAddress, as the one login
+      // message: ksproxy reconnect shows it and opens the browser, and start needs no terminal of its own for it; the
+      // paste question is asked in the terminal of start when it can ask. clear empties the sources.
+      const credentialsOf = (t, signal, send) => {
+        let told = false;
+        const tell = () => {
+          if (told) return;
+          told = true;
+          send({ wait: 'passphrase' });
+        };
+        const store = storeOfReconnect(vault, () => {
+          if (terminal.canAsk && vault.needsPassphrase()) tell();
+        });
+        vault.forgetLock();
+        const fresh = secretSources({
+          held: kept,
+          commands: inventory.secrets,
+          commandEnv: bare,
+          vault: store,
+          terminal,
+          ask: false,
+          label: host.terminalLabel,
+          signal,
+          say,
+          commandsOnTerminal: false,
+        });
+        return {
+          lookup: (name) => fresh.lookup(name, t.name),
+          login: { ...login, vault: store, showAddress: (address) => send({ login: address }) },
+          clear: () => fresh.clear(),
+          tell,
+        };
+      };
+      // The open of a reconnect with its credentials of credentialsOf, all of it inside ctrlCCancels with the stop signal of
+      // the open: a Ctrl-C at the passphrase of the store, or at any question of the open, cancels only that question, and
+      // a stop ends it at once. The sources are cleared once the open ended, whichever way.
+      const openFresh = async (slot, options, send) => {
+        const { kind, target: t } = slot;
+        const { signal } = options.context;
+        const fresh = credentialsOf(t, signal, send);
+        const own = { ...options, lookup: fresh.lookup, context: { ...options.context, login: fresh.login } };
+        try {
+          return await terminal.ctrlCCancels(() => openTarget(kind, t, own), { stop: signal, beforeBlock: fresh.tell });
+        } finally {
+          fresh.clear();
+        }
+      };
+      // A slot made skipped: as a target skipped at start, in no record, no file, no call map, no health round and not
+      // reviewed.
+      const leave = (slot) => {
+        Object.assign(slot, {
+          state: 'skipped', opened: null, secrets: null, signal: null, record: null, item: null, refusal: null,
+        });
+        calls.delete(slot.key);
+        reviewed.delete(slot.key);
+      };
+      // A promise that settles, with no value, once every call now in running settled: it keeps no result of a call.
+      const callsSettled = (running) => Promise.allSettled([...running]).then(() => {});
+      // One wait for the calls in flight on the old entry of a slot: it ends once none runs or once callWaitMs passed,
+      // and, when stopEnds is true, once a stop is asked.
+      const callsEnd = async (running, stopEnds) => {
+        const until = Date.now() + limits.callWaitMs;
+        while (running.size > 0 && !(stopEnds && stopping) && Date.now() < until) {
+          await bounded(stopEnds ? Promise.race([callsSettled(running), stopRequested]) : callsSettled(running), until - Date.now());
+        }
+      };
+      // The calls get the first wait, which a stop ends. Before a stop, cut then ends them (answerCall answers each as a
+      // failed call); once a stop is asked the reconnect cuts nothing, as the stop ends them through the call service. The
+      // second wait lets each one's perform end, so that the old entry is closed after its calls, or callWaitMs later.
+      const endCalls = async ({ running, cut }) => {
+        await callsEnd(running, true);
+        if (!stopping) cut.abort();
+        await callsEnd(running, false);
+      };
+      // The slot of a request, or null once the request was refused: a name that is not selected, or a slot that a
+      // reconnect connects already, gets its error and end 1.
+      const requestedSlot = (name, send) => {
+        const slot = byName.get(name);
+        if (slot === undefined) {
+          send({ error: `${name} is not part of the running session` });
+          send({ end: 1 });
+          return null;
+        }
+        if (slot.state === 'connecting') {
+          send({ error: `${name} is being connected again already` });
+          send({ end: 1 });
+          return null;
+        }
+        return slot;
+      };
+      // The begin of a reconnect: the audit entry, the state connecting, the generation, the retired refusal, the entry
+      // of review taken out (the review service, which reads reviewed at each request, has none for the target until
+      // openedAgain puts one in) and the swapped calls entry. Gives hold, { entry, signal }: the entry this reconnect
+      // holds and has not closed yet, and the stop signal of the open it belongs to (the old entry until its close
+      // ended, then the new one once it opened), and calling, the calls entry of the old entry with its calls in flight,
+      // read before the connecting one replaces it.
+      const beginReconnect = (slot) => {
+        const { kind, target: t } = slot;
+        reconnectLine({
+          event: 'target_reconnect', kind: kind.label, target: t.name, message: REOPEN_WHY,
+        });
+        const hold = { entry: slot.opened, signal: slot.signal };
+        const calling = calls.get(slot.key);
+        slot.state = 'connecting';
+        reviewed.delete(slot.key);
+        // A health check of the old entry that is still running drops its result.
+        slot.generation += 1;
+        // The refusal of the old entry is retired: a refusal of that entry that comes later does nothing.
+        if (hold.entry !== null) slot.refusal.retired = true;
+        // A new call to a brokered target is refused at once while it is connecting.
+        if (kind.brokered === true) calls.set(slot.key, { connecting: true });
+        return { hold, calling };
+      };
+      // The close of the entry held, when there is one; then its stop signal is dropped and nothing is held. A close that
+      // throws leaves the entry held, for the catch of reconnect.
+      const closeHeld = async (kind, hold) => {
+        if (hold.entry === null) return;
+        await closeOne(kind, hold.entry);
+        signals.drop(hold.signal);
+        hold.entry = null;
+      };
+      // The server refused the credential during the open of the reconnect: the reconnect failed. The new entry is
+      // closed, its refusal retired, and the line is SKIPPED with the reason of the refusal, never DOWN. Gives the result.
+      const refusedDuringOpen = async (slot, hold, reason) => {
+        const { kind, target: t } = slot;
+        slot.refusal.retired = true;
+        await closeHeld(kind, hold);
+        leave(slot);
+        reconnectLine({
+          event: 'target_skipped', kind: kind.label, target: t.name, message: reason,
+        });
+        return `SKIPPED ${reason}`;
+      };
+      // The review of a target that a reconnect opened: null when it has none. Its key is never looked up again: when the
+      // review service runs and the reviewer needs no key, or reviewerKeys holds the value that the begin of start gave
+      // for it, reviewed gets the entry of the target again, as the begin makes it, and the line is REVIEW. Else nothing
+      // is put in reviewed and the line is a WARN: C15 when the service does not run, C16 when start holds no key of the
+      // reviewer (never looked up, or the lookup failed). Gives the lifecycle entry of that line.
+      const reviewAgain = (slot) => {
+        const { kind, target: t } = slot;
+        const { review } = t;
+        if (!review) return null;
+        const line = (event, message) => ({
+          event, kind: kind.label, target: t.name, message,
+        });
+        if (!reviewRuns) return line('target_warn', REVIEW_NOT_RUNNING);
+        const reviewer = inventory.reviewers[review.reviewer];
+        let key = null;
+        if (reviewer.keyEnv !== null) {
+          const got = reviewerKeys.get(reviewer.name);
+          if (got === undefined || got.error !== undefined) return line('target_warn', noReviewerKey(reviewer.name));
+          key = got.value;
+        }
+        putReviewed(kind.key, t, reviewer, key);
+        return line('target_review', `reviewer ${reviewer.name}, accepts ${review.accept.join(' and ')}`);
+      };
+      // The new entry of the slot gets its review, its record, its refusal's record and its health item before anything
+      // else is awaited, then its calls entry, and the slot is open. Then, after the line of the open (UP, or the WARN
+      // that replaced it), the line of its review, and calls are off again for a brokered target when the call service
+      // could not start. slot.warnings gets the texts of those WARN lines, in order: the WARN that replaced UP, review is
+      // off, calls are off. Gives the result: the last of them, else UP. slot.earlier gets the texts that reconnect sends
+      // first, in the order start wrote them: the earlier ones of slot.warnings, and short, the texts of the warnings of
+      // short secrets that openTarget wrote after the line of the open. No other line of the open is sent.
+      // A rule: everything from reviewAgain to the state open stays synchronous, with no await. One await there would let
+      // a call or a request of the review service come in a window in which the target has no entry in reviewed, or a
+      // new one, while its calls entry is still the old one, the connecting entry.
+      const openedAgain = (slot, warn, short) => {
+        const { kind, target: t } = slot;
+        const review = reviewAgain(slot);
+        slot.record = withOutputLimit(kind.record(slot.opened, {
+          env, selected: selection[kind.key], secretFiles, reviewed: reviewed.has(slot.key),
+        }), t);
+        slot.refusal.record = slot.record;
+        healthItem(slot);
+        if (kind.brokered === true) calls.set(slot.key, callEntry(slot));
+        slot.state = 'open';
+        slot.warnings = [];
+        const written = [];
+        const add = (text, counts) => {
+          written.push({ text, counts });
+          if (counts) slot.warnings.push(text);
+        };
+        if (warn !== null) add(warn, true);
+        for (const text of short) add(text, false);
+        if (review !== null) {
+          reconnectLine(review);
+          if (review.event === 'target_warn') add(review.message, true);
+        }
+        if (kind.brokered === true && callsOff) {
+          reconnectLine({
+            event: 'target_warn', kind: kind.label, target: t.name, message: CALLS_OFF,
+          });
+          add(CALLS_OFF, true);
+        }
+        const result = written.findLastIndex((line) => line.counts);
+        slot.earlier = written.filter((line, at) => at !== result).map((line) => line.text);
+        return slot.warnings.length === 0 ? 'UP' : `WARN ${slot.warnings.at(-1)}`;
+      };
+      // The open of the target again, as a reconnect, through openFresh, with send for the wait of the passphrase:
+      // gives the result text. A target with a route first has the shared connection to its first server opened again
+      // when it does not answer (masters.openAgain, with the stop signal of this open, so that nothing is opened once a
+      // stop was asked); one that answers is kept, and the other targets behind it are not touched. Its result is not
+      // read here: the open of the tunnel in openTarget gets the same result from masters.open, and a failure is
+      // SKIPPED with its error after the OPENING line, as at start. A stop asked while it ran makes the slot skipped,
+      // stopped, before any line of the open. The ports step does not wait. A kind with ports reads the ports of the
+      // other inventory files and live sessions again, just before the open: another project may have taken one since
+      // start began, and openTarget then skips the target with the text of portProblem. A failed open, or one that
+      // ended at a stop (late, which has no reason of its own and whose entry, if any, is closed already: stopped),
+      // makes the slot skipped; an entry whose credential was refused during the open is closed again.
+      const openAgain = async (slot, hold, send) => {
+        const { kind, target: t } = slot;
+        const options = openOptions(slot, null, true);
+        hold.signal = options.context.signal;
+        if (slot.route !== undefined) await masters.openAgain(slot.route.host, slot.route, hold.signal);
+        if (stopping) {
+          // A stop came while the shared connection was opened: as before the open, nothing is opened or said.
+          signals.drop(hold.signal);
+          leave(slot);
+          return `SKIPPED ${STOPPED_WHY}`;
+        }
+        if (kind.ports !== undefined) options.ports = usedPorts(env, otherInventories(env));
+        const result = await openFresh(slot, options, send);
+        if (result.opened === undefined) {
+          signals.drop(hold.signal);
+          leave(slot);
+          return `SKIPPED ${result.late === true ? STOPPED_WHY : result.skipped}`;
+        }
+        hold.entry = result.opened;
+        const { reason } = slot.refusal;
+        if (reason !== null) return refusedDuringOpen(slot, hold, reason);
+        return openedAgain(slot, result.warn, result.short);
+      };
+      // A step failed in a way that is not a failed open: the calls in flight on the old entry, when the step failed before
+      // endCalls ended them (calling is then the old calls entry, else undefined), are ended or cut by endCalls first, as
+      // on the usual path; then the entry still held gets a close (one more for an entry whose close threw), whose own
+      // throw is not shown; its signal is dropped, its refusal retired, and the slot is skipped. The text of the error
+      // goes nowhere: it can hold a path or a part of a value. Gives the result.
+      const failedInside = async (slot, hold, calling) => {
+        const { kind, target: t } = slot;
+        if (calling !== undefined) await endCalls(calling);
+        if (hold.entry !== null) {
+          try {
+            await closeOne(kind, hold.entry);
+          } catch {
+            // nothing more can be done for it
+          }
+        }
+        signals.drop(hold.signal);
+        if (slot.refusal !== null) slot.refusal.retired = true;
+        leave(slot);
+        reconnectLine({
+          event: 'target_skipped', kind: kind.label, target: t.name, message: RECONNECT_FAILED,
+        });
+        // The record again, with the files of the kind, or without them when that write fails too.
+        try {
+          writeSessionFiles({ kinds: [kind] });
+        } catch {
+          try {
+            writeSessionFiles({ kinds: [] });
+          } catch {
+            // the record stays as it was
+          }
+        }
+        return `SKIPPED ${RECONNECT_FAILED}`;
+      };
+      const reconnect = async (name, send) => {
+        // In startMany a reconnect begins only once every session is ready: before, another session's begin may be at a
+        // question of the shared terminal or store, which this reconnect must not join. A stop ends the wait at once, and
+        // the reconnect then does nothing: the command sees the connection close, as for any reconnect a stop cut.
+        if (host.everyReady !== undefined) {
+          await Promise.race([host.everyReady, stopRequested]);
+          if (stopping) return;
+        }
+        const slot = requestedSlot(name, send);
+        if (slot === null) return;
+        const { kind, target: t } = slot;
+        const { hold, calling } = beginReconnect(slot);
+        // The calls entry whose calls endCalls has not ended yet, for failedInside.
+        let unended = calling;
+        let said;
+        try {
+          writeSessionFiles({ kinds: [] });
+          if (calling !== undefined) await endCalls(calling);
+          unended = undefined;
+          await closeHeld(kind, hold);
+          if (stopping) {
+            // A stop came while the calls or the close were awaited: nothing is opened, and nothing stays open.
+            leave(slot);
+            said = `SKIPPED ${STOPPED_WHY}`;
+          } else {
+            said = await openAgain(slot, hold, send);
+            writeSessionFiles({ kinds: [kind] });
+          }
+        } catch {
+          said = await failedInside(slot, hold, unended);
+        }
+        // A target left open: each WARN line of its open but the result (the earlier counted ones and the warnings of short
+        // secrets) goes to the command first, as an error, in the order written, so that none is kept from it.
+        if (slot.state === 'open') {
+          for (const text of slot.earlier) send({ error: clip(`${kind.label} ${t.name} WARN ${text}`, RESULT_MAX) });
+        }
+        // The result line, then the end, last. A command that left gets neither: the reconnect is done all the same. At a
+        // stop the connection is gone already, so neither reaches the command.
+        send({ line: clip(`${kind.label} ${t.name} ${said}`, RESULT_MAX) });
+        send({ end: slot.state === 'open' ? 0 : 1 });
+      };
+      // The handle of the control server: each reconnect is kept in reconnects while it runs, so that a stop waits for it.
+      const reconnectRequest = (name, send) => {
+        const going = reconnect(name, send);
+        reconnects.add(going);
+        const forget = () => reconnects.delete(going);
+        going.then(forget, forget);
+        return going;
+      };
+      // The control socket of the owner's reconnect requests, once the session is ready. When it cannot be opened, start
+      // says so and runs on without it.
+      controlStart = Promise.resolve().then(() => openControl({ socket: controlSocketPath(env), handle: reconnectRequest }));
+      if (!(await controlStart.then(() => true, () => false))) say(CONTROL_OFF);
       // startMany starts its listener once every session it runs has come this far.
       if (host.ready !== undefined) host.ready();
       await stopRequested;
@@ -1352,7 +2043,13 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
   };
 
-  const mainRun = run().finally(() => cleanup());
+  const mainRun = run().finally(() => {
+    held.clear();
+    kept.clear();
+    reviewerKeys.clear();
+    sources?.clear();
+    return cleanup();
+  });
   mainRun.catch(() => {});
   try {
     return await Promise.race([

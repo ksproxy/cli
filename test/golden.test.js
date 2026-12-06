@@ -93,6 +93,11 @@ before(() => {
   fs.writeFileSync(path.join(manifests, 'app.yaml'), 'kind: Pod\n');
   fs.writeFileSync(path.join(base, 'other.yaml'), 'kind: Pod\n');
   fs.symlinkSync(path.join(base, 'other.yaml'), path.join(manifests, 'esc.yaml'));
+  const files = path.join(base, 'files');
+  fs.mkdirSync(path.join(files, 'web'), { recursive: true });
+  fs.writeFileSync(path.join(files, 'app.properties'), 'color=blue\n');
+  fs.writeFileSync(path.join(files, 'web', 'nginx.conf'), 'worker_processes 1;\n');
+  fs.writeFileSync(path.join(files, 'tls.key'), 'k\n');
   env = { KSPROXY_STATE_DIR: path.join(base, 'st'), KSPROXY_CONFIG_DIR: path.join(base, 'cfg') };
 });
 
@@ -131,6 +136,7 @@ const FULL_INVENTORY = {
       proxyPort: 18001,
       tunnel: { host: 'bastion.example.com', localPort: 16443, remote: '127.0.0.1:6443' },
       manifestRoots: ['/srv/lab/manifests', '/srv/lab/more'],
+      fileRoots: ['/srv/lab/config'],
       description: 'lab cluster',
       allow: ['get ...', 'apply -f *'],
       review: { reviewer: 'slow', policy: 'read only' },
@@ -186,6 +192,25 @@ function brokenInventories() {
   add('extraCaFiles entry a number', { extraCaFiles: ['/certs/proxy-root.pem', 5] });
   add('extraCaFiles entry relative', { extraCaFiles: ['certs/proxy-root.pem'] });
   add('extraCaFiles the same file twice', { extraCaFiles: ['/certs/proxy-root.pem', '/certs/./proxy-root.pem'] });
+
+  const secretsBase = { ...GOOD, http: [{ name: 'cloud', baseUrl: 'https://api.example.com/', auth: { bearerEnv: 'CLOUDFLARE_API_TOKEN' }, allow: ['GET /x'] }] };
+  const secret = (label, secrets) => add(`secrets ${label}`, { reviewers: secretsBase.reviewers, http: secretsBase.http, secrets });
+  const command = ['op', 'read', 'op://shop/cloudflare/credential'];
+  secret('an array', []);
+  secret('a string', 'x');
+  secret('a key in lower case', { lower: { command } });
+  secret('a key the session needs', { PATH: { command } });
+  secret('an entry an array', { CLOUDFLARE_API_TOKEN: [] });
+  secret('an entry with a shell', { CLOUDFLARE_API_TOKEN: { command, shell: true } });
+  secret('command missing', { CLOUDFLARE_API_TOKEN: {} });
+  secret('command empty', { CLOUDFLARE_API_TOKEN: { command: [] } });
+  secret('command of 33 words', { CLOUDFLARE_API_TOKEN: { command: Array.from({ length: 33 }, () => 'w') } });
+  secret('command with an empty word', { CLOUDFLARE_API_TOKEN: { command: ['op', ''] } });
+  secret('command with a number', { CLOUDFLARE_API_TOKEN: { command: ['op', 5] } });
+  secret('command with a NUL character', { CLOUDFLARE_API_TOKEN: { command: ['op', 'a\0b'] } });
+  secret('program ./op', { CLOUDFLARE_API_TOKEN: { command: ['./op'] } });
+  secret('program bin/op', { CLOUDFLARE_API_TOKEN: { command: ['bin/op'] } });
+  secret('a name nobody uses', { OTHER_TOKEN: { command } });
 
   add('ssh entry a string', { ssh: ['x'] });
   add('ssh entry null', { ssh: [null] });
@@ -280,6 +305,12 @@ function brokenInventories() {
   kube('manifestRoots item relative', { manifestRoots: ['/x', 'y'] });
   kube('manifestRoots item empty', { manifestRoots: [''] });
   kube('manifestRoots item a number', { manifestRoots: [5] });
+  kube('fileRoots a string', { fileRoots: '/x' });
+  kube('fileRoots item relative', { fileRoots: ['/x', 'y'] });
+  kube('fileRoots item empty', { fileRoots: [''] });
+  kube('fileRoots item a number', { fileRoots: [5] });
+  ssh('fileRoots a string', { fileRoots: '/x' });
+  local('fileRoots item relative', { fileRoots: ['y'] });
   kube('allow a string other than any', { allow: 'all' });
   kube('allow rule empty', { allow: [' '] });
   kube('allow rule not last dots', { allow: ['get ... x'] });
@@ -431,6 +462,9 @@ test('golden: the agent notes for every variant of every kind', () => {
         ...CAN, kind: 'kubernetes', name: 'noroots', allow: ['get ...'], manifestRoots: [],
       },
       {
+        ...CAN, kind: 'kubernetes', name: 'files', allow: ['create configmap ...'], manifestRoots: [], fileRoots: ['/srv/c', '/srv/d'],
+      },
+      {
         ...CAN, kind: 'kubernetes', name: 'downk', allow: ['get ...'], manifestRoots: [], state: 'down', review: true,
       },
       {
@@ -447,7 +481,7 @@ test('golden: the agent notes for every variant of every kind', () => {
       },
     ],
   };
-  const reordered = { targets: [session.targets[9], session.targets[0], session.targets[5], session.targets[10]] };
+  const reordered = { targets: [session.targets[10], session.targets[0], session.targets[5], session.targets[11]] };
   golden('agent-md.txt', `${agentMdText(session)}=====\n${agentMdText(reordered)}`);
 });
 
@@ -517,6 +551,11 @@ function decisionCases() {
   const kube = (label, input, extra) => add('kubernetes', label, kubeTarget(extra), input, (t, i) => decideKube(t, i));
   const local = (label, input, extra) => add('local', label, localTarget(extra), input, (t, i) => decideLocal(t, i, env));
   const manifest = (name) => path.join(MANIFESTS(), name);
+  // A target with fileRoots, as a session records it, decided with the state and config folders of the test.
+  const files = (name) => path.join(base, 'files', name);
+  const fromFile = (label, input, extra) => add('kubernetes', label, kubeTarget({
+    allow: ['get ...', 'create configmap ...'], fileRoots: [files('')], protected: [path.join(base, 'kube.yaml')], ...extra,
+  }), input, (t, i) => decideKube(t, i, env));
 
   ssh('literal rule', 'uptime');
   ssh('star rule', 'systemctl status nginx');
@@ -634,6 +673,29 @@ function decisionCases() {
   kube('manifest through a link', ['apply', '-f', manifest('esc.yaml')]);
   kube('manifest a directory', ['apply', '-f', manifest('dir')]);
   kube('manifest patch-file', ['patch', 'deploy/x', '--patch-file', manifest('app.yaml')], { allow: ['patch ...'] });
+  fromFile('from-file: a file', ['create', 'configmap', 'web', '-n', 'shop', `--from-file=${files('app.properties')}`]);
+  fromFile('from-file: KEY=PATH', ['create', 'configmap', 'web', `--from-file=app=${files('app.properties')}`]);
+  fromFile('from-file: create cm passes the gate, and the rules decide', ['create', 'cm', 'web', `--from-file=${files('app.properties')}`]);
+  fromFile('from-file: a folder', ['create', 'configmap', 'web', '--from-file', files('web')]);
+  fromFile('from-file: without fileRoots', ['create', 'configmap', 'web', `--from-file=${files('app.properties')}`], { fileRoots: undefined });
+  fromFile('from-file: a manifest root is not a file root', ['create', 'configmap', 'web', `--from-file=${manifest('app.yaml')}`]);
+  fromFile('from-file: outside', ['create', 'configmap', 'web', `--from-file=${path.join(base, 'outside.txt')}`]);
+  fromFile('from-file: not found', ['create', 'configmap', 'web', `--from-file=${files('nope.txt')}`]);
+  fromFile('from-file: without a path', ['create', 'configmap', 'web', '--from-file']);
+  fromFile('from-file: not create configmap', ['create', 'deployment', 'web', `--from-file=${files('app.properties')}`]);
+  fromFile('from-file: a comma', ['create', 'configmap', 'web', `--from-file=${path.join(base, 'outside.txt')},${files('web')}`]);
+  fromFile('from-file: a double quote', ['create', 'configmap', 'web', `--from-file="${files('app.properties')}"`]);
+  fromFile('from-file: a relative path', ['create', 'configmap', 'web', '--from-file=app.properties']);
+  fromFile('from-file: a dot-dot part', ['create', 'configmap', 'web', `--from-file=${files('web')}/../app.properties`]);
+  fromFile('from-file: a path under /dev', ['create', 'configmap', 'web', '--from-file=/dev/null']);
+  fromFile('from-file: a secret-looking name', ['create', 'configmap', 'web', `--from-file=${files('tls.key')}`]);
+  fromFile('from-file: two equals signs', ['create', 'configmap', 'web', `--from-file=a=b=${files('app.properties')}`]);
+  fromFile('from-file: protected files unknown', ['create', 'configmap', 'web', `--from-file=${files('app.properties')}`], { protectedProblem: true });
+  fromFile('from-file: a root that holds a protected file', ['create', 'configmap', 'web', `--from-file=${files('app.properties')}`], {
+    protected: [files('web')],
+  });
+  fromFile('from-file: from-env-file stays refused', ['create', 'configmap', 'web', `--from-env-file=${files('app.properties')}`]);
+  fromFile('from-file: a secret stays refused', ['create', 'secret', 'generic', 'web', `--from-file=${files('app.properties')}`], { allow: 'any' });
   kube('review: read verb', ['get', 'pods'], { review: true, allow: [] });
   kube('review: read verb with allowlist', ['top', 'nodes'], { review: true });
   kube('review: write verb', ['delete', 'pod', 'x'], { review: true });
@@ -860,6 +922,9 @@ function logEntries() {
       });
     }
   }
+  add('target_reconnect', {
+    event: 'target_reconnect', kind: 'ssh', target: 'web1', message: 'the owner asked to connect this target again',
+  });
   add('lifecycle without a message', { event: 'target_up', kind: 'ssh', target: 'web1' });
   add('lifecycle with an unprintable message', {
     event: 'target_down', kind: 'kube', target: 'lab', message: 'a\u001bb',
@@ -889,7 +954,7 @@ function writeInventory(dir, inventory) {
   fs.writeFileSync(path.join(dir, 'inventory.json'), JSON.stringify(inventory));
 }
 
-test('golden: the usage text, ksproxy check and ksproxy status', async () => {
+test('golden: the usage text, ksproxy check, ksproxy status and ksproxy list', async () => {
   const out = [];
   const record = (label, r) => out.push(`### ${label}\ncode: ${r.code}\n--- stdout\n${r.stdout}--- stderr\n${r.stderr}`);
 
@@ -900,6 +965,8 @@ test('golden: the usage text, ksproxy check and ksproxy status', async () => {
   record('start --kube without a list', await cli(['start', '--kube'], {}));
   record('start --local without a list', await cli(['start', '--local'], {}));
   record('log -n 0', await cli(['log', '-n', '0'], {}));
+  record('reconnect without a target', await cli(['reconnect'], {}));
+  record('reconnect with two words', await cli(['reconnect', 'web1', 'web2'], {}));
 
   const kubeDir = path.join(base, 'kubedir');
   fs.mkdirSync(kubeDir);
@@ -1021,6 +1088,22 @@ test('golden: the usage text, ksproxy check and ksproxy status', async () => {
   });
   const fourth = await cli(['status'], { ...statusEnv, KSPROXY_STATE_DIR: st3 });
   record('status with everything up', { ...fourth, stdout: statusPids(fourth.stdout) });
+
+  const listEnv = { ...process.env, KSPROXY_CONFIG_DIR: path.join(base, 'cfg3'), KSPROXY_STATE_DIR: path.join(base, 'st4') };
+  const sample = (key, name) => ({ ...kindByKey(key).sample[0], name });
+  writeInventory(listEnv.KSPROXY_CONFIG_DIR, { ssh: [sample('ssh', 'web1')] });
+  for (const [name, inventory] of [
+    ['shop', { kubernetes: [sample('kubernetes', 'lab')], postgres: [sample('postgres', 'orders-db')], mcp: [sample('mcp', 'cloudflare'), sample('mcp', 'jira')] }],
+    ['empty', {}],
+  ]) {
+    fs.mkdirSync(path.join(listEnv.KSPROXY_CONFIG_DIR, 'projects'), { recursive: true });
+    fs.writeFileSync(path.join(listEnv.KSPROXY_CONFIG_DIR, 'projects', `${name}.json`), JSON.stringify(inventory));
+  }
+  for (const args of [
+    ['list'], ['list', '--project', 'shop'], ['list', '--project', 'default'], ['list', 'kube'], ['list', 'postgres'],
+    ['list', 'mongo'], ['list', 'db'], ['list', 'ssh', 'kube'], ['list', '--all'], ['list', '--project', 'nope'],
+  ]) record(args.join(' '), await cli(args, listEnv));
+  record('list without an inventory', await cli(['list'], { ...listEnv, KSPROXY_CONFIG_DIR: path.join(base, 'cfg4') }));
 
   golden('usage.txt', tidy(`${out.join('\n')}\n`));
 });

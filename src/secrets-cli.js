@@ -1,0 +1,193 @@
+import { NAME_RE, checkSecretVariable, isObject } from './checks.js';
+import { PROJECT_RE } from './paths.js';
+import { TOKEN_TEXT } from './kinds/mcp/browser-login.js';
+import { LOGIN_LIMITS, withLoginLock } from './kinds/mcp/login.js';
+import {
+  NOT_HTTP, UNUSABLE, askJson, loginUrlProblem, resourceOf,
+} from './kinds/mcp/oauth-http.js';
+
+// ksproxy secrets, ksproxy secrets set NAME and ksproxy secrets forget NAME: what the store remembers, for the owner's
+// terminal only. It lists names and dates and never a value. A browser login is listed as login PROJECT/TARGET and is
+// forgotten with that name, after its server is told that it is over. A value is typed hidden and is never a word of the
+// command line, never shown, never in an error text.
+
+export const SECRETS_USAGE = 'usage: ksproxy secrets [set NAME | forget NAME]; the store serves every project, so it takes no --project';
+export const NOTHING_REMEMBERED = 'nothing is remembered';
+export const NOTHING_CHANGED = 'nothing changed';
+export const TOO_LONG = 'the value is longer than 64 KiB; nothing changed';
+export const NEEDS_TERMINAL = 'ksproxy secrets set needs a terminal: the value is typed, hidden';
+
+// The day of the time written, as toISOString gives it, in the local time of this machine: YYYY-MM-DD.
+function localDay(written) {
+  const at = new Date(written);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
+const NOT_READ = 'the remembered login cannot be read';
+const NO_ADDRESS = 'it offers no revocation address';
+const LOGIN_NAME_RULE = 'NAME: must be the name of a login, PROJECT/TARGET, as ksproxy secrets lists it';
+
+// The list line of a login: its address without query, and only when it is an http or https address: no token, no client.
+function loginLine(item) {
+  const url = item.value?.url;
+  const where = loginUrlProblem(url) === null ? `, ${resourceOf(url)}` : '';
+  return `login ${item.name}${where}, remembered ${localDay(item.written)}`;
+}
+
+// The lines of the list: each remembered login with its address, then each remembered secret by name (list sorts by
+// type, then name), with the local day it was written, then the damaged files, which go to stderr and give exit 1. An
+// item of another type is passed over and not counted.
+async function listCommand(ctx, vault) {
+  const got = await vault.list();
+  if (got.error) {
+    ctx.err(got.error);
+    return 1;
+  }
+  const shown = got.items.filter((item) => item.type === 'login' || item.type === 'secret');
+  if (shown.length === 0) ctx.out(NOTHING_REMEMBERED);
+  for (const item of shown) ctx.out(item.type === 'login' ? loginLine(item) : `secret ${item.name}, remembered ${localDay(item.written)}`);
+  for (const file of got.damaged) ctx.err(`a damaged entry: vault/${file}`);
+  return got.damaged.length === 0 ? 0 : 1;
+}
+
+// One typed value for name: with no terminal nothing is touched; an existing store is opened first; then the value is
+// asked, hidden, inside the terminal lock, and written after the lock is let go, since the store's own unlock takes the lock.
+async function setCommand(name, ctx, { terminal, vault }) {
+  if (!terminal.canAsk) {
+    ctx.err(NEEDS_TERMINAL);
+    return 1;
+  }
+  if (vault.exists()) {
+    // Open the store first, so that a locked store does not throw away a typed value.
+    const opened = await vault.list();
+    if (opened.error) {
+      ctx.err(opened.error);
+      return 1;
+    }
+  }
+  const answer = await terminal.exclusive(() => terminal.ask(`${name} (hidden, Enter to skip): `));
+  if (answer.cancelled) return 1;
+  if (answer.tooLong === true) {
+    ctx.err(TOO_LONG);
+    return 1;
+  }
+  if (answer.value === '') {
+    ctx.err(NOTHING_CHANGED);
+    return 0;
+  }
+  const written = await vault.write('secret', name, answer.value);
+  if (written.error) {
+    ctx.err(written.error);
+    return 1;
+  }
+  ctx.err(`remembered ${name}`);
+  return 0;
+}
+
+// The removal of one remembered value. The store is never made for it.
+async function forgetCommand(name, ctx, { vault }) {
+  const got = await vault.remove('secret', name);
+  if (got.error) {
+    ctx.err(got.error);
+    return 1;
+  }
+  if (!got.removed) {
+    ctx.err(`${name} is not remembered`);
+    return 1;
+  }
+  ctx.out(`forgot ${name}`);
+  return 0;
+}
+
+// Tells the server of a remembered login that it is over (RFC 7009): one POST to its stored revocation address, with the
+// refresh token, else the access token, and the client id. Nothing is sent to an address that is not http or https, and
+// no redirect is followed. Gives null, or the reason it was not told (a text of the login's list); never a token.
+async function tellServer(value, fetchImpl) {
+  const { refreshToken, accessToken, clientId } = isObject(value) ? value : {};
+  const usable = (text) => typeof text === 'string' && TOKEN_TEXT.test(text);
+  const hasRefresh = refreshToken !== null;
+  const token = hasRefresh ? refreshToken : accessToken;
+  if (!usable(token) || (clientId !== undefined && typeof clientId !== 'string')) return NOT_READ;
+  if (value.revocationAddress === null || value.revocationAddress === undefined) return NO_ADDRESS;
+  if (loginUrlProblem(value.revocationAddress) !== null) return NOT_HTTP;
+  const form = { token, token_type_hint: hasRefresh ? 'refresh_token' : 'access_token', ...(clientId === undefined ? {} : { client_id: clientId }) };
+  const got = await askJson(value.revocationAddress, {
+    method: 'POST', form, fetchImpl,
+  });
+  if (got.error !== undefined) return got.error;
+  return got.status >= 200 && got.status < 300 ? null : UNUSABLE;
+}
+
+// The login read for forget: the item as read (a damaged one too), or the exit code after its text was said, for a store
+// error and for a login that is not there.
+async function readLogin(name, ctx, vault) {
+  const got = await vault.read('login', name);
+  if (got.error && got.damaged !== true) {
+    ctx.err(got.error);
+    return 1;
+  }
+  if (got.missing) {
+    ctx.err(`${name} is not remembered`);
+    return 1;
+  }
+  return got;
+}
+
+// The removal of one remembered login: under its lock, the login is read again, its server is told (a refusal or silence
+// changes nothing), and the item goes, a damaged one too. The store is never made for it.
+async function forgetLogin(name, ctx, { vault, fetchImpl, lockLimits }) {
+  const first = await readLogin(name, ctx, vault);
+  if (typeof first === 'number') return first;
+  // The rest runs under the lock of the login when it can be taken: a renewal that is under way is waited for, and the
+  // login is read again, so the server hears of the token that is current now. A lock that cannot be taken in time, or
+  // a place that is not known, never keeps the owner from forgetting: the rest then runs without it.
+  const rest = async () => {
+    const got = await readLogin(name, ctx, vault);
+    if (typeof got === 'number') return got;
+    const reason = got.damaged === true ? NOT_READ : await tellServer(got.value, fetchImpl);
+    if (reason !== null) ctx.err(`the server was not told that the login is over: ${reason}`);
+    const removed = await vault.remove('login', name);
+    if (removed.error) {
+      ctx.err(removed.error);
+      return 1;
+    }
+    if (!removed.removed) {
+      ctx.err(`${name} is not remembered`);
+      return 1;
+    }
+    ctx.out(`forgot ${name}`);
+    return 0;
+  };
+  const place = await vault.itemPath('login', name);
+  if (place.error !== undefined) return rest();
+  const done = await withLoginLock(`${place.path}.lock`, rest, { waitMs: lockLimits.lockWaitMs, staleMs: lockLimits.lockStaleMs });
+  return typeof done === 'number' ? done : rest();
+}
+
+// args are the words after secrets. ctx has out, err and usage(message), which prints the message and the usage text and
+// gives 2. Resolves with the exit code. For set and forget the name is checked first, before the store is touched. The
+// first word of the text of a malformed name is the word NAME, never the name that was given, since a mistyped value
+// or a control sequence could stand there.
+export async function secretsCommand(args, ctx, {
+  terminal, vault, fetchImpl = fetch, lockLimits = LOGIN_LIMITS,
+}) {
+  const [word, name, ...more] = args;
+  const form = args.length === 0 ? 'list' : (['set', 'forget'].includes(word) && name !== undefined && more.length === 0 && word);
+  if (!form) return ctx.usage(SECRETS_USAGE);
+  if (form === 'list') return listCommand(ctx, vault);
+  // One slash makes the name of a login, PROJECT/TARGET, when both parts follow their rules.
+  const [project, target, ...rest] = name.split('/');
+  if (form === 'forget' && rest.length === 0 && PROJECT_RE.test(project) && NAME_RE.test(target ?? '')) {
+    return forgetLogin(name, ctx, { vault, fetchImpl, lockLimits });
+  }
+  // A word with a slash that is no login name is told as a mistyped login name.
+  if (form === 'forget' && name.includes('/')) return ctx.usage(LOGIN_NAME_RULE);
+  try {
+    checkSecretVariable(name, 'NAME');
+  } catch (err) {
+    return ctx.usage(err.message);
+  }
+  if (form === 'forget') return forgetCommand(name, ctx, { vault });
+  return setCommand(name, ctx, { terminal, vault });
+}

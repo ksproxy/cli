@@ -13,12 +13,14 @@ import {
   authHeader, authProblem, authSecrets, encodedForms, hideSecrets, trimmedForms,
 } from '../engines/http.js';
 import {
-  MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, connectHttp, connectStdio,
+  MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, STOPPED, connectHttp, connectStdio,
 } from '../engines/mcp-client.js';
 import { answerOf, endText } from './answer.js';
 import {
   TOOLS_FILE, exportTools, indexTools, isDuplicate, toolsFileText,
 } from './export.js';
+import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
+import { SCOPE_RE } from './oauth-http.js';
 import { pinProblem } from './pin.js';
 import {
   allowingRule, checkMcpAllow, checkPinned, decideCall, describeRules, readCall, regexWarnings, sortedJson,
@@ -30,9 +32,9 @@ import {
 // never listed but answers when called. The server's stderr never reaches the audit log: its last lines go to the
 // terminal through ctx.say, every secret of the target hidden first.
 
-const MCP_KEYS = ['name', 'description', 'allow', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'arguments', 'timeoutSeconds'];
-const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv'];
-const LOGINS = ['none', 'token', 'basic'];
+const MCP_KEYS = ['name', 'description', 'allow', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'arguments', 'timeoutSeconds'];
+const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort'];
+const LOGINS = ['none', 'token', 'basic', 'oauth'];
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const SECRET_LIKE = /TOKEN|PASSWORD|PASSWD|SECRET|KEY/i;
 // A query name of a url that looks like a secret; a command word that holds a URL with a user and a password; an option
@@ -56,18 +58,39 @@ const TAIL_LINES = 20;
 const TAIL_CHARS = 500;
 const FOLDER_PREFIX = 'mcp-';
 const FAILED = 'the MCP server failed; its last lines are in the start terminal';
+// The live objects of the opened entries whose tool list a tools file holds already (sessionFiles).
+const written = new WeakSet();
 const UNREACHED = 'the MCP server could not be reached; the reason is in the start terminal';
-const STOPPED = 'the start of the MCP server was stopped';
 const NO_FOLDER = 'could not make the private folder of the MCP server';
 const NO_PING = 'the MCP server did not answer a ping';
+const TOKEN_REFUSED = 'the server refused the token';
+// The error of a header that is not made for a target that is refused; it never leaves the engine.
+const REFUSED_HEADER = 'the target is refused';
 
-// The time limits, the line limit and the limit of all the pages of tools/list. Tests may lower them.
+// The closed list of the reasons of a target whose credential the server refused after the open: a token or basic
+// login answered 401, and a browser login that ended, or whose renewed token was answered 401. Nothing else is a reason.
+export const REFUSED_REASONS = Object.freeze([TOKEN_REFUSED, LOGIN_ENDED]);
+
+// The one text the agent gets for a refused target: for the call that met the refusal and for every later call.
+export function refusedText(targetName) {
+  return `the target ${targetName} is not available: its login must be renewed by the owner`;
+}
+
+// The time limits, the line limit and the limit of all the pages of tools/list, and the limits of a browser login
+// (LOGIN_LIMITS: renewBeforeMs, lockWaitMs, lockStaleMs, loginWaitMs). Tests may lower them.
 export const limits = {
-  startMs: 120000, connectMs: 30000, probeMs: 10000, pingEveryMs: 300000, maxMessageBytes: MAX_MESSAGE_BYTES, maxListBytes: MAX_LIST_BYTES,
+  startMs: 120000,
+  connectMs: 30000,
+  probeMs: 10000,
+  pingEveryMs: 300000,
+  maxMessageBytes: MAX_MESSAGE_BYTES,
+  maxListBytes: MAX_LIST_BYTES,
+  ...LOGIN_LIMITS,
 };
 
-// How a target reaches its server: stdio for command, http for url. Tests may replace either.
-export const connectors = { stdio: connectStdio, http: connectHttp };
+// How a target reaches its server: stdio for command, http for url, and fetch, every request of a browser login and of
+// its MCP server. Tests may replace each; they set fetch to one that asks 127.0.0.1 only.
+export const connectors = { stdio: connectStdio, http: connectHttp, fetch: globalThis.fetch };
 
 // The command of a local server: the program, checked as the command kind checks its program, then its words. A
 // runner that downloads a package must pin it.
@@ -125,16 +148,45 @@ function checkUrl(value, where) {
   return url.href;
 }
 
-// The login of a remote server: none, token (tokenEnv, sent as a bearer token) or basic (userEnv and tokenEnv).
+// The scopes of a browser login: a list of 1 to 64 scope names, or null when left out.
+function checkScopes(value, where) {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length < 1 || value.length > 64 || !value.every((name) => typeof name === 'string' && SCOPE_RE.test(name))) {
+    throw new InventoryError(`${where}: scopes: must be a list of 1 to 64 scope names, each 1 to 128 characters without spaces, double quotes or backslashes`);
+  }
+  return value;
+}
+
+// The login of a remote server: none, token (tokenEnv, sent as a bearer token), basic (userEnv and tokenEnv) or oauth
+// (a login in the owner's browser, with optional scopes and callbackPort and no variable).
 function checkLogin(entry, where) {
   const login = entry.login ?? 'none';
-  if (!LOGINS.includes(login)) throw new InventoryError(`${where}: login: must be "none", "token" or "basic"`);
+  if (!LOGINS.includes(login)) throw new InventoryError(`${where}: login: must be "none", "token", "basic" or "oauth"`);
+  if (login === 'oauth') {
+    for (const key of ['tokenEnv', 'userEnv']) {
+      if (entry[key] !== undefined) throw new InventoryError(`${where}: ${key}: is not used with login "oauth"`);
+    }
+    const scopes = checkScopes(entry.scopes, where);
+    const callbackPort = checkInteger(entry.callbackPort, null, 1024, 65535, `${where}: callbackPort`);
+    return { login, tokenEnv: null, userEnv: null, scopes, callbackPort };
+  }
+  for (const key of ['scopes', 'callbackPort']) {
+    if (entry[key] !== undefined) throw new InventoryError(`${where}: ${key}: goes only with login "oauth"`);
+  }
   const tokenEnv = entry.tokenEnv === undefined ? null : checkSecretVariable(entry.tokenEnv, `${where}: tokenEnv`, 'the token');
   const userEnv = entry.userEnv === undefined ? null : checkSecretVariable(entry.userEnv, `${where}: userEnv`, 'the user name');
   if (login !== 'none' && tokenEnv === null) throw new InventoryError(`${where}: login "${login}" needs tokenEnv`);
   if (login === 'none' && tokenEnv !== null) throw new InventoryError(`${where}: tokenEnv needs login "token" or "basic"`);
   if ((login === 'basic') !== (userEnv !== null)) throw new InventoryError(`${where}: userEnv goes with login "basic", and login "basic" needs it`);
   return { login, tokenEnv, userEnv };
+}
+
+// The server part of a record of a remote target: an oauth one holds its scopes and no token variable.
+function remoteRecord(target) {
+  if (target.login === 'oauth') return { url: target.url, login: 'oauth', scopes: target.scopes };
+  return {
+    url: target.url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv,
+  };
 }
 
 // The auth of a remote target as the http engine knows it.
@@ -153,6 +205,7 @@ function serverText(target) {
 function loginText(target) {
   if (target.login === 'token') return `token from ${target.tokenEnv}`;
   if (target.login === 'basic') return `basic auth from ${target.userEnv} and ${target.tokenEnv}`;
+  if (target.login === 'oauth') return 'browser login';
   return 'no login';
 }
 
@@ -236,10 +289,11 @@ function failure(err, {
 }
 
 // After the connect: every page of tools/list within what is left of the limit, what is exported, and the live object
-// the opened entry keeps, with the hidden texts that perform hides in the answers. onEnd makes the target down and says
-// the last lines of stderr.
+// the opened entry keeps, with the hidden texts that perform hides in the answers, the stop signal of the open, the
+// refusal (null until refuse sets it) and the onRefused of the open. onEnd makes the target down and says the last
+// lines of stderr.
 async function finishOpen(target, client, {
-  signal, say, hidden, cwd, deadline, local,
+  signal, say, hidden, cwd, deadline, local, onRefused,
 }) {
   const wait = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]);
   let listed;
@@ -268,6 +322,9 @@ async function finishOpen(target, client, {
     closing: false,
     pingedAt: Date.now(),
     pingState: 'up',
+    signal,
+    refused: null,
+    onRefused,
   };
   client.onEnd((info) => {
     live.ended = info;
@@ -280,7 +337,7 @@ async function finishOpen(target, client, {
 }
 
 async function openLocal(target, {
-  env, secrets, signal, say,
+  env, secrets, signal, say, onRefused,
 }, hidden) {
   const resolved = resolveProgram(target.command[0], env);
   if (resolved.error !== undefined) return { ok: false, error: resolved.error };
@@ -311,20 +368,56 @@ async function openLocal(target, {
     });
   }
   return finishOpen(target, client, {
-    signal, say, hidden, cwd, deadline, local: true,
+    signal, say, hidden, cwd, deadline, local: true, onRefused,
   });
 }
 
-async function openRemote(target, { secrets, signal, say }, hidden) {
+// Once the target of holder.live is refused, its header is not made: the engine then sends nothing, so no request of a
+// refused target leaves the process, the DELETE of its close included. holder.live is null until the open ends.
+function stopIfRefused(holder) {
+  if (holder.live !== null && holder.live.refused !== null) throw new Error(REFUSED_HEADER);
+}
+
+// The reason of a 401 that a call or a ping got after the open, or null when it is not a refusal. A token or basic login
+// is refused. A browser login is refused once it ended, or when no renewal failed and no stop was asked: the server
+// refused a token just renewed, or one whose renewal worked. A 401 after a renewal that failed without a refusal (the
+// token address out of reach, a lock not taken), or after a stop, is not: a server down for a moment refuses nothing.
+// A target without a login, or a local one, is never refused.
+function refusalOf(target, live) {
+  if (target.login === 'token' || target.login === 'basic') return TOKEN_REFUSED;
+  if (target.login !== 'oauth') return null;
+  if (live.login.ended !== null) return LOGIN_ENDED;
+  return live.login.renewalError === null && !live.signal.aborted ? LOGIN_ENDED : null;
+}
+
+// The refusal of a target, once: live.refused is set, and the onRefused of the open is told the reason. A second
+// refusal changes nothing; an onRefused that throws changes nothing here either.
+function refuse(live, reason) {
+  if (live.refused !== null) return;
+  live.refused = reason;
+  try {
+    live.onRefused?.(reason);
+  } catch {
+    // the core's own failure: the refusal is kept, and the answer stays the same
+  }
+}
+
+async function openRemote(target, {
+  secrets, signal, say, onRefused,
+}, hidden) {
   const auth = engineAuth(target);
   const problem = authProblem(auth, secrets);
   if (problem !== null) return { ok: false, error: problem };
   const deadline = Date.now() + limits.connectMs;
+  const holder = { live: null };
   let client;
   try {
     client = await connectors.http({
       url: target.url,
-      headers: () => authHeader(auth, secrets),
+      headers: () => {
+        stopIfRefused(holder);
+        return authHeader(auth, secrets);
+      },
       signal,
       limitMs: limits.connectMs,
       maxMessageBytes: limits.maxMessageBytes,
@@ -336,9 +429,106 @@ async function openRemote(target, { secrets, signal, say }, hidden) {
       signal, say, hidden, local: false,
     });
   }
-  return finishOpen(target, client, {
-    signal, say, hidden, cwd: null, deadline, local: false,
+  const done = await finishOpen(target, client, {
+    signal, say, hidden, cwd: null, deadline, local: false, onRefused,
   });
+  if (done.ok) holder.live = done.extras.live;
+  return done;
+}
+
+// The connect of an oauth target with its login: the header of the login before each request (a request after the end
+// of the login is not sent), one renewal on a 401, the fetch of the kind, and the texts of the login hidden. Once the
+// target is refused, no header is made and no renewal is asked: before the header, after it (a renewal under way may
+// end after the refusal), and at a 401 (an onUnauthorized that throws gives false to the engine).
+function connectLogin(target, login, signal, holder) {
+  return connectors.http({
+    url: target.url,
+    headers: async () => {
+      stopIfRefused(holder);
+      const header = await login.header();
+      if (login.ended !== null) throw new Error(LOGIN_ENDED);
+      stopIfRefused(holder);
+      return header;
+    },
+    onUnauthorized: (sent) => {
+      stopIfRefused(holder);
+      return login.renew(sent);
+    },
+    fetchImpl: connectors.fetch,
+    signal,
+    limitMs: limits.connectMs,
+    maxMessageBytes: limits.maxMessageBytes,
+    maxListBytes: limits.maxListBytes,
+    hidden: login.hidden,
+  });
+}
+
+// The open of an oauth target: the login (openLogin with ctx.login), then the connect with it. A remembered login that
+// the server refuses at the connect (a 401 that a renewal did not heal, or a renewal refused) is a login that is not
+// there: openLogin once more, without the remembered one, and one more connect. A 401, or a connect out of time, after a
+// renewal that failed without a refusal (renewalError) is not: the target is skipped with the login could not be
+// renewed: REASON, and the remembered login stays as it is. The login is remembered once the
+// target is open. Every line said hides the texts of the login; a failed login skips the target with its text, and the
+// reason of a server out of reach goes to the terminal only. The end of the login the target keeps refuses the target
+// with LOGIN_ENDED; the end of a first login that the retry replaced does not.
+async function openOauth(target, ctx) {
+  const { signal } = ctx;
+  const holder = { live: null };
+  let hidden = [];
+  const say = (text) => ctx.say(hideSecrets(text, hidden));
+  const options = {
+    ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits,
+  };
+  const login = async (more) => {
+    const made = await openLogin(target, { ...options, ...more });
+    if (made.error === undefined) {
+      made.login.hidden.push(...hidden);
+      ({ hidden } = made.login);
+    } else if (made.reason !== undefined) {
+      say(`${made.error}: ${made.reason}`);
+    }
+    return made;
+  };
+  let made = await login({});
+  if (made.error !== undefined) return { ok: false, error: made.error };
+  let deadline = Date.now() + limits.connectMs;
+  let client;
+  try {
+    client = await connectLogin(target, made.login, signal, holder);
+  } catch (err) {
+    // A renewal that failed without a refusal, then a 401 or a connect out of time (its header may never have been
+    // ready, as it waited for the renewal): the login is still good, only its renewal could not be done now.
+    const renewalFailed = !made.login.fresh && made.login.ended === null && made.login.renewalError !== null;
+    if (renewalFailed && (err.status === 401 || err.timedOut === true)) {
+      if (signal.aborted) return { ok: false, error: STOPPED };
+      return { ok: false, error: `the login could not be renewed: ${made.login.renewalError}` };
+    }
+    if (made.login.fresh || (made.login.ended === null && err.status !== 401)) {
+      return failure(err, {
+        signal, say, hidden, local: false,
+      });
+    }
+    made = await login({ ignoreRemembered: true });
+    if (made.error !== undefined) return { ok: false, error: made.error };
+    deadline = Date.now() + limits.connectMs;
+    try {
+      client = await connectLogin(target, made.login, signal, holder);
+    } catch (again) {
+      return failure(again, {
+        signal, say, hidden, local: false,
+      });
+    }
+  }
+  const done = await finishOpen(target, client, {
+    signal, say, hidden, cwd: null, deadline, local: false, onRefused: ctx.onRefused,
+  });
+  if (!done.ok) return done;
+  const { live } = done.extras;
+  live.login = made.login;
+  holder.live = live;
+  made.login.onEnded((reason) => refuse(live, reason));
+  await made.login.remember();
+  return done;
 }
 
 // One value of the call as the audit keeps it: a text clipped, anything else as compact JSON, clipped.
@@ -433,15 +623,19 @@ export default {
   // Nothing that goes wrong here may stop start: an open that throws skips the target.
   async open(target, ctx) {
     try {
+      if (target.login === 'oauth') return await openOauth(target, ctx);
       const hidden = hiddenOf(target, ctx.secrets);
       return await (target.url === undefined ? openLocal(target, ctx, hidden) : openRemote(target, ctx, hidden));
     } catch {
       return { ok: false, error: FAILED };
     }
   },
+  // The login of a browser login is closed with its entry: it starts no renewal, and a renewal under way writes to the
+  // store only when the store still holds the long token it sent (closedAnswer of login.js).
   async close(opened) {
     const { live } = opened;
     live.closing = true;
+    if (live.login !== undefined) live.login.closed = true;
     await closeQuietly(live.client);
     removeFolder(live.cwd);
   },
@@ -450,9 +644,7 @@ export default {
     const { target, live } = opened;
     const server = target.url === undefined
       ? { command: target.command }
-      : {
-        url: target.url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv,
-      };
+      : remoteRecord(target);
     return {
       kind: 'mcp',
       name: target.name,
@@ -466,28 +658,44 @@ export default {
     };
   },
   // mcp-tools.json, only when an mcp target is open: what ksproxy mcp lists, with this process's pid and start time.
+  // One rule: an entry that a tools file holds already keeps the tools it has and is never cut; every other entry is
+  // cut from its full list by what they leave. A reconnect always makes a new live object, so the first write cuts
+  // every list as the budget runs out, and a write cuts each new entry once: at the reconnect's own write, or at an
+  // earlier write of another target, whose cut it then keeps.
   sessionFiles(entries) {
     if (entries.length === 0) return [];
+    const keeps = (entry) => written.has(entry.live);
     const text = toolsFileText(entries, { pid: process.pid, processStartedAt: processStartTime(process.pid) }, (entry, count) => {
       entry.live.toolNames.splice(entry.live.toolNames.length - count, count);
       entry.live.say(`${count} more tools are not exported: the tools of a session take at most 1 MiB`);
-    });
+    }, { keeps });
+    for (const entry of entries) written.add(entry.live);
     return [{ name: TOOLS_FILE, text }];
   },
+  // A refused target gives its reason (one of REFUSED_REASONS); else the end of its server, or the ping not answered.
   downMessage(target, state, opened) {
-    return opened.live.ended === null ? NO_PING : endText(opened.live.ended);
+    const { live } = opened;
+    if (live.refused !== null) return live.refused;
+    return live.ended === null ? NO_PING : endText(live.ended);
   },
   backMessage: 'the MCP server answers again',
-  // A local server is down once its program ended; a remote one is pinged at most every pingEveryMs.
+  // A refused target is down without any request; a local server is down once its program ended; a remote one is pinged
+  // at most every pingEveryMs, and a ping answered 401 that is a refusal (refusalOf) refuses the target.
   async probe(target, { opened }) {
     const { live } = opened;
-    if (live.ended !== null) return 'down';
+    if (live.refused !== null || live.ended !== null) return 'down';
     if (opened.target.url === undefined) return 'up';
     if (Date.now() - live.pingedAt < limits.pingEveryMs) return live.pingState;
     live.pingedAt = Date.now();
-    const answered = await live.client.ping({ signal: AbortSignal.timeout(limits.probeMs) });
-    live.pingState = answered ? 'up' : 'down';
+    const pinged = await live.client.ping({ signal: AbortSignal.timeout(limits.probeMs) });
+    const reason = pinged === 'refused' ? refusalOf(opened.target, live) : null;
+    if (reason !== null) refuse(live, reason);
+    live.pingState = pinged === 'up' ? 'up' : 'down';
     return live.pingState;
+  },
+  // The reason of a refused target, one of REFUSED_REASONS, or null while it is not refused.
+  refusedReason(opened) {
+    return opened.live.refused;
   },
   // The check of ksproxy doctor: what open listed. A local server's credential is checked only by a call, which
   // doctor never makes; a remote server listed its tools with the credential.
@@ -496,16 +704,23 @@ export default {
     const counts = `${live.listedCount} tools listed, ${live.toolNames.length} exported`;
     return { ok: true, detail: target.url === undefined ? `${counts}; the credential is checked only by a call` : counts };
   },
+  // The texts to hide at a call, as they are now: the one list of the open, to which a login adds each token it gets.
+  hiddenNow(opened) {
+    return opened.live.hidden;
+  },
   decide: decideCall,
-  // The call through the live client: the pinned arguments the tool declares added, an argument its schema does not
-  // declare refused; when a pinned argument is left out, the rules matched again on what is sent, as decide matched them
-  // with every pinned argument; then tools/call within the call's limit and the target's timeoutSeconds.
+  // The call through the live client: nothing is sent for a refused target; the pinned arguments the tool declares
+  // added, an argument its schema does not declare refused; when a pinned argument is left out, the rules matched again
+  // on what is sent, as decide matched them with every pinned argument; then tools/call within the call's limit and the
+  // target's timeoutSeconds.
   async perform(target, decision, {
     timeoutMs, maxBytes, signal, input, opened,
   }) {
     const { live, target: own } = opened;
     const { call } = readCall(input);
     const notSent = (why) => ({ exitCode: 1, stdout: '', stderr: `${why}; the call was not sent` });
+    const refused = () => ({ exitCode: 1, stdout: '', stderr: refusedText(own.name) });
+    if (live.refused !== null) return refused();
     const listed = live.listed.get(call.tool);
     if (listed === undefined) return notSent(`the MCP server did not list the tool ${call.tool} when the target opened`);
     if (isDuplicate(listed)) return notSent(`the MCP server lists the tool ${call.tool} more than once`);
@@ -519,7 +734,18 @@ export default {
     }
     const limitMs = Math.min(timeoutMs, own.timeoutSeconds * 1000);
     const outcome = await live.client.callTool(call.tool, args, { timeoutMs: limitMs, maxBytes, signal });
-    return answerOf(outcome, { maxBytes, seconds: limitMs / 1000, hidden: live.hidden });
+    // The call that meets the refusal gets the fixed text: a 401 that is a refusal (refusalOf) refuses the target, and a
+    // request the engine marks notSent once the target is refused was not sent, as its header was not made. Every other
+    // outcome keeps its answer, also when another call refused the target meanwhile.
+    const reason = outcome.httpError?.status === 401 ? refusalOf(own, live) : null;
+    if (reason !== null) {
+      refuse(live, reason);
+      return refused();
+    }
+    if (outcome.notSent === true && live.refused !== null) return refused();
+    return answerOf(outcome, {
+      maxBytes, seconds: limitMs / 1000, hidden: live.hidden, oauth: live.login !== undefined,
+    });
   },
   // ksproxy check mcp NAME TOOL [JSON]: the words after the tool are one JSON object of arguments.
   checkInput([tool, ...rest]) {

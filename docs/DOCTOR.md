@@ -19,7 +19,7 @@ When `ksproxy start` fails, run the same line again with `doctor` in place of `s
 
 - **Exactly those of `ksproxy start`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file).
 - **`--new-token`** is accepted with `--listen` only, and then changes nothing. Without `--listen` it is a usage error (exit 2).
-- **Target names** may also be given as plain words (`ksproxy doctor web1 shop-db`).
+- **Target names** may also be given as plain words (`ksproxy doctor web1 shop-db`). A name is used once in one inventory file, so a name always means one target; the same name in two projects is told apart by `--project`.
 - **With no selection,** doctor checks every target of the selected projects and never shows the picker.
 - It has no flag of its own.
 
@@ -41,7 +41,7 @@ A failed pre-check is printed as `FAIL` with the message of `start`. With `--lis
 
 Targets are checked one after another. For each, doctor:
 
-1. reads its credential from the environment;
+1. reads its credential: from its variable, from the command that the inventory names for it, or from the value remembered in the store, but never from a question (see [In ksproxy doctor](SECRETS.md#in-ksproxy-doctor));
 2. applies the inventory checks and prints the warnings that `start` prints;
 3. opens the target the way a session does;
 4. runs **one fixed, read-only check** of its kind;
@@ -62,9 +62,10 @@ The check is fixed by ksproxy. It is never taken from your `allow` rules, and it
 | `postgres`, `mysql` | `select 1`. With `tls` `verify` or `require`, opening the target already ran one `select 1` to check TLS, and a TLS failure is `FAIL` with its reason. |
 | `mongodb` | The `ping` command. |
 | `kafka` | List the topics. |
-| `mcp` | The server starts and its tools are listed. A local server is never called; see [kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor). |
+| `mcp` | The server starts and its tools are listed. A local server is never called; see [kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor). A target with `"login": "oauth"` uses the remembered login and renews it when it is about to end, writing the new one to the store; doctor never opens a browser and asks no question of the login (the passphrase of the store may still be asked), so without a login it gives `FAIL` with `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs`. When the server refuses the short token (`401`), or the connect to the MCP server runs out of its time limit (30 seconds), and the renewal of the login cannot be done now (the authorization server cannot be reached, or answers with an error that is not a refusal), it gives `FAIL` with `the login could not be renewed: REASON`, keeps the login as it is, and opens no browser; run it again later. When it keeps failing at every start, as with a server that answers a dead login in a way ksproxy does not know as a refusal, run `ksproxy secrets forget PROJECT/TARGET` and start once in a terminal to log in again. REASON is one of `a server of the login could not be reached`, `a server of the login answered with a redirect, which is not followed`, `the token address answered HTTP N` (such as `503`), `a server of the login gave an answer that cannot be used`, `the lock of the login cannot be taken` (another ksproxy held the lock of the renewal for more than 30 seconds, or took it over, or the lock file cannot be made), an error of the store, or `the renewal failed` (see [kinds/mcp.md](kinds/mcp.md#the-oauth-login-in-a-browser)). |
 
 - **A kind with no check of its own** is `OK` once it has opened.
+- **A secret that cannot be read** is `FAIL` with the text of `start`: `NAME is not set` when no source gives it, a text of the command such as `NAME: the command failed (exit code N)`, `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`, or a text of a store that cannot be unlocked, such as `the store is locked: no terminal to ask for the passphrase`. Doctor asks for the passphrase of the store only when it runs in a terminal and a target needs the store, and it never makes the store. The texts are listed in [docs/SECRETS.md](SECRETS.md#a-secret-from-a-command) and [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked).
 - **An `elasticsearch` or `rabbitmq` service that is not reached** is `could not connect`, followed by the reason when it is known: `the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`, `... has expired or is not valid yet`, `... is for another host name`, `the connection was refused`, `the host name was not found`, `the connection timed out` or `the connection was closed by the other side`. The reason is chosen by the code of the error, never by its message.
 - **Time limits.** Each target has its open time limit and then 30 seconds for the check, so a dead host does not hang the run.
 - **Ctrl-C** stops the run, closes what is open and exits 1.

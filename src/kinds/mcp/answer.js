@@ -1,6 +1,7 @@
 import { isObject } from '../../checks.js';
 import { endText, shownText } from '../engines/mcp-client.js';
 import { tooDeep } from '../shared.js';
+import { SCOPE_RE } from './oauth-http.js';
 
 // The most levels of a structured answer that is shown. Only the agent reads it, so the limit is high; it stays well
 // below the depth at which JSON.stringify fails on Node 24 (about 6000), so every Node version shows the same.
@@ -26,6 +27,9 @@ const NOT_SENT = 'ksproxy cannot send this call:';
 const asSpaces = (text) => text.replace(CONTROLS, ' ');
 const plain = (text, max, hidden) => shownText(text, { hidden, max, clean: asSpaces });
 const failed = (stderr) => ({ exitCode: 1, stdout: '', stderr });
+// The most scope names of a 403 that the answer names; a longer list is said as more scopes.
+const MAX_SHOWN_SCOPES = 20;
+const SCOPES_CHARS = MAX_SHOWN_SCOPES * 129;
 
 // The end of a server as the engine says it, so that a remote connection closed reads as that, not as an exit.
 export { endText };
@@ -89,15 +93,29 @@ function resultText(result, truncated, maxBytes, hidden) {
   };
 }
 
+// The scope names of a 403 for a missing scope, as the answer names them: 1 to MAX_SHOWN_SCOPES names, each of the rule
+// of a scope name, joined by one space, every hidden text hidden; anything else is more scopes.
+function scopesText(scope, hidden) {
+  const names = typeof scope === 'string' ? scope.split(' ').filter((name) => name !== '') : [];
+  if (names.length === 0 || names.length > MAX_SHOWN_SCOPES || !names.every((name) => SCOPE_RE.test(name))) return 'more scopes';
+  return plain(names.join(' '), SCOPES_CHARS, hidden);
+}
+
 // The result of perform for one outcome of callTool. seconds is the time limit the call had; hidden, the secret values
-// of the target and their forms, the texts hidden before any text of the server is clipped.
-export function answerOf(outcome, { maxBytes, seconds, hidden }) {
+// of the target and their forms, the texts hidden before any text of the server is clipped; oauth, true for a target
+// with a browser login, the only one whose scopes the inventory takes, so the only one told to add them.
+export function answerOf(outcome, {
+  maxBytes, seconds, hidden, oauth = false,
+}) {
   if (outcome.result !== undefined) return resultText(outcome.result, outcome.truncated === true, maxBytes, hidden);
   if (outcome.timedOut) return { ...failed(`the MCP server did not answer within ${seconds} seconds`), exitCode: null, timedOut: true, ownStderr: true };
   if (outcome.rpcError !== undefined) {
     const message = plain(outcome.rpcError.message, ERROR_CHARS, hidden);
     if (message.trim() === '') return failed('the MCP server answered with an error, without a message');
     return failed(message.startsWith(NOT_SENT) ? message : `the MCP server answered with an error: ${message}`);
+  }
+  if (oauth && outcome.httpError?.status === 403 && outcome.httpError.challenge?.error === 'insufficient_scope') {
+    return failed(`the login does not allow this: the server asks for ${scopesText(outcome.httpError.challenge.scope, hidden)}; add them to "scopes" and start again`);
   }
   if (outcome.httpError !== undefined) {
     const { status, retryAfter } = outcome.httpError;

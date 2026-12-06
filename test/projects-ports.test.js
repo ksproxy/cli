@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
-import { sampleInventory } from '../src/inventory.js';
-import { KINDS, kindByKey } from '../src/kinds/index.js';
+import { sampleInventory, validateInventory } from '../src/inventory.js';
+import { kindByKey } from '../src/kinds/index.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
 import { withProject } from '../src/paths.js';
 import {
@@ -190,7 +190,7 @@ test('another inventory file that is a named pipe, a device or over 4 MiB is ref
   const ports = usedPorts(envOf(w, 'shop'), over);
   assert.deepEqual(ports, { used: new Map(), unreadable: fileOf(w, 'ops'), reason: 'is larger than 4 MiB' });
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000), ports), `cannot read ${fileOf(w, 'ops')} to check its ports: is larger than 4 MiB`);
-  const own = { ...Object.fromEntries(KINDS.map((kind) => [kind.key, []])), extraCaFiles: [] };
+  const own = validateInventory({});
   assert.equal(everySecretFile(own, over).problem, `cannot read ${fileOf(w, 'ops')} to protect the files it names: is larger than 4 MiB`);
 });
 

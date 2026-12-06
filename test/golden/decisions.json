@@ -2061,6 +2061,394 @@
     },
     {
       "kind": "kubernetes",
+      "label": "from-file: a file",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "-n",
+        "shop",
+        "--from-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": true,
+        "rule": "create configmap ..."
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: KEY=PATH",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=app=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": true,
+        "rule": "create configmap ..."
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: create cm passes the gate, and the rules decide",
+      "input": [
+        "create",
+        "cm",
+        "web",
+        "--from-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "not on the allowlist for this target. Allowed: get ...; create configmap ...",
+        "short": "not on allowlist",
+        "unmatched": true,
+        "argv": [
+          "create",
+          "cm",
+          "web",
+          "--from-file=<tmp>/files/app.properties"
+        ]
+      },
+      "routeOn": {
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and create is not one."
+      },
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a folder",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file",
+        "<tmp>/files/web"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": true,
+        "rule": "create configmap ..."
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: without fileRoots",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file is refused because this target has no fileRoots configured",
+        "short": "no fileRoots"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a manifest root is not a file root",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/manifests/app.yaml"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file path is outside the configured fileRoots",
+        "short": "--from-file: outside fileRoots"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: outside",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/outside.txt"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file path is outside the configured fileRoots",
+        "short": "--from-file: outside fileRoots"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: not found",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/files/nope.txt"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file path does not exist: <tmp>/files/nope.txt",
+        "short": "--from-file: not found"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: without a path",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "the flag --from-file needs a path",
+        "short": "--from-file needs a path"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: not create configmap",
+      "input": [
+        "create",
+        "deployment",
+        "web",
+        "--from-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file is only available as: create configmap NAME --from-file=PATH",
+        "short": "--from-file: only create configmap"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a comma",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/outside.txt,<tmp>/files/web"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file takes one path: a comma or a double quote is not allowed in it",
+        "short": "--from-file: comma or quote"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a double quote",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=\"<tmp>/files/app.properties\""
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file takes one path: a comma or a double quote is not allowed in it",
+        "short": "--from-file: comma or quote"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a relative path",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file needs an absolute path without a \"..\" part",
+        "short": "--from-file: not an absolute path"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a dot-dot part",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/files/web/../app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file needs an absolute path without a \"..\" part",
+        "short": "--from-file: not an absolute path"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a path under /dev",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=/dev/null"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file path may not pass through /proc, /dev or /sys",
+        "short": "--from-file: /proc, /dev or /sys"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a secret-looking name",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/files/tls.key"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file is refused: tls.key looks like a file that holds secrets",
+        "short": "--from-file: secret-looking name"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: two equals signs",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=a=b=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file takes PATH or KEY=PATH",
+        "short": "--from-file: PATH or KEY=PATH"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: protected files unknown",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file is refused: the files that ksproxy protects could not be worked out",
+        "short": "--from-file: protection unknown"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a root that holds a protected file",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)",
+        "short": "--from-file: unusable fileRoots"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: from-env-file stays refused",
+      "input": [
+        "create",
+        "configmap",
+        "web",
+        "--from-env-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "the flag --from-env-file is not available through this proxy",
+        "short": "flag --from-env-file unavailable"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
+      "label": "from-file: a secret stays refused",
+      "input": [
+        "create",
+        "secret",
+        "generic",
+        "web",
+        "--from-file=<tmp>/files/app.properties"
+      ],
+      "reviewOnTarget": false,
+      "decision": {
+        "allowed": false,
+        "reason": "secret resources are never allowed",
+        "short": "secret resource"
+      },
+      "routeOn": null,
+      "routeOff": null
+    },
+    {
+      "kind": "kubernetes",
       "label": "review: read verb",
       "input": [
         "get",

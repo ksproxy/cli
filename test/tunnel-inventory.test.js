@@ -234,7 +234,7 @@ test('no copy, text or listing of the inventory or of its targets holds the rout
   for (const text of texts) {
     for (const part of [...ROUTE_PARTS, 'tunnel']) assert.ok(!text.includes(part), `${part} in ${text}`);
   }
-  assert.deepEqual(Reflect.ownKeys(inventory), [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles']);
+  assert.deepEqual(Reflect.ownKeys(inventory), [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles', 'secrets']);
   assert.deepEqual(Object.getOwnPropertyNames(target), Object.keys(target));
 });
 
@@ -274,4 +274,10 @@ test('a session of a target with a route: session.json, AGENT.md, list_targets a
   } finally {
     await stopWith(run);
   }
+});
+
+test('a service tunnel jump with a hop that starts with "-" is refused with the full text the owner sees', () => {
+  const at = (jump) => refused({ vault: [{ ...VAULT, tunnel: { host: HOST, jumps: [jump] } }] });
+  assert.equal(at('ssh -J a,-oProxyCommand=x web2'), 'vault "v1": tunnel.jumps[0]: a hop of -J may not start with "-"');
+  assert.equal(at('ssh -o ProxyJump=a@-x web2'), 'vault "v1": tunnel.jumps[0]: a hop of ProxyJump may not start with "-"');
 });

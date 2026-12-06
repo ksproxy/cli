@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 //   A modern server answers initialize as initializeError says: 'method-not-found' (the default),
 //   'unsupported-version' or 'not-json'. A legacy server answers initialize with version (2025-11-25), or as
 //   initialize says: 'refuse' or 'no-version'; with unknownMethod 'exit' it exits on a method it does not know.
-//   tools: a number of made-up tools (3) or a list of tool definitions; pageSize: tools per page (all);
+//   tools: a number of made-up tools (3) or a list of tool definitions; toolsFile: a file that holds a list of tool
+//   definitions, read again at each tools/list (and at each header check of the HTTP mode), so that a test changes the
+//   list while the server runs; it wins over tools; pageSize: tools per page (all);
 //   listAnswer: a raw answer to tools/list in place of the page, or 'endless' for a line that never ends; slowListMs;
 //   fatPages: every page of tools/list is one new tool whose description has this many characters, with a nextCursor.
 //   askInput: true or the method of a request to the client; pingClient: a ping request before a call is answered;
@@ -42,6 +44,11 @@ export function toolList(count) {
     description: `Tool number ${i + 1}`,
     inputSchema: { type: 'object', properties: { key: { type: 'string' } } },
   }));
+}
+
+// The tool list now: the list of the file that toolsFile names, read again, or tools.
+function toolsNow(options, tools) {
+  return options.toolsFile === undefined ? tools : JSON.parse(fs.readFileSync(options.toolsFile, 'utf8'));
 }
 
 // io: send(message, forId), raw(text, forId), endless(forId) (starts a line that goes on until the function it returns
@@ -127,10 +134,11 @@ export function createStandIn(options, io) {
     } else if (options.listAnswer !== undefined) {
       answer(id, options.listAnswer);
     } else {
+      const now = toolsNow(options, tools);
       const start = Number(params.cursor ?? 0);
-      const size = options.pageSize ?? tools.length;
-      const next = start + size < tools.length ? { nextCursor: String(start + size) } : {};
-      result(id, { tools: tools.slice(start, start + size), ...next });
+      const size = options.pageSize ?? now.length;
+      const next = start + size < now.length ? { nextCursor: String(start + size) } : {};
+      result(id, { tools: now.slice(start, start + size), ...next });
     }
   };
 
@@ -222,6 +230,8 @@ export function createStandIn(options, io) {
 
 // The body of every HTTP error and redirect of the HTTP mode: a client must never show it.
 export const ERROR_BODY = 'the stand-in error body mcp-B0DY-9f3c-unmistakable';
+// Where the OAuth mode serves the resource metadata of /mcp, and where its 401 points.
+export const RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource/mcp';
 
 // A write to an answer the client may have closed already.
 function put(res, text) {
@@ -245,7 +255,9 @@ const note = (n) => event({ jsonrpc: '2.0', method: 'notifications/message', par
 //   property against the body, and answers 400 with -32020 when one differs.
 //   deleteAnswer: the status of DELETE (200); hang: what is never answered: a method, 'DELETE', or 'answers' (the
 //   client's answers to the server's requests); redirect: every request gets 307 to /elsewhere; echoAuth: a JSON-RPC
-//   error that holds the request's Authorization header; html: an HTML page; status with retryAfter: that status, with
+//   error that holds the request's Authorization header; echoAuthResult: a result (not an error) whose text holds the
+//   request's Authorization header as it is, as JSON writes it inside a string, that with each slash escaped, and that
+//   with the signs less-than, greater-than and ampersand escaped, one per line; html: an HTML page; status with retryAfter: that status, with
 //   ERROR_BODY as the body of a 3xx or an error, and a location for a 3xx.
 //   A call steers its own answer with standIn in its arguments: those options, and delayMs (before an answer of the HTTP
 //   layer), wrongId (a JSON answer to another id), and in an SSE stream: closeEarly, destroyEarly, trickleMs (a
@@ -253,6 +265,15 @@ const note = (n) => event({ jsonrpc: '2.0', method: 'notifications/message', par
 //   pings from the server before the answer), bigEvent (one notification of about so many bytes in many data lines),
 //   foreign (an
 //   answer to every other open request first).
+//   oauth: the server of a browser login. Each request to /mcp needs a bearer token that oauth.accept(token) takes:
+//   'ok' lets it through; 'insufficient_scope' gets 403 with error="insufficient_scope"; 'refused' (also the answer
+//   for no token, and for every token when accept is left out) gets 401 with error="invalid_token" when a token was
+//   sent. Both carry WWW-Authenticate: Bearer resource_metadata="BASE/.well-known/oauth-protected-resource/mcp" and
+//   scope="..." when challenge.scope is set; challenge.resourceMetadata is another pointer, or null for none;
+//   challenge.raw is the whole header, or null for no header. The metadata ({ resource: BASE/mcp,
+//   authorization_servers: [authServer] }, with the keys of resourceMetadata over it) is served at metadataPaths
+//   (the path of the pointer); metadataStatus answers there with that status and a location of BASE/elsewhere, and
+//   metadataRaw with that text.
 // log holds each HTTP request ({ request: { method, path, headers, message } }), each answer the client closed before
 // its end ({ closedEarly: id }) and what createStandIn records. Nothing of it is printed. options stays live: a test may
 // change it between requests.
@@ -385,7 +406,7 @@ export async function startHttpStandIn(options = {}) {
     if (req.headers['mcp-method'] !== message.method) return mismatch('Mcp-Method');
     if (message.method !== 'tools/call') return false;
     if (req.headers['mcp-name'] !== message.params.name) return mismatch('Mcp-Name');
-    const tool = tools.find((item) => item?.name === message.params.name);
+    const tool = toolsNow(options, tools).find((item) => item?.name === message.params.name);
     for (const [property, schema] of Object.entries(tool?.inputSchema?.properties ?? {})) {
       const header = schema?.['x-mcp-header'];
       if (typeof header === 'string') {
@@ -395,6 +416,35 @@ export async function startHttpStandIn(options = {}) {
       }
     }
     return false;
+  };
+
+  // The OAuth mode: the resource metadata at its paths, and on /mcp a 401 or 403 for a request without an accepted
+  // bearer token. true when it answered the request itself.
+  const oauthAnswer = (req, plain) => {
+    const { oauth } = options;
+    if ((oauth.metadataPaths ?? [RESOURCE_METADATA_PATH]).includes(req.url)) {
+      if (oauth.metadataStatus !== undefined) plain(oauth.metadataStatus, { location: `${base}/elsewhere` }, ERROR_BODY);
+      else if (oauth.metadataRaw !== undefined) plain(200, { 'content-type': 'application/json' }, oauth.metadataRaw);
+      else plain(200, { 'content-type': 'application/json' }, JSON.stringify({ resource: `${base}/mcp`, authorization_servers: [oauth.authServer], ...oauth.resourceMetadata }));
+      return true;
+    }
+    if (req.url !== '/mcp') return false;
+    const auth = req.headers.authorization ?? '';
+    const token = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length) : null;
+    const verdict = token === null ? 'refused' : (oauth.accept ?? (() => 'refused'))(token);
+    if (verdict === 'ok') return false;
+    const challenge = oauth.challenge ?? {};
+    const parts = [];
+    if (verdict === 'insufficient_scope') parts.push('error="insufficient_scope"');
+    else if (token !== null) parts.push('error="invalid_token"');
+    const pointer = challenge.resourceMetadata === undefined ? `${base}${RESOURCE_METADATA_PATH}` : challenge.resourceMetadata;
+    if (pointer !== null) parts.push(`resource_metadata="${pointer}"`);
+    if (challenge.scope !== undefined) parts.push(`scope="${challenge.scope}"`);
+    const headers = {};
+    if (challenge.raw === undefined) headers['www-authenticate'] = parts.length === 0 ? 'Bearer' : `Bearer ${parts.join(', ')}`;
+    else if (challenge.raw !== null) headers['www-authenticate'] = challenge.raw;
+    plain(verdict === 'insufficient_scope' ? 403 : 401, headers, '');
+    return true;
   };
 
   const handle = (req, res, text) => {
@@ -423,6 +473,7 @@ export async function startHttpStandIn(options = {}) {
       jsonrpc: '2.0', id: message.id ?? null, error: { code, message: text2 },
     }));
     const what = req.method === 'DELETE' ? 'DELETE' : (message?.method ?? 'answers');
+    if (options.oauth !== undefined && oauthAnswer(req, plain)) return undefined;
     if (req.url !== '/mcp') return plain(404, {}, ERROR_BODY);
     if ((options.hang ?? []).includes(what)) return undefined;
     if (options.redirect) return plain(307, { location: `${base}/elsewhere` }, ERROR_BODY);
@@ -438,6 +489,14 @@ export async function startHttpStandIn(options = {}) {
       return plain(mode.status, headers, mode.status >= 300 ? ERROR_BODY : '');
     }
     if (mode.echoAuth) return rpcError(200, -32001, `the credential ${req.headers.authorization} is refused`);
+    if (mode.echoAuthResult) {
+      const raw = req.headers.authorization;
+      const json = JSON.stringify(raw).slice(1, -1);
+      const forms = [raw, json, json.replaceAll('/', '\\/'), json.replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026')];
+      return plain(200, { 'content-type': 'application/json' }, JSON.stringify({
+        jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: forms.join('\n') }] },
+      }));
+    }
     if (mode.html) return plain(200, { 'content-type': 'text/html' }, '<html>sign in</html>');
     if (mode.wrongId) return plain(200, { 'content-type': 'application/json' }, JSON.stringify({ jsonrpc: '2.0', id: 12345, result: {} }));
     if (legacy ? sessionRefusal(req, message, plain, rpcError) : headerRefusal(req, message, rpcError)) return undefined;
@@ -498,6 +557,234 @@ export async function startHttpStandIn(options = {}) {
       server.closeAllConnections();
       server.close(resolve);
     }),
+  };
+}
+
+// The authorization server of a browser login, on 127.0.0.1 at a free port, in the test's own process. Its issuer is
+// BASE, or BASE followed by options.path (for example /tenant1). Its metadata is served at options.metadataPaths (the
+// first well-known place of the issuer by default): the issuer, the addresses /authorize, /token, /register and
+// /revoke, S256 only, scopes_supported when options.scopes is set, and authorization_response_iss_parameter_supported
+// unless options.iss is false; the keys of options.metadata go over it, a key set to undefined is left out.
+// metadataStatus answers there with that status and a location of BASE/elsewhere, metadataRaw with that text.
+//   /register (POST, JSON): a new public client client-N for the redirect_uris given, 201; registerStatus refuses with
+//   that status; clientSecret adds a client_secret to the answer.
+//   /authorize (GET): for a known client and one of its redirect_uris, a 302 to the redirect_uri with code, state and
+//   iss (none when options.iss is false); authorizeError sends error=THAT and state instead; else 400.
+//   /token (POST, form): a code once, for its client, its redirect_uri, its resource and the S256 proof of its
+//   challenge; a refresh token once, for its client. Each gives a new access token and a new refresh token, with
+//   expires_in of options.expiresIn (3600; null leaves it out). An access token starts with options.accessPrefix (at). refuse answers every request 400 invalid_grant,
+//   tokenStatus answers it with that status, delayMs waits before the answer.
+//   /revoke (POST, form): 200 (or revokeStatus), and the refresh token named is no longer taken.
+// log holds each request: { method, path, query, headers, form, json }. issued() gives every token and client secret
+// it gave, in order. clients maps each client id to its redirect_uris; a test may add one. options stays live.
+export async function startAuthStandIn(options = {}) {
+  // Loaded here only, as in startHttpStandIn.
+  const { default: http } = await import('node:http');
+  const { createHash, randomBytes } = await import('node:crypto');
+  const log = [];
+  const clients = new Map();
+  const codes = new Map();
+  const refreshes = new Map();
+  const given = [];
+  const timers = new Set();
+  let count = 0;
+  let base = '';
+  let issuer = '';
+  const path = options.path ?? '';
+  const metadataPath = `/.well-known/oauth-authorization-server${path}`;
+  const unique = (prefix) => {
+    count += 1;
+    return `${prefix}-${count}-${randomBytes(6).toString('hex')}`;
+  };
+
+  const metadata = () => {
+    const doc = {
+      issuer,
+      authorization_endpoint: `${base}/authorize`,
+      token_endpoint: `${base}/token`,
+      registration_endpoint: `${base}/register`,
+      revocation_endpoint: `${base}/revoke`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      token_endpoint_auth_methods_supported: ['none'],
+      code_challenge_methods_supported: ['S256'],
+      authorization_response_iss_parameter_supported: options.iss !== false,
+    };
+    if (options.scopes !== undefined) doc.scopes_supported = options.scopes;
+    const merged = { ...doc, ...options.metadata };
+    for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
+    return merged;
+  };
+
+  const send = (res, status, headers, body) => {
+    res.writeHead(status, headers);
+    res.end(body);
+  };
+  const json = (res, status, value) => send(res, status, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify(value));
+
+  const issue = (res, entry) => {
+    const access = unique(options.accessPrefix ?? 'at');
+    const refresh = unique('rt');
+    given.push(access, refresh);
+    refreshes.set(refresh, entry);
+    const answer = { access_token: access, token_type: 'Bearer', refresh_token: refresh };
+    const expiresIn = options.expiresIn === undefined ? 3600 : options.expiresIn;
+    if (expiresIn !== null) answer.expires_in = expiresIn;
+    if (entry.scope) answer.scope = entry.scope;
+    json(res, 200, answer);
+  };
+
+  const token = (res, form) => {
+    if (options.refuse) return json(res, 400, { error: 'invalid_grant' });
+    if (options.tokenStatus !== undefined) return json(res, options.tokenStatus, { error: 'server_error' });
+    if (form.grant_type === 'authorization_code') {
+      const entry = codes.get(form.code);
+      codes.delete(form.code);
+      const proof = createHash('sha256').update(form.code_verifier ?? '').digest('base64url');
+      const good = entry !== undefined && entry.clientId === form.client_id && entry.redirectUri === form.redirect_uri
+        && entry.method === 'S256' && entry.challenge === proof && entry.resource === form.resource;
+      if (!good) return json(res, 400, { error: 'invalid_grant' });
+      return issue(res, { clientId: entry.clientId, scope: entry.scope, resource: entry.resource });
+    }
+    if (form.grant_type === 'refresh_token') {
+      const entry = refreshes.get(form.refresh_token);
+      refreshes.delete(form.refresh_token);
+      if (entry === undefined || entry.clientId !== form.client_id) return json(res, 400, { error: 'invalid_grant' });
+      return issue(res, entry);
+    }
+    return json(res, 400, { error: 'unsupported_grant_type' });
+  };
+
+  const register = (res, body) => {
+    if (options.registerStatus !== undefined) return json(res, options.registerStatus, { error: 'invalid_client_metadata' });
+    const id = unique('client');
+    const redirectUris = Array.isArray(body?.redirect_uris) ? body.redirect_uris : [];
+    clients.set(id, redirectUris);
+    const answer = {
+      client_id: id, redirect_uris: redirectUris, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+    };
+    if (options.clientSecret) {
+      answer.client_secret = unique('cs');
+      given.push(answer.client_secret);
+    }
+    return json(res, 201, answer);
+  };
+
+  const authorize = (res, query) => {
+    const uris = clients.get(query.client_id);
+    if (uris === undefined || !uris.includes(query.redirect_uri)) return send(res, 400, { 'content-type': 'text/plain' }, 'unknown client or redirect address');
+    const back = new URL(query.redirect_uri);
+    if (options.authorizeError !== undefined) {
+      back.searchParams.set('error', options.authorizeError);
+    } else {
+      const code = unique('code');
+      codes.set(code, {
+        clientId: query.client_id, redirectUri: query.redirect_uri, challenge: query.code_challenge, method: query.code_challenge_method, resource: query.resource, scope: query.scope,
+      });
+      back.searchParams.set('code', code);
+    }
+    if (query.state !== undefined) back.searchParams.set('state', query.state);
+    if (options.iss !== false) back.searchParams.set('iss', issuer);
+    return send(res, 302, { location: back.href }, '');
+  };
+
+  const handle = (req, res, text) => {
+    const address = new URL(req.url, base);
+    const query = Object.fromEntries(address.searchParams);
+    const type = req.headers['content-type'] ?? '';
+    const form = type.startsWith('application/x-www-form-urlencoded') ? Object.fromEntries(new URLSearchParams(text)) : null;
+    let body = null;
+    if (type.startsWith('application/json')) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // kept as null
+      }
+    }
+    log.push({
+      method: req.method, path: address.pathname, query, headers: req.headers, form, json: body,
+    });
+    const answer = () => {
+      if ((options.metadataPaths ?? [metadataPath]).includes(address.pathname) && req.method === 'GET') {
+        if (options.metadataStatus !== undefined) return send(res, options.metadataStatus, { location: `${base}/elsewhere` }, ERROR_BODY);
+        if (options.metadataRaw !== undefined) return send(res, 200, { 'content-type': 'application/json' }, options.metadataRaw);
+        return json(res, 200, metadata());
+      }
+      if (address.pathname === '/register' && req.method === 'POST') return register(res, body);
+      if (address.pathname === '/authorize' && req.method === 'GET') return authorize(res, query);
+      if (address.pathname === '/token' && req.method === 'POST') return token(res, form ?? {});
+      if (address.pathname === '/revoke' && req.method === 'POST') {
+        refreshes.delete(form?.token);
+        return send(res, options.revokeStatus ?? 200, {}, '');
+      }
+      return send(res, 404, {}, ERROR_BODY);
+    };
+    if (address.pathname === '/token' && options.delayMs) {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        answer();
+      }, options.delayMs);
+      timers.add(timer);
+    } else {
+      answer();
+    }
+  };
+
+  const server = http.createServer((req, res) => {
+    res.on('error', () => {});
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => handle(req, res, Buffer.concat(chunks).toString('utf8')));
+  });
+  await new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+  issuer = `${base}${path}`;
+  return {
+    base,
+    issuer,
+    metadataPath,
+    log,
+    options,
+    clients,
+    issued: () => [...given],
+    close: () => new Promise((resolve) => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+      server.closeAllConnections();
+      server.close(resolve);
+    }),
+  };
+}
+
+// The fetch of every test of the login: it asks 127.0.0.1 only and throws for any other host, so that no test reaches
+// another machine. It never follows a redirect, as the guard sees the first address only: redirect 'manual' gives the
+// redirect itself to the caller, and any other request that gets one fails ('error').
+export async function loopbackFetch(url, init = {}) {
+  const { hostname } = new URL(url);
+  if (hostname !== '127.0.0.1') throw new Error(`loopbackFetch asks 127.0.0.1 only, not ${hostname}`);
+  return fetch(url, { ...init, redirect: init.redirect === 'manual' ? 'manual' : 'error' });
+}
+
+// The opener of the tests, which plays the user: it asks the address of the login (the authorize address of
+// startAuthStandIn) with redirect 'manual' and reads its Location itself, lets change(url) alter the address it is sent back to (change
+// may change the URL it gets, or give another), and asks that address, the callback of the login. It gives
+// { authorizeStatus, location, status, body }: status and body of the callback, null when there was no redirect.
+export async function playUser(address, { change } = {}) {
+  const asked = await loopbackFetch(address, { redirect: 'manual' });
+  await asked.arrayBuffer();
+  const location = asked.headers.get('location');
+  if (location === null) {
+    return {
+      authorizeStatus: asked.status, location, status: null, body: null,
+    };
+  }
+  const back = new URL(location);
+  const to = change === undefined ? back : (change(back) ?? back);
+  const answer = await loopbackFetch(String(to));
+  return {
+    authorizeStatus: asked.status, location, status: answer.status, body: await answer.text(),
   };
 }
 

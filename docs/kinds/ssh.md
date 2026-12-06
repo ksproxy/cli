@@ -5,6 +5,7 @@ An `ssh` target is a server that you reach with your own ssh setup, also one tha
 **Contents**
 
 - [The fields](#the-fields)
+- [Your own key and ssh settings](#your-own-key-and-ssh-settings)
 - [How commands arrive](#how-commands-arrive)
 - [Examples](#examples)
 
@@ -12,8 +13,34 @@ An `ssh` target is a server that you reach with your own ssh setup, also one tha
 
 | Field | Rule |
 |---|---|
-| `ssh[].host` | An ssh destination your own ssh config resolves. `^[A-Za-z0-9][A-Za-z0-9._@-]*$`; it may not start with `-`. |
-| `ssh[].jumps` (optional) | ssh targets only. 1 to 5 ssh commands that follow `host`, in order, for a server that only the first one can reach. Each is `ssh`, then any of `-i -p -l -J` or `-o Key=Value` (listed settings only) with a value as a separate word, then one server. `allow` must be a list, not `"any"`. See [JUMPS.md](../JUMPS.md). |
+| `ssh[].host` | An ssh destination: a name your own ssh config resolves, or a login and an address such as `deploy@192.0.2.10`. `^[A-Za-z0-9][A-Za-z0-9._@-]*$`; it may not start with `-`. |
+| `ssh[].identityFile` (optional) | The path of the private key that ssh uses for `host`, absolute or starting with `~/`. It may not hold `%`, `$` or a control character, because ssh would change such a path. The file must exist and be a plain file when `ksproxy start` opens the connection. See [Your own key and ssh settings](#your-own-key-and-ssh-settings). |
+| `ssh[].options` (optional) | 1 to 16 ssh settings for the connection to `host`, each one word `Key=Value`, such as `["Port=2222", "StrictHostKeyChecking=accept-new"]`. The key must be one of the [settings a jump may use](../JUMPS.md#how-a-jump-must-be-written), in any letter case, but not `IdentityFile` (use `identityFile`), and each key may be named once. A word holds only letters, digits and `_ @ % + = : , . / -`, and, as a word of a jump, may not start with `=` or contain `==` or `:=` (ssh runs a `ProxyJump` through your shell). A value may not start with `-`, nor may the login or the host of a hop of a `ProxyJump` list, after `ssh://` and `user@` (`ProxyJump=deploy@bastion1:2222,bastion2`). A `ProxyJump` value may not contain `%`, as ssh replaces a `%` token, such as `%h`, with a text ksproxy never checks; other values may (`UserKnownHostsFile=/x/%h`). |
+| `ssh[].jumps` (optional) | ssh targets only. 1 to 5 ssh commands that follow `host`, in order, for a server that only the first one can reach. Each is `ssh`, then any of `-i -p -l -J` or `-o Key=Value` (listed settings only) with a value as a separate word, then one server. Neither the login nor the host of a hop of `-J` or `ProxyJump` may start with `-`. `allow` must be a list, not `"any"`. See [JUMPS.md](../JUMPS.md). |
+
+## Your own key and ssh settings
+
+Without `identityFile` and `options`, ssh takes the key and the settings for `host` from your ssh configuration or from your ssh agent, as before. With them, a server needs no entry in your ssh configuration:
+
+```json
+{
+  "name": "web1",
+  "host": "deploy@192.0.2.10",
+  "identityFile": "~/.ssh/shop_key",
+  "options": ["Port=2222", "StrictHostKeyChecking=accept-new"],
+  "allow": ["uptime", "df -h"]
+}
+```
+
+- **ksproxy never reads the key; ssh does.** ksproxy only checks that the file exists and is a plain file, and gives its path to ssh with `-i`. A key with a passphrase is still asked for in the terminal of `ksproxy start`.
+- **No local target may reach the key.** ksproxy keeps the file from `local` targets as it keeps a kubeconfig: a local target whose folder holds it is skipped, and no command of a local target may read it. This holds for a key named in any of your inventory files. A known hosts file that `UserKnownHostsFile=PATH` in `options` names is kept from local targets too, since ssh trusts it for the key of the server; a leading `~/` is expanded. Such a path with `%` is accepted but not protected, because ssh replaces a `%` token and the real file cannot be known, and neither is a path that is not absolute, which ssh reads from the folder that `ksproxy start` runs in.
+- **Only that key is offered.** ksproxy adds `IdentitiesOnly=yes`, so ssh does not try every key of your ssh agent. This also ends the error "Too many authentication failures", which a server gives when ssh offers too many keys.
+- **Your ssh configuration is still read.** Its settings for `host` still apply, but a setting in `options` comes first and wins.
+- **A port other than 22 goes in `options`:** `Port=2222`. The login can be part of `host`, as above, or a setting: `User=deploy`.
+- **A missing file skips the target.** When the file is not found, or cannot be reached (for example under a folder you may not read), or is not a plain file (a folder, for example), `ksproxy start` skips that target with the reason, such as `identity file not found: PATH`, and `ksproxy doctor` shows it as FAIL. The other targets still open.
+- **Known hosts.** `StrictHostKeyChecking=accept-new` makes ssh accept a server it sees for the first time without asking, and still refuse it when its key changes later. `StrictHostKeyChecking=no` also accepts a changed key, so someone between you and the server could pose as it; `accept-new` is the safer choice. Without either, ssh asks in the terminal of `ksproxy start`, as before.
+
+These words go only on the command line of the ssh that opens the connection, in this order: ksproxy's own `ControlPath`, `ControlPersist` and `ExitOnForwardFailure`, then your `options`, then `-i PATH -o IdentitiesOnly=yes`, then ksproxy's `ServerAliveInterval` and `ServerAliveCountMax`. ssh takes the first value it gets for a setting, so your value wins over `ServerAliveInterval`, `ServerAliveCountMax` and `IdentitiesOnly`, and you can never change the three before it, which are not in the list. The agent never sees the path or the settings: they are not in `session.json`, `AGENT.md`, `mcp.json`, `list_targets` or any answer.
 
 ## How commands arrive
 
@@ -22,7 +49,7 @@ An `ssh` target is a server that you reach with your own ssh setup, also one tha
 
 ## Examples
 
-A server you reach with your own ssh setup. There is no secret in the entry: `ksproxy start` opens the connection with your keys, and may ask for a password or a passphrase in its terminal.
+A server you reach with your own ssh setup. There is no secret in the entry: `ksproxy start` opens the connection with your keys, and may ask for a password or a passphrase in its terminal. [`ksproxy reconnect`](../RECONNECT.md) opens it again with `-o BatchMode=yes` before your `options`, and, with OpenSSH 8.4 or later, an ssh that it starts for a `ProxyJump` cannot ask either, so it asks no question; what ssh writes still shows in the terminal of `start`. A server that needs a typed password or passphrase is therefore not opened again by a reconnect: the reconnect ends `SKIPPED ssh exited with code 255`; run `ksproxy start` again.
 
 **Read-only:** the health, the services and the nginx logs of one web server.
 

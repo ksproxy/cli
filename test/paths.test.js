@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   expandHome, configDir, inventoryPath, stateDir, sessionDir, logDir, auditLogPath, socketDir, socketPath,
   sshBin, kubectlBin, ensureDir, writeFileAtomic, reviewSocketPath, REVIEW_SOCKET_NAME,
+  controlSocketPath, CONTROL_SOCKET_NAME,
 } from '../src/paths.js';
+import { callTool } from '../src/tools.js';
 import { tempDir } from './temp.js';
 
 function tmp() {
@@ -87,4 +90,42 @@ test('writeFileAtomic succeeds twice in a row and leaves no temp file', () => {
   assert.equal(fs.readFileSync(file, 'utf8'), 'two');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(dir), ['f.txt']);
+});
+
+test('controlSocketPath is inside the socket folder and has the fixed name', () => {
+  const env = { KSPROXY_STATE_DIR: '/tmp/ks-state' };
+  assert.equal(controlSocketPath(env), '/tmp/ks-state/s/ctl-sock');
+  assert.equal(path.basename(controlSocketPath(env)), CONTROL_SOCKET_NAME);
+  assert.equal(CONTROL_SOCKET_NAME, 'ctl-sock');
+  assert.throws(() => controlSocketPath({ KSPROXY_STATE_DIR: '/' + 'x'.repeat(120) }), /too long/);
+  assert.equal(controlSocketPath({ KSPROXY_STATE_DIR: '/st', KSPROXY_PROJECT: 'shop' }), '/st/p/shop/s/ctl-sock');
+});
+
+// Every file of src/ that the file reaches through relative imports: import ... from, export ... from, import('...').
+function reachedFrom(starts) {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const seen = new Set();
+  const todo = starts.map((file) => path.join(root, file));
+  while (todo.length > 0) {
+    const file = todo.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const text = fs.readFileSync(file, 'utf8');
+    for (const match of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)['"](\.[^'"]*)['"]/gm)) {
+      todo.push(path.resolve(path.dirname(file), match[1]));
+    }
+  }
+  return [...seen].map((file) => path.relative(root, file));
+}
+
+test("the agent's side cannot reach the control socket", async () => {
+  const reached = reachedFrom(['mcp.js', 'tools.js', 'listen.js', 'listen-status.js', 'session-tools.js', 'broker.js'].map((f) => `src/${f}`));
+  assert.ok(reached.length > 20, `the walk reached ${reached.length} files`);
+  assert.ok(reached.includes('src/paths.js'));
+  assert.ok(!reached.includes('src/control.js'), 'src/control.js is reached');
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const naming = reached.filter((file) => file !== 'src/paths.js' && fs.readFileSync(path.join(root, file), 'utf8').includes('controlSocketPath'));
+  assert.deepEqual(naming, []);
+  const env = { KSPROXY_STATE_DIR: tmp(), KSPROXY_CONFIG_DIR: tmp() };
+  assert.deepEqual(await callTool('reconnect', { target: 'web1' }, env), { text: 'unknown tool: reconnect', isError: true });
 });

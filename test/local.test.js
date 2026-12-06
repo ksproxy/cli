@@ -414,6 +414,6 @@ test('a project guards the root state folder also by its real path', () => {
 test('the folder guard text names the kinds of file it keeps, not which one matched', () => {
   assert.equal(
     FOLDER_HOLDS_PROTECTED,
-    'folder contains a file that ksproxy keeps from local targets (a kubeconfig, CA or client file named in an inventory)',
+    'folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)',
   );
 });

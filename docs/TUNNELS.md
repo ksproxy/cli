@@ -48,8 +48,12 @@ With a key that is stored on the first server, add the ssh command that uses it:
 | Field | Detail |
 |---|---|
 | `tunnel` | An optional object on a `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq` or `sqlite` target. Unknown keys are an error. |
-| `host` | Required. The first server, written as the `host` of an ssh target: a name from your ssh configuration. |
+| `host` | Required. The first server, written as the `host` of an ssh target: a name from your ssh configuration, or a login and an address such as `deploy@192.0.2.10`. |
 | `jumps` | Optional. 0 to 5 ssh commands, in order, with the rules of the `jumps` of an ssh target (see [JUMPS.md](JUMPS.md#how-a-jump-must-be-written)). A `~` is refused: a path without a leading `/` starts in the home folder of that login on the server before the jump. |
+| `identityFile` | Optional. The private key for the connection to `host`, with the rules of `identityFile` of an ssh target (see [Your own key and ssh settings](kinds/ssh.md#your-own-key-and-ssh-settings)). The jumps do not use it: a jump names its own key with `-i`. |
+| `options` | Optional. 1 to 16 ssh settings `Key=Value` for the connection to `host`, with the rules of `options` of an ssh target (see [ssh](kinds/ssh.md#the-fields)), such as `["Port=2222", "StrictHostKeyChecking=accept-new"]`. |
+
+The targets behind one `host` share one connection, so in one inventory every target with the same `tunnel.host` must give the same `identityFile` (the same file after `~/` is expanded) and the same `options` (the same settings in the same order), or all must leave both out. Otherwise the inventory is refused with `KIND "NAME": tunnel: every target behind HOST must give the same identityFile and options, or none (they share one connection)`. So two servers on one address with different ports need two names in your ssh configuration, each with its own `Port`, used as two different `tunnel.host` values. ssh targets and Kubernetes tunnels have a connection of their own and are not part of this rule.
 
 Rules of the target itself do not change. The service address is the one the target already has: the `host` and `port` of a postgres, mysql or redis target, the one host of a mongodb connection string, and the host and port of the URL of an http, elasticsearch or rabbitmq target (`baseUrl` or `url`), with 80 for `http` and 443 for `https` when the URL names no port. No port is written in the `tunnel`.
 
@@ -87,7 +91,7 @@ The jump words are your text, with `-T`, `-e none`, `-o BatchMode=yes`, `-o Conn
 2. **The first servers, one at a time, before the first target that has a route.** Each different `host` of this start is opened once, and every target that names it shares that connection, so a password is asked once per server. ssh targets and kubernetes tunnels keep their own connections. When a first server cannot be opened, every target behind it is `SKIPPED` with ssh's failure, usually `ssh exited with code N`; what ssh printed is in your terminal. In `ksproxy doctor` the line is `FAIL`, and it names the first server.
 3. **Then each target:** its service address (`tunnelTo`); for postgres, mysql and mongodb the loopback port; then a trial, which is the kind's own fixed read-only check (`select 1`, `PING`, `ping`; for the http kinds see below) run once through the tunnel; then the kind's own `open`. The trial is given 10 seconds for the first server and for each jump, and 10 seconds more. For an `http` target the check is `OPTIONS *` on plain http (a request with no path and no credential; any reply that starts with `HTTP/` is an answer) and only the TLS handshake on https, with the certificate checked against the real host. An `elasticsearch` target sends `GET /_cluster/health` and a `rabbitmq` target `GET /api/whoami`, the fixed request of its `ksproxy doctor` check, with its credential, through the tunnel. The line `OPENING` ends with `, through bastion1` or `, through bastion1, then 1 jump`.
 4. **A target that fails is `SKIPPED`** (`FAIL` in `doctor`) with one of these reasons:
-   - `ssh exited with code N`, or another failure of that ssh (`the connection did not stay open`): the first server could not be opened.
+   - `ssh exited with code N`, or another failure of that ssh (`the connection did not stay open`): the first server could not be opened. With `identityFile`, `identity file not found: PATH` or `identity file is not a regular file: PATH`: the key file is missing, and ssh did not run.
    - `the route failed: ...`: the trial ended with an ssh error, for example a wrong jump key, a refused jump or a server that forbids forwarding. What follows is ssh's own text, on one line, at most 300 characters, or ksproxy's own reason when no connection could be made (`the shared connection is not open`, or a limit of connections with jumps), or when the trial failed with no word from ssh and the shared connection no longer answers its check (`the shared connection to bastion1 does not answer`).
    - `the service did not answer through the tunnel: ...`: the route worked but the service gave no answer, or the check failed. A `sqlite` target reaches no service: its reason is the text of the failed check as it is (see "A client on a server").
    - for postgres and mysql with `"tls": "verify"` or `"require"`, the reason that the target gets without a tunnel when TLS fails, such as `the server does not offer TLS`, with the same way out on a line of its own just before it, never cut to the width of the terminal (see "TLS" under [postgres](kinds/postgres.md)). The way out names the target's fields and host name, never the route or the loopback port. A route that failed in the same trial is still `the route failed: ...`.
@@ -125,7 +129,7 @@ A mongodb target through a tunnel is refused when it opens (`SKIPPED`), with a r
 
 ## A client on a server
 
-Most kinds reach a service through a route. A `sqlite` target does the opposite: its database file is on the last server of the route, so ksproxy runs the client `sqlite3` there. The route only carries the run. The field is the same, `"tunnel": { "host": "bastion1", "jumps": [...] }`, with the same grammar, the same shared connection per first server and the same rule that a dropped connection stays down until `ksproxy start` is run again. This kind is the only one that works this way; no `command` or other client runs on a server.
+Most kinds reach a service through a route. A `sqlite` target does the opposite: its database file is on the last server of the route, so ksproxy runs the client `sqlite3` there. The route only carries the run. The field is the same, `"tunnel": { "host": "bastion1", "jumps": [...] }`, with the same grammar, the same shared connection per first server and the same rule that a dropped connection stays down until a reconnect of one of its targets or a new `ksproxy start` opens it again. This kind is the only one that works this way; no `command` or other client runs on a server.
 
 ```json
 {
@@ -198,7 +202,7 @@ With jumps, the first server runs one command. Force exactly that command; it is
 restrict,command="ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o ConnectTimeout=10 -W 10.0.0.5:27017 opsuser@192.0.2.10" ssh-ed25519 AAAA... ksproxy
 ```
 
-**Such a line limits the key for one route.** One shared connection per first server serves every target behind it, with one key. Without jumps, write one `permitopen=` for the address of each target. With jumps, a forced command serves exactly one route: the server runs it whatever ksproxy sends, so a second target with jumps through the same first server would reach the first target's service, without an error when both speak the same protocol. Give each such route a key of its own: a `Host` name of its own with its own `IdentityFile` in your ssh configuration, used as that target's `tunnel.host`. Do not use a limited key for an ssh target.
+**Such a line limits the key for one route.** One shared connection per first server serves every target behind it, with one key (so every target behind it gives the same `identityFile`, or none, as "How a tunnel must be written" says). Without jumps, write one `permitopen=` for the address of each target. With jumps, a forced command serves exactly one route: the server runs it whatever ksproxy sends, so a second target with jumps through the same first server would reach the first target's service, without an error when both speak the same protocol. Give each such route a key of its own: a `Host` name of its own with its own `IdentityFile` in your ssh configuration, used as that target's `tunnel.host`. Do not use a limited key for an ssh target.
 
 ksproxy cannot see or check these lines on your servers. Try the route with `ksproxy doctor` after you change them.
 
@@ -212,11 +216,21 @@ ksproxy cannot see or check these lines on your servers. Try the route with `ksp
 
 The health check asks the shared connection of a target first, on every round. While that check fails:
 
-- the target is `DOWN`, with the line `the shared connection to bastion1 does not answer: run ksproxy start again if it stays down`;
+- the target is `DOWN`, with the line `the shared connection to bastion1 does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again`, where `web1` is the name of the target;
 - a call is refused with `the connection to this target is down`, and new connections to its loopback port are closed at once;
 - a call that was running fails with its client's own error.
 
-When a later check passes, for example after one check that was too slow, its calls and its loopback port work again, and the target's own state is asked as for any other target. It is `UP` again, with the same line as other targets that come back, only when that state is up too; when the state is down, it stays `DOWN` and no new line is written. ksproxy never opens a shared connection again by itself and never asks for a password in the middle of a session. So a connection that really dropped fails every later check, and its targets stay `DOWN` until `ksproxy start` is run again. Every other target that shares that first server goes `DOWN` at its own next health check; until then a call to it fails with its client's own error.
+When a later check passes, for example after one check that was too slow, its calls and its loopback port work again, and the target's own state is asked as for any other target. It is `UP` again, with the same line as other targets that come back, only when that state is up too; when the state is down, it stays `DOWN` and no new line is written. ksproxy never opens a shared connection again by itself and never asks for a password in the middle of a session. So a connection that really dropped fails every later check, and its targets stay `DOWN` until you connect one of them again with [`ksproxy reconnect`](RECONNECT.md), or run `ksproxy start` again. Every other target that shares that first server goes `DOWN` at its own next health check; until then a call to it fails with its client's own error.
+
+A reconnect of one target behind a first server, for example `ksproxy reconnect s1`, first checks the shared connection:
+
+- When it answers, it is kept. It is not closed and no new one is opened, and the other targets behind that first server are not touched.
+- When it does not answer, it is closed and a new one is opened, once, also when two reconnects of targets behind it ask at the same time. Then the target itself is opened again. The other targets behind that first server are not opened again: each comes back `UP` at its own next health check, with the same line as other targets that come back.
+- When the first server could not be opened at `start`, every target behind it was skipped. A reconnect of one of them opens the connection and that target; the others stay skipped until their own reconnect.
+- At a reconnect ssh cannot ask a question: it runs with `-o BatchMode=yes` before the `options` of the route, and, with OpenSSH 8.4 or later, an ssh that it starts for a `ProxyJump` cannot ask either. What ssh writes still shows in the terminal of `start`. So a first server that needs a typed password or passphrase is not opened again by a reconnect: the reconnect ends `SKIPPED`; run `ksproxy start` again.
+- When the new connection cannot be opened, the reconnect ends `SKIPPED` with the reason, such as `ssh exited with code 255`, as at `start`.
+
+Once a stop was asked, a reconnect starts no new ssh for a shared connection and does not open its target, and an ssh of a reconnect that is still connecting is ended at once.
 
 ## Limits
 

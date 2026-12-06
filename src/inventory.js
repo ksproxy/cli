@@ -1,10 +1,12 @@
 import path from 'node:path';
 import {
-  DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, NAME_RE, absolutePath, checkCommon, checkInteger, checkKeys, checkSecretVariable,
-  checkServiceUrl, isObject,
+  DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, NAME_RE, SECRET_VARIABLE_RE, absolutePath, checkCommon, checkFileRoots,
+  checkInteger, checkKeys, checkSecretVariable, checkServiceUrl, isObject,
 } from './checks.js';
+import { jsonErrorPlace } from './json-place.js';
 import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
+import { knownHostsFiles } from './kinds/ssh/master.js';
 import { readLimitedFile } from './trust.js';
 
 export { InventoryError };
@@ -65,6 +67,47 @@ function checkExtraCaFiles(raw) {
   });
 }
 
+// Every variable that holds a credential: the key of each reviewer that names one, then the variables that a kind
+// with secrets names for each of its inventory entries, selected or not.
+export function credentialVariables(inventory) {
+  const names = Object.values(inventory.reviewers).map((r) => r.keyEnv).filter((name) => name !== null);
+  for (const kind of KINDS) {
+    if (kind.secrets === undefined) continue;
+    for (const t of inventory[kind.key]) names.push(...kind.secrets(t).env);
+  }
+  return names;
+}
+
+// The key secrets: for a variable name, the command that gives its value: { NAME: { command: [program, ...words] } },
+// {} when left out. A name is a variable name as tokenEnv is, and must be one of used, the names that a target or a
+// reviewer uses. The program is a name found on PATH (no "/") or an absolute path; there is no shell. The text of a
+// key mistake never repeats the key, which may be a mistyped secret.
+function checkSecrets(raw, used) {
+  if (raw === undefined) return {};
+  if (!isObject(raw)) throw new InventoryError('inventory: secrets: must be an object');
+  const out = {};
+  for (const [name, entry] of Object.entries(raw)) {
+    if (!SECRET_VARIABLE_RE.test(name) || name.startsWith('KSPROXY_')) {
+      throw new InventoryError('inventory: secrets: a key must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
+    }
+    const where = `inventory: secrets: ${name}`;
+    checkSecretVariable(name, where);
+    if (!isObject(entry)) throw new InventoryError(`${where}: must be an object`);
+    checkKeys(entry, ['command'], where);
+    const { command } = entry;
+    if (!Array.isArray(command) || command.length < 1 || command.length > 32
+      || command.some((word) => typeof word !== 'string' || word === '' || word.includes('\0'))) {
+      throw new InventoryError(`${where}: command: must be a list of 1 to 32 non-empty strings`);
+    }
+    if (command[0].includes('/') && !path.isAbsolute(command[0])) {
+      throw new InventoryError(`${where}: command: the program must be a name found on PATH or an absolute path`);
+    }
+    if (!used.includes(name)) throw new InventoryError(`${where}: no target or reviewer uses it`);
+    out[name] = { command: [...command] };
+  }
+  return out;
+}
+
 // The routes of the service tunnels, per inventory that validateInventory gave: "KIND:NAME" to a frozen
 // { host, jumps }. They are kept here, outside the inventory and its targets, so that no spread, JSON.stringify,
 // structuredClone or inspect of either can carry a route (jump commands with key paths) into session.json, AGENT.md,
@@ -80,6 +123,18 @@ export function tunnelRoute(inventory, kindKey, name) {
   return routes.get(`${kindKey}:${name}`) ?? null;
 }
 
+// The files of the service tunnels of an inventory that validateInventory gave, which no local target may reach, in the
+// order of the targets: the identityFile of each route that names one, then the known hosts files of its options
+// (knownHostsFiles). Any other object, a copy included, throws: a lost route must never look like one without files,
+// which would leave them open to local targets.
+export function routeKeyFiles(inventory) {
+  const routes = ROUTES.get(inventory);
+  if (routes === undefined) throw new Error('routeKeyFiles: not an inventory that validateInventory gave');
+  return [...routes.values()].flatMap((route) => [
+    ...(route.identityFile === undefined ? [] : [route.identityFile]), ...knownHostsFiles(route.options),
+  ]);
+}
+
 // The tunnel of one entry. Only a brokered kind is concerned; ssh and local refuse it as an unknown key, and the
 // kubernetes kind checks its own tunnel. A brokered kind gets the entry without tunnel; with a tunnel, a kind with
 // tunnelTo (a service behind the route) or tunnelRuns (a client on the last server of the route) gets the route that
@@ -92,9 +147,32 @@ function takeTunnel(kind, entry, where) {
   return { own, route: checkTunnel(tunnel, where) };
 }
 
+// The same-server rule of the service tunnels: the targets behind one first server share one connection
+// (sharedMasters), so each must give the identityFile and options of the first route to that host in this inventory
+// (same path after "~/" is expanded, same settings in the same order), or leave both out as it did. seen maps a host
+// to the fields of its first route.
+function checkSharedRoute(route, where, seen) {
+  const fields = JSON.stringify([route.identityFile ?? null, route.options ?? []]);
+  const first = seen.get(route.host);
+  if (first === undefined) seen.set(route.host, fields);
+  else if (first !== fields) {
+    throw new InventoryError(`${where}: tunnel: every target behind ${route.host} must give the same identityFile and options, or none (they share one connection)`);
+  }
+}
+
+// The frozen route that tunnelRoute gives: host and jumps, and identityFile and options only when they are given.
+function frozenRoute(route) {
+  return Object.freeze({
+    host: route.host,
+    jumps: Object.freeze([...route.jumps]),
+    ...(route.identityFile === undefined ? {} : { identityFile: route.identityFile }),
+    ...(route.options === undefined ? {} : { options: Object.freeze([...route.options]) }),
+  });
+}
+
 export function validateInventory(raw) {
   if (!isObject(raw)) throw new InventoryError('inventory: top level must be an object');
-  checkKeys(raw, [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles'], 'inventory');
+  checkKeys(raw, [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles', 'secrets'], 'inventory');
   for (const { key } of KINDS) {
     if (raw[key] !== undefined && !Array.isArray(raw[key])) {
       throw new InventoryError(`inventory: ${key}: must be an array`);
@@ -105,26 +183,33 @@ export function validateInventory(raw) {
   const extraCaFiles = checkExtraCaFiles(raw.extraCaFiles);
   const validated = {};
   const routes = new Map();
+  const shared = new Map();
+  // One map for the whole file: a name is used once, whatever the kind. It gives the key of the kind that holds a name.
+  const seenNames = new Map();
   for (const kind of KINDS) {
-    const seenNames = new Set();
     validated[kind.key] = (raw[kind.key] ?? []).map((entry, i) => {
       const where = checkCommon(kind.key, entry, i, seenNames);
-      // maxOutputKiB and the tunnel are checked here, the same for every kind, and the kind checks the rest of the entry.
-      const { maxOutputKiB, ...rest } = entry;
+      // maxOutputKiB, fileRoots and the tunnel are checked here, the same for every kind, and the kind checks the rest
+      // of the entry. Each of the first two is put on the target only when the entry has it.
+      const { maxOutputKiB, fileRoots, ...rest } = entry;
       const limit = checkInteger(maxOutputKiB, undefined, DEFAULT_OUTPUT_KIB, MAX_OUTPUT_KIB, `${where}: maxOutputKiB`);
+      const roots = checkFileRoots(fileRoots, where);
       const { own, route } = takeTunnel(kind, rest, where);
       const checked = kind.validate(own, where, ctx);
-      const target = limit === undefined ? checked : { ...checked, maxOutputKiB: limit };
+      const limited = limit === undefined ? checked : { ...checked, maxOutputKiB: limit };
+      const target = roots === undefined ? limited : { ...limited, fileRoots: roots };
       if (route !== null) {
         // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
         const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
         if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
-        routes.set(`${kind.key}:${target.name}`, Object.freeze({ host: route.host, jumps: Object.freeze([...route.jumps]) }));
+        checkSharedRoute(route, where, shared);
+        routes.set(`${kind.key}:${target.name}`, frozenRoute(route));
       }
       return target;
     });
   }
-  const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles };
+  const secrets = checkSecrets(raw.secrets, credentialVariables({ ...validated, reviewers: ctx.reviewers }));
+  const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles, secrets };
   ROUTES.set(inventory, routes);
   return inventory;
 }
@@ -142,9 +227,12 @@ export function loadInventory(file, initHint = 'ksproxy init') {
   let raw;
   try {
     raw = JSON.parse(text);
-  } catch (err) {
+  } catch {
+    // The message of the parser repeats text of the file next to the mistake, which can be a secret: only the place is said.
+    const place = jsonErrorPlace(text);
+    const where = place === null ? '' : ` at line ${place.line}, column ${place.column}`;
     const hint = LONE_STAR_ESCAPE.test(text) ? '; in the inventory file a backslash is written twice: \\\\*' : '';
-    throw new InventoryError(`inventory ${file} is not valid JSON: ${err.message}${hint}`);
+    throw new InventoryError(`inventory ${file} is not valid JSON${where}${hint}`);
   }
   return validateInventory(raw);
 }

@@ -75,6 +75,11 @@ export function listenDir(env = process.env) {
   return path.join(rootStateDir(env), 'listen');
 }
 
+// The folder of the encrypted store: one for every project, in the root state folder.
+export function vaultDir(env = process.env) {
+  return path.join(rootStateDir(env), 'vault');
+}
+
 // The key of a state folder that a run is given in place of its own: ksproxy doctor opens its targets in a temporary
 // folder. A symbol is no environment variable, so only code can set it, a copy of env keeps it, and no child process
 // gets it. rootStateDir and configDir never follow it, so the guards keep using the real folders.
@@ -149,6 +154,14 @@ export function callSocketPath(env = process.env) {
   return socketPath('call', 'sock', env);
 }
 
+// The private socket of the owner's own commands (ksproxy reconnect) to the running ksproxy start. Only src/control.js and
+// the commands of the owner use it: the agent's side never imports it.
+export const CONTROL_SOCKET_NAME = 'ctl-sock';
+
+export function controlSocketPath(env = process.env) {
+  return socketPath('ctl', 'sock', env);
+}
+
 export function sshBin(env = process.env) {
   return env.KSPROXY_SSH || 'ssh';
 }
@@ -173,6 +186,15 @@ export function mysqlBin(env = process.env, client = 'mysql') {
 // The sqlite3 of this machine; a file on a server is read by the sqlite3 of that server, which is always named sqlite3.
 export function sqlite3Bin(env = process.env) {
   return env.KSPROXY_SQLITE3 || 'sqlite3';
+}
+
+// The keychain programs of the store: security on macOS, secret-tool on Linux.
+export function securityBin(env = process.env) {
+  return env.KSPROXY_SECURITY || 'security';
+}
+
+export function secretToolBin(env = process.env) {
+  return env.KSPROXY_SECRET_TOOL || 'secret-tool';
 }
 
 export function ensureDir(dir) {

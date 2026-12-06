@@ -253,6 +253,7 @@ const COLORS = [
   ['31', call({ tool: 'ssh_exec', target: 'a', command: 'c', decision: 'refused', short: 's' }), 'DENIED'],
   ['31', { event: 'target_down', kind: 'ssh', target: 'a', message: 'm' }, 'DOWN'],
   [null, { event: 'target_opening', kind: 'ssh', target: 'a', message: 'm' }, 'OPENING'],
+  [null, { event: 'target_reconnect', kind: 'ssh', target: 'a', message: 'm' }, 'REOPEN'],
   [null, { event: 'session_closing', message: 'm' }, 'CLOSING'],
   [null, { event: 'session_end', message: 'm' }, 'CLOSED'],
   [null, { event: 'list' }, 'LIST'],

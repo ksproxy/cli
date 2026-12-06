@@ -235,7 +235,7 @@ test('an invalid inventory and a missing inventory are reported', async () => {
   fs.writeFileSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'), '{broken');
   let run = launch(world, { all: true });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /is not valid JSON/);
+  assert.equal(run.proc.stderr.text, `inventory ${path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json')} is not valid JSON at line 1, column 2\n`);
 
   fs.rmSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'));
   run = launch(world, { all: true });
@@ -387,12 +387,32 @@ test('an unhandled rejection with a plain value is reported as it is', async () 
 
 test('a fatal error while a target is still opening waits for the open to finish and then exits 1', async () => {
   const world = await makeWorld({ extraEnv: { KSPROXY_FAKE_SSH_CHECK_MS: '300' } });
+  const log = path.join(world.base, 'ssh.log');
+  world.env.KSPROXY_FAKE_SSH_LOG = log;
   const proc = fakeProcess();
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const isCall = (argv, word) => argv.includes('-O') && argv[argv.indexOf('-O') + 1] === word;
+  // The error comes once the open began, while its check of 300 ms runs: a stop before the open opens nothing.
+  let checkedAtError = null;
   proc.stderr.onWrite = (text) => {
-    if (/OPENING/.test(text)) proc.emit('uncaughtException', new Error('crashed while opening'));
+    if (!/OPENING/.test(text)) return;
+    const fire = () => {
+      if (!calls().some((argv) => isCall(argv, 'check'))) {
+        setTimeout(fire, 5);
+        return;
+      }
+      checkedAtError = calls().length;
+      proc.emit('uncaughtException', new Error('crashed while opening'));
+    };
+    fire();
   };
   const run = launch(world, { all: true }, { process: proc });
   assert.equal(await run.done, 1);
+  // The open had begun while its check ran, and the run waited for it to end: its own last line, written when the
+  // signal of the stop ended the check, is there before the run gave its code.
+  assert.ok(checkedAtError !== null, 'the open began before the error');
+  assert.match(proc.stderr.text, /CLOSED[^\n]*\n[^\n]*ssh +web1 +SKIPPED +the connection did not stay open\n/);
+  assert.doesNotMatch(proc.stderr.text, /web1 +UP/);
   assert.match(proc.stderr.text, /CLOSING +error: crashed while opening/);
   assert.match(proc.stderr.text, /CLOSED/);
   assert.equal(fs.existsSync(path.join(world.socketDir, 'ssh-web1')), false);

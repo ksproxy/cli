@@ -5,6 +5,7 @@ import { appendAudit } from './audit.js';
 import { liveSession } from './session.js';
 import { readSessionTools } from './session-tools.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
+import { refusedText } from './kinds/mcp/index.js';
 import { hideSecrets } from './kinds/engines/http.js';
 import { askReview } from './review.js';
 import {
@@ -122,6 +123,7 @@ async function brokeredState(target, env) {
 }
 
 export async function targetState(target, env = process.env) {
+  if (target.state === 'connecting') return 'connecting';
   const kind = kindByKey(target.kind);
   if (kind === undefined) return 'error';
   if (kind.brokered === true) return brokeredState(target, env);
@@ -239,10 +241,13 @@ export function dropCutFolder(text, session, env = process.env, insensitive = is
 }
 
 // Every text to hide in the output of a brokered call: each secret value of the target, then each form of them that
-// the kind's hiddenForms gives (an encoded credential as it is sent or shown). They are used only to hide.
+// the kind's hiddenForms gives (an encoded credential as it is sent or shown), then what the kind's hiddenNow gives for
+// the opened entry at this call (a token the kind got after the open, such as a renewed login). They are used only to
+// hide.
 function hiddenTexts(kindObject, open) {
   const forms = kindObject.hiddenForms === undefined ? [] : kindObject.hiddenForms(open.target, open.secrets);
-  return [...Object.values(open.secrets), ...forms];
+  const now = kindObject.hiddenNow === undefined ? [] : kindObject.hiddenNow(open.opened);
+  return [...Object.values(open.secrets), ...forms, ...now];
 }
 
 // The text without its last count bytes.
@@ -332,11 +337,11 @@ function firstBytes(bytes, scrub, visible) {
 // with one hidden text in it, the answer is the same for every length of that text up to 27 KiB. A shorter one that
 // lost its end says END_LEFT_OUT, unless it was empty and no reader stopped it. cleaned is the size of a whole stream.
 function fitBrokered(text, {
-  values, scrub, visible, ended,
+  values, scrub, visible, ended, limit,
 }, stopped) {
   const bytes = Buffer.from(hideSecrets(text, values));
   const atLimit = `cut at ${sizeText(visible)}: ${LEFT_OUT}`;
-  if (ended && Buffer.byteLength(text) < readLimit(visible, values)) {
+  if (ended && Buffer.byteLength(text) < limit) {
     if (bytes.length > visible) return { text: firstBytes(bytes, scrub, visible), cut: true, reason: atLimit };
     const whole = scrub(bytes.toString());
     const capped = capBytes(whole, visible);
@@ -386,10 +391,11 @@ function fitEnd(tail, { scrub, ended, cutFolder }) {
 // close), counted (true for ssh, kubernetes and local, whose bytes run counted) and cutFolder, dropCutFolder with the
 // session.
 function fitOf(values, session, env, {
-  visible, ended, counted,
+  visible, ended, counted, limit = readLimit(visible, values),
 }) {
   return {
     values,
+    limit,
     scrub: (text) => scrubOutput(text, session, env),
     visible,
     ended,
@@ -424,8 +430,7 @@ function fittedStream(result, name, fit, stopped) {
 // with ownStderr true says that its stderr is a text the kind wrote itself, whole (why the call stopped): no secret can
 // be cut in it, so it keeps its end as a stream that ended on its own does.
 function fitStreams(result, fit) {
-  const limit = readLimit(fit.visible, fit.values);
-  const reached = (text) => Buffer.byteLength(text) >= limit;
+  const reached = (text) => Buffer.byteLength(text) >= fit.limit;
   const stopped = !fit.counted && result.truncated === true && !reached(result.stdout) && !reached(result.stderr);
   return {
     stdout: fittedStream(result, 'stdout', fit, stopped),
@@ -677,6 +682,11 @@ async function execTool(tool, args, session, dir, env, stderr, review, origin, s
   if (!target) {
     return refuse(`unknown ${label} "${clip(name, 64)}". Open targets: ${listOpen(session, kind)}`, 'unknown target');
   }
+  // A target that the owner's reconnect is connecting again: every kind is refused at once, before the review, the call
+  // socket or any program.
+  if (target.state === 'connecting') {
+    return refuseConnecting(refuse, word, name);
+  }
   if (brokered) {
     const socket = callSocketOrNull(env);
     if (socket === null) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session did not answer', CALL_FAILED.noAnswer);
@@ -737,8 +747,9 @@ const LATE = {
 const STOPPED = Symbol('stopped');
 
 // perform of the kind, with the call's time limit, the output limit, a signal that fires at the limit or when the
-// session stops, and the opened entry of the target, with what its open kept. A perform that is still busy GRACE_MS
-// after the limit counts as timed out; a stop ends the wait at once.
+// signal given fires (the session stops, or a reconnect cuts the call), and the opened entry of the target, with what
+// its open kept. A perform that is still busy GRACE_MS after the limit counts as timed out; the signal given ends the
+// wait at once. While perform runs it is in open.running, when the entry has that Set: a reconnect waits for it there.
 function performWithin(kindObject, open, decision, {
   env, timeoutMs, maxBytes, signal, input,
 }) {
@@ -760,6 +771,11 @@ function performWithin(kindObject, open, decision, {
   const work = Promise.resolve().then(() => kindObject.perform(open.target, decision, {
     env, secrets: open.secrets, timeoutMs, maxBytes, signal: controller.signal, input, opened: open.opened,
   }));
+  if (open.running !== undefined) {
+    open.running.add(work);
+    const forget = () => open.running.delete(work);
+    work.then(forget, forget);
+  }
   return Promise.race([work, cut]).finally(() => {
     clearTimeout(timer);
     clearTimeout(grace);
@@ -805,9 +821,21 @@ export function holdTunnel(opened) {
 
 // The refusal of a call on a target while the check of its shared connection fails.
 const TUNNEL_DOWN = 'the connection to this target is down';
+// The reason of the refusal of a call to a target that the owner is connecting again with ksproxy reconnect: the record of
+// the target says connecting, or the reconnect began while the call waited for the reviewer.
+export const CONNECTING_WHY = 'this target is being connected again by the owner; try again in a moment';
+// The refusal of a call on a target that is being connected again: the text for the agent, the short reason and the reason
+// of the audit entry. refuse is the function of the caller that audits a refusal and returns its answer.
+function refuseConnecting(refuse, word, name) {
+  return refuse(callRefusal(CONNECTING_WHY, word, name).text, 'target reconnecting', CONNECTING_WHY);
+}
+
+const RECONNECTED = 'the target was connected again during the call';
 
 // One brokered call inside ksproxy start, as the call server hands it over: the target comes from start's own
 // list of opened targets, never from session.json. Every refusal is audited here; an error is a refusal with a fixed text.
+// The entry of an open target in calls may hold running, the Set of its calls in flight, and cut, an AbortController that
+// a reconnect of the target aborts: a call it ends while it runs is a failed call with the reason RECONNECTED.
 export async function answerCall(request, {
   calls, session, env, signal, review, stderr,
 }) {
@@ -837,6 +865,8 @@ export async function answerCall(request, {
 
   const open = calls.get(`${kindObject.key}:${name}`);
   if (open === undefined) return refuse(callRefusal(CALL_FAILED.notOpen, word, name).text, 'target not open', CALL_FAILED.notOpen);
+  // The entry of a target that a reconnect is connecting again is { connecting: true }: the call is refused at once.
+  if (open.connecting === true) return refuseConnecting(refuse, word, name);
   const problem = detailProblem(tool, input);
   if (problem !== null) return refuse(problem, 'invalid arguments');
 
@@ -851,7 +881,13 @@ export async function answerCall(request, {
   const { decision, reviewed } = step;
   // The session can stop while the reviewer thinks: an approval that comes after the stop does not run the call.
   if (signal.aborted) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session stopped', 'the session stopped before the call ran');
+  // A reconnect cut the entry while the reviewer was asked: the entry is being closed, and the call does not run on it.
+  if (open.cut?.signal.aborted === true) return refuseConnecting(refuse, word, name);
   if (tunnelControl(open.opened)?.down === true) return refuse(callRefusal(TUNNEL_DOWN, word, name).text, 'target down', TUNNEL_DOWN);
+  // A target whose server refused its credential: the fixed text of refusedText, with its reason in the audit, and
+  // nothing is sent.
+  const refused = kindObject.refusedReason?.(open.opened) ?? null;
+  if (refused !== null) return refuse(callRefusal(refusedText(name), word, name).text, 'target down', refused);
 
   // A program can print its own environment: every secret value of the target, and every form of one that the kind
   // gives, is hidden before the cut, and the end of a stream that did not end on its own, where one can be cut, is
@@ -860,6 +896,7 @@ export async function answerCall(request, {
   const visible = visibleLimit(open.target);
   const started = Date.now();
   let values;
+  let maxBytes;
   let result;
   // The listener of a tunnel accepts connections only while the call runs.
   const release = holdTunnel(open.opened);
@@ -867,17 +904,21 @@ export async function answerCall(request, {
     values = hiddenTexts(kindObject, open);
     // Everything that can fail before the run is worked out before the call_start, so that a call_start always
     // stands for a call that runs.
-    const maxBytes = readLimit(visible, values);
+    maxBytes = readLimit(visible, values);
     auditStart(env, entry, decision, reviewed, stderr);
     result = await performWithin(kindObject, open, decision, {
-      env, timeoutMs: request.timeoutSeconds * 1000, maxBytes, signal, input,
+      env, timeoutMs: request.timeoutSeconds * 1000, maxBytes, signal: open.cut === undefined ? signal : AbortSignal.any([signal, open.cut.signal]), input,
     });
   } catch {
     return failed();
   } finally {
     release();
   }
-  if (result === STOPPED) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session stopped', 'the session stopped during the call');
+  if (result === STOPPED) {
+    if (signal.aborted) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session stopped', 'the session stopped during the call');
+    // Not the stop of the session: the cut of a reconnect.
+    return refuse(callRefusal(CALL_FAILED.failed, word, name).text, 'target reconnected', RECONNECTED);
+  }
   if (!validResult(result)) return failed();
   const timedOut = result.timedOut === true;
   audit(env, {
@@ -896,7 +937,12 @@ export async function answerCall(request, {
   const ran = { exitCode: result.exitCode, timedOut, spawnError: null };
   try {
     const ended = !timedOut && result.cutOff !== true && result.truncated !== true;
-    const streams = fitStreams(result, fitOf(values, session, env, { visible, ended, counted: false }));
+    // The hidden texts are read again now that perform came back: a kind may have got one during the call, such as a
+    // token renewed for it. The read limit stays the one the call was given.
+    const now = [...new Set([...values, ...hiddenTexts(kindObject, open)])];
+    const streams = fitStreams(result, fitOf(now, session, env, {
+      visible, ended, counted: false, limit: maxBytes,
+    }));
     const answerWithin = (limit) => ({
       text: streamsText(ran, streams, limit, kindObject, request.timeoutSeconds),
       isError: timedOut || result.exitCode !== 0,

@@ -198,27 +198,38 @@ export function exportTools(target, byName, hidden) {
 // The text of mcp-tools.json for the opened targets, in list order: the session's pid and start time, then each
 // exported tool with its target, its server name, the target's time limit and its definition, within SESSION_BUDGET
 // bytes of definitions. The first definition that does not fit ends the list; each target that lost tools is told
-// through cut(entry, count). Gives null when no target is open.
-export function toolsFileText(entries, { pid, processStartedAt }, cut) {
+// through cut(entry, count). Gives null when no target is open. An entry for which keeps(entry) is true gives the items
+// of its live.exported whose tool is in its live.toolNames, the tools it has, and is never cut; their bytes are counted
+// first, and every other entry is cut from its full live.exported, in list order, to what they leave of the budget.
+// Without keeps, no entry keeps its list.
+export function toolsFileText(entries, { pid, processStartedAt }, cut, { keeps = () => false } = {}) {
   if (entries.length === 0) return null;
+  const listOf = (entry) => {
+    if (!keeps(entry)) return entry.live.exported;
+    const names = new Set(entry.live.toolNames);
+    return entry.live.exported.filter((item) => names.has(item.tool));
+  };
+  const bytesOf = (item) => Buffer.byteLength(JSON.stringify(item.definition));
   const tools = [];
-  let used = 0;
+  let used = entries.filter(keeps).reduce((sum, entry) => listOf(entry).reduce((total, item) => total + bytesOf(item), sum), 0);
   let full = false;
   for (const entry of entries) {
-    const { exported } = entry.live;
+    const list = listOf(entry);
     let kept = 0;
-    for (const item of exported) {
-      used += Buffer.byteLength(JSON.stringify(item.definition));
-      if (full || used > SESSION_BUDGET) {
-        full = true;
-        break;
+    for (const item of list) {
+      if (!keeps(entry)) {
+        used += bytesOf(item);
+        if (full || used > SESSION_BUDGET) {
+          full = true;
+          break;
+        }
       }
       tools.push({
         target: entry.target.name, tool: item.tool, timeoutSeconds: entry.target.timeoutSeconds, definition: item.definition,
       });
       kept += 1;
     }
-    if (kept < exported.length) cut(entry, exported.length - kept);
+    if (kept < list.length) cut(entry, list.length - kept);
   }
   return `${JSON.stringify({
     version: 1, pid, processStartedAt, tools,

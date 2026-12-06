@@ -44,7 +44,7 @@ test('the list holds echo after the three built-in kinds and the lookups find it
 
 test('an inventory with an echo entry validates and a bad one is refused with a message that names it', () => {
   const inventory = validateInventory({ echo: [{ name: 'x', description: 'd', allow: ['say *'] }] });
-  assert.deepEqual(Object.keys(inventory), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'mongodb', 'kafka', 'mcp', 'echo', 'reviewers', 'extraCaFiles']);
+  assert.deepEqual(Object.keys(inventory), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'mongodb', 'kafka', 'mcp', 'echo', 'reviewers', 'extraCaFiles', 'secrets']);
   assert.deepEqual(inventory.echo, [{ kind: 'echo', name: 'x', description: 'd', allow: ['say *'] }]);
   assert.throws(() => validateInventory({ echo: [{ name: 'x', allow: 'nope' }] }), (err) => {
     assert.ok(err instanceof InventoryError);

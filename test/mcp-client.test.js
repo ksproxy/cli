@@ -96,7 +96,7 @@ test('modern: initialize is refused, server/discover finds the era, and every la
     result: { content: [{ type: 'text', text: 'called tool_2 with {"key":"SHOP-1"}' }], isError: false, resultType: 'complete' },
     truncated: false,
   });
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
   assert.deepEqual(await client.close(), { code: 0, signal: null });
 
   const got = server.got();
@@ -130,7 +130,7 @@ test('legacy: initialize gives the era, notifications/initialized follows, no re
   assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), {
     result: { content: [{ type: 'text', text: 'called tool_1 with {}' }], isError: false }, truncated: false,
   });
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
   await client.close();
   const got = server.got();
   assert.deepEqual(got.map((message) => message.method), ['initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'ping']);
@@ -226,7 +226,7 @@ test('notifications, answers to nothing and JSON that is not a message are read 
   ]);
   assert.equal(answer.result.isError, true);
   assert.equal(answer.truncated, false);
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
 });
 
 test('JSON-RPC errors are passed on with a number code and a text message, and an answer without a result is an error', async (t) => {
@@ -296,7 +296,7 @@ test('a line over maxMessageBytes is skipped up to its newline: the call in flig
 
 test('an oversize line that no call is waiting for is dropped, and a tools/list page over the limit throws', async (t) => {
   const { client } = await open(t, { floodOnPing: 300000 }, { maxMessageBytes: 200000 });
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
   assert.equal((await client.callTool('tool_1', {}, { timeoutMs: 10000 })).truncated, false);
   const { client: lists } = await open(t, { listAnswer: 'endless' }, { maxMessageBytes: 200000 });
   await assert.rejects(lists.listTools(), /^Error: the answer of the MCP server to tools\/list is larger than 200000 bytes$/);
@@ -319,7 +319,7 @@ test('calls run one at a time, a ping does not wait for them, and a call whose l
   const stopped = new AbortController();
   const dropped = client.callTool('tool_3', {}, { timeoutMs: 10000, signal: stopped.signal });
   stopped.abort();
-  assert.equal(await client.ping(), true);
+  assert.equal(await client.ping(), 'up');
   assert.equal(callsOf(server).length, 1);
   assert.deepEqual(await late, { timedOut: true });
   assert.deepEqual(await dropped, { timedOut: true });
@@ -352,7 +352,7 @@ test('the signal ends a call as timed out; a signal already aborted sends nothin
   assert.deepEqual(await pending, { timedOut: true });
   await waitFor(() => cancelsOf(server).length === 1, 'the cancel');
   assert.deepEqual(await client.callTool('tool_2', {}, { signal: AbortSignal.abort() }), { timedOut: true });
-  assert.equal(await client.ping({ signal: AbortSignal.abort() }), false);
+  assert.equal(await client.ping({ signal: AbortSignal.abort() }), 'down');
   await assert.rejects(client.listTools({ signal: AbortSignal.abort() }), /^Error: the wait for tools\/list was stopped$/);
   assert.equal(callsOf(server).length, 1);
   assert.equal(server.got().filter((message) => message.method === 'ping').length, 0);
@@ -360,7 +360,7 @@ test('the signal ends a call as timed out; a signal already aborted sends nothin
 
 test('a ping answered with an error still shows the server is there', async (t) => {
   const { client } = await open(t, { pingError: true });
-  assert.equal(await client.ping({ signal: AbortSignal.timeout(10000) }), true);
+  assert.equal(await client.ping({ signal: AbortSignal.timeout(10000) }), 'up');
 });
 
 test('limitMs ends a slow start and stops the program, which was still running', async () => {
@@ -419,7 +419,7 @@ test('a server that exits during a call ends it; later calls, pings and lists se
   assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), { ended: { code: 3, signal: null } });
   assert.deepEqual(ends, [{ code: 3, signal: null }]);
   assert.deepEqual(await client.callTool('tool_1', {}, { timeoutMs: 10000 }), { ended: { code: 3, signal: null } });
-  assert.equal(await client.ping(), false);
+  assert.equal(await client.ping(), 'down');
   await assert.rejects(client.listTools(), /^Error: the MCP server stopped \(exit 3\)$/);
   const late = await new Promise((resolve) => {
     client.onEnd(resolve);

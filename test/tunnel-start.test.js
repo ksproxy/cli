@@ -15,6 +15,7 @@ import {
 import {
   JUMP, auditEntries, doctorOf, entry, noChildLeft as sharedNoChildLeft, pidsOf, refused, said, tnlSockets, writeProject,
 } from './tunnel-helpers.js';
+import { tempDir } from './temp.js';
 
 // A real start, and a real doctor, of targets with a route, through the fake ssh in stream mode, with stand-in
 // kinds: tvs takes the stream (tunnel.connect), tvl connects to a loopback listener (tunnel.host and tunnel.port),
@@ -83,7 +84,7 @@ async function tunnelWorld({
 // (the last address of a nested command), exec for an ssh call, and KIND EVENT NAME for a hook of a stand-in.
 function events(w) {
   if (!fs.existsSync(w.log)) return [];
-  return fs.readFileSync(w.log, 'utf8').trim().split('\n').map((line) => {
+  return fs.readFileSync(w.log, 'utf8').trim().split('\n').filter(Boolean).map((line) => {
     const item = JSON.parse(line);
     if (!Array.isArray(item)) return `${item.kind} ${item.event} ${item.name}`;
     if (item[0] === '-F' && item[1] === '/dev/null') {
@@ -96,6 +97,15 @@ function events(w) {
   });
 }
 const tunnelEvents = (w) => events(w).filter((e) => !e.endsWith('web1.example.com') && e !== 'exec');
+
+test('the log reader gives nothing for a log that is made but still empty', () => {
+  const log = path.join(tempDir('ksp-logread-'), 'ssh.log');
+  fs.writeFileSync(log, '');
+  assert.deepEqual(events({ log }), []);
+  fs.appendFileSync(log, `${JSON.stringify(['-M', 'bastion1'])}\n`);
+  assert.deepEqual(events({ log }), ['master bastion1']);
+});
+
 const streamArgs = (w) => fs.readFileSync(w.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   .filter((item) => Array.isArray(item) && item[0] === '-F' && item[1] === '/dev/null');
 
@@ -280,14 +290,14 @@ test('a dead shared connection makes its targets DOWN, a call on one fails clean
     // The health loop checks the targets one after another: it checks the shared connection, then asks the kind. When
     // the socket goes, at most one target is between its check and its probe, so at most one DOWN line carries the
     // kind's own text; the other carries the text of the lost connection.
-    const gone = tunnelGoneText('bastion1');
+    const gone = (name) => tunnelGoneText('bastion1', name);
     const downs = said(w, 'target_down');
     assert.equal(downs.length, 2);
     // The target in flight gets its line first, so the lines come in either order: each is found by its name.
     const [ofA, ofB] = ['a ', 'b '].map((name) => downs.find((line) => line.startsWith(name)));
-    assert.ok(ofA === `a ${gone}` || ofA === 'a tvs is not answering', String(ofA));
-    assert.ok(ofB === `b ${gone}` || ofB === 'b tvl is not answering', String(ofB));
-    assert.ok(downs.includes(`a ${gone}`) || downs.includes(`b ${gone}`), 'at least one line names the lost connection');
+    assert.ok(ofA === `a ${gone('a')}` || ofA === 'a tvs is not answering', String(ofA));
+    assert.ok(ofB === `b ${gone('b')}` || ofB === 'b tvl is not answering', String(ofB));
+    assert.ok(downs.includes(`a ${gone('a')}`) || downs.includes(`b ${gone('b')}`), 'at least one line names the lost connection');
     const refusal = 'the connection to this target is down';
     for (const [tool, name] of [['tvs_read', 'a'], ['tvl_read', 'b']]) {
       const refused = { text: `REFUSED (${tool.slice(0, 3)} ${name}): ${refusal}`, isError: true };
@@ -331,7 +341,7 @@ test('a shared connection whose check fails once comes back: DOWN, then UP, and 
     fs.writeFileSync(failOnce, 'bastion1');
     await waitFor(() => said(w, 'target_recovered').length === 1, 10000, 'the UP line');
     assert.equal(fs.existsSync(failOnce), false, 'the fake failed one check');
-    assert.deepEqual(said(w, 'target_down'), [`b ${tunnelGoneText('bastion1')}`]);
+    assert.deepEqual(said(w, 'target_down'), [`b ${tunnelGoneText('bastion1', 'b')}`]);
     assert.deepEqual(said(w, 'target_recovered'), [`b ${listenerKind.backMessage}`]);
     const lines = run.proc.stderr.text;
     assert.ok(lines.indexOf('DOWN') < lines.lastIndexOf('UP'), 'the DOWN line comes before the UP line');
@@ -497,4 +507,45 @@ test('doctor says each socket path message once for an ssh target and a tunnelle
   assert.match(lines[0], /socket path too long \(84 bytes, limit 83\).*ssh-web1/);
   assert.match(lines[1], /socket path too long \(88 bytes, limit 83\)/);
   assert.equal(new Set(lines).size, 2);
+});
+
+test('identityFile and options: the shared connection opens with them, a missing key skips the targets behind it, nothing reaches the agent', async () => {
+  const placeholder = await tunnelWorld();
+  const key = path.join(placeholder.base, 'shop_key');
+  const gone = path.join(placeholder.base, 'gone_key');
+  fs.writeFileSync(key, 'not a key\n');
+  const withKey = { host: 'bastion1', identityFile: key, options: ['Port=2299'] };
+  const w = await tunnelWorld({
+    tvs: [entry('a', withKey), entry('c', { host: 'bastion2', identityFile: gone })],
+    tvl: [entry('b', { ...withKey, jumps: [JUMP] })],
+  });
+  const run = launch(w, { all: true });
+  await ready(run);
+  try {
+    assert.deepEqual(said(w, 'target_skipped'), [`c identity file not found: ${gone}`]);
+    const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
+    assert.deepEqual(session.targets.map((t) => t.name), ['web1', 'a', 'b']);
+    const opened = fs.readFileSync(w.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+      .filter((item) => Array.isArray(item) && item.includes('-M') && item.at(-1) !== 'web1.example.com');
+    assert.equal(opened.length, 1);
+    assert.deepEqual(opened[0].slice(9, 15), ['-o', 'Port=2299', '-i', key, '-o', 'IdentitiesOnly=yes']);
+    assert.equal(opened[0].at(-1), 'bastion1');
+    // A stream ssh uses only the socket.
+    for (const argv of streamArgs(w)) assert.equal(argv.includes(key) || argv.includes('Port=2299'), false);
+    const files = fs.readdirSync(w.sessionDir, { withFileTypes: true }).filter((item) => item.isFile())
+      .map((item) => fs.readFileSync(path.join(w.sessionDir, item.name), 'utf8'));
+    const texts = [...files, (await callTool('list_targets', {}, w.env)).text];
+    for (const text of texts) {
+      for (const part of ['shop_key', 'gone_key', 'Port=2299', 'IdentitiesOnly=yes']) assert.ok(!text.includes(part), `${part} in ${text}`);
+    }
+  } finally {
+    await stopWith(run);
+  }
+  await noChildLeft(w);
+  delete w.env[PROJECT_KEY];
+  writeProject(w, 'shop', { tvs: [entry('a', withKey), entry('c', { host: 'bastion2', identityFile: gone })] });
+  const r = await doctorOf(w, ['--project', 'shop']);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /tvs +a +OK +PONG$/m);
+  assert.ok(r.out.includes(`the first server bastion2 failed: identity file not found: ${gone}`), r.out);
 });

@@ -55,11 +55,12 @@ The README has the short version. This page lists the inventory fields that ever
 
 | Field | Rule |
 |---|---|
-| top level | An object with optional `ssh`, `kubernetes`, `local` and service-kind arrays (see [SERVICES.md](SERVICES.md)), `mcp` (see [kinds/mcp.md](kinds/mcp.md)), `reviewers`, and `extraCaFiles` (see [SERVICES.md](SERVICES.md#trusting-a-proxys-ca)). |
+| top level | An object with optional `ssh`, `kubernetes`, `local` and service-kind arrays (see [SERVICES.md](SERVICES.md)), `mcp` (see [kinds/mcp.md](kinds/mcp.md)), `reviewers`, `extraCaFiles` (see [SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), and `secrets` (see [SECRETS.md](SECRETS.md)). |
 | `reviewers`, `review` (optional) | Model review of commands no rule matches. See [MODEL-REVIEW.md](MODEL-REVIEW.md). |
-| `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, unique within its kind. |
+| `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, used once in one inventory file, whatever the kind. A second target with the name of one that comes first (in the order of the kinds, then of the file) is refused: `postgres "web1": name: duplicate name: "ssh" already has a target of this name`. Two inventory files may use the same name. |
 | `description` (optional) | A string shown in the selection list and to the agent. |
 | `maxOutputKiB` (optional) | Any kind of target. The output limit of each of the two streams of a call, in KiB: an integer from 256 to 4096. Without it the limit is 256 KiB. It only raises the limit for this target; `list_targets` and `AGENT.md` show it when it is not 256. The agent cannot ask for more. A cut stream says about how much was cut in a line right after the exit code, and a stream of an ssh, kubectl or local command, which is read to its end, also shows its last 16 KiB within the limit; see [SERVICES.md](SERVICES.md#what-every-service-kind-has-in-common) for the service kinds. |
+| `fileRoots` (optional) | Any kind of target. A list of absolute or `~/` folders that a command of this target may read data files from; `~/` is expanded, and an empty list is valid. Today only kubectl `create configmap` with `--from-file` reads from it (see [the Kubernetes command gate](kinds/kubernetes.md#the-kubernetes-command-gate)). On every other kind the key is accepted and checked, and nothing reads from it yet. It is not `manifestRoots`: `fileRoots` never opens `-f`, and `manifestRoots` never opens `--from-file`. |
 | `allow` | An array of rule strings, or the string `"any"`. Missing means an empty list, which refuses everything. `start` warns for each selected target with an empty list; the warning is printed before the target is opened, even if the target is then skipped. `"any"` is an error for `local`, `command`, `postgres`, `mysql`, `mongodb`, `kafka` and `mcp` targets (and ssh targets with `jumps`); on ssh the command is sent as written. |
 
 The fields of one kind are on its page: [ssh](kinds/ssh.md#the-fields), [kubernetes](kinds/kubernetes.md#the-fields), [local](kinds/local.md#the-fields), [mcp](kinds/mcp.md#adding-a-server), and the service kinds listed in [SERVICES.md](SERVICES.md).
@@ -68,7 +69,7 @@ The fields of one kind are on its page: [ssh](kinds/ssh.md#the-fields), [kuberne
 
 - **State folder.** State is kept in `~/.ksproxy` (override: `KSPROXY_STATE_DIR`). Directories are created 0700 and files 0600. What is in it: [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
 - **Keep that path short.** Unix socket paths are limited in length. `start` fails with a clear message if one would exceed 100 bytes, or 83 bytes for the socket of an ssh connection or a cluster tunnel, because ssh first creates that socket under a name 17 bytes longer.
-- **Programs.** `ssh` and `kubectl` are found on `PATH`; `KSPROXY_SSH` and `KSPROXY_KUBECTL` override them with absolute paths. `KSPROXY_PSQL`, `KSPROXY_MYSQL`, `KSPROXY_SQLITE3` and `KSPROXY_MONGOSH` do the same for the database clients.
+- **Programs.** `ssh` and `kubectl` are found on `PATH`; `KSPROXY_SSH` and `KSPROXY_KUBECTL` override them with absolute paths. `KSPROXY_PSQL`, `KSPROXY_MYSQL`, `KSPROXY_SQLITE3` and `KSPROXY_MONGOSH` do the same for the database clients. `KSPROXY_SECURITY` and `KSPROXY_SECRET_TOOL` do the same for `security` and `secret-tool`, the keychain programs of the store (see [SECRETS.md](SECRETS.md#how-the-store-is-unlocked)).
 
 ## Rule tokens
 

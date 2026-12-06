@@ -77,8 +77,10 @@ function answerLine(answer) {
 
 // The server writes the answer and closes the connection itself once it is sent, without waiting for the client
 // to close its side; a client that does not read the answer is dropped waitMs later. So no connection that has
-// had its answer keeps a place among the MAX_CONNECTIONS.
+// had its answer keeps a place among the MAX_CONNECTIONS. A connection that is already destroyed (a stop, or a client
+// that left) gets nothing and starts no timer.
 export function sendAndClose(conn, line, waitMs) {
+  if (conn.destroyed) return;
   const drop = setTimeout(() => conn.destroy(), waitMs);
   conn.on('close', () => clearTimeout(drop));
   conn.end(line, () => conn.destroy());

@@ -137,8 +137,7 @@ test('otherSecretFiles keeps what secretFiles of each kind gives for the other f
   writeInventory(w, 'shop', { kubernetes: [{ kubeconfig: '/k/own.yaml' }] });
   const inventories = otherInventories(withProject(w.env, 'shop'));
   assert.deepEqual(otherSecretFiles(inventories), ['/k/a.yaml', path.join(os.homedir(), 'k', 'b.yaml'), '/k/c.properties']);
-  const own = { kubernetes: [{ kubeconfig: '/k/own.yaml' }], kafka: [], extraCaFiles: [] };
-  for (const kind of ['ssh', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb']) own[kind] = [];
+  const own = validateInventory({ kubernetes: [{ name: 'own', kubeconfig: '/k/own.yaml', proxyPort: 8031, allow: ['get ...'] }] });
   assert.deepEqual(everySecretFile(own, inventories), {
     files: ['/k/own.yaml', '/k/a.yaml', path.join(os.homedir(), 'k', 'b.yaml'), '/k/c.properties'], problem: null,
   });
@@ -152,8 +151,7 @@ test('a secret file named only in projects/default.json is in everySecretFile, f
   writeInventory(w, null, { ssh: [web1] });
   writeInventory(w, 'default', { kubernetes: [{ name: 'old', kubeconfig: '/k/old-default.yaml', proxyPort: 8021, allow: ['get ...'] }] });
   writeInventory(w, 'shop', { ssh: [web1] });
-  const own = { extraCaFiles: [] };
-  for (const kind of ['ssh', 'kubernetes', 'kafka', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb']) own[kind] = [];
+  const own = validateInventory({});
   for (const env of [w.env, withProject(w.env, 'shop'), withProject(w.env, 'default')]) {
     assert.deepEqual(everySecretFile(own, otherInventories(env)), { files: ['/k/old-default.yaml'], problem: null });
   }

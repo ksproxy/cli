@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isObject } from './checks.js';
+import {
+  credentialVariables, loadInventory, routeKeyFiles, validateInventory,
+} from './inventory.js';
 import { KINDS, secretFilesOf } from './kinds/index.js';
+import { knownHostsFiles } from './kinds/ssh/master.js';
 import {
   PROJECT_DEFAULT, PROJECT_RE, expandHome, inventoryPath, projectOf, projectsDir, rootStateDir, sessionDir as sessionDirOf,
   withProject,
@@ -48,6 +52,17 @@ export function liveSessions(env) {
 // file, or the projects folder, that exists but cannot be read or is not JSON; the files after it are not read. reason is
 // what readLimitedFile says of that file, is not a regular file or is larger than 4 MiB, else null.
 export function otherInventories(env) {
+  return readOthers(env, true);
+}
+
+// Every other inventory file that can be read and is JSON, as otherInventories reads them, with a file that cannot be
+// read or is not JSON skipped and the files after it still read: { where, raw } each. Nothing of a skipped file is kept.
+export function readableInventories(env) {
+  return readOthers(env, false).others;
+}
+
+// The reading of otherInventories, which stops at the first file that cannot be read when stopAtFirst is true.
+function readOthers(env, stopAtFirst) {
   const own = projectOf(env);
   const folder = projectsDir(env);
   let names = [];
@@ -55,7 +70,8 @@ export function otherInventories(env) {
     names = fs.readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length))
       .filter((name) => PROJECT_RE.test(name)).sort();
   } catch (err) {
-    if (!NO_FOLDER.includes(err.code)) return { others: [], unreadable: folder, reason: null };
+    // When the reading goes on past a bad file, a projects folder that cannot be listed holds no file to read.
+    if (!NO_FOLDER.includes(err.code) && stopAtFirst) return { others: [], unreadable: folder, reason: null };
   }
   const others = [];
   for (const project of [null, ...names]) {
@@ -65,12 +81,28 @@ export function otherInventories(env) {
     try {
       raw = JSON.parse(readLimitedFile(file).toString('utf8'));
     } catch (err) {
-      if (err.code === 'ENOENT') continue;
+      if (err.code === 'ENOENT' || !stopAtFirst) continue;
       return { others, unreadable: file, reason: err instanceof FileProblem ? err.message : null };
     }
     others.push({ where: whereOf(project), raw });
   }
   return { others, unreadable: null, reason: null };
+}
+
+// The credential variables that every valid inventory file names: the file of env's own project, read as loadInventory
+// reads it, then the others, each checked as loadInventory checks it. inventories is what otherInventories gave for env;
+// when it stopped at a file that cannot be read, every other file is read again with readableInventories. A file that
+// cannot be read, is not JSON or is not a valid inventory names none, and the files after it are still read. A
+// credential command and a keychain program never get any of these variables, of this project or of another one.
+export function everyCredential(env, inventories = otherInventories(env)) {
+  const readable = inventories.unreadable === null ? inventories.others : readableInventories(env);
+  return [{ raw: null }, ...readable].flatMap(({ raw }) => {
+    try {
+      return credentialVariables(raw === null ? loadInventory(inventoryPath(env)) : validateInventory(raw));
+    } catch {
+      return [];
+    }
+  });
 }
 
 // The entries of one kind in an inventory read as JSON: the objects in its list, or none.
@@ -109,28 +141,37 @@ function extraCaFilesOf(raw) {
   return Array.isArray(list) ? list : [];
 }
 
+// The key file that the tunnel of a raw entry names, whatever it is, and the known hosts files of its options, or none.
+const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
+  ? [entry.tunnel.identityFile, ...knownHostsFiles(entry.tunnel.options)] : []);
+
 // The files that local targets may never reach in the other inventory files: what secretFiles of each kind gives for
-// its entries there, then the extra CA files of each file, each kept when it is a text that is an absolute path once a
-// leading ~ is expanded, and normalised. A CA file is kept from them since a local target that could replace it could
-// read the traffic of every TLS target.
+// its entries there, then tunnelKeyOf of the entries of every kind, then the extra CA files of each file, each
+// kept when it is a text that is an absolute path once a leading ~ is expanded, normalised, and kept once. A CA file is
+// kept from them since a local target that could replace it could read the traffic of every TLS target.
 export function otherSecretFiles(inventories) {
-  return [
+  return [...new Set([
     ...KINDS.flatMap((kind) => (kind.secretFiles === undefined ? []
       : inventories.others.flatMap(({ raw }) => kind.secretFiles(entriesOf(raw, kind.key))))),
+    ...KINDS.flatMap((kind) => inventories.others.flatMap(({ raw }) => entriesOf(raw, kind.key).flatMap(tunnelKeyOf))),
     ...inventories.others.flatMap(({ raw }) => extraCaFilesOf(raw)),
   ].filter((file) => typeof file === 'string').map(expandHome).filter((file) => path.isAbsolute(file))
-    .map((file) => path.resolve(file));
+    .map((file) => path.resolve(file)))];
 }
 
 // The end of a refusal for a file that could not be read: the reason readLimitedFile gave after a colon, or nothing.
 const reasonOf = ({ reason }) => (reason === null ? '' : `: ${reason}`);
 
-// The files that local targets may never reach: those of this command's inventory, its extra CA files, then those of
-// every other inventory file. problem says why no local target may open, when another file could not be read, else it
-// is null.
+// The files that local targets may never reach: those of this command's inventory (secretFiles of each kind, then the
+// key and known hosts files of its service tunnels, routeKeyFiles, which throws for an inventory that validateInventory
+// did not give), its extra CA files, then those of every other inventory file. problem says why no local target may
+// open, when another file could not be read, else it is null.
 export function everySecretFile(inventory, inventories) {
   return {
-    files: [...secretFilesOf(inventory), ...inventory.extraCaFiles.map((entry) => entry.path), ...otherSecretFiles(inventories)],
+    files: [
+      ...secretFilesOf(inventory), ...routeKeyFiles(inventory), ...inventory.extraCaFiles.map((entry) => entry.path),
+      ...otherSecretFiles(inventories),
+    ],
     problem: inventories.unreadable === null ? null : `cannot read ${inventories.unreadable} to protect the files it names${reasonOf(inventories)}`,
   };
 }

@@ -123,6 +123,19 @@ test('validate: a local and a remote target, with their defaults', () => {
     url: 'http://localhost/mcp', login: 'basic', userEnv: 'JIRA_USER', tokenEnv: 'JIRA_TOKEN',
   });
   assert.deepEqual([basic.login, basic.userEnv, basic.tokenEnv], ['basic', 'JIRA_USER', 'JIRA_TOKEN']);
+  // A browser login: no token variables, the scopes and the port as given, else null; the other logins have neither key.
+  const oauth = validated({ url: 'https://mcp.example.com/mcp', login: 'oauth' });
+  assert.deepEqual(oauth, {
+    kind: 'mcp', name: 'jira', description: '', allow: oauth.allow, arguments: {}, timeoutSeconds: 60,
+    url: 'https://mcp.example.com/mcp', login: 'oauth', tokenEnv: null, userEnv: null, scopes: null, callbackPort: null,
+  });
+  const scoped = validated({
+    url: 'https://mcp.example.com/mcp', login: 'oauth', scopes: ['user:read', 'dns.read', 'a'.repeat(128)], callbackPort: 8765,
+  });
+  assert.deepEqual([scoped.scopes, scoped.callbackPort], [['user:read', 'dns.read', 'a'.repeat(128)], 8765]);
+  assert.deepEqual(validated({ url: 'https://mcp.example.com/mcp', login: 'oauth', scopes: Array.from({ length: 64 }, (_, i) => `s${i}`), callbackPort: 1024 }).callbackPort, 1024);
+  assert.equal(validated({ url: 'https://mcp.example.com/mcp', login: 'oauth', callbackPort: 65535 }).callbackPort, 65535);
+  assert.equal(Object.hasOwn(basic, 'scopes') || Object.hasOwn(basic, 'callbackPort'), false);
   assert.equal(validated({ url: 'http://[::1]:9/mcp' }).url, 'http://[::1]:9/mcp');
   const proto = validated({ command: ['server'], env: JSON.parse('{"__proto__": "x"}') });
   assert.ok(Object.hasOwn(proto.env, '__proto__'));
@@ -132,7 +145,7 @@ test('validate: every inventory error', () => {
   const refused = (entry, text) => assert.throws(
     () => validateInventory({ mcp: [{ name: 'jira', ...entry }] }),
     (err) => err instanceof InventoryError && err.message === `${W}: ${text}`,
-    text,
+    `${text} for ${JSON.stringify(entry)}`,
   );
   const words = 'command: must be a list of 1 to 50 words, the program and its arguments, each at most 1024 bytes and without control characters';
   refused({ command: ['x'], nope: 1 }, 'unknown key "nope"');
@@ -147,7 +160,7 @@ test('validate: every inventory error', () => {
   refused({ command: ['relative/x'] }, 'command[0]: program: must be an absolute path, a path that starts with "~/", or a program name of letters, digits and _ . + - that is looked up on PATH');
   refused({ command: ['npx', 'server'] }, 'command: npx runs server without an exact version; write the package as name@1.2.3 or @scope/name@1.2.3');
   refused({ command: ['/usr/local/bin/uvx', 'mcp-atlassian'] }, 'command: uvx runs mcp-atlassian without an exact version; write name@1.2.3, or --from \'name==1.2.3\' and the command');
-  for (const key of ['login', 'tokenEnv', 'userEnv']) refused({ command: ['x'], [key]: 'X' }, `${key}: is only for a remote MCP server (url)`);
+  for (const key of ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort']) refused({ command: ['x'], [key]: 'X' }, `${key}: is only for a remote MCP server (url)`);
   refused({ command: ['x'], env: [] }, 'env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}');
   refused({ command: ['x'], env: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`V${i}`, 'x'])) }, 'env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}');
   refused({ command: ['x'], env: { '1A': 'x' } }, 'env["1A"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit');
@@ -166,7 +179,23 @@ test('validate: every inventory error', () => {
   for (const bad of ['ftp://example.com', 'ws://example.com/mcp', 'file:///tmp/mcp']) refused({ url: bad }, 'url: must use http or https');
   for (const bad of ['https://u:p@example.com/mcp', 'https://u@example.com/mcp', 'https://example.com/mcp#x']) refused({ url: bad }, 'url: must not contain a user name, a password or a fragment');
   const url = 'https://api.example.com/mcp';
-  refused({ url, login: 'oauth' }, 'login: must be "none", "token" or "basic"');
+  refused({ url, login: 'password' }, 'login: must be "none", "token", "basic" or "oauth"');
+  // The browser login: its own fields, and the fields of the other logins that it does not use.
+  for (const key of ['tokenEnv', 'userEnv']) refused({ url, login: 'oauth', [key]: 'SHOP_VAR' }, `${key}: is not used with login "oauth"`);
+  const scopesText = 'scopes: must be a list of 1 to 64 scope names, each 1 to 128 characters without spaces, double quotes or backslashes';
+  for (const bad of [[], Array.from({ length: 65 }, (_, i) => `s${i}`), [''], ['a b'], ['a"b'], ['a\\b'], ['a\x7fb'], ['é'], ['x'.repeat(129)], 'x', [1], null, ['user:read', 'a\tb']]) {
+    refused({ url, login: 'oauth', scopes: bad }, scopesText);
+  }
+  for (const bad of [80, 1023, 65536, '8765', 1.5, null]) refused({ url, login: 'oauth', callbackPort: bad }, 'callbackPort: must be an integer from 1024 to 65535');
+  // Two mistakes at once: the first check of the order names it.
+  refused({ url, login: 'oauth', tokenEnv: 'X_VAR', scopes: [] }, 'tokenEnv: is not used with login "oauth"');
+  refused({ url, login: 'oauth', scopes: [], callbackPort: 80 }, scopesText);
+  for (const key of ['scopes', 'callbackPort']) {
+    const value = key === 'scopes' ? ['user:read'] : 8765;
+    refused({ url, [key]: value }, `${key}: goes only with login "oauth"`);
+    refused({ url, login: 'token', tokenEnv: 'GH_TOKEN', [key]: value }, `${key}: goes only with login "oauth"`);
+    refused({ url, login: 'basic', userEnv: 'U_VAR', tokenEnv: 'GH_TOKEN', [key]: value }, `${key}: goes only with login "oauth"`);
+  }
   refused({ url, login: 'token' }, 'login "token" needs tokenEnv');
   refused({ url, login: 'basic', userEnv: 'U_VAR' }, 'login "basic" needs tokenEnv');
   refused({ url, tokenEnv: 'GH_TOKEN' }, 'tokenEnv needs login "token" or "basic"');
@@ -220,6 +249,24 @@ test('the names, the secrets, their hidden forms, the warnings and the agent not
   assert.deepEqual(mcp.secrets({ ...remote, login: 'none', tokenEnv: null, userEnv: null }), { env: [], files: [] });
   assert.deepEqual(mcp.hiddenForms(remote, { JIRA_USER: 'someone', JIRA_TOKEN: 'tok-123456' }), [Buffer.from('someone:tok-123456').toString('base64')]);
   assert.deepEqual(mcp.ruleWarnings(remote), []);
+
+  // A browser login: no token variables, and the record holds the login and its scopes, nothing of the login itself.
+  const browser = validated({ url: 'https://mcp.example.com/mcp', login: 'oauth', scopes: ['user:read'], callbackPort: 8765 });
+  assert.equal(mcp.openingMessage(browser), 'https://mcp.example.com/mcp, browser login');
+  assert.deepEqual(mcp.secrets(browser), { env: [], files: [] });
+  assert.deepEqual(mcp.record({ target: browser, live: { toolNames: [] } }), {
+    kind: 'mcp',
+    name: 'jira',
+    description: '',
+    allow: ['get_issue'],
+    url: 'https://mcp.example.com/mcp',
+    login: 'oauth',
+    scopes: ['user:read'],
+    arguments: {},
+    timeoutSeconds: 60,
+    tools: [],
+    state: 'up',
+  });
 
   const recorded = {
     ...mcp.record({ target: local, live: { toolNames: ['get_issue'] } }), arguments: { cloudId: 'c1' },
@@ -615,7 +662,7 @@ function fakeHttp(behaviour = {}) {
     },
     ping: async () => {
       calls.push({ ping: true });
-      return behaviour.ping ?? true;
+      return behaviour.ping ?? 'up';
     },
     onEnd: () => {},
     close: async () => {
@@ -671,7 +718,7 @@ test('url targets: the connect gets the URL, the token header and the limits; ca
     assert.deepEqual(await perform(outcome), { exitCode: 1, stdout: '', stderr });
   }
   assert.equal(await mcp.probe(target, { opened }), 'up');
-  fake.client.ping = async () => false;
+  fake.client.ping = async () => 'down';
   assert.equal(await mcp.probe(target, { opened }), 'down');
   assert.equal(mcp.downMessage(target, 'down', opened), 'the MCP server did not answer a ping');
   limits.pingEveryMs = 300000;
@@ -731,4 +778,166 @@ test('url targets: a secret that cannot go in a header, a failed connect and a f
   });
   const refused = await openWith(validated({ url: `http://127.0.0.1:${port}/mcp`, login: 'token', tokenEnv: 'GH_TOKEN' }), { secrets: { GH_TOKEN: SECRET } });
   assert.deepEqual(refused.said, ['the MCP server failed: the MCP server could not be reached for server/discover: the connection was refused']);
+});
+
+test('the limits of a browser login and the fetch of the kind', () => {
+  assert.deepEqual(
+    [limits.renewBeforeMs, limits.lockWaitMs, limits.lockStaleMs, limits.loginWaitMs],
+    [60000, 30000, 120000, 300000],
+  );
+  assert.equal(connectors.fetch, globalThis.fetch);
+});
+
+test('answerOf: a 403 for a missing scope names the scopes the server asks for, else more scopes', () => {
+  const at = {
+    maxBytes: 100000, seconds: 5, hidden: [SECRET], oauth: true,
+  };
+  const lacking = (scope) => answerOf({
+    httpError: { status: 403, retryAfter: null, challenge: { error: 'insufficient_scope', scope, resourceMetadata: null } },
+  }, at).stderr;
+  const asks = (what) => `the login does not allow this: the server asks for ${what}; add them to "scopes" and start again`;
+  assert.equal(lacking('dns.read dns.write'), asks('dns.read dns.write'));
+  assert.equal(lacking('  user:read   dns.read '), asks('user:read dns.read'));
+  const twenty = Array.from({ length: 20 }, (_, i) => `s${i}`);
+  assert.equal(lacking(twenty.join(' ')), asks(twenty.join(' ')));
+  for (const scope of [null, '', '   ', [...twenty, 's20'].join(' '), 'dns.read a\\b', 'x'.repeat(129), `${SECRET}"`]) {
+    assert.equal(lacking(scope), asks('more scopes'), String(scope));
+  }
+  assert.equal(lacking(`dns.read ${SECRET}`), asks('dns.read [hidden]'));
+  assert.deepEqual(answerOf({ httpError: { status: 403, retryAfter: null, challenge: null } }, at), {
+    exitCode: 1, stdout: '', stderr: 'the MCP server answered HTTP 403',
+  });
+  assert.deepEqual(answerOf({
+    httpError: { status: 401, retryAfter: null, challenge: { error: 'insufficient_scope', scope: 'dns.read', resourceMetadata: null } },
+  }, at).stderr, 'the MCP server answered HTTP 401');
+  assert.deepEqual(answerOf({
+    httpError: { status: 403, retryAfter: null, challenge: { error: 'invalid_token', scope: 'dns.read', resourceMetadata: null } },
+  }, at).stderr, 'the MCP server answered HTTP 403');
+});
+
+test('a 403 for a missing scope names the scopes only for an oauth login: every other login gets the HTTP status', async () => {
+  const lacking = { httpError: { status: 403, retryAfter: null, challenge: { error: 'insufficient_scope', scope: 'dns.read dns.write', resourceMetadata: null } } };
+  const at = { maxBytes: 100000, seconds: 5, hidden: [] };
+  for (const more of [{}, { oauth: false }]) {
+    assert.equal(answerOf(lacking, { ...at, ...more }).stderr, 'the MCP server answered HTTP 403');
+  }
+  assert.match(answerOf(lacking, { ...at, oauth: true }).stderr, /^the login does not allow this: the server asks for dns\.read dns\.write;/);
+  // Through perform: a token login and a none login keep the status; an open with a login object gets the scope text.
+  for (const [entry, secrets, login] of [
+    [{ login: 'token', tokenEnv: 'GH_TOKEN' }, { GH_TOKEN: SECRET }, undefined],
+    [{ login: 'none' }, {}, undefined],
+    [{ login: 'token', tokenEnv: 'GH_TOKEN' }, { GH_TOKEN: SECRET }, { ended: null }],
+  ]) {
+    const fake = fakeHttp({ call: lacking });
+    connectors.http = fake.connect;
+    const target = validated({ url: 'https://api.example.com/mcp', ...entry });
+    const { opened } = await openWith(target, { secrets });
+    if (login !== undefined) opened.live.login = login;
+    const { stderr } = await mcp.perform(target, {}, {
+      timeoutMs: 1000, maxBytes: 100000, signal: new AbortController().signal, input: { tool: 'get_issue', arguments: { issue_key: 'A-1' } }, opened,
+    });
+    if (login === undefined) assert.equal(stderr, 'the MCP server answered HTTP 403', entry.login);
+    else assert.match(stderr, /^the login does not allow this: the server asks for dns\.read dns\.write;/);
+  }
+});
+
+const REFUSED_TEXT = 'the target jira is not available: its login must be renewed by the owner';
+const TOKEN_REFUSED = 'the server refused the token';
+
+test('a refused target: probe says down without a ping, downMessage gives the reason, a call is not sent; hiddenNow is live.hidden', async () => {
+  const fake = fakeHttp();
+  connectors.http = fake.connect;
+  const target = validated({ url: 'https://api.example.com/mcp', login: 'token', tokenEnv: 'GH_TOKEN' });
+  const { opened } = await openWith(target, { secrets: { GH_TOKEN: SECRET } });
+  assert.equal(mcp.hiddenNow(opened), opened.live.hidden);
+  fake.client.ping = async () => assert.fail('pinged after the refusal');
+  fake.client.callTool = async () => assert.fail('a call sent after the refusal');
+  limits.pingEveryMs = 300000;
+  assert.equal(await mcp.probe(target, { opened }), 'up');
+  assert.equal(mcp.refusedReason(opened), null);
+  opened.live.refused = TOKEN_REFUSED;
+  assert.equal(mcp.refusedReason(opened), TOKEN_REFUSED);
+  assert.equal(await mcp.probe(target, { opened }), 'down');
+  assert.equal(mcp.downMessage(target, 'down', opened), TOKEN_REFUSED);
+  assert.deepEqual(await mcp.perform(target, {}, {
+    timeoutMs: 1000, maxBytes: 100, signal: new AbortController().signal, input: { tool: 'get_issue', arguments: { issue_key: 'A-1' } }, opened,
+  }), { exitCode: 1, stdout: '', stderr: REFUSED_TEXT });
+});
+
+test('a 401 whose renewal gave true but whose resend could not make its header: the call was sent and refused', { timeout: 30000 }, async (t) => {
+  const good = new Set(['T1']);
+  const server = await startHttpStandIn({
+    oauth: { authServer: 'http://127.0.0.1:9', accept: (token) => (good.has(token) ? 'ok' : 'refused') },
+  });
+  t.after(() => server.close());
+  let ended = false;
+  // The real engine, with a header and a renewal whose renewal ends the header between the 401 and the resend.
+  connectors.http = (options) => savedConnectors.http({
+    ...options,
+    headers: async () => {
+      if (ended) throw new Error('the header cannot be made');
+      return { authorization: 'Bearer T1' };
+    },
+    onUnauthorized: async () => {
+      ended = true;
+      return true;
+    },
+  });
+  const target = validated({
+    url: server.url, login: 'token', tokenEnv: 'GH_TOKEN', allow: ['tool_1'],
+  });
+  const { opened } = await openWith(target, { secrets: { GH_TOKEN: SECRET } });
+  good.clear();
+  const answer = await mcp.perform(target, {}, {
+    timeoutMs: 10000, maxBytes: 1000, signal: new AbortController().signal, input: { tool: 'tool_1', arguments: {} }, opened,
+  });
+  assert.deepEqual(answer, { exitCode: 1, stdout: '', stderr: REFUSED_TEXT });
+  assert.equal(opened.live.refused, TOKEN_REFUSED);
+  assert.equal(server.requests().filter((request) => request.message?.method === 'tools/call').length, 1);
+});
+
+test('a call while another call refuses the target: only a 401 or a header never made gives the fixed text', { timeout: 30000 }, async () => {
+  const fake = fakeHttp();
+  connectors.http = fake.connect;
+  const target = validated({ url: 'https://api.example.com/mcp', login: 'token', tokenEnv: 'GH_TOKEN' });
+  const { opened } = await openWith(target, { secrets: { GH_TOKEN: SECRET } });
+  const ctx = {
+    timeoutMs: 1000, maxBytes: 100, signal: new AbortController().signal, input: { tool: 'get_issue', arguments: { issue_key: 'A-1' } }, opened,
+  };
+  // While this call is under way, another call meets the refusal; then this call's own outcome comes.
+  const answer = async (outcome) => {
+    opened.live.refused = null;
+    fake.client.callTool = async () => {
+      opened.live.refused = TOKEN_REFUSED;
+      return outcome;
+    };
+    return mcp.perform(target, {}, ctx);
+  };
+  const failed = (stderr) => ({ exitCode: 1, stdout: '', stderr });
+  assert.deepEqual(await answer({ httpError: { status: 401, retryAfter: null, challenge: null } }), failed(REFUSED_TEXT));
+  assert.deepEqual(await answer({ unreachable: true, notSent: true }), failed(REFUSED_TEXT));
+  // Every other outcome keeps its own answer.
+  assert.deepEqual(await answer({ rpcError: { code: -32000, message: 'the issue is locked' } }), failed('the MCP server answered with an error: the issue is locked'));
+  assert.deepEqual(await answer({ httpError: { status: 500, retryAfter: null } }), failed('the MCP server answered HTTP 500'));
+  assert.deepEqual(await answer({ httpError: { status: 429, retryAfter: 30 } }), failed('the MCP server answered HTTP 429, retry after 30 seconds'));
+  assert.deepEqual(await answer({ httpError: { status: 403, retryAfter: null, challenge: null } }), failed('the MCP server answered HTTP 403'));
+  assert.deepEqual(await answer({ unreachable: true }), failed('the MCP server could not be reached'));
+  assert.deepEqual(await answer({ unreachable: true, reason: 'the connection was refused' }), failed('the MCP server could not be reached: the connection was refused'));
+  assert.deepEqual(await answer({ cutOff: true }), failed('the answer of the MCP server was cut off'));
+  assert.deepEqual(await answer({ tooLarge: true }), failed('the answer of the MCP server was too large to read'));
+  const late = await answer({ timedOut: true });
+  assert.equal(late.exitCode, null);
+  assert.equal(late.timedOut, true);
+  assert.equal(late.stderr, 'the MCP server did not answer within 1 seconds');
+  assert.deepEqual(await answer({ result: { content: [{ type: 'text', text: 'done' }] } }), {
+    exitCode: 0, stdout: 'done', stderr: '', truncated: false,
+  });
+  // A header never made while the target is not refused is a server out of reach, as before.
+  opened.live.refused = null;
+  fake.client.callTool = async () => ({ unreachable: true, notSent: true });
+  assert.deepEqual(await mcp.perform(target, {}, ctx), failed('the MCP server could not be reached'));
+  // The next call after a refusal gets the fixed text, and is not sent.
+  opened.live.refused = TOKEN_REFUSED;
+  fake.client.callTool = async () => assert.fail('a call sent after the refusal');
+  assert.deepEqual(await mcp.perform(target, {}, ctx), failed(REFUSED_TEXT));
 });

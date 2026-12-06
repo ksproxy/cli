@@ -5,7 +5,7 @@ import path from 'node:path';
 import live, { control, liveKind, resetControl } from './fixtures/kind-live.js';
 import { main } from '../src/cli.js';
 import { KINDS } from '../src/kinds/index.js';
-import { PROJECT_KEY, withProject } from '../src/paths.js';
+import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
@@ -13,7 +13,14 @@ import {
 
 // Two kinds without a flag: the picks of one may never be taken for those of the other.
 const twin = liveKind('twin');
-KINDS.push(live, twin);
+// A live kind whose open waits until a target of another project holds its open, then opens as live does.
+const late = liveKind('late');
+const openLive = late.open;
+late.open = async (target, ctx) => {
+  await waitFor(() => control.holding.length > 0, 20000, 'a target to hold');
+  return openLive(target, ctx);
+};
+KINDS.push(live, twin, late);
 
 after(() => cleanupAll());
 beforeEach(() => resetControl());
@@ -145,6 +152,36 @@ test('another project that stops ends an open that waits for ctx.signal', async 
   assert.match(run.proc.stderr.text, /^\[ops\] nothing could be opened$/m);
   assert.match(run.proc.stderr.text, /^\[shop\] .*live +h1 +SKIPPED +stopped$/m);
   assert.match(run.proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+});
+
+test('a project that ends on its own tells the others before its own clean-up takes its first step', { skip: process.getuid?.() === 0 }, async () => {
+  const w = await world({
+    shop: { live: [liveTarget('shop', { name: 'h1', hold: true })] },
+    ops: { late: [liveTarget('ops', { name: 'g1' })] },
+  });
+  const opsSession = sessionDir(withProject(w.env, 'ops'));
+  const proc = fakeProcess();
+  // ops ends on its own: once g1 is up, its session folder can no longer be written.
+  proc.stderr.onWrite = (text) => {
+    if (/^\[ops\] .*late +g1 +UP/m.test(text)) fs.chmodSync(opsSession, 0o500);
+  };
+  // The first step of the clean-up of ops closes its call service; the step after it sees whether shop heard its stop.
+  const heard = [];
+  const startCallServer = async () => ({
+    close: async () => {
+      await null;
+      heard.push(control.aborted.includes('h1'));
+    },
+  });
+  const run = runMain(w, ['start', '--project', 'shop,ops', '--all'], { process: proc, startCallServer });
+  try {
+    assert.equal(await run.done, 1);
+  } finally {
+    fs.chmodSync(opsSession, 0o700);
+  }
+  assert.match(proc.stderr.text, /^\[ops\] .*CLOSING +error: /m);
+  assert.match(proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.deepEqual(heard, [true]);
 });
 
 // Each line of doctor as KIND TARGET STATUS DETAIL, a said line as KIND TARGET said DETAIL.

@@ -9,6 +9,7 @@ import {
 import { clip } from '../../text.js';
 import { commandLine, pidGone, processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
+import { fileRootsRefusal } from '../engines/file-roots.js';
 
 export const REJECT_PATHS = '^/api/.*/pods/.*/exec,^/api/.*/pods/.*/attach,^/api/.*/pods/.*/portforward,^/api/.*/secrets,^/api/.*/serviceaccounts/.*/token';
 
@@ -84,6 +85,8 @@ const FLAGS = new Set([
   '--for', '--containers', '--request-timeout', '--save-config', '--from-literal',
   '--min', '--max', '--cpu-percent', '--port', '--target-port', '--name', '--protocol', '--labels',
   '--list', '-e', '--env', '--from', '--keys',
+  // data files for a ConfigMap, read from the fileRoots of the target
+  '--from-file',
   // node maintenance
   '--delete-emptydir-data', '--ignore-daemonsets', '--disable-eviction', '--pod-selector',
   '--skip-wait-for-delete-timeout',
@@ -145,7 +148,44 @@ function flagValue(args, i) {
   return { value: undefined, consumed: 0 };
 }
 
-export function hardRefusalDetail(args, manifestRoots, { statSync = fs.statSync } = {}) {
+// The commands that may read data files: create configmap NAME, or its short form cm, with that word right after the verb.
+const FROM_FILE_KINDS = new Set(['configmap', 'cm']);
+
+// The path of a --from-file value, as kubectl reads it: the value without "=", or the part after the one "=" of
+// KEY=PATH when both sides are not empty. null for any other form.
+function fromFilePath(value) {
+  const parts = value.split('=');
+  if (parts.length === 1) return value;
+  return parts.length === 2 && parts[0] !== '' && parts[1] !== '' ? parts[1] : null;
+}
+
+// Why one --from-file may not be used, as { reason, short }, or null. An empty value needs a path too. kubectl reads
+// the value as a comma-separated list in which a double quote quotes a field, so a comma or a double quote is refused
+// on the whole value, before its form is read.
+function fromFileRefusal(args, value, options) {
+  if (value === undefined || value === '') return { reason: 'the flag --from-file needs a path', short: '--from-file needs a path' };
+  if (args[0] !== 'create' || !FROM_FILE_KINDS.has(args[1])) {
+    return {
+      reason: '--from-file is only available as: create configmap NAME --from-file=PATH',
+      short: '--from-file: only create configmap',
+    };
+  }
+  if (value.includes(',') || value.includes('"')) {
+    return { reason: '--from-file takes one path: a comma or a double quote is not allowed in it', short: '--from-file: comma or quote' };
+  }
+  const given = fromFilePath(value);
+  if (given === null) return { reason: '--from-file takes PATH or KEY=PATH', short: '--from-file: PATH or KEY=PATH' };
+  const {
+    fileRoots, protectedList, protectedProblem, env, platform, statSync,
+  } = options;
+  return fileRootsRefusal('--from-file', given, fileRoots, {
+    protectedList, protectedProblem, env, platform, statSync,
+  });
+}
+
+export function hardRefusalDetail(args, manifestRoots, {
+  statSync = fs.statSync, fileRoots = [], protectedList, protectedProblem = false, env = process.env, platform = process.platform,
+} = {}) {
   if (!Array.isArray(args) || args.length === 0
     || args.some((a) => typeof a !== 'string' || a === '' || Buffer.byteLength(a) > 4096 || CONTROL.test(a))) {
     return {
@@ -218,6 +258,13 @@ export function hardRefusalDetail(args, manifestRoots, { statSync = fs.statSync 
     } else if (MANIFEST_FLAGS.has(name) && !(name === '-f' && verb === 'logs')) {
       const { value, consumed } = flagValue(args, i);
       const refusal = manifestRefusal(name, value, manifestRoots, statSync);
+      if (refusal) return refusal;
+      i += consumed;
+    } else if (name === '--from-file') {
+      const { value, consumed } = flagValue(args, i);
+      const refusal = fromFileRefusal(args, value, {
+        fileRoots, protectedList, protectedProblem, env, platform, statSync,
+      });
       if (refusal) return refusal;
       i += consumed;
     }
@@ -312,13 +359,19 @@ function waitForExit(child, ms) {
   });
 }
 
-export async function closeCluster(handle, env = process.env, { graceMs = 2000 } = {}) {
+// Stops the proxy (SIGTERM, then SIGKILL after graceMs, whose exit is waited for up to killMs, so that its port is free
+// for a new proxy of a reconnect), then closes its own ssh connection (closeMaster, which waits a bounded time for that
+// process to be gone, so that its local port is free too), then removes the pid file. Never throws.
+export async function closeCluster(handle, env = process.env, { graceMs = 2000, killMs = 1000 } = {}) {
   const { child, tunnel, pidFile } = handle ?? {};
   try {
     if (child && child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM');
       await waitForExit(child, graceMs);
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+        await waitForExit(child, killMs);
+      }
     }
   } catch {
     // never throws
@@ -404,7 +457,9 @@ export async function reapStaleProxies(socketDir, {
   return signalled;
 }
 
-export async function openCluster(target, { sessionDir }, env = process.env) {
+// signal and batch, only at a reconnect, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
+// ask a question.
+export async function openCluster(target, { sessionDir, signal, batch }, env = process.env) {
   if (!fs.existsSync(target.kubeconfig)) {
     return { ok: false, error: `kubeconfig not found: ${target.kubeconfig}` };
   }
@@ -419,6 +474,10 @@ export async function openCluster(target, { sessionDir }, env = process.env) {
       socket,
       host: target.tunnel.host,
       extra: ['-L', `127.0.0.1:${target.tunnel.localPort}:${target.tunnel.remote}`],
+      identityFile: target.tunnel.identityFile,
+      options: target.tunnel.options,
+      signal,
+      batch,
     }, env);
     if (!opened.ok) return { ok: false, error: `ssh tunnel: ${opened.error}` };
     tunnel = { host: target.tunnel.host, socket, pid: opened.pid };
