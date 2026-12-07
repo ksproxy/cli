@@ -51,7 +51,7 @@ The check is fixed by ksproxy. It is never taken from your `allow` rules, and it
 
 | Kind | The check |
 |---|---|
-| `ssh` | The connection opens. Nothing is run on the server. |
+| `ssh` | The connection opens. Nothing is run on the server, but for a target with the field `init`: its check, `echo ksproxy-init-ok` sent through `init` when the connection opens, as `ksproxy start` does (see [Commands that run first: init](kinds/ssh.md#commands-that-run-first-init)). |
 | `kubernetes` | `GET /version` through the opened proxy. |
 | `local` | The folder checks. |
 | `http` | The host answers on its port (TLS for https). No request is sent. Through a `tunnel` the check is `OPTIONS *` on plain http, and the TLS handshake on https. |

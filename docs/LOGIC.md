@@ -38,6 +38,7 @@ How to read the diagrams:
 - [src/keychain.js](#srckeychainjs)
 - [src/kinds/index.js](#srckindsindexjs)
 - [src/kinds/ssh/index.js](#srckindssshindexjs)
+- [src/kinds/ssh/init.js](#srckindssshinitjs)
 - [src/kinds/kubernetes/index.js](#srckindskubernetesindexjs)
 - [src/kinds/local/index.js](#srckindslocalindexjs)
 - [src/kinds/shared.js](#srckindssharedjs)
@@ -181,6 +182,7 @@ sequenceDiagram
     Tools->>Log: auditStart, just before the run: a call_start entry with a new callId, decision allowed, rule and the review when there is one
     alt ssh_exec
         Tools->>Runner: run ssh with the session ssh_config, the target name and the checked command, after the fixed jump prefix when the target has jumps
+        Note over Runner: with init the first entry of init stands there in place of the command, and the other entries and the command go on standard input, joined by and-and
         Runner->>Target: ssh reuses the ControlMaster socket the user opened
     else kubectl
         Tools->>Runner: run kubectl with the session kubeconfig, the target context and the args
@@ -330,7 +332,7 @@ flowchart TD
     B5s --> B5t{"no source gives a name, its command failed, the store is locked, a file cannot be read, or is empty?"}
     B5t -->|"yes, open is not called"| B11
     B5t -->|"no: open gets env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave, the secrets,<br/>signal, which fires when a stop is asked, say, a line about the target on stderr, login, for a kind that logs in through the browser,<br/>and onRefused, for a kind that tells the core of a credential refused after the open, see openTarget and The sources of a secret in start, in src/start.js"| B5k{"kind?"}
-    B5k -->|"ssh"| B6["the host, then 1 jump or then N jumps when the target has jumps,<br/>open: openMaster on the prepared socket ssh-NAME, to the host only, the jumps are not tried"]
+    B5k -->|"ssh"| B6["the host, then 1 jump or then N jumps when the target has jumps,<br/>open: openMaster on the prepared socket ssh-NAME, to the host only, the jumps are not tried,<br/>then with init one echo through init, checkInitRuns, and a failed check closes the connection and is a failed open"]
     B5k -->|"kubernetes"| K6["port PORT, open: openCluster"]
     B5k -->|"local"| L6["the folder, open: secretFilesProblem first, then the folder checks of the local kind, awaited like every open"]
     B5k -->|"a kind with secrets"| S6["open of the kind, with its secrets in the context"]
@@ -405,7 +407,7 @@ This diagram shows the record made for each open slot, by kind, and the session 
 flowchart TD
     Y1["comes from: 2d.1, the review service is settled"] --> W1["for each open slot, in selection order, its record, kept in the slot: record of its kind,<br/>with env, the selected targets of that kind, the secret files and whether it is kept for review"]
     W1 --> W3{"kind?"}
-    W3 -->|"ssh"| W4["kind, name, description, allow, host, jumps when the inventory has it, socket, state up, review true when kept"]
+    W3 -->|"ssh"| W4["kind, name, description, allow, host, jumps and init when the inventory has them, socket, state up, review true when kept"]
     W3 -->|"local"| W5["kind, name, description, allow, cwd,<br/>path = cleanPath of PATH over every selected local folder, the skipped ones included,<br/>protected = sessionProtected: the secret files, state and config folders and their real paths,<br/>state up, review true when kept, protect when the inventory has it,<br/>paths, and listedPrograms for its programs list, when the inventory has them, programs when kept"]
     W3 -->|"kubernetes"| W6["kind, name, description, allow, proxyPort, manifestRoots,<br/>with fileRoots: fileRoots, protected as for local, protectedProblem true when another file could not be read,<br/>tunnel, state from opening, review true when kept"]
     W3 -->|"a brokered kind"| W6b["what its record gives: kind, name, description, allow, state, review true when kept, never a secret"]
@@ -3447,7 +3449,7 @@ flowchart TD
 
 The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
-The kind also holds `sample` (the entry written by `ksproxy init`), `hint` (the text beside the name in the menu: the host, then a dash and the description when there is one), `validate` (the checks of one ssh entry, below), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below.
+The kind also holds `sample` (the entry written by `ksproxy init`), `hint` (the text beside the name in the menu: the host, then a dash and the description when there is one), `validate` (the checks of one ssh entry, below, with the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
 ```mermaid
 flowchart TD
@@ -3456,9 +3458,9 @@ flowchart TD
 ```
 
 
-### ssh entries and checkJumps
+### ssh entries, checkJumps and checkInit
 
-The shared checks (`checkCommon`, `checkKeys`, `checkHost`, `checkAllow`, `checkReview`) are drawn in the `src/checks.js` section. `validate` of this kind runs after `checkCommon`; `checkJumps` is private to this file.
+The shared checks (`checkCommon`, `checkKeys`, `checkHost`, `checkAllow`, `checkReview`) are drawn in the `src/checks.js` section. `validate` of this kind runs after `checkCommon`; `checkJumps` and `checkInit` are private to this file.
 
 #### ssh entries, keys, host and allow
 
@@ -3466,19 +3468,19 @@ This diagram shows the checks of an ssh entry that come before the jumps.
 
 ```mermaid
 flowchart TD
-    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys name, host, identityFile, options, jumps, description, allow, review?"}
+    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys name, host, identityFile, options, jumps, init, description, allow, review?"}
     S1 -->|"no"| E5["ERROR: unknown key"]
     S1 -->|"yes"| S2{"host a string of letters, digits, dot, underscore, at and dash,<br/>starting with a letter or digit?"}
     S2 -->|"no"| E6["ERROR: host must match, no leading dash"]
     S2 -->|"yes"| S3["checkIdentityFile at WHERE: identityFile, see src/checks.js, with its errors"]
     S3 --> S4["checkSshOptions at WHERE: options, see src/kinds/ssh/master.js, with its errors"]
     S4 --> A1["checkAllow, any allowed, the target keeps identityFile and options only when they are given"]
-    A1 --> Z1["continues in: checkJumps and the review"]
+    A1 --> Z1["continues in: checkJumps"]
 ```
 
-#### checkJumps and the review
+#### checkJumps
 
-This diagram shows the checks of the jumps and the review that end the validation of an ssh entry.
+This diagram shows the checks of the jumps of an ssh entry.
 
 ```mermaid
 flowchart TD
@@ -3499,27 +3501,55 @@ flowchart TD
     J5 -->|"yes"| J4d{"more entries?"}
     J4d -->|"yes"| J4
     J4d -->|"no"| J6["OK: jumps, each entry as its words joined by single spaces"]
-    J6 --> J7["checkReview with kind ssh, see the reviewers diagram"]
-    J9 --> J7
-    J7 --> J8["OK: ssh target with jumps and review when present"]
+    J6 --> Z2["continues in: checkInit and the review"]
+    J9 --> Z2
 ```
 
-The checks run in this order for an ssh entry: `checkCommon`, `checkKeys`, `checkHost`, `checkIdentityFile`, `checkSshOptions`, `checkAllow`, `checkJumps`, then `checkReview`, so a jumps error is reported before a review error. The jumps messages read `WHERE: jumps[J]: must be an ssh command, for example "ssh -i .ssh/key user@server"` and `WHERE: jumps[J]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`, where WHERE names the entry.
+#### checkInit and the review
+
+This diagram shows the checks of the field `init` and the review that end the validation of an ssh entry. Each refusal is an `InventoryError` with `WHERE: ` before the message of `parseInit`.
+
+```mermaid
+flowchart TD
+    Y0["comes from: checkJumps"] --> I1{"ssh entry with an init key?"}
+    I1 -->|"no"| I9["OK: no init in the validated target"]
+    I1 -->|"yes"| I2["checkInitList, see src/kinds/ssh/init.js"]
+    I2 --> I3{"a list of 1 to 10 entries?"}
+    I3 -->|"no"| E21["ERROR: WHERE: init: must be a list of 1 to 10 commands, for example 'sudo su' in a list"]
+    I3 -->|"yes"| I4{"allow is any?"}
+    I4 -->|"yes"| E22["ERROR: WHERE: init: a target with init needs a list of rules, not any"]
+    I4 -->|"no"| I5["parseInit, see src/kinds/ssh/init.js"]
+    I5 --> I6{"passes?"}
+    I6 -->|"no"| E23["ERROR: WHERE: and its message, init[J] and the reason"]
+    I6 -->|"yes"| I7["OK: init, the clean list, right after jumps"]
+    I7 --> J7["checkReview with kind ssh, see the reviewers diagram"]
+    I9 --> J7
+    J7 --> J8["OK: ssh target with jumps, init and review when present"]
+```
+
+The checks run in this order for an ssh entry: `checkCommon`, `checkKeys`, `checkHost`, `checkIdentityFile`, `checkSshOptions`, `checkAllow`, `checkJumps`, `checkInit`, then `checkReview`, so a jumps error is reported before an init error, and an init error before a review error. The jumps messages read `WHERE: jumps[J]: must be an ssh command, for example "ssh -i .ssh/key user@server"` and `WHERE: jumps[J]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`, where WHERE names the entry.
 
 ### decideSsh
 
-`decide` of this kind. `execTool` and `ksproxy check` call it with the target, the command as one string, and env, which it uses only for the command in the refusal of jumps that are not usable: `startCommand` of env, `ksproxy start` or `ksproxy start --project NAME`.
+`decide` of this kind. `execTool` and `ksproxy check` call it with the target, the command as one string, and env, which it uses only for the command in the refusals of jumps or init that are not usable: `startCommand` of env, `ksproxy start` or `ksproxy start --project NAME`. The first diagram shows the refusals that look at the target only, the second the checks of the command.
 
 ```mermaid
 flowchart TD
     D1["decideSsh of target, command and env"] --> J0["jumpPrefix of the jumps, once"]
     J0 --> J2{"the prefix is null?"}
     J2 -->|"yes"| R3["REFUSE: jumps not usable, the reason asks the user to restart startCommand of env, no unmatched mark, no argv"]
-    J2 -->|"no"| J1{"the target has a jumps key?"}
-    J1 -->|"no"| D2{"allow is any?"}
-    J1 -->|"yes"| J3{"allow is any?"}
-    J3 -->|"yes"| R4["REFUSE: allowlist is 'any', no unmatched mark, no argv"]
-    J3 -->|"no"| D2
+    J2 -->|"no"| I0{"usableInit of the init of the target throws?"}
+    I0 -->|"yes"| R7["REFUSE: init not usable, the reason asks the user to restart startCommand of env, no unmatched mark, no argv"]
+    I0 -->|"no"| J1{"the target has a jumps key and allow is any?"}
+    J1 -->|"yes"| R4["REFUSE: allowlist is 'any', a target with jumps needs a list of rules"]
+    J1 -->|"no"| I1{"the target has init and allow is any?"}
+    I1 -->|"yes"| R8["REFUSE: allowlist is 'any', a target with init needs a list of rules"]
+    I1 -->|"no"| Z1["continues in: the checks of the command"]
+```
+
+```mermaid
+flowchart TD
+    Y1["comes from: the refusals of the target"] --> D2{"allow is any?"}
     D2 -->|"yes"| D3["checkRawSshCommand"]
     D3 --> D4{"AllowError?"}
     D4 -->|"yes"| R1["REFUSE: its short reason"]
@@ -3528,15 +3558,17 @@ flowchart TD
     D5 --> D6{"AllowError?"}
     D6 -->|"yes"| R1
     D6 -->|"no"| J4{"the target has jumps, and a token starts with an equals sign or contains two equals signs or a colon and an equals sign?"}
-    J4 -->|"yes"| R5["REFUSE: unsafe '=' word, no unmatched mark, no argv"]
-    J4 -->|"no"| D7["decide of tokens and allow"]
+    J4 -->|"yes"| R5["REFUSE: unsafe '=' word, on a target with jumps"]
+    J4 -->|"no"| I4{"the target has init, and such a token?"}
+    I4 -->|"yes"| R9["REFUSE: unsafe '=' word, on a target with init"]
+    I4 -->|"no"| D7["decide of tokens and allow"]
     D7 --> D8{"allowed?"}
     D8 -->|"no"| R2["REFUSE: allowlist is empty, or not on allowlist, marked as no rule matched, with the tokens and the prefix when it is not empty"]
-    D8 -->|"yes"| A2["ALLOW: the rule, the tokens joined by single spaces, and the prefix when it is not empty"]
+    D8 -->|"yes"| A2["ALLOW: the rule, the tokens joined by single spaces, and the prefix when it is not empty, never init"]
     D5 -->|"an error that is not an AllowError"| R6["rethrown: callTool answers internal error: MESSAGE, isError"]
 ```
 
-The `try` covers `checkRawSshCommand`, `tokenizeSshCommand` and `decide`: only an `AllowError` becomes a refusal, any other error is rethrown. The short reasons of the three refusals made here are `jumps not usable`, `allowlist is "any"` and `unsafe "=" word`, the last with the reason `a word may not start with "=" or contain "==" or ":=" on a target with jumps`. `decideSsh` works out `jumpPrefix` once and puts it on the decision as `prefix` only when it is not empty (an allowed decision, and a refusal that no rule matched); a decision after a reviewer approval keeps it, and `command` and `checkExtra` only read `decision.prefix`.
+The `try` covers `checkRawSshCommand`, `tokenizeSshCommand` and `decide`: only an `AllowError` becomes a refusal, any other error is rethrown. The short reasons of the refusals made here are `jumps not usable`, `init not usable`, `allowlist is "any"` and `unsafe "=" word`. The reasons of the last two read `a target with jumps needs a list of rules, not "any"` or `a target with init needs a list of rules, not "any"`, and `a word may not start with "=" or contain "==" or ":=" on a target with jumps` or `... on a target with init`; a target with both gets the text of jumps. The refusal of an init that is not usable reads `this target's init is not usable; ask the user to restart START`. None of these refusals has the unmatched mark or argv. `decideSsh` works out `jumpPrefix` once and puts it on the decision as `prefix` only when it is not empty (an allowed decision, and a refusal that no rule matched); a decision after a reviewer approval keeps it, and `command` and `checkExtra` only read `decision.prefix`. The decision never carries `init`: `reviewStep` of `src/tools.js` builds a new decision after a reviewer said yes and keeps only `prefix`, so `command` reads `init` from the target itself.
 
 ### wordsNotForReview
 
@@ -3555,19 +3587,35 @@ flowchart TD
 
 The problem texts for the two equals rules read `a word starts with "=", which the server's shell may expand` and `a word contains "==" or ":=", which the server's shell may rewrite`.
 
-### command, state and checkExtra
+### command, sentText, state and checkExtra
 
 ```mermaid
 flowchart TD
-    C1["command of target, decision, dir and env"] --> C2["the decision's command, after the decision's prefix and a space when it has one"]
-    C2 --> C3["OK: program sshBin, args execArgs of the session ssh_config, the target name and that command,<br/>options env minimalEnv of env"]
+    C1["command of target, decision, dir and env"] --> C0["usableInit of the init of the target, which throws for one that is not usable: decide refused it before"]
+    C0 --> C2["sentText of init and the decision"]
+    C2 --> C4{"init?"}
+    C4 -->|"no"| C3["OK: program sshBin, args execArgs of the session ssh_config, the target name and that text,<br/>options env minimalEnv of env, exactly as without init"]
+    C4 -->|"yes"| C5["OK: the same program and args, options env minimalEnv of env<br/>and input initInput of init and the decision's command"]
+    T1["sentText of init and decision"] --> T2{"init?"}
+    T2 -->|"no"| T3["the decision's command"]
+    T2 -->|"yes"| T4["the first entry of init"]
+    T3 --> T5["after the decision's prefix and a space when it has one"]
+    T4 --> T5
+```
+
+```mermaid
+flowchart TD
     S1["state of target and env"] --> S2{"checkMaster on the recorded socket and host?"}
     S2 -->|"yes"| S3["up"]
     S2 -->|"no"| S4["down"]
-    E1["checkExtra of target and decision, for an allowed ksproxy check"] --> E2{"the decision has a prefix?"}
+    E1["checkExtra of target and decision, for an allowed ksproxy check"] --> E0{"usableInit of the init of the target?"}
+    E0 -->|"init"| E5["OK: two lines, sent to HOST: sentText, then on its standard input: initInput without its newline"]
+    E0 -->|"no init"| E2{"the decision has a prefix?"}
     E2 -->|"no"| E3["OK: no line"]
     E2 -->|"yes"| E4["OK: one line, sent to HOST: the prefix and the command, the exact remote string"]
 ```
+
+For the example of `docs/kinds/ssh.md` the two lines read `sent to HOST: sudo su` and `on its standard input: cd /var/log && grep -c error app.log`.
 
 ### secretFiles
 
@@ -3596,20 +3644,31 @@ flowchart TD
     M1["openingMessage of a target"] --> M2{"the target has jumps?"}
     M2 -->|"no"| M3["the host"]
     M2 -->|"yes"| M4["the host, then 1 jump, or then N jumps"]
-    O1["open of a target, with its prepared socket"] --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and the signal of the open and batch only when ctx.reconnect is true"]
-    O2 --> O3{"ok?"}
-    O3 -->|"yes"| O4["OK: extras with the socket and the pid that openMaster gave, or null"]
-    O3 -->|"no"| O5["not ok, with the ssh error"]
     C1["close of an opened target, closeLimit sshCloseMs, closeMs 15000, no onCloseTimeout"] --> C2["closeMaster of the socket, the host and the pid"]
-    D1["record of an opened target"] --> D2["kind, name, description, allow, host, jumps when the inventory has it, socket, state up, review true when reviewed,<br/>never the identityFile or the options"]
+    D1["record of an opened target"] --> D2["kind, name, description, allow, host, jumps and init when the inventory has them, socket, state up,<br/>review true when reviewed, never the identityFile or the options"]
     F1["sessionFiles of the opened ssh targets"] --> F2["ssh_config: sshConfigText of their names and sockets, also when there are none"]
     H1["downMessage"] --> H2["connection lost"]
     H3["backMessage"] --> H4["connection is back"]
 ```
 
+`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`.
+
+```mermaid
+flowchart TD
+    O1["open of a target, with its prepared socket"] --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and the signal of the open and batch only when ctx.reconnect is true"]
+    O2 --> O3{"ok?"}
+    O3 -->|"no"| O5["not ok, with the ssh error"]
+    O3 -->|"yes"| O6{"usableInit of the init of the target?"}
+    O6 -->|"no init"| O4["OK: extras with the socket and the pid that openMaster gave, or null"]
+    O6 -->|"init"| O7["checkInitRuns of the socket, the host, the jumps, init and the signal of the open"]
+    O7 --> O8{"ok?"}
+    O8 -->|"yes"| O4
+    O8 -->|"no"| O9["closeMaster of the socket, the host and the pid, then not ok, with the error of the check"]
+```
+
 ### doctor
 
-What `ksproxy doctor` asks of an opened ssh target, `{ kind, target, socket, pid }`, after `open` and before `close`. Nothing is run on the server.
+What `ksproxy doctor` asks of an opened ssh target, `{ kind, target, socket, pid }`, after `open` and before `close`. Nothing is run on the server here; the check of `init` runs in `open`, which doctor calls first.
 
 ```mermaid
 flowchart TD
@@ -3630,12 +3689,118 @@ flowchart TD
     S2 -->|"yes"| H1{"the target has jumps?"}
     S3 --> H1
     H1 -->|"yes"| H2["add the fixed line: reached through a further ssh step the user set up, the command runs on the final server"]
-    H1 -->|"no"| S4{"review is true?"}
-    H2 --> S4
+    H1 -->|"no"| N1{"the target has init?"}
+    H2 --> N1
+    N1 -->|"yes"| N2["add the fixed line: the command runs in a shell the user set up, maybe as another user or in another folder,<br/>never the entries"]
+    N1 -->|"no"| S4{"review is true?"}
+    N2 --> S4
     S4 -->|"yes"| S5["add REVIEWED: a command not on the list is reviewed before it runs and may be refused"]
     S4 -->|"no"| S6["section done"]
     S5 --> S6
 ```
+
+## src/kinds/ssh/init.js
+
+The field `init` of an ssh target: commands that run on the server before each command of the agent. The first entry goes on the ssh command line in place of the agent's command and opens a shell there; the other entries and the agent's command go to that shell on standard input as one line, joined by ` && `, and standard input is then ended. Only the first entry may open a shell: a later one reads an ended standard input, so a shell it opened ends at once, and the command runs with the rights from before that entry.
+
+`MAX_INIT` is 10, the most entries. `NOT_AFTER_FIRST` is the list of programs a later entry may not start with: `sudo doas su pkexec runuser sg newgrp chroot unshare nsenter setpriv capsh fakeroot`, `sh bash rbash dash zsh ksh mksh fish csh tcsh ash busybox`, `ssh`, and `env exec command builtin eval nohup nice time timeout setsid script`; it does not hold every such program. `INIT_OK`, `ksproxy-init-ok`, is the answer of the check, and `INIT_CHECK_MS`, 30000, its time limit. `checkInitList` checks the shape of the list, `parseInit` the whole value with the private `initWords` for each entry, and `usableInit` is the one way the other files read `init` of a target, of the inventory and of the session file alike. `initInput` gives the text for standard input. `initCheckArgs` and `checkInitRuns` are the check that `open` of the ssh kind runs once a connection opened, with the private `firstLine` and `answered`.
+
+The error texts read `init: must be a list of 1 to 10 commands, for example ["sudo su"]`, `init[J]: must be a command, for example "sudo su"`, `init[J]: ` and the message of the tokenizer, `init[J]: a word may not start with "=" or contain "==" or ":="` and `init[J]: only the first entry may open a shell or change the user; NAME is not accepted in a later entry`. This file imports `isolationArgs` of `src/kinds/engines/tunnel.js`, `jumpPrefix` and `zshEqualsWord` of `src/kinds/ssh/master.js`, `tokenizeSshCommand` of `src/allowlist.js` and `clip` of `src/text.js`. The text of the server in a reason is not cleaned here, because every place that prints the reason cleans it: the lines of start and doctor through `formatLogLine`, and the lines of `ksproxy reconnect` through `sanitizeForTerminal`.
+
+### checkInitList
+
+```mermaid
+flowchart TD
+    L1["checkInitList of list"] --> L2{"a list of 1 to MAX_INIT entries?"}
+    L2 -->|"no"| E1["ERROR: init: must be a list of 1 to 10 commands, for example 'sudo su' in a list"]
+    L2 -->|"yes"| L3["OK: nothing"]
+```
+
+### initWords
+
+```mermaid
+flowchart TD
+    W1["initWords of entry and its index J"] --> W2{"a text that is not empty and not only spaces and tabs?"}
+    W2 -->|"no"| E1["ERROR: init[J]: must be a command, for example 'sudo su'"]
+    W2 -->|"yes"| W3["tokenizeSshCommand of the entry"]
+    W3 --> W4{"refused?"}
+    W4 -->|"yes"| E2["ERROR: init[J]: and the message of the tokenizer"]
+    W4 -->|"no"| W5{"a word that zshEqualsWord names?"}
+    W5 -->|"yes"| E3["ERROR: init[J]: a word may not start with '=' or contain '==' or ':='"]
+    W5 -->|"no"| W6{"J is 1 or more and the first word, after its last slash, is in NOT_AFTER_FIRST?"}
+    W6 -->|"yes"| E4["ERROR: init[J]: only the first entry may open a shell or change the user,<br/>NAME, the word as written, is not accepted in a later entry"]
+    W6 -->|"no"| W7["OK: the words"]
+```
+
+### parseInit and usableInit
+
+```mermaid
+flowchart TD
+    P1["parseInit of list"] --> P2["checkInitList, which may throw"]
+    P2 --> P3["initWords of each entry in order, the first error thrown"]
+    P3 --> P4["OK: the clean list, the words of each entry joined by single spaces"]
+    U1["usableInit of value"] --> U2{"undefined?"}
+    U2 -->|"yes"| U3["OK: undefined"]
+    U2 -->|"no"| U4["parseInit of the value, which throws for a value that is not usable"]
+```
+
+### initInput
+
+```mermaid
+flowchart TD
+    N1["initInput of init and command"] --> N2["the entries after the first, then the command"]
+    N2 --> N3["OK: joined by space and-and space, and a newline at the end"]
+```
+
+### initCheckArgs
+
+```mermaid
+flowchart TD
+    A1["initCheckArgs of socket, host, jumps and init"] --> A2{"jumps?"}
+    A2 -->|"no"| A3["SENT: the first entry of init"]
+    A2 -->|"yes"| A4["SENT: jumpPrefix of the jumps, a space and the first entry"]
+    A3 --> A5["OK: isolationArgs of the socket, -T, --, the host and SENT"]
+    A4 --> A5
+```
+
+The isolation options tie this ssh to the shared connection at the socket and to nothing else, as the lines of `sshConfigText` do for a call.
+
+### firstLine and answered
+
+```mermaid
+flowchart TD
+    F1["firstLine of text"] --> F2{"a line that is not empty once trimmed?"}
+    F2 -->|"no"| F3["null"]
+    F2 -->|"yes"| F4["the first such line, trimmed, cut to 200 characters with clip"]
+    Q1["answered of stdout"] --> Q2["the lines, split at a newline, one carriage return at the end of a line dropped"]
+    Q2 --> Q3{"a line is exactly INIT_OK?"}
+    Q3 -->|"yes"| Q4["true"]
+    Q3 -->|"no"| Q5["false"]
+```
+
+### checkInitRuns
+
+It runs the ssh of `initCheckArgs` with `run`, with the env `minimalEnv` of env, the input `initInput` of init and `echo ksproxy-init-ok`, the time limit `ms`, by default `INIT_CHECK_MS`, and the signal. It does not close the connection: its caller does.
+
+```mermaid
+flowchart TD
+    K1["checkInitRuns of socket, host, jumps, init, signal, env and ms"] --> K2["run of sshBin with initCheckArgs"]
+    K2 --> K3{"the signal fired?"}
+    K3 -->|"yes"| X1["not ok: stopped"]
+    K3 -->|"no"| K4{"the program could not start?"}
+    K4 -->|"yes"| X2["not ok: init could not start: SPAWNERROR"]
+    K4 -->|"no"| K5{"the time limit ended it?"}
+    K5 -->|"yes"| X3["not ok: init did not finish in SECONDS seconds, the number from ms"]
+    K5 -->|"no"| K6{"no exit code?"}
+    K6 -->|"yes"| X4["not ok: init was ended by signal NAME"]
+    K6 -->|"no"| K7{"code not 0?"}
+    K7 -->|"yes"| X5["not ok: init failed with code N, then a colon and firstLine of stderr when it has one"]
+    K7 -->|"no"| K8{"answered of stdout?"}
+    K8 -->|"no"| X6["not ok: init did not run the check command, its first entry must open a shell that reads commands"]
+    K8 -->|"yes"| X7["OK: ok true, other lines before and after the answer are fine"]
+```
+
+The text of a check that did not run reads `init did not run the check command; its first entry must open a shell that reads commands, for example "sudo su"`.
 
 ## src/kinds/kubernetes/index.js
 
@@ -7147,7 +7312,7 @@ flowchart TD
 
 ## src/kinds/ssh/master.js
 
-Opens, checks and closes OpenSSH ControlMaster connections (`openMaster`, `checkMaster`, `closeMaster`, with `stopMaster` and `masterPid`) and builds ssh arguments and the session ssh_config (`masterArgs`, `controlArgs`, `execArgs`, `sshConfigText`), and the environment of an ssh that may not ask a question (`noQuestionEnv`, for a reconnect). It also checks the jumps of a target (`parseJump`, `HOST_RE`, `MAX_JUMPS`, the accepted `-o` keys `JUMP_SETTINGS`, the word rule `zshEqualsWord`) and builds the words of one jump (`jumpWords`, which the service tunnels use too) and the text that goes before the agent's command (`jumpPrefix`). `knownHostsFiles` gives the known hosts files that its `UserKnownHostsFile` settings name, for the files kept from local targets. `checkSshOptions` checks the optional `options` of an ssh target, of a Kubernetes tunnel and of the tunnel of a service target, at most `MAX_SSH_OPTIONS`; it lives here, next to `checkSetting`, because `src/checks.js` cannot import this file without an import cycle.
+Opens, checks and closes OpenSSH ControlMaster connections (`openMaster`, `checkMaster`, `closeMaster`, with `stopMaster` and `masterPid`) and builds ssh arguments and the session ssh_config (`masterArgs`, `controlArgs`, `execArgs`, `sshConfigText`), and the environment of an ssh that may not ask a question (`noQuestionEnv`, for a reconnect). It also checks the jumps of a target (`parseJump`, `HOST_RE`, `MAX_JUMPS`, the accepted `-o` keys `JUMP_SETTINGS`, the word rule `zshEqualsWord`) and builds the words of one jump (`jumpWords`, which the service tunnels use too) and the text that goes before the agent's command (`jumpPrefix`). `knownHostsFiles` gives the known hosts files that its `UserKnownHostsFile` settings name, for the files kept from local targets. `OPTION_SETTINGS` is the list of keys that `options` of a connection may hold: those of `JUMP_SETTINGS` but `IdentityFile`, and `WarnWeakCrypto`. `checkSshOptions` checks the optional `options` of an ssh target, of a Kubernetes tunnel and of the tunnel of a service target, at most `MAX_SSH_OPTIONS`; it lives here, next to `checkSetting`, because `src/checks.js` cannot import this file without an import cycle.
 
 The shared connection runs with `-f`, so it is not a child of ksproxy, and its socket file is the only way to reach it. On a very busy machine the exit request can run out of time before it gets through: the time limit then ends only the small ssh that sent it. So `openMaster` keeps the pid that `ssh -O check` writes (`Master running (pid=N)`, read with `MASTER_PID_RE`), every caller keeps it with its connection, and `closeMaster` stops that process by its pid (`stopMaster`) before it removes the socket file. A pid is signalled only when the command line of its process held the socket path just before, so a pid that another process got since is not signalled; the only gap is the short time between the check and the signal, which can be longer on a very busy machine. `closeStaleSockets` knows no pid, and closes as before.
 
@@ -7205,7 +7370,7 @@ flowchart TD
 
 ### checkSshOptions
 
-This diagram shows the check of the optional ssh settings of an ssh target, a Kubernetes tunnel or the tunnel of a service target. AT is the name of the field the caller gives, such as ssh web1: options or KIND NAME: tunnel.options. Only listed settings are accepted, and none of them lets the inventory name a program to run. ssh runs a `ProxyJump` through the user's shell, so the rule of `zshEqualsWord` of a jump applies to each setting too. A value may not start with a dash, nor may the login or the host of a hop of a ProxyJump. A ProxyJump value may not hold a percent sign either, as ssh replaces a percent token with a text that this check never sees. Other values may hold one.
+This diagram shows the check of the optional ssh settings of an ssh target, a Kubernetes tunnel or the tunnel of a service target. AT is the name of the field the caller gives, such as ssh web1: options or KIND NAME: tunnel.options. Only the settings of `OPTION_SETTINGS` are accepted: those of a jump but `IdentityFile`, and `WarnWeakCrypto`, which is for the ssh on this machine and not for the ssh of a jump. None of them lets the inventory name a program to run. ssh runs a `ProxyJump` through the user's shell, so the rule of `zshEqualsWord` of a jump applies to each setting too. A value may not start with a dash, nor may the login or the host of a hop of a ProxyJump. A ProxyJump value may not hold a percent sign either, as ssh replaces a percent token with a text that this check never sees. Other values may hold one.
 
 ```mermaid
 flowchart TD
@@ -7220,7 +7385,7 @@ flowchart TD
     C6a -->|"yes"| E6["ERROR: AT and J: a word may not start with an equals sign or contain two equals signs or a colon and an equals sign"]
     C6a -->|"no"| C7{"the key is IdentityFile, in any letter case?"}
     C7 -->|"yes"| E3["ERROR: AT and J: the setting IdentityFile is not supported here, use identityFile"]
-    C7 -->|"no"| C8{"the key, in any letter case, is one of JUMP_SETTINGS?"}
+    C7 -->|"no"| C8{"the key, in any letter case, is one of OPTION_SETTINGS, the settings of a jump but IdentityFile, and WarnWeakCrypto?"}
     C8 -->|"no"| E4["ERROR: AT and J: the setting KEY is not supported, the supported settings are listed"]
     C8 -->|"yes"| C8a{"the value starts with a dash?"}
     C8a -->|"yes"| E7["ERROR: AT and J: the value of KEY may not start with a dash"]

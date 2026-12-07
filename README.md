@@ -85,7 +85,7 @@ Every command but `token` and `secrets` takes `--project NAME`.
 
 | Kind | Flag | What the agent gets | Details |
 |---|---|---|---|
-| `ssh` | `--ssh` | commands on a server, also one behind another server (`jumps`) | [ssh](docs/kinds/ssh.md), [JUMPS](docs/JUMPS.md) |
+| `ssh` | `--ssh` | commands on a server, also one behind another server (`jumps`), or after commands such as `sudo su` (`init`) | [ssh](docs/kinds/ssh.md), [JUMPS](docs/JUMPS.md) |
 | `kubernetes` | `--kube` | kubectl through a fixed gate: no `exec`, no port forwarding, no secrets | [kubernetes](docs/kinds/kubernetes.md#the-kubernetes-command-gate) |
 | `local` | `--local` | a short list of commands in one folder, as you | [local](docs/kinds/local.md) |
 | `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka` | requests, statements or client commands, run by `start` with the credential it holds. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) | [SERVICES](docs/SERVICES.md), [TUNNELS](docs/TUNNELS.md) |

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-07
+
+### Added
+
+- **`options` of an ssh connection now accepts `WarnWeakCrypto`.** The setting is accepted in `options` of an ssh target and in `tunnel.options` of a Kubernetes target and of a service target, in any letter case, beside the settings a jump may use. `WarnWeakCrypto=no-pq-kex` switches off the three lines that OpenSSH 10.1 or later writes in the terminal of `ksproxy start` and `ksproxy doctor` when a connection does not use a post-quantum key exchange, for example because the ssh server is old; `no` switches off every warning of this kind. It changes only what ssh writes: the connection and its risk stay the same, and only a newer ssh server ends the risk. ksproxy does not check the value. An ssh older than 10.1 does not know the setting, ends with `Bad configuration option`, and the target is skipped with `ssh exited with code 255`, so use it only when every machine that runs `ksproxy start` with the inventory has OpenSSH 10.1 or later. It is not accepted in a jump, and the ssh that ssh starts for a `ProxyJump` does not get it. See [docs/kinds/ssh.md](docs/kinds/ssh.md#your-own-key-and-ssh-settings).
+- **An ssh target can name commands that run on the server before each command of the agent: the field `init`.** It is a list of 1 to 10 plain commands, such as `["sudo su", "cd /var/log"]`, for a server where you log in as a plain login and then type `sudo su`. The first entry goes on the ssh command line in place of the agent's command, after the words of the jumps when the target has some, and opens a shell there; the other entries and the agent's command go to that shell on standard input, as one line joined by ` && `, so a failed entry stops the command. ksproxy puts nothing of its own before the agent's command, and the rules check the same words as before; a word that starts with `=` or contains `==` or `:=` is refused on such a target, and `"allow": "any"` is refused with `init`. Only the first entry may open a shell or change the user: a later entry that starts with one of a list of programs, such as `sudo`, `su`, `bash` or `ssh`, is refused, and ksproxy cannot know every such program. When `ksproxy start`, `ksproxy doctor` or `ksproxy reconnect` opens the connection, ksproxy sends `echo ksproxy-init-ok` through `init` once and waits up to 30 seconds for that line; without it the connection is closed again and the target is skipped with the reason, such as `init failed with code 1: sudo: a password is required` or `init did not run the check command; its first entry must open a shell that reads commands, for example "sudo su"`. `ksproxy check` prints the command line and the line on standard input, and the agent is told only that its command runs in a shell that you set up. A target without `init` works exactly as before. See [docs/kinds/ssh.md](docs/kinds/ssh.md#commands-that-run-first-init).
+
 ## [0.12.0] - 2026-12-06
 
 ### Added
@@ -266,6 +273,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.13.0]: https://github.com/ksproxy/cli/releases/tag/v0.13.0
 [0.12.0]: https://github.com/ksproxy/cli/releases/tag/v0.12.0
 [0.11.1]: https://github.com/ksproxy/cli/releases/tag/v0.11.1
 [0.11.0]: https://github.com/ksproxy/cli/releases/tag/v0.11.0

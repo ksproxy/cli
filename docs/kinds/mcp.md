@@ -145,7 +145,7 @@ More about rules:
 
 - Arguments a rule does not name are free.
 - There is no regex over a whole rule and no dotted path.
-- `"any"` is an error for `local`, `command`, `postgres`, `mysql`, `mongodb`, `kafka` and `mcp` targets (and ssh targets with `jumps`); on ssh the command is sent as written. For an `mcp` target, list the tools.
+- `"any"` is an error for `local`, `command`, `postgres`, `mysql`, `mongodb`, `kafka` and `mcp` targets (and ssh targets with `jumps` or `init`); on ssh the command is sent as written. For an `mcp` target, list the tools.
 - When the server's schema lists its arguments, an argument the schema does not declare is refused, and a rule that names an argument the schema lacks gives a warning at start.
 - The arguments of a call may be at most 192 KiB of JSON and 64 levels deep, the arguments object counted as the first level. A structured answer of the server that is nested deeper than 1000 levels is not shown.
 

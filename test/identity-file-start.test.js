@@ -18,7 +18,8 @@ const LOG_KEY = ['KSPROXY', 'FAKE', 'SSH', 'LOG'].join('_');
 const PROJECT_KEY = ['KSPROXY', 'PROJECT'].join('_');
 const KEY_NAME = 'shop_key';
 const OPTION = 'Port=2299';
-const LEAKS = [KEY_NAME, 'gone_key', OPTION, 'IdentitiesOnly=yes', 'identityFile'];
+const WARN = 'WarnWeakCrypto=no-pq-kex';
+const LEAKS = [KEY_NAME, 'gone_key', OPTION, 'IdentitiesOnly=yes', 'identityFile', WARN];
 
 // A world with the given targets, its fake ssh logging its arguments, a key file and the path of a missing one.
 async function keyWorld(targets) {
@@ -44,7 +45,7 @@ const GONE = '/placeholder-gone';
 const sshTargets = () => ({
   ssh: [
     {
-      name: 'web1', host: 'deploy@192.0.2.10', identityFile: KEY, options: [OPTION], allow: ['uptime'],
+      name: 'web1', host: 'deploy@192.0.2.10', identityFile: KEY, options: [OPTION, WARN], allow: ['uptime'],
     },
     {
       name: 'web2', host: 'web2.example.com', identityFile: GONE, allow: ['uptime'],
@@ -56,7 +57,7 @@ const sshTargets = () => ({
 const kubeTargets = () => ({
   ssh: [],
   kubernetes: [
-    { name: 'lab', tunnel: { identityFile: KEY, options: [OPTION] } },
+    { name: 'lab', tunnel: { identityFile: KEY, options: [OPTION, WARN] } },
     { name: 'gone', tunnel: { identityFile: GONE } },
   ],
 });
@@ -85,9 +86,9 @@ test('start: an ssh target opens with the key and the settings, a missing key sk
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
     assert.deepEqual(session.targets.map((t) => t.name), ['web1', 'web3']);
     const [one, three] = masters(w);
-    assert.deepEqual(one.slice(9, 15), ['-o', OPTION, '-i', w.key, '-o', 'IdentitiesOnly=yes']);
+    assert.deepEqual(one.slice(9, 17), ['-o', OPTION, '-o', WARN, '-i', w.key, '-o', 'IdentitiesOnly=yes']);
     assert.deepEqual(one.slice(-2), ['--', 'deploy@192.0.2.10']);
-    assert.equal(three.includes('-i') || three.includes(OPTION), false);
+    assert.equal(three.includes('-i') || three.includes(OPTION) || three.includes(WARN), false);
     assertNoLeak(await agentTexts(w));
   } finally {
     assert.equal(await stopWith(run), 0);
@@ -104,7 +105,7 @@ test('start: a Kubernetes tunnel opens with the key and the settings, a missing 
     assert.deepEqual(session.targets.map((t) => t.name), ['lab']);
     assert.deepEqual(Object.keys(session.targets[0].tunnel), ['host', 'socket', 'pid']);
     const [lab] = masters(w);
-    assert.deepEqual(lab.slice(9, 15), ['-o', OPTION, '-i', w.key, '-o', 'IdentitiesOnly=yes']);
+    assert.deepEqual(lab.slice(9, 17), ['-o', OPTION, '-o', WARN, '-i', w.key, '-o', 'IdentitiesOnly=yes']);
     assert.equal(lab.at(-1), 'tunhost');
     assertNoLeak(await agentTexts(w));
   } finally {
@@ -129,6 +130,6 @@ test('doctor: the target with a missing key is SKIPPED, then FAIL with the reaso
     for (const line of lines(w)) assert.ok(out.includes(line), `${line} in ${proc.stdout.text}`);
     const opened = masters(w);
     assert.equal(opened.length, targets === sshTargets ? 2 : 1);
-    assert.deepEqual(opened[0].slice(9, 15), ['-o', OPTION, '-i', w.key, '-o', 'IdentitiesOnly=yes']);
+    assert.deepEqual(opened[0].slice(9, 17), ['-o', OPTION, '-o', WARN, '-i', w.key, '-o', 'IdentitiesOnly=yes']);
   }
 });

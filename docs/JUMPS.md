@@ -39,6 +39,8 @@ ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o LogLevel=ERROR -o ConnectTime
 
 `ksproxy check ssh app1 uptime` prints the string that would be sent, so you can compare it with what you type by hand.
 
+On a target with the field `init`, the first entry of `init` stands after the `--` of the last jump in place of the agent's command, and the other entries and the agent's command go on standard input, as one line joined by ` && `. The ssh of each jump passes standard input on as it is, so the shell that the first entry opens on the last server reads that line. With the two jumps of the example above and `"init": ["sudo su", "cd /var/log"]`, the call `uptime` sends `... deploy@10.0.0.5 -- sudo su`, and `cd /var/log && uptime` on standard input. See [Commands that run first: init](kinds/ssh.md#commands-that-run-first-init).
+
 ## How a jump must be written
 
 | Rule | Detail |
@@ -51,11 +53,11 @@ ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o LogLevel=ERROR -o ConnectTime
 | Server | One word after the options, such as `opsuser@192.0.2.10`. Nothing may follow it. |
 | Rules | The target needs a list of rules. `"allow": "any"` is an error. |
 
-Settings that run a program or open a port on that server, such as `ProxyCommand`, `LocalCommand` and `RemoteForward`, are refused.
+Settings that run a program or open a port on that server, such as `ProxyCommand`, `LocalCommand` and `RemoteForward`, are refused. `WarnWeakCrypto`, which `options` of a target accepts (see [the fields](kinds/ssh.md#the-fields)), is not accepted in a jump.
 
 ## What ksproxy guarantees
 
-- Through the ksproxy tools, the only command ksproxy sends to the first server is the fixed jump followed by an allowed command.
+- Through the ksproxy tools, the only command ksproxy sends to the first server is the fixed jump followed by an allowed command, or, on a target with `init`, by the first entry of `init`, with the other entries and the allowed command on standard input.
 - The agent's words come after `--`. They cannot become options of that ssh, and they cannot start another command, because no shell syntax gets through.
 - A command sent to the model reviewer and approved runs with the same fixed jump.
 - `"allow": "any"` is refused, in the inventory and again on every call.
@@ -77,5 +79,5 @@ Settings that run a program or open a port on that server, such as `ProxyCommand
 - A call that times out can leave the inner ssh and its command running on the servers until they end or next write output.
 - The health check only sees the first server. An inner server that is down shows as a failed command.
 - ssh's own messages and a server banner can name the inner address. `-o LogLevel=ERROR` hides most of them.
-- `ksproxy start` does not try the jumps. A wrong key or address shows on the first call.
+- `ksproxy start` does not try the jumps. A wrong key or address shows on the first call. On a target with `init` the check of `init` runs through the jumps when the connection opens, so a wrong jump skips the target there.
 - The checks were made for sh, bash and zsh as login shells, and for the OpenSSH client.

@@ -92,6 +92,13 @@ test('a setting that is not listed is refused with the list', () => {
   }
 });
 
+test('WarnWeakCrypto is not a setting of a jump, though options of a target accepts it', () => {
+  assert.throws(
+    () => parseJump(['ssh', '-o', 'WarnWeakCrypto=no', 'h']),
+    { message: `the setting WarnWeakCrypto is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}` },
+  );
+});
+
 test('-o needs Key=Value with a value', () => {
   for (const bad of ['Port', 'Port=', 'x']) {
     assert.throws(() => parseJump(['ssh', '-o', bad, 'h']), /the value of -o must have the form Key=Value/, bad);

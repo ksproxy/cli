@@ -11,7 +11,7 @@ import { checkTunnel, sharedMasters } from '../src/kinds/engines/tunnel.js';
 import { openCluster, closeCluster } from '../src/kinds/kubernetes/cluster.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import {
-  JUMP_SETTINGS, checkSshOptions, masterArgs, openMaster,
+  JUMP_SETTINGS, OPTION_SETTINGS, checkSshOptions, masterArgs, openMaster,
 } from '../src/kinds/ssh/master.js';
 import { socketDir } from '../src/paths.js';
 import { freePorts } from './start-helpers.js';
@@ -79,6 +79,31 @@ test('checkSshOptions: left out gives an empty list; a list is kept in its order
   assert.deepEqual(checkSshOptions(sixteen, 'x'), sixteen);
 });
 
+test('OPTION_SETTINGS is exactly the listed settings: those of a jump but IdentityFile, and WarnWeakCrypto last', () => {
+  assert.deepEqual(OPTION_SETTINGS, [
+    'Port', 'User', 'IdentitiesOnly', 'StrictHostKeyChecking', 'UserKnownHostsFile', 'HostKeyAlias', 'ConnectTimeout',
+    'AddressFamily', 'LogLevel', 'ServerAliveInterval', 'ServerAliveCountMax', 'ProxyJump', 'Compression',
+    'HostKeyAlgorithms', 'PubkeyAcceptedAlgorithms', 'KexAlgorithms', 'Ciphers', 'MACs', 'PreferredAuthentications',
+    'WarnWeakCrypto',
+  ]);
+});
+
+test('checkSshOptions: WarnWeakCrypto is kept in any letter case and in order, and its value is not checked', () => {
+  assert.deepEqual(checkSshOptions(['WarnWeakCrypto=no-pq-kex'], 'x: options'), ['WarnWeakCrypto=no-pq-kex']);
+  assert.deepEqual(checkSshOptions(['warnweakcrypto=no', 'Port=2222'], 'x: options'), ['warnweakcrypto=no', 'Port=2222']);
+  assert.deepEqual(checkSshOptions(['WarnWeakCrypto=yes'], 'x: options'), ['WarnWeakCrypto=yes']);
+  assert.deepEqual(checkSshOptions(['WarnWeakCrypto=later-value'], 'x: options'), ['WarnWeakCrypto=later-value']);
+});
+
+test('checkSshOptions: WarnWeakCrypto follows the common rules, with their exact text', () => {
+  const at = 'ssh "web1": options';
+  assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto=no', 'warnweakcrypto=yes'], at)), `${at}[1]: names warnweakcrypto twice`);
+  const zsh = `${at}[%]: a word may not start with "=" or contain "==" or ":="`;
+  assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto==no'], at)), zsh.replace('%', '0'));
+  assert.equal(refusal(() => checkSshOptions(['User=a', 'WarnWeakCrypto=a:=b'], at)), zsh.replace('%', '1'));
+  assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto=-x'], at)), `${at}[0]: the value of WarnWeakCrypto may not start with "-"`);
+});
+
 test('checkSshOptions: every refusal with its exact text', () => {
   const at = 'ssh "web1": options';
   const list = `${at}: must be a list of 1 to 16 ssh settings, each "Key=Value"`;
@@ -89,7 +114,8 @@ test('checkSshOptions: every refusal with its exact text', () => {
   for (const item of [7, null, 'Port', '=2222', 'Port=', 'Port=2 2', 'Port="22"', "Port='22'", 'Port=22;x', '', 'Port=a\nb']) {
     assert.equal(refusal(() => checkSshOptions(['User=deploy', item], at)), form(1), JSON.stringify(item));
   }
-  const supported = JUMP_SETTINGS.filter((s) => s !== 'IdentityFile').join(' ');
+  const supported = OPTION_SETTINGS.join(' ');
+  assert.ok(supported.endsWith(' PreferredAuthentications WarnWeakCrypto'));
   assert.equal(refusal(() => checkSshOptions(['ProxyCommand=/bin/false'], at)), `${at}[0]: the setting ProxyCommand is not supported; supported: ${supported}`);
   assert.equal(refusal(() => checkSshOptions(['LocalCommand=x'], at)), `${at}[0]: the setting LocalCommand is not supported; supported: ${supported}`);
   for (const key of ['IdentityFile', 'identityfile', 'IDENTITYFILE']) {
@@ -140,6 +166,15 @@ test('masterArgs: the words of every mix of the two fields, in their order, and 
   // ssh keeps the first value given for a setting: a ServerAliveInterval of the owner comes before ksproxy's.
   const args = masterArgs('/s/x', 'h', [], { options: ['ServerAliveInterval=5'] });
   assert.ok(args.indexOf('ServerAliveInterval=5') < args.indexOf('ServerAliveInterval=30'));
+});
+
+test('masterArgs: WarnWeakCrypto comes with the other settings of the owner, after the fixed three and before ServerAliveInterval', () => {
+  const options = ['WarnWeakCrypto=no-pq-kex', 'Port=2222'];
+  const words = [...BASE_HEAD, '-o', 'WarnWeakCrypto=no-pq-kex', '-o', 'Port=2222', ...ALIVE, '--', 'h'];
+  assert.deepEqual(masterArgs('/s/x', 'h', [], { options }), words);
+  assert.deepEqual(masterArgs('/s/x', 'h', [], { options, batch: true }), [
+    '-M', '-N', '-f', '-o', 'BatchMode=yes', ...words.slice(3),
+  ]);
 });
 
 test('openMaster gives the words to the ssh that opens the connection only, before --, and none without the fields', async () => {
@@ -227,6 +262,8 @@ test('the ssh kind accepts and keeps both fields, keeps them out of its record, 
   assert.throws(() => validateInventory({ ssh: [{ ...entry, options: ['Port=1', 'Port=2'] }] }), {
     message: 'ssh "web1": options[1]: names Port twice',
   });
+  const [warn] = validateInventory({ ssh: [{ ...entry, options: ['WarnWeakCrypto=no-pq-kex'] }] }).ssh;
+  assert.deepEqual(warn.options, ['WarnWeakCrypto=no-pq-kex']);
   const record = sshKind.record({ target: t, socket: '/s/ssh-web1' }, { reviewed: false });
   assert.equal(JSON.stringify(record).includes('shop_key') || JSON.stringify(record).includes('2222'), false);
   // open gives both to openMaster: a missing file is its error.
@@ -248,6 +285,8 @@ test('the kubernetes tunnel accepts and keeps both fields, and still refuses an 
   assert.deepEqual(t.tunnel, {
     host: 'bastion1', localPort: 18443, remote: '127.0.0.1:6443', identityFile: '/keys/shop', options: ['User=deploy'],
   });
+  const [warn] = validateInventory({ kubernetes: [kube({ options: ['WarnWeakCrypto=no-pq-kex'] })] }).kubernetes;
+  assert.deepEqual(warn.tunnel.options, ['WarnWeakCrypto=no-pq-kex']);
   const [plain] = validateInventory({ kubernetes: [kube({})] }).kubernetes;
   assert.deepEqual(plain.tunnel, { host: 'bastion1', localPort: 18443, remote: '127.0.0.1:6443' });
   assert.throws(() => validateInventory({ kubernetes: [kube({ identityFile: '/k', jumps: [] })] }), {
@@ -296,6 +335,9 @@ test('checkTunnel of a service target accepts and keeps both fields, and only wh
   assert.deepEqual(checkTunnel({ host: 'bastion1' }, 'redis "r1"'), { host: 'bastion1', jumps: [] });
   assert.deepEqual(checkTunnel({ host: 'bastion1', identityFile: '~/k', options: ['Port=2222'] }, 'redis "r1"'), {
     host: 'bastion1', jumps: [], identityFile: path.join(os.homedir(), 'k'), options: ['Port=2222'],
+  });
+  assert.deepEqual(checkTunnel({ host: 'bastion1', options: ['WarnWeakCrypto=no-pq-kex'] }, 'redis "r1"'), {
+    host: 'bastion1', jumps: [], options: ['WarnWeakCrypto=no-pq-kex'],
   });
   assert.throws(() => checkTunnel({ host: 'bastion1', identityFile: '/k', key: 1 }, 'redis "r1"'), {
     message: 'redis "r1": tunnel: unknown key "key"',

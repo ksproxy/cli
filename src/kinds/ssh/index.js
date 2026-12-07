@@ -11,9 +11,12 @@ import {
   MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, closeStaleSockets, execArgs, jumpPrefix, knownHostsFiles, openMaster,
   parseJump, sshConfigText, zshEqualsWord,
 } from './master.js';
+import {
+  checkInitList, checkInitRuns, initInput, parseInit, usableInit,
+} from './init.js';
 import { REVIEWED } from '../shared.js';
 
-const SSH_KEYS = ['name', 'host', 'identityFile', 'options', 'jumps', 'description', 'allow', 'review'];
+const SSH_KEYS = ['name', 'host', 'identityFile', 'options', 'jumps', 'init', 'description', 'allow', 'review'];
 
 function decideSsh(target, input, env = process.env) {
   const jumped = target.jumps !== undefined;
@@ -25,8 +28,21 @@ function decideSsh(target, input, env = process.env) {
       short: 'jumps not usable',
     };
   }
+  let init;
+  try {
+    init = usableInit(target.init);
+  } catch {
+    return {
+      allowed: false,
+      reason: `this target's init is not usable; ask the user to restart ${startCommand(env)}`,
+      short: 'init not usable',
+    };
+  }
   if (jumped && target.allow === 'any') {
     return { allowed: false, reason: 'a target with jumps needs a list of rules, not "any"', short: 'allowlist is "any"' };
+  }
+  if (init !== undefined && target.allow === 'any') {
+    return { allowed: false, reason: 'a target with init needs a list of rules, not "any"', short: 'allowlist is "any"' };
   }
   try {
     if (target.allow === 'any') {
@@ -37,6 +53,13 @@ function decideSsh(target, input, env = process.env) {
       return {
         allowed: false,
         reason: 'a word may not start with "=" or contain "==" or ":=" on a target with jumps',
+        short: 'unsafe "=" word',
+      };
+    }
+    if (init !== undefined && tokens.some(zshEqualsWord)) {
+      return {
+        allowed: false,
+        reason: 'a word may not start with "=" or contain "==" or ":=" on a target with init',
         short: 'unsafe "=" word',
       };
     }
@@ -88,6 +111,26 @@ function checkJumps(entry, where, allow) {
   return { jumps: out };
 }
 
+// The field init: the shape first, then "any", then the entries (parseInit). The target keeps the clean list.
+function checkInit(entry, where, allow) {
+  const list = entry.init;
+  if (list === undefined) return {};
+  try {
+    checkInitList(list);
+    if (allow === 'any') throw new Error('init: a target with init needs a list of rules, not "any"');
+    return { init: parseInit(list) };
+  } catch (err) {
+    throw new InventoryError(`${where}: ${err.message}`);
+  }
+}
+
+// The text that goes on the ssh command line: the first entry of init in place of the command when there is init,
+// after the prefix of the jumps when there is one.
+function sentText(init, decision) {
+  const sent = init === undefined ? decision.command : init[0];
+  return decision.prefix === undefined ? sent : `${decision.prefix} ${sent}`;
+}
+
 export default {
   key: 'ssh',
   flag: 'ssh',
@@ -119,6 +162,7 @@ export default {
       ...(identityFile === undefined ? {} : { identityFile }),
       ...(options.length === 0 ? {} : { options }),
       ...checkJumps(entry, where, allow),
+      ...checkInit(entry, where, allow),
       description: entry.description ?? '',
       allow,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
@@ -145,15 +189,29 @@ export default {
   // record does not carry them.
   // At a reconnect (ctx.reconnect) the stop signal of the open goes to openMaster, so a stop ends its ssh at once, and
   // that ssh cannot ask a question (batch); at the begin of start and in doctor neither, as before.
+  // A target with init then sends one echo through init (checkInitRuns), with the stop signal always, as that ssh does
+  // not run in the terminal; when it fails the connection is closed again and the target does not open.
   async open(t, {
     env, prepared: socket, signal, reconnect,
   }) {
     const r = await openMaster({
       socket, host: t.host, identityFile: t.identityFile, options: t.options, ...(reconnect === true ? { signal, batch: true } : {}),
     }, env);
-    return r.ok ? { ok: true, extras: { socket, pid: r.pid } } : r;
+    if (!r.ok) return r;
+    const init = usableInit(t.init);
+    if (init !== undefined) {
+      const check = await checkInitRuns({
+        socket, host: t.host, jumps: t.jumps, init, signal,
+      }, env);
+      if (!check.ok) {
+        await closeMaster({ socket, host: t.host, pid: r.pid }, env);
+        return { ok: false, error: check.error };
+      }
+    }
+    return { ok: true, extras: { socket, pid: r.pid } };
   },
-  // The check of ksproxy doctor: the control connection that open made is still alive. Nothing runs on the server.
+  // The check of ksproxy doctor: the control connection that open made is still alive. Nothing runs on the server
+  // here; the check of init runs in open.
   async doctor(opened, { env }) {
     const alive = await checkMaster({ socket: opened.socket, host: opened.target.host }, env);
     return alive ? { ok: true, detail: 'connected' } : { ok: false, detail: 'the connection is gone' };
@@ -171,6 +229,7 @@ export default {
       allow: o.target.allow,
       host: o.target.host,
       ...(o.target.jumps ? { jumps: o.target.jumps } : {}),
+      ...(o.target.init ? { init: o.target.init } : {}),
       socket: o.socket,
       state: 'up',
       ...(reviewed ? { review: true } : {}),
@@ -185,19 +244,25 @@ export default {
   backMessage: 'connection is back',
   decide: decideSsh,
   wordsNotForReview,
+  // With init the first entry goes on the command line and the agent's command on standard input (initInput). A target
+  // whose init is not usable throws here: decide refused it before.
   command(target, decision, { dir, env }) {
-    const command = decision.prefix === undefined ? decision.command : `${decision.prefix} ${decision.command}`;
+    const init = usableInit(target.init);
     return {
       program: sshBin(env),
-      args: execArgs(path.join(dir, 'ssh_config'), target.name, command),
-      options: { env: minimalEnv(env) },
+      args: execArgs(path.join(dir, 'ssh_config'), target.name, sentText(init, decision)),
+      options: { env: minimalEnv(env), ...(init === undefined ? {} : { input: initInput(init, decision.command) }) },
     };
   },
   async state(target, env) {
     return (await checkMaster({ socket: target.socket, host: target.host }, env)) ? 'up' : 'down';
   },
   checkExtra(target, decision) {
-    return decision.prefix === undefined ? [] : [`sent to ${target.host}: ${decision.prefix} ${decision.command}`];
+    const init = usableInit(target.init);
+    if (init === undefined) {
+      return decision.prefix === undefined ? [] : [`sent to ${target.host}: ${decision.prefix} ${decision.command}`];
+    }
+    return [`sent to ${target.host}: ${sentText(init, decision)}`, `on its standard input: ${initInput(init, decision.command).slice(0, -1)}`];
   },
   toolBullet: '- `ssh_exec { server, command, timeout_seconds? }` - run one command on an ssh server.',
   cutHint: 'tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first',
@@ -214,6 +279,9 @@ export default {
     }
     if (target.jumps !== undefined) {
       lines.push('- This server is reached through a further ssh step that the user set up; your command runs on the final server.');
+    }
+    if (target.init !== undefined) {
+      lines.push('- Your command runs in a shell that the user set up for this server: it may run as another user or start in another folder.');
     }
     if (target.review === true) lines.push(REVIEWED);
     return lines.join('\n');

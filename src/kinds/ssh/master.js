@@ -15,6 +15,12 @@ export const JUMP_SETTINGS = [
   'ConnectTimeout', 'AddressFamily', 'LogLevel', 'ServerAliveInterval', 'ServerAliveCountMax', 'ProxyJump', 'Compression',
   'HostKeyAlgorithms', 'PubkeyAcceptedAlgorithms', 'KexAlgorithms', 'Ciphers', 'MACs', 'PreferredAuthentications',
 ];
+// The keys that options of a connection may hold: the settings of a jump but IdentityFile (it has its own field),
+// and WarnWeakCrypto. WarnWeakCrypto is not in the list of a jump because it is a setting for the ssh on this machine
+// that opens the connection, while the ssh of a jump runs on a server.
+export const OPTION_SETTINGS = [
+  ...JUMP_SETTINGS.filter((setting) => setting !== 'IdentityFile'), 'WarnWeakCrypto',
+];
 const SETTING_RE = /^([^=]+)=(.+)$/;
 
 // A word that zsh may rewrite with a non-default setting: a leading "=", "==" or ":=".
@@ -46,12 +52,12 @@ export const MAX_SSH_OPTIONS = 16;
 
 // The optional ssh settings of an ssh connection that start opens: [] when they are left out, else a copy of the list.
 // Each is one plain word (SAFE_TOKEN) of the form Key=Value, not a word that zsh may rewrite (zshEqualsWord, as in a
-// jump: ssh runs a ProxyJump with the user's shell), its key one of JUMP_SETTINGS in any case, but IdentityFile, which
-// has its own field, and named once. Its value may not start with "-", and for ProxyJump, a list of hops separated by
-// commas, each [ssh://][user@]host[:port], neither the login nor the host of a hop may (HOP_DASH_RE), so that no value
-// can carry an option of ssh. A ProxyJump value may also not hold "%": ssh replaces a % token, as %h, with a text that
-// this check never sees. Other values may (UserKnownHostsFile=/x/%h). With these rules none of the listed settings lets
-// the inventory name a program to run.
+// jump: ssh runs a ProxyJump with the user's shell), its key one of OPTION_SETTINGS in any case (the settings of a
+// jump but IdentityFile, which has its own field, and WarnWeakCrypto), and named once. Its value may not start with
+// "-", and for ProxyJump, a list of hops separated by commas, each [ssh://][user@]host[:port], neither the login nor
+// the host of a hop may (HOP_DASH_RE), so that no value can carry an option of ssh. A ProxyJump value may also not
+// hold "%": ssh replaces a % token, as %h, with a text that this check never sees. Other values may
+// (UserKnownHostsFile=/x/%h). With these rules none of the listed settings lets the inventory name a program to run.
 // where names the field, for example: ssh "web1": options.
 export function checkSshOptions(value, where) {
   if (value === undefined) return [];
@@ -68,9 +74,8 @@ export function checkSshOptions(value, where) {
     if (zshEqualsWord(item)) throw new InventoryError(`${at}: a word may not start with "=" or contain "==" or ":="`);
     const key = match[1].toLowerCase();
     if (key === 'identityfile') throw new InventoryError(`${at}: the setting IdentityFile is not supported here; use "identityFile"`);
-    const supported = JUMP_SETTINGS.filter((setting) => setting !== 'IdentityFile');
-    if (!supported.some((setting) => setting.toLowerCase() === key)) {
-      throw new InventoryError(`${at}: the setting ${match[1]} is not supported; supported: ${supported.join(' ')}`);
+    if (!OPTION_SETTINGS.some((setting) => setting.toLowerCase() === key)) {
+      throw new InventoryError(`${at}: the setting ${match[1]} is not supported; supported: ${OPTION_SETTINGS.join(' ')}`);
     }
     // A value that ssh could read as an option, as -oProxyCommand=... after ProxyJump=, also as the login or the host
     // of a hop of it.

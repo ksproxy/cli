@@ -36,6 +36,7 @@ src/kinds/shared.js                 text that the kinds share (REVIEWED)
 
 src/kinds/ssh/index.js              the kind object
 src/kinds/ssh/master.js             its mechanics: the control master, the ssh arguments, the jumps
+src/kinds/ssh/init.js               the field init: its checks, the line on standard input, the check when a connection opens
 src/kinds/kubernetes/index.js
 src/kinds/kubernetes/cluster.js
 src/kinds/local/index.js

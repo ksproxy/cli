@@ -92,6 +92,7 @@ test('a "~" is refused and the reason is given', () => {
 
 test('an option that is not a listed setting is refused', () => {
   rejects(withJumps(['ssh -o ProxyCommand=x h']), /jumps\[0\]: the setting ProxyCommand is not supported in a jump; supported: Port User /);
+  rejects(withJumps(['ssh -o WarnWeakCrypto=no h']), /jumps\[0\]: the setting WarnWeakCrypto is not supported in a jump; supported: Port User /);
   rejects(withJumps(['ssh -o Port h']), /jumps\[0\]: the value of -o must have the form Key=Value/);
 });
 

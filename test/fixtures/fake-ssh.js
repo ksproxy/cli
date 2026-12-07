@@ -187,8 +187,64 @@ function isolatedMode() {
   const own = ISOLATION(socket);
   if (!begins(own)) refuse('not the isolation options');
   const rest = argv.slice(own.length);
+  if (rest[0] === '-T' && rest[1] === '--') {
+    initMode(socket, rest.slice(2));
+    return;
+  }
   if (isRun(rest)) refuse('a run without LogLevel=ERROR right after BatchMode=yes');
   streamMode(socket, rest);
+}
+
+// The whole standard input as text.
+async function readInput() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+// KSPROXY_FAKE_SSH_INPUT_LOG names a file: the check of init and a call (the -F mode) read their standard input whole
+// and add one line { argv, stdin } to it, as JSON.
+function logInput(stdin) {
+  const file = process.env.KSPROXY_FAKE_SSH_INPUT_LOG;
+  if (file !== undefined) fs.appendFileSync(file, `${JSON.stringify({ argv, stdin })}\n`);
+}
+
+// The check of an ssh target with init: the isolation options, then -T -- HOST and one argument, the first entry of
+// init, after the jump prefix when the target has jumps. The host must be plain and every word of the argument plain
+// and not one that zsh rewrites; anything else exits with 64. Without the socket of the shared connection it fails as
+// ssh does. KSPROXY_FAKE_SSH_INIT_FAIL_FILE names a file: while it holds the host, the check writes
+// "sudo: a password is required" to stderr and ends with 1, as a sudo that asks for a password.
+// KSPROXY_FAKE_SSH_INIT_REPLY, as JSON { host, stdout, stderr, code, signal, stall }: the check of that host, or of
+// every host without host, writes stdout and stderr, then waits until it is ended with stall, else ends by the signal,
+// else with the code. Else it is a shell that the first
+// entry opened: of the line on its standard input, split at " && ", each part "echo WORDS" prints WORDS, and it ends
+// with 0.
+async function initMode(socket, rest) {
+  if (rest.length !== 2 || !PLAIN.test(rest[0])) refuse('not -T -- HOST and one argument');
+  if (!rest[1].split(' ').every((w) => PLAIN.test(w) && !zshWord(w))) refuse('a word of the first entry is not plain');
+  const stdin = await readInput();
+  logInput(stdin);
+  if (socketGone(socket)) return;
+  const failFile = process.env.KSPROXY_FAKE_SSH_INIT_FAIL_FILE;
+  if (failFile !== undefined && fs.existsSync(failFile) && fs.readFileSync(failFile, 'utf8') === rest[0]) {
+    process.stderr.write('sudo: a password is required\n', () => process.exit(1));
+    return;
+  }
+  const reply = process.env.KSPROXY_FAKE_SSH_INIT_REPLY === undefined ? undefined : JSON.parse(process.env.KSPROXY_FAKE_SSH_INIT_REPLY);
+  if (reply !== undefined && (reply.host === undefined || reply.host === rest[0])) {
+    const {
+      stdout = '', stderr = '', code = 0, signal, stall,
+    } = reply;
+    fs.writeSync(1, stdout);
+    fs.writeSync(2, stderr);
+    if (stall) setInterval(() => {}, 60000);
+    else if (signal !== undefined) process.kill(process.pid, signal);
+    else process.exit(code);
+    return;
+  }
+  const said = stdin.replace(/\n$/, '').split(' && ').filter((part) => part.startsWith('echo '));
+  for (const part of said) fs.writeSync(1, `${part.slice(5)}\n`);
+  process.exit(0);
 }
 
 function streamMode(socket, rest) {
@@ -399,6 +455,7 @@ if (argv[0] === '-F' && argv[1] === '/dev/null') {
     exitNow();
   }
 } else if (argv.includes('-F')) {
+  if (process.env.KSPROXY_FAKE_SSH_INPUT_LOG !== undefined) logInput(await readInput());
   const sep = argv.indexOf('--');
   const name = argv[sep - 1];
   const command = argv.slice(sep + 1).join(' ');
