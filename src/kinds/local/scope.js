@@ -4,8 +4,8 @@ import {
 } from './folder.js';
 
 // The programs list of a local target with paths: the programs the owner lets run with any arguments, inside those
-// paths. This file holds what that list adds to the checks of folder.js: the options always refused, which arguments
-// are paths, and the programs that can act as the owner.
+// paths. This file holds what that list adds to the checks of folder.js: the options it refuses (a rule of allow, tried
+// first, can name them), which arguments are paths, and the programs that can act as the owner.
 
 // A program of the list: a bare name of letters, digits and _ . + -, not starting with "-", never a path.
 export const BARE_PROGRAM = /^[A-Za-z0-9_.+][A-Za-z0-9_.+-]*$/;
@@ -62,13 +62,13 @@ export const ACTING_PREFIXES = ['python', 'perl', 'php', 'lua', 'pip'];
 
 const ACTING = new Set(Object.values(ACTING_PROGRAMS).flat());
 
-// The options that run code or reach outside paths and cwd, always refused; a best effort, as ACTING_PROGRAMS is. Among
-// them are options that name a program to run: sort --compress-program, split --filter, install --strip-program and
-// the --diff-program of sdiff and diff3. exact: a whole word. long: a long option, also shortened, since GNU programs
-// accept any start of a long option; kept: the exact options of the same program that only share a start with one of
-// them. short: letters inside a group of short flags (-xIf), and with oldStyle also in the first argument without a
-// dash (tar xIf), which tar reads as flags. colon: every argument that holds ":", which the program can read as a
-// remote archive (HOST:FILE).
+// The options that run code or reach outside paths and cwd, refused for a listed program; a best effort, as
+// ACTING_PROGRAMS is. Among them are options that name a program to run: sort --compress-program, split --filter,
+// install --strip-program and the --diff-program of sdiff and diff3. exact: a whole word. long: a long option, also
+// shortened, since GNU programs accept any start of a long option; kept: the exact options of the same program that
+// only share a start with one of them. short: letters inside a group of short flags (-xIf), and with oldStyle also in
+// the first argument without a dash (tar xIf), which tar reads as flags. colon: every argument that holds ":", which
+// the program can read as a remote archive (HOST:FILE).
 export const REFUSED_OPTIONS = {
   find: {
     exact: ['-exec', '-execdir', '-ok', '-okdir'], long: [], kept: [], short: [], oldStyle: false, colon: false,
@@ -230,14 +230,14 @@ function sedProblem(args) {
   const scripts = sedScripts(args);
   if (scripts === null) {
     return {
-      reason: 'a sed script read from a file cannot be checked, so -f and --file are always refused',
+      reason: 'a sed script read from a file cannot be checked, so -f and --file are refused: no rule of this target names it',
       short: 'sed script refused',
     };
   }
   const script = scripts.find(sedScriptRefused);
   if (script === undefined) return null;
   return {
-    reason: `the sed script ${script} runs a command, or writes or reads a file of its own, so it is always refused`,
+    reason: `the sed script ${script} runs a command, or writes or reads a file of its own: no rule of this target names it`,
     short: 'sed script refused',
   };
 }
@@ -252,14 +252,14 @@ export function optionProblem(program, args) {
   const refused = args.find((arg, i) => optionRefused(rules, arg, i));
   if (refused !== undefined) {
     return {
-      reason: `the option ${refused} of ${program} can run other code or reach outside the paths, so it is always refused`,
+      reason: `the option ${refused} of ${program} can run other code or reach outside the paths: no rule of this target names it`,
       short: 'option refused',
     };
   }
   const remote = rules.colon ? args.find((arg) => arg.includes(':')) : undefined;
   if (remote === undefined) return null;
   return {
-    reason: `the argument ${remote} holds ":", which ${program} can read as a remote archive (HOST:FILE), so it is always refused`,
+    reason: `the argument ${remote} holds ":", which ${program} can read as a remote archive (HOST:FILE): no rule of this target names it`,
     short: 'remote archive',
   };
 }

@@ -1,18 +1,20 @@
-import {
-  allowWarnings, decide, describeAllow, isRegexRule,
-} from '../../allowlist.js';
+import { describeAllow, isRegexRule } from '../../allowlist.js';
 import {
   InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable, isObject, plainHttpWarnings,
 } from '../../checks.js';
 import { hostAnswers } from './reach.js';
+import {
+  blockField, blockLines, checkHttpBlock, httpBlockRefusal, httpRuleWarnings,
+} from '../engines/http-block.js';
 import { clip } from '../../text.js';
 import { REVIEWED } from '../shared.js';
 import {
-  BODY_WORD, METHODS, PAGING_HINT, authHeader, authProblem, authSecrets, connectOf, encodedForms, headerNameProblem,
-  matchRequestRule, readRequest, requestWords, reviewWords, send, splitRule, urlAddress, validateBaseUrl,
+  BODY_WORD, METHOD_OVERRIDES, PAGING_HINT, authHeader, authProblem, authSecrets, connectOf, decideRequest, encodedForms,
+  endingProblem, headerNameProblem, readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem, send, splitRule,
+  urlAddress, validateBaseUrl,
 } from '../engines/http.js';
 
-const HTTP_KEYS = ['name', 'baseUrl', 'auth', 'description', 'allow', 'review'];
+const HTTP_KEYS = ['name', 'baseUrl', 'auth', 'description', 'allow', 'block', 'review'];
 const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['headerName', 'headerEnv']];
 const HOLDS = {
   bearerEnv: 'the token', basicUserEnv: 'the user name', basicPasswordEnv: 'the password', headerEnv: 'the header value',
@@ -21,7 +23,20 @@ const NOT_FOR_REVIEW = 'a request with a body is not sent to the reviewer, who c
 const MAX_AUDITED_QUERY = 1024;
 const QUERY_TYPES = ['string', 'number', 'boolean'];
 // The note on the query for the agent, shared with the kinds built by httpServiceKind.
-export const QUERY_NOTE = 'The query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` are refused in any letter case. A reviewer and the log see the query.';
+export const QUERY_NOTE = 'The query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` are refused in any letter case, unless a rule names the exact name with `+query:NAME`. A reviewer and the log see the query.';
+// The endings of a rule, for the agent notes of every kind on the http engine, with what +key: and +query: name there.
+export const endingsNote = (names) => `A rule that ends in \`+body\` allows, and needs, a JSON body. ${names} A method other than GET, HEAD, POST, PUT, DELETE and PATCH, and a body on GET or HEAD, need a rule that names the method.`;
+// What +query: names on a target that refuses no body key, http and rabbitmq.
+export const OVERRIDE_NAMES_NOTE = '`+query:NAME` names one of the method override names of the query, which are refused otherwise; no body key is refused, so a rule takes no `+key:`.';
+// What a +key: or +query: ending may name on a target that refuses no body key: the method override names.
+export const OVERRIDE_ENDINGS = (word) => ({
+  key: () => false,
+  keysText: `${word} target refuses no key of the body, so a rule takes no +key:`,
+  queryNames: METHOD_OVERRIDES,
+  formText: ' and +query:NAME to name a query name',
+});
+// The text of the inventory error for a word rule that is not a method and a path.
+const RULE_FORM = 'an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name';
 
 const sameKeys = (form, keys) => form.length === keys.length && form.every((key) => keys.includes(key));
 
@@ -41,13 +56,12 @@ function checkAuth(auth, where) {
   return Object.fromEntries(form.map((key) => [key, auth[key]]));
 }
 
-// A word rule of an http target is a request line: METHOD /path, or METHOD /path +body.
+// A word rule of an http target is a request line: METHOD /path and its endings (ruleProblem).
 function checkRules(allow, where) {
   if (!Array.isArray(allow)) return;
   allow.forEach((rule, i) => {
-    if (!isRegexRule(rule) && splitRule(rule) === null) {
-      throw new InventoryError(`${where}: allow[${i}]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body`);
-    }
+    const problem = isRegexRule(rule) ? null : ruleProblem(rule, RULE_FORM) ?? endingProblem(splitRule(rule), OVERRIDE_ENDINGS('an http'));
+    if (problem !== null) throw new InventoryError(`${where}: allow[${i}]: ${problem}`);
   });
 }
 
@@ -92,6 +106,7 @@ export default {
     const auth = checkAuth(entry.auth, where);
     const allow = checkAllow(entry, where);
     checkRules(allow, where);
+    const block = checkHttpBlock(entry, where, 'GET /api/search');
     return {
       kind: 'http',
       name: entry.name,
@@ -99,15 +114,17 @@ export default {
       auth,
       description: entry.description ?? '',
       allow,
+      block,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
   secrets(target) {
     return authSecrets(target.auth);
   },
-  // The warnings of start and check: those of the rules, and one for plain http to a host that is not this machine.
+  // The warnings of start and check: those of the rules, the block rules first, and one for plain http to a host that
+  // is not this machine.
   ruleWarnings(target) {
-    return [...allowWarnings(target.allow), ...plainHttpWarnings(target.baseUrl, 'baseUrl')];
+    return [...httpRuleWarnings(target), ...plainHttpWarnings(target.baseUrl, 'baseUrl')];
   },
   openingMessage(target) {
     return `${target.baseUrl}, ${authText(target.auth)}`;
@@ -136,6 +153,7 @@ export default {
       name: target.name,
       description: target.description,
       allow: target.allow,
+      ...blockField(target),
       baseUrl: target.baseUrl,
       auth: target.auth,
       state: 'up',
@@ -153,7 +171,12 @@ export default {
     } catch (err) {
       return { allowed: false, reason: err.message, short: err.short };
     }
-    const decision = decide(requestWords(request), target.allow, matchRequestRule);
+    const blocked = httpBlockRefusal(request, target.block);
+    if (blocked !== null) return blocked;
+    const checkOf = (one) => (words, named, rule) => requestRefusal(one, named, ruleEndings(rule));
+    const decision = decideRequest(request, target.allow, checkOf);
+    // A refusal of a check, as the reader's, carries no words and never reaches a reviewer.
+    if (!decision.allowed && decision.unmatched === undefined) return decision;
     const argv = reviewWords(request);
     if (decision.allowed || request.body === undefined) return { ...decision, argv };
     return { ...decision, argv, notReviewed: NOT_FOR_REVIEW };
@@ -185,9 +208,10 @@ export default {
       '',
       `- Tool: \`http_request\` with \`target: "${target.name}"\`. The user fixed the host; give the method, the path from "/", and optionally a query object and a JSON body.`,
       `- Allowed requests: ${describeAllow(target.allow)}`,
+      ...blockLines(target),
     ];
     if (target.allow !== 'any') {
-      lines.push('- A rule is a method and a path. `*` matches one path segment, `...` the rest of the path, and a rule that ends in `+body` allows, and needs, a JSON body. The query is not checked against the rules.');
+      lines.push(`- A rule is a method and a path. \`*\` matches one path segment and \`...\` the rest of the path. ${endingsNote(OVERRIDE_NAMES_NOTE)} The query is not checked against the rules.`);
     }
     lines.push(`- You cannot set headers, and redirects are not followed. ${QUERY_NOTE} The reply is the status, the content type and the body as text.`);
     if (target.review) lines.push(REVIEWED);
@@ -203,7 +227,7 @@ export default {
     // body was sent. Never the body or a header.
     auditedDetail(detail) {
       return {
-        method: typeof detail.method === 'string' ? clip(detail.method, 16) : null,
+        method: typeof detail.method === 'string' ? clip(detail.method, 20) : null,
         path: typeof detail.path === 'string' ? clip(detail.path, 512) : null,
         ...(detail.query === undefined ? {} : { query: auditedQuery(detail.query) }),
         body: detail.body !== undefined,
@@ -223,7 +247,7 @@ export default {
         additionalProperties: false,
         properties: {
           target: { type: 'string', description: 'Target name from list_targets' },
-          method: { type: 'string', enum: METHODS },
+          method: { type: 'string', pattern: '^[A-Za-z]{1,20}$', description: 'GET, HEAD, POST, PUT, DELETE or PATCH, or another method that a rule names' },
           path: { type: 'string', description: 'The path under the target\'s base URL, starting with "/", without a query or fragment' },
           query: {
             type: 'object',

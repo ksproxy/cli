@@ -56,9 +56,9 @@ const gate = (args, { manifestRoots = [], fileRoots = [root], protectedList = []
 );
 
 const NEEDS = { reason: 'the flag --from-file needs a path', short: '--from-file needs a path' };
-const ONLY = { reason: '--from-file is only available as: create configmap NAME --from-file=PATH', short: '--from-file: only create configmap' };
+const ONLY = { reason: '--from-file is only allowed here as: create configmap NAME --from-file=PATH, or where a rule writes --from-file: no rule of this target names it', short: '--from-file: only create configmap' };
 const FORM = { reason: '--from-file takes PATH or KEY=PATH', short: '--from-file: PATH or KEY=PATH' };
-const NO_ROOTS = { reason: '--from-file is refused because this target has no fileRoots configured', short: 'no fileRoots' };
+const NO_ROOTS = { reason: '--from-file is refused because this target has no fileRoots configured', short: 'no fileRoots', needs: 'set "fileRoots" on the target' };
 const OUTSIDE = { reason: '--from-file path is outside the configured fileRoots', short: '--from-file: outside fileRoots' };
 const COMMA = { reason: '--from-file takes one path: a comma or a double quote is not allowed in it', short: '--from-file: comma or quote' };
 const NOT_ABSOLUTE = { reason: '--from-file needs an absolute path without a ".." part', short: '--from-file: not an absolute path' };
@@ -113,12 +113,12 @@ test('manifestRoots never opens --from-file, and fileRoots never opens -f, --fil
   assert.deepEqual(gate(['create', 'configmap', 'x', `--from-file=${file()}`], { manifestRoots: [manifests], fileRoots: [] }), NO_ROOTS);
   assert.deepEqual(hardRefusalDetail(['create', 'configmap', 'x', `--from-file=${file()}`], [manifests]), NO_ROOTS);
   assert.deepEqual(gate(['create', 'configmap', 'x', `--from-file=${path.join(manifests, 'app.yaml')}`], both), OUTSIDE);
-  assert.deepEqual(gate(['apply', '-f', file()]), { reason: '-f is refused because this target has no manifestRoots configured', short: 'no manifestRoots' });
+  assert.deepEqual(gate(['apply', '-f', file()]), { reason: '-f is refused because this target has no manifestRoots configured', short: 'no manifestRoots', needs: 'set "manifestRoots" on the target' });
   assert.deepEqual(gate(['apply', `--filename=${file()}`]), {
-    reason: '--filename is refused because this target has no manifestRoots configured', short: 'no manifestRoots',
+    reason: '--filename is refused because this target has no manifestRoots configured', short: 'no manifestRoots', needs: 'set "manifestRoots" on the target',
   });
   assert.deepEqual(gate(['patch', 'deploy/x', '--patch-file', file()]), {
-    reason: '--patch-file is refused because this target has no manifestRoots configured', short: 'no manifestRoots',
+    reason: '--patch-file is refused because this target has no manifestRoots configured', short: 'no manifestRoots', needs: 'set "manifestRoots" on the target',
   });
   assert.deepEqual(gate(['apply', '-f', file()], both), { reason: '-f path is outside the configured manifestRoots', short: '-f: outside manifestRoots' });
   assert.equal(gate(['apply', '-f', path.join(manifests, 'app.yaml')], both), null);
@@ -126,12 +126,12 @@ test('manifestRoots never opens --from-file, and fileRoots never opens -f, --fil
 
 test('--from-env-file, --template, -k and secrets keep their refusals, with fileRoots and with allow any', () => {
   const rows = [
-    [['create', 'configmap', 'x', `--from-env-file=${file()}`], 'the flag --from-env-file is not available through this proxy'],
-    [['create', 'configmap', 'x', '--from_env_file', file()], 'the flag --from-env-file is not available through this proxy'],
-    [['get', 'configmap', 'x', `--template=${file()}`], 'the flag --template is not available through this proxy'],
-    [['apply', '-k', root], 'the flag -k is not available through this proxy'],
-    [['create', 'secret', 'generic', 'x', `--from-file=${file()}`], 'secret resources are never allowed'],
-    [['create', 'secret', 'tls', 'x', `--from-file=${file()}`], 'secret resources are never allowed'],
+    [['create', 'configmap', 'x', `--from-env-file=${file()}`], 'the flag --from-env-file is not allowed here: no rule of this target names it'],
+    [['create', 'configmap', 'x', '--from_env_file', file()], 'the flag --from-env-file is not allowed here: no rule of this target names it'],
+    [['get', 'configmap', 'x', `--template=${file()}`], 'the flag --template is not allowed here: no rule of this target names it'],
+    [['apply', '-k', root], 'the flag -k is not allowed here: no rule of this target names it'],
+    [['create', 'secret', 'generic', 'x', `--from-file=${file()}`], 'a secret resource is not allowed here: no rule of this target names it'],
+    [['create', 'secret', 'tls', 'x', `--from-file=${file()}`], 'a secret resource is not allowed here: no rule of this target names it'],
   ];
   const target = {
     allow: 'any', manifestRoots: [], fileRoots: [root], protected: [],
@@ -244,7 +244,7 @@ test('the agent text says what --from-file takes, or that it is refused', () => 
   const manifestLine = withRoots.findIndex((line) => line.startsWith('- `-f` and `--patch-file`'));
   assert.equal(
     withRoots[manifestLine + 1],
-    '- `--from-file` (only with `create configmap`) takes the absolute path of one file, or of one folder for the regular files directly in it, inside: /srv/shop/config, /srv/shop/more',
+    '- `--from-file` (only with `create configmap`, unless a rule writes `--from-file`) takes the absolute path of one file, or of one folder for the regular files directly in it, inside: /srv/shop/config, /srv/shop/more',
   );
   assert.ok(!withRoots.includes(refused));
 });
@@ -343,7 +343,7 @@ test('ksproxy check --kube decides --from-file as a session does, with and witho
   r = await check(['kube', 'lab', 'get', 'pods'], checkEnv);
   assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: get ...\n', stderr: '' });
   r = await check(['kube', 'lab-plain', 'get', 'secrets'], checkEnv);
-  assert.deepEqual(r, { code: 1, stdout: 'REFUSED: secret resources are never allowed\n', stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: 'REFUSED: a secret resource is not allowed here: no rule of this target names it\n', stderr: '' });
 });
 
 test('a comma or a double quote in a --from-file value is refused before its form, and a relative path or a ".." part after it', () => {

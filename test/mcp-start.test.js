@@ -471,6 +471,59 @@ test('check: the kind word mcp, a tool and its arguments, from the rules alone',
   assert.equal(fs.existsSync(server.record), false, 'check starts no server');
 });
 
+test('block through start and check: a blocked call is refused and never sent, a blocked tool is not exported, the agent is told', async () => {
+  const server = standIn();
+  const block = ['delete_issue', { tool: 'add_comment', arguments: { issue_key: 'SHOP-9' } }];
+  const world = await mcpWorld([mcpTarget('jm', server, {
+    allow: ['get_issue', 'delete_issue', { tool: 'add_comment', arguments: { issue_key: 'regex(SHOP-[0-9]+)' } }], block,
+  })]);
+  const check = async (args) => {
+    const proc = fakeProcess();
+    const code = await main(['check', ...args], world.env, { process: proc });
+    return { code, out: proc.stdout.text, err: proc.stderr.text };
+  };
+  const dead = 'WARNING: mcp "jm": allow[1]: this rule never allows anything: block[0] blocks every call it matches\n';
+  assert.deepEqual(await check(['mcp', 'jm', 'delete_issue']), { code: 1, out: 'REFUSED: blocked for this target by the rule block[0]: delete_issue\n', err: dead });
+  assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":"SHOP-9"}']), {
+    code: 1, out: 'REFUSED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
+  });
+  assert.equal((await check(['mcp', 'jm', 'get_issue'])).out, 'ALLOWED by rule: get_issue\n');
+  // A number that JSON cannot hold, such as 1e999, reaches the session as null, which counts as matching: check judges the
+  // arguments after the same JSON round trip, so it says what the session says.
+  assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":1e999}']), {
+    code: 1, out: 'REFUSED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
+  });
+
+  const run = start(world);
+  await ready(run);
+  assert.match(run.proc.stderr.text, /mcp +jm +WARN +allow\[1\]: this rule never allows anything: block\[0\] blocks every call it matches\n/);
+  assert.match(run.proc.stderr.text, /mcp +jm {25}3 tools listed, 2 exported\n/);
+  assert.deepEqual(await call(world, 'jm', 'delete_issue', { issue_key: 'SHOP-1' }), {
+    text: 'REFUSED (mcp jm): blocked for this target by the rule block[0]: delete_issue', isError: true,
+  });
+  assert.deepEqual(await call(world, 'jm', 'add_comment', { issue_key: 'SHOP-9', body: 'x' }), {
+    text: 'REFUSED (mcp jm): blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}', isError: true,
+  });
+  assert.deepEqual(await call(world, 'jm', 'add_comment', { issue_key: 'SHOP-7', body: 'ok' }), {
+    text: 'exit code: 0\n--- stdout ---\ncalled add_comment with {"issue_key":"SHOP-7","body":"ok"}', isError: false,
+  });
+  assert.deepEqual(await call(world, 'jm', 'add_comment', { issue_key: Infinity, body: 'x' }), {
+    text: 'REFUSED (mcp jm): blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}', isError: true,
+  });
+  assert.deepEqual(received(server.record, 'tools/call').map((entry) => entry.got.params.name), ['add_comment']);
+  const tools = JSON.parse(sessionFile(world, 'mcp-tools.json'));
+  assert.deepEqual(tools.tools.map((t) => t.tool), ['get_issue', 'add_comment']);
+  const agent = sessionFile(world, 'AGENT.md');
+  assert.ok(agent.includes('- Allowed tools: get_issue; delete_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}\n- Blocked tools: delete_issue; add_comment {"issue_key":"SHOP-9"} (refused whatever is allowed, and never sent to a reviewer)\n'));
+  const listed = JSON.parse((await callTool('list_targets', {}, world.env)).text);
+  assert.deepEqual(listed.targets[0].block, block);
+  await waitFor(() => (run.proc.stdout.text.match(/DENIED/g) ?? []).length === 3, 10000, 'the blocked calls in the log');
+  const audit = fs.readFileSync(world.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((e) => e.event === 'call');
+  assert.deepEqual(audit.filter((e) => e.decision === 'refused').map((e) => e.short), ['blocked', 'blocked', 'blocked']);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
 test('doctor: a local server lists its tools and reports what is exported, never calling a tool', async () => {
   const server = standIn({ secretVar: 'TOKEN_OF_SERVER', stderrText: 'starting with @SECRET@\n' });
   const failing = standIn({ secretVar: 'TOKEN_OF_SERVER', stderrText: 'bad @SECRET@\n', exitAt: 1 });

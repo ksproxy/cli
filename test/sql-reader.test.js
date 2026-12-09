@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
-  LITERAL_STAR, MAX_STATEMENT_BYTES, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, REST, SQLITE_NAME_TEXT, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING,
-  calledFunction, hasPair,
-  headWords, matchStatementRule, moduleHole, nameHole, plainName, readStatement, splitRule, sqlRuleWarnings, starWarning,
+  LITERAL_STAR, MAX_STATEMENT_BYTES, MYSQL_CLIENT_WORDS, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, REST, SQLITE_NAME_TEXT, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING,
+  calledFunction, pairsAt,
+  headWords, judgeFindings, moduleHole, namedStatementWords, nameHole, plainName, readStatement, splitRule, sqlRuleWarnings, starWarning,
 } from '../src/kinds/engines/sql.js';
+import { mysqlFindings } from '../src/kinds/mysql/index.js';
 
 const pg = (text) => readStatement(text, 'postgres');
+// Whether one rule matches the words of a statement.
+const matchStatementRule = (words, rule, dialect) => namedStatementWords(words, rule, dialect) !== null;
+const mysqlRefusal = (words) => judgeFindings(mysqlFindings(words), []).refusal;
 const my = (text) => readStatement(text, 'mysql');
 
 function refused(read, text, short, message) {
@@ -105,17 +109,26 @@ test('every refusal of the reader, with its short text, in both dialects', () =>
   refused(my, 'select x`a`', 'prefixed string');
 });
 
-test('the words of the mysql client are refused at the start of a statement, in any case', () => {
+test('the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case', () => {
   const words = [
     'system', 'source', 'delimiter', 'tee', 'notee', 'pager', 'nopager', 'edit', 'use', 'connect', 'charset', 'warnings',
     'nowarning', 'prompt', 'rehash', 'status', 'help', 'quit', 'exit', 'go', 'ego', 'print', 'resetconnection',
     'query_attributes', 'ssl_session_data_print', 'clear',
   ];
+  const client = (text) => mysqlRefusal(my(text));
   for (const word of words) {
-    refused(my, `${word.toUpperCase()} x`, 'client command', `"${word}" is a command of the mysql client, not SQL`);
-    refused(my, `\n  ${word};`, 'client command');
+    assert.deepEqual(client(`${word.toUpperCase()} x`), { reason: `"${word}" is a command of the mysql client, not SQL`, short: 'client command' });
+    assert.equal(client(`  ${word};`).short, 'client command');
+    // A client command is one line: with a line break the reader refuses it, on any line and for every rule.
+    // A statement that starts with a client word is one line: with a line break the reader refuses it, for every rule.
+    refused(my, `\n  ${word};`, 'client command line', `a statement that starts with a word of the mysql client ("${word}") is one line: write it without a line break`);
+    refused(my, `${word.toUpperCase()} x\r`, 'client command line');
+    // On a later line of another statement it is a word of that statement, as before.
+    assert.deepEqual(my(`select 1\n${word} x`).slice(0, 2), ['select', '1']);
   }
-  refused(my, '? contents', 'client command');
+  assert.deepEqual(MYSQL_CLIENT_WORDS, [...words, '?']);
+  assert.equal(client('? contents').short, 'client command');
+  assert.equal(client('select system from t'), null);
   assert.deepEqual(my('select system from t'), ['select', 'system', 'from', 't']);
   assert.deepEqual(pg('status'), ['status'], 'postgres has no such client words');
 });
@@ -323,7 +336,7 @@ test('a regex rule that can match more than one word gets a warning: a wide part
   assert.equal(allows("regex(select \\* from orders where name = '[^']*')", "select * from orders where name = 'a b'"), true);
 });
 
-test('the helpers of the fixed refusals: plainName, calledFunction, headWords and hasPair', () => {
+test('the helpers of the fixed refusals: plainName, calledFunction, headWords and pairsAt', () => {
   assert.equal(plainName('"Pg_Read_File"'), 'pg_read_file');
   assert.equal(plainName('"a""b"'), 'a"b');
   assert.equal(plainName('`Load``File`'), 'load`file');
@@ -342,9 +355,10 @@ test('the helpers of the fixed refusals: plainName, calledFunction, headWords an
   assert.deepEqual(headWords(pg('create table t (a int)')), ['create', 'table', 't']);
   assert.deepEqual(headWords(pg('create view v as select user')), ['create', 'view', 'v']);
   assert.deepEqual(headWords(pg('drop role x')), ['drop', 'role', 'x']);
-  assert.equal(hasPair(my('select 1 into outfile x'), ['into'], ['outfile']), true);
-  assert.equal(hasPair(my('select into'), ['into'], ['outfile']), false);
-  assert.equal(hasPair(my('select outfile into'), ['into'], ['outfile']), false);
+  assert.deepEqual(pairsAt(my('select 1 into outfile x'), ['into'], ['outfile']), [[2, 3]]);
+  assert.deepEqual(pairsAt(my('select into'), ['into'], ['outfile']), []);
+  assert.deepEqual(pairsAt(my('select outfile into'), ['into'], ['outfile']), []);
+  assert.deepEqual(pairsAt(my('select 1 into outfile x into dumpfile'), ['into'], ['outfile', 'dumpfile']), [[2, 3], [5, 6]]);
 });
 
 const lite = (text) => readStatement(text, 'sqlite');

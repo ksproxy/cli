@@ -31,11 +31,12 @@ const PROGRAMS = {
 };
 const FIRST_WORDS = Object.keys(PROGRAMS);
 const FORBIDDEN = [
-  '--bootstrap-server', '--bootstrap-controller', '--command-config', '--config-file', '--zookeeper', '--zk-tls-config-file',
+  '--bootstrap-server', '--bootstrap-controller', '--broker-list', '--command-config', '--config-file', '--zookeeper', '--zk-tls-config-file',
   '--admin.config', '--consumer.config', '--producer.config', '--consumer-property', '--producer-property', '--command-property',
   '--add-config-file', '--delete-config-file', '--offsets-file', '--from-file', '--reassignment-json-file', '--path-to-json-file',
   '--truststore', '--keystore',
 ];
+const KSPROXY_SET = ['--bootstrap-server', '--command-config'];
 const GENERIC = ['--authorizer-properties', '--ssl-config', '--my-file', '--config', '--property', '--Some-FILE', '--extra-configuration'];
 const WRITE_FLAGS = [
   '--create', '--delete', '--alter', '--add', '--remove', '--add-config', '--delete-config', '--reset-offsets', '--delete-offsets',
@@ -159,6 +160,7 @@ test('a kafka entry is validated into a target', () => {
     writes: false,
     description: '',
     allow: [],
+    block: [],
   });
   assert.deepEqual(one({
     bootstrap: 'a.b-c:1,10.0.0.1:65535,h2:9092', clientConfig: '~/secrets/kafka.properties', binDir: '/opt/kafka/../kafka/bin', writes: true, description: 'd', allow: ['topics --list'],
@@ -171,6 +173,7 @@ test('a kafka entry is validated into a target', () => {
     writes: true,
     description: 'd',
     allow: ['topics --list'],
+    block: [],
   });
   assert.equal(one({ clientConfig: '/etc/kafka//c.properties' }).clientConfig, '/etc/kafka/c.properties');
   assert.equal(one({ binDir: '~/kafka/bin' }).binDir, path.join(os.homedir(), 'kafka', 'bin'));
@@ -225,7 +228,7 @@ test('the first word picks the client from the fixed table and any other first w
   for (const word of ['kafka-topics', 'kafka-topics.sh', 'Topics', 'TOPICS', 'constructor', '__proto__', 'produce', 'consume', 'console-consumer', '/usr/bin/id', 'topic', 'topicsx', 'toString']) {
     const decision = decideWith({ allow: ['regex(.*)'] }, `${word} --list`);
     assert.deepEqual(decision, {
-      allowed: false, reason: `unknown kafka command "${word}": the first word must be one of topics, groups, configs, acls, log-dirs, broker-api-versions`, short: 'unknown kafka command',
+      allowed: false, reason: `unknown kafka command "${word}": the first word is not one of topics, groups, configs, acls, log-dirs, broker-api-versions: no rule of this target names it`, short: 'unknown kafka command',
     }, word);
   }
   assert.match(decideWith({}, `${'a'.repeat(300)} x`).reason, /^unknown kafka command "a{63}…": /);
@@ -271,7 +274,7 @@ test('the rules use the shared matcher on all the words; a wildcard never takes 
   assert.equal(decideWith({ allow: ['regex(.*)'] }, 'topics orders').rule, 'regex(.*)');
   assert.equal(decideWith({ allow: ['regex(topics (--list|--describe))'] }, 'topics --list').rule, 'regex(topics (--list|--describe))');
   assert.equal(decideWith({ allow: ['regex(topics(?: --describe){0}( \\S+)*)'] }, 'topics --describe').unmatched, true, 'a flag in a group repeated zero times is not written');
-  assert.equal(decideWith({ allow: ['regex(topics( --list)?( \\S+)*)'] }, 'topics --list').unmatched, true, 'nor in a group that may be skipped');
+  assert.equal(decideWith({ allow: ['regex(topics( --list)?( \\S+)*)'] }, 'topics --list').rule, 'regex(topics( --list)?( \\S+)*)', 'a group that may be skipped names its flag when it was used');
   assert.equal(decideWith({ allow: ['regex(topics( --list)( \\S+)*)'] }, 'topics --list').rule, 'regex(topics( --list)( \\S+)*)');
   assert.equal(decideWith({ allow: ['topics --describe --topic *'] }, 'topics --describe --topic=orders').unmatched, true);
   assert.deepEqual(decideWith({ allow: [] }, 'topics --list'), {
@@ -282,17 +285,23 @@ test('the rules use the shared matcher on all the words; a wildcard never takes 
 test('fixed refusals: an option that changes the server or the client configuration or names a file, on every path', () => {
   const rules = [['topics ...'], ['regex(.*)'], ['regex(topics .*)'], ['topics --list ...'], ['regex(topics .*)', 'topics ...', 'groups ...', 'configs ...']];
   const words = [...FORBIDDEN, ...GENERIC];
+  // The words made from --bootstrap-server and --command-config give the option that ksproxy sets for every client.
+  const owner = new Map(KSPROXY_SET.map((option) => [option, option]));
   for (const word of FORBIDDEN) {
-    words.push(word.toUpperCase(), `${word}=x`, `${word.toUpperCase()}=a=b`, word.slice(1), `${word}s`, `${word}-x`, `${word}.x`);
+    const forms = [word.toUpperCase(), `${word}=x`, `${word.toUpperCase()}=a=b`, word.slice(1), `${word}s`, `${word}-x`, `${word}.x`];
+    words.push(...forms);
+    if (KSPROXY_SET.includes(word)) for (const form of forms) owner.set(form, word);
   }
   for (const word of words) {
     for (const allow of rules) {
       for (const writes of [false, true]) {
         for (const [input, bad] of [[`topics --list ${word} x`, word], [`topics ${word}`, word], [`groups ${word}=y --list`, `${word}=y`], [`configs --describe --entity-type topics ${word}`, word]]) {
           const decision = decideWith({ allow, writes }, input);
-          assert.deepEqual(decision, {
+          assert.deepEqual(decision, owner.has(word) ? {
+            allowed: false, reason: `the option ${owner.get(word)} is set by ksproxy for this target and cannot be given`, short: 'set by ksproxy',
+          } : {
             allowed: false,
-            reason: `"${bad}" changes the server or the client configuration, or names a file, a configuration or a property: the user fixes those for this target`,
+            reason: `"${bad}" changes the server or the client configuration, or names a file, a configuration or a property: a rule must write the option and its value`,
             short: 'fixed option refused',
           }, `${input} with ${allow}`);
         }
@@ -300,7 +309,7 @@ test('fixed refusals: an option that changes the server or the client configurat
     }
   }
   assert.equal(decideWith({ allow: ['regex(topics --describe --topic .*)'] }, 'topics --describe --topic x').rule, 'regex(topics --describe --topic .*)');
-  for (const word of ['--entity-type', '--entity-name', '--entity-default', '--describe', '--all', '--topic', '--group', '--list', '--members', '--state', '--verbose', '--principal', '--exclude-internal', '--timeout', '--topic-list', '--broker-list', '--under-replicated-partitions', '--entity-type=topics', '-x']) {
+  for (const word of ['--entity-type', '--entity-name', '--entity-default', '--describe', '--all', '--topic', '--group', '--list', '--members', '--state', '--verbose', '--principal', '--exclude-internal', '--timeout', '--topic-list', '--under-replicated-partitions', '--entity-type=topics', '-x']) {
     assert.equal(decideWith({ allow: [`regex(topics ${word.replaceAll('.', '\\.')})`] }, `topics ${word}`).allowed, true, word);
   }
   assert.equal(decideWith({ allow: ['configs --describe --entity-type topics --entity-name *'] }, 'configs --describe --entity-type topics --entity-name x').allowed, true);
@@ -310,10 +319,14 @@ test('fixed refusals: write flags need writes on and a rule, and a reviewer cann
   const rules = [['topics ...'], ['regex(.*)'], ['topics --list ...'], ['topics --create --topic * --partitions *', 'regex(topics .*)']];
   const flagged = [...WRITE_FLAGS, ...WRITE_FLAGS.map((flag) => flag.toUpperCase()), ...WRITE_FLAGS.map((flag) => `${flag}=3`), ...WRITE_FLAGS.map((flag) => flag.slice(1))];
   for (const flag of flagged) {
-    for (const allow of [...rules, [`regex(topics --list ${flag.replace(/[-.=]/g, '\\$&')} .*)`]]) {
+    const written = `regex(topics --list ${flag.replace(/[-.=]/g, '\\$&')} .*)`;
+    for (const allow of [...rules, [written]]) {
       const decision = decideWith({ allow, writes: false }, `topics --list ${flag} x`);
       assert.deepEqual(decision, {
-        allowed: false, reason: `"${flag}" is a write flag and writes are off for this target`, short: 'writes are off',
+        allowed: false,
+        reason: `"${flag}" is a write flag and writes are off for this target`,
+        short: 'writes are off',
+        ...(allow[0] === written ? { needs: 'set "writes": true on the target' } : {}),
       }, `${flag} with ${allow}`);
       assert.equal(decision.unmatched, undefined);
     }
@@ -352,7 +365,7 @@ test('fixed refusals: a word that points at a file on this machine, except where
   const rules = [['topics ... x'], ['regex(.*)'], ['topics * *', 'topics --describe --topic * *', 'topics * * *'], ['regex(topics [^ ]+ [^ ]+)']];
   const bad = ['/etc/passwd', '/x', '../x', 'a/../b', '../../etc/hosts', './x', '.hidden/x', '/', 'x=/etc/passwd', 'x=../y', 'path=a/../b', '--out=/etc/x', '.ssh/id', '~/x', '~root/x'];
   const refused = (word) => ({
-    allowed: false, reason: `"${word}" looks like a path on this machine: a word with a "/" that starts with "/", "~" or "." or holds a ".." part is refused`, short: 'path refused',
+    allowed: false, reason: `"${word}" looks like a path on this machine, a word with a "/" that starts with "/", "~" or "." or holds a ".." part: no rule of this target names it`, short: 'path refused',
   });
   for (const word of bad.filter((w) => !w.includes('~'))) {
     for (const allow of rules) {
@@ -383,7 +396,7 @@ test('an argument file is refused whatever the rules say', () => {
     assert.equal(decision.unmatched, undefined, word);
   }
   assert.deepEqual(decideWith({ allow: ['regex(.*)'] }, 'topics @args'), {
-    allowed: false, reason: '"@args" looks like an argument file: a word that starts with "@" is refused', short: 'path refused',
+    allowed: false, reason: '"@args" looks like an argument file, a word that starts with "@": no rule of this target names it', short: 'path refused',
   });
 });
 
@@ -471,7 +484,7 @@ test('the target in the menu, the opening line, the record, the messages and the
   assert.ok(!kafkaKind.openingMessage(target({ clientConfig: '/s/k.properties' })).includes('/s/k.properties'));
   const opened = { target: target({ clientConfig: '/s/k.properties', allow: ['topics --list'] }), programs: { topics: '/b/kafka-topics' } };
   assert.deepEqual(kafkaKind.record(opened, { reviewed: true }), {
-    kind: 'kafka', name: 'k', description: 'prod', allow: ['topics --list'], bootstrap: 'a:1,b:2', clientConfig: '/s/k.properties', writes: false, programs: { topics: '/b/kafka-topics' }, state: 'up', review: true,
+    kind: 'kafka', name: 'k', description: 'prod', allow: ['topics --list'], bootstrap: 'a:1,b:2', clientConfig: '/s/k.properties', writes: false, binDir: null, programs: { topics: '/b/kafka-topics' }, state: 'up', review: true,
   });
   assert.equal(kafkaKind.record(opened, { reviewed: false }).review, undefined);
   assert.equal(kafkaKind.downMessage(), 'the call service is not answering');
@@ -515,14 +528,14 @@ test('the notes for the agent: the table, what is fixed, what is refused, writes
   assert.ok(notes.includes('a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches (never one with a write flag).'));
   assert.match(notes, /^### Kafka target `k` - prod cluster\n\n- Tool: `kafka_exec` with `target: "k"`/);
   assert.ok(notes.includes('`topics` runs kafka-topics, `groups` kafka-consumer-groups, `configs` kafka-configs, `acls` kafka-acls, `log-dirs` kafka-log-dirs and `broker-api-versions` kafka-broker-api-versions'));
-  assert.ok(notes.includes('Any other first word is refused.'));
+  assert.ok(notes.includes('Any other first word is refused, unless a rule of this target writes it: then it runs the client kafka-WORD.'));
   assert.ok(notes.includes('- Allowed commands: topics --list; groups --list'));
   assert.ok(notes.includes('The user fixed the server address and the client configuration'));
   assert.ok(notes.includes('--bootstrap-server'));
   assert.ok(notes.includes('--command-config'));
-  assert.ok(notes.includes('any option whose name holds file, config or property'));
-  assert.ok(notes.includes('a word that points at a file on this machine'));
-  assert.ok(notes.includes('Write flags (--create, --delete, --alter, --add, --remove, --add-config, --delete-config, --reset-offsets, --delete-offsets, --execute, --partitions, --replication-factor, --replica-assignment, --force, --delete-records, --to-earliest, --to-latest, --to-offset, --to-datetime, --to-current, --shift-by, --by-duration) are refused unless the user turned writes on for this target and a rule allows the command; writes are off here. An abbreviation of a write flag, such as `--del`, counts as that flag.'));
+  assert.ok(notes.includes('any option whose name holds file, config, propert or props'));
+  assert.ok(notes.includes('A word that points at a file on this machine'));
+  assert.ok(notes.includes('Write flags (--create, --delete, --alter, --add, --remove, --add-config, --delete-config, --reset-offsets, --delete-offsets, --execute, --partitions, --replication-factor, --replica-assignment, --force, --delete-records, --to-earliest, --to-latest, --to-offset, --to-datetime, --to-current, --shift-by, --by-duration) are refused unless the user turned writes on for this target and a rule writes the flag at its place in the command, for the six clients above; writes are off here. An abbreviation of a write flag, such as `--del`, counts as that flag.'));
   assert.ok(notes.includes('never a word that starts with `-`'));
   assert.ok(notes.includes('no shell runs it'));
   assert.ok(notes.endsWith('- A command that is not on this list is reviewed before it runs and may be refused.'));
@@ -569,8 +582,10 @@ async function kafkaWorld({ targets, reviewer, extra = {} } = {}) {
 test('ksproxy check kafka: the words of a call, a client that is missing, and a bad client configuration', async () => {
   const world = await kafkaWorld();
   const check = (...words) => cli(['check', 'kafka', 'kafka-prod', ...words], world.env);
-  assert.deepEqual(await check('topics', '--describe', '--topic', 'orders'), { code: 0, stdout: 'ALLOWED by rule: topics --describe --topic *\n', stderr: '' });
-  assert.equal((await check('topics', '--list', '--bootstrap-server', 'x:1')).stdout, 'REFUSED: "--bootstrap-server" changes the server or the client configuration, or names a file, a configuration or a property: the user fixes those for this target\n');
+  assert.deepEqual(await check('topics', '--describe', '--topic', 'orders'), {
+    code: 0, stdout: 'ALLOWED by rule: topics --describe --topic *\n', stderr: 'WARNING: kafka "kafka-prod": allow[8]: this rule never allows anything: set "writes": true on the target\n',
+  });
+  assert.equal((await check('topics', '--list', '--bootstrap-server', 'x:1')).stdout, 'REFUSED: the option --bootstrap-server is set by ksproxy for this target and cannot be given\n');
   assert.equal((await check('topics', '--delete', '--topic', 'x')).stdout, 'REFUSED: "--delete" is a write flag and writes are off for this target\n');
   assert.equal((await check('produce', 'x')).stdout.startsWith('REFUSED: unknown kafka command "produce"'), true);
   assert.equal((await check('topics', '--list', '--verbose')).stdout, `REFUSED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
@@ -675,7 +690,10 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   assert.equal(ran, 9);
 
   const refusedCalls = [];
-  for (const word of FORBIDDEN) refusedCalls.push(['kafka-prod', `topics --list ${word} x`, 'fixed option refused'], ['kafka-w', `topics ${word}=x`, 'fixed option refused']);
+  for (const word of FORBIDDEN) {
+    const short = KSPROXY_SET.includes(word) ? 'set by ksproxy' : 'fixed option refused';
+    refusedCalls.push(['kafka-prod', `topics --list ${word} x`, short], ['kafka-w', `topics ${word}=x`, short]);
+  }
   for (const word of GENERIC) refusedCalls.push(['kafka-prod', `topics ${word} x`, 'fixed option refused']);
   for (const flag of WRITE_FLAGS) refusedCalls.push(['kafka-prod', `topics --list ${flag}`, 'writes are off']);
   refusedCalls.push(
@@ -722,6 +740,7 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
     bootstrap: 'kafka.internal:9093',
     clientConfig: world.properties,
     writes: false,
+    binDir: world.bin,
     programs: {
       topics: path.join(world.bin, 'kafka-topics'),
       groups: path.join(world.bin, 'kafka-consumer-groups'),

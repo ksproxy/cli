@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sampleInventory } from '../src/inventory.js';
+import { sampleInventory, validateInventory } from '../src/inventory.js';
+import { InventoryError } from '../src/checks.js';
 import {
   KINDS, kindByFlag, kindByKey, kindByTool, secretFilesOf,
 } from '../src/kinds/index.js';
@@ -265,4 +266,38 @@ test('the contract check takes an optional doctor hook, and holds it to a functi
   assert.doesNotThrow(() => withHook(undefined));
   assert.doesNotThrow(() => withHook(async () => ({ ok: true, detail: 'connected' })));
   assert.throws(() => withHook('x'), /ssh: doctor/);
+});
+
+// One call of each kind, for the block list of its sample target.
+const CALLS = {
+  ssh: 'rm -rf x',
+  kubernetes: ['delete', 'pod', 'web1'],
+  local: 'rm x',
+  http: { method: 'DELETE', path: '/api/x' },
+  command: 'usage x',
+  elasticsearch: { method: 'DELETE', path: '/logs-old' },
+  rabbitmq: { method: 'DELETE', path: '/api/queues/%2F/orders' },
+  redis: 'DEL k',
+  postgres: 'delete from orders',
+  mysql: 'delete from orders',
+  sqlite: 'delete from orders',
+  mongodb: { command: { delete: 'orders', deletes: [{ q: {}, limit: 0 }] } },
+  kafka: 'topics --delete --topic logs-old',
+  mcp: { tool: 'delete_issue', arguments: {} },
+};
+
+test('every kind takes block, refuses "any" there, and refuses a blocked call with blocked and no unmatched', () => {
+  assert.deepEqual(Object.keys(CALLS), KINDS.map((kind) => kind.key));
+  for (const kind of KINDS) {
+    const entry = kind.sample[0] ?? ENTRIES[kind.key][0];
+    const one = (block) => validateInventory({ [kind.key]: [{ ...entry, block }] })[kind.key][0];
+    assert.throws(() => one('any'), (err) => err instanceof InventoryError && /: block: must be /.test(err.message), kind.key);
+    const rule = kind.key === 'mcp' ? 'delete_issue' : 'regex(.*)';
+    const decision = kind.decide(one([rule]), CALLS[kind.key], {});
+    assert.deepEqual(decision, {
+      allowed: false, blocked: true, reason: `blocked for this target by the rule block[0]: ${rule}`, short: 'blocked',
+    }, kind.key);
+    // Without the list the same call is not blocked.
+    assert.equal(kind.decide(one([]), CALLS[kind.key], {}).blocked, undefined, kind.key);
+  }
 });

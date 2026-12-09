@@ -561,6 +561,7 @@ async function listTargets(session, dir, env, stderr, origin) {
     description: t.description,
     state: await targetState(t, env),
     allow: t.allow,
+    ...(Array.isArray(t.block) && t.block.length > 0 ? { block: t.block } : {}),
     ...(t.review === true ? { review: true } : {}),
     ...(outputKiB(t) === DEFAULT_OUTPUT_KIB ? {} : { outputLimit: `${outputKiB(t)} KiB per stream` }),
     ...listFieldsOf(t),

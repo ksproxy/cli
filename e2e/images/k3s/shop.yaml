@@ -3,7 +3,8 @@
 # examples, as their safety notes advise:
 #   - lab-viewer, for the target lab: the built-in cluster role view, in shop only.
 #   - lab-deployer, for the target lab-deploy: view in shop, and a role that may restart and scale the deployment web
-#     only (resourceNames: web).
+#     only (resourceNames: web). It may also run a command in a pod of shop (pods/exec), for the target lab-exec of
+#     the e2e inventory, which is not an example.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -89,6 +90,10 @@ rules:
     resources: ["deployments", "deployments/scale"]
     resourceNames: ["web"]
     verbs: ["patch"]
+  # kubectl exec opens pods/exec with a POST (SPDY) or a GET (WebSocket).
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

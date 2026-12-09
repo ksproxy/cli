@@ -34,6 +34,7 @@ test('sample inventory is valid and normalised', () => {
     host: 'web1.example.com',
     description: 'production web box',
     allow: ['systemctl status *', 'journalctl -u myapp ...', 'df -h'],
+    block: [],
   });
   const kube = inv.kubernetes[0];
   assert.equal(kube.kind, 'kubernetes');

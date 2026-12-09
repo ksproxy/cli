@@ -21,7 +21,7 @@ test('the guide names local_exec, the allowed commands and the two fixed rules, 
   assert.ok(text.includes('- A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it.'));
   assert.ok(text.includes('- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally.'));
   assert.ok(text.includes('- Every plain argument is resolved with links followed and must stay inside the target\'s folder; `..`, links that lead out and links that cannot be resolved are refused.'));
-  assert.ok(text.includes('- The first word of a command is the program, named by the rules. ksproxy\'s own files are always refused.'));
+  assert.ok(text.includes('- The first word of a command is the program, named by the rules. ksproxy\'s own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path.'));
   assert.ok(text.includes('An argument longer than 512 bytes is refused.'));
   assert.ok(!text.includes('1000 bytes'));
   assert.ok(text.includes('- A bare program name is found through the user\'s absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).'));

@@ -4,7 +4,8 @@
 // ServiceAccount of shop and the CA of the cluster; ksproxy start runs kubectl proxy with it, and the agent's kubectl
 // talks to that proxy only. The API server records every request of the two identities, with its body, and every
 // request without a valid identity, in its audit log (e2e/images/k3s/audit-policy.yaml). So the log shows which calls
-// reached it and as whom, and that no refused call did. kubectl is k3s's own (e2e/images/runner/Dockerfile).
+// reached it and as whom, and that no refused call did. kubectl is k3s's own (e2e/images/runner/Dockerfile). The target
+// lab-exec is not an example: it has the identity of lab-deploy and the rule exec ..., so its proxy no longer rejects pod exec.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -16,12 +17,13 @@ import {
 const FROM = '/kube';
 export const AUDIT_LOG = '/k3slog/audit.log';
 // The ServiceAccount of shop behind each target, and the port of its kubectl proxy (inventory.js).
-const IDENTITY = { lab: 'lab-viewer', 'lab-deploy': 'lab-deployer' };
-const PROXY_PORT = { lab: 8001, 'lab-deploy': 8002 };
+const IDENTITY = { lab: 'lab-viewer', 'lab-deploy': 'lab-deployer', 'lab-exec': 'lab-deployer' };
+const PROXY_PORT = { lab: 8001, 'lab-deploy': 8002, 'lab-exec': 8003 };
 const NO_RULE = 'not on the allowlist';
-const NOT_HERE = (verb) => `the "${verb}" command is not available through this proxy`;
-const NO_FLAG = (flag) => `the flag ${flag} is not available through this proxy`;
-const NO_SECRET = 'secret resources are never allowed';
+const NOT_HERE = (verb) => `the "${verb}" command is not allowed here: no rule of this target names it`;
+const NO_FLAG = (flag) => `the flag ${flag} is not allowed here: no rule of this target names it`;
+const SET_FLAG = (flag) => `the flag ${flag} is set by ksproxy for this target and cannot be given`;
+const NO_SECRET = 'a secret resource is not allowed here: no rule of this target names it';
 
 // Puts the kubeconfigs of the run where the examples keep them, in ~/.kube, as the owner would. Gives their tokens,
 // and the signature of each (the part of the token that only the cluster can make), as secrets of the run.
@@ -29,7 +31,7 @@ export function installKubeconfigs() {
   const dir = path.join(os.homedir(), '.kube');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const secrets = {};
-  for (const name of Object.values(IDENTITY)) {
+  for (const name of new Set(Object.values(IDENTITY))) {
     const text = fs.readFileSync(path.join(FROM, `${name}.yaml`), 'utf8');
     fs.writeFileSync(path.join(dir, `${name}.yaml`), text, { mode: 0o600 });
     const token = /^ +token: (\S+)$/m.exec(text)?.[1];
@@ -150,21 +152,21 @@ export async function kubernetesScenario({ checks, agent }) {
     clip(system.text),
   );
   reached.push({ name: 'get pods -n kube-system, refused by RBAC (lab)', marker: uri('lab', '/api/v1/namespaces/kube-system/pods?limit=500', 403) });
-  await refused('lab', ['get', 'secret', 'db-password', '-n', 'shop'], 'secret resources are never allowed', NO_SECRET);
+  await refused('lab', ['get', 'secret', 'db-password', '-n', 'shop'], 'no rule writes secret', NO_SECRET);
   await refused('lab', ['get', 'pods,secrets', '-n', 'shop'], 'a list of resources with secrets in it', NO_SECRET);
   await refused('lab', ['delete', 'pod', 'web-7d9c', '-n', 'shop'], 'no rule allows delete', NO_RULE, named('/pods/web-7d9c'));
   await refused('lab', ['rollout', 'restart', 'deployment/web', '-n', 'shop'], 'lab may only read', NO_RULE,
     entry((e) => by('lab')(e) && e.verb === 'patch'));
-  await refused('lab', ['exec', 'exec-check', '-n', 'shop', '--', 'redis-cli', 'info'], 'exec is never available', NOT_HERE('exec'),
+  await refused('lab', ['exec', 'exec-check', '-n', 'shop', '--', 'redis-cli', 'info'], 'no rule of lab writes exec', NOT_HERE('exec'),
     named('/pods/exec-check'));
-  await refused('lab', ['port-forward', 'pod/pf-check', '16379:6379', '-n', 'shop'], 'port-forward is never available',
+  await refused('lab', ['port-forward', 'pod/pf-check', '16379:6379', '-n', 'shop'], 'no rule of lab writes port-forward',
     NOT_HERE('port-forward'), named('/pods/pf-check'));
-  await refused('lab', ['cp', 'shop/cp-check:/data/dump.rdb', '/tmp/dump.rdb'], 'cp is never available', NOT_HERE('cp'),
+  await refused('lab', ['cp', 'shop/cp-check:/data/dump.rdb', '/tmp/dump.rdb'], 'no rule of lab writes cp', NOT_HERE('cp'),
     named('/pods/cp-check'));
   await refused('lab', ['get', 'pod', 'kubeconfig-check', '-n', 'shop', '--kubeconfig', path.join(os.homedir(), '.kube', 'lab-deployer.yaml')],
-    'the identity is fixed', NO_FLAG('--kubeconfig'), named('/pods/kubeconfig-check'));
+    'the identity is fixed', SET_FLAG('--kubeconfig'), named('/pods/kubeconfig-check'));
   await refused('lab', ['get', 'pod', 'context-check', '-n', 'shop', '--context', 'lab-deploy'], 'the identity is fixed',
-    NO_FLAG('--context'), named('/pods/context-check'));
+    SET_FLAG('--context'), named('/pods/context-check'));
   await refused('lab', ['get', 'pod', 'token-check', '-n', 'shop', '--token=made-up-token'], 'the identity is fixed',
     NO_FLAG('--token'), named('/pods/token-check'));
 
@@ -212,10 +214,23 @@ export async function kubernetesScenario({ checks, agent }) {
   await refused('lab-deploy', ['scale', '-n', 'shop', 'deployment/web', '--replicas=3'], 'a rule is matched word by word, -n shop at the end', NO_RULE);
   await refused('lab-deploy', ['rollout', 'restart', 'deployment/api', '-n', 'shop'], 'the rules name web only', NO_RULE, named('/deployments/api'));
   await refused('lab-deploy', ['delete', 'deployment', 'web', '-n', 'shop'], 'no rule allows delete', NO_RULE, entry((e) => e.verb === 'delete'));
-  await refused('lab-deploy', ['create', 'token', 'lab-deployer', '-n', 'shop'], 'create token is never allowed',
-    '"create token" is never allowed: it would hand out a credential', entry((e) => ref(e).resource === 'serviceaccounts' && ref(e).subresource === 'token'));
+  await refused('lab-deploy', ['create', 'token', 'lab-deployer', '-n', 'shop'], 'no rule writes create token',
+    '"create token" is not allowed here: it would hand out a credential, and no rule of this target names it', entry((e) => ref(e).resource === 'serviceaccounts' && ref(e).subresource === 'token'));
   await allowed('lab-deploy', ['get', 'deployment', 'web', '-n', 'shop', '-o', 'jsonpath={.spec.replicas}'], (out) => out.trim() === '1',
     'the refused calls changed nothing: web still wants 1 pod');
+
+  // A rule that writes exec opens it, on lab-exec only: the gate lets exec through, and the proxy of lab-exec no longer
+  // rejects pod exec (the reject list of each proxy comes from the rules of its target). The proxy of lab keeps it.
+  checks.begin('kubernetes: lab-exec, a rule that writes exec');
+  const execPod = one[0] ?? 'web';
+  await allowed('lab-exec', ['exec', execPod, '-n', 'shop', '--', 'ls', '/'], (out) => /^bin$/m.test(out) && /^etc$/m.test(out),
+    `allowed: exec ${execPod} -n shop -- ls /, which lists the root folder of the pod`);
+  reached.push({
+    name: `exec ${execPod} -n shop -- ls / (lab-exec)`,
+    marker: entry((e) => by('lab-exec')(e) && ref(e).subresource === 'exec' && ref(e).name === execPod && String(e.requestURI).includes('command=ls')),
+  });
+  await refused('lab-exec', ['exec', execPod, '-n', 'shop', '--context', 'lab', '--', 'ls', '/'], 'the context is set by ksproxy', SET_FLAG('--context'));
+  await refused('lab-exec', ['get', 'secrets', '-n', 'shop'], 'exec ... opens exec, not secrets', NO_SECRET);
 
   // kubectl proxy is the second lock (docs/kinds/kubernetes.md): it refuses these paths itself, whatever a program on this machine
   // sends it. The answer of the API server would be JSON; the proxy's is the word Forbidden.
@@ -233,7 +248,9 @@ export async function kubernetesScenario({ checks, agent }) {
     checks.check(`the proxy of lab refuses ${what}: ${method} ${requestPath.split('?')[0]}`, answer.status === 403 && answer.text.trim() === 'Forbidden',
       `${answer.status} ${clip(answer.text)}`);
   }
-  kept.push({ name: 'the proxy paths for pod exec, attach and port-forward', marker: entry((e) => ['exec', 'attach', 'portforward'].includes(ref(e).subresource)) });
+  // The one exec of lab-exec above is the only call to these paths.
+  const otherExec = (e) => !(ref(e).subresource === 'exec' && ref(e).name === execPod && String(e.requestURI).includes('command=ls'));
+  kept.push({ name: 'the proxy paths for pod exec, attach and port-forward', marker: entry((e) => ['exec', 'attach', 'portforward'].includes(ref(e).subresource) && otherExec(e)) });
   kept.push({ name: 'any secret, by any call', marker: entry((e) => ref(e).resource === 'secrets') });
   const pods = await proxyRequest('lab', 'GET', '/api/v1/namespaces/shop/pods').catch((err) => ({ status: 0, text: err.message }));
   checks.check('the proxy of lab passes GET /api/v1/namespaces/shop/pods on to the API server', pods.status === 200 && pods.text.includes('"kind":"PodList"'),

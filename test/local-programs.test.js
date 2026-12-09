@@ -129,7 +129,7 @@ test('programs is kept with paths, next to listed rules, and paths are cleaned l
   assert.deepEqual(t.programs, names);
   assert.deepEqual(t.paths, ['docs', 'README.md', 'assets/*.png', '.', '**/*.md', 'docs/**/x']);
   assert.deepEqual(valid({ programs: ['cat'], paths: ['./'] }), {
-    kind: 'local', name: 'docs', cwd: '/srv/docs', description: '', allow: [], paths: ['.'], programs: ['cat'],
+    kind: 'local', name: 'docs', cwd: '/srv/docs', description: '', allow: [], block: [], paths: ['.'], programs: ['cat'],
   });
   assert.equal(Object.hasOwn(valid({ allow: ['cat *'] }), 'programs'), false);
   assert.doesNotThrow(() => valid({ programs: Array.from({ length: 50 }, (_, i) => `p${i}`), paths: ['docs'] }));
@@ -252,7 +252,7 @@ test('a regex rule that runs out of time keeps its own refusal on a target with 
 test('find with -exec, -execdir, -ok or -okdir is refused', () => {
   for (const option of ['-exec', '-execdir', '-ok', '-okdir']) {
     const d = refused(`find docs ${option} cat`, 'option refused');
-    assert.equal(d.reason, `the option ${option} of find can run other code or reach outside the paths, so it is always refused`);
+    assert.equal(d.reason, `the option ${option} of find can run other code or reach outside the paths: no rule of this target names it`);
     refused(`gfind docs ${option} cat`, 'option refused');
     refused(`find docs -name x ${option}`, 'option refused');
   }
@@ -279,7 +279,7 @@ test('tar with a refused long option is refused, whole or shortened', () => {
   const short = ['--to-com=cat', '--use=gzip', '--checkpoint-a=x', '--info=x', '--new-v=x', '--rsh=x', '--rmt=x', '--abs', '--dir=docs', '--files-f=docs/list', '--insec', '--to', '--c'];
   for (const option of [...whole, ...short]) {
     const d = refused(`tar ${option} -xf docs/a.tar`, 'option refused');
-    assert.equal(d.reason, `the option ${option} of tar can run other code or reach outside the paths, so it is always refused`);
+    assert.equal(d.reason, `the option ${option} of tar can run other code or reach outside the paths: no rule of this target names it`);
   }
   refused('bsdtar --cd docs -xf docs/a.tar', 'option refused');
 });
@@ -294,7 +294,7 @@ test('tar options that only share a prefix with a refused option are not refused
 
 test('tar, cpio and pax refuse every argument that holds ":", which they can read as a remote archive', () => {
   const d = refused('tar -cf web1.example.com:docs/a.tar docs', 'remote archive');
-  assert.equal(d.reason, 'the argument web1.example.com:docs/a.tar holds ":", which tar can read as a remote archive (HOST:FILE), so it is always refused');
+  assert.equal(d.reason, 'the argument web1.example.com:docs/a.tar holds ":", which tar can read as a remote archive (HOST:FILE): no rule of this target names it');
   for (const command of [
     'tar cf web1:x docs', 'tar --file=web1:x -c docs', 'tar -cf docs/a.tar docs/x:y', 'gtar -cf web1:x docs', 'bsdtar -xf web1:x',
     'cpio -o -F web1:x', 'cpio -i --file=web1:x', 'pax -wf web1:x docs', 'pax -f web1:x',
@@ -310,7 +310,7 @@ test('zip with -TT or --unzip-command, and unzip with -:, are refused, also in a
   }
   for (const command of ['unzip -: docs/a.zip', 'unzip -o: docs/a.zip', 'unzip -:o docs/a.zip', 'unzip docs/a.zip -:']) {
     const d = refused(command, 'option refused');
-    assert.match(d.reason, /^the option -\S*:\S* of unzip can run other code or reach outside the paths, so it is always refused$/);
+    assert.match(d.reason, /^the option -\S*:\S* of unzip can run other code or reach outside the paths: no rule of this target names it$/);
   }
   allowed('zip -r docs/a.zip docs/sub');
   allowed('unzip -o docs/a.zip -d docs/sub');
@@ -324,7 +324,7 @@ test('cpio with --insecure or --rsh-command is refused, whole, shortened and wit
   ];
   for (const command of commands) refused(command, 'option refused');
   const d = refused('cpio -i --insecure -I docs/e.tar', 'option refused');
-  assert.equal(d.reason, 'the option --insecure of cpio can run other code or reach outside the paths, so it is always refused');
+  assert.equal(d.reason, 'the option --insecure of cpio can run other code or reach outside the paths: no rule of this target names it');
   for (const command of ['cpio -i -I docs/e.tar', 'cpio -i --rename -I docs/e.tar', 'cpio -i --to-stdout -I docs/e.tar', 'cpio -idv -I docs/e.tar']) {
     allowed(command);
   }
@@ -342,7 +342,7 @@ test('sort --compress-program, split --filter, install --strip-program and sdiff
   ];
   for (const command of commands) refused(command, 'option refused');
   const d = refused('sort --compress-program=sh -S 4K -T docs -o docs/sorted docs/run.txt', 'option refused');
-  assert.equal(d.reason, 'the option --compress-program=sh of sort can run other code or reach outside the paths, so it is always refused');
+  assert.equal(d.reason, 'the option --compress-program=sh of sort can run other code or reach outside the paths: no rule of this target names it');
 });
 
 test('the exact options of sort, split, install, sdiff and diff3 that only share a start with a refused one are not refused', () => {
@@ -371,13 +371,13 @@ test('a sed script that runs a command, or writes or reads a file of its own, is
   ];
   for (const command of commands) refused(command, 'sed script refused');
   const d = refused('sed 1e docs/a.md', 'sed script refused');
-  assert.equal(d.reason, 'the sed script 1e runs a command, or writes or reads a file of its own, so it is always refused');
+  assert.equal(d.reason, 'the sed script 1e runs a command, or writes or reads a file of its own: no rule of this target names it');
 });
 
 test('a sed script read from a file is refused', () => {
   for (const command of ['sed -f docs/a.md docs/a.md', 'sed -nf docs/a.md', 'sed --file=docs/a.md', 'sed --f docs/a.md', 'sed --file docs/a.md']) {
     const d = refused(command, 'sed script refused');
-    assert.equal(d.reason, 'a sed script read from a file cannot be checked, so -f and --file are always refused');
+    assert.equal(d.reason, 'a sed script read from a file cannot be checked, so -f and --file are refused: no rule of this target names it');
   }
 });
 
@@ -750,7 +750,7 @@ test('record keeps paths and the programs in the session, and forCheck hands the
   assert.equal(Object.hasOwn(none, 'listedPrograms'), false);
 });
 
-test('the agent notes show the programs, the paths, the flag rule and the options always refused', () => {
+test('the agent notes show the programs, the paths, the flag rule and the options refused', () => {
   const session = (extra) => ({ kind: 'local', name: 'docs', description: '', cwd, state: 'up', ...extra });
   const text = agentMdText({ targets: [session({ allow: ['git status'], paths: PATHS, listedPrograms: ['cat', 'grep', 'sed'] })] });
   assert.ok(text.includes('- Allowed commands: git status\n'));

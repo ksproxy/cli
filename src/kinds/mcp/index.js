@@ -23,7 +23,8 @@ import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
 import { SCOPE_RE } from './oauth-http.js';
 import { pinProblem } from './pin.js';
 import {
-  allowingRule, checkMcpAllow, checkPinned, decideCall, describeRules, readCall, regexWarnings, sortedJson,
+  allowingRule, blockOf, blockedCall, checkMcpAllow, checkMcpBlock, checkPinned, decideCall, describeRules, mcpBlockWarnings, readCall,
+  regexWarnings, sortedJson,
 } from './rules.js';
 
 // The mcp kind: an MCP server that ksproxy start runs (command, over stdio) or reaches (url, over HTTP) with the
@@ -32,7 +33,7 @@ import {
 // never listed but answers when called. The server's stderr never reaches the audit log: its last lines go to the
 // terminal through ctx.say, every secret of the target hidden first.
 
-const MCP_KEYS = ['name', 'description', 'allow', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'arguments', 'timeoutSeconds'];
+const MCP_KEYS = ['name', 'description', 'allow', 'block', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'arguments', 'timeoutSeconds'];
 const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort'];
 const LOGINS = ['none', 'token', 'basic', 'oauth'];
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -544,6 +545,7 @@ function agentLines(target) {
       ? '- No tool of this server is in your tool list.'
       : `- Its allowed tools are in your tool list as \`${target.name}__TOOL\`: ${names.join(', ')}. Call them as you would call the server itself.`,
     `- Allowed tools: ${describeRules(target.allow)}`,
+    ...(blockOf(target).length === 0 ? [] : [`- Blocked tools: ${describeRules(target.block)} (refused whatever is allowed, and never sent to a reviewer)`]),
     ...(pinned.length === 0 ? [] : [`- The user fixed these arguments, which ksproxy adds to every call: ${pinned.map((name) => `\`${name}\``).join(', ')}. Leave them out.`]),
     '- A rule on an argument that holds a query (JQL, CQL or a search text) does not limit what the query reads: the user\'s account limits the data.',
     `- Answers are text: an image or a binary part is named, not shown. A call stops after ${target.timeoutSeconds} seconds.`,
@@ -585,6 +587,7 @@ export default {
       name: entry.name,
       description: entry.description ?? '',
       allow: checkMcpAllow(entry, where),
+      block: checkMcpBlock(entry, where),
       arguments: checkPinned(entry.arguments, where),
       timeoutSeconds: checkInteger(entry.timeoutSeconds, 60, 1, 600, `${where}: timeoutSeconds`),
     };
@@ -601,13 +604,15 @@ export default {
     return { env: [...new Set(Object.values(target.env).filter(isObject).map((value) => value.fromEnv))], files: [] };
   },
   hiddenForms,
-  // The warnings of start and check: a slow regex value; a plain env value whose name looks like a secret; a url
-  // query or a command word that seems to hold one, as neither field is hidden; and a url in plain http to another host.
+  // The warnings of start and check: a slow regex value; the block warnings of mcpBlockWarnings; a plain env value
+  // whose name looks like a secret; a url query or a command word that seems to hold one, as neither field is hidden;
+  // and a url in plain http to another host.
   ruleWarnings(target) {
-    if (target.url !== undefined) return [...regexWarnings(target.allow), ...urlWarnings(target.url), ...plainHttpWarnings(target.url, 'url')];
+    const rules = [...regexWarnings(target.allow), ...mcpBlockWarnings(target.allow, blockOf(target))];
+    if (target.url !== undefined) return [...rules, ...urlWarnings(target.url), ...plainHttpWarnings(target.url, 'url')];
     const plain = Object.entries(target.env).filter(([name, value]) => typeof value === 'string' && SECRET_LIKE.test(name));
     return [
-      ...regexWarnings(target.allow),
+      ...rules,
       ...plain.map(([name]) => `env.${name}: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it`),
       ...commandWarnings(target.command),
     ];
@@ -650,6 +655,7 @@ export default {
       name: target.name,
       description: target.description,
       allow: target.allow,
+      ...(blockOf(target).length === 0 ? {} : { block: target.block }),
       ...server,
       arguments: target.arguments,
       timeoutSeconds: target.timeoutSeconds,
@@ -710,9 +716,9 @@ export default {
   },
   decide: decideCall,
   // The call through the live client: nothing is sent for a refused target; the pinned arguments the tool declares
-  // added, an argument its schema does not declare refused; when a pinned argument is left out, the rules matched again
-  // on what is sent, as decide matched them with every pinned argument; then tools/call within the call's limit and the
-  // target's timeoutSeconds.
+  // added, the block list checked again on what is sent, an argument its schema does not declare refused; when a pinned
+  // argument is left out, the rules matched again on what is sent, as decide matched them with every pinned argument;
+  // then tools/call within the call's limit and the target's timeoutSeconds.
   async perform(target, decision, {
     timeoutMs, maxBytes, signal, input, opened,
   }) {
@@ -726,6 +732,8 @@ export default {
     if (isDuplicate(listed)) return notSent(`the MCP server lists the tool ${call.tool} more than once`);
     const pinned = Object.entries(own.arguments).filter(([name]) => listed.properties === null || listed.properties.has(name));
     const args = { ...call.arguments, ...Object.fromEntries(pinned) };
+    const blocked = blockedCall(target.block, call.tool, args);
+    if (blocked !== null) return notSent(blocked.reason);
     const undeclared = listed.properties === null ? undefined : Object.keys(args).find((name) => !listed.properties.has(name));
     if (undeclared !== undefined) return notSent(`the tool ${call.tool} declares no argument ${JSON.stringify(clip(undeclared, 64))}`);
     const left = Object.keys(own.arguments).filter((name) => !Object.hasOwn(args, name));

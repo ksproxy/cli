@@ -110,20 +110,20 @@ test('requestWords gives a whole %2F segment as the word /%2F, whichever case wa
 });
 
 test('splitRule accepts a whole %2F segment only with the option, as the word /%2F', () => {
-  const expected = { words: ['GET', '/api', '/queues', '/%2F', '*'], body: false };
+  const expected = { words: ['GET', '/api', '/queues', '/%2F', '*'], body: false, keys: [], queries: [] };
   assert.deepEqual(splitRule('GET /api/queues/%2F/*', ON), expected);
   assert.deepEqual(splitRule('GET /api/queues/%2f/*', ON), expected);
-  assert.deepEqual(splitRule('POST /api/bindings/%2F/... +body', ON), { words: ['POST', '/api', '/bindings', '/%2F', '...'], body: true });
-  assert.deepEqual(splitRule('GET /%2F', ON), { words: ['GET', '/%2F'], body: false });
+  assert.deepEqual(splitRule('POST /api/bindings/%2F/... +body', ON), { words: ['POST', '/api', '/bindings', '/%2F', '...'], body: true, keys: [], queries: [] });
+  assert.deepEqual(splitRule('GET /%2F', ON), { words: ['GET', '/%2F'], body: false, keys: [], queries: [] });
   for (const options of OFF) {
     for (const rule of ['GET /api/queues/%2F/*', 'GET /api/queues/%2f/*', 'GET /%2F', 'GET /%2f/x', 'POST /api/bindings/%2F/... +body']) {
       assert.equal(splitRule(rule, options), null, `${rule} with ${inspect(options)}`);
     }
-    assert.deepEqual(splitRule('GET /api/queues/*', options), { words: ['GET', '/api', '/queues', '*'], body: false });
+    assert.deepEqual(splitRule('GET /api/queues/*', options), { words: ['GET', '/api', '/queues', '*'], body: false, keys: [], queries: [] });
   }
   for (const options of [ON, ...OFF]) {
-    assert.deepEqual(splitRule('GET /api/a%2Fb', options), { words: ['GET', '/api', '/a%2Fb'], body: false });
-    assert.deepEqual(splitRule('GET /api/%2F%2F', options), { words: ['GET', '/api', '/%2F%2F'], body: false });
+    assert.deepEqual(splitRule('GET /api/a%2Fb', options), { words: ['GET', '/api', '/a%2Fb'], body: false, keys: [], queries: [] });
+    assert.deepEqual(splitRule('GET /api/%2F%2F', options), { words: ['GET', '/api', '/%2F%2F'], body: false, keys: [], queries: [] });
     assert.equal(splitRule('GET /%2F/', options), null);
     assert.equal(splitRule('GET /%2F//x', options), null);
   }

@@ -3,7 +3,9 @@ import https from 'node:https';
 import net from 'node:net';
 import { Transform, pipeline } from 'node:stream';
 import zlib from 'node:zlib';
-import { AllowError, isRegexRule, matchRule } from '../../allowlist.js';
+import {
+  AllowError, decideNamed, isRegexRule, matchNamed, matchWords,
+} from '../../allowlist.js';
 import { checkServiceUrl } from '../../checks.js';
 import { clip } from '../../text.js';
 import { MAX_JSON_DEPTH, jsonBodyForms, tooDeep } from '../shared.js';
@@ -12,8 +14,18 @@ import { streamConnector } from './resp.js';
 // The http engine: the strict reader of a request, its words for the rules, and the one request it sends.
 // Host, port and scheme come from the target's baseUrl only; the agent gives a method, a path, a query and a body.
 
+// The methods that need no rule to name them; a rule that names another method allows it.
 export const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH'];
 export const BODY_WORD = '+body';
+// A method as the reader takes it (letters, in any case) and as a rule writes it (upper case), 1 to 20 letters.
+const REQUEST_METHOD = /^[A-Za-z]{1,20}$/;
+const RULE_METHOD = /^[A-Z]{1,20}$/;
+// The one method of letters that cannot be sent: node:http opens a tunnel for CONNECT and gives no reply.
+const UNSENDABLE = 'CONNECT';
+// The endings of a rule that name a key of the JSON body or a name of the query, NAME without a space.
+const NAME_ENDING = /^\+(key|query):(.+)$/;
+const MAX_ENDING_NAME = 256;
+const NO_ENDINGS = { keys: [], queries: [] };
 export const MAX_PATH_BYTES = 2048;
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_QUERY_NAMES = 50;
@@ -21,7 +33,7 @@ const MAX_QUERY_NAME = 256;
 const MAX_QUERY_VALUE = 2048;
 const REQUEST_FIELDS = ['method', 'path', 'query', 'body'];
 // Query names that many web frameworks read as the method of the request: a rule that allows a POST could send a DELETE.
-const METHOD_OVERRIDES = ['_method', 'x-http-method-override', 'x-method-override', 'x-http-method'];
+export const METHOD_OVERRIDES = ['_method', 'x-http-method-override', 'x-method-override', 'x-http-method'];
 const SPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f-\u009f]/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -100,11 +112,13 @@ function describeChar(ch) {
   return `"${ch}"`;
 }
 
+// The method in upper case: 1 to 20 letters, never CONNECT. Whether a rule must name it is for requestRefusal.
 function readMethod(method) {
   if (typeof method !== 'string') refuse('method must be a string', 'invalid method');
   const upper = method.toUpperCase();
-  if (!METHODS.includes(upper)) {
-    refuse(`method ${clip(method, 20)} is not allowed: use GET, HEAD, POST, PUT, DELETE or PATCH`, 'method not allowed');
+  if (upper === UNSENDABLE) refuse('method CONNECT is not allowed: ksproxy never sends it, as it asks for a tunnel', 'method not allowed');
+  if (!REQUEST_METHOD.test(method)) {
+    refuse(`method ${clip(method, 20)} is not allowed: a method is 1 to 20 letters, and one other than GET, HEAD, POST, PUT, DELETE and PATCH needs a rule that names it`, 'method not allowed');
   }
   return upper;
 }
@@ -161,7 +175,7 @@ function queryValue(name, value) {
 }
 
 // The query as a list of name and value strings, in the order given. It is not matched against the rules, but a
-// reviewer sees it. A name of METHOD_OVERRIDES, in any letter case, is refused.
+// reviewer sees it. A name of METHOD_OVERRIDES is for requestRefusal.
 function readQuery(query) {
   if (query === undefined) return [];
   if (!isPlainObject(query)) refuse('query must be an object of names and values', 'invalid query');
@@ -171,15 +185,13 @@ function readQuery(query) {
     if (name === '' || name.length > MAX_QUERY_NAME || CONTROL.test(name)) {
       refuse(`a query name must be 1 to ${MAX_QUERY_NAME} characters without control characters`, 'invalid query');
     }
-    if (METHOD_OVERRIDES.includes(name.toLowerCase())) {
-      refuse(`the query name ${clip(name, 40)} is refused: a server may read it as another method`, 'method override refused');
-    }
     return [name, queryValue(name, value)];
   });
 }
 
-// The body as the JSON text that is sent, or undefined when there is none.
-function readBody(body, method) {
+// The body as the JSON text that is sent, or undefined when there is none. A body on GET or HEAD is for
+// requestRefusal.
+function readBody(body) {
   if (body === undefined) return undefined;
   if (body === null || typeof body !== 'object') refuse('body must be a JSON object or array', 'invalid body');
   if (tooDeep(body, MAX_JSON_DEPTH)) refuse(`body is nested more than ${MAX_JSON_DEPTH} levels deep`, 'body too deep');
@@ -190,12 +202,13 @@ function readBody(body, method) {
     refuse('body cannot be written as JSON', 'invalid body');
   }
   if (Buffer.byteLength(text) > MAX_BODY_BYTES) refuse('body is larger than 64 KiB', 'body too large');
-  if (method === 'GET' || method === 'HEAD') refuse('a GET or HEAD request cannot carry a body', 'body not allowed');
   return text;
 }
 
-// The strict reader: every field of the request is treated as hostile. Throws AllowError(reason, short).
-// vhostSegment, off by default, lets a path segment be exactly %2F or %2f; only a kind that opts in passes it.
+// The strict reader: every field of the request is treated as hostile. Throws AllowError(reason, short). It checks
+// the form only; what a rule may name (a method outside METHODS, a body on GET or HEAD, a name of METHOD_OVERRIDES in
+// the query) is refused by requestRefusal. vhostSegment, off by default, lets a path segment be exactly %2F or %2f;
+// only a kind that opts in passes it.
 export function readRequest(input, { vhostSegment = false } = {}) {
   if (!isPlainObject(input)) refuse('the request must be an object', 'invalid request');
   const unknown = Object.keys(input).find((key) => !REQUEST_FIELDS.includes(key));
@@ -205,7 +218,7 @@ export function readRequest(input, { vhostSegment = false } = {}) {
   const method = readMethod(input.method);
   const segments = readPath(input.path, vhostSegment);
   const query = readQuery(input.query);
-  const body = readBody(input.body, method);
+  const body = readBody(input.body);
   return {
     method, segments, query, body,
   };
@@ -232,33 +245,207 @@ function ruleWord(segment) {
   return segmentWord(segment);
 }
 
-// A word rule written as a request line, METHOD /path or METHOD /path +body, split as a request is:
-// { words, body }, or null when the rule does not have that form. A whole %2F segment is a form only with vhostSegment.
-export function splitRule(rule, { vhostSegment = false } = {}) {
-  const parts = rule.trim().split(/\s+/);
-  const body = parts.length === 3 && parts[2] === BODY_WORD;
-  if (parts.length !== 2 && !body) return null;
-  const [method, path] = parts;
-  if (method !== '*' && !METHODS.includes(method)) return null;
-  if (!path.startsWith('/')) return null;
+// A rule written as a request line, METHOD /path and then its endings in any order: +body once, and any number of
+// +key:NAME and +query:NAME. { words, body, keys, queries }; { problem } for a wrong ending, +key without +body, or
+// CONNECT; {} for any other form. A whole %2F segment is a form only with vhostSegment.
+function parseRule(rule, { vhostSegment = false } = {}) {
+  const [method, path, ...endings] = rule.trim().split(/\s+/);
+  if (path === undefined || (method !== '*' && !RULE_METHOD.test(method)) || !path.startsWith('/')) return {};
   const segments = path === '/' ? [] : path.slice(1).split('/');
-  if (segments.includes('')) return null;
-  if (!vhostSegment && segments.some((s) => VHOST_SEGMENT.test(s))) return null;
+  if (segments.includes('')) return {};
+  if (!vhostSegment && segments.some((s) => VHOST_SEGMENT.test(s))) return {};
   const rest = segments.indexOf('...');
-  if (rest !== -1 && rest !== segments.length - 1) return null;
-  return { words: [method, ...segments.map(ruleWord)], body };
+  if (rest !== -1 && rest !== segments.length - 1) return {};
+  let body = false;
+  const keys = [];
+  const queries = [];
+  for (const ending of endings) {
+    const named = NAME_ENDING.exec(ending);
+    if (ending === BODY_WORD && body) return { problem: '+body is given twice' };
+    if (ending === BODY_WORD) body = true;
+    else if (named === null || named[2].length > MAX_ENDING_NAME) {
+      return { problem: `"${clip(ending, 40)}" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most ${MAX_ENDING_NAME} characters` };
+    } else (named[1] === 'key' ? keys : queries).push(named[2]);
+  }
+  if (keys.length > 0 && !body) return { problem: 'a rule with +key:NAME must also end in +body, as the key is in the body' };
+  if (method === UNSENDABLE) return { problem: 'the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its reply' };
+  return {
+    words: [method, ...segments.map(ruleWord)], body, keys, queries,
+  };
 }
 
-// Whether a rule matches the words of a request. A regex rule sees the words joined by single spaces, +body included.
-// A word rule matches the method and the path, and allows a body only when it ends in +body, and then requires one.
-// options go to splitRule.
-export function matchRequestRule(words, rule, options = {}) {
-  if (isRegexRule(rule)) return matchRule(words, rule);
+// A word rule split as a request is: { words, body, keys, queries }, or null when it is not a rule (parseRule).
+export function splitRule(rule, options = {}) {
+  const parsed = parseRule(rule, options);
+  return parsed.words === undefined ? null : parsed;
+}
+
+// null when a word rule is good, else the text of the inventory error: the problem parseRule names, or form, the
+// kind's text for a rule that is not a method and a path.
+export function ruleProblem(rule, form, options = {}) {
+  const parsed = parseRule(rule, options);
+  if (parsed.words !== undefined) return null;
+  return parsed.problem ?? form;
+}
+
+// Two names or more joined for a text: a, b and c.
+const listed = (names) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
+// A +key: or +query: ending of a split rule that names nothing the kind refuses, as the text of the inventory error,
+// or null. names: key(NAME), whether the kind refuses that body key; keysText, what a +key: ending may name there;
+// queryNames, the query names it refuses, in lower case (compared in any letter case).
+export function endingProblem({ keys, queries }, { key, keysText, queryNames }) {
+  const lost = keys.find((name) => !key(name));
+  if (lost !== undefined) return `+key:${clip(lost, 40)} names nothing that is refused here: ${keysText}`;
+  const odd = queries.find((name) => !queryNames.includes(name.toLowerCase()));
+  if (odd === undefined) return null;
+  return `+query:${clip(odd, 40)} names nothing that is refused here: a rule may name the query names ${listed(queryNames)}, in any letter case`;
+}
+
+// The +key: and +query: names of a rule that matched; none for a regex rule and for no rule (null).
+export function ruleEndings(rule, options = {}) {
+  if (rule === null || isRegexRule(rule)) return NO_ENDINGS;
+  return splitRule(rule, options);
+}
+
+// Whether a rule matches the words of a request, and which words it names: null, or one boolean per word. A regex
+// rule sees the words joined by single spaces, +body included, and names the words that its way number way of
+// matching writes (matchNamed); a word rule has the one way 0, and null for another. A word rule matches the method
+// and the path, and allows a body only when it ends in +body, and then requires one; it names the words that its
+// literal method and segments matched, and +body. options go to splitRule.
+export function matchRequestNamed(words, rule, options = {}, way = 0) {
+  if (isRegexRule(rule)) return matchNamed(words, rule, way);
   const split = splitRule(rule, options);
-  if (split === null) return false;
+  if (way > 0) return null;
+  if (split === null) return null;
   const hasBody = words[words.length - 1] === BODY_WORD;
-  if (split.body !== hasBody) return false;
-  return matchRule(hasBody ? words.slice(0, -1) : words, split.words.join(' '));
+  if (split.body !== hasBody) return null;
+  const detail = matchWords(hasBody ? words.slice(0, -1) : words, split.words);
+  if (detail === null) return null;
+  return words.map((_, i) => detail.literal.includes(i) || (hasBody && i === words.length - 1));
+}
+
+// Whether a rule matches the words of a request (matchRequestNamed).
+export function matchRequestRule(words, rule, options = {}) {
+  return matchRequestNamed(words, rule, options) !== null;
+}
+
+// The ending of the reason of a check that ran with no rule: no rule matched the request, or "any".
+const NOT_NAMED = 'no rule of this target matches this request and names it';
+
+// The decision of a request on the http engine: decideNamed with matchRequestNamed and the options, every way of
+// a regex rule included. checkOf(request) gives the check of decideNamed for a request; a refusal that a rule can pass
+// gives what it refuses (what), and its reason ends in NOT_NAMED. The decision is never changed, only the reason of a
+// refusal by a check: when a rule would allow the request with its body the other way, the refusal says so
+// (bodyRefusal); else a refusal that came from a rule that matched the request names that rule (matchedEnding);
+// else, when a rule matches the request with its body the other way, the refusal is the one of the request under
+// that rule (toggledRefusal). None has unmatched, so none reaches a reviewer, as the refusal they replace did not.
+export function decideRequest(request, allow, checkOf, options = {}) {
+  const words = requestWords(request);
+  const check = checkOf(request);
+  let first = null;
+  let firstRule = null;
+  const noted = (args, named, rule) => {
+    const refusal = check(args, named, rule);
+    if (first === null && refusal !== null) {
+      first = refusal;
+      firstRule = rule;
+    }
+    return refusal;
+  };
+  const match = (args, rule, way) => matchRequestNamed(args, rule, options, way);
+  const decision = decideNamed(words, allow, noted, match);
+  if (decision.allowed || decision.unmatched !== undefined) return decision;
+  const body = bodyRefusal(request, allow, checkOf, options);
+  if (body !== null) return body;
+  if (firstRule !== null) {
+    if (first.what === undefined) return decision;
+    return { allowed: false, reason: `${first.what}: the rule ${clip(firstRule, 64)} ${matchedEnding(firstRule)}`, short: first.short };
+  }
+  const toggled = toggledRefusal(request, allow, checkOf, options);
+  return toggled === null ? decision : { allowed: false, reason: toggled.reason, short: toggled.short };
+}
+
+// The end of the reason of a refusal under a rule that matched the request. A regex rule may write the word in an
+// alternative that did not match, or where it does not stand alone, so it says only that no way of matching names it.
+const matchedEnding = (rule) => (isRegexRule(rule) ? 'matches this request, but not in a way that names it' : 'matches this request and does not name it');
+
+// The request with its body the other way: none for a body, and a JSON body for none.
+const toggle = (request) => ({ ...request, body: request.body === undefined ? '{}' : undefined });
+
+// Each way of each rule of the list that matches the request with its body toggled, in order: visit(rule, named, own)
+// with named for the toggled request and own for the request as sent, +body named when it has a body. The first
+// result of visit that is not null, or null.
+function toggledWays(request, allow, options, visit) {
+  const words = requestWords(toggle(request));
+  for (const rule of allow) {
+    let previous = null;
+    for (let way = 0; ; way += 1) {
+      const named = matchRequestNamed(words, rule, options, way);
+      if (named === null || (previous !== null && named.every((n, i) => n === previous[i]))) break;
+      previous = named;
+      const own = request.body === undefined ? named.slice(0, -1) : [...named, true];
+      const result = visit(rule, named, own);
+      if (result !== null) return result;
+    }
+  }
+  return null;
+}
+
+// The refusal of a request that a rule of the list would allow with a body and not without one, or the other way
+// round: the first rule with a way that matches the request with the body toggled, passes the checks of that request,
+// and whose names, with +body named, also pass the checks of the request as it was sent; or null. Never for "any".
+function bodyRefusal(request, allow, checkOf, options) {
+  if (!Array.isArray(allow)) return null;
+  const toggled = toggle(request);
+  const words = requestWords(toggled);
+  const sent = requestWords(request);
+  const passed = (rule, named, own) => (checkOf(toggled)(words, named, rule) ?? checkOf(request)(sent, own, rule)) === null;
+  const rule = toggledWays(request, allow, options, (one, named, own) => (passed(one, named, own) ? one : null));
+  if (rule === null) return null;
+  if (request.body === undefined) {
+    return {
+      allowed: false, reason: `a JSON body is needed: the rule ${clip(rule, 64)} ends in +body, so it allows this request only with one`, short: 'body needed',
+    };
+  }
+  return {
+    allowed: false, reason: `a body is not allowed: the rule ${clip(rule, 64)} allows this request only without one, as it does not end in +body`, short: 'body not allowed',
+  };
+}
+
+// For a request that no rule matched: the first refusal, that a rule can pass, of the request as sent under the
+// names of the first way of a rule that matches it with the body toggled, +body named when it has a body; or null.
+// Its reason ends in NOT_NAMED, which is true, as no rule matched. Never for "any".
+function toggledRefusal(request, allow, checkOf, options) {
+  if (!Array.isArray(allow)) return null;
+  const sent = requestWords(request);
+  return toggledWays(request, allow, options, (rule, named, own) => {
+    const refusal = checkOf(request)(sent, own, rule);
+    return refusal?.what === undefined ? null : refusal;
+  });
+}
+
+// A refusal that a rule can pass: what it refuses, and the reason that ends in NOT_NAMED.
+export const notNamed = (what, short) => ({ reason: `${what}: ${NOT_NAMED}`, short, what });
+
+// The checks of the reader that a rule passes by naming what they test. named holds one boolean per word of
+// requestWords; endings are the +key: and +query: names of the rule (ruleEndings). A method outside METHODS needs
+// the method named; a query name of METHOD_OVERRIDES, in any letter case, needs +query: with that exact name; a body
+// on GET or HEAD needs the method and +body named. null, or the first refusal { reason, short, what }, what the
+// thing refused, for decideRequest, and the reason ends in NOT_NAMED.
+export function requestRefusal({ method, query, body }, named, { queries }) {
+  if (!METHODS.includes(method) && named[0] !== true) {
+    return notNamed(`method ${method} is not allowed`, 'method not allowed');
+  }
+  const override = query.find(([name]) => METHOD_OVERRIDES.includes(name.toLowerCase()) && !queries.includes(name));
+  if (override !== undefined) {
+    return notNamed(`the query name ${clip(override[0], 40)} is refused, as a server may read it as another method`, 'method override refused');
+  }
+  const bodyNamed = named[0] === true && named[named.length - 1] === true;
+  if (body !== undefined && (method === 'GET' || method === 'HEAD') && !bodyNamed) {
+    return notNamed('a GET or HEAD request with a body is not allowed', 'body not allowed');
+  }
+  return null;
 }
 
 // The reviewer URL check, and the base always ends in "/" so that a path is added under it.

@@ -25,6 +25,7 @@ How to read the diagrams:
 - [bin/ksproxy.js](#binksproxyjs)
 - [src/agent-md.js](#srcagent-mdjs)
 - [src/allowlist.js](#srcallowlistjs)
+- [src/block.js](#srcblockjs)
 - [src/audit.js](#srcauditjs)
 - [src/broker.js](#srcbrokerjs)
 - [src/checks.js](#srcchecksjs)
@@ -74,9 +75,11 @@ How to read the diagrams:
 - [src/secret-sources.js](#srcsecret-sourcesjs)
 - [src/kinds/engines/file-roots.js](#srckindsenginesfile-rootsjs)
 - [src/kinds/engines/command.js](#srckindsenginescommandjs)
+- [src/kinds/command/block-words.js](#srckindscommandblock-wordsjs)
 - [src/kinds/command/index.js](#srckindscommandindexjs)
 - [src/kinds/engines/doctor.js](#srckindsenginesdoctorjs)
 - [src/kinds/engines/http-service.js](#srckindsengineshttp-servicejs)
+- [src/kinds/engines/http-block.js](#srckindsengineshttp-blockjs)
 - [src/kinds/elasticsearch/index.js](#srckindselasticsearchindexjs)
 - [src/kinds/rabbitmq/index.js](#srckindsrabbitmqindexjs)
 - [src/kinds/engines/resp.js](#srckindsenginesrespjs)
@@ -407,9 +410,9 @@ This diagram shows the record made for each open slot, by kind, and the session 
 flowchart TD
     Y1["comes from: 2d.1, the review service is settled"] --> W1["for each open slot, in selection order, its record, kept in the slot: record of its kind,<br/>with env, the selected targets of that kind, the secret files and whether it is kept for review"]
     W1 --> W3{"kind?"}
-    W3 -->|"ssh"| W4["kind, name, description, allow, host, jumps and init when the inventory has them, socket, state up, review true when kept"]
+    W3 -->|"ssh"| W4["kind, name, description, allow, block when not empty, host, jumps and init when the inventory has them, socket, state up, review true when kept"]
     W3 -->|"local"| W5["kind, name, description, allow, cwd,<br/>path = cleanPath of PATH over every selected local folder, the skipped ones included,<br/>protected = sessionProtected: the secret files, state and config folders and their real paths,<br/>state up, review true when kept, protect when the inventory has it,<br/>paths, and listedPrograms for its programs list, when the inventory has them, programs when kept"]
-    W3 -->|"kubernetes"| W6["kind, name, description, allow, proxyPort, manifestRoots,<br/>with fileRoots: fileRoots, protected as for local, protectedProblem true when another file could not be read,<br/>tunnel, state from opening, review true when kept"]
+    W3 -->|"kubernetes"| W6["kind, name, description, allow, block only when the list is not empty, proxyPort, manifestRoots,<br/>with fileRoots: fileRoots, protected as for local, protectedProblem true when another file could not be read,<br/>tunnel, state from opening, review true when kept"]
     W3 -->|"a brokered kind"| W6b["what its record gives: kind, name, description, allow, state, review true when kept, never a secret"]
     W4 --> WL{"withOutputLimit: the inventory entry has maxOutputKiB?"}
     W5 --> WL
@@ -1328,6 +1331,8 @@ Splits ssh and local commands into tokens, matches tokens against allow rules an
 
 ### tokenizeSshCommand
 
+`tokenizeSshCommand` is `commandWords` (the checks down to "empty command") and then `plainWordsRefusal` with no word named, whose refusal it throws as an `AllowError`. `characterRefusal` writes the refusal of a character that is not plain.
+
 ```mermaid
 flowchart TD
     T1["tokenizeSshCommand of command"] --> T2{"a string?"}
@@ -1343,6 +1348,23 @@ flowchart TD
     T7 -->|"yes"| T8{"first token starts with a dash?"}
     T8 -->|"yes"| R5["REFUSE: starts with '-'"]
     T8 -->|"no"| T9["OK: the tokens"]
+```
+
+### splitCommand and plainWordsRefusal
+
+For a kind whose checks know which words a rule names. `splitCommand` cuts the command as `tokenizeSshCommand` does and refuses a control character anywhere; the checks of plain characters and of a first word with `-` are left to `plainWordsRefusal`, which makes them only for the words that are not named. With no word named, the two together give what `tokenizeSshCommand` gives, except for a command that holds a control character after another character that is not plain: `splitCommand` names the control character first.
+
+```mermaid
+flowchart TD
+    P1["splitCommand of command"] --> P2["commandWords: invalid command, command too long, empty command as in tokenizeSshCommand"]
+    P2 --> P3{"a control character anywhere:<br/>U+0000 to U+0008, U+000A to U+001F, U+007F to U+009F?"}
+    P3 -->|"yes"| R1["REFUSE: character U+XXXX not allowed, the first one, by characterRefusal"]
+    P3 -->|"no"| P4["OK: the words, a tab is a separator"]
+    Q1["plainWordsRefusal of words and named"] --> Q2{"a word that is not named and is not plain, the first in order?"}
+    Q2 -->|"yes"| R2["the refusal: character C not allowed, its first bad character"]
+    Q2 -->|"no"| Q3{"the first word is not named and starts with a dash?"}
+    Q3 -->|"yes"| R3["the refusal: starts with '-'"]
+    Q3 -->|"no"| Q4["null"]
 ```
 
 ### checkRawSshCommand, for allow any on ssh
@@ -1377,6 +1399,8 @@ flowchart TD
 | `control character` | a raw command (allow any) holds a NUL byte or another control character |
 | `character <c> not allowed` | a word holds a character outside the plain set; the text names the character |
 | `regex rule too slow` | `decide`: no rule matched, and a regex rule ran out of its 100 ms while matching this command |
+
+The short text `regex rule too slow` is exported as `TOO_SLOW_SHORT`, and `ruleTokens` and `MAX_REGEX_INPUT` (1000, the longest command a regex rule is tried on) are exported too: `src/block.js` uses all three.
 
 ### The two sorts of rule
 
@@ -1469,8 +1493,230 @@ flowchart TD
     M12 -->|"yes"| M13
     M11 --> M13
     M13 -->|"yes"| M8
-    M13 -->|"no"| M14["OK: star list, and rest is the remaining args when open, else empty"]
+    M13 -->|"no"| M14["OK: star list, rest is the remaining args when open, else empty,<br/>literal is the indexes of the args that a literal token or backslash star matched"]
 ```
+
+`matchRuleDetail` gives the result of `matchWords` without `literal`, as before.
+
+### writtenInPattern, wordPlaces and writtenEnd
+
+For a regex rule, a word is written when the pattern holds it whole, as the owner wrote it. `wordPlaces` gives every place `[at, end)` that writes the word, in one of two ways. Without a budget it is the text check of `writtenInPattern`, which the command kind asks for each flag on top of `matchNamed`, so that it never allows more than before. With a budget it gives the places of the naming, where the word must stand alone: see startsAlone and endsAlone.
+
+```mermaid
+flowchart TD
+    W1["wordPlaces of word, pattern, spans and budget"] --> W7{"the word is empty, or with a budget, the pattern not left in the count?"}
+    W7 -->|"yes"| W3["no place"]
+    W7 -->|"no"| W8["the places to try: where indexOf finds the word, when the pattern has no backslash and the word<br/>needs none, else each character that is the first of the word or a backslash"]
+    W8 --> W2{"a next place, and with a budget, the word left in the count?"}
+    W2 -->|"no more"| W9{"with a budget, more than MAX_PLACES, 64?"}
+    W9 -->|"yes"| W3
+    W9 -->|"no"| W10["the places kept"]
+    W2 -->|"count used up: the places found so far"| W9
+    W2 -->|"yes"| W4{"writtenEnd finds the word, and neither it nor a character next to it is on a class?"}
+    W4 -->|"no"| W2
+    W4 -->|"yes, no budget"| W5{"before it the start, a space, an open bracket, ?:, a bar or a caret, after it the end,<br/>a space, a close bracket, a bar or a dollar, none escaped, and not in a skippable span?"}
+    W4 -->|"yes, a budget"| W6{"endsAlone before it and startsAlone after it?"}
+    W5 -->|"yes"| W11["keep the place"]
+    W6 -->|"yes"| W11
+    W5 -->|"no"| W2
+    W6 -->|"no"| W2
+    W11 --> W2
+```
+
+```mermaid
+flowchart TD
+    E1["writtenEnd of word, pattern and place"] --> E2["each UTF-16 unit of the word in turn, as the pattern is read:<br/>a character outside the first plane is two units"]
+    E2 --> E3{"the same character there, the word is not only dots, and the character is not one of NOT_ITSELF:<br/>backslash, caret, dollar, star, plus, question mark, brackets, braces, bar?"}
+    E3 -->|"yes"| E4["one character on"]
+    E3 -->|"no"| E5{"a backslash and then the character, which is not a letter or a digit?"}
+    E5 -->|"yes"| E6["two characters on"]
+    E5 -->|"no"| E7["-1: not written here"]
+    E4 --> E8["the end, after the last character"]
+    E6 --> E8
+```
+
+When the count runs out during the scan, the places found before it are kept, and the count stays used up, so the naming of the rule then names nothing; namedInPattern says true for a place found before the count ran out. So `\$out` writes the word `$out` and `logs\.old` writes `logs.old`, as `logs.old` does; `$out` and `a+b` unescaped do not write `$out` and `a+b`, since there they are an anchor and a repeat, `\d` never writes `d`, and `..` writes `..` only as `\.\.`. The word is read by UTF-16 unit, as the pattern is, so a word that holds an emoji is written where the pattern spells its two units.
+
+### namedInPattern and namingReadings
+
+The half of the naming that needs no command, for a kind that must say before any command whether a rule can name a word.
+
+```mermaid
+flowchart TD
+    P1["namedInPattern of word, pattern and unsure, true unless given"] --> P2{"readingOf the pattern says contextual, or the word holds a newline?"}
+    P2 -->|"yes"| P3["false: such a pattern never names"]
+    P2 -->|"no"| P4["a count of its own, PLACES_COUNT, 100,000 characters"]
+    P4 --> P5{"a next top-level alternative?"}
+    P5 -->|"no"| P8["false: every alternative scanned, none has a place"]
+    P5 -->|"yes"| P6{"wordPlaces of the word in it, with its spans from the reading and the count: a place that stands alone?"}
+    P6 -->|"yes"| P7["true"]
+    P6 -->|"no"| P9{"the count used up?"}
+    P9 -->|"yes"| P10["unsure: the answer is not known"]
+    P9 -->|"no"| P5
+    S1["readingOf a pattern"] --> S2{"its reading kept?"}
+    S2 -->|"yes"| S3["the kept reading"]
+    S2 -->|"no"| S4["patternSpans of it, and of each of its top-level alternatives: one reading, kept,<br/>and one more in the readings made, which namingReadings gives, for the tests"]
+    S4 --> S5["the oldest let go first while 256 readings, MAX_KEPT_SPANS, or 1,000,000 characters,<br/>MAX_KEPT_CHARS, are kept; the reading just made is always kept"]
+```
+
+A word that some way of matching names always has such a place, so false means that no command can get the word named by the rule. It is false only when every alternative was scanned to its end. Each alternative counts its whole length before its places are scanned, so the count runs out before any place is found when an alternative is longer than the count, 100,000 characters, even when a place stands at its start. When the count runs out before a place is found the answer is not known, since the naming scans only the alternatives that match the command and may reach a place that the count of namedInPattern stopped before: it gives its third parameter, unsure. That is true unless given, the safe side for a warning, such as that of ssh, where one warning too many is safe. A caller that must not act on a guess, such as the proxy lock of kubernetes, passes null: null then means not known, and it keeps the path shut. True does not promise a command that does: the place may be in an alternative that never matches, or a wildcard of its own alternative may always take it. A caller may ask for many words of one pattern, so the reading of a pattern, its spans and those of each of its top-level alternatives, is kept as one entry: asking N words of one pattern reads it once. `namingReadings` gives how many readings were made since the module was loaded; only the tests ask it, to count the readings instead of timing them. At most 256 readings and 1,000,000 characters of patterns are kept, the oldest let go first, and the one read last is always kept; they are only read. Unlike writtenInPattern, it reads the pattern as the naming does: `regex(get secrets( -n \S+)?)` and `regex((?:sudo )?\$\(id\))` name `secrets` and `$(id)`, while `regex(get secrets ?.*)` does not name `secrets`.
+
+### startsAlone and endsAlone
+
+A place of the naming must stand alone: in every match, what comes right after the word is a literal space or the end of the text, and so is what comes right before it. The brackets of a group and `|` are looked past.
+
+```mermaid
+flowchart TD
+    S1["startsAlone of the spans, the pattern and position p"] --> S2{"the end, a top-level bar?"}
+    S2 -->|"yes"| S3["yes"]
+    S2 -->|"no"| S4{"p met before?"}
+    S4 -->|"done"| S5["the answer kept"]
+    S4 -->|"still being worked out: a loop"| S6["no: not sure"]
+    S4 -->|"no"| S7{"what is at p?"}
+    S7 -->|"a bar or the close bracket of a group G"| S8["startsAlone after G and its quantifier, and when G may repeat,<br/>each alternative of G begins alone"]
+    S7 -->|"the open bracket of a group H"| S9["each alternative of H begins alone, and when H may be skipped,<br/>startsAlone after H"]
+    S7 -->|"a space or a dollar"| S3
+    S7 -->|"a space that may be missing: with a question mark, a star or a least count of 0"| S11["startsAlone after its quantifier"]
+    S7 -->|"anything else"| S10["no"]
+    E1["endsAlone of the spans, the pattern and position p, the character before the place"] --> E2["the mirror: the start, a top-level bar, a space or a caret is yes, a loop is no"]
+    E2 --> E3["a bar of G or the end of its opener: endsAlone before G, and when G may repeat,<br/>each alternative of G ends alone"]
+    E2 --> E4["the end of a group H with its quantifier: each alternative of H ends alone, and when H may be skipped,<br/>endsAlone before H"]
+    E2 --> E5["anything else: no"]
+    E2 --> E6["a space that may be missing before p: endsAlone before that space"]
+```
+
+So `regex(ls( -l| -a)+)`, `regex(get secrets( -n \S+)?)`, `regex((?:--force )+x)` and `regex((get|describe) pods)` have places for every word they write, and `regex(.*FLUSHDB.*)`, `regex((.*)FLUSHDB(.*))`, `regex(EVAL\S* .*)`, `regex(cat (\.env)?\S*)` and `regex(echo \;? \S+)` have none for `FLUSHDB`, `EVAL`, `.env` and `;`. A wrong no only refuses; so a loop, as in `regex(r( -x|)+)`, an escaped space, or anything the scan does not know, is no.
+
+### patternSpans
+
+```mermaid
+flowchart TD
+    G1["patternSpans of the pattern: a stack of open groups, each character in turn"] --> G2{"what is it?"}
+    G2 -->|"a backslash"| G3["skip the whole escape, ESCAPE_AT. Contextual when it is a word boundary<br/>or a numbered or named backreference, CONTEXT_ESCAPE_AT"]
+    G2 -->|"an open brace of a counted repeat"| G12["skip the whole repeat, COUNTED_AT"]
+    G2 -->|"an open square bracket"| G4["a class span to its closing square bracket that is not escaped"]
+    G2 -->|"an open bracket"| G5["a group: its place and the end of GROUP_OPENER, such as ?:, a lookaround, a named group or flags.<br/>Contextual when its flags turn on m, MULTILINE_OPENER_AT. Push it"]
+    G2 -->|"a bar"| G6["outside every group: a top-level bar. Inside: a bar of the group, and it has an empty alternative<br/>when one starts here"]
+    G2 -->|"a close bracket inside a group"| G7["pop the group: its close, its quantifier as least and most with repeatCounts, and the place after them.<br/>Skippable when it has an empty alternative, opens with one of LOOKAROUNDS, or ZERO_TIMES follows"]
+    G2 -->|"anything else"| G10["next character"]
+    G3 --> G11["when the pattern ends: the skippable spans, the class spans with classCover,<br/>the top-level bars, the groups by their places, and contextual"]
+    G12 --> G11
+    G4 --> G11
+    G5 --> G11
+    G6 --> G11
+    G7 --> G11
+    G10 --> G11
+```
+
+The scan reads each place of the pattern with a regex that has the flag `y`, so it never copies the rest of the pattern. A word inside a group that a quantifier allows zero times, such as `(?: --force){0}` or `( --json)?`, or in a group with an empty alternative, such as `(--force|)`, may be skipped by the match while another part of the pattern takes the agent's word, so `writtenInPattern` does not count it. A word inside a lookaround, such as `(?!--force)`, is not written either: the lookaround only looks. A word inside a class, such as `[ --force ]`, is a set of characters. `matchNamed` uses the classes, the bars, the groups and contextual: it proves by running the pattern instead.
+
+### matchNamed and namingWays
+
+```mermaid
+flowchart TD
+    N1["matchNamed of args, rule and way, 0 when not given"] --> N2["namingWays of args and rule"]
+    N2 -->|"null"| N3["null: the rule does not match"]
+    N2 -->|"the ways"| N4["way number way, or null when the rule has fewer ways"]
+    W1["namingWays of args and rule"] --> W2{"isRegexRule?"}
+    W2 -->|"no"| W3["matchWords of args and ruleTokens: null, or one way: true for each index in literal"]
+    W2 -->|"yes"| W4{"inside decideNamed, and the ways of this rule and these args are kept?"}
+    W4 -->|"yes"| W5["the kept ways"]
+    W4 -->|"no"| W6["matchRegexRule, noting a rule out of time"]
+    W6 -->|"null"| N3
+    W6 -->|"a match"| W7["regexWays, kept while decideNamed runs"]
+```
+
+A kind with its own matcher takes the same third parameter, the way, and passes it on to `matchNamed`; a matcher that does not take it gives the same answer for every way, and `decideNamed` stops after the second try.
+
+### regexWays and alternativeWays
+
+A way of naming is a set of arguments that one way of matching the pattern writes together. Each argument has a stand-in: a newline, its index and a newline, made by `standIn`. No argument holds a newline, and `.`, `\S`, `\w` and most classes do not match one, so a wildcard does not take a stand-in where the word would be.
+
+```mermaid
+flowchart TD
+    R1["regexWays of args and rule"] --> R2{"patternSpans says contextual, or an argument holds a newline?"}
+    R2 -->|"yes"| R3["one way that names nothing"]
+    R2 -->|"no"| R4["the count and the time guard of the decision, or outside a decision newBudget: a count of its own.<br/>A step of an earlier rule that did not fit is forgotten: this rule tries with what is left"]
+    R4 --> R11{"the guard already used up?"}
+    R11 -->|"no"| R12["namingBatch: every top-level alternative on the command, in one call, or no answer"]
+    R11 -->|"yes"| R7
+    R12 --> R5{"a next alternative, the count not used up and no run too slow?"}
+    R5 -->|"yes, it matched"| R6["alternativeWays of it: each set a way, the same way once"]
+    R5 -->|"yes, it did not match"| R5
+    R6 --> R5
+    R5 -->|"no"| R7{"a run was too slow, or the count used up?"}
+    R7 -->|"too slow"| R8["note the rule in slowRules: one way that names nothing"]
+    R7 -->|"count used up"| R10["note the rule in longRules: one way that names nothing"]
+    R7 -->|"no"| R9["the ways, without one that another way holds entirely, at most MAX_WAYS, 8"]
+    A1["alternativeWays of args, an alternative that matches and the count"] --> A4["patternSpans of the alternative, wordPlaces of each distinct word with the count.<br/>The candidates: the arguments whose word has a place"]
+    A4 --> A5["singles: the candidates that together names alone, all in one batch"]
+    A5 --> A6{"at most one single, or together of all the singles?"}
+    A6 -->|"yes"| A7["one way: the singles"]
+    A6 -->|"no"| A8["for each single i in order: i, and each other single j in order that together of the set and j allows,<br/>each set once"]
+```
+
+A match of the whole pattern is a match of one of its top-level alternatives, so each is named as a pattern of its own, from start to end: a group never spans a top-level `|`, the anchors `^` and `$` mean the start and the end of the text in either, a flag group such as `(?i:` holds inside its own brackets, and an empty alternative matches only an empty command. What is left out: a pattern whose groups or anchors depend on the text around them, a lookaround, `\b`, `\B`, a backreference or a group with the flag `m`, which names nothing. The ways of a rule come in the order of its alternatives: in `regex(\S+ /logs-old|DELETE \S+)` and `DELETE /logs-old` way 0 names `/logs-old` and way 1 names `DELETE`; in `regex(get secrets|get [^ ]+)` the first alternative names both words, and the way of the second, which names only `get`, is held by it and left out. When a step does not fit in what is left of the count, no run of it is made and the rule names nothing; it is noted in longRules, so that a refusal says the rule is too long or too open to name its words. What it spent stays spent, since the count belongs to the whole decision, and a later rule tries with what is left: a rule of few words after a rule too open for the command still names. When a run is too slow, the rule names nothing and is noted as slow, and the guard stays used up, so every later rule of the decision names nothing too. Either way the rule still matches, and the decision goes on as with nothing named.
+
+### together, withStandIns and namingBatch
+
+```mermaid
+flowchart TD
+    T1["together of a set of argument indexes"] --> T2{"the answer for this set, in any order, kept?"}
+    T2 -->|"yes"| T3["the kept answer"]
+    T2 -->|"no"| T4["togetherJobs: the text, the args with each member made its stand-in"]
+    T4 --> T5["withStandIns of the set, then of the set without each member in turn"]
+    T5 -->|"one is null"| T6["false"]
+    T5 --> T7["namingBatch of the patterns on the text"]
+    T7 -->|"null"| T6
+    T7 --> T8{"proves: the first run matches and no other run does?"}
+    T8 -->|"yes"| T9["true, kept"]
+    T8 -->|"no"| T6
+    S1["withStandIns of members"] --> S2["each place of the word of a member becomes the group of the stand-ins of the members<br/>with that word, then the place: (?:STAND-INS or PLACE), not capturing"]
+    S2 --> S3{"a place inside a longer one?"}
+    S3 -->|"yes"| S4["left out: the longer one is swapped"]
+    S3 -->|"no"| S5{"two places that cross?"}
+    S5 -->|"yes"| S6["null"]
+    S5 -->|"no"| S7["the pattern with the places swapped"]
+    B1["namingBatch of runs"] --> B10{"charge, before any run: the characters of all their patterns and texts, for each run runWays of it<br/>times the length of its pattern and text over RUN_STEPS, 500, each only while the sum fits, and RUN_CHARGE, 1000: left in the count?"}
+    B10 -->|"no"| B3["null, and the count stays used up"]
+    B10 -->|"yes"| B2{"time left of the guard: 1000 ms less the time the naming calls of the decision took?"}
+    B2 -->|"no"| B11["null, and the rule noted as too slow: a guard that ran out stays used up for the decision"]
+    B2 -->|"yes"| B4["batchScript in matchContext, one call: each pattern compiled and run from start to end,<br/>with the time left of the guard as its limit. The time of the call is added to the time used"]
+    B4 -->|"too slow, or it threw"| B11
+    B4 --> B5["the answers"]
+```
+
+The first run says one way of matching writes all the members. Each other run takes the stand-ins of one member away from the pattern; when the pattern then fails, no wildcard such as `[^a]+` took that stand-in, so only a place that writes its word did. Inside one alternative, the alternatives of a group can still part words: in `regex((?:a b \S+|\S+ b c))` and `a b c` the ways are `a b` and `b c`. The runs of one step are made in one call of the vm context, since a call with a time limit of its own costs a thread; most of the time goes to compiling each naming pattern, and on a busy machine to the call itself. So the count counts each call as 1000 characters, RUN_CHARGE, besides the characters of its runs. A run of a stand-in can backtrack where the real match does not, so each run also counts the ways runWays bounds it to, each a read of its pattern and text, over RUN_STEPS, 500. All of it is counted from the patterns and the command before the call, and a run is estimated only while the sum fits in what is left, so the estimates of one decision read about the count and no more: a run too open for the command, such as `r (?:-w1|[^a]+) (?:-w2|[^a]+) ...` on many words or `r (?:\S*)(?:\S*)(?:\S*)(?:\S*)y` on a long word, is never made, and the rule names nothing at once. The count is one for the whole decision, 60,000. It was sized by measure, on the machine it was measured on, with every processor busy: the naming of the largest commands on which the naming runs of a rule are still made took at most about 75 ms, such as 47 flags spelled out or `ls( -l| -a)+` on 66 flags; all the words are named up to 34 flags spelled out, and for `ls( -l| -a)+` up to 30 flags that alternate, 15 when every flag is `-l`; and a random test of patterns with every kind of group and repeat, each at the largest command it fits, found no naming call over 4 ms idle and 16 ms busy; a whole decision at those limits, with the matching and the checks of the kind, took from about 30 to 130 ms busy, well under the guard. So the count decides, and the result is the same on an idle and on a busy machine. runWays is built to stop before any run a pattern that would meet the time guard; this is not proved for every pattern, so two time guards stay as a last net: the 100 ms of each match of a rule, and the 1000 ms of the naming runs of one decision, set by asDecision. The guard counts only the time of the naming calls, not that of matching the rules or of the checks of the kind. When the guard is used up, the rule being named and every later rule of the decision name nothing.
+
+### readPattern, pieceTest, runWays and writtenChar
+
+`runWays` bounds from above, from the text of a pattern and of the command alone, the work of a backtracking run of the pattern on the command, in ways: each way a read of the pattern and the command. It is built to be an upper bound by construction: every part costs as much as it can, unless the code proves it cheap. `readPattern` reads the pattern into a tree first; whatever it does not read gives Infinity, which no count holds, and so do groups deeper than 200 levels, MAX_DEPTH, and a pattern whose reading and walk take more than 400,000 steps, WAYS_STEPS, about five for each character of a pattern: so no recursion goes deep and the work stays about linear. `nullable`, `first` and the written beginnings are worked out once for each node, and the beginnings of the alternatives of a group are compared through a trie, not two by two. A written character is tested by itself; any other piece, such as a class or `\S`, by `pieceTest`, which compiles it alone once and keeps the last 256.
+
+```mermaid
+flowchart TD
+    W1["runWays of a pattern and a text, and work, which only a test passes: its steps are set at the end"] --> W2{"readPattern reads it? Not a lookaround, a backreference, a word boundary, a class or a group that does not close,<br/>a repeat of nothing or of an anchor, a piece no pattern alone, groups past 200 deep, or past 400,000 steps of work"}
+    W2 -->|"no"| W3["Infinity: the rule does not fit"]
+    W2 -->|"yes"| W4["the alternatives of the whole, with the end of the text next: live times one and dead"]
+    A1["alternatives, with what can come next"] --> A2["each row: the product of the live of its parts, the sum of their dead;<br/>what can come next of a part is read across the brackets of every group"]
+    A2 --> A3["live: for each row, the sum, through a trie of the beginnings, of the live of the rows<br/>whose written beginnings meet it; the most of these"]
+    P1["a part and what can come next"] --> P2{"what part?"}
+    P2 -->|"a piece or anchor, no repeat or one count"| P3["1 live"]
+    P2 -->|"a repeated piece"| P4{"can what comes next start only with written characters the piece does not match?"}
+    P4 -->|"yes"| P5["1 live, and its counts dead: up to the longest run of the text of characters it matches"]
+    P4 -->|"no"| P6["its counts live"]
+    P2 -->|"a group, no repeat"| A1
+    P2 -->|"a repeated group"| P7["rounds: at most least and the text length, or, when each alternative must take a written character,<br/>as many as those characters in the text. Each round: its alternatives, with a next round or what follows next"]
+    P7 --> P8{"one live way a round?"}
+    P8 -->|"yes"| P9["1 live when its start cannot come next, else one for each count; dead: rounds times the dead of a round"]
+    P8 -->|"no"| P10["the sum of live to the power of each count: a repeat in a repeat multiplies by the rounds"]
+    C1["writtenChar of a piece"] --> C2["a character, an escaped sign, or backslash n, r, t, f or v as that character; else null"]
+```
+
+The pattern and the text are both read by units of UTF-16, as a regex without the flag u reads them, and a rule cannot carry u or v: a character outside the first plane, such as an emoji, is two units in both. Why it is an upper bound, part by part, as the comment of `runWays` says: a repeated piece takes one character a time, so it has at most one count for each character of the longest run of the text of characters it matches; when what must come next starts only with written characters it does not match, a shorter count leaves a character it matched where the next one must be, so only the longest count goes on and the others end at once. Alternatives whose written beginnings differ cannot both go on at one place; with the flag `i` no beginning is read and every alternative meets every other. A round of a repeated group past its least count takes a character, so the rounds are at most the least and the text length, and when each alternative of the group must take a written character, at most as many as those characters stand in the text: so `( [(\]]?\S+)*` makes at most as many rounds as the text has spaces, and its `[(\]]?` has one count, none, on a text without `]` or `(`; a round with more than one live way multiplies by itself each round, so `(a|aa)+`, `(a*)*` or `(?:-w1|\S+)` repeated do not fit on a long word. Groups of every kind are looked through, so `(?:\S*)(?:\S*)` multiplies as `\S*\S*` does. The numbers are worked out in closed form, with no loop over the counts of a repeat, so `a{0,2147483647}` costs one step, and past 10^12, WAYS_LIMIT, the number is Infinity. So `(pods|secrets)` and `( -n \S+| -o wide)+` count 1 live way, `\S+ ` and `.*` at the end one live way with their counts dead, `.* x` one for each place of the text, and `r (?:\S*)(?:\S*)(?:\S*)(?:\S*)y` on a word of 220 letters about 2.4 billion, which no count holds.
+
+### stickyAt, escapedAt, charge, repeatCounts, standInText, begins, ends and touchesClass
+
+`stickyAt` gives the match of a regex with the flag `y` at one place of a text, or null: the scans of the pattern read a place without copying the rest. `escapedAt` says whether a character is escaped: an odd number of backslashes right before it. `charge` takes an amount from what is left of the count of the naming, 60,000 characters for a decision, NAMING_COUNT, and says no, with the count used up, when it is not left: each call of naming runs counts 1000, the characters of the patterns and the texts of its runs and the ways runWays gives them, and each scan for places the characters of the alternative and the word at each place it tries. The count is worked out from the patterns and the command alone, before each call, so a busy machine counts the same; the time guard stays behind it as a last net. In one alternative 38 words such as `w0` to `w37` fit in it, and `r -w1` to `-w34`; a rule of more names nothing, and a later rule names with what is left. `newBudget` gives a fresh count and guard: one for each decision, and one for each call of matchNamed outside a decision. A space with `?`, `*`, `{0}` or `{0,n}` after it may be missing: patternSpans keeps where each such space starts and ends, and startsAlone and endsAlone look past it, so what lies beyond it must be an edge itself. `repeatCounts` gives how often a quantifier lets a group match, least and most. `standInText` gives the command with the arguments of a set made their stand-ins. `begins` and `ends` give where each alternative of a group begins and ends. `touchesClass` says whether a character from one place to another is on a class, with `classCover`.
 
 ### matchRegexRule
 
@@ -1485,13 +1731,12 @@ flowchart TD
     G5 -->|"no"| G6["testWithin: the pattern on joined, from start to end"]
     G6 -->|"no match"| N1
     G6 -->|"a match"| G7["OK: star and rest empty, regex true"]
-    T1["testWithin of pattern, text and rule"] --> T2["put the pattern and the text in matchContext, made once, empty otherwise"]
-    T2 --> T3["run matchScript, re.test of text, made once, with a time limit of 100 ms, MATCH_TIME_MS"]
-    T3 --> T4{"it threw, the time ran out?"}
-    T4 -->|"yes"| T5["false: no match, fail closed. The rule is added to slowRules when decide is matching"]
+    T1["testWithin of pattern, text and rule"] --> T2["runWithin of matchScript, re.test of text, made once, with a time limit of 100 ms, MATCH_TIME_MS"]
+    T2 --> T4{"null: it threw, the time ran out?"}
+    T4 -->|"yes"| T5["false: no match, fail closed. The rule is added to slowRules, as a match that ran out of time,<br/>during a decision"]
     T4 -->|"no"| T6["what re.test gave"]
-    T5 --> T7["matchContext emptied again"]
-    T6 --> T7
+    U1["runWithin of script, pattern, text and timeout"] --> U2["put the pattern and the text in matchContext, made once, run the script within the timeout"]
+    U2 --> U3["the value it gave, or null when it threw or ran out of time, a timeout of 0 or less included,<br/>then matchContext emptied again"]
 ```
 
 A slow pattern can take seconds or hours on a text of 1000 characters. The time limit makes that impossible: the match is stopped after 100 ms, the rule does not match, and the process that decides goes on.
@@ -1587,14 +1832,17 @@ flowchart TD
 ```mermaid
 flowchart TD
     D1["decide of args, allow and match, matchRule unless the kind passes its own, the http engine passes matchRequestRule"] --> D2{"allow is any?"}
-    D2 -->|"no"| D0["slowRules starts empty, and is null again after the rules are tried, even when match throws"]
+    D2 -->|"no"| D0["asDecision: slowRules and longRules new empty lists, the ways kept, one count and one time guard for all the naming,<br/>newBudget, or those of the decision around it, shared; the state of the caller again after the rules are tried, even when match throws"]
     D0 --> D3
     D2 -->|"yes"| A1["ALLOW: rule any"]
     D3{"first rule, in list order, where match is true?"}
     D3 -->|"found"| A2["ALLOW: that rule"]
-    D3 -->|"none"| D5{"a regex rule ran out of time while matching, noted in slowRules?"}
-    D5 -->|"yes"| R3["REFUSE: regex rule too slow, marked as no rule matched. The reason lists the rules, then: The rule,<br/>the first slow one clipped to 64 characters, took longer than 100 ms on this command, so it was treated as not matching"]
-    D5 -->|"no"| D4{"allow is empty?"}
+    D3 -->|"none"| D5{"unmatchedRefusal: a regex rule noted in slowRules?"}
+    D5 -->|"yes, its match ran out of time"| R3["REFUSE: regex rule too slow, marked as no rule matched. The reason lists the rules, then: The rule,<br/>the first slow one clipped to 64 characters, took longer than 100 ms on this command, so it was treated as not matching"]
+    D5 -->|"yes, the naming guard ran out"| R4["REFUSE: regex rule too slow, marked as no rule matched. The reason lists the rules, then: The naming of the words<br/>of this decision took longer than 1000 ms, so the rule, clipped, named nothing"]
+    D5 -->|"no"| D6{"a regex rule noted in longRules?"}
+    D6 -->|"yes"| R5["REFUSE: not on allowlist, marked as no rule matched. The reason lists the rules, then: The rule, the first<br/>one clipped, is too long or too open to name its words on this command, so it named nothing"]
+    D6 -->|"no"| D4{"allow is empty?"}
     D4 -->|"yes"| R1["REFUSE: allowlist is empty, marked as no rule matched"]
     D4 -->|"no"| R2["REFUSE: not on allowlist, marked as no rule matched, the reason lists the rules by describeAllow"]
     E1["describeAllow of allow"] --> E2{"allow?"}
@@ -1602,6 +1850,144 @@ flowchart TD
     E2 -->|"empty list"| E4["nothing, empty allowlist"]
     E2 -->|"rules"| E5["the rules joined by a semicolon and a space"]
 ```
+
+### decideNamed
+
+`decide` for a kind whose built-in checks know which arguments a rule names. The kind gives `check(args, named, rule)`, null or a refusal `{ reason, short, needs? }`, and may give its own `match(args, rule, way)`, null or one true or false per argument for that way of naming, `matchNamed` unless it does. `checked` calls `check` and throws a `TypeError` when it gives anything else (`decideNamed: check must give null or an object with a reason and a short text, not ...`). `refused` turns a refusal into a decision with `allowed` false and only `reason`, `short` and, when there is one, `needs`.
+
+```mermaid
+flowchart TD
+    D1["decideNamed of args, allow, check and match"] --> D2{"allow is any?"}
+    D2 -->|"yes"| D3["checked: check of args, nothing named, no rule"]
+    D3 -->|"null"| A1["ALLOW: rule any"]
+    D3 -->|"a refusal"| R1["REFUSE: refused of it, no unmatched"]
+    D2 -->|"no"| D4["asDecision: slowRules and longRules new empty lists, the ways kept, one count and one time guard for all the naming,<br/>newBudget, or those of the decision around it, shared; the state of the caller again after the rules are tried, even when match or check throws"]
+    D4 --> D5{"next rule in list order?"}
+    D5 -->|"yes"| D11["way 0, and the ways of naming are kept until the decision ends"]
+    D11 --> D6{"match of args, the rule and the way is null, the same as the way before, or the way is 8?"}
+    D6 -->|"yes"| D5
+    D6 -->|"no"| D7["checked: check of args, named and the rule"]
+    D7 -->|"null"| A2["ALLOW: that rule"]
+    D7 -->|"a refusal"| D8["keep it when it is the first, then the next way: another way, or a later rule, may name the thing"]
+    D8 --> D6
+    D5 -->|"no more"| D9{"a refusal kept?"}
+    D9 -->|"yes"| R1
+    D9 -->|"no"| D10["checked: check of args, nothing named, no rule"]
+    D10 -->|"a refusal"| R1
+    D10 -->|"null"| R2["REFUSE: unmatchedRefusal, the texts of decide with the slow and the long rules, marked as no rule matched"]
+```
+
+The first refusal kept is the one of way 0 of the first rule that matches. When a regex rule was too slow to match or to name, a refusal from a check says so: its reason ends with `The rule ... was too slow on this command, so it named nothing`, and its short text is `regex rule too slow`. When the naming of a rule used up the count, it ends with `The rule ... is too long or too open to name its words on this command, so it named nothing`, short text `regex rule too long`. When no rule matched in the end and the check refuses nothing, the refusal is that of decide: a rule too long or too open to name its words, as when a kind's matcher gives no way after the naming ran out, is said in its reason, with the short text `not on allowlist`. A command that the check does not refuse with nothing named is allowed, as before. A command that is refused because nothing names a closed thing has no `unmatched`, so a reviewer never sees it. A decision made inside a `check` or a `match` keeps its own lists of slow and long rules, but shares the count and the time guard of the decision around it, so a check cannot make the naming of one decision longer; what it spends, the later rules of the outer decision do not have.
+
+### ruleSample and fieldWarnings
+
+```mermaid
+flowchart TD
+    S1["ruleSample of rule and sample, x unless given"] --> S2{"isRegexRule?"}
+    S2 -->|"yes"| S3["null"]
+    S2 -->|"no"| S4["ruleTokens without the three dots: backslash star as a star, each star as sample, the others as written"]
+    F1["fieldWarnings of allow and decideSample"] --> F2{"allow a list?"}
+    F2 -->|"no, any"| F3["no warnings"]
+    F2 -->|"yes"| F4["each word rule at index N: decideSample of its ruleSample, the rule and N"]
+    F4 --> F5{"refused, with needs?"}
+    F5 -->|"yes"| F6["allow[N]: this rule never allows anything: NEEDS"]
+    F5 -->|"no"| F7["no warning"]
+```
+
+A kind gives these warnings for a word rule that a field of the target stops, such as a rule that writes on a target with `readOnly`.
+
+## src/block.js
+
+The block list of a target: rules in the language of `allow`, and a call that one of them matches is refused, whatever `allow` holds. A kind calls `blockRefusal` in its decide, right after the call is read into words, and adds `blockWarnings` to its warnings. `describeBlock` gives the rules for the line of the agent notes. `ruleCovers` is the cover test of the dead-rule warning, with `tokenCovers` for one place. `refusal` builds the refusal, `dotAll` the regex rule as a block rule is tried, `wordTokens` is the default `tokensOf`, `sameText` compares two rules as text, `negativeLook` finds a regex rule with a negative look-around, which its same text does not cover, and `coveringRule` finds the first block rule that covers an allow rule.
+
+### blockRefusal and describeBlock
+
+```mermaid
+flowchart TD
+    B1["blockRefusal of args, block and match, the plain word matcher of the kind, matchRule unless it passes its own"] --> B2{"block a list?"}
+    B2 -->|"no, left out"| B3["null"]
+    B2 -->|"yes"| B12{"every rule a string?"}
+    B12 -->|"no, never from checkBlock"| E1["ERROR: TypeError, a block rule must be a string, before any rule is tried"]
+    B12 -->|"yes"| B4{"next rule, at index N in list order?"}
+    B4 -->|"no more"| B3
+    B4 -->|"yes"| B10{"a regex rule?"}
+    B10 -->|"no, a word rule"| B5["decide of args, a list of only the rule, and match"]
+    B10 -->|"yes"| B8{"args joined by spaces longer than MAX_REGEX_INPUT, 1000?"}
+    B8 -->|"yes, not tried, counts as matching"| R3["REFUSE: blocked, by refusal: blocked true, no unmatched. blocked for this target: the command is longer<br/>than 1000 characters, so the rule block[N] RULE, clipped to 64 characters, counts as matching"]
+    B8 -->|"no"| B9{"dotAll: the pattern inside a group with the flag s, so a dot also matches a line break,<br/>compiles as a rule?"}
+    B9 -->|"no, never for a checked list"| R4["REFUSE: blocked, by refusal: blocked true, no unmatched.<br/>blocked for this target: the rule block[N] RULE, clipped to 64 characters, cannot be tried, so it counts as matching"]
+    B9 -->|"yes"| B11["decide of args and a list of only the rule with the group, matchRule of the base,<br/>never match"]
+    B5 --> B6{"allowed?"}
+    B11 --> B6
+    B6 -->|"yes, the rule matched"| R1["REFUSE: blocked, by refusal: blocked true, no unmatched.<br/>blocked for this target by the rule block[N]: RULE"]
+    B6 -->|"no"| B7{"its short text is TOO_SLOW_SHORT, the rule ran out of time?"}
+    B7 -->|"yes, counts as matching"| R2["REFUSE: blocked, by refusal: blocked true, no unmatched. blocked for this target: the rule block[N] RULE,<br/>clipped to 64 characters, took longer than 100 ms on this command, so it counts as matching"]
+    B7 -->|"no"| B4
+    D1["describeBlock of block"] --> D2["the rules joined by a semicolon and a space"]
+```
+
+`args` are the very words that the kind matches a regex rule on, so that the length test sees what the pattern would see: a kind that tries two forms of one call, such as the http kinds with and without `+body`, calls `blockRefusal` once for each form. A regex rule is tried here, by `matchRule` of the base, never by `match`, as `regex((?s:SOURCE))`, SOURCE its pattern, so that `.` also matches a line break; `dotAll` builds that rule, and the texts always show the rule as the owner wrote it. `match` is the plain matcher of a word rule of the kind, `matchRule` for most kinds: never a matcher that also judges names, flags, a program or an ending. These helpers are for rules that are strings. The mcp kind, whose rules can be objects, does not use `blockRefusal`: `blockedCall` of `src/kinds/mcp/rules.js` builds a refusal of the same form, with the same texts for a rule that matches and for a rule that cannot be tried, but its texts for a slow value and a long value name the argument: the rule took longer than 100 ms on the argument NAME, and the argument NAME, not the command, is longer than 1000 characters.
+
+The refusal is `{ allowed: false, blocked: true, reason, short: 'blocked' }`. It has no `unmatched`, so `reviewRoute` of `src/tools.js` never sends it to a reviewer. A matcher of a kind may give any value that is true for a match.
+
+### ruleCovers and tokenCovers
+
+Whether the block rule matches every command that the allow rule matches, both given as tokens. It may say no when the answer is yes, never yes when it is no.
+
+```mermaid
+flowchart TD
+    C1["ruleCovers of blockTokens and allowTokens"] --> C2{"the block rule ends in three dots?"}
+    C2 -->|"yes"| C3{"the allow rule has at least as many tokens as the block rule before its dots?"}
+    C3 -->|"no"| N1["false"]
+    C2 -->|"no"| C4{"the allow rule has the same number of tokens?"}
+    C4 -->|"no"| N1
+    C3 -->|"yes"| C5{"tokenCovers at every place before the dots of the block rule?"}
+    C4 -->|"yes"| C5
+    C5 -->|"no"| N1
+    C5 -->|"yes"| Y1["true"]
+    T1["tokenCovers of a block token and an allow token"] --> T2{"the same token?"}
+    T2 -->|"yes, the same literal, a star, or backslash star"| Y2["true"]
+    T2 -->|"no"| T3{"the block token is a star, and the allow token is neither three dots<br/>nor a word that starts with a dash?"}
+    T3 -->|"yes"| Y2
+    T3 -->|"no"| N2["false"]
+```
+
+Three dots in the allow rule, at a place where the block rule has a token, are never covered: `tokenCovers` says false there, so the length tests need not look for them. A star never matches a word that starts with `-`, so `get *` does not cover `get -n`. A backslash star is a literal: it matches only the word `*`, which a star also matches.
+
+### blockWarnings, coveringRule, wordTokens, sameText and negativeLook
+
+```mermaid
+flowchart TD
+    W1["blockWarnings of allow, block and tokensOf, wordTokens unless the kind passes its own"] --> W2{"block a list?"}
+    W2 -->|"no"| W3["no warnings"]
+    W2 -->|"yes"| W4["for each block rule at index N with a ruleWarning, in list order: block[N]: the warning"]
+    W4 --> W5{"allow a list?"}
+    W5 -->|"no, any"| W6["only those warnings"]
+    W5 -->|"yes"| W7["for each allow rule at index N: coveringRule of it"]
+    W7 --> W8{"a block rule at index M covers it?"}
+    W8 -->|"yes"| W9["allow[N]: this rule never allows anything: block[M] blocks every command it matches"]
+    W8 -->|"no"| W10["no warning"]
+    W9 --> W11["the slow warnings first, then these, in the order of the allow rules"]
+    W10 --> W11
+    K1["coveringRule of an allow rule, block and tokensOf"] --> K2{"next block rule, in list order?"}
+    K2 -->|"no more"| K3["-1"]
+    K2 -->|"yes"| K4{"sameText: the same text, see below?"}
+    K4 -->|"yes"| K5["its index"]
+    K4 -->|"no"| K6{"tokensOf gives tokens for both rules, and ruleCovers of them?"}
+    K6 -->|"yes"| K5
+    K6 -->|"no"| K2
+```
+
+```mermaid
+flowchart TD
+    S1["sameText of two rules"] --> S2["both strings, the same once trimmed, and negativeLook of the rule is false"]
+    N1["negativeLook of a rule"] --> N2["a regex rule whose pattern writes a negative look-around, an open parenthesis, a question mark,<br/>a less-than sign or not, and an exclamation mark, also escaped"]
+    G1["wordTokens of a rule"] --> G2{"a string and not a regex rule?"}
+    G2 -->|"yes"| G3["ruleTokens of it"]
+    G2 -->|"no"| G4["null, the rule is not judged"]
+```
+
+A regex block rule is tried with a dot that also matches a line break and U+2028, so it matches every command that its same text allows, but not when the pattern writes a negative look-around: there a dot that matches more makes the look-around fail more often. So such a rule is never covered by its same text. The mcp kind asks `negativeLook` for a regex value in `covers`.
 
 ## src/audit.js
 
@@ -1931,7 +2317,7 @@ With `acks` (a session whose `session.json` says `callGo`), the request carries 
 
 ## src/checks.js
 
-The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required.
+The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required.
 
 ### checkSecretVariable
 
@@ -2015,6 +2401,20 @@ flowchart TD
 ```
 
 The exact texts behind the duplicate name labels: `ssh "web1": name: duplicate name` for a second target of the same kind, and `postgres "web1": name: duplicate name: "ssh" already has a target of this name` for a name that a target of another kind holds. The target that is met first keeps the name: the order of the kinds, then the order in the file. `checkCommon(kind, entry, index, seenNames)` takes the map from `validateInventory`; the names of reviewers and of secrets are not target names and are not in it.
+
+### checkBlock
+
+```mermaid
+flowchart TD
+    B1["checkBlock of an entry and where"] --> B2{"block?"}
+    B2 -->|"missing"| B3["OK: empty list"]
+    B2 -->|"not an array, any included"| E1["ERROR: WHERE: block: must be an array of rule strings"]
+    B2 -->|"array"| B4{"next rule, index N, in list order?"}
+    B4 -->|"no more"| B5["OK: a copy of the rules"]
+    B4 -->|"yes"| B6{"passes validateRule?"}
+    B6 -->|"yes"| B4
+    B6 -->|"no"| E2["ERROR: WHERE: block[N]: the rule error"]
+```
 
 ### checkKeys, checkPort, checkHost, absolutePath and checkInteger
 
@@ -3449,7 +3849,7 @@ flowchart TD
 
 The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
-The kind also holds `sample` (the entry written by `ksproxy init`), `hint` (the text beside the name in the menu: the host, then a dash and the description when there is one), `validate` (the checks of one ssh entry, below, with the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
+The kind also holds `sample` (the entry written by `ksproxy init`), `hint` (the text beside the name in the menu: the host, then a dash and the description when there is one), `validate` (the checks of one ssh entry, below, with the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
 ```mermaid
 flowchart TD
@@ -3468,14 +3868,15 @@ This diagram shows the checks of an ssh entry that come before the jumps.
 
 ```mermaid
 flowchart TD
-    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys name, host, identityFile, options, jumps, init, description, allow, review?"}
+    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys name, host, identityFile, options, jumps, init, description, allow, block, review?"}
     S1 -->|"no"| E5["ERROR: unknown key"]
     S1 -->|"yes"| S2{"host a string of letters, digits, dot, underscore, at and dash,<br/>starting with a letter or digit?"}
     S2 -->|"no"| E6["ERROR: host must match, no leading dash"]
     S2 -->|"yes"| S3["checkIdentityFile at WHERE: identityFile, see src/checks.js, with its errors"]
     S3 --> S4["checkSshOptions at WHERE: options, see src/kinds/ssh/master.js, with its errors"]
     S4 --> A1["checkAllow, any allowed, the target keeps identityFile and options only when they are given"]
-    A1 --> Z1["continues in: checkJumps"]
+    A1 --> B1["block: checkBlock, an empty list when block is left out, else a copy of the list.<br/>A word rule or a regex rule, and block is a list also when allow is any"]
+    B1 --> Z1["continues in: checkJumps"]
 ```
 
 #### checkJumps
@@ -3529,6 +3930,127 @@ flowchart TD
 
 The checks run in this order for an ssh entry: `checkCommon`, `checkKeys`, `checkHost`, `checkIdentityFile`, `checkSshOptions`, `checkAllow`, `checkJumps`, `checkInit`, then `checkReview`, so a jumps error is reported before an init error, and an init error before a review error. The jumps messages read `WHERE: jumps[J]: must be an ssh command, for example "ssh -i .ssh/key user@server"` and `WHERE: jumps[J]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`, where WHERE names the entry.
 
+#### ruleWarnings, sshRuleWarning, blockRuleWarning, writesNotPlain, patternWords, ruleIsPlain and rulesMayName
+
+`ruleWarnings` gives the warnings of `ksproxy start` and `ksproxy check` for an ssh target, in this order: first those of the block list, the slow patterns (`blockWarnings` of `src/block.js`) and the rules that never match (`blockRuleWarning`), together by the index of the block rule; then, unless allow is `"any"`, those of every kind (`allowWarnings` of `src/allowlist.js`), then one per rule from `sshRuleWarning`, then the warnings of allow rules that a block rule makes dead (`blockWarnings`). A target with allow `"any"` gets only the first part. `blockRuleWarning` of a block rule gives `block[N]: this rule never blocks anything: it holds a control character, and a command with a control character is refused` for a word rule with a control character in a token after the cut on white space. For a regex rule it gives a warning only where it is sure that no command can match (`neverMatchesText` with `neverMatchesReason`, and the private `patternTree`, `quantifier`, `requiredRuns`, `edgeItem`, `isChar` and `isSpace`, each drawn below): the pattern, read as a tree, has in the characters that every match goes through (one alternative at the top, inside groups that must match once, never a class, an optional part, a lookaround or a top-level bar) a space first, a space last, two spaces in a row, a tab (`\t` or a real tab) or a line break (`\n`, `\r` or a real one), because the words of a command are joined by single spaces and hold no empty word, tab or line break. One warning per rule, the first of that order, and each text ends with ` (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)` (`OVER_LIMIT`, from `MAX_REGEX_INPUT`), because `blockRefusal` refuses such a command for every regex rule; the texts before that ending are `block[N]: this pattern starts with a space, which never matches: the words of a command never start with a space`, `... ends with a space, which never matches: the words of a command never end with a space`, `... writes two spaces in a row, which never match: the words of a command are joined by single spaces`, `... writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces` and `... writes a line break, which never matches: the words of a command hold no line break`. Without a block list nothing is added and the order is the order of before. A rule never stops a target from loading here. `ruleIsPlain`: each token of a word rule is `*`, `...` or matches `SAFE_TOKEN`. `patternWords` cuts a pattern into the words it may write: each run of written characters, outside classes, between a space, a group bracket, `|`, `^`, `$`, a quantifier, a class, an escape that is a letter, a digit or a space, and the ends; a character is written as it is when it is not regex syntax, or after a backslash, and a bare `.` stays in the run. Every word that the naming can name is one of these runs. `writesNotPlain` asks each distinct run once, and stops at the first one that is true: it is true when a run that is not plain gives true for `namedInPattern` of `src/allowlist.js`, the reader of the naming itself: so the warning follows the naming, and it is false for a pattern in which nothing is named. The control character is looked for in the tokens of a word rule after the cut on white space, so a line break, a carriage return, a vertical tab and a form feed only cut the rule. The texts: `allow[N]: this rule never allows anything: it holds a control character, and a command with a control character is refused`; `allow[N]: this rule never allows anything: a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it`; and for a regex rule `allow[N]: a command with characters other than letters, digits and _ @ % + = : , . / - that this rule allows is refused on a target with jumps without "init"; add "init", for example "init": ["sh"], because each server on the way would read it`. `rulesMayName` tells `agentSection` whether a rule of the target may name a word that is not plain.
+
+```mermaid
+flowchart TD
+    B0["ruleWarnings of the target"] --> B1["blockWarnings of allow and block, split in the slow warnings of block and the dead allow rules"]
+    B1 --> B2["blockRuleWarning of each block rule: a word rule with a control character in a token gives the warning never blocks anything,<br/>a regex rule gives the warning of neverMatchesText when it surely never matches, else none"]
+    B2 --> B2b["neverMatchesText: the required runs of the pattern tree, then a space first, a space last, two spaces, a tab or a line break, the first found"]
+    B2b --> B3["the slow and never warnings sorted by the index of the block rule"]
+    B3 --> B4{"allow is any?"}
+    B4 -->|"yes"| B5["only those warnings"]
+    B4 -->|"no"| B6["those warnings, then allowWarnings, then sshRuleWarning of each rule, then the dead allow rules"]
+    W1["sshRuleWarning of rule N, and whether the target has jumps without init"] --> W2{"a word rule with a control character in a token after the cut on white space?"}
+    W2 -->|"yes"| R1["WARN: never allows anything, a control character"]
+    W2 -->|"no"| W3{"jumps without init?"}
+    W3 -->|"no"| R0["no warning"]
+    W3 -->|"yes"| W4{"a regex rule?"}
+    W4 -->|"no"| W5{"ruleIsPlain?"}
+    W5 -->|"yes"| R0
+    W5 -->|"no"| R2["WARN: never allows anything, needs init"]
+    W4 -->|"yes"| W6{"writesNotPlain of the pattern: a word of it that is not plain and that namedInPattern finds standing alone?"}
+    W6 -->|"no"| R0
+    W6 -->|"yes"| R3["WARN: a command that is not plain is refused, add init"]
+    M1["rulesMayName of the target"] --> M2{"jumps and no init?"}
+    M2 -->|"yes"| M3["false"]
+    M2 -->|"no"| M4["true when a rule is a regex rule or not ruleIsPlain"]
+```
+
+```mermaid
+flowchart TD
+    P1["writesNotPlain of the pattern"] --> P2["patternWords: the runs of written characters, cut at spaces, brackets, bars, anchors, quantifiers, classes and letter escapes, each distinct word kept once"]
+    P2 --> P3["next word"]
+    P3 --> P4{"not plain, and namedInPattern of the word and the pattern, see src/allowlist.js?"}
+    P4 -->|"yes"| T1["true"]
+    P4 -->|"no"| P5{"more words?"}
+    P5 -->|"yes"| P3
+    P5 -->|"no"| F1["false"]
+```
+
+#### neverMatchesText, neverMatchesReason, patternTree, quantifier, requiredRuns, edgeItem, isChar and isSpace
+
+`neverMatchesText` of the source of a regex rule gives the text of `neverMatchesReason` followed by `OVER_LIMIT`, or null. The pattern compiles before it gets here, so the reader does not check it.
+
+```mermaid
+flowchart TD
+    N1["neverMatchesText of the source"] --> N2["neverMatchesReason of the source"]
+    N2 --> N3{"a reason?"}
+    N3 -->|"no"| N4["null"]
+    N3 -->|"yes"| N5["the reason, then the ending: a command whose words joined are over 1000 characters is blocked by every regex rule anyway"]
+    R1["neverMatchesReason of the source"] --> R2["requiredRuns of patternTree of the source"]
+    R2 --> R3{"no run?"}
+    R3 -->|"yes"| R4["null: the top level has several alternatives"]
+    R3 -->|"no"| R5{"edgeItem of the first run, first, isSpace?"}
+    R5 -->|"yes"| R6["the reason: starts with a space"]
+    R5 -->|"no"| R7{"edgeItem of the first run, last, isSpace?"}
+    R7 -->|"yes"| R8["the reason: ends with a space"]
+    R7 -->|"no"| R9{"in a run, a space that must match twice, or two spaces side by side?"}
+    R9 -->|"yes"| R10["the reason: two spaces in a row"]
+    R9 -->|"no"| R11{"in a run, a literal tab?"}
+    R11 -->|"yes"| R12["the reason: a tab"]
+    R11 -->|"no"| R13{"in a run, a literal line feed or carriage return?"}
+    R13 -->|"yes"| R14["the reason: a line break"]
+    R13 -->|"no"| R15["null"]
+```
+
+`patternTree` reads the source once, from left to right, into a list of alternatives, each a list of items. `quantifier` reads the quantifier at the start of the rest of the source.
+
+```mermaid
+flowchart TD
+    P1["patternTree of the source"] --> P2["next character of the current alternative, until a closing bracket or the end"]
+    P2 --> P3{"which character?"}
+    P3 -->|"a bar"| P4["start a new alternative"]
+    P3 -->|"an opening bracket"| P5["a group item: look is true for a lookahead or lookbehind, its alternatives read the same way"]
+    P3 -->|"a square bracket"| P6["a class: skipped to its closing square bracket, an other item"]
+    P3 -->|"a backslash"| P7["the escape: t, n and r are the literals tab, line feed and carriage return, another sign that is not a letter or digit is that literal, anything else is an other item"]
+    P3 -->|"a caret or a dollar sign"| P8["an anchor item"]
+    P3 -->|"a dot"| P9["an other item"]
+    P3 -->|"any other character"| P10["a literal item"]
+    P5 --> Q1["quantifier of the rest"]
+    P6 --> Q1
+    P7 --> Q1
+    P8 --> Q1
+    P9 --> Q1
+    P10 --> Q1
+    Q1 --> Q2["the item gets min and the quantifier is skipped"]
+```
+
+```mermaid
+flowchart TD
+    Q3["quantifier of the rest"] --> Q4{"braces with a count?"}
+    Q4 -->|"yes"| Q5["min is the first number, length of the braces"]
+    Q4 -->|"no"| Q6{"star or question mark?"}
+    Q6 -->|"yes"| Q7["min 0, length 1"]
+    Q6 -->|"no"| Q8{"plus?"}
+    Q8 -->|"yes"| Q9["min 1, length 1"]
+    Q8 -->|"no"| Q10["min 1, length 0"]
+    Q5 --> Q11{"a question mark follows, a lazy mark?"}
+    Q7 --> Q11
+    Q9 --> Q11
+    Q11 -->|"yes"| Q12["the mark is part of the quantifier: length plus 1"]
+```
+
+`requiredRuns`, `edgeItem`, `isChar` and `isSpace`.
+
+```mermaid
+flowchart TD
+    U1["requiredRuns of the alternatives"] --> U2{"exactly one alternative?"}
+    U2 -->|"no"| U3["the runs found so far"]
+    U2 -->|"yes"| U4["add its items as a run"]
+    U4 --> U5["for each group item that is not a lookaround and must match at least once: requiredRuns of its alternatives"]
+    E1["edgeItem of items and the side"] --> E2["the items without anchors, the first or the last one"]
+    E2 --> E3{"a group that is not a lookaround, must match once and has one alternative?"}
+    E3 -->|"yes"| E4["edgeItem of its items and the same side"]
+    E3 -->|"no"| E5["that item, or undefined when there is none"]
+    C1["isChar of an item and a test"] --> C2{"a literal that must match at least once and the test accepts its character?"}
+    C2 -->|"yes"| C3["true"]
+    C2 -->|"no"| C4["false"]
+    C5["isSpace of an item"] --> C6["isChar with the space"]
+```
+
 ### decideSsh
 
 `decide` of this kind. `execTool` and `ksproxy check` call it with the target, the command as one string, and env, which it uses only for the command in the refusals of jumps or init that are not usable: `startCommand` of env, `ksproxy start` or `ksproxy start --project NAME`. The first diagram shows the refusals that look at the target only, the second the checks of the command.
@@ -3553,26 +4075,45 @@ flowchart TD
     D2 -->|"yes"| D3["checkRawSshCommand"]
     D3 --> D4{"AllowError?"}
     D4 -->|"yes"| R1["REFUSE: its short reason"]
-    D4 -->|"no"| A1["ALLOW: rule any, the command as written"]
-    D2 -->|"no"| D5["tokenizeSshCommand"]
+    D4 -->|"no"| DB["blockRefusal of the command cut on spaces and tabs (splitCommand) and the block list"]
+    DB --> DC{"a block rule matches, is too slow, or the words are too long for a regex rule?"}
+    DC -->|"yes"| R9["REFUSE: blocked, the refusal of blockRefusal as it is: blocked true, short blocked, no unmatched, no argv"]
+    DC -->|"no"| A1["ALLOW: rule any, the command as written"]
+    D2 -->|"no"| D5["splitCommand: size, empty, control characters"]
     D5 --> D6{"AllowError?"}
     D6 -->|"yes"| R1
-    D6 -->|"no"| J4{"the target has jumps, and a token starts with an equals sign or contains two equals signs or a colon and an equals sign?"}
-    J4 -->|"yes"| R5["REFUSE: unsafe '=' word, on a target with jumps"]
-    J4 -->|"no"| I4{"the target has init, and such a token?"}
-    I4 -->|"yes"| R9["REFUSE: unsafe '=' word, on a target with init"]
-    I4 -->|"no"| D7["decide of tokens and allow"]
+    D6 -->|"no"| D6b["blockRefusal of the words and the block list, with the plain matcher matchRule"]
+    D6b --> D6c{"a rule matches, is too slow, or the words are too long for a regex rule?"}
+    D6c -->|"yes"| R9
+    D6c -->|"no"| D7["decideNamed of the words and allow,<br/>with commandRefusal as the check and the shared matchNamed, see src/allowlist.js"]
     D7 --> D8{"allowed?"}
-    D8 -->|"no"| R2["REFUSE: allowlist is empty, or not on allowlist, marked as no rule matched, with the tokens and the prefix when it is not empty"]
-    D8 -->|"yes"| A2["ALLOW: the rule, the tokens joined by single spaces, and the prefix when it is not empty, never init"]
+    D8 -->|"no, a refusal of commandRefusal"| R2["REFUSE: its reason and short, no unmatched mark, no argv"]
+    D8 -->|"no, no rule matched"| R3["REFUSE: allowlist is empty, or not on allowlist, marked as no rule matched,<br/>with the words and the prefix when it is not empty"]
+    D8 -->|"yes"| A2["ALLOW: the rule, the words joined by single spaces, and the prefix when it is not empty, never init"]
     D5 -->|"an error that is not an AllowError"| R6["rethrown: callTool answers internal error: MESSAGE, isError"]
 ```
 
-The `try` covers `checkRawSshCommand`, `tokenizeSshCommand` and `decide`: only an `AllowError` becomes a refusal, any other error is rethrown. The short reasons of the refusals made here are `jumps not usable`, `init not usable`, `allowlist is "any"` and `unsafe "=" word`. The reasons of the last two read `a target with jumps needs a list of rules, not "any"` or `a target with init needs a list of rules, not "any"`, and `a word may not start with "=" or contain "==" or ":=" on a target with jumps` or `... on a target with init`; a target with both gets the text of jumps. The refusal of an init that is not usable reads `this target's init is not usable; ask the user to restart START`. None of these refusals has the unmatched mark or argv. `decideSsh` works out `jumpPrefix` once and puts it on the decision as `prefix` only when it is not empty (an allowed decision, and a refusal that no rule matched); a decision after a reviewer approval keeps it, and `command` and `checkExtra` only read `decision.prefix`. The decision never carries `init`: `reviewStep` of `src/tools.js` builds a new decision after a reviewer said yes and keeps only `prefix`, so `command` reads `init` from the target itself.
+The block list is tried right after the words exist, also for `"any"` (the raw command is cut on spaces and tabs for it, and is still sent as written), and before `decideNamed` and so before `commandRefusal`: a blocked command gets the block text, also one with a character that is not plain, a word that zsh may rewrite or a word that needs init. The refusals of the target (jumps or init not usable, `"any"` with jumps or init) and of the shape of the command (size, empty, control character, a first word with a dash under `"any"`) come first. A blocked decision has no `unmatched` mark and no argv, so it is never sent to a reviewer. The `try` covers `checkRawSshCommand`, `splitCommand`, `blockRefusal` and `decideNamed`: only an `AllowError` becomes a refusal, any other error is rethrown. The short reasons of the refusals made here are `jumps not usable`, `init not usable`, `allowlist is "any"`, `unsafe "=" word` and `needs init`, besides those of `plainWordsRefusal`. The reason of `needs init` reads `a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it`. The reasons of the last two read `a target with jumps needs a list of rules, not "any"` or `a target with init needs a list of rules, not "any"`, and `a word may not start with "=" or contain "==" or ":=" on a target with jumps` or `... on a target with init`; a target with both gets the text of jumps. The refusal of an init that is not usable reads `this target's init is not usable; ask the user to restart START`. None of these refusals has the unmatched mark or argv, so a command with a word that is not plain is never sent to a reviewer. `decideSsh` works out `jumpPrefix` once and puts it on the decision as `prefix` only when it is not empty (an allowed decision, and a refusal that no rule matched); a decision after a reviewer approval keeps it, and `command` and `checkExtra` only read `decision.prefix`. The decision never carries `init`: `reviewStep` of `src/tools.js` builds a new decision after a reviewer said yes and keeps only `prefix`, so `command` reads `init` from the target itself.
+
+### commandRefusal
+
+The check that `decideNamed` calls for each rule that matches, with the words, which of them the rule names, and where the target stands: with jumps, with init. It is also called with no word named, for `decideNamed` when no rule allowed the command; then it gives exactly the refusals of the strict tokenizer and of the zsh words of before.
+
+```mermaid
+flowchart TD
+    C1["commandRefusal of words, named, jumped and init"] --> C2["plainWordsRefusal of words and named, see src/allowlist.js:<br/>a word not named that is not plain, a first word not named with a dash"]
+    C2 --> C3{"a refusal?"}
+    C3 -->|"yes"| R1["REFUSE: its reason and short"]
+    C3 -->|"no"| C4{"jumps, no init, and a word that is not plain, named or not?"}
+    C4 -->|"yes"| R2["REFUSE: needs init, each server on the way would read it"]
+    C4 -->|"no"| C5{"jumps or init, and a word not named that zsh may rewrite?"}
+    C5 -->|"yes"| R3["REFUSE: unsafe '=' word, the text of jumps when the target has jumps, else of init"]
+    C5 -->|"no"| C6["null: the rule may allow it"]
+```
 
 ### wordsNotForReview
 
-`reviewWordsProblem` in `src/tools.js` calls it after its own three checks, so these rules come after the word count, the word length and the loose characters. The words reach a login shell on the server; the tokenizer already keeps out quotes, a tilde, globs and braces, so only an assignment and the words that zsh may rewrite remain.
+`reviewWordsProblem` in `src/tools.js` calls it after its own three checks, so these rules come after the word count, the word length and the loose characters. The words reach a login shell on the server. Only a command that no rule matched comes here, and then all its words are plain (`commandRefusal` keeps out quotes, a tilde, globs and braces), so only an assignment and the words that zsh may rewrite remain.
 
 ```mermaid
 flowchart TD
@@ -3645,7 +4186,7 @@ flowchart TD
     M2 -->|"no"| M3["the host"]
     M2 -->|"yes"| M4["the host, then 1 jump, or then N jumps"]
     C1["close of an opened target, closeLimit sshCloseMs, closeMs 15000, no onCloseTimeout"] --> C2["closeMaster of the socket, the host and the pid"]
-    D1["record of an opened target"] --> D2["kind, name, description, allow, host, jumps and init when the inventory has them, socket, state up,<br/>review true when reviewed, never the identityFile or the options"]
+    D1["record of an opened target"] --> D2["kind, name, description, allow, block only when the list is not empty, host, jumps and init when the inventory has them, socket, state up,<br/>review true when reviewed, never the identityFile or the options"]
     F1["sessionFiles of the opened ssh targets"] --> F2["ssh_config: sshConfigText of their names and sockets, also when there are none"]
     H1["downMessage"] --> H2["connection lost"]
     H3["backMessage"] --> H4["connection is back"]
@@ -3684,8 +4225,11 @@ flowchart TD
 ```mermaid
 flowchart TD
     S0["toolBullet: ssh_exec with server, command and timeout_seconds, run one command on an ssh server"]
-    S1["agentSection of the session target: heading with name and description when present,<br/>tool ssh_exec, allowed commands by describeAllow"] --> S2{"allow is any?"}
-    S2 -->|"no"| S3["add the plain-words rule and the meaning of star and three dots"]
+    S1["agentSection of the session target: heading with name and description when present,<br/>tool ssh_exec, allowed commands by describeAllow,<br/>one Blocked commands line when block is not empty (the rules by describeBlock)"] --> S2{"allow is any?"}
+    S2 -->|"no"| S7{"rulesMayName of the target?"}
+    S7 -->|"no"| S3["add the plain-words rule and the meaning of star and three dots"]
+    S7 -->|"yes"| S8["add the line: a word that no rule writes out is plain, shell syntax only where a rule writes it,<br/>words joined by single spaces, and the meaning of star and three dots"]
+    S8 --> H1
     S2 -->|"yes"| H1{"the target has jumps?"}
     S3 --> H1
     H1 -->|"yes"| H2["add the fixed line: reached through a further ssh step the user set up, the command runs on the final server"]
@@ -3806,7 +4350,7 @@ The text of a check that did not run reads `init did not run the check command; 
 
 The Kubernetes kind as a plain object: key `kubernetes`, flag `kube`, log label `kube`, word `kube`, noun `cluster`, count noun `cluster(s)`, and the tool `kubectl` with the argument names `cluster` and `args` (an array) and its definition. The mechanics are in `src/kinds/kubernetes/cluster.js`.
 
-The kind also holds `sample`, `hint` (the kubeconfig path, then a dash and the description) and `validate` (the checks of one cluster entry, below). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets. For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
+The kind also holds `sample`, `hint` (the kubeconfig path, then a dash and the description) and `validate` (the checks of one cluster entry, below). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets. For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
 
 ```mermaid
 flowchart TD
@@ -3850,7 +4394,7 @@ This diagram shows the checks of the keys, the kubeconfig path and the proxy por
 
 ```mermaid
 flowchart TD
-    K0["checkCommon, run by validateInventory"] --> K1{"only the keys name, kubeconfig, proxyPort,<br/>tunnel, manifestRoots, description, allow, review?"}
+    K0["checkCommon, run by validateInventory"] --> K1{"only the keys name, kubeconfig, proxyPort,<br/>tunnel, manifestRoots, description, allow, block, review?"}
     K1 -->|"no"| E0["ERROR: unknown key"]
     K1 -->|"yes"| K2{"absolutePath of kubeconfig: a non-empty string, absolute after expanding a leading tilde?"}
     K2 -->|"no"| E1["ERROR: kubeconfig must be a non-empty path, or absolute or start with tilde slash"]
@@ -3893,21 +4437,31 @@ flowchart TD
     M1 -->|"no"| E8["ERROR: manifestRoots must be an array, or a path error"]
     M1 -->|"yes"| K7["checkAllow, any allowed"]
     K6 -->|"no"| K7
-    K7 --> K10["checkReview"]
-    K10 --> K8["OK: kubernetes target with tunnel or null and manifestRoots or empty"]
+    K7 --> K9["checkBlock: a list of rules, or none, any is an error"]
+    K9 --> K10["checkReview"]
+    K10 --> K8["OK: kubernetes target with tunnel or null, manifestRoots or empty, allow and block, an empty list when none"]
 ```
 
-### decideKube and notForReview
+### decideKube, ruleWarnings and notForReview
 
 ```mermaid
 flowchart TD
-    K1["decideKube of target, args and env, process.env by default"] --> K2["hardRefusalDetail with manifestRoots or an empty list, and the options: fileRoots or an empty list,<br/>protectedList the protected list of the target, protectedProblem true only when the target says true, and env"]
-    K2 --> K3{"a hard refusal?"}
-    K3 -->|"yes"| R1["REFUSE: its short reason"]
-    K3 -->|"no"| K4["decide of args and allow"]
-    K4 --> K5{"allowed?"}
-    K5 -->|"yes"| A1["ALLOW: the rule, or any"]
-    K5 -->|"no"| R2["REFUSE: allowlist is empty, or not on allowlist, marked as no rule matched, with the args"]
+    K1["decideKube of target, args and env, process.env by default"] --> K0{"argsRefusal of args?"}
+    K0 -->|"refused"| R0["REFUSE: invalid arguments, before any rule"]
+    K0 -->|"no"| KB{"blockRefusal of args and the block list of the target, the plain matchRule?"}
+    KB -->|"a rule matches, or is too slow, or the command is too long for a regex rule"| RB["REFUSE: blocked, with the block text, not marked as no rule matched, never sent to the reviewer"]
+    KB -->|"no rule, or no list"| K2["decideNamed of args, allow and the check: hardRefusalDetail with manifestRoots or an empty list,<br/>fileRoots or an empty list, the protected list of the target, protectedProblem true only when<br/>the target says true, env, and named, what the rule that is tried names, see src/allowlist.js"]
+    K2 --> K5{"allowed?"}
+    K5 -->|"yes"| A1["ALLOW: the first rule whose check passes, or any"]
+    K5 -->|"no, a refusal of the check"| R1["REFUSE: its reason and short reason, and needs when a field is missing, never sent to the reviewer"]
+    K5 -->|"no, no rule matched and nothing is refused"| R2["REFUSE: allowlist is empty, or not on allowlist, marked as no rule matched, with the args"]
+    W1["ruleWarnings of the target, at start and check: blockWarnings of allow and block first"] --> WS["the slow block rules come first, as block N: this pattern can be very slow on some inputs"]
+    WS --> WN["then blockRuleWarnings of block, see src/kinds/kubernetes/cluster.js"]
+    WN --> W2["allowWarnings of allow, then fieldWarnings:<br/>each word rule as its simplest command, decided by decideKube with that rule alone and an empty block list"]
+    W2 --> W4["neverWarnings: hardRefusalDetail of the simplest command of each word rule, with what matchNamed names,<br/>a refusal marked never gives allow N: this rule never allows anything: its reason"]
+    W4 --> W5["lockWarnings of allow and block, see src/kinds/kubernetes/cluster.js"]
+    W5 --> WD["last, the dead allow rules of blockWarnings: allow N: this rule never allows anything: block M blocks every command it matches"]
+    WD --> W3["OK: the slow block rules, the slow patterns, the warnings of the fields, of neverWarnings and of lockWarnings, then the dead rules"]
     N1["notForReview of argv, called by reviewRoute after reviewWordsProblem"] --> N2{"the first argument is in READ_VERBS?"}
     N2 -->|"yes"| N3["OK: null, it may be reviewed"]
     N2 -->|"no"| N4["reason: only read verbs are reviewed, and VERB is not one"]
@@ -3995,12 +4549,12 @@ flowchart TD
 ```mermaid
 flowchart TD
     K0["toolBullet: kubectl with cluster, args and timeout_seconds, run kubectl against a cluster"]
-    K1["agentSection of the session target: heading, tool kubectl, allowed commands,<br/>args array, separate short flags, verb and flag lists, output formats"] --> K2{"manifestRoots not empty?"}
+    K1["agentSection of the session target: heading, tool kubectl, allowed commands,<br/>args array, separate short flags, verb and flag lists unless a rule writes the word,<br/>what no rule opens: config and the closed flags, output formats,<br/>and, only when the block list is not empty, the line Blocked commands: the rules joined by a semicolon, after the allowed line"] --> K2{"manifestRoots not empty?"}
     K2 -->|"yes"| K3["file flags take one regular file inside the listed roots"]
     K2 -->|"no"| K4["file flags are refused"]
     K3 --> F1{"fileRoots a list that is not empty?"}
     K4 --> F1
-    F1 -->|"yes"| F2["from-file, only with create configmap, takes the absolute path of one file, or of one folder for the regular files directly in it, inside the listed fileRoots"]
+    F1 -->|"yes"| F2["from-file, only with create configmap unless a rule writes from-file, takes the absolute path of one file, or of one folder for the regular files directly in it, inside the listed fileRoots"]
     F1 -->|"no"| F3["from-file is refused: no file folders configured"]
     F2 --> K5{"state is not up?"}
     F3 --> K5
@@ -4029,14 +4583,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    L0["checkCommon, run by validateInventory"] --> L1{"only the keys name, cwd, description, allow, review, protect, paths, programs?"}
+    L0["checkCommon, run by validateInventory"] --> L1{"only the keys name, cwd, description, allow, block, review, protect, paths, programs?"}
     L1 -->|"no"| E0["ERROR: unknown key"]
     L1 -->|"yes"| L2{"cwd a non-empty string, absolute after expanding a leading tilde?"}
     L2 -->|"no"| E1["ERROR: cwd must be a non-empty path, or absolute or start with tilde slash"]
     L2 -->|"yes"| L3["cwd normalised with path.resolve"]
     L3 --> L4["checkAllow, any not allowed, every word rule must start with the program,<br/>so the rule star and three dots is an error too"]
     L4 --> L8["checkRegexRules: see its diagram"]
-    L8 --> L6["checkReview, programs required"]
+    L8 --> LB["block: checkBlock, an empty list when block is left out, else a copy of the list; a rule may start with a star or be a regex rule that names no program, since a block rule opens nothing"]
+    LB --> L6["checkReview, programs required"]
     L6 --> L7["protect: checkProtect, see its diagram"]
     L7 --> L10["paths: checkPaths, see its diagram"]
     L10 --> L11["programs: checkPrograms, see its diagram"]
@@ -4153,18 +4708,20 @@ What `ksproxy start` prints as a `WARN` line before the `OPENING` line of the ta
 
 ```mermaid
 flowchart TD
-    W1["ruleWarnings of the inventory target"] --> W2["allowWarnings of allow: a regex rule that can be very slow"]
-    W2 --> W3["actingPrograms of the programs list, an empty list without one"]
+    W1["ruleWarnings of the inventory target"] --> WB["blockWarnings of allow and block with the default tokens: the slow block rules, and the allow rules that a block rule covers"]
+    WB --> W2["allowWarnings of allow: a regex rule that can be very slow"]
+    W2 --> WS["the slow block warnings first, then the warnings of allow and the dead allow rules, sorted by the index of the allow rule"]
+    WS --> W3["actingPrograms of the programs list, an empty list without one"]
     W3 --> W4{"any program that can act as you?"}
-    W4 -->|"no"| W5["the warnings of allow, as before"]
-    W4 -->|"yes"| W6["the warnings of allow, then: programs that can act as you: NAMES as the list writes them,<br/>the agent can use them with your whole account"]
+    W4 -->|"no"| W5["the warnings, as before"]
+    W4 -->|"yes"| W6["the warnings, then: programs that can act as you: NAMES as the list writes them,<br/>the agent can use them with your whole account"]
 ```
 
 The real line has a semicolon before `the agent`.
 
 ### decideLocal
 
-`decide` of this kind. The folder check and the strict tokenizer run before any rule, so no rule of either sort can bring back what they refuse. The reason of the folder refusal is `this target's folder is not acceptable; ask the user to run "ksproxy check local NAME"`, with `ksproxy check --project PROJECT` in place of `ksproxy check` for a target of a project (`checkCommand` of `src/paths.js`).
+`decide` of this kind. The folder check and `splitCommand` run before any rule, so no rule of either sort can bring back what they refuse: a command over 4096 bytes, an empty one, or one with a control character. Then comes `blockRefusal` of the words and the `block` list, before the plain-word check, the rules, the programs list and review: a blocked command, also one that is not plain, gets the block text, with no `unmatched`. The checks of plain words (`plainWordsRefusal` with no word named) are worked out once as `plain`, and only a rule that names every word they refuse can let the command through. The reason of the folder refusal is `this target's folder is not acceptable; ask the user to run "ksproxy check local NAME"`, with `ksproxy check --project PROJECT` in place of `ksproxy check` for a target of a project (`checkCommand` of `src/paths.js`).
 
 ```mermaid
 flowchart TD
@@ -4176,44 +4733,61 @@ flowchart TD
     L4 -->|"no"| L5["usableRule keeps the rules it accepts, see its diagram"]
     L5 --> L6["localScope, once for this decision"]
     L6 --> L6b["pathsOf: the paths list or null, programsOf: the bare names of listedPrograms when paths is not empty"]
-    L6b --> L7["tokenizeSshCommand"]
+    L6b --> L7["splitCommand"]
     L7 --> L8{"AllowError?"}
     L8 -->|"yes"| R3["REFUSE: its short reason"]
-    L8 -->|"no"| L9["see decideLocal, the rules"]
+    L8 -->|"no"| LB1["blockRefusal of the words and the block list of the target, with the plain matcher matchRule"]
+    LB1 -->|"a rule matches, is too slow, or the words are too long for a regex rule"| R9["REFUSE: blocked, the refusal of blockRefusal as it is: blocked true, short blocked, no unmatched, no argv.<br/>Nothing else is read: no plain check, rule, programs list or review"]
+    LB1 -->|"none"| L8b["plain is plainWordsRefusal of the words, none named"]
+    L8b --> L9["see decideLocal, the rules"]
     L7 -->|"an error that is not an AllowError"| R8["rethrown: callTool answers internal error: MESSAGE, isError"]
 ```
 
 ### decideLocal, the rules
 
-The rules of `allow` come first, in order, then the programs list, only for a first token that is exactly one of its names. `remember` keeps the first problem, and the first that is not `not a plain argument`.
+The rules of `allow` come first, in order, then the programs list, only for a first token that is exactly one of its names. The rules go through `decideNamed` of `src/allowlist.js`, which tries every way of naming of each rule (`matchNamed` with way 0, 1, 2 and so on, until it gives null), and calls `check` for each way; `check` gives the problem of `ruleProblem` and keeps it. When no way of any rule allowed the words, `decideNamed` calls `check` once more with rule null, which gives null, and its own answer is not used. `remember` keeps the first problem, and the first that is not `not a plain argument`. A refusal of characters, from a rule that matched but does not name a word that is not plain, is kept apart as `characters`. A command that is not plain (`plain` is a refusal) goes no further than the rules: not to the programs list, not to `decide` and not to the reviewer.
 
 ```mermaid
 flowchart TD
-    L9["next usable rule, in order"] --> L10["ruleProblem of the tokens and the rule"]
-    L10 --> L11{"matchRuleDetail matches?"}
-    L11 -->|"no: undefined"| L14{"more rules?"}
-    L11 -->|"yes"| L19{"a regex match?"}
+    L9["decideNamed: next usable rule in order, and next way of it"] --> L10["named is matchNamed of the words, the rule and the way"]
+    L10 --> L11{"named is null?"}
+    L11 -->|"yes"| L14{"more ways or rules?"}
+    L11 -->|"no"| L11b{"check, ruleProblem: plainWordsRefusal of the words and named?"}
+    L11b -->|"yes"| L11c["keep the first one as characters"]
+    L11c --> L14
+    L11b -->|"no"| L19{"a regex rule?"}
     L19 -->|"yes"| L20["regexProblem: see its diagram"]
-    L19 -->|"no"| L21["wildcardProblem of the star and rest args"]
+    L19 -->|"no"| L21["wildcardProblem of the words it does not name"]
     L20 --> L22{"a problem?"}
     L21 --> L22
-    L22 -->|"no"| L23["listedPathsProblem of the words checked above and paths"]
+    L22 -->|"no"| L23["listedPathsProblem and paths of the words it does not name after the program,<br/>and for a regex rule of writtenPathValues of each word it names"]
     L23 --> L12{"no problem?"}
     L22 -->|"yes"| L13["remember it"]
-    L12 -->|"yes"| A1["ALLOW: that rule, argv is the tokens"]
+    L12 -->|"yes"| A1["ALLOW: that rule, argv is the words"]
     L12 -->|"no"| L13
     L13 --> L14
     L14 -->|"yes"| L9
-    L14 -->|"no"| L24{"the first token is one of the programs of programsOf?"}
-    L24 -->|"yes"| L25["programsProblem of the tokens and paths, see src/kinds/local/scope.js"]
+    L14 -->|"no"| L29["see decideLocal, after the rules"]
+```
+
+### decideLocal, after the rules
+
+```mermaid
+flowchart TD
+    L29["no rule allowed the words"] --> L14b{"plain is a refusal?"}
+    L14b -->|"yes"| R9["REFUSE: the problem that is not 'not a plain argument',<br/>else the first one, else characters, else plain"]
+    L14b -->|"no"| L24{"the first word is one of the programs of programsOf?"}
+    L24 -->|"yes"| L25["programsProblem of the words and paths, see src/kinds/local/scope.js"]
     L25 --> L26{"a problem?"}
-    L26 -->|"no"| A2["ALLOW: rule programs: PROGRAM, argv is the tokens"]
+    L26 -->|"no"| A2["ALLOW: rule programs: PROGRAM, argv is the words"]
     L26 -->|"yes"| L27["remember it"]
     L27 --> L15{"a problem remembered?"}
     L24 -->|"no"| L15
     L15 -->|"yes"| R4["REFUSE: the remembered problem that is not 'not a plain argument',<br/>else the first one"]
     L15 -->|"no"| L28["see decideLocal, no rule matched"]
 ```
+
+With no word named, `characters` and `plain` give the same text, so a command that is not plain and that no rule names is refused as before: by the first character that is not plain, or by a first word that starts with `-`.
 
 A rule that matched always leaves a problem when it does not allow, so a matched rule can never reach the `decide` below. For a listed program there is always a problem or an allow, so a listed program that a check refuses has no `argv` and no `unmatched` and never reaches the reviewer. A program word given as a path is never one of the programs, since a name holds no slash.
 
@@ -4243,18 +4817,30 @@ The real reason has a semicolon before `the program`.
 
 ### regexProblem
 
-On a local target a regex rule allows no more than wildcards would: the first word must be the program the rule names, and every other word is checked as a word matched by a wildcard, so it must be a plain argument (never a flag), inside the folder, not a protected path, not ksproxy's files and not a secret-looking name.
+On a local target the first word must be the program the rule names. A word after it that `matchNamed` names (it stands alone in the pattern, and the way of matching that `decideNamed` tries puts the argument at that place) may hold any character but a control character and any name. It skips the plain check and the secret-looking names only: `writtenProblem` refuses a value that starts with `~`, and checks the word and each value of `writtenValues` (each part cut at `= : @ , + %`, the text after each of them, and every tail of a short flag from its third character on) as a path, inside the folder, no `..`, no link that leads out, not a protected path and not ksproxy's files. Every other word is checked as a word matched by a wildcard, so it must be a plain argument (never a flag), inside the folder, not a protected path, not ksproxy's files and not a secret-looking name. With `paths`, `ruleProblem` then checks against them every word after the program that is not named, and every value of a named word (`writtenPathValues`: the values of `writtenValues`, without the word itself when it starts with `-`).
 
 ```mermaid
 flowchart TD
-    X1["regexProblem of tokens, rule, target, env, scope"] --> X2["regexProgram of the rule"]
-    X2 --> X3{"first token equals it?"}
+    X1["regexProblem of words, named, rule, target, env, scope"] --> X2["regexProgram of the rule"]
+    X2 --> X3{"first word equals it?"}
     X3 -->|"no"| XR1["problem: not the rule program,<br/>reason: the command must start with PROGRAM, the program this rule names"]
-    X3 -->|"yes"| X4["wildcardProblem with star = every token after the first, rest empty"]
-    X4 --> X5["its problem, or null"]
+    X3 -->|"yes"| X4["wildcardProblem of the words after the first that are not named"]
+    X4 --> X5{"a problem?"}
+    X5 -->|"yes"| X6["that problem"]
+    X5 -->|"no"| X7["writtenProblem of the named words after the first"]
 ```
 
-The `try` covers `tokenizeSshCommand`, the rule loop, `decide` and `reviewProblem`: only an `AllowError` becomes a refusal, any other error is rethrown.
+`writtenPathValues` gives the values of a named word that `paths` judges:
+
+```mermaid
+flowchart TD
+    W1["writtenPathValues of word"] --> W2["writtenValues of word, see src/kinds/local/folder.js"]
+    W2 --> W3{"the word starts with a dash?"}
+    W3 -->|"yes"| W4["the values without the word itself, since a flag is not a path"]
+    W3 -->|"no"| W5["all the values, the word first"]
+```
+
+The `try` covers `splitCommand`, the rule loop, `decide` and `reviewProblem`: only an `AllowError` becomes a refusal, any other error is rethrown.
 
 ### command, state, scrubDirs, reviewServerCheck and forCheck
 
@@ -4310,7 +4896,7 @@ Each note is written as a WARN after the UP line of the target. The real note wr
 
 ```mermaid
 flowchart TD
-    D1["record of an opened target, env, the selected local targets and the secret files"] --> D2["kind, name, description, allow, cwd,<br/>path = cleanPath of PATH over every selected local folder, the skipped ones included,<br/>protected = sessionProtected of the secret files, state up"]
+    D1["record of an opened target, env, the selected local targets and the secret files"] --> D2["kind, name, description, allow, block only when the list is not empty, cwd,<br/>path = cleanPath of PATH over every selected local folder, the skipped ones included,<br/>protected = sessionProtected of the secret files, state up"]
     D2 --> D3["review true when reviewed, protect when the inventory has it,<br/>paths when the inventory has it, listedPrograms the programs list when it has one,<br/>programs the review programs when reviewed"]
     H1["downMessage"] --> H2["folder is gone"]
     H3["backMessage"] --> H4["folder is back"]
@@ -4329,12 +4915,12 @@ flowchart TD
 
 ### Agent notes of a local folder
 
-`toolBullet` is the line in the Tools list of AGENT.md. `agentSection` of a session target is the local section of AGENT.md. Its reviewed line is its own text, because it names the programs. `pathsNotes` gives the lines of a target with `paths`, and `refusedOptionsText` the options always refused for a listed program.
+`toolBullet` is the line in the Tools list of AGENT.md. `agentSection` of a session target is the local section of AGENT.md. Its reviewed line is its own text, because it names the programs. `pathsNotes` gives the lines of a target with `paths`, and `refusedOptionsText` the options refused for a listed program when no rule allows the command.
 
 ```mermaid
 flowchart TD
     L0["toolBullet: local_exec with target, command and timeout_seconds, run one command on this machine in a target folder"]
-    L1["agentSection of the session target: heading, tool local_exec, allowed commands, the fixed line that secret-looking files and protected paths are refused unless an allowed command names the file exactly,<br/>plain words, wildcard, folder, program and PATH rules"] --> L2{"state is not up?"}
+    L1["agentSection of the session target: heading, tool local_exec, allowed commands, one Blocked commands line when block is not empty (the rules by describeBlock),<br/>the fixed line that secret-looking files and protected paths are refused unless an allowed command names the file exactly,<br/>plain words, wildcard, folder, program and PATH rules"] --> L2{"state is not up?"}
     L2 -->|"yes"| L3["add: the folder is not available"]
     L2 -->|"no"| L7{"paths a list?"}
     L3 --> L7
@@ -4354,7 +4940,7 @@ flowchart TD
     P3 -->|"yes"| P5["the programs, named exactly, never as a path, with any flags and arguments besides the commands above,<br/>and a refused command of them is never sent to a reviewer"]
     P5 --> P6["which words are paths, the plain relative path, the paths shown,<br/>what a folder, a star, two stars and a dot cover, a star also on a name that starts with a dot"]
     P6 --> P7["give a path as its own word: the value after the equals sign of a long flag is a path,<br/>a value glued to a short flag is checked whole with every tail, every word after two dashes as it is"]
-    P7 --> P8["the options always refused: refusedOptionsText, and the refused sed scripts"]
+    P7 --> P8["unless a command above writes them out, the options refused: refusedOptionsText, and the refused sed scripts"]
     O1["refusedOptionsText"] --> O2["for each program of REFUSED_OPTIONS with words: its exact words, its short letters with a dash, its long options"]
     O2 --> O3["joined by semicolons, then: the programs with colon, tar, cpio and pax,<br/>refuse every argument that holds a colon, a remote archive"]
 ```
@@ -4393,62 +4979,111 @@ flowchart TD
 
 ## src/kinds/kubernetes/cluster.js
 
-The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `fromFileRefusal` and `fromFilePath` for `--from-file`), the proxy process (`openCluster`, `closeCluster`, `probeVersion`, `portListening`, `reapStaleProxies`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS`, `kubectlArgs`). `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
+The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRefusal`, `verbRefusal`, `secretWord`, `terminatorAt` and `takesNext`, `localPathRefusal`, `kustomizeRefusal` with `closedRule`, `flagCheck` with `bundleFlag`, and `fromFileRefusal` and `fromFilePath` for `--from-file`), the proxy process (`openCluster`, `closeCluster`, `probeVersion`, `portListening`, `reapStaleProxies`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS` and `rejectPaths`, `kubectlArgs`), and `lockWarnings`. `deadRules` and `ruleList` give `rejectPaths` and `lockWarnings` the allow rules that a block rule has not made dead. `blockRuleWarnings`, with `leadingText` and `neverMatches`, warns of a block rule that can only match a call that the gate refuses. The reader of the rules for the second lock and its warnings: `ruleReadings`, `leadingPlaces`, `alternativeItems`, `groupEnd`, `splitTop`, `unescaped`, `resourceWords`, `openSecret`, `namedWords`, `heldPlaces`, `pieceText`, `pieceRuns`, `mentionsSecret` and `commandPart`, with the constants `PLAIN_PIECE`, `QUANTIFIER`, `ZERO_TIMES`, `GROUP_PREFIX`, `OPEN_PART`, `NO_READING` and `MAX_READINGS`. The lock, the "names" warning and the "holds" warning all ask `namedInPattern` of `src/allowlist.js` whether the gate can name a word. `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
+
+The gate takes `named` in its options: one boolean per argument, true when the rule that `decideNamed` of `src/allowlist.js` tries writes that argument (`matchNamed`). Nothing is named by default, and then the gate decides as before this option, with new texts. A named argument passes the built-in lists. `CLOSED_FLAGS` (`--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s`, `--proxy-url`), the verb `config`, the shape of the arguments, the verb first and the path checks of `manifestRoots` and `fileRoots` hold for every argument. `NOT_NAMED` is the end of a text that a rule could open: no rule of this target names it. The verb `config` is refused with the short reason `verb "config" unavailable`, and a word of `CLOSED_FLAGS` with `flag NAME unavailable`, as before. `ADDRESS_FLAGS` (`--server`, `-s`, `--proxy-url`) are the closed flags that choose where the call goes, which ksproxy decides for the target: their text says so, and the other closed flags are set by ksproxy. A refusal that no rule can lift (a verb that is not first, `config`, a word of `CLOSED_FLAGS`, a combined word that may hold `-f`, a `--` right after a flag) also holds `never: true`, which `ruleWarnings` of `src/kinds/kubernetes/index.js` reads; `decideNamed` drops it. For a verb outside `VERBS`, `EVERY_VERB_FLAGS` (`-n`, `--namespace`) are the only flags that pass without a rule naming them, and `CONTAINER_VERBS` (`exec`, `run`, `debug`) are the verbs whose words after `--` are a command for a container. `PATH_LIKE` is a word that starts with a slash, a dot or a tilde, or holds a scheme and two slashes.
 
 ### hardRefusalDetail, in order
 
 ```mermaid
 flowchart TD
-    H1["hardRefusalDetail of args, manifestRoots and the options statSync, fileRoots, protectedList,<br/>protectedProblem, env and platform"] --> H2{"args a non-empty list of non-empty strings,<br/>each at most 4096 bytes, no control characters?"}
+    H1["hardRefusalDetail of args, manifestRoots and the options statSync, fileRoots, protectedList,<br/>protectedProblem, env, platform and named, nothing named by default"] --> H2{"argsRefusal: a non-empty list of non-empty strings,<br/>each at most 4096 bytes, no control characters?"}
     H2 -->|"no"| R1["REFUSE: invalid arguments"]
-    H2 -->|"yes"| H3{"first arg starts with a dash?"}
-    H3 -->|"yes"| R2["REFUSE: verb must come first"]
-    H3 -->|"no"| H4{"verb on the list: get, describe, logs, top, explain, api-resources,<br/>api-versions, version, events, auth, cluster-info, apply, create, delete,<br/>patch, replace, rollout, scale, autoscale, label, annotate, set, expose,<br/>wait, diff, cordon, uncordon, drain, taint?"}
-    H4 -->|"no"| R3["REFUSE: verb 'VERB' unavailable, VERB clipped to 20"]
-    H4 -->|"yes"| H5{"verb create and some arg is token?"}
-    H5 -->|"yes"| R4["REFUSE: create token"]
-    H5 -->|"no"| H6{"verb cluster-info and some arg is dump?"}
-    H6 -->|"yes"| R5["REFUSE: cluster-info dump"]
-    H6 -->|"no"| H7{"verb auth and the second arg is neither can-i nor whoami?"}
-    H7 -->|"yes"| R6["REFUSE: auth: only can-i, whoami"]
-    H7 -->|"no"| H8{"verb apply and some arg is edit-last-applied?"}
-    H8 -->|"yes"| R7["REFUSE: opens an editor"]
-    H8 -->|"no"| H9["secret scan: every arg, and for an arg with an equals sign also the part after the first one,<br/>split on commas, each part trimmed"]
-    H9 --> H10{"a part is secret or secrets, alone or followed by a dot or slash, any letter case?"}
-    H10 -->|"yes"| R8["REFUSE: secret resource"]
-    H10 -->|"no"| H11["flag loop, next diagram"]
-    H11 --> H12{"a flag refused?"}
-    H12 -->|"yes"| R9["REFUSE: the flag loop's short reason"]
-    H12 -->|"no"| A1["ALLOW: null, no hard refusal"]
+    H2 -->|"yes"| H3["verbRefusal, next diagram"]
+    H3 --> H4{"refused?"}
+    H4 -->|"yes"| R2["REFUSE: its reason"]
+    H4 -->|"no"| H5["terminatorAt: the first -- where a flag may stand, skipping the value that takesNext says a flag takes"]
+    H5 --> H6["the words tested for secrets: for exec, run and debug with such a --, the words before it,<br/>the rest is a command for a container, else every word"]
+    H6 --> H7{"a tested word that is not named and secretWord:<br/>it, or its part after the first equals sign, split on commas, has a part secret or secrets,<br/>alone or before a dot or slash, any letter case?"}
+    H7 -->|"yes"| R3["REFUSE: secret resource"]
+    H7 -->|"no"| H9["the flag loop, the diagram after the next"]
+    H9 --> H10{"a flag refused?"}
+    H10 -->|"yes"| R5["REFUSE: its reason"]
+    H10 -->|"no"| H8["localPathRefusal, see the diagram of the flag value"]
+    H8 --> H11{"refused?"}
+    H11 -->|"yes"| R4["REFUSE: cp: local path not named, or path not named"]
+    H11 -->|"no"| H12["for kustomize: kustomizeRefusal, see the diagram of the flag value"]
+    H12 --> H13{"refused?"}
+    H13 -->|"yes"| R6["REFUSE: flag value not named, or kustomize: no folder"]
+    H13 -->|"no"| A1["ALLOW: null, no hard refusal"]
 ```
 
-### The flag loop
+### verbRefusal
+
+The verb and the words that mean something only after it. Such a word passes when the verb and every place of the word are named.
+
+```mermaid
+flowchart TD
+    V1["verbRefusal of args and isNamed"] --> V2{"the first arg starts with a dash?"}
+    V2 -->|"yes"| R1["REFUSE: verb must come first"]
+    V2 -->|"no"| V3{"verb config?"}
+    V3 -->|"yes"| R2["REFUSE: verb 'config' unavailable, under every rule: it works on the session file"]
+    V3 -->|"no"| V4{"verb not in VERBS and not named?"}
+    V4 -->|"yes"| R3["REFUSE: verb 'VERB' unavailable, VERB clipped to 20"]
+    V4 -->|"no"| V5{"verb create and an arg token, and not the verb and that arg named?"}
+    V5 -->|"yes"| R4["REFUSE: create token"]
+    V5 -->|"no"| V6{"verb cluster-info and an arg dump, the same way?"}
+    V6 -->|"yes"| R5["REFUSE: cluster-info dump"]
+    V6 -->|"no"| V7{"verb auth, the second arg neither can-i nor whoami,<br/>and not the verb and the second arg named?"}
+    V7 -->|"yes"| R6["REFUSE: auth: only can-i, whoami"]
+    V7 -->|"no"| V8{"verb apply and an arg edit-last-applied, the same way?"}
+    V8 -->|"yes"| R7["REFUSE: opens an editor"]
+    V8 -->|"no"| A1["OK: null"]
+```
+
+### The flag loop and flagCheck
 
 ```mermaid
 flowchart TD
     F1["next arg after the verb"] --> F2{"starts with a dash?"}
     F2 -->|"no"| F20{"more args?"}
     F2 -->|"yes"| F3{"exactly two dashes?"}
-    F3 -->|"yes"| R1["REFUSE: bare '--'"]
-    F3 -->|"no"| F4{"one dash, longer than 2, third character not an equals sign?"}
-    F4 -->|"yes"| R2["REFUSE: combined short flags"]
-    F4 -->|"no"| F5["flagName: the part before the first equals sign,<br/>underscores become dashes in a long flag"]
-    F5 --> F6{"name on the flag list: scope and selection, output, manifests, logs,<br/>writes, node maintenance, explain, api-resources, auth, version, top?"}
-    F6 -->|"no"| R3["REFUSE: flag NAME unavailable, NAME clipped to 30"]
-    F6 -->|"yes"| F7{"name is -o or --output?"}
-    F7 -->|"yes"| F8["flagValue: after the equals sign, else the next arg, which is then skipped"]
-    F8 --> F9{"value is json, yaml, wide or name, or jsonpath=, jsonpath-as-json=<br/>or custom-columns= followed by at least one character?"}
-    F9 -->|"no"| R4["REFUSE: output format"]
-    F9 -->|"yes"| F20
-    F7 -->|"no"| F10{"which flag?"}
-    F10 -->|"another, or -f with the verb logs"| F20
-    F10 -->|"-f, --filename or --patch-file, or --from-file"| F11["value as for -o"]
-    F11 --> F12["manifestRefusal, or fromFileRefusal for --from-file, see the diagrams below"]
-    F12 --> F13{"refused?"}
-    F13 -->|"yes"| R5["REFUSE: its short reason"]
-    F13 -->|"no"| F20
+    F3 -->|"yes"| F4{"named, or the verb named and not in VERBS,<br/>and the word before it does not start with a dash?"}
+    F4 -->|"yes"| A2["ALLOW: the loop ends, no word after it is a flag"]
+    F4 -->|"no"| R1["REFUSE: bare '--', never when the word before is a flag"]
+    F3 -->|"no"| F5["flagCheck: combined is one dash, longer than 2, third character not an equals sign.<br/>bundleFlag reads its letters in order: s, or f but for logs, is that flag,<br/>n, l or o takes the rest as its value. NAME is -s for an s, else flagName"]
+    F5 --> F6{"NAME in CLOSED_FLAGS?"}
+    F6 -->|"yes"| R2["REFUSE: flag NAME unavailable, under every rule, never"]
+    F6 -->|"no"| F7{"combined?"}
+    F7 -->|"yes, not named"| R3["REFUSE: combined short flags"]
+    F7 -->|"yes, named"| F8{"bundleFlag gave f?"}
+    F8 -->|"yes"| R4["REFUSE: combined short flags, -f must stand apart from its path, never"]
+    F8 -->|"no"| F20
+    F7 -->|"no"| F9{"name on FLAGS for a verb of VERBS, on EVERY_VERB_FLAGS for another verb,<br/>or the word named?"}
+    F9 -->|"no"| R5["REFUSE: flag NAME unavailable, NAME clipped to 30"]
+    F9 -->|"yes"| F10["the checks of the value, next diagram"]
+    F10 --> F11{"refused?"}
+    F11 -->|"yes"| R6["REFUSE: its short reason"]
+    F11 -->|"no"| F20
     F20 -->|"yes"| F1
     F20 -->|"no"| A1["ALLOW: no flag refused"]
+```
+
+### flagCheck, the value of a flag
+
+```mermaid
+flowchart TD
+    C1["flagValue: after the equals sign, else the next arg, which the loop then skips"] --> C2{"which flag?"}
+    C2 -->|"-o or --output"| C3{"a value, and it is json, yaml, wide or name, or jsonpath=, jsonpath-as-json=<br/>or custom-columns= with at least one character after, or the value word,<br/>or the whole word with its equals sign, is named?"}
+    C3 -->|"no"| R1["REFUSE: output format"]
+    C3 -->|"yes"| A1["OK"]
+    C2 -->|"-f, --filename or --patch-file, not -f with the verb logs"| C4["manifestRefusal, named or not"]
+    C2 -->|"--from-file"| C5["fromFileRefusal, with whether the --from-file word is named"]
+    C2 -->|"another"| A2["OK, nothing taken"]
+    L1["localPathRefusal, after the loop, for a verb outside VERBS"] --> L2{"verb cp?"}
+    L2 -->|"yes"| L3["a word after the verb, not the --, not a flag or after the --, not named, without a colon:<br/>REFUSE cp: local path not named"]
+    L2 -->|"no"| L4["a word before the -- of exec, run or debug, else any word, not the --, not a flag or after the --,<br/>not named, and for kustomize any such word, else PATH_LIKE: REFUSE path not named"]
+    K1["kustomizeRefusal, with the rule of the decision"] --> K2{"a flag word with an equals sign before the --, not named?"}
+    K2 -->|"yes"| K3["REFUSE: flag value not named"]
+    K2 -->|"no"| K4{"a folder word: after the --, or a word that is not a flag or the value of one,<br/>a flag without equals sign outside NO_VALUE_FLAGS takes the next word?"}
+    K4 -->|"yes"| A3["OK"]
+    K4 -->|"no"| K5{"closedRule: a word rule without star and dots, or an alternative of alternativeItems<br/>with plain spaces only, no optional group, whose pieces have the words of the command?"}
+    K5 -->|"yes"| A3
+    K5 -->|"no, or no rule"| K6["REFUSE: kustomize: no folder"]
+    C4 --> C6{"refused?"}
+    C5 --> C6
+    C6 -->|"yes"| R2["REFUSE: its reason, with needs when the field is missing"]
+    C6 -->|"no"| A1
 ```
 
 ### The manifest-file rule
@@ -4460,7 +5095,7 @@ flowchart TD
     G2 -->|"yes"| G3{"starts with http:// or https://, any case, or is a single dash?"}
     G3 -->|"yes"| R2["REFUSE: FLAG: not a local file"]
     G3 -->|"no"| G4{"manifestRoots a non-empty list?"}
-    G4 -->|"no"| R3["REFUSE: no manifestRoots"]
+    G4 -->|"no"| R3["REFUSE: no manifestRoots, needs: set manifestRoots on the target"]
     G4 -->|"yes"| G5["realpathOrNull: real path of the value, resolved against the working folder, null when it does not resolve"]
     G5 --> G6{"resolves?"}
     G6 -->|"no"| R4["REFUSE: FLAG: file not found"]
@@ -4474,13 +5109,13 @@ flowchart TD
 
 ### The files of a ConfigMap: fromFileRefusal and fromFilePath
 
-`--from-file` is on the flag list, and `--from-env-file` is not. Each `--from-file` of a command is checked, in this order. `FROM_FILE_KINDS` holds `configmap` and its short form `cm`.
+`--from-file` is on the flag list, and `--from-env-file` is not. Each `--from-file` of a command is checked, in this order. `FROM_FILE_KINDS` holds `configmap` and its short form `cm`. Only the limit to `create configmap` is opened by a rule that writes the `--from-file` word; every other check holds.
 
 ```mermaid
 flowchart TD
     D1["fromFileRefusal of the args, the value and the options"] --> D2{"no value, or an empty one?"}
     D2 -->|"yes"| R1["REFUSE: --from-file needs a path"]
-    D2 -->|"no"| D3{"the verb is create and the next arg is in FROM_FILE_KINDS?"}
+    D2 -->|"no"| D3{"the --from-file word is named, or the verb is create and the next arg is in FROM_FILE_KINDS?"}
     D3 -->|"no"| R2["REFUSE: --from-file: only create configmap"]
     D3 -->|"yes"| D11{"the whole value holds a comma or a double quote? kubectl reads it as a list"}
     D11 -->|"yes"| R5["REFUSE: --from-file: comma or quote"]
@@ -4489,11 +5124,207 @@ flowchart TD
     D5 -->|"none"| D6["the path is the value"]
     D5 -->|"one, text on both sides: KEY=PATH"| D7["the path is the part after it"]
     D5 -->|"two or more, or one at the start or the end"| R3["REFUSE: --from-file: PATH or KEY=PATH"]
-    D6 --> D8["fileRootsRefusal of --from-file, the path, fileRoots and protectedList, protectedProblem,<br/>env, platform and statSync, see src/kinds/engines/file-roots.js"]
-    D7 --> D8
+    D6 --> D12{"fileRoots a list that is not empty?"}
+    D7 --> D12
+    D12 -->|"no"| R6["REFUSE: no fileRoots, needs: set fileRoots on the target"]
+    D12 -->|"yes"| D8["fileRootsRefusal of --from-file, the path, fileRoots and protectedList, protectedProblem,<br/>env, platform and statSync, see src/kinds/engines/file-roots.js"]
     D8 --> D9{"refused?"}
     D9 -->|"yes"| R4["REFUSE: its reason and short reason"]
     D9 -->|"no"| A1["ALLOW: null, the next flag"]
+```
+
+### blockRuleWarnings, neverMatches and leadingText
+
+`blockRuleWarnings` gives, for each rule of the block list in order, one warning `block[N]: TEXT` when `neverMatches` finds a reason. The reasons: `control`, `kubectl`, `capital` and `flag`, each with its own fixed text. A word rule is judged by its first word. A regex rule is judged by `leadingText`, what every match starts with: none for a pattern with a top-level `|`; else its plain characters from the start (after one `^`), the escapes that write a control character, and a literal control character, without the last one when a count follows it. The first word is complete when a space follows in that text or the pattern ends there. A pattern that is not sure gets no warning.
+
+```mermaid
+flowchart TD
+    B1["blockRuleWarnings of block: none when it is not a list"] --> B2["for each rule, a text since checkBlock lets no other through: neverMatches"]
+    B2 --> B3{"a regex rule?"}
+    B3 -->|"yes"| B4["leadingText of its source: none for a top-level bar, else the plain start, a count drops its last character"]
+    B3 -->|"no"| B5["the first word of the rule, complete"]
+    B4 --> B6{"a control character in the start?"}
+    B6 -->|"yes"| B7["WARN control: the pattern needs a control character or a line break"]
+    B6 -->|"no"| B8["the first word of the start, complete when a space follows or the pattern ends"]
+    B5 --> B9{"the word is kubectl, and complete?"}
+    B8 --> B9
+    B9 -->|"yes"| B10["WARN kubectl: the words of a call start with the verb"]
+    B9 -->|"no"| B11{"a capital letter in the word?"}
+    B11 -->|"yes"| B12["WARN capital: the verbs are in small letters"]
+    B11 -->|"no"| B13{"the word starts with a dash?"}
+    B13 -->|"yes"| B14["WARN flag: the verb must come first"]
+    B13 -->|"no"| B15["no warning"]
+```
+
+### rejectPaths, ruleReadings and lockWarnings
+
+`REJECT_PATHS` joins the five paths of `REJECTS` with commas. Each entry holds the verbs that open it, or the test of a reading that opens it, `writes`, which gives its "names" warning from the words a rule names, and `holds`, which gives its "holds" warning from the places of a regex rule. The secrets test needs `resourceVerb`, a verb that reads a resource type: the first token is a star, or small letters and dashes that are not in `NO_RESOURCE_VERBS` (`explain`, `version`, `api-resources`, `api-versions`, `auth`, `cluster-info`, `completion`, `options`, `plugin`, `kustomize`, `proxy`, `config`) or in `POD_VERBS` (`exec`, `attach`, `port-forward`, `cp`, `run`, `debug`, `logs`, `top`), whose words name a pod, a container, a node or a path, never a resource type. So no word after such a verb opens secrets, also none after `--` of a container command. It reads a resource word with `openSecret`: a part of the word, split on commas, that `SECRET` matches, secret or secrets alone or before a dot or a slash, any letter case. It is narrower than `secretWord` of the gate, which also reads the part after an equals sign. A path opens to match what a rule names, and no further: `ruleReadings` reads a rule as kubectl reads the words, from its start, and keeps only the words that the gate can name; `pathState` then asks the gate with samples of the rule, and keeps the path shut when the gate refuses every command of it for sure. `openCluster` calls `proxyArgs` with `rejectPaths` of the allow and the block of its target, at the open of `start` and at a reconnect. `deadRules` asks `blockWarnings` of `src/block.js` which allow rules a block rule makes dead (the same cover test as the warning, so the warning and the lock agree) and keeps their indexes. `ruleList` drops those rules, so a dead rule opens no path of the proxy. A block rule that covers only some commands of a rule drops nothing: the proxy cannot tell the commands apart, so the path stays open for every program on this machine.
+
+```mermaid
+flowchart TD
+    P0["deadRules of allow and block: the allow N that blockWarnings of the two gives as never allowing anything"] --> P1["rejectPaths of allow and block: ruleList, the texts of allow that are not dead when it is a list, none for any or another value"]
+    P1 --> P3["for each path of REJECTS, in order: is pathState of a rule open? A reading opens it when"]
+    P3 --> P4["pod exec: the first token is exec or cp. pod attach: attach, run or debug.<br/>pod portforward: port-forward"]
+    P3 --> P5["secrets: resourceVerb of the first token, and a word of resourceWords that openSecret matches"]
+    P3 --> P6["service account tokens: the first token is create, and the first word of resourceWords is token"]
+    P4 --> P8{"any path left?"}
+    P5 --> P8
+    P6 --> P8
+    P8 -->|"yes"| P9["OK: the paths no rule opens, joined by commas, in the order of REJECT_PATHS"]
+    P8 -->|"no"| P10["OK: ^$, which rejects no path, an empty value would reject every path"]
+    A1["proxyArgs of kubeconfig, port and the list, REJECT_PATHS by default"] --> A2["OK: --kubeconfig FILE proxy --address=127.0.0.1 --port=PORT --reject-paths=LIST"]
+```
+
+`resourceWords` gives the words of a reading where kubectl reads a resource: the first word after the verb that is neither a flag nor the value of one, when it is not a star, and every later word of the form TYPE/NAME. A flag of `NO_VALUE_FLAGS`, a flag word with an equals sign, and `-f` of `logs` take no value; any other flag word takes the next word. After `--` no word is a flag (for a verb of `POD_VERBS` the secrets test reads none of them); `...` ends the reading, and the token of a backslash and a star is the word star.
+
+`ruleReadings` reads each top-level alternative of a regex rule with `leadingPlaces`, which takes its items from `alternativeItems`. A place is a list of the words one piece may stand for; every way to take one word from each place is a reading. `namedInPattern` is asked with `null` for its answer when its count runs out, and a word is kept only when the answer is true, so that no path opens on a guess. Each reading carries its alternative, null for a word rule, for `readingSamples`.
+
+```mermaid
+flowchart TD
+    R1["ruleReadings of a rule"] --> R2{"a regex rule?"}
+    R2 -->|"no"| R3["OK: one reading, the tokens of the word rule, alternative null"]
+    R2 -->|"yes"| R4{"NO_READING: a lookaround, a word boundary, a backreference<br/>or a group with the flag m in the pattern?"}
+    R4 -->|"yes"| R5["OK: no reading"]
+    R4 -->|"no"| R6["splitTop at each top-level bar, outside groups, classes and escapes: the alternatives"]
+    R6 --> L1["leadingPlaces of each alternative and the whole source: the items of alternativeItems, in order"]
+    L1 --> L2{"the item?"}
+    L2 -->|"a group that may be missing"| L3["passed over. At the start the state becomes optional"]
+    L2 -->|"a separator"| L4{"a weak one, or one after a loose one,<br/>after an optional group at the start, or a plain space after a plain space?"}
+    L4 -->|"yes"| L5["the places end. A weak one also drops the last place,<br/>when no other separator stood between it and that place"]
+    L4 -->|"no"| L3b["the state becomes space or loose"]
+    L2 -->|"a piece"| L6{"at the start, after an optional group at the start, or after a plain space?"}
+    L6 -->|"no"| L5
+    L6 -->|"yes"| L7["its words, each kept when namedInPattern of the word, asked with null, is true<br/>in the alternative and in the whole source, never on null,<br/>the word star written as backslash star"]
+    L7 --> L8{"a word kept?"}
+    L8 -->|"no"| L5
+    L8 -->|"yes"| L9["one more place, then the next item"]
+    L5 --> R9["every way to take one word from each place, up to the place that would pass MAX_READINGS, 256"]
+    R9 --> R10["OK: the readings that hold a word, each with its alternative"]
+```
+
+`alternativeItems` cuts one alternative into items. `QUANTIFIER` is a star, a plus, a question mark or a count in braces, with its lazy question mark. `ZERO_TIMES` is a quantifier that allows zero times, as the naming of `src/allowlist.js` reads it: a question mark, a star, or a count in braces whose first number is made of zeros only, such as `{0}`, `{00}`, `{0,}` or `{0,3}`. `GROUP_PREFIX` is what may follow the bracket of a group whose words are those of the group: question mark and colon, a name, or flags such as i or -i before the colon. `groupEnd` gives the index after the bracket that closes a group, passing escapes, classes and inner groups, or one past the end when the group is not closed. `unescaped` drops each backslash and keeps the character after it.
+
+```mermaid
+flowchart TD
+    I1["alternativeItems of an alternative: without a caret at its start and a dollar at its end"] --> I2{"the next character?"}
+    I2 -->|"a space or backslash s"| I3["the QUANTIFIER after it. The piece so far ends"]
+    I3 --> I4["separator space: a space, no quantifier. weak: backslash s, or a space with ZERO_TIMES.<br/>loose: a space with another quantifier"]
+    I2 -->|"an opening bracket"| I5["groupEnd, then the QUANTIFIER after the group, the inside without GROUP_PREFIX"]
+    I5 --> I6{"ZERO_TIMES?"}
+    I6 -->|"yes"| I7["the piece so far ends, an optional item"]
+    I6 -->|"no"| I8["the group is added to the piece. Its words: the inside split on top-level bars,<br/>each unescaped, when no quantifier, nothing before it in the piece,<br/>and every part PLAIN_PIECE. Else none"]
+    I2 -->|"an opening square bracket"| I9["the class up to its closing bracket is added to the piece, which then has no group words"]
+    I2 -->|"another"| I10["the character, or a backslash and the next one, is added, and the piece has no group words"]
+    I4 --> I11["at the end, or when a piece ends: the item of text and words"]
+    I7 --> I11
+    I8 --> I11
+    I9 --> I11
+    I10 --> I11
+    I11 --> I12["words: the group words, else the piece unescaped when PLAIN_PIECE, else null"]
+    I12 --> I13["OK: the items in order"]
+```
+
+`PLAIN_PIECE` is letters, digits, dash, underscore, slash, comma, equals sign, colon and at sign, and a backslash before a character that is not a letter or a digit. `closedRule` of the kustomize check uses the same items: an alternative is closed when it has no optional group and only plain spaces between its pieces, and each piece, in order, has the word of the argument at its place.
+
+`pathState` of an entry of `REJECTS` and a rule is open, refused or closed. Closed: no reading opens the path (its first token is a verb of the entry, or it passes the test). Refused: readings open it, but for each, `readingSamples` gives samples, and `refusedForSure` holds for every one of them. Open: else. `rejectPaths` keeps a path that no rule leaves open. A sample is `{ args, open, ends }`: its words, the indexes of the words that the rule does not write, and the places where the rule lets more words stand.
+
+```mermaid
+flowchart TD
+    S1["pathState of an entry and a rule"] --> S2{"a reading of ruleReadings that opens the path?"}
+    S2 -->|"no"| S3["OK: closed"]
+    S2 -->|"yes"| S4["readingSamples of each such reading"]
+    S4 --> S5{"a word rule?"}
+    S5 -->|"yes"| S6["one sample, ruleSample of the rule.<br/>open: the places of the stars. ends: the places of the three dots"]
+    S5 -->|"no"| S7["patternSamples of its alternative, each text split on spaces.<br/>A word with OPEN_MARK is open, a word of OPEN_MARK alone an end"]
+    S6 --> S8{"null for some reading: too many, or a part it does not write?"}
+    S7 --> S8
+    S8 -->|"yes"| S9["OK: open, the reading decides"]
+    S8 -->|"no"| S10{"refusedForSure of every sample of every reading?"}
+    S10 -->|"yes"| S11["OK: refused, the gate lets no command of the path pass"]
+    S10 -->|"no"| S9
+```
+
+`refusedForSure` asks `decideNamed` with the rule alone and the check `hardRefusalDetail` with no `manifestRoots`. A sample with no open word and no end is written whole. `TRIED_WORDS` are the words it puts in the place of an open word, or at an end, to find whether a refusal falls on a word the rule does not write: x, web1, -A, -w, -n, -i, -o, json, 8080, web1:/a, /tmp/a, a=b and two dashes.
+
+```mermaid
+flowchart TD
+    F1["refusedForSure of the rule and a sample"] --> F2["refused of its words"]
+    F2 --> F3["decideNamed of the words with the rule alone, the check hardRefusalDetail.<br/>matched when the check is asked with the rule"]
+    F3 --> F4{"allowed, or a reason that says too long, too open or too slow?"}
+    F4 -->|"yes"| F5["OK: false"]
+    F4 -->|"no"| F6{"a refusal under the rule that is not never,<br/>and not written whole or with needs?"}
+    F6 -->|"yes"| F5
+    F6 -->|"no"| F7{"matched, or a word rule?"}
+    F7 -->|"no"| F5
+    F7 -->|"yes"| F8["refused of each word of TRIED_WORDS in the place of each open word,<br/>and put at each end, by the same steps"]
+    F8 --> F9{"every one refused?"}
+    F9 -->|"yes"| F10["OK: true"]
+    F9 -->|"no"| F5
+```
+
+`patternSamples` writes the texts that an alternative matches, at most `MAX_SAMPLES`, 16, one for each way through its groups. Each part is written as few times as its count allows: `countRange` reads the count, and both ways for a count with one more at most, such as a question mark or `{1,2}`. A class, a dot or an escape of a letter is one character, the first of `SAMPLE_CHARS` (letters first) that it takes. A space with a count is one space or none, since a command has one space between two words. `OPEN_MARK` marks what the pattern does not write: a character that a part takes among more than one, and a part with a count that allows two or more more times.
+
+```mermaid
+flowchart TD
+    G1["patternSamples of a source"] --> G2{"the next part?"}
+    G2 -->|"an opening bracket"| G3["its prefix skipped, the texts of its alternatives, the closing bracket"]
+    G2 -->|"a class, a dot, or an escape: of a sign, s, S, w, W, d, D, xHH, uHHHH"| G4["one: the first of SAMPLE_CHARS it takes, after OPEN_MARK<br/>unless it takes exactly one, and neither a tab nor a letter outside ASCII"]
+    G2 -->|"a caret or a dollar"| G5["nothing"]
+    G2 -->|"another escape"| G6["OK: null"]
+    G2 -->|"another character"| G7["itself"]
+    G3 --> G8["countRange of the count after it: null for a count with no least, or more than 1000"]
+    G4 --> G8
+    G5 --> G8
+    G7 --> G8
+    G8 --> G9["a single space: at most once, at least once when the count asks for one"]
+    G9 --> G10{"two more or more allowed?"}
+    G10 -->|"yes"| G11["the least only, after OPEN_MARK"]
+    G10 -->|"no"| G12["the least, and the most"]
+    G11 --> G13{"more than MAX_SAMPLES texts?"}
+    G12 --> G13
+    G13 -->|"yes"| G6
+    G13 -->|"no"| G14["OK at the end: the texts"]
+```
+
+`lockWarnings` gives the three warnings of a rule, for each path of `REJECTS` that no rule of the target leaves open and that the rule's own `pathState` finds closed (a refused rule lets nothing of the path pass, so it gets none), at most one for each path: "names", else "too long", else "holds". Each entry of `REJECTS` has a `name` for the texts: exec, attach, port-forward, secrets or tokens. `namedWords` gives the words a rule names: the tokens of a word rule but stars and three dots, the token of a backslash and a star read as the word star; for a regex rule, the pieces of the pattern between white space, brackets, bars, carets and dollars that are not escaped, without `GROUP_PREFIX` and without the backslash before a sign, for which `namedInPattern` of the whole pattern, asked with `null`, gives true; with answer null, the pieces for which it gives null (none for a word rule). Both go through `commandPart`, which drops the words after `--` of `exec`, `run` and `debug`; for a regex rule each top-level alternative goes through it apart, so the container command of one drops no word of another.
+
+```mermaid
+flowchart TD
+    W1["lockWarnings of allow and block, at start and check: none when allow is not a list"] --> W0["a rule that deadRules gives has no reading, so it opens no path and gets no warning"]
+    W0 --> W2["for each other rule: namedWords, the unknown words of namedWords with answer null, heldPlaces,<br/>and unnamed, a word for which namedInPattern of the whole pattern, asked with null, is false"]
+    W2 --> W3["each path of REJECTS that no rule of allow leaves open in pathState,<br/>and that pathState of this rule finds closed"]
+    W3 --> W4{"writes of the path: the named words hold a verb of it, a word that mentionsSecret,<br/>secretWord or a part secret or secrets between slashes, or both create and token?"}
+    W4 -->|"yes"| W5["allow N: this rule names WORD, but not where it opens PATH,<br/>so the proxy keeps PATH closed, and how to write it if it is meant"]
+    W4 -->|"no"| T1{"tooLong: writes of the named and the unknown words?"}
+    T1 -->|"yes"| T2["allow N: TOO_LONG, this rule is too long for ksproxy to read for the proxy lock,<br/>so the proxy keeps PATH closed, and to write a command that needs it in a shorter rule"]
+    T1 -->|"no"| W6["holds of the path for each place of heldPlaces, the first that gives a text"]
+    W6 --> W7{"which path?"}
+    W7 -->|"a verb path"| W8["a verb of it among the verb runs, and unnamed"]
+    W7 -->|"secrets"| W9["no verb runs, or one that resourceVerb takes,<br/>and a resource run secret or secrets, any letter case, and unnamed"]
+    W7 -->|"tokens"| W10["create among the verb runs, token the first resource run,<br/>and token or else create unnamed"]
+    W8 --> W11{"found?"}
+    W9 --> W11
+    W10 --> W11
+    W11 -->|"yes"| W12["allow N: HELD, this rule holds WORD, but not as plain text that stands apart,<br/>so no command names it and the proxy keeps PATH closed, and how to write it"]
+    W11 -->|"no"| W13["no warning for this path"]
+```
+
+`heldPlaces` gives, for each top-level alternative of a regex rule (none for a word rule, and none for a pattern that `NO_READING` matches, in which the gate names nothing), the places where a held word would count: the verb runs, `pieceRuns` of the first piece of `alternativeItems` of the alternative after `spacesAsSeparators`, which makes a space written `\x20`, `\u0020`, a class of a space or a backslash and a space a backslash s, and the resource runs, `pieceRuns` with resource true of each piece that `resourceWords` gives for the pieces. `pieceText` makes a piece the text it matches, with `OPEN_PART` for each part that is not plain text.
+
+```mermaid
+flowchart TD
+    T1["pieceText of a piece"] --> T2{"the next part?"}
+    T2 -->|"a class, the opening of a group with its prefix, a closing bracket, a bar,<br/>a dot, a quantifier character, a caret or a dollar"| T3["OPEN_PART"]
+    T2 -->|"backslash x and two hex digits, or backslash u and four"| T4["the character they write"]
+    T2 -->|"backslash c and a letter, or a backslash before a letter or a digit"| T3
+    T2 -->|"a backslash before another character"| T5["that character"]
+    T2 -->|"another character"| T6["itself"]
+    U1["pieceRuns of a piece and resource, false by default"] --> U2["the runs of letters, digits and dashes of pieceText"]
+    U2 --> U3{"before the run: the start, OPEN_PART, a white space,<br/>or with resource a comma? And after it: the end, OPEN_PART,<br/>a white space, or with resource a comma, a dot or a slash?"}
+    U3 -->|"yes, both"| U4["the run is kept"]
+    U3 -->|"no"| U5["the run is dropped: it is part of a longer word"]
+    U4 --> U6["OK: the kept runs, in order"]
+    U5 --> U6
 ```
 
 ### openCluster
@@ -4509,7 +5340,7 @@ flowchart TD
     O5 --> O6{"ok?"}
     O6 -->|"no"| X3["FAIL: ssh tunnel: the ssh error, or the reason about the identity file"]
     O6 -->|"yes"| O6a["the tunnel is the host, the socket and the pid that openMaster gave, or null, never the identityFile or the options"]
-    O6a --> O7["spawn kubectl proxy with proxyArgs,<br/>output appended to kube-NAME.log in the session folder"]
+    O6a --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target,<br/>output appended to kube-NAME.log in the session folder"]
     O4 -->|"no"| O7
     O7 --> O8{"the child has a pid?"}
     O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin"]
@@ -4623,7 +5454,7 @@ The diagrams draw a double quote as a single quote. This is the exact short text
 
 ## src/kinds/local/folder.js
 
-Path checks for local targets: the wildcard and value checks (`wildcardProblem`, `plainValues`, `valueProblem`), path resolution (`realish`, `isInside`; `dropDataVolume` and `isCaseInsensitive` are imported from `src/paths.js`), the link check (`crossesPseudoFs`), the folder check (`localFolderProblem`) and what a session records and uses (`sessionProtected`, `protectedPaths`, `guardedPaths`, `localScope`, `cleanPath`) and the name check (`looksSecret`). The `paths` list of a target is checked here too (`isPath`, `covers`, `pathsOf`, `pathsProblem`, with the private `exists`, `partMatches` and `SEPARATORS`), so that `reviewProblem` can check it without an import loop; `src/kinds/local/scope.js` imports them.
+Path checks for local targets: the wildcard and value checks (`wildcardProblem`, `plainValues`, `valueProblem`, and `writtenProblem` for the words that a regex rule writes out), path resolution (`realish`, `isInside`; `dropDataVolume` and `isCaseInsensitive` are imported from `src/paths.js`), the link check (`crossesPseudoFs`), the folder check (`localFolderProblem`) and what a session records and uses (`sessionProtected`, `protectedPaths`, `guardedPaths`, `localScope`, `cleanPath`) and the name check (`looksSecret`). The `paths` list of a target is checked here too (`isPath`, `covers`, `pathsOf`, `pathsProblem`, with the private `exists`, `partMatches` and `SEPARATORS`), so that `reviewProblem` can check it without an import loop; `src/kinds/local/scope.js` imports them.
 
 ksproxy's own files are the root state folder, every project included (`rootStateDir`, never the `stateDir` of the session), and the config folder, every project file included, each as written and by its real path. `ownDirs` gives them to `localFolderProblem` and `sessionProtected`; `protectedPaths` gives them to `valueProblem`. A local target of one project therefore cannot reach the state of another project, of the default session or of its own project.
 
@@ -4643,6 +5474,37 @@ flowchart TD
     W7 -->|"no"| W8{"more args?"}
     W8 -->|"yes"| W2
     W8 -->|"no"| A1["ALLOW: null"]
+```
+
+`decideLocal` passes `wildcardProblem` the words that a rule does not name, as the star list.
+
+### writtenProblem
+
+The check of the words that a regex rule writes out. Such a word may hold any character but a control character and any name, so it skips the plain check and the secret-looking names, but the word and each value it can carry are checked as paths like any other word. A value that starts with `~` is refused first (short `home folder`): `valueProblem` would read `~/x` as a folder named `~` inside the folder, while a program may read it as the home folder. A value is not remembered in `scope.checked`, which holds the full checks. `writtenValues` gives the values: the word itself, for a word that starts with one `-` every tail from its third character on (as `argumentValues` of `src/kinds/local/scope.js`; it lives here, since scope.js imports this file), and for every word each part cut at `SEPARATORS` (`= : @ , + %`, as `isPath` cuts) and the text after each separator. An empty value is dropped; `.` stays, and is judged as the folder itself.
+
+```mermaid
+flowchart TD
+    G1["writtenProblem of words, target, env, scope"] --> G2["next value: writtenValues of each word in turn"]
+    G2 --> G2b{"starts with a tilde?"}
+    G2b -->|"yes"| R0["REFUSE: home folder, a program may read it as the home folder"]
+    G2b -->|"no"| G3["valueProblem with secretNames false"]
+    G3 --> G4{"a problem?"}
+    G4 -->|"yes"| R1["REFUSE: that problem"]
+    G4 -->|"no"| G5{"more values?"}
+    G5 -->|"yes"| G2
+    G5 -->|"no"| A1["ALLOW: null"]
+```
+
+```mermaid
+flowchart TD
+    V1["writtenValues of word"] --> V2["values: the word"]
+    V2 --> V3{"starts with one dash, not two?"}
+    V3 -->|"yes"| V4["add every tail from the third character on"]
+    V3 -->|"no"| V5["add every part of the word cut at SEPARATORS: = : @ , + %"]
+    V4 --> V5
+    V5 --> V7["add the text after each separator"]
+    V7 --> V8["drop the empty value: an empty part is not a path"]
+    V8 --> V6["the values, each once, the word first"]
 ```
 
 ### reviewProblem
@@ -4769,7 +5631,7 @@ flowchart TD
 
 #### valueProblem, examining the path and the protected places
 
-This diagram shows how the joined path is examined and then checked against the places that must stay out of reach.
+This diagram shows how the joined path is examined and then checked against the places that must stay out of reach. The fifth argument `secretNames` is true but for `writtenProblem`, which leaves out the last check, of the names that usually hold secrets.
 
 ```mermaid
 flowchart TD
@@ -4788,7 +5650,9 @@ flowchart TD
     V15 -->|"yes"| R6["REFUSE: outside the folder"]
     V15 -->|"no"| V16{"is, inside or contains a protect entry in scope.guarded, compared in lower case on every system?"}
     V16 -->|"yes"| R8["REFUSE: protected path"]
-    V16 -->|"no"| V17{"looksSecret is true for a segment of the simplified value as written, or for a segment of the real path relative to the real folder?"}
+    V16 -->|"no"| V16b{"secretNames is false?"}
+    V16b -->|"yes"| A1
+    V16b -->|"no"| V17{"looksSecret is true for a segment of the simplified value as written, or for a segment of the real path relative to the real folder?"}
     V17 -->|"yes"| R9["REFUSE: secret file"]
     V17 -->|"no"| A1["ALLOW: null"]
 ```
@@ -4928,7 +5792,7 @@ The diagrams draw a double quote as a single quote. This is the exact short text
 
 ## src/kinds/local/scope.js
 
-What the `programs` list of a local target adds to a call: the programs the owner lets run with any arguments inside `paths`. It holds which options are always refused, which arguments are paths, and which listed programs can act as the owner, for the warning. The path checks stay in `src/kinds/local/folder.js` and are reused as they are (`plainValues`, `valueProblem`, `isPath`, `pathsProblem`). `decideLocal` of `src/kinds/local/index.js` calls `programsOf`, `listedPathsProblem` for a listed rule and `programsProblem` for a listed program; `validate` uses `BARE_PROGRAM`, and `ruleWarnings` uses `actingPrograms`. `ACTING`, `OWN_G`, `actingName`, `longOption`, `optionRefused`, `sedProblem`, `pathProblem` and `SED_ADDRESS` are private to this file.
+What the `programs` list of a local target adds to a call: the programs the owner lets run with any arguments inside `paths`. It holds which options are refused when no rule allows the command, which arguments are paths, and which listed programs can act as the owner, for the warning. The path checks stay in `src/kinds/local/folder.js` and are reused as they are (`plainValues`, `valueProblem`, `isPath`, `pathsProblem`). `decideLocal` of `src/kinds/local/index.js` calls `programsOf`, `listedPathsProblem` for a listed rule and `programsProblem` for a listed program; `validate` uses `BARE_PROGRAM`, and `ruleWarnings` uses `actingPrograms`. `ACTING`, `OWN_G`, `actingName`, `longOption`, `optionRefused`, `sedProblem`, `pathProblem` and `SED_ADDRESS` are private to this file.
 
 No program is refused for being listed: the owner chose it. A program word given as a path (`./run.sh`, `/usr/bin/cat`) is never one of the names, since `BARE_PROGRAM`, letters, digits and `_ . + -` not starting with `-`, has no slash. The program is found on the clean `PATH` of the session, so a file in the folder never replaces it.
 
@@ -5142,9 +6006,9 @@ The exact text of each reason given to the agent, with PROGRAM, OPTION, SCRIPT, 
 
 | Short reason | Reason given to the agent |
 | --- | --- |
-| `option refused` | the option OPTION of PROGRAM can run other code or reach outside the paths, so it is always refused |
-| `remote archive` | the argument VALUE holds ":", which PROGRAM can read as a remote archive (HOST:FILE), so it is always refused |
-| `sed script refused` | a sed script read from a file cannot be checked, so -f and --file are always refused, or: the sed script SCRIPT runs a command, or writes or reads a file of its own, so it is always refused |
+| `option refused` | the option OPTION of PROGRAM can run other code or reach outside the paths: no rule of this target names it |
+| `remote archive` | the argument VALUE holds ":", which PROGRAM can read as a remote archive (HOST:FILE): no rule of this target names it |
+| `sed script refused` | a sed script read from a file cannot be checked, so -f and --file are refused: no rule of this target names it, or: the sed script SCRIPT runs a command, or writes or reads a file of its own: no rule of this target names it |
 | `not a plain path` | the argument VALUE is not a plain relative path: a path is made of letters, digits and _ . / - and does not start with / or - |
 | `outside paths` | the argument VALUE is outside the paths this target allows: PATHS, joined by a comma and a space (from `pathsProblem` of `src/kinds/local/folder.js`) |
 
@@ -5160,7 +6024,7 @@ The exact text of each reason given to the agent, with PROGRAM, OPTION, SCRIPT, 
 
 ## src/kinds/engines/http.js
 
-The http engine, shared by the custom `http` kind, `elasticsearch` and `rabbitmq`. It imports only `node:http`, `node:https`, `node:net`, `node:stream`, `node:zlib`, `src/allowlist.js`, `src/checks.js`, `src/text.js`, `jsonBodyForms`, `tooDeep` and `MAX_JSON_DEPTH` of `src/kinds/shared.js` and `streamConnector` of `src/kinds/engines/resp.js`, for a target behind a service tunnel. `readRequest` is the strict reader: every field of a request is hostile, and every refusal is an `AllowError` with a short text, thrown by `refuse`. The limits are `MAX_PATH_BYTES` 2048, `MAX_QUERY_NAMES` 50, a query name of at most 256 and a value of at most 2048 characters, and `MAX_BODY_BYTES` 65536. `METHODS` is GET, HEAD, POST, PUT, DELETE and PATCH, and `BODY_WORD` is the word `+body`. `PAGING_HINT`, `the API's own paging and filters (size, from, filter_path)`, is the `cutHint` of the kinds on this engine (see "The cut line, the end part and the hint" in the `src/tools.js` section). `isPlainObject` is an object that is not null and not an array; `describeChar` names a character as U+XXXX when it is not printable ASCII, else in double quotes.
+The http engine, shared by the custom `http` kind, `elasticsearch` and `rabbitmq`. It imports only `node:http`, `node:https`, `node:net`, `node:stream`, `node:zlib`, `src/allowlist.js`, `src/checks.js`, `src/text.js`, `jsonBodyForms`, `tooDeep` and `MAX_JSON_DEPTH` of `src/kinds/shared.js` and `streamConnector` of `src/kinds/engines/resp.js`, for a target behind a service tunnel. `readRequest` is the strict reader: every field of a request is hostile, and every refusal is an `AllowError` with a short text, thrown by `refuse`. The limits are `MAX_PATH_BYTES` 2048, `MAX_QUERY_NAMES` 50, a query name of at most 256 and a value of at most 2048 characters, and `MAX_BODY_BYTES` 65536. `METHODS` is GET, HEAD, POST, PUT, DELETE and PATCH, the methods that need no rule to name them, and `BODY_WORD` is the word `+body`. The reader checks the form only; the checks that a rule passes by naming what they test are in `requestRefusal`: a method outside `METHODS`, a body on GET or HEAD, and a query name of `METHOD_OVERRIDES`. A method is 1 to 20 letters, upper-cased by the reader and written in upper case in a rule; CONNECT is never one, as `node:http` opens a tunnel for it and gives no reply. `PAGING_HINT`, `the API's own paging and filters (size, from, filter_path)`, is the `cutHint` of the kinds on this engine (see "The cut line, the end part and the hint" in the `src/tools.js` section). `isPlainObject` is an object that is not null and not an array; `describeChar` names a character as U+XXXX when it is not printable ASCII, else in double quotes.
 
 ### readRequest, the fields and the method
 
@@ -5173,10 +6037,12 @@ flowchart TD
     Q3 -->|"no"| M1["readMethod"]
     M1 --> M2{"a string?"}
     M2 -->|"no"| R3["REFUSE: invalid method"]
-    M2 -->|"yes"| M3{"upper-cased, one of METHODS?"}
-    M3 -->|"no"| R4["REFUSE: method not allowed, naming it clipped to 20"]
-    M3 -->|"yes"| Q4["readPath with vhostSegment, the next two diagrams, then readQuery, then readBody with the method"]
-    Q4 --> Q5["OK: the upper-cased method, the segments, the query as name and value strings, the body as JSON text or undefined"]
+    M2 -->|"yes"| M4{"CONNECT in any case?"}
+    M4 -->|"yes"| R5["REFUSE: method not allowed, ksproxy never sends it, as it asks for a tunnel"]
+    M4 -->|"no"| M3{"1 to 20 letters, REQUEST_METHOD?"}
+    M3 -->|"no"| R4["REFUSE: method not allowed, naming it clipped to 20: a method is 1 to 20 letters,<br/>and one other than the six of METHODS needs a rule that names it"]
+    M3 -->|"yes"| Q4["readPath with vhostSegment, the next two diagrams, then readQuery, then readBody"]
+    Q4 --> Q5["OK: the upper-cased method, the segments, the query as name and value strings, the body as JSON text or undefined.<br/>requestRefusal decides later what a rule must name"]
 ```
 
 ### readPath, the shape
@@ -5244,22 +6110,20 @@ flowchart TD
     Q5 -->|"yes"| R2["REFUSE: query too large"]
     Q5 -->|"no"| Q6{"each name 1 to 256 characters without a control character?"}
     Q6 -->|"no"| R1
-    Q6 -->|"yes"| Q8{"the name in lower case one of METHOD_OVERRIDES: _method, x-http-method-override, x-method-override, x-http-method?"}
-    Q8 -->|"yes"| R3["REFUSE: method override refused, the name clipped to 40, a server may read it as another method"]
-    Q8 -->|"no"| V1["queryValue of each value"]
+    Q6 -->|"yes"| V1["queryValue of each value"]
     V1 --> V2{"a finite number or true or false?"}
     V2 -->|"yes"| V3["its text"]
     V2 -->|"no"| V4{"a string of at most 2048 characters without a control character?"}
     V4 -->|"no, not a string, or too long, or a control character"| R1
     V4 -->|"yes"| V3
-    V3 --> Q7["OK: name and value strings in the order given, encoded later by URLSearchParams, never matched by a rule, seen by a reviewer"]
+    V3 --> Q7["OK: name and value strings in the order given, encoded later by URLSearchParams, never matched by a rule, seen by a reviewer.<br/>A name of METHOD_OVERRIDES is for requestRefusal"]
 ```
 
 ### readBody
 
 ```mermaid
 flowchart TD
-    B1["readBody of body and method"] --> B2{"absent?"}
+    B1["readBody of body"] --> B2{"absent?"}
     B2 -->|"yes"| B3["OK: no body"]
     B2 -->|"no"| B4{"an object or an array, not null?"}
     B4 -->|"no"| R4["REFUSE: invalid body, must be a JSON object or array"]
@@ -5269,9 +6133,7 @@ flowchart TD
     B5 -->|"no"| R4
     B5 -->|"yes"| B6{"over MAX_BODY_BYTES, 64 KiB?"}
     B6 -->|"yes"| R5["REFUSE: body too large"]
-    B6 -->|"no"| B7{"the method GET or HEAD?"}
-    B7 -->|"yes"| R6["REFUSE: body not allowed"]
-    B7 -->|"no"| B8["OK: the JSON text that is sent"]
+    B6 -->|"no"| B8["OK: the JSON text that is sent, on any method: a body on GET or HEAD is for requestRefusal"]
 ```
 
 ### requestWords, reviewWords and segmentWord
@@ -5288,29 +6150,128 @@ flowchart TD
     G2 -->|"no"| G4["a slash and the segment as written: GET /_cat/indices gives GET, /_cat, /indices"]
 ```
 
-### splitRule and matchRequestRule
+### parseRule, splitRule, ruleProblem and ruleEndings
 
-This diagram shows how a rule becomes words and how it is tried.
+This diagram shows how a rule becomes words and names. A rule is `METHOD /path` and then its endings in any order: `+body` once, and any number of `+key:NAME` and `+query:NAME`. `+key:` and `+query:` take no part in the match; they only name a key of the body and a query name for the checks.
 
 ```mermaid
 flowchart TD
-    S1["splitRule of a rule and the options, vhostSegment off by default"] --> S2{"two words, or three with BODY_WORD last?"}
-    S2 -->|"no"| S0["null: not an http rule"]
-    S2 -->|"yes"| S3{"the method one of METHODS or a star, the path starting with a slash, no empty segment?"}
-    S3 -->|"no"| S0
-    S3 -->|"yes"| V1{"a segment exactly %2F or %2f, and vhostSegment off?"}
+    S1["parseRule of a rule and the options, vhostSegment off by default"] --> S2{"a method and a path: the method a star or 1 to 20 upper case letters, RULE_METHOD,<br/>the path starting with a slash, no empty segment, three dots only last?"}
+    S2 -->|"no"| S0["the empty object: not of the form"]
+    S2 -->|"yes"| V1{"a segment exactly %2F or %2f, and vhostSegment off?"}
     V1 -->|"yes"| S0
-    V1 -->|"no"| S6{"three dots only as the last segment, or not at all?"}
-    S6 -->|"no"| S0
-    S6 -->|"yes"| S4["ruleWord of each segment: a star stays a star, three dots stay three dots,<br/>backslash star becomes the literal word slash star, anything else segmentWord, logs-star and %2F included"]
-    S4 --> S5["OK: the words and whether the rule ends in BODY_WORD"]
-    M1["matchRequestRule of words, rule and the options"] --> M2{"isRegexRule?"}
-    M2 -->|"yes"| M3["matchRule: the pattern must match the words joined by single spaces, BODY_WORD included, at most 1000 characters"]
-    M2 -->|"no"| M4{"splitRule with the options gives null?"}
-    M4 -->|"yes"| M5["no match"]
+    V1 -->|"no"| E1{"each ending: +body, or +key:NAME or +query:NAME, NAME at most 256 characters?"}
+    E1 -->|"+body a second time"| P1["problem: +body is given twice"]
+    E1 -->|"another word"| P2["problem: the ending, clipped to 40, is not an ending of a rule, with the form of the endings"]
+    E1 -->|"yes"| E2{"a +key: ending without +body?"}
+    E2 -->|"yes"| P3["problem: a rule with +key:NAME must also end in +body, as the key is in the body"]
+    E2 -->|"no"| E3{"the method CONNECT?"}
+    E3 -->|"yes"| P4["problem: the method CONNECT cannot be sent"]
+    E3 -->|"no"| S4["ruleWord of each segment: a star, three dots, backslash star as the word slash star, else segmentWord"]
+    S4 --> S5["OK: the words, body, the keys and the queries"]
+    T1["splitRule of a rule and the options"] --> T2["parseRule: the split rule, or null when it has no words"]
+    U1["ruleProblem of a rule, form and the options"] --> U2["parseRule: null when it has words, else its problem, else form, the kind's text"]
+    W1["ruleEndings of a rule and the options"] --> W2{"no rule, null, or a regex rule?"}
+    W2 -->|"yes"| W3["no keys and no queries, NO_ENDINGS"]
+    W2 -->|"no"| W4["splitRule: the keys and queries of the rule that matched"]
+```
+
+### matchRequestNamed and matchRequestRule
+
+```mermaid
+flowchart TD
+    M1["matchRequestNamed of words, rule, the options and the way, 0 by default"] --> M2{"isRegexRule?"}
+    M2 -->|"yes"| M3["matchNamed of allowlist with the way: null when the pattern does not match the words joined by single spaces,<br/>BODY_WORD included, or has no such way, else for each word whether that way names it"]
+    M2 -->|"no"| M4{"splitRule with the options gives null, or the way is not 0?"}
+    M4 -->|"yes"| M5["null: no match"]
     M4 -->|"no"| M6{"the rule ends in BODY_WORD exactly when the words do?"}
     M6 -->|"no"| M5
-    M6 -->|"yes"| M7["matchRule of the words without BODY_WORD and the rule words: a star is one segment, the word /%2F included, three dots the rest"]
+    M6 -->|"yes"| M7["matchWords of the words without BODY_WORD and the rule words: a star is one segment, the word /%2F included, three dots the rest"]
+    M7 --> M8{"matched?"}
+    M8 -->|"no"| M5
+    M8 -->|"yes"| M9["OK: per word, true where a literal method or segment of the rule matched it, and for BODY_WORD"]
+    R1["matchRequestRule of words, rule and the options"] --> R2["matchRequestNamed is not null"]
+```
+
+### endingProblem and listed
+
+```mermaid
+flowchart TD
+    E1["endingProblem of the keys and queries of a split rule, and the names of the kind: key, keysText, queryNames"] --> E2{"a +key: name that key of the kind does not refuse?"}
+    E2 -->|"yes"| R1["the text: +key:NAME, clipped to 40, names nothing that is refused here, then keysText"]
+    E2 -->|"no"| E3{"a +query: name whose lower case is not in queryNames?"}
+    E3 -->|"yes"| R2["the text: +query:NAME names nothing that is refused here: a rule may name the query names, listed, in any letter case"]
+    E3 -->|"no"| O1["OK: null"]
+    L1["listed of two names or more"] --> L2["the names joined by commas, with and before the last"]
+```
+
+### decideRequest, NOT_NAMED, matchedEnding, toggle, toggledWays, bodyRefusal and toggledRefusal
+
+How the kinds on this engine decide. `checkOf` gives the check of `decideNamed` for a request, so that the same check can run on the request with its body toggled. A refusal that a rule can pass is made by `notNamed`: it gives `what` it refuses, and its reason ends in `NOT_NAMED`, `no rule of this target matches this request and names it`. The decision of `decideNamed` is never changed; only the reason of a refusal by a check may be.
+
+```mermaid
+flowchart TD
+    D1["decideRequest of the request, allow, checkOf and the options"] --> D2["decideNamed of requestWords, allow, the check of the request noting its first refusal and the rule it ran with,<br/>and matchRequestNamed with the options and the way, so every way of a regex rule is tried"]
+    D2 --> D3{"allowed, or unmatched?"}
+    D3 -->|"yes"| O1["OK: the decision as it is"]
+    D3 -->|"no, a check refused and no rule allowed"| B1["bodyRefusal"]
+    B1 -->|"a refusal"| O2["REFUSE: the body reason of bodyRefusal"]
+    B1 -->|"null"| N1{"the first refusal came from a rule that matched the request?"}
+    N1 -->|"yes, and it has no what: a closed refusal"| O1
+    N1 -->|"yes, with what"| E1["matchedEnding of the rule"]
+    E1 --> E2{"a regex rule?"}
+    E2 -->|"no"| O3["REFUSE: its short text, WHAT: the rule RULE matches this request and does not name it"]
+    E2 -->|"yes"| O5["REFUSE: its short text, WHAT: the rule RULE matches this request, but not in a way that names it"]
+    N1 -->|"no, no rule matched, or any"| T1["toggledRefusal"]
+    T1 -->|"a refusal"| O4["REFUSE: that refusal, ending in NOT_NAMED"]
+    T1 -->|"null"| O1
+```
+
+The refusal that `decideNamed` keeps is the first one of a rule that matched the request, so the text that names that rule is true. A regex rule may write the word in an alternative that did not match, or where it does not stand alone, so its text says only that no way of matching names it. With no rule matched, or with `"any"`, the check ran with no rule, and `NOT_NAMED` is true there. RULE is clipped to 64 characters.
+
+```mermaid
+flowchart TD
+    G1["toggle of a request"] --> G2["the request with an empty JSON body when it had none, and none when it had one"]
+    W1["toggledWays of the request, allow, the options and visit"] --> W2["for each rule in order, way 0, 1 and on: matchRequestNamed of the toggled words"]
+    W2 --> W3{"null, or the same names as the way before?"}
+    W3 -->|"yes"| W4["next rule, and null after the last"]
+    W3 -->|"no"| W5["visit of the rule, the names of the toggled request, and own:<br/>the same names for the request as sent, +body named when it has a body"]
+    W5 --> W6{"visit gave a result?"}
+    W6 -->|"yes"| W7["OK: that result"]
+    W6 -->|"no"| W2
+```
+
+```mermaid
+flowchart TD
+    B1["bodyRefusal of the request, allow, checkOf and the options"] --> B2{"allow a list?"}
+    B2 -->|"no, any"| O1["OK: null"]
+    B2 -->|"yes"| B3["toggledWays: the first way whose names pass the check of the toggled request,<br/>and whose own names pass the check of the request as sent"]
+    B3 --> B5{"such a way?"}
+    B5 -->|"no"| O1
+    B5 -->|"yes, no body was sent"| R1["REFUSE: body needed, a JSON body is needed: the rule RULE ends in +body, so it allows this request only with one"]
+    B5 -->|"yes, a body was sent"| R2["REFUSE: body not allowed, a body is not allowed: the rule RULE allows this request only without one, as it does not end in +body"]
+    T1["toggledRefusal of the request, allow, checkOf and the options"] --> T2{"allow a list?"}
+    T2 -->|"no, any"| O1
+    T2 -->|"yes"| T3["toggledWays: the first refusal with what of the check of the request as sent, under the own names of a way"]
+    T3 --> T4["OK: that refusal, or null"]
+```
+
+The rule in the text is clipped to 64 characters. None of these refusals has `unmatched`, so none reaches a reviewer, as the refusal it replaces did not. A request that no check refuses and no rule matches is `unmatched`, with the reason `not on the allowlist for this target`, as before, and never reaches these steps. `toggledRefusal` gives, for `["* /x +query:_method"]` and a `GET` with a body and `_method`, the body on `GET`, which is what keeps the request out under that rule.
+
+### requestRefusal and notNamed
+
+The checks of the reader that a rule passes by naming what they test. `named` is one boolean per word of `requestWords`, the method first and `+body` last; `decideNamed` passes all false for `"any"` and when no rule matched, so those decide as before the change. Each refusal is made by `notNamed`, with `what` for `decideRequest`.
+
+```mermaid
+flowchart TD
+    Q1["requestRefusal of the request, named and the endings of the rule"] --> Q2{"the method outside METHODS and not named?"}
+    Q2 -->|"yes"| R1["REFUSE: method not allowed, method M is not allowed: NOT_NAMED"]
+    Q2 -->|"no"| Q3{"a query name of METHOD_OVERRIDES in lower case, _method, x-http-method-override,<br/>x-method-override or x-http-method, that no +query: ending names with the exact name?"}
+    Q3 -->|"yes"| R2["REFUSE: method override refused, the name clipped to 40, a server may read it as another method: NOT_NAMED"]
+    Q3 -->|"no"| Q4{"a body on GET or HEAD, and the method or +body not named?"}
+    Q4 -->|"yes"| R3["REFUSE: body not allowed, a GET or HEAD request with a body is not allowed: NOT_NAMED"]
+    Q4 -->|"no"| Q5["OK: null"]
+    N1["notNamed of what and short"] --> N2["the reason WHAT: NOT_NAMED, the short text, and what"]
 ```
 
 ### validateBaseUrl and buildUrl
@@ -5673,7 +6634,7 @@ The custom `http` kind: a target the user writes in the inventory with a `baseUr
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, baseUrl, auth, description, allow, review"]
+    V1["validate of an entry"] --> V2["checkKeys: name, baseUrl, auth, description, allow, block, review"]
     V2 --> V3["validateBaseUrl at ENTRY: baseUrl, in the engine section"]
     V3 --> A1["checkAuth"]
     A1 --> A2{"auth absent?"}
@@ -5684,9 +6645,9 @@ flowchart TD
     A5 -->|"yes"| E2["ERROR: auth.headerName: must be letters, digits and dash, and not one of the headers ksproxy sets"]
     A5 -->|"no"| A6["checkSecretVariable of each variable at auth.FIELD, holding the token, the user name, the password or the header value"]
     A6 --> A7["the form's keys in a fixed order"]
-    A3 --> L1["checkAllow, then checkRules, then checkReview without programs"]
+    A3 --> L1["checkAllow, then checkRules, then checkHttpBlock with the example GET /api/search, see the http-block section,<br/>then checkReview without programs"]
     A7 --> L1
-    L1 --> L2["OK: kind http, name, baseUrl with a trailing slash, auth or null, description or empty, allow, review"]
+    L1 --> L2["OK: kind http, name, baseUrl with a trailing slash, auth or null, description or empty, allow, block, review"]
 ```
 
 ### checkRules
@@ -5695,8 +6656,8 @@ flowchart TD
 flowchart TD
     C1["checkRules of allow and where"] --> C2{"allow a list?"}
     C2 -->|"no, any"| C3["OK: nothing to check"]
-    C2 -->|"yes"| C4{"a word rule at index N for which splitRule gives null?"}
-    C4 -->|"yes"| E1["ERROR: allow index N: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body"]
+    C2 -->|"yes"| C4{"a word rule at index N for which ruleProblem with RULE_FORM gives a text,<br/>or else endingProblem of splitRule with OVERRIDE_ENDINGS of an http?"}
+    C4 -->|"yes"| E1["ERROR: allow index N: the text, RULE_FORM: an http rule is a method and a path, for example GET /api/search,<br/>and may end in +body to allow a JSON body and +query:NAME to name a query name, or the problem ruleProblem or endingProblem names"]
     C4 -->|"no, every word rule splits, regex rules were compiled by checkAllow"| C3
 ```
 
@@ -5706,9 +6667,12 @@ flowchart TD
 flowchart TD
     D1["decide of the target and the request"] --> D2["readRequest, in the engine section"]
     D2 -->|"throws"| R1["REFUSE: the reader's reason and short text"]
-    D2 --> D3["requestWords"]
-    D3 --> D4["decide of allowlist with the words, the target's allow and matchRequestRule"]
-    D4 --> D8["argv: reviewWords, the words with the query words after them"]
+    D2 --> B1["httpBlockRefusal of the request and the target's block list, see the http-block section"]
+    B1 -->|"a rule matches, is too slow, or the words are too long for a regex rule"| R3["REFUSE: blocked, the refusal as it is: blocked true, short blocked,<br/>no unmatched and no argv, so no reviewer is asked. No check and no rule is tried"]
+    B1 -->|"none"| D4["decideRequest of the request and the target's allow, in the engine section,<br/>with checkOf: requestRefusal of a request with the endings of the rule, ruleEndings"]
+    D4 --> D9{"refused by a check, so without unmatched?"}
+    D9 -->|"yes"| R2["REFUSE: the check's reason and short text, no argv, so no reviewer is asked"]
+    D9 -->|"no"| D8["argv: reviewWords, the words with the query words after them"]
     D8 --> D5{"allowed, or no body sent?"}
     D5 -->|"yes"| D6["OK: the decision with argv, for the reviewer when no rule matched"]
     D5 -->|"no, refused with a body"| D7["OK: the refusal with argv and notReviewed: a request with a body is not sent to the reviewer, who cannot see the body"]
@@ -5723,12 +6687,12 @@ flowchart TD
     P1["open of the target with its secrets"] --> P2{"authProblem gives a problem?"}
     P2 -->|"yes"| P3["FAIL: VAR holds a character that is not allowed, the target is skipped"]
     P2 -->|"no"| P4["OK: nothing to hold open"]
-    R1["record"] --> R2["kind, name, description, allow, baseUrl, auth with the variable names only, state up, review true when reviewed"]
+    R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>baseUrl, auth with the variable names only, state up, review true when reviewed"]
     H1["hint"] --> H2{"a description?"}
     H2 -->|"yes"| H3["the host of the base URL, a dash and the description"]
     H2 -->|"no"| H4["the host of the base URL"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
-    W1["ruleWarnings of a target, for start and check"] --> W2["allowWarnings of its allow list, then plainHttpWarnings of baseUrl at the field baseUrl, in the src/checks.js section"]
+    W1["ruleWarnings of a target, for start and check"] --> W2["httpRuleWarnings of the target, see the http-block section, then plainHttpWarnings of baseUrl at the field baseUrl, in the src/checks.js section"]
 ```
 
 ### doctor, tunnelTo and tunnelChecksCertificate
@@ -5759,16 +6723,16 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["tool http_request: nameKey target, detailKey request, detailShape object, the schema: target, method and path required, no other argument, method one of METHODS, query values string or number or boolean, body an object or an array, timeout_seconds an integer from 1 to 600, default 60"] --> T2["auditedDetail of the call: method clipped to 16 or null, path clipped to 512 or null,<br/>query from auditedQuery only when a query was given, body true when one was given. Never the body or a header"]
+    T1["tool http_request: nameKey target, detailKey request, detailShape object, the schema: target, method and path required, no other argument, method 1 to 20 letters, query values string or number or boolean, body an object or an array, timeout_seconds an integer from 1 to 600, default 60"] --> T2["auditedDetail of the call: method clipped to 20 or null, path clipped to 512 or null,<br/>query from auditedQuery only when a query was given, body true when one was given. Never the body or a header"]
     T1 --> T3{"detailText of a recorded request: method and path strings?"}
     T3 -->|"yes"| T4["METHOD PATH, then a question mark and the query when it is a string that is not empty, then +body when a body was sent"]
     T3 -->|"no"| T5["(invalid)"]
     C1["checkInput of the words of ksproxy check"] --> C2{"more than a method and a path?"}
     C2 -->|"no"| C3["method and path"]
     C2 -->|"yes"| C4["the rest as body: an empty object when it is +body, else the words as text, which the reader refuses"]
-    N1["agentSection"] --> N2["the heading with the description, the tool with the target name, the allowed requests by describeAllow"]
+    N1["agentSection"] --> N2["the heading with the description, the tool with the target name, the allowed requests by describeAllow,<br/>then blockLines: the blocked requests when the block list is not empty"]
     N2 --> N3{"allow is a list?"}
-    N3 -->|"yes"| N4["how a rule matches, and that the query is not checked against the rules"]
+    N3 -->|"yes"| N4["how a rule matches, endingsNote of OVERRIDE_NAMES_NOTE, and that the query is not checked against the rules"]
     N3 -->|"no"| N5["no rule note"]
     N4 --> N6["no headers, no redirects, QUERY_NOTE, what the reply holds, then REVIEWED when reviewed. The base URL is not shown"]
     N5 --> N6
@@ -5784,7 +6748,9 @@ flowchart TD
     A2 -->|"yes"| A4["each name with its value as text when it is a string, a number or a boolean, else (invalid)"]
     A4 --> A5["URLSearchParams of the pairs, the encoded query as it would be sent, clipped to 1024 characters"]
     A5 --> A6["OK: the text the audit entry keeps under query"]
-    Q1["QUERY_NOTE"] --> Q2["the agent note, shared with httpServiceKind: the four method override names are refused in any letter case, and a reviewer and the log see the query"]
+    Q1["QUERY_NOTE"] --> Q2["the agent note, shared with httpServiceKind: the four method override names are refused in any letter case<br/>unless a rule names the exact name with +query:NAME, and a reviewer and the log see the query"]
+    N1["endingsNote of a sentence"] --> N2["the agent note on the endings, shared with httpServiceKind: +body, then the sentence of the kind on +key:NAME and +query:NAME,<br/>then that another method or a body on GET or HEAD needs a rule that names the method"]
+    V1["OVERRIDE_NAMES_NOTE and OVERRIDE_ENDINGS of a word"] --> V2["for http and rabbitmq: +query:NAME names a method override name, METHOD_OVERRIDES,<br/>and no body key is refused, so the key test of OVERRIDE_ENDINGS is always false,<br/>and its formText offers only +query:NAME for the text of a rule that is not of the form"]
 ```
 
 ## src/kinds/http/reach.js
@@ -9167,7 +10133,7 @@ flowchart TD
     C5 -->|"yes"| C6["noSessionText of env, see below, isError unless the tool is list_targets"]
     C5 -->|"no"| C7{"list_targets?"}
     C7 -->|"yes"| C8["listTargets: audit an entry with event list, and from and client when there is an origin,<br/>a failed write is reported on stderr"]
-    C8 --> C9["OK: JSON with startedAt and each target's kind, name, description, state from targetState, allow, review true<br/>for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
+    C8 --> C9["OK: JSON with startedAt and each target's kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
     C7 -->|"no"| C10{"isPlainObject: args an object, not null and not an array?"}
     C10 -->|"no"| C11["invalid arguments: expected an object, isError"]
     C10 -->|"yes"| C12["execTool with the origin and the signal, next diagrams"]
@@ -10448,6 +11414,76 @@ flowchart TD
 
 The signal fires at the call's time limit and when the session stops: `run` kills the process group at once and the folder is removed when `run` returns. A folder that a killed `start` left behind is removed by `reapStale` of the command kind at the next start.
 
+## src/kinds/command/block-words.js
+
+The warnings of a block rule that surely never matches, for the `command` and `kafka` kinds. The words of a command of these kinds hold no empty word, no tab, no line break and no control character, and a regex rule sees them joined by single spaces. `neverBlocksText` gives a text only where that is sure: for a regex rule it reads the pattern (it compiles), looks only at what every match goes through (no top-level alternative, no class, no optional part, no lookaround) and says the first fault in the order a space at the start, a space at the end, two spaces in a row, a tab, a line break. Every such text ends with ' (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)', because `blockRefusal` of `src/block.js` refuses such a command for every regex rule. It imports `MAX_REGEX_INPUT`, `isRegexRule` and `regexSource` from `src/allowlist.js` and nothing from a kind.
+
+### quantifier and patternTree
+
+```mermaid
+flowchart TD
+    Q1["quantifier of the text at a place"] --> Q2{"braces, a star, a question mark or a plus?"}
+    Q2 -->|"braces"| Q3["its length, the least count is the first number"]
+    Q2 -->|"star or question mark"| Q4["length 1, least 0"]
+    Q2 -->|"plus"| Q5["length 1, least 1"]
+    Q2 -->|"none"| Q6["length 0, least 1"]
+    Q3 --> Q7["a question mark after it makes it lazy: one more character of length"]
+    Q4 --> Q7
+    Q5 --> Q7
+    P1["patternTree of the source"] --> P2["read alternatives until the closing bracket of the group"]
+    P2 --> P3{"the next character?"}
+    P3 -->|"a bar"| P4["a new alternative"]
+    P3 -->|"an opening bracket"| P5["a group: its opener, a lookaround or not, and its own alternatives"]
+    P3 -->|"a square bracket"| P6["a class: kind other"]
+    P3 -->|"a backslash"| P7["a literal for t, n, r or a sign that is not a letter or a digit, else other"]
+    P3 -->|"any other"| P8["an anchor for ^ and $, other for a dot, else a literal"]
+    P5 --> P9["quantifier after the item: its least count is kept as min"]
+    P6 --> P9
+    P7 --> P9
+    P8 --> P9
+```
+
+### requiredRuns, isChar, isSpace and edgeItem
+
+```mermaid
+flowchart TD
+    R1["requiredRuns of the alternatives"] --> R2{"exactly one alternative?"}
+    R2 -->|"no"| R3["the runs found so far: a pattern with a choice is not judged"]
+    R2 -->|"yes"| R4["that alternative is a run, then again for each plain group that must match once"]
+    C1["isChar of an item and a test"] --> C2{"a literal that must match at least once, and the test holds for its character?"}
+    C2 -->|"yes"| C3["true"]
+    C2 -->|"no"| C4["false"]
+    S1["isSpace of an item"] --> S2["isChar with the space"]
+    E1["edgeItem of the items and which end"] --> E2["the items without anchors, the first or the last"]
+    E2 --> E3{"a plain group that must match once, with one alternative?"}
+    E3 -->|"yes"| E4["edgeItem of that alternative"]
+    E3 -->|"no"| E5["the item"]
+```
+
+### neverMatchesReason, ruleWords and neverBlocksText
+
+```mermaid
+flowchart TD
+    M1["neverMatchesReason of the source"] --> M2["requiredRuns of patternTree"]
+    M2 --> M3{"the first item of the first run is a space?"}
+    M3 -->|"yes"| M4["text: starts with a space"]
+    M3 -->|"no"| M5{"the last item is a space?"}
+    M5 -->|"yes"| M6["text: ends with a space"]
+    M5 -->|"no"| M7{"a space with least count 2 or more, or two spaces in a row, in a run?"}
+    M7 -->|"yes"| M8["text: two spaces in a row"]
+    M7 -->|"no"| M9{"a tab in a run?"}
+    M9 -->|"yes"| M10["text: a tab"]
+    M9 -->|"no"| M11{"a line break or a carriage return in a run?"}
+    M11 -->|"yes"| M12["text: a line break"]
+    M11 -->|"no"| M13["null"]
+    W1["ruleWords of a word rule"] --> W2["the trimmed rule cut on white space"]
+    T1["neverBlocksText of a rule"] --> T2{"a regex rule?"}
+    T2 -->|"yes"| T3["neverMatchesReason of its source, with the sentence about 1000 characters added"]
+    T2 -->|"no"| T4{"a word with a control character?"}
+    T4 -->|"yes"| T5["text: this rule never blocks anything, it holds a control character, and a command with a control character is refused"]
+    T4 -->|"no"| T6["null"]
+```
+
 ## src/kinds/command/index.js
 
 The custom `command` kind: one client program the user names in the inventory, with fixed arguments, secrets in the child's environment and an allow list. It is brokered: `perform` runs the program through `runClient`. Its names are `command` for the key, the flag and the word, `cmd` for the label; its tool is `command_exec` with `command` as a string. The `mcp` kind checks and finds the program of a local MCP server the same way: it imports `checkProgram`, `resolveProgram` and `LOADER_PREFIXES` (`LD_` and `DYLD_`, the names of variables that change how programs are loaded, refused in `env`).
@@ -10456,7 +11492,7 @@ The custom `command` kind: one client program the user names in the inventory, w
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, program, args, env, description, allow, review"]
+    V1["validate of an entry"] --> V2["checkKeys: name, program, args, env, description, allow, block, review"]
     V2 --> P1["checkProgram"]
     P1 --> P2{"a string of at most 1024 bytes without control characters?"}
     P2 -->|"no"| E1["ERROR: program: must be an absolute path, a path that starts with ~/,<br/>or a program name of letters, digits and _ . + - that is looked up on PATH"]
@@ -10498,13 +11534,14 @@ flowchart TD
     L2 -->|"yes"| E4["ERROR: allow: any is not supported for command targets, list the commands"]
     L2 -->|"no"| L3["checkAllow without any: absent is empty, rules are checked and regex rules compiled"]
     L3 --> LA["each regex rule: see checkCommandAllow, lookarounds"]
-    LA --> L4["checkReview without programs"]
-    L4 --> L5["OK: kind command, name, program, args, env as child to source names, description or empty, allow, review"]
+    LA --> LB["checkBlock of the entry: an empty list when block is absent, else each rule checked like an allow rule, a regex rule with a lookaround is fine"]
+    LB --> L4["checkReview without programs"]
+    L4 --> L5["OK: kind command, name, program, args, env as child to source names, description or empty, allow, block, review"]
 ```
 
 ### checkCommandAllow, lookarounds
 
-`writtenInPattern` would count a flag that the owner wrote inside a lookaround, such as `(?!--force)`, as written by the rule, and so allow it elsewhere. A regex rule with a lookaround is therefore an inventory error on a command target. The kafka kind uses `matchCommandRule` too, and refuses the same rules in `checkKafkaAllow` with this `hasLookaround`.
+A lookaround, such as `(?!--force)`, can let a flag through or stop it without matching it, so ksproxy could not tell which options such a rule allows. A regex rule with a lookaround is therefore an inventory error on a command target. (`writtenInPattern` of `src/allowlist.js` does not count a word inside a lookaround as written either.) The kafka kind matches with `matchNamedFlags` too, and refuses the same rules in `checkKafkaAllow` with this `hasLookaround`.
 
 ```mermaid
 flowchart TD
@@ -10548,61 +11585,41 @@ flowchart TD
 
 ### decide: decideCommand
 
-```mermaid
-flowchart TD
-    D1["decideCommand of the target and the command"] --> D2["tokenizeSshCommand: plain words only"]
-    D2 -->|"throws"| R1["REFUSE: the tokenizer's reason and short text, for example character X not allowed, starts with -, empty command"]
-    D2 --> D3{"a word that starts with - and equals one of the target's fixed arguments?"}
-    D3 -->|"yes"| R2["REFUSE: WORD repeats an option the user fixed for this target, short: repeats a fixed option, never reviewed"]
-    D3 -->|"no"| D4["decide of allowlist with the words, the target's allow and matchCommandRule"]
-    D4 --> D5["OK: the decision with the words as argv: allowed with its rule, or not on allowlist, unmatched, for the reviewer"]
-```
-
-### matchCommandRule and writtenInPattern
-
-A regex rule cannot allow a word that starts with `-` unless the pattern writes that word whole, so that a flag is always the user's own text, as for word rules.
+The words are the words that the agent gives: the program and the fixed arguments come before them and are not among them. The block list is tried right after the words exist, so that a blocked command gets the block text whatever else is wrong with it; the shape refusals of `splitCommand` come before it. A word that a rule names may hold any character but a control character, may be a first word with `-`, and may repeat a fixed option. A word that no rule names is judged as before. The program gets the words as a list of arguments, without a shell.
 
 ```mermaid
 flowchart TD
-    M1["matchCommandRule of the words and one rule"] --> M2["matchRuleDetail: a star never matches a word that starts with -"]
-    M2 --> M3{"no match?"}
-    M3 -->|"yes"| M4["false"]
-    M3 -->|"no"| M5{"a regex rule?"}
-    M5 -->|"no"| M6{"every word that ... took is not starting with -?"}
-    M6 -->|"yes"| M7["true"]
-    M6 -->|"no"| M4
-    M5 -->|"yes"| M8{"each word that starts with - is writtenInPattern of the pattern?"}
-    M8 -->|"yes"| M7
-    M8 -->|"no"| M4
-    W1["writtenInPattern of word and pattern"] --> W0["skippableGroups of the pattern"]
-    W0 --> W2{"an occurrence of the word in the pattern text?"}
-    W2 -->|"no more"| W3["false"]
-    W2 -->|"yes"| WS{"inside a group of skippableGroups?"}
-    WS -->|"yes, the match may skip it"| W2
-    WS -->|"no"| W4{"before it: the start, a space, an open bracket, the group opener ?:, a bar or a caret?"}
-    W4 -->|"no"| W2
-    W4 -->|"yes"| W5{"after it: the end, a space, a close bracket, a bar or a dollar?"}
-    W5 -->|"no"| W2
-    W5 -->|"yes"| W6["true"]
+    D1["decideCommand of the target and the command"] --> D2["splitCommand: length, empty, control characters"]
+    D2 -->|"throws"| R1["REFUSE: its reason and short text, for example character U+000A not allowed, empty command"]
+    D2 --> B1["blockRefusal of the words and the block list, the plain word matcher of the base"]
+    B1 -->|"a rule matches, or is slow, or the words are over 1000 characters for a regex rule"| B2["REFUSE: blocked true, no unmatched, short text blocked, never reviewed"]
+    B1 -->|"none"| D3["decideNamed of the words, allow, check and matchNamedFlags"]
+    D3 --> D4["check: plainWordsRefusal for the words not named, then repeatedRefusal"]
+    D4 --> D5["withArgv: the words as argv when allowed or unmatched, for the reviewer"]
+    D5 --> D6["OK: the decision. A refusal of check is fixed, never reviewed"]
 ```
 
-A flag inside a group that a quantifier allows zero times, such as `(?: --force){0}` or `( --json)?`, may be skipped by the match while another part of the pattern takes the agent's word, so it does not count as written. An optional flag is written as two alternatives instead: `regex(stats|stats --json)`.
+### matchNamedFlags, repeatedRefusal and withArgv
 
 ```mermaid
 flowchart TD
-    G1["skippableGroups of the pattern: a stack of open brackets, each character in turn"] --> G2{"what is it?"}
-    G2 -->|"a backslash"| G3["skip it and the character after it"]
-    G2 -->|"an open square bracket"| G4["skip the class to its closing square bracket that is not escaped"]
-    G2 -->|"an open bracket"| G5["push its place"]
-    G2 -->|"a close bracket, which closes a group as the rule compiled"| G6{"ZERO_TIMES right after it: a question mark, a star, or a brace whose least count is 0?"}
-    G6 -->|"yes"| G7["the span from the last open bracket to here is skippable"]
-    G6 -->|"no"| G8["pop the open bracket only"]
-    G3 --> G9["the spans when the pattern ends"]
-    G4 --> G9
-    G5 --> G9
-    G7 --> G9
-    G8 --> G9
+    M1["matchNamedFlags of the words, one rule and a way number"] --> M7["the ways of matchNamed in order, 0, 1, and so on, until it gives null"]
+    M7 --> M4{"a way in which each word that starts with - is named by the way,<br/>or, for a regex rule, written whole: writtenInPattern, the test of main?"}
+    M4 -->|"yes, and it is the one of number way among them"| M5["what that way names, unchanged"]
+    M4 -->|"no more ways, or no match at all"| M3["null: no match"]
+    P1["repeatedRefusal of the target, the words and named"] --> P2{"a word not named that starts with - and equals a fixed argument?"}
+    P2 -->|"yes"| R1["REFUSE: WORD repeats an option the user fixed for this target, no rule of this target names it,<br/>short: repeats a fixed option"]
+    P2 -->|"no"| P3["null"]
+    W1["withArgv of a decision and the words"] --> W2{"allowed, or unmatched?"}
+    W2 -->|"yes"| W3["the decision with argv"]
+    W2 -->|"no"| W4["the decision as it is"]
 ```
+
+### A flag in a regex rule
+
+A regex rule allows a word that starts with `-` when the pattern writes it whole, `writtenInPattern`, the test of main, or when the way of naming of `matchNamed` names it (`matchNamedFlags`). A way counts when each such word passes one of the two; the vector given is that of the way, so the checks that main made whatever the rules (a repeated fixed option) open only for a word that the way names, never by the text test alone.
+
+`matchNamed` and the helpers it needs live in `src/allowlist.js`: see its diagrams there. A flag inside a group that the match may skip, such as `( --json)?`, is not written whole but is named when the match used the group, so `regex(stats( --json)?)` allows `stats --json`. A flag that the pattern writes whole passes wherever it stands, as on main: `regex(r -x \S+|r \S+ -y)` allows `r -x -y`. A flag that only `.*` or `\S+` matched and that the pattern writes nowhere is refused, and so is a flag that touches an open part of the pattern, as in `regex(r -x.*)`: it is neither written whole nor named, since `matchNamed` names only a word that stands alone. A word rule needs no text test: `*` and `...` never take a flag. A pattern with a lookaround, `\b`, `\B`, a backreference or a group whose flags turn on `m` names nothing, so it allows only the flags it writes whole. A flag may be written with its regex characters escaped: `regex(run --tag=v1\.2)` allows `run --tag=v1.2`.
 
 ### The session: secrets, reapStale, openingMessage, open, record, forCheck and hint
 
@@ -10618,7 +11635,7 @@ flowchart TD
     P2 --> P3{"an error?"}
     P3 -->|"yes"| P4["FAIL: the error, the target is skipped"]
     P3 -->|"no"| P5["OK: the absolute program as an extra"]
-    R1["record"] --> R2["kind, name, description, allow, the resolved program, args, env with names only, state up, review true when reviewed"]
+    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, the resolved program, args, env with names only, state up, review true when reviewed"]
     C1["forCheck"] --> C2{"resolveProgram gives an error?"}
     C2 -->|"yes"| C3["refusal: the error"]
     C2 -->|"no"| C4["the target with the resolved program"]
@@ -10627,6 +11644,28 @@ flowchart TD
     H2 -->|"no"| H4["the program"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
 ```
+
+### ruleWarnings, neverBlocks and blockIndex
+
+```mermaid
+flowchart TD
+    W1["ruleWarnings of the target, at start and check"] --> W2["blockWarnings of allow and block: the slow block rules, then the dead allow rules"]
+    W2 --> W3["neverBlocks of the target"]
+    W3 --> W4["the slow and never warnings sorted by the number of the block rule, first"]
+    W4 --> W5["allowWarnings of allow: slow patterns of allow"]
+    W5 --> W6["the dead allow warnings, last"]
+    N1["neverBlocks of the target"] --> N2["the names: program and its last path part. written: the first words of the word rules of allow"]
+    N2 --> N3["for each block rule N"]
+    N3 --> N4["neverBlocksText of the rule"]
+    N4 -->|"a text"| N7["block N: the text"]
+    N4 -->|"null"| N5{"a word rule whose first word is one of the names and no word rule of allow starts with it?"}
+    N5 -->|"yes"| N6["text: the first word is the name of the program, the words come after the program and its fixed arguments, so the rule only sees a command whose first word is that name"]
+    N6 --> N7
+    N5 -->|"no"| N8["no warning"]
+    X1["blockIndex of a warning"] --> X2["the number N of the text block N"]
+```
+
+The words of a command do not hold the program or its fixed arguments, so a rule that starts with the program name only sees a command whose first word is that name. That is true whatever the rules are, and it can be what the owner wants when the program takes its own name as a word, which a word rule of `allow` that starts with it shows: then there is no warning. A target without `block` gets `allowWarnings` and nothing else, as before.
 
 ### doctor
 
@@ -10648,7 +11687,7 @@ flowchart TD
     P3 --> P4["OK: its result. answerCall hides every secret value in it before the cut"]
     T1["tool command_exec: nameKey target, detailKey command, a string"] --> T2["toolBullet: command_exec with target, command and timeout_seconds, run one allowlisted command of a command target"]
     N1["agentSection"] --> N2["the heading with the target name, then a dash and the description only when there is one, the tool with the target name, the program and fixed arguments are not shown"]
-    N2 --> N3["the allowed commands by describeAllow, plain words only and no shell, wildcards never match a word that starts with -, a flag only where a rule writes it or the reviewer approves a call that no rule matches,<br/>a repeated fixed option is refused, an empty folder and a small environment, the output limit,<br/>ksproxy does not know the program"]
+    N2 --> N3["the allowed commands by describeAllow, one line Blocked commands: the rules joined by a semicolon, refused whatever is allowed and never sent to a reviewer, only when block is not empty, PLAIN_WORDS: plain words unless a rule writes the word, no shell,<br/>wildcards never match a word that starts with -, a flag only where a rule writes it or the reviewer approves a call that no rule matches,<br/>a repeated fixed option is refused unless a rule writes it, an empty folder and a small environment, the output limit,<br/>ksproxy does not know the program"]
     N3 --> N4{"reviewed?"}
     N4 -->|"yes"| N5["REVIEWED"]
     N4 -->|"no"| N6["nothing more"]
@@ -10658,7 +11697,7 @@ flowchart TD
 
 | Short reason | Where |
 | --- | --- |
-| `repeats a fixed option` | `decideCommand`: a word that starts with `-` equals one of the target's fixed arguments |
+| `repeats a fixed option` | `repeatedRefusal`: a word that no rule names starts with `-` and equals one of the target's fixed arguments |
 
 ## src/kinds/engines/doctor.js
 
@@ -10728,7 +11767,7 @@ flowchart TD
 
 ## src/kinds/engines/http-service.js
 
-What the two brokered kinds `elasticsearch` and `rabbitmq` share. A kind gives its names, its sample, its notes and one function, `fixedRefusal`; `httpServiceKind` builds the kind object from them and everything else is common. It imports the http engine for the reader, the words, the matching, the auth helpers and `send`, and the custom `http` kind only for `checkInput` and the audit functions of the tool, which are the same for every kind that takes a method and a path. The inventory field for the address is `url`, and the validated target keeps it as `baseUrl`, as the engine knows it. `plainSegment` is the way a fixed refusal reads a path segment: percent-encodings decoded and lower case, so that `_b%75lk` and `_BULK` are `_bulk`.
+What the two brokered kinds `elasticsearch` and `rabbitmq` share. A kind gives its names, its sample, its notes and one function, `fixedRefusal`, built on `firstRefusal`; `httpServiceKind` builds the kind object from them and everything else is common. It imports the http engine for the reader, the words, the matching, the auth helpers and `send`, and the custom `http` kind only for `checkInput` and the audit functions of the tool, which are the same for every kind that takes a method and a path. The inventory field for the address is `url`, and the validated target keeps it as `baseUrl`, as the engine knows it. `plainSegment` is the way a fixed refusal reads a path segment: percent-encodings decoded and lower case, so that `_b%75lk` and `_BULK` are `_bulk`.
 
 ### readAuth, engineAuth, headersOf and authText
 
@@ -10764,34 +11803,50 @@ flowchart TD
 flowchart TD
     C1["checkRules of allow, where, the example rule and pathOptions"] --> C2{"allow a list?"}
     C2 -->|"no, any"| C3["OK: nothing to check"]
-    C2 -->|"yes"| C4{"a word rule at index N for which splitRule with pathOptions gives null?"}
-    C4 -->|"yes"| E1["ERROR: WHERE: allow index N: a rule is a method and a path, for example EXAMPLE, and may end in +body to allow a JSON body"]
+    C2 -->|"yes"| C4{"a word rule at index N for which ruleProblem with the form text and pathOptions gives a text,<br/>or else endingProblem of splitRule with the endings of the spec?"}
+    C4 -->|"yes"| E1["ERROR: WHERE: allow index N: the problem, or a rule is a method and a path, for example EXAMPLE,<br/>and may end in +body to allow a JSON body, then the formText of the endings of the spec:<br/>+key:NAME and +query:NAME for elasticsearch, +query:NAME only for rabbitmq"]
     C4 -->|"no, regex rules were compiled by checkAllow"| C3
     P1["plainSegment of a segment"] --> P2["each percent and two hex digits becomes that character, then lower case"]
     P2 --> P3["OK: _b%75lk and _BULK both give _bulk, so an encoding cannot hide a word from a fixed refusal,<br/>and %2F gives a lone slash, which is no word a fixed refusal looks for"]
 ```
 
+### fixedItem, passes and firstRefusal
+
+A kind lists its fixed refusals as items of `fixedItem`: what is refused, the short text, the words of the request it tests (indexes into `requestWords`, 0 the method, i + 1 the segment i), and the body key or the query name it tests; `closed` when no rule can pass it. A rule passes an item only when it names every word, key and name the item tests.
+
+```mermaid
+flowchart TD
+    F1["firstRefusal of the items, the kind's word, named and the endings, none named by default"] --> F2["the items in order"]
+    F2 --> P1{"passes: not closed, tests at least one thing, every tested word named,<br/>the key in the +key: names and the query name in the +query: names, each exact?"}
+    P1 -->|"yes"| F3["next item"]
+    F3 --> F2
+    P1 -->|"no"| F4{"closed?"}
+    F4 -->|"yes"| R1["REFUSE: WHAT is refused for every WORD target, whatever the rules say."]
+    F4 -->|"no"| R2["REFUSE: notNamed of WHAT is not allowed here, NOT_NAMED at the end,<br/>which decideRequest may end with the rule that matched"]
+    F2 -->|"none left"| O1["OK: null"]
+```
+
 ### httpServiceKind, validate
 
-`pathOptions` is `vhostSegment` true only when the spec sets `vhostSegment` to true, as `rabbitmq` does; `elasticsearch` does not, so its reader and its rules are those of the custom `http` kind. `matchKindRule` is `matchRequestRule` with `pathOptions`.
+`pathOptions` is `vhostSegment` true only when the spec sets `vhostSegment` to true, as `rabbitmq` does; `elasticsearch` does not, so its reader and its rules are those of the custom `http` kind. `decide` passes `pathOptions` to `decideRequest`, so a rule is matched with them. The spec also gives `endings`, what a `+key:` and a `+query:` ending may name for `endingProblem`, and `endingsNote`, the same for the agent.
 
 ```mermaid
 flowchart TD
     K1["httpServiceKind of spec"] --> K2{"spec.vhostSegment is true?"}
     K2 -->|"yes, rabbitmq"| K3["pathOptions: vhostSegment on, for the reader, the rules and the matching"]
     K2 -->|"no, elasticsearch"| K4["pathOptions: vhostSegment off, the reader and the rules as for the http kind"]
-    V1["validate of an entry"] --> V2["checkKeys: name, url, userEnv, passwordEnv, description, allow, review, and apiKeyEnv only when the kind has apiKey"]
+    V1["validate of an entry"] --> V2["checkKeys: name, url, userEnv, passwordEnv, description, allow, block, review, and apiKeyEnv only when the kind has apiKey"]
     V2 --> V3["validateBaseUrl of url at WHERE: url, in the engine section"]
     V3 --> V4["readAuth"]
-    V4 --> V5["checkAllow, then checkRules with the kind's example and pathOptions, then checkReview without programs"]
-    V5 --> V6["OK: the kind, name, baseUrl with a trailing slash, auth or null, description or empty, allow, review"]
+    V4 --> V5["checkAllow, then checkRules with the kind's example and pathOptions, then checkHttpBlock with the same,<br/>see the http-block section, then checkReview without programs"]
+    V5 --> V6["OK: the kind, name, baseUrl with a trailing slash, auth or null, description or empty, allow, block, review"]
     S1["secrets of a target"] --> S2["authSecrets of engineAuth of its auth, in the engine section"]
     N1["openingMessage"] --> N2["the base URL, a comma, then authText"]
-    X1["ruleWarnings of a target, for start and check"] --> X2["allowWarnings of its allow list, then plainHttpWarnings of baseUrl at the field url, in the src/checks.js section"]
+    X1["ruleWarnings of a target, for start and check"] --> X2["httpRuleWarnings of the target and pathOptions, see the http-block section,<br/>then plainHttpWarnings of baseUrl at the field url, in the src/checks.js section"]
     O1["open of the target with its secrets"] --> O2{"authProblem of engineAuth gives a problem?"}
     O2 -->|"yes"| O3["FAIL: VAR holds a character that is not allowed, the target is skipped"]
     O2 -->|"no"| O4["OK: nothing to hold open"]
-    R1["record"] --> R2["kind, name, description, allow, baseUrl, auth with the variable names only, state up, review true when reviewed"]
+    R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>baseUrl, auth with the variable names only, state up, review true when reviewed"]
     H1["hint"] --> H2["the host of the base URL, and a dash and the description when there is one"]
     U1["tunnelTo of a target"] --> U2["urlAddress of baseUrl, in the engine section: host and port, 80 or 443 when none is written"]
     C1["tunnelChecksCertificate of a target"] --> C2{"baseUrl is https?"}
@@ -10806,10 +11861,13 @@ flowchart TD
 flowchart TD
     D1["decide of the target and the request"] --> D2["readRequest with pathOptions, in the engine section"]
     D2 -->|"throws"| R1["REFUSE: the reader's reason and short text"]
-    D2 --> D3["fixedRefusal of the kind on the request"]
-    D3 -->|"a refusal"| R2["REFUSE: its reason and short text, no unmatched flag, so no reviewer is asked, whatever the rules and the target say"]
-    D3 -->|"null"| D4["requestWords, then decide of allowlist with the target's allow and matchKindRule"]
-    D4 --> D8["argv: reviewWords, the words with the query words after them"]
+    D2 --> B1["httpBlockRefusal of the request, the target's block list and pathOptions, see the http-block section"]
+    B1 -->|"a rule matches, is too slow, or the words are too long for a regex rule"| R3["REFUSE: blocked, as it is, with no unmatched and no argv. No check, fixed refusal or rule is tried"]
+    B1 -->|"none"| D3["decideRequest of the request, the target's allow and pathOptions, in the engine section"]
+    D3 --> D4["checkOf a request: the check of each rule that matches, and of no rule: requestRefusal, then fixedRefusal of the kind,<br/>with named and ruleEndings of the rule"]
+    D4 --> D9{"refused by a check, so without unmatched?"}
+    D9 -->|"yes"| R2["REFUSE: its reason and short text, no argv, so no reviewer is asked"]
+    D9 -->|"no"| D8["argv: reviewWords, the words with the query words after them"]
     D8 --> D5{"allowed, or no body sent?"}
     D5 -->|"yes"| D6["OK: the decision with argv"]
     D5 -->|"no"| D7["OK: the refusal with argv and notReviewed: a request with a body is not sent to the reviewer, who cannot see the body"]
@@ -10823,15 +11881,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    N1["agentSection"] --> N2["the heading with the title and the description, the tool with the target name, the allowed requests by describeAllow"]
+    N1["agentSection"] --> N2["the heading with the title and the description, the tool with the target name, the allowed requests by describeAllow,<br/>then blockLines: the blocked requests when the block list is not empty"]
     N2 --> N3{"allow is a list?"}
-    N3 -->|"yes"| N4["how a rule is split into words, taken from the example rule, what star and three dots match, +body,<br/>and that the query is not checked against the rules"]
+    N3 -->|"yes"| N4["how a rule is split into words, taken from the example rule, what star and three dots match, endingsNote of the spec's endingsNote,<br/>and that the query is not checked against the rules"]
     N3 -->|"no"| N5["no rule note"]
     N4 --> N8{"pathOptions has vhostSegment on?"}
     N5 --> N8
     N8 -->|"yes"| N9["the vhostNote of the kind: how the default virtual host is written, with an example"]
     N8 -->|"no"| N6
-    N9 --> N6["the refusedNote of the kind, then: these are refused whatever the rules say, and a reviewer cannot allow them"]
+    N9 --> N6["the refusedNote of the kind, then: these are refused unless a rule names each word that they test, and a reviewer cannot allow them"]
     N6 --> N7["no headers, no redirects, QUERY_NOTE of the http kind, what the reply holds, then REVIEWED when reviewed. The base URL is not shown"]
     T1["tool: name, nameKey target, detailKey request, detailShape object"] --> T2["auditedDetail, detailText and checkInput of the custom http kind, the input schema of http_request,<br/>the name and the description of the kind"]
 ```
@@ -10848,73 +11906,230 @@ flowchart TD
     D4 --> D5["OK or FAIL: ok and a short detail"]
 ```
 
-## src/kinds/elasticsearch/index.js
+## src/kinds/engines/http-block.js
 
-The `elasticsearch` kind: key `elasticsearch`, flag `es`, label `es`, tool `elasticsearch_request`, built by `httpServiceKind` with `apiKey` on, so an entry may name `userEnv` with `passwordEnv`, or `apiKeyEnv` (sent as `authorization: ApiKey VALUE`), or neither. `fixedRefusal` runs in `decide` after the reader and before any rule, so no rule, no `...`, no `regex(...)`, no reviewer and no `ksproxy check` can allow what it refuses. Segments are compared with `plainSegment`. `refused` builds the answer: the reason is a sentence that says what is refused and ends with `is refused for every elasticsearch target, whatever the rules say.`, and the short text is for the log.
+The block list of the three kinds on the http engine: `http`, `elasticsearch` and `rabbitmq`. A block rule is a request line without an ending, or a `regex(...)` rule, and it sees the very words of `requestWords` that an `allow` rule sees. `checkHttpBlock` checks the list in `validate`, `httpBlockRefusal` is called in `decide` right after the reader, `httpRuleWarnings` gives the warnings of the rules, `blockLines` the line of the agent notes and `blockField` the field of the record. `blockIndex` reads the index N of a refusal, `endingWarning`, `pathWarning`, `ownWarnings` and `patternWarnings` find a block rule that never matches, with `parsePattern`, `requiredRuns`, `firstPlace`, `slashPiece`, `twoSpaces`, `spaceBeforeWord`, `encodedSlash` and `deadStart` for a regex rule, `tokensOf` gives the tokens of the cover test, and `indexOf` and `byIndex` sort the warnings.
 
-### segmentRefusal
+### checkHttpBlock
 
 ```mermaid
 flowchart TD
-    S1["segmentRefusal of the method and the plain segments"] --> S2["for each segment in order, with the segments after it"]
-    S2 --> S3{"one of _bulk, _delete_by_query, _update_by_query, _reindex, _scripts, _snapshot, _security, _ingest, _ilm, _slm, _license, _xpack?"}
-    S3 -->|"yes"| R1["REFUSE: WORD refused, for example _bulk refused, the reason names the word"]
-    S3 -->|"no"| S4{"_nodes, and a later segment is shutdown?"}
-    S4 -->|"yes"| R2["REFUSE: node shutdown refused, shutting a node down"]
-    S4 -->|"no"| S5{"_nodes, and a later segment is reload_secure_settings?"}
-    S5 -->|"yes"| R3["REFUSE: secure settings reload refused, reloading secure settings"]
-    S5 -->|"no"| S6{"_cluster with a method other than GET, and a later segment is settings?"}
-    S6 -->|"yes"| R4["REFUSE: cluster settings change refused, changing cluster settings"]
-    S6 -->|"no"| S7{"_cluster with a method other than GET, and a later segment is reroute?"}
-    S7 -->|"yes"| R5["REFUSE: cluster reroute refused, rerouting shards"]
-    S7 -->|"no"| S8["next segment"]
-    S8 --> S9["OK: null when no segment is refused"]
+    C1["checkHttpBlock of the entry, where, the example rule of the kind and the options"] --> C2["checkBlock of the shared checks: an empty list when block is left out, else a copy,<br/>an error for a list that is not a list of rules, and each rule through validateRule"]
+    C2 --> C3{"a regex rule?"}
+    C3 -->|"yes"| OK["next rule: a regex rule is only compiled"]
+    C3 -->|"no"| C4{"a word after the method and the path, split on white space, that starts with +?"}
+    C4 -->|"yes"| E1["ERROR: WHERE: block N: a block rule takes no ending: it blocks the request whatever comes with it"]
+    C4 -->|"no"| C5{"any other word after the path, or ruleProblem with the options gives a text?"}
+    C5 -->|"yes"| E2["ERROR: WHERE: block N: a block rule is a method and a path, for example EXAMPLE, with no ending,<br/>or the problem of ruleProblem, such as the method CONNECT"]
+    C5 -->|"no"| OK
+    OK --> C6["OK: the list"]
 ```
 
-### fixedRefusal and scanBody
+A method in small letters, a path without its leading slash, an empty segment and `...` that is not last are refused by `ruleProblem`, as for `allow`, so no block word rule is dead for its form. A whole `%2F` segment is a form only with the option `vhostSegment` of `rabbitmq`.
+
+### httpBlockRefusal and blockIndex
 
 ```mermaid
 flowchart TD
-    F1["fixedRefusal of the method, the segments, the query and the body text"] --> F2["plainSegment of each segment, then segmentRefusal"]
-    F2 --> F3{"refused?"}
-    F3 -->|"yes"| F0["REFUSE: as segmentRefusal says"]
-    F3 -->|"no"| Q1{"a query name that is source or source_content_type in lower case, BODY_PARAMS?"}
-    Q1 -->|"yes"| Q2["REFUSE: body in query refused, the query name NAME. Elasticsearch reads source as the request body"]
-    Q1 -->|"no"| F4{"DELETE and the first segment is _all?"}
-    F4 -->|"yes"| R1["REFUSE: delete of _all refused, DELETE on _all"]
-    F4 -->|"no"| F5{"DELETE and at most one segment, an index or the root?"}
-    F5 -->|"yes"| R2["REFUSE: index delete refused, DELETE on an index"]
-    F5 -->|"no"| D1{"DELETE and a segment is _data_stream?"}
-    D1 -->|"yes"| D2["REFUSE: data stream delete refused, DELETE on _data_stream"]
-    D1 -->|"no"| F5a{"READ_ONLY_SEGMENTS: any segment is _mapping, _mappings or _settings and the method is not GET or HEAD?"}
-    F5a -->|"yes"| R3a["REFUSE: read-only endpoint, METHOD on a path with a WORD segment"]
-    F5a -->|"no"| F6{"SEARCH_ENDS: the last segment is _search, _count or _msearch and the method is not GET, HEAD or POST?"}
-    F6 -->|"yes"| R3["REFUSE: read-only endpoint, METHOD on a path that ends in WORD"]
-    F6 -->|"no"| F7{"a body?"}
-    F7 -->|"no"| O1["OK: null, the rules decide"]
-    F7 -->|"yes"| F8["scanBody of the parsed body"]
-    F8 --> F9{"deep?"}
-    F9 -->|"yes"| R4["REFUSE: body too deep, a body nested more than 32 levels"]
-    F9 -->|"no"| F10{"a key found?"}
-    F10 -->|"remove_index in any letter case"| R6["REFUSE: index delete refused, a remove_index key in the body, which deletes an index"]
-    F10 -->|"another key"| R5["REFUSE: script in body refused, a KEY key in the body, the key clipped to 64"]
-    F10 -->|"no"| O1
+    H1["httpBlockRefusal of the request, the block list and the options"] --> H2["the words of requestWords: the method, one word per segment, +body when a body is sent"]
+    H2 --> H3{"a body?"}
+    H3 -->|"no"| H4["one form: the words"]
+    H3 -->|"yes"| H5["two forms: the words with +body, then the words without it"]
+    H4 --> H6["blockRefusal of each form and the block list, with the matcher matchRequestRule and the options"]
+    H5 --> H6
+    H6 --> H7{"a refusal of any form?"}
+    H7 -->|"no"| O1["OK: null"]
+    H7 -->|"yes"| H8["the refusal with the smallest block index of blockIndex, the first form when two name the same rule"]
+    H8 --> R1["REFUSE: blocked, as blockRefusal gives it"]
+    B1["blockIndex of a refusal"] --> B2["the number N of the first block N in its reason: every text of blockRefusal names it before the rule"]
+```
+
+A word block rule has no `+body`, and `matchRequestRule` matches a rule without `+body` only against words without the body word, so the second form is the one where a word rule matches. A `regex(...)` rule is tried by `blockRefusal` itself on both forms, so `\+body` in a pattern sees the body word, and a pattern without it sees the request without its body. A request whose words with `+body` are longer than 1000 characters is refused by every regex block rule.
+
+### endingWarning, pathWarning and ownWarnings
+
+```mermaid
+flowchart TD
+    W1["ownWarnings of a block rule, its index and the options"] --> W2{"a regex rule?"}
+    W2 -->|"no"| P1["pathWarning: the path of the rule, x for a star, a star for a literal star, nothing for three dots,<br/>and GET for the method star"]
+    P1 --> P2{"readRequest of that method and path throws?"}
+    P2 -->|"yes"| P3["block N: this rule never blocks anything: every request with this path is refused before any rule: the reason of the reader"]
+    P2 -->|"no"| P4["no warning"]
+    W2 -->|"yes"| N1{"endingWarning: the pattern holds a backslash or a class before +key: or +query:, in any letter case?"}
+    N1 -->|"yes"| N2["block N: this pattern looks for +key: or +query:, which are part of a rule and never of the words of a request,<br/>it matches only a path segment that holds it"]
+    N1 -->|"no"| S1["patternWarnings of the rule, the index and the options"]
+    N2 --> S1
+```
+
+A request that a word rule matches has the literal segments of the rule and is at least as long as the path that `pathWarning` builds, so when the reader refuses that path it refuses every such request: the warning is sure.
+
+### parsePattern
+
+```mermaid
+flowchart TD
+    A1["parsePattern of the source of a regex rule"] --> A2["alternatives: items until a closing parenthesis or the end, a bar starts a new alternative"]
+    A2 --> A3{"the next character"}
+    A3 -->|"open parenthesis"| G1["group: GROUP_OPENER after it gives plain for a plain, non-capturing or named group,<br/>look for a lookaround, flags with the flags turned on and off, then its alternatives and the close"]
+    A3 -->|"open bracket"| C1["charClass: up to the closing bracket, an escape skipped, as other"]
+    A3 -->|"backslash"| E1["escape: ESCAPE gives its length, a literal for a backslash and a character that is no letter or digit, else other"]
+    A3 -->|"anything else"| S1["single: an anchor for caret or dollar, other for a dot, else a literal of that character"]
+    G1 --> Q1["quantifier: plus marks an item that a plain plus repeats. min 0 for a star, a question mark or braces from 0, the number of braces, 1 for a plus or none.<br/>A lazy question mark after it is skipped, and a brace that is no quantifier is a literal"]
+    C1 --> Q1
+    E1 --> Q1
+    S1 --> Q1
+    Q1 --> Q2["text: the item and its quantifier as the pattern writes them"]
+    Q2 --> A2
+```
+
+The pattern compiled when the inventory was checked, so it is read without checks. Only what is sure is used later: a literal, an anchor, a group and its type; a class, a dot and every escape of a class or a code are other, which nothing judges.
+
+### isLiteral, isChar, isSlash, isSegment, caseless, requiredRuns and firstPlace
+
+```mermaid
+flowchart TD
+    L1["isLiteral of an item and a test"] --> L2["a literal that must match at least once, whose character passes the test.<br/>isChar tests one character, isSlash the slash, isSegment SEGMENT_CHAR, what a segment may hold"]
+    K1["caseless of a group and the flag i around it"] --> K2["for a flags group: on when it turns i on, or i is on around it and it does not turn i off. Else as around it"]
+    R1["requiredRuns of alternatives, i around, the runs"] --> R2{"exactly one alternative?"}
+    R2 -->|"no"| R3["nothing more: an alternative is not gone through by every match"]
+    R2 -->|"yes"| R4["the run of its items with i, then requiredRuns of each plain or flags group in it that must match at least once,<br/>never a lookaround"]
+    F1["firstPlace of the runs and a test"] --> F2["the first run and index where the test of the items, the index and the run holds, or null"]
+```
+
+### slashPiece, twoSpaces, spaceBeforeWord, encodedSlash and deadStart
+
+```mermaid
+flowchart TD
+    P1["slashPiece of the runs"] --> P2{"a place where a segment character is right before a slash?"}
+    P2 -->|"no"| P3["null"]
+    P2 -->|"yes"| P4["the piece: the segment characters before it, and after it the segment characters and each slash a segment character follows"]
+    T1["twoSpaces of the runs"] --> T2["a place with a space right before a space?"]
+    B1["spaceBeforeWord of the runs"] --> B2["the first space right before a letter, digit, underscore or dash: those characters, whether a plain plus repeats the space,<br/>and written, the space and those characters as the pattern writes them with their counts, or null"]
+    E1["encodedSlash of the runs and whether the kind has the virtual host"] --> E2{"outside the flag i, percent, 2 and f, or also F without the virtual host?"}
+    E2 -->|"yes"| E3["the three characters as written"]
+    E2 -->|"no"| P3
+    D1["deadStart of alternatives"] --> D2["true only when every alternative, after its anchors, never matches the start"]
+    D2 --> D3{"the first item"}
+    D3 -->|"a group"| D4["a plain group that must match, and deadStart of its alternatives. A flags group or a lookaround: false"]
+    D3 -->|"letters that must match"| D5{"a small letter among them?"}
+    D5 -->|"yes"| D6["true: the method is in capitals"]
+    D5 -->|"no"| D7["true when a space follows, then a letter, a digit, an underscore or a dash: the second word starts with a slash or is +body"]
+```
+
+### patternWarnings
+
+```mermaid
+flowchart TD
+    W1["patternWarnings of a regex rule, its index and the options"] --> W2["parsePattern of its source, then requiredRuns"]
+    W2 --> W3{"deadStart?"}
+    W3 -->|"yes"| M1["block N: this pattern never matches: the words of a request are the method in capital letters, then each path segment with its leading slash"]
+    W3 --> W4{"slashPiece gives a piece?"}
+    W4 -->|"yes"| M2["block N: this pattern writes PIECE: a path is matched one segment at a time, each with its slash,<br/>with a space between them, write the piece with a slash before it and a space before each slash"]
+    W4 --> W5{"twoSpaces?"}
+    W5 -->|"yes"| M3["block N: this pattern writes two spaces in a row, which never match: the words of a request are joined by single spaces"]
+    W5 --> W7{"not dead at the start, and spaceBeforeWord gives a piece?"}
+    W7 -->|"yes, the space repeated by a plain plus and then body"| M7["block N: this pattern writes space +body with a plain plus, which repeats the space: write space backslash +body"]
+    W7 -->|"yes, else"| M8["block N: this pattern writes WRITTEN, the space and the piece as written, with no slash after the space, which never matches:<br/>after the method, every word of a request starts with a slash or is +body"]
+    W7 --> W6{"encodedSlash gives the code?"}
+    W6 -->|"yes, rabbitmq"| M4["block N: this pattern writes the code, which never matches: the reader gives the default virtual host as the word slash %2F,<br/>in capitals, and refuses every other encoded slash"]
+    W6 -->|"yes, http and elasticsearch"| M5["block N: this pattern writes the code, which never matches: the reader refuses an encoded slash in a path"]
+    W6 --> M6["OK: the warnings found, in this order"]
+```
+
+Each warning is sure: what it looks at is in a part that every match goes through, and the words never hold it. A pattern that writes `%2F` or `%2f` inside a group that turns on the flag `i` matches the virtual host on `rabbitmq`, so a code under such a group is never warned about, on any of the three kinds.
+
+### tokensOf, indexOf, byIndex, httpRuleWarnings, blockLines and blockField
+
+```mermaid
+flowchart TD
+    R1["httpRuleWarnings of a target and the options"] --> R2["blockWarnings of allow, block and tokensOf of the options, see the src/block.js section"]
+    R2 --> R3["the block warnings: the slow block rules from blockWarnings, then ownWarnings of each block rule,<br/>sorted by byIndex, so in the order of the block rules"]
+    R3 --> R4["then allowWarnings of allow and the dead allow rules of blockWarnings, sorted by byIndex, in the order of the allow rules"]
+    R4 --> R5["OK: the block warnings first. Without a block list, allowWarnings alone, as on the base"]
+    T1["tokensOf of the options, for a rule"] --> T2{"a regex rule?"}
+    T2 -->|"yes"| T3["none: judged only against a rule with the same text"]
+    T2 -->|"no"| T4["the words of splitRule with the options: the method and the path words, without the endings"]
+    I1["indexOf of a warning"] --> I2["the number N of allow N or block N at its start, and byIndex compares two by it"]
+    L1["blockLines of a target"] --> L2{"a block list that is not empty?"}
+    L2 -->|"yes"| L3["one line: Blocked requests: the rules by describeBlock, refused whatever is allowed, and never sent to a reviewer"]
+    L2 -->|"no"| L4["no line"]
+    F1["blockField of a target"] --> F2["block with the list when it is not empty, else nothing"]
+```
+
+## src/kinds/elasticsearch/index.js
+
+The `elasticsearch` kind: key `elasticsearch`, flag `es`, label `es`, tool `elasticsearch_request`, built by `httpServiceKind` with `apiKey` on, so an entry may name `userEnv` with `passwordEnv`, or `apiKeyEnv` (sent as `authorization: ApiKey VALUE`), or neither. `fixedRefusals` lists every fixed refusal of a request as items of `fixedItem`, with the words each one tests; `fixedRefusal` gives the first that the rule does not pass (`firstRefusal`). It runs in `decide` for each rule that matches and once with nothing named, so `*`, `...`, a part of a `regex(...)` that is not written out, `"any"` and a reviewer pass none of them. Segments are compared with `plainSegment`; a word is named only where a literal segment of the rule matched it as written. The reason ends with `is not allowed here: the rule RULE matches this request and does not name it` (`decideRequest` names the first rule that matched, and for a `regex(...)` rule says `matches this request, but not in a way that names it`), or with `is not allowed here: no rule of this target matches this request and names it` when none matched, or, for the deep body, which no rule passes, with `is refused for every elasticsearch target, whatever the rules say.`; the short text is for the log.
+
+| Refusal | The words it tests |
+| --- | --- |
+| a segment of `BANNED` | that segment |
+| `_nodes` with a later `shutdown` or `reload_secure_settings` | both segments |
+| `_cluster` with a later `settings` or `reroute`, a method other than GET | the method and both segments |
+| a query name `source` or `source_content_type` | the exact query name, by `+query:` |
+| DELETE with `_all` first | the method and the first segment |
+| DELETE with one segment | the method and the segment |
+| DELETE of the root, with no segment | closed: there is no segment to name |
+| DELETE with a `_data_stream` segment | the method and that segment |
+| a method other than GET or HEAD with a `_mapping`, `_mappings` or `_settings` segment | the method and that segment |
+| a method other than GET, HEAD or POST with a last segment `_search`, `_count` or `_msearch` | the method and the last segment |
+| a refused key of the body | the exact key, by `+key:` |
+| a body nested more than 32 levels | closed: a limit |
+
+### segmentRefusals and laterAt
+
+```mermaid
+flowchart TD
+    S1["segmentRefusals of the method and the plain segments"] --> S2["for each segment i in order"]
+    S2 --> S3{"one of BANNED: _bulk, _delete_by_query, _update_by_query, _reindex, _scripts, _snapshot,<br/>_security, _ingest, _ilm, _slm, _license, _xpack?"}
+    S3 -->|"yes"| R1["item: WORD refused, testing segment i"]
+    S3 -->|"no"| S4{"_nodes?"}
+    R1 --> S4
+    S4 -->|"yes"| R2["for shutdown, then reload_secure_settings, an item for each later segment j of it, laterAt,<br/>node shutdown refused or secure settings reload refused, testing segments i and j"]
+    S4 -->|"no"| S5{"_cluster with a method other than GET?"}
+    R2 --> S5
+    S5 -->|"yes"| R3["for settings, then reroute, an item for each later segment j of it,<br/>cluster settings change refused or cluster reroute refused, testing the method and segments i and j"]
+    S5 -->|"no"| S6["next segment"]
+    R3 --> S6
+    S6 --> S7["OK: the items in that order"]
+    L1["laterAt of the plain segments, i and an action"] --> L2["the word indexes of the segments after i that are the action"]
+```
+
+### fixedRefusals, fixedRefusal and scanBody
+
+```mermaid
+flowchart TD
+    F1["fixedRefusals of the method, the segments, the query and the body text"] --> F2["plainSegment of each segment, then segmentRefusals"]
+    F2 --> Q1["an item for each query name that is source or source_content_type in lower case, BODY_PARAMS,<br/>body in query refused, testing the exact name"]
+    Q1 --> F4{"DELETE?"}
+    F4 -->|"yes"| D1["the first segment _all: delete of _all refused, testing the method and segment 0.<br/>No segment: a closed item, index delete refused. One segment: index delete refused, testing the method and segment 0.<br/>Each _data_stream segment: data stream delete refused, testing the method and it"]
+    F4 -->|"no"| F5
+    D1 --> F5{"a method other than GET or HEAD?"}
+    F5 -->|"yes"| D2["each _mapping, _mappings or _settings segment: read-only endpoint, METHOD on a path with a WORD segment,<br/>testing the method and it"]
+    F5 -->|"no"| F6
+    D2 --> F6{"the last segment _search, _count or _msearch and the method not GET, HEAD or POST?"}
+    F6 -->|"yes"| D3["read-only endpoint, METHOD on a path that ends in WORD, testing the method and the last segment"]
+    F6 -->|"no"| F7
+    D3 --> F7{"a body?"}
+    F7 -->|"no"| O1["OK: the items"]
+    F7 -->|"yes"| F8["scanBody of the parsed body: an item for each refused key, testing the exact key,<br/>index delete refused for remove_index in any letter case, else script in body refused with the key clipped to 64,<br/>then, when deep, a closed item: body too deep"]
+    F8 --> O1
+    G1["fixedRefusal of the request, named and the endings"] --> G2["firstRefusal of fixedRefusals with the word elasticsearch"]
 ```
 
 ```mermaid
 flowchart TD
     B1["scanBody of the root value"] --> B2["a list of work, each a value and its depth, starting at depth 1, so a deep body costs no stack"]
     B2 --> B3{"work left?"}
-    B3 -->|"no"| B4["OK: null, no forbidden key"]
+    B3 -->|"no"| B4["OK: the keys found, not deep"]
     B3 -->|"yes"| B5{"the value an object or an array, not null?"}
     B5 -->|"no"| B3
     B5 -->|"yes"| B6{"deeper than 32?"}
-    B6 -->|"yes"| B7["OK: deep"]
+    B6 -->|"yes"| B7["OK: the keys found so far, deep"]
     B6 -->|"no"| B8{"an array?"}
     B8 -->|"yes"| B9["each item at the next depth joins the work"]
-    B8 -->|"no"| B10{"isRefusedKey of a key: its lower-cased name holds script, or is runtime_mappings, runtime or remove_index?"}
-    B10 -->|"yes"| B11["OK: that key name"]
-    B10 -->|"no"| B12["each value at the next depth joins the work"]
+    B8 -->|"no"| B10{"isRefusedKey of each key: its lower-cased name holds script, or is runtime_mappings, runtime or remove_index?"}
+    B10 -->|"yes"| B11["the key name joins the keys found"]
+    B10 -->|"no"| B12["its value at the next depth joins the work"]
+    B11 --> B12
     B9 --> B3
     B12 --> B3
 ```
@@ -10942,27 +12157,34 @@ The check is `GET /_cluster/health`. A good answer is a JSON body whose status i
 
 ## src/kinds/rabbitmq/index.js
 
-The `rabbitmq` kind: key `rabbitmq`, flag `mq`, label `mq`, tool `rabbitmq_request`, built by `httpServiceKind` without `apiKey`, so an entry names `userEnv` with `passwordEnv`, or neither. It speaks the management HTTP API only. `fixedRefusal` runs in `decide` after the reader and before any rule, so no rule, no `...`, no `regex(...)`, no reviewer and no `ksproxy check` can allow what it refuses. Segments are compared with `plainSegment`. `refused` builds the answer as in the elasticsearch kind, with `rabbitmq` in the sentence. The first segment after `api` is the area. The kind sets `vhostSegment`, so the default virtual host `/` is addressed as the whole segment `%2F` or `%2f`, as in `GET /api/queues/%2F/orders`, and its word in the rules is `/%2F`; `vhostNote` tells the agent so. `plainSegment` reads that segment as a lone slash, which is never `api`, an area, `get`, `contents` or `publish`, so it neither hides nor sets off a fixed refusal: `POST /api/queues/%2F/q/get` is still a queue get, and `/%2F/api` is not an api path.
+The `rabbitmq` kind: key `rabbitmq`, flag `mq`, label `mq`, tool `rabbitmq_request`, built by `httpServiceKind` without `apiKey`, so an entry names `userEnv` with `passwordEnv`, or neither. It speaks the management HTTP API, and another path only when a rule names its first segment. `fixedRefusals` lists every fixed refusal of a request as items of `fixedItem`, with the words each one tests; `fixedRefusal` gives the first that the rule does not pass (`firstRefusal`), as in the elasticsearch kind, with `rabbitmq` in the sentence. Segments are compared with `plainSegment`. The root path `/` has no segment to name, so its refusal is closed. The first segment after `api` is the area. The kind sets `vhostSegment`, so the default virtual host `/` is addressed as the whole segment `%2F` or `%2f`, as in `GET /api/queues/%2F/orders`, and its word in the rules is `/%2F`; `vhostNote` tells the agent so. `plainSegment` reads that segment as a lone slash, which is never `api`, an area, `get`, `contents` or `publish`, so it neither hides nor sets off a fixed refusal: `POST /api/queues/%2F/q/get` is still a queue get, and `/%2F/api` is not an api path.
 
-### fixedRefusal
+### fixedRefusals and fixedRefusal
 
 ```mermaid
 flowchart TD
-    F1["fixedRefusal of the method and the segments"] --> F2["plainSegment of each: the first, the area as the second, and the last"]
-    F2 --> F3{"the first segment is not api, or there is none?"}
-    F3 -->|"yes"| R1["REFUSE: not an api path, a path that does not start with /api"]
+    F1["fixedRefusals of the method and the segments"] --> F2["plainSegment of each: the first, the area as the second, and the last"]
+    F2 --> F0{"no segment, the root?"}
+    F0 -->|"yes"| R0["a closed item: not an api path, a path that does not start with /api"]
+    F0 -->|"no"| F3{"the first segment is not api?"}
+    F3 -->|"yes"| R1["the one item: not an api path, testing the first segment"]
     F3 -->|"no"| F4{"the area is definitions and the method is not GET?"}
-    F4 -->|"yes"| R2["REFUSE: definitions write refused, METHOD on /api/definitions"]
-    F4 -->|"no"| F5{"the area is one of users, permissions, topic-permissions, user-limits, vhost-limits, parameters,<br/>global-parameters, policies, operator-policies, vhosts, auth, reset, and the method is not GET or HEAD?"}
-    F5 -->|"yes"| R3["REFUSE: admin write refused, METHOD on /api/AREA"]
-    F5 -->|"no"| F6{"the area is queues and the last segment is get?"}
-    F6 -->|"yes"| R4["REFUSE: queue get refused, taking messages off a queue, any method"]
-    F6 -->|"no"| F7{"the area is queues, the last segment is contents and the method is DELETE?"}
-    F7 -->|"yes"| R5["REFUSE: queue purge refused, purging a queue"]
-    F7 -->|"no"| F8{"the area is exchanges and the last segment is publish?"}
-    F8 -->|"yes"| R6["REFUSE: publish refused, publishing a message, any method"]
-    F8 -->|"no"| O1["OK: null, the rules decide"]
-    A1["refused of what and short"] --> A2["the reason WHAT is refused for every rabbitmq target, whatever the rules say. and the short text"]
+    F4 -->|"yes"| R2["item: definitions write refused, METHOD on /api/definitions, testing the method, api and the area"]
+    F4 -->|"no"| F5
+    R2 --> F5{"the area is an admin area and the method is not GET or HEAD?"}
+    F5 -->|"yes"| R3["item: admin write refused, METHOD on /api/AREA, testing the method, api and the area"]
+    F5 -->|"no"| F6
+    R3 --> F6{"the area is queues and the last segment is get?"}
+    F6 -->|"yes"| R4["item: queue get refused, taking messages off a queue, testing api, the area and the last segment"]
+    F6 -->|"no"| F7
+    R4 --> F7{"the area is queues, the last segment is contents and the method is DELETE?"}
+    F7 -->|"yes"| R5["item: queue purge refused, purging a queue, testing the method, api, the area and the last segment"]
+    F7 -->|"no"| F8
+    R5 --> F8{"the area is exchanges and the last segment is publish?"}
+    F8 -->|"yes"| R6["item: publish refused, publishing a message, testing api, the area and the last segment"]
+    F8 -->|"no"| O1["OK: the items"]
+    R6 --> O1
+    G1["fixedRefusal of the request, named and the endings"] --> G2["firstRefusal of fixedRefusals with the word rabbitmq"]
 ```
 
 ### Short reasons in the log
@@ -11220,9 +12442,9 @@ flowchart TD
 
 ## src/kinds/redis/words.js
 
-The words of a redis command. `readCommand` is the strict reader, `fixedRefusal` holds the commands no rule, reviewer or check may allow, and `matchCommandRule` is given to `decide` of `src/allowlist.js`. `MAX_COMMAND_BYTES` is 4096 and `MAX_WORDS` 64. `describeChar` names a character as U+XXXX unless it is printable ASCII, else in double quotes. `listOf` joins names with commas and a final "and".
+The words of a redis command. `readCommand` is the reader of what is refused whatever the rules say, `wordsRefusal` checks the characters of the words that no rule names and the command name, `fixedRefusal` holds the closed commands and opens each for a rule that names its words, `commandRefusal` joins the two, `matchCommandNamed` is given to `decideNamed` of `src/allowlist.js`, and `regexRuleNeeds` finds a regex rule that can never allow anything, `plainStartWords` reads the whole words of the plain start of a pattern for it, and `regexRuleCase` finds a regex block rule that can never match because it must begin with a small letter or writes the command name in small letters (with `topAlternatives`, `groupEnd` and `beginsSmall`), and `regexRuleWord` finds a command name of the kind that it writes in small letters. `MAX_COMMAND_BYTES` is 4096 and `MAX_WORDS` 64. `describeChar` names a character as U+XXXX unless it is printable ASCII, else in double quotes, and `characterRefusal` builds the refusal of a character with the reason given. `listOf` joins names with commas and a final "and". `asciiUpper` turns only the letters a to z into capitals, as redis compares names: `toUpperCase` would turn some other letters into ASCII ones (U+FB02 into FL, U+017F into S, U+0131 into I), so that a word with one would equal a command word.
 
-### readCommand
+### readCommand and wordsRefusal
 
 ```mermaid
 flowchart TD
@@ -11235,54 +12457,108 @@ flowchart TD
     C5 -->|"yes"| R3["REFUSE: empty command"]
     C5 -->|"no"| C6{"over 64 words?"}
     C6 -->|"yes"| R4["REFUSE: too many words"]
-    C6 -->|"no"| C7{"a character other than ASCII letters, digits and<br/>_ @ % + = : , . / - * ? [ ] ! ~ ^ dollar number-sign and ( ), braces, less-than, greater-than, the bar?"}
-    C7 -->|"yes"| R5["REFUSE: character X not allowed, X from describeChar: a quote, a backslash,<br/>a control character, anything not ASCII. A value with a space cannot be sent"]
-    C7 -->|"no"| C8{"the first word a letter, then letters, digits, _ and -?"}
-    C8 -->|"no"| R6["REFUSE: invalid command name"]
-    C8 -->|"yes"| C9["OK: the words as given"]
+    C6 -->|"no"| C7{"a control character, U+0000 to U+001F but the tab, U+007F to U+009F,<br/>or half of a surrogate pair, anywhere?"}
+    C7 -->|"yes"| R5["REFUSE: character X not allowed, a redis command cannot hold a control character, whatever the rules say"]
+    C7 -->|"no"| C8["OK: the words as given"]
+    W1["wordsRefusal of words and named"] --> W2{"a word that the rule does not name with a character other than ASCII letters, digits and<br/>_ @ % + = : , . / - * ? [ ] ! ~ ^ ( ), dollar, number-sign, ampersand, braces, less-than, greater-than, the bar?"}
+    W2 -->|"yes"| R6["REFUSE: character X not allowed, the first such character of the first such word.<br/>The reason ends: no rule of this target names it"]
+    W2 -->|"no"| W3{"the first word a letter, then letters, digits, _ and -? Named or not"}
+    W3 -->|"no"| R7["REFUSE: invalid command name"]
+    W3 -->|"yes"| W4["null"]
 ```
 
-### normalizeWords and matchCommandRule
+### normalizeWords and matchCommandNamed
 
-The command name is compared without regard to letter case by upper-casing it, in the command and in each word rule alike.
+The command name is compared without regard to the case of the letters a to z by turning those into capitals with `asciiUpper`, in the command and in each word rule alike, and so is the subcommand of a command that has subcommands. No other letter changes.
 
 ```mermaid
 flowchart TD
-    N1["normalizeWords of words"] --> N2["the first word upper-cased"]
+    N1["normalizeWords of words"] --> N2["the first word through asciiUpper: a to z in capitals, every other character kept"]
     N2 --> N3{"a second word, and the first one of ACL, CLIENT, CLUSTER, COMMAND, CONFIG, FUNCTION,<br/>LATENCY, MEMORY, MODULE, OBJECT, PUBSUB, SCRIPT, SLOWLOG, XGROUP, XINFO?"}
-    N3 -->|"yes"| N4["the second word upper-cased too, it is the subcommand"]
+    N3 -->|"yes"| N4["the second word through asciiUpper too, it is the subcommand"]
     N3 -->|"no"| N5["every other word kept exactly"]
     N4 --> N5
-    M1["matchCommandRule of normalised words and rule"] --> M2{"isRegexRule?"}
-    M2 -->|"yes"| M3["matchRule: the pattern sees the normalised words joined by single spaces,<br/>so a regex rule writes the command name in capitals"]
-    M2 -->|"no"| M4["the rule split into words and normalizeWords applied, then matchRule:<br/>a star is one word not starting with a minus, three dots the rest,<br/>backslash star a literal star word, a star inside a word literal"]
+    M1["matchCommandNamed of normalised words, rule and way, 0 by default"] --> M2{"isRegexRule?"}
+    M2 -->|"yes"| M3["matchNamed of the words, the rule and way: the pattern sees the normalised words joined by single spaces,<br/>and that way of matching names the words it takes as written, so it writes the command name in capitals"]
+    M2 -->|"no"| M4["the rule split into words, normalizeWords applied, then matchNamed with way: a literal word names the word it matched,<br/>a star one word not starting with a minus and not named, three dots the rest, not named. A word rule has way 0 only"]
+    M3 --> M5["null when the rule does not match or has no such way, else one true or false for each word"]
+    M4 --> M5
 ```
 
-### fixedRefusal
+### fixedRefusal, noReply, configSecret and commandRefusal
 
-Runs on the normalised words before any rule, in `decide`, in `ksproxy check` and again in `perform`.
+Runs on the normalised words with what the rule names, for every rule that matches and once with nothing named, in `decide`, in `ksproxy check` and again in `perform`. `commandRefusal` of the words as given, the normalised words and named is `wordsRefusal`, then `fixedRefusal`. CLOSED gives the reason WHAT is not allowed here: WHY, and no rule of this target names it.
 
 ```mermaid
 flowchart TD
-    F1["fixedRefusal of words"] --> F2{"the name in the code group: EVAL, EVALSHA, EVAL_RO, EVALSHA_RO,<br/>FCALL, FCALL_RO, FUNCTION, SCRIPT, MODULE, DEBUG, TFCALL, TFCALLASYNC, TFUNCTION, PFDEBUG, PFSELFTEST?"}
-    F2 -->|"yes"| R1["REFUSE: runs server code, NAME is never allowed on a redis target: it runs code on the server"]
-    F2 -->|"no"| F3{"SHUTDOWN, FLUSHALL, FLUSHDB, SWAPDB, REPLICAOF, SLAVEOF, FAILOVER,<br/>MIGRATE, RESTORE, RESTORE-ASKING, SAVE, BGSAVE, BGREWRITEAOF, REPLCONF?"}
-    F3 -->|"yes"| R2["REFUSE: server-wide command, it changes the whole server or all of its data"]
-    F3 -->|"no"| F4{"MONITOR, SUBSCRIBE, PSUBSCRIBE, SSUBSCRIBE, SYNC, PSYNC, WAIT, WAITAOF, BLPOP, BRPOP,<br/>BLMOVE, BRPOPLPUSH, BZPOPMIN, BZPOPMAX, BLMPOP, BZMPOP?"}
-    F4 -->|"yes"| R3["REFUSE: blocking command, it blocks or never returns"]
-    F4 -->|"no"| F5{"AUTH, HELLO, RESET, QUIT, SELECT, MULTI, EXEC, WATCH, DISCARD?"}
-    F5 -->|"yes"| R4["REFUSE: connection command, ksproxy sets up the connection itself"]
-    F5 -->|"no"| F6{"CLUSTER, CONFIG, ACL or CLIENT?"}
-    F6 -->|"yes"| C1{"CONFIG GET?"}
-    C1 -->|"yes"| C2{"configSecret: an argument after GET, in lower case, with a star, a question mark, an opening bracket or a backslash, or holding pass, auth or masteruser?"}
-    C2 -->|"yes"| R7["REFUSE: config pattern or credential refused, CONFIG GET and that argument clipped to 40. A pattern or such a name can return credentials, masterauth or a TLS key passphrase"]
-    C2 -->|"no"| F8
-    C1 -->|"no"| F7{"the subcommand one of CLUSTER INFO, NODES, SLOTS, SHARDS, MYID,<br/>ACL WHOAMI, CLIENT INFO, ID, GETNAME?"}
-    F7 -->|"yes"| F8["null"]
-    F7 -->|"no, or no subcommand"| R5["REFUSE: subcommand not allowed, NAME SUB or NAME without a subcommand, of NAME only the allowed forms is (CONFIG, one form: CONFIG GET) or are (the others, joined by commas and a last and)"]
-    F6 -->|"no"| F9{"XREAD or XREADGROUP with a word BLOCK in any letter case?"}
-    F9 -->|"yes"| R6["REFUSE: blocking command, NAME with BLOCK is never allowed"]
-    F9 -->|"no"| F8
+    F1["fixedRefusal of words and named"] --> F2{"noReply: through asciiUpper, SYNC, PSYNC, CLIENT REPLY OFF or SKIP,<br/>or REPLCONF with a word ACK or GETACK after it?"}
+    F2 -->|"yes"| R1["REFUSE: no single reply, WHAT is never allowed on a redis target, whatever the rules say: ksproxy reads one reply to each command,<br/>and the server sends none, or for SYNC and PSYNC a raw copy of its data. needs: ksproxy cannot read the answer to WHAT"]
+    F2 -->|"no"| F3{"the name in NEVER: the code, server, blocking or connection group?"}
+    F3 -->|"yes"| F4{"the rule names the name?"}
+    F4 -->|"yes"| OK["null"]
+    F4 -->|"no"| R2["REFUSE: the short of the group, CLOSED with the why of the group"]
+    F3 -->|"no"| F5{"CLUSTER, CONFIG, ACL or CLIENT?"}
+    F5 -->|"yes"| F6{"CONFIG GET?"}
+    F6 -->|"yes"| F7{"configSecret: an argument after GET with a star, a question mark, an opening bracket or a backslash,<br/>or holding pass, auth or masteruser, in lower case, where the rule does not name CONFIG, GET and it?"}
+    F7 -->|"yes"| R3["REFUSE: config pattern or credential refused, CLOSED, CONFIG GET and the first such argument in lower case clipped to 40"]
+    F7 -->|"no"| OK
+    F6 -->|"no"| F8{"the subcommand one of CLUSTER INFO, NODES, SLOTS, SHARDS, MYID,<br/>ACL WHOAMI, CLIENT INFO, ID, GETNAME?"}
+    F8 -->|"yes"| OK
+    F8 -->|"no"| F9{"the rule names the name, and the subcommand when there is one?"}
+    F9 -->|"yes"| OK
+    F9 -->|"no"| R4["REFUSE: subcommand not allowed, CLOSED, NAME SUB or NAME without a subcommand, of NAME only the forms above are open to every rule"]
+    F5 -->|"no"| F10{"XREAD or XREADGROUP with a word BLOCK in any letter case,<br/>and the rule does not name the name and every such word?"}
+    F10 -->|"yes"| R5["REFUSE: blocking command, CLOSED, NAME with BLOCK"]
+    F10 -->|"no"| OK
+```
+
+### regexRuleNeeds, plainStartWords and regexRuleCase
+
+Sure only from the plain start of the pattern: every command that the rule matches starts with the words found there. `plainStartWords` gives those words (or null), `regexRuleNeeds` and `regexRuleCase` use them.
+
+```mermaid
+flowchart TD
+    G1["regexRuleNeeds of rule"] --> G2{"a regex rule whose pattern holds no bar?"}
+    G2 -->|"no"| G0["null: no warning"]
+    G2 -->|"yes"| G3["plainStartWords: the plain start: letters, digits, _, - and spaces up to the first other character"]
+    G3 --> G4{"a question mark, star, plus or opening brace right after it?"}
+    G4 -->|"yes"| G5["its last character dropped, a quantifier may leave it out"]
+    G4 -->|"no"| G6["kept"]
+    G5 --> G7["the words split on spaces: all of them when the start is the whole pattern, else all but the last, which may go on"]
+    G6 --> G7
+    G7 --> G8{"no word, an empty word, or a command name or subcommand not in capitals?"}
+    G8 -->|"yes"| G0
+    G8 -->|"no"| G9{"noReply of these words?"}
+    G9 -->|"no"| G0
+    G9 -->|"yes"| G10["its needs: ksproxy cannot read the answer to WHAT"]
+```
+
+```mermaid
+flowchart TD
+    Q1["regexRuleCase of rule"] --> Q2{"a regex rule?"}
+    Q2 -->|"no"| Q0["false"]
+    Q2 -->|"yes"| QA{"every top-level alternative of the pattern: after an optional caret, a letter a to z that is not optional,<br/>or a plain group, not optional, whose alternatives all do? A group of another kind, or an empty alternative, does not"}
+    QA -->|"yes"| Q5
+    QA -->|"no"| Q3["plainStartWords of the rule: null when not sure, no bar, no empty word"]
+    Q3 -->|"null"| Q0
+    Q3 -->|"words"| Q4{"the first word holds a letter a to z?"}
+    Q4 -->|"yes"| Q5["true: the command name is never in small letters, a regex rule sees capitals"]
+    Q4 -->|"no"| Q6{"the first word a command with subcommands, and a second whole word that holds a letter a to z?"}
+    Q6 -->|"yes"| Q5
+    Q6 -->|"no"| Q0
+```
+
+```mermaid
+flowchart TD
+    R1["regexRuleWord of rule"] --> R6{"a regex rule?"}
+    R6 -->|"no"| R0["null"]
+    R6 -->|"yes"| R7["its pattern with each reference to a group, backslash k and a name, each escape and the inside of each class made a space"]
+    R7 --> R2{"that text holds no flags group that turns on i, such as (?i: or (?si:?"}
+    R2 -->|"no"| R0
+    R2 -->|"yes"| R3["the runs of letters, digits, underscore and minus of that text, the name of each named group skipped"]
+    R3 --> R4{"a run all in small letters whose capitals are a command name of the kind: NEVER, ONLY, commands with subcommands, XREAD, XREADGROUP, SYNC, PSYNC,<br/>or the short list of everyday commands used only here, and whose capitals are not also a run?"}
+    R4 -->|"yes"| R5["that first run"]
+    R4 -->|"no"| R0
 ```
 
 ### Short reasons in the log
@@ -11293,14 +12569,15 @@ flowchart TD
 | `command too long` | over 4096 bytes |
 | `empty command` | no word |
 | `too many words` | over 64 words |
-| `character X not allowed` | a character outside the plain word characters |
+| `character X not allowed` | a control character anywhere, or a character outside the plain word characters in a word that no rule names |
 | `invalid command name` | the first word is not a command name |
-| `runs server code` | a fixed refusal of the code group |
-| `server-wide command` | a fixed refusal of the server group |
-| `blocking command` | a fixed refusal of the blocking group, or XREAD and XREADGROUP with BLOCK |
-| `connection command` | a fixed refusal of the connection group |
-| `subcommand not allowed` | CLUSTER, CONFIG, ACL or CLIENT outside their read-only forms |
-| `config pattern or credential refused` | CONFIG GET with a pattern argument, or an argument that holds `pass`, `auth` or `masteruser` |
+| `no single reply` | SYNC, PSYNC, CLIENT REPLY OFF or SKIP, REPLCONF with ACK or GETACK, whatever the rules say |
+| `runs server code` | the code group, and the rule does not name the name |
+| `server-wide command` | the server group, and the rule does not name the name |
+| `blocking command` | the blocking group, or XREAD and XREADGROUP with BLOCK, not named |
+| `connection command` | the connection group, and the rule does not name the name |
+| `subcommand not allowed` | CLUSTER, CONFIG, ACL or CLIENT outside their read-only forms, and the rule does not name the name and the subcommand |
+| `config pattern or credential refused` | CONFIG GET with a pattern argument, or an argument that holds `pass`, `auth` or `masteruser`, that the rule does not name with CONFIG and GET |
 
 ## src/kinds/redis/index.js
 
@@ -11310,7 +12587,7 @@ The redis kind, brokered: `ksproxy start` holds the password and speaks the prot
 
 ```mermaid
 flowchart TD
-    V1["validate of entry"] --> V2{"a key other than name, host, port, tls, db, userEnv, passwordEnv, description, allow, review?"}
+    V1["validate of entry"] --> V2{"a key other than name, host, port, tls, db, userEnv, passwordEnv, description, allow, block, review?"}
     V2 -->|"yes"| R1["ERROR: unknown key"]
     V2 -->|"no"| V3["checkHostName"]
     V3 --> V4{"an IP address, or a letter or digit then up to 252 letters, digits, dots and minus signs?"}
@@ -11324,27 +12601,70 @@ flowchart TD
     V7 -->|"yes"| V8["checkCredentials: passwordEnv and userEnv each through checkSecretVariable"]
     V8 --> V9{"userEnv without passwordEnv?"}
     V9 -->|"yes"| R5["ERROR: userEnv: needs passwordEnv as well"]
-    V9 -->|"no"| V10["checkAllow, checkReview without programs"]
-    V10 --> V11["OK: the target, port 6379, tls false, db 0, userEnv and passwordEnv null by default"]
+    V9 -->|"no"| V10["checkAllow, checkBlock: an empty list when block is left out, else a copy of the rules, an error for a rule that validateRule refuses or a block that is not a list, then checkReview without programs"]
+    V10 --> V11["OK: the target with block, port 6379, tls false, db 0, userEnv and passwordEnv null by default"]
 ```
 
-### decide, judged and perform
+### decide, judged, recheck and perform
 
 ```mermaid
 flowchart TD
     D1["decide of target and command"] --> J1["judged: readCommand, then normalizeWords"]
     J1 -->|"AllowError"| J2["REFUSE with its reason and short, never reviewed"]
-    J1 --> J3["fixedRefusal"]
-    J3 -->|"a refusal"| J4["REFUSE, no unmatched mark, so never sent to the reviewer"]
-    J3 -->|"null"| D2["decide of allowlist.js with matchCommandRule"]
-    D2 --> D3["the decision, with argv the normalised words, which a reviewer sees"]
-    P1["perform of target, decision, secrets, input"] --> P2["readCommand and normalizeWords of the input again: readCommand may THROW its AllowError reason"]
-    P2 --> P3{"fixedRefusal?"}
-    P3 -->|"yes"| P4["THROW its reason, which the core turns into: the call failed inside the session"]
-    P3 -->|"no"| P5["exchange with the host, port, tls and db of the target held by start, the normalised words, the password from the secrets, or none when passwordEnv is null,<br/>the user from the secrets, or none when userEnv is null"]
-    P5 --> P6["OK: the result of exchange as it is, nothing hidden here"]
-    P5 -.-> C1["connection of target, secrets and tunnel: host, port, tls and db of the target, user and password from the secrets or none when userEnv or passwordEnv is null,<br/>and when the opened entry has a tunnel, connect from streamConnector of that tunnel, else nothing is added and the connection is the direct one"]
+    J1 --> DB{"blockRefusal of block.js with the normalised words and matchBlock: a rule of the block list that matches, is slow or cannot be tried?"}
+    DB -->|"yes"| DR["REFUSE: blocked for this target by the rule block N: RULE, short blocked, never reviewed, nothing after it is looked at"]
+    DB -->|"no"| D2["decideNamed of allowlist.js with the normalised words, matchCommandNamed,<br/>and as the check commandRefusal of the words as given, the normalised words and named"]
+    D2 --> D3{"allowed, or not on the allowlist?"}
+    D3 -->|"yes"| D4["the decision, with argv the normalised words, which a reviewer sees"]
+    D3 -->|"no"| D5["REFUSE: the refusal of the check, no unmatched mark, so never sent to the reviewer"]
+    P1["perform of target, decision, secrets, input"] --> P2["readCommand and normalizeWords of the input again: readCommand may THROW its AllowError"]
+    P2 --> PB{"blockRefusal of the block list with the same words and matchBlock?"}
+    PB -->|"yes"| P5
+    PB -->|"no"| P3{"recheck: a decision without the command field that only the review step of the core sets,<br/>on a target whose allow is a list, and its rule one of that list?"}
+    P3 -->|"no: a reviewer's approval, any, or another rule"| P8["commandRefusal with nothing named, so only a closed command is refused"]
+    P3 -->|"yes"| P9["decideNamed with that one rule, matchCommandNamed and commandRefusal as the check,<br/>so every way of matching is tried again as decide tried it"]
+    P8 --> P4{"refused?"}
+    P9 --> P4
+    P4 -->|"yes"| P5["THROW an AllowError with its reason and short, which the core turns into: the call failed inside the session"]
+    P4 -->|"no"| P6["exchange with the connection of the target and the normalised words"]
+    P6 --> P7["OK: the result of exchange as it is, nothing hidden here"]
+    P6 -.-> C1["connection of target, secrets and tunnel: host, port, tls and db of the target, user and password from the secrets or none when userEnv or passwordEnv is null,<br/>and when the opened entry has a tunnel, connect from streamConnector of that tunnel, else nothing is added and the connection is the direct one"]
     H1["hiddenForms of the target and the secrets"] --> H2["escapeText of each secret value, the user name and the password, as a reply shows them inside a string. The core hides them with the values"]
+```
+
+### matchBlock and wordTokens
+
+`matchBlock` is the plain matcher that `blockRefusal` gets, and `wordTokens` the tokens that the cover test gets.
+
+```mermaid
+flowchart TD
+    M1["matchBlock of args and a word rule"] --> M2["the rule cut on white space, normalizeWords on it: the command name and the subcommand in capitals, joined by single spaces"]
+    M2 --> M3["matchRule of allowlist.js on args and that rule: a star is one word, three dots the rest. A regex rule is never given to it"]
+    M8["ownBlockWarnings of a block rule and its index: regexRuleCase gives the small-letter warning, else regexRuleWord gives the command name warning,<br/>and a word rule with a star inside a longer word gives the star warning, quoting the word as matched, in capitals for the command name and the subcommand. All start with block N"]
+    M4["wordTokens of a rule"] --> M5{"a regex rule?"}
+    M5 -->|"yes"| M6["null: the cover test does not judge it"]
+    M5 -->|"no"| M7["the rule cut on white space, normalizeWords on the tokens"]
+```
+
+### ruleWarnings
+
+```mermaid
+flowchart TD
+    W0["ruleWarnings of target: first the warnings of the block rules in the order of the block list: blockWarnings gives the slow patterns,<br/>and ownBlockWarnings the small-letter, command name and star warnings of each rule"] --> W1
+    W1["then the rest, sorted by the index of the allow rule"] --> W2["allowWarnings of allow, such as a slow pattern"]
+    W2 --> W3["fieldWarnings of allow: for each word rule, its sample, the words with a star as x and three dots left out"]
+    W3 --> W4{"no word in the sample, the rule three dots alone?"}
+    W4 -->|"yes"| W5["allowed: no warning"]
+    W4 -->|"no"| W6["decide with that one rule on the sample joined by spaces"]
+    W6 --> W7{"refused with needs, a command of the transport list?"}
+    W7 -->|"yes"| W8["WARN: allow N: this rule never allows anything: ksproxy cannot read the answer to WHAT"]
+    W7 -->|"no"| W5
+    W1 --> W9["each regex rule: regexRuleNeeds"]
+    W9 -->|"needs"| W8
+    W9 -->|"null"| W5
+    W1 --> W11["blockWarnings: allow N: this rule never allows anything: block M blocks every command it matches, for a word rule that a word block rule covers, as tokens in capitals, or the same text twice"]
+    W11 --> W10
+    W8 --> W10["every warning, those of allowWarnings too, sorted by the index of its rule"]
 ```
 
 ### The rest of the kind
@@ -11361,9 +12681,9 @@ flowchart TD
     K10["open"] --> K11["OK: nothing to open, a connection is made for each call"]
     T1["tunnelTo of target"] --> T2["host:port of the target, an IPv6 host in brackets. The kind takes the stream, so it has no tunnelListener"]
     T3["tunnelChecksCertificate of target"] --> T4["true exactly when tls is on: the certificate is then always checked against the real host, with the system authorities"]
-    K12["record"] --> K13["kind, name, description, allow, host, port, tls, db, the two variable names, state up, review when reviewed"]
+    K12["record"] --> K13["kind, name, description, allow, block only when it is not empty, host, port, tls, db, the two variable names, state up, review when reviewed"]
     K14["hint"] --> K15["host:port, then the description"]
-    K16["agentSection"] --> K17["the heading with the target name and, only when there is a description, a dash and the description, the tool and an example, the allowed commands, how rules and letter case work unless allow is any,<br/>the word characters, the fixed refusals, how a reply is shown, REVIEWED when reviewed. Never the host"]
+    K16["agentSection"] --> K17["the heading with the target name and, only when there is a description, a dash and the description, the tool and an example, the allowed commands, one line of the blocked commands only when the block list is not empty (describeBlock), how rules and the case of a to z work unless allow is any,<br/>the word characters and the space characters no word rule can write, the closed commands, as refused unless a rule names the word or, for any, as refused,<br/>the commands never allowed because they send no single reply, how a reply is shown, REVIEWED when reviewed. Never the host"]
 ```
 
 ### doctor
@@ -11377,7 +12697,7 @@ flowchart TD
 
 ## src/kinds/kafka/index.js
 
-The `kafka` kind: the Kafka command-line clients the user installed, run by `ksproxy start` through the command engine. It is brokered: `perform` runs `runClient`. Its names are `kafka` for the key, the flag and the word, `kfk` for the label; its tool is `kafka_exec` with `command` as a string. The first word of a call picks the client program from a fixed table, and the user fixes the server address and the client configuration file: the agent never names a program, a path, a server or a file. The kind imports `resolveProgram` and `matchCommandRule` from the command kind, `runClient` from the command engine, and `decide`, `tokenizeSshCommand`, `describeAllow`, `checkAllow`, `checkReview` and `absolutePath` from the core helpers.
+The `kafka` kind: the Kafka command-line clients the user installed, run by `ksproxy start` through the command engine. It is brokered: `perform` runs `runClient`. Its names are `kafka` for the key, the flag and the word, `kfk` for the label; its tool is `kafka_exec` with `command` as a string. The first word of a call picks the client program from a fixed table, or is a word that a rule names, which runs the client `kafka-WORD`; the user fixes the server address and the client configuration file. A word that a rule names passes the checks of plain characters, of the first word, of the fixed options, of paths and of argument files; a word that no rule names is judged as before. The kind imports `resolveProgram`, `matchNamedFlags`, `withArgv`, `hasLookaround` and `PLAIN_WORDS` from the command kind, `runClient` from the command engine, and `decideNamed`, `splitCommand`, `plainWordsRefusal`, `fieldWarnings`, `allowWarnings`, `describeAllow`, `checkAllow`, `checkReview` and `absolutePath` from the core helpers.
 
 The table of first words: `topics` runs `kafka-topics`, `groups` runs `kafka-consumer-groups`, `configs` runs `kafka-configs`, `acls` runs `kafka-acls`, `log-dirs` runs `kafka-log-dirs`, `broker-api-versions` runs `kafka-broker-api-versions`.
 
@@ -11385,7 +12705,7 @@ The table of first words: `topics` runs `kafka-topics`, `groups` runs `kafka-con
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, bootstrap, clientConfig, binDir, writes, description, allow, review"]
+    V1["validate of an entry"] --> V2["checkKeys: name, bootstrap, clientConfig, binDir, writes, description, allow, block, review"]
     V2 --> B1["checkBootstrap"]
     B1 --> B2{"a string whose comma parts are all host:port, a host of letters, digits, dots and minus, at most 253 characters, a port of 1 to 5 digits without a leading zero, at most 65535?"}
     B2 -->|"no, or not a string, or empty"| E1["ERROR: bootstrap: must be one or more host:port joined by commas, a host of letters, digits, dots and minus that does not start with minus, and a port from 1 to 65535"]
@@ -11417,8 +12737,9 @@ flowchart TD
     A2 -->|"no"| A3["checkAllow without any: absent is empty, rules are checked and regex rules compiled"]
     A3 --> A5{"a regex rule whose regexSource has a lookaround, hasLookaround of the command kind?"}
     A5 -->|"yes"| E4["ERROR: allow N: a regex rule of a kafka target may not use a lookaround, because ksproxy could not tell which options the rule allows"]
-    A5 -->|"no"| A6["checkReview without programs"]
-    A6 --> A4["OK: kind kafka, name, bootstrap, clientConfig or null, binDir or null, writes, description or empty, allow, review"]
+    A5 -->|"no"| A7["checkBlock of the entry: an empty list when block is absent, else each rule checked like an allow rule, a regex rule with a lookaround is fine"]
+    A7 --> A6["checkReview without programs. A word rule whose first word cannot be a client loads, and ruleWarnings warns about it"]
+    A6 --> A4["OK: kind kafka, name, bootstrap, clientConfig or null, binDir or null, writes, description or empty, allow, block, review"]
 ```
 
 ### locate, findClient and isRegularFile
@@ -11429,11 +12750,11 @@ flowchart TD
 flowchart TD
     L1["locate of the target and env"] --> L2{"clientConfig set and not a regular file by isRegularFile?"}
     L2 -->|"yes"| E1["FAIL: clientConfig PATH is not a regular file that exists"]
-    L2 -->|"no"| L3["for each of the six programs in table order: findClient"]
+    L2 -->|"no"| L3["the six first words in table order, then namedFirstWords of allow: for each, findClient of clientName"]
     L3 --> L4{"found?"}
     L4 -->|"yes"| L5["programs maps the first word to the path"]
     L4 -->|"no"| L6["missing gets the program name"]
-    L5 --> L7{"all six missing?"}
+    L5 --> L7{"all of them missing?"}
     L6 --> L7
     L7 -->|"yes"| E2["FAIL: none of the Kafka client programs was found on PATH, or in the binDir"]
     L7 -->|"no"| L8["OK: programs and missing"]
@@ -11442,44 +12763,154 @@ flowchart TD
     F3 --> F4{"a program?"}
     F4 -->|"yes"| F5["the first one found"]
     F4 -->|"no, both tried"| F6["undefined"]
+    W1["namedFirstWords of allow"] --> W2["the first word of each word rule that is CLIENT_WORD, a lower case letter or a digit and then lower case letters, digits and minus,<br/>and not in the table, in rule order, once each"]
+    C1["clientName of a word"] --> C2["the program of the table, else kafka-WORD"]
     I1["isRegularFile: stat follows links"] --> I2{"a regular file?"}
     I2 -->|"yes"| I3["true"]
     I2 -->|"no, or stat throws"| I4["false"]
 ```
 
-### decide: decideKafka, the first refusals
+### decide: decideKafka
 
-Every refusal here is fixed: it has no `unmatched` flag, so no rule and no reviewer can overrule it. The words are all the words of the call, the first one included.
-
-```mermaid
-flowchart TD
-    D1["decideKafka of the target and the command"] --> D2["tokenizeSshCommand: plain words only"]
-    D2 -->|"throws"| R1["REFUSE: the tokenizer's reason and short text"]
-    D2 --> D3{"the first word is in the table?"}
-    D3 -->|"no"| R2["REFUSE: unknown kafka command WORD, the word cut to 64 characters, the first word must be one of the six, short: unknown kafka command"]
-    D3 -->|"yes"| D4{"a word for which isFixedOption holds?"}
-    D4 -->|"yes"| R3["REFUSE: WORD changes the server or the client configuration, or names a file, a configuration or a property, short: fixed option refused"]
-    D4 -->|"no"| D5{"a word for which isPathWord holds?"}
-    D5 -->|"yes"| R4["REFUSE: WORD looks like a path on this machine, short: path refused"]
-    D5 -->|"no"| D6["continues in: decide, the write flags, the client and the rules"]
-```
-
-### decide: decideKafka, writes, the client and the rules
+The words are all the words of the call, the first one included: the client name such as `topics` is the first word, and what ksproxy adds (`--bootstrap-server`, `--command-config`) is not among them. The block list is tried right after the words exist, so that a blocked command gets the block text whatever else is wrong with it; the shape refusals of `splitCommand` come before it. `decideNamed` tries the rules in order; a rule matches when `matchNamedFlags` of the command kind gives what it names, and then `check` decides. A refusal of `check` has no `unmatched` flag, so no reviewer sees it.
 
 ```mermaid
 flowchart TD
-    E0["comes from: decide, the first refusals"] --> E1{"a word that starts with an at sign?"}
-    E1 -->|"yes"| R1["REFUSE: WORD looks like an argument file, short: path refused"]
-    E1 -->|"no"| E2["write is the first word for which isWriteFlag holds"]
-    E2 --> E3{"a write flag and writes is off?"}
-    E3 -->|"yes"| R2["REFUSE: WORD is a write flag and writes are off for this target, short: writes are off"]
-    E3 -->|"no"| E4{"the target has a program for the first word?"}
-    E4 -->|"no"| R3["REFUSE: the client PROGRAM was not found when this target opened, short: client not found"]
-    E4 -->|"yes"| E5["decide of the words, the allow list and matchCommandRule"]
-    E5 --> E6{"not matched, and a write flag is among the words?"}
-    E6 -->|"yes"| R4["REFUSE: WORD needs a rule that names it, short: write needs a rule, never sent to a reviewer"]
-    E6 -->|"no"| E7["OK: the decision with all the words as argv: allowed with its rule, or not on allowlist or allowlist is empty with unmatched, for the reviewer"]
+    D1["decideKafka of the target, the command and the env of start"] --> D2["splitCommand: length, empty, control characters"]
+    D2 -->|"throws"| R1["REFUSE: its reason and short text"]
+    D2 --> B1["blockRefusal of the words and the block list, the plain word matcher of the base"]
+    B1 -->|"a rule matches, or is slow, or the words are over 1000 characters for a regex rule"| B2["REFUSE: blocked true, no unmatched, short text blocked, never reviewed"]
+    B1 -->|"none"| D3["decideNamed of the words, allow, check and matchNamedFlags"]
+    D3 --> D4["check of the words, what the rule names and the rule: wordsRefusal, then clientRefusal of the first word, then writeRuleRefusal"]
+    D4 --> D5["withArgv: the words as argv when allowed or unmatched, for the reviewer"]
+    D5 --> D6["OK: the decision"]
 ```
+
+### wordsRefusal
+
+```mermaid
+flowchart TD
+    W1["wordsRefusal of the target, the words and named"] --> W2{"plainWordsRefusal for the words not named?"}
+    W2 -->|"yes"| R1["REFUSE: character X not allowed, or starts with -"]
+    W2 -->|"no"| W8{"a word, named or not, for which ksproxyOption gives an option?"}
+    W8 -->|"yes"| R7["REFUSE: the option OPTION is set by ksproxy for this target and cannot be given, short: set by ksproxy,<br/>with that text as needs when the word is named"]
+    W8 -->|"no"| W3{"the first word is in the table?"}
+    W3 -->|"no, and not named"| R2["REFUSE: unknown kafka command WORD, not one of the six, no rule of this target names it"]
+    W3 -->|"no, named, not CLIENT_WORD"| R3["REFUSE: unknown kafka command WORD, a first word that a rule names must start with a lower case letter or a digit<br/>and hold only lower case letters, digits and minus, needs: the first word of a kafka rule is a client name"]
+    W3 -->|"yes, or named and CLIENT_WORD"| W4{"a word for which isFixedOption holds and fixedOpen does not?"}
+    W4 -->|"yes"| R4["REFUSE: WORD changes the server or the client configuration,<br/>a rule must write the option and its value, short: fixed option refused,<br/>with needs: valueNeeds of WORD, write the value, or every value, of WORD in the rule, when the word is named"]
+    W4 -->|"no"| W5{"a word not named for which isPathWord holds, or that starts with an at sign?"}
+    W5 -->|"yes"| R5["REFUSE: WORD looks like a path or an argument file, no rule of this target names it, short: path refused"]
+    W5 -->|"no"| W9{"the first word is in the table?"}
+    W9 -->|"no"| W10{"writes on?"}
+    W10 -->|"yes"| W7["OK: null"]
+    W10 -->|"no"| R8["REFUSE: the client kafka-WORD can change the cluster and writes are off for this target,<br/>short: writes are off, needs: set writes true on the target"]
+    W9 -->|"yes"| W6{"a write flag, and writes off?"}
+    W6 -->|"yes"| R6["REFUSE: WORD is a write flag and writes are off, short: writes are off,<br/>with needs: set writes true on the target when the flag is named"]
+    W6 -->|"no"| W7
+```
+
+Every client outside the table needs writes: ksproxy does not know what it does, and even a consumer stores the position of its group on the cluster and may create a topic. The write flags are for the six clients of the table only. An option that ksproxy sets is tested first, as no rule opens it.
+
+### ksproxyOption
+
+```mermaid
+flowchart TD
+    K1["ksproxyOption of a word"] --> K2{"optionName is null or empty?"}
+    K2 -->|"yes"| K3["undefined"]
+    K2 -->|"no"| K4{"the name starts with bootstrap-server or command-config, or is a start of one of them?"}
+    K4 -->|"yes"| K5["that option: so --bootstrap-server=x, --BOOTSTRAP, --b and --command-c all give one"]
+    K4 -->|"no"| K3
+```
+
+### fixedOpen
+
+An option of the fixed list opens only together with its values, by the same way of naming, so that a value that a wildcard took cannot send the client to a server or a file that the agent chooses. An option that sets properties may take several values. `--bootstrap-server` and `--command-config` never reach it: `ksproxyOption` refuses them first. `valueNeeds` of a word is the text `write the value of "WORD" in the rule`, or, when `severalValues` holds, `write every value of "OPTION" in the rule` with OPTION the word up to its first `=`. `NOT_EVERYDAY` holds, for a first word, the everyday names that are not exempt for that client: `topic` for `reassign-partitions`, which has no `--topic` and takes it as a start of `--topics-to-move-json-file`.
+
+```mermaid
+flowchart TD
+    F1["fixedOpen of the words, named and the place i of an option of the fixed list"] --> F2{"severalValues of the word at i?"}
+    F2 -->|"yes"| F3["the values: every word after i up to the next word that starts with a dash"]
+    F2 -->|"no"| F4{"the word holds =, so the value is in it, or it is the last word?"}
+    F4 -->|"yes"| F5["the values: none"]
+    F4 -->|"no"| F6["the values: the next word"]
+    F3 --> F7{"the way names the word at i and every value?"}
+    F5 --> F7
+    F6 --> F7
+    F7 -->|"yes"| F8["true: opened"]
+    F7 -->|"no"| F9["false: refused"]
+    S1["severalValues of a word"] --> S2{"its optionName, or a fixed name that the name starts, holds propert or props, SEVERAL_VALUES?"}
+    S2 -->|"yes"| S3["true: command-property, producer-props, command-p, my-property"]
+    S2 -->|"no"| S4["false"]
+```
+
+### clientRefusal, lateClient, clientOf and writeRuleRefusal
+
+```mermaid
+flowchart TD
+    C1["clientRefusal of the target, the first word and env"] --> C2{"the target's programs has the word as an own entry?"}
+    C2 -->|"yes"| C3["OK: null"]
+    C2 -->|"no"| C4{"in the table, or in namedFirstWords, so looked for at open?"}
+    C4 -->|"yes"| R1["REFUSE: the client NAME was not found when this target opened, short: client not found"]
+    C4 -->|"no, only a regex rule names it"| C5{"lateClient finds it?"}
+    C5 -->|"yes"| C3
+    C5 -->|"no"| R2["REFUSE: the client kafka-WORD was not found, short: client not found"]
+    L1["lateClient of the target, the word and env"] --> L2{"kept for the programs object of the target?"}
+    L2 -->|"yes"| L3["the kept path"]
+    L2 -->|"no"| L4["findClient of clientName in binDir or on PATH, kept when found"]
+    O1["clientOf of the target, the word and env, for perform"] --> O2{"an own entry of programs?"}
+    O2 -->|"yes"| O3["that path"]
+    O2 -->|"no"| O4["the path lateClient kept for this programs object, else findClient again, else undefined"]
+    W1["writeRuleRefusal of the words, named and the rule that matched"] --> W2{"the first word in the table, and a write flag that is not named?"}
+    W2 -->|"no"| W3["OK: null"]
+    W2 -->|"yes"| W4{"no rule matched?"}
+    W4 -->|"yes"| R3["REFUSE: WORD needs a rule that names it, short: write needs a rule, never sent to a reviewer"]
+    W4 -->|"no"| R4["REFUSE: WORD is a write flag that the rule does not name where it stands,<br/>short: write not named here, never sent to a reviewer"]
+```
+
+### ruleWarnings
+
+```mermaid
+flowchart TD
+    G1["ruleWarnings of the target, at start and check"] --> G0["blockWarnings of allow and block: the slow block rules, then the dead allow rules<br/>neverBlocks of block: the rules that never block"]
+    G0 --> G00["the slow and never warnings sorted by the number of the block rule, first"]
+    G00 --> G2["allowWarnings of allow: slow patterns"]
+    G2 --> G3["fieldWarnings of allow and decideSample"]
+    G3 --> G4{"the sample of the rule is empty, the rule ...?"}
+    G4 -->|"yes"| G5["allowed: no warning"]
+    G4 -->|"no"| G6["decideNamed of the sample and the one rule, with wordsRefusal and matchNamedFlags"]
+    G6 --> G7["a refusal with needs: allow N: this rule never allows anything: NEEDS, which is set writes true on the target,<br/>the option is set by ksproxy, the first word of a kafka rule is a client name, or write the value, or every value, of WORD in the rule"]
+    G7 --> G8["openValueWarnings of allow, then the dead allow warnings of blockWarnings, last"]
+    V1["openValueWarnings of allow, for each regex rule"] --> V2{"the pattern cut at each space gives only PLAIN_TOKEN words, written out, and OPEN_TOKEN, the text of a backslash S plus,<br/>and the first is written out?"}
+    V2 -->|"no"| V3["no warning: ksproxy cannot tell"]
+    V2 -->|"yes"| V4["the words with their escapes dropped"]
+    V4 --> V5{"a word after the first, written out, without =, right before OPEN_TOKEN, for which isFixedOption holds,<br/>ksproxyOption gives nothing and severalValues does not hold?"}
+    V5 -->|"no"| V3
+    V5 -->|"yes"| V6["allow N: this rule never allows anything: write the value of WORD in the rule"]
+```
+
+Every command that such a regex rule matches has that option at that place, named, and a value that `\S+` took, which is never named, so the rule never allows anything. For an option that takes several values the `\S+` could take a word with a dash that the pattern writes whole elsewhere, which ends the values, so no warning is given there. A word rule needs no such reading: its sample shows it.
+
+### The block warnings: neverBlocks, firstWordText and blockIndex
+
+```mermaid
+flowchart TD
+    N1["neverBlocks of the block list"] --> N2["for each rule N"]
+    N2 --> N3["neverBlocksText of the rule"]
+    N3 -->|"a text"| N5["block N: the text"]
+    N3 -->|"null"| N4["firstWordText of the rule"]
+    N4 -->|"a text"| N5
+    N4 -->|"null"| N6["no warning"]
+    F1["firstWordText of a rule"] --> F2{"a regex rule, or the first word is * or ...?"}
+    F2 -->|"yes"| F3["null: the first word is any word, or not judged"]
+    F2 -->|"no"| F4{"the first word is a client name: lower case letters, digits and minus, the start a letter or a digit?"}
+    F4 -->|"yes, and it starts with kafka-"| F5["text: the rule only sees a command that starts with the word, which would run the client kafka-WORD, and the first word is the client name without kafka-"]
+    F4 -->|"yes, any other"| F3
+    F4 -->|"no"| F6["text: the rule never blocks a command that runs, the first word is not a client name, and, when it starts with kafka-, the client name is without kafka-"]
+    X1["blockIndex of a warning"] --> X2["the number N of the text block N"]
+```
+
+A first word that is not a client name can never be the first word of a command that runs: `decide` refuses it (unknown kafka command), with or without the block list. So `kafka-topics.sh --list`, `Topics ...` and `--help` never block a command that runs, and say so. A first word that is a client name but starts with `kafka-` could only run the client `kafka-kafka-topics`; the warning says that and names the client without `kafka-`. A rule of the table words, a star or three dots, a regex rule and a client outside the table that does not start with `kafka-` get nothing here.
 
 ### The option and path checks: optionName, isFixedOption, isWriteFlag, looksLikePath and isPathWord
 
@@ -11488,18 +12919,22 @@ flowchart TD
     N1["optionName of a word"] --> N2{"starts with a dash?"}
     N2 -->|"no"| N3["null"]
     N2 -->|"yes"| N4["lower case, cut at the first equals sign, leading dashes removed"]
-    X1["isFixedOption of a word"] --> X2{"optionName is null?"}
+    X1["isFixedOption of a word and the first word"] --> X2{"optionName is null or empty?"}
     X2 -->|"yes"| X3["false"]
-    X2 -->|"no"| X4{"the name starts with one of the twenty fixed names: bootstrap-server, bootstrap-controller, command-config, config-file, zookeeper, zk-tls-config-file, admin.config, consumer.config, producer.config, consumer-property, producer-property, command-property, add-config-file, delete-config-file, offsets-file, from-file, reassignment-json-file, path-to-json-file, truststore, keystore?"}
+    X2 -->|"no"| X4{"the name starts with one of the 31 names of FIXED_OPTIONS, from bootstrap-server, broker-list, config and zookeeper<br/>to property, producer-props, authorizer-properties, formatter-config, offset-json-file and topics-to-move-json-file?"}
     X4 -->|"yes"| X5["true"]
-    X4 -->|"no"| X6{"the name holds file, config or propert, and is not entity-type, entity-name, entity-default, describe, all or a write flag?"}
+    X4 -->|"no"| X6{"the name holds file, config, propert or props, and is not entity-type, entity-name, entity-default, describe, all or a write flag?"}
     X6 -->|"yes"| X5
-    X6 -->|"no"| X3
+    X6 -->|"no"| X8{"the name is in EVERYDAY_OPTIONS, topic, group, formatter and the like, and NOT_EVERYDAY does not list it for this first word,<br/>or is a whole option of WHOLE_OPTIONS for this first word, or, for one of the six, a write flag or its start or FILE_LIKE_OK?"}
+    X8 -->|"yes, an option of its own"| X3
+    X8 -->|"no"| X7{"the name starts one of the fixed names, even with one letter?"}
+    X7 -->|"yes, an abbreviation"| X5
+    X7 -->|"no"| X3
     W1["isWriteFlag: an optionName of at least MIN_ABBREVIATION, 2 characters, that starts one of the 22 write flags, so the flag itself or an abbreviation such as del"] --> W2["create, delete, alter, add, remove, add-config, delete-config, reset-offsets, delete-offsets, execute, partitions, replication-factor,<br/>replica-assignment, force, delete-records, to-earliest, to-latest, to-offset, to-datetime, to-current, shift-by, by-duration"]
     S1["looksLikePath of a text"] --> S2{"holds a slash, and starts with a slash, a tilde or a dot, or has a part that is two dots?"}
     S2 -->|"yes"| S3["true"]
     S2 -->|"no"| S4["false"]
-    Q1["isPathWord of a word, its place and the words"] --> Q2{"the part before the first equals sign, or the word before this one, in lower case, is --topic, --group, --entity-name or --principal?"}
+    Q1["isPathWord of a word, its place and the words"] --> Q2{"the first word is one of the six clients of the table, and the part before the first equals sign,<br/>or the word before this one, in lower case, is --topic, --group, --entity-name or --principal?"}
     Q2 -->|"yes"| Q3["false: a name may hold a slash"]
     Q2 -->|"no"| Q4["looksLikePath of the word, or of the text after its first equals sign"]
 ```
@@ -11517,7 +12952,7 @@ flowchart TD
     P2 --> P3{"an error?"}
     P3 -->|"yes"| P4["FAIL: the error, the target is skipped"]
     P3 -->|"no"| P5["OK: programs as an extra, and one note per missing program: NAME was not found, calls that need it are refused"]
-    R1["record"] --> R2["kind, name, description, allow, bootstrap, clientConfig or null, writes, programs, state up, review true when reviewed"]
+    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, bootstrap, clientConfig or null, writes, binDir or null, programs, state up, review true when reviewed"]
     C1["forCheck"] --> C2["locate"]
     C2 --> C3{"an error?"}
     C3 -->|"yes"| C4["refusal: the error"]
@@ -11529,13 +12964,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    P1["perform of the recorded target, the decision, env, timeoutMs, maxBytes, signal"] --> P2["the first word of the decision's words picks the program, the rest are the words"]
-    P2 --> P3["fixed arguments: --bootstrap-server and the bootstrap, then --command-config and the file when clientConfig is set"]
+    P1["perform of the recorded target, the decision, env, timeoutMs, maxBytes, signal"] --> P2["clientOf of the first word of the decision's words, the rest are the words"]
+    P2 --> P9{"a program?"}
+    P9 -->|"no"| P10["result: exit code null, could not start the program: the client NAME was not found, no run"]
+    P9 -->|"yes"| P3["fixed arguments: --bootstrap-server and the bootstrap, then --command-config and the file when clientConfig is set"]
     P3 --> P4["runClient: no shell, an empty private folder, the minimal environment, a stop at the output limit"]
     P4 --> P5["OK: its result. The configuration file is read by the client only, never by ksproxy"]
     T1["tool kafka_exec: nameKey target, detailKey command, a string"] --> T2["toolBullet: kafka_exec with target, command and timeout_seconds, run one allowlisted Kafka client command on a kafka target"]
-    N1["agentSection"] --> N2["the heading with the target name and, only when there is a description, a dash and the description, the tool, the table of first words, the allowed commands, what the user fixed and what is refused, a flag only where a rule writes it or the reviewer approves a call that no rule matches and has no write flag"]
-    N2 --> N3["the write flags, refused unless writes are on and a rule allows, writes on or off here, an abbreviation counts as the flag, plain words only, wildcards never match a flag, the folder and the output limit"]
+    N1["agentSection"] --> N2["the heading with the target name and, only when there is a description, a dash and the description, the tool, the table of first words and that a rule may name another, which runs kafka-WORD, the allowed commands, one line Blocked commands: the rules joined by a semicolon, refused whatever is allowed and never sent to a reviewer, only when block is not empty, what the user fixed, that bootstrap-server and command-config are always refused, the other options of the fixed list, refused unless a rule writes the option and its values,<br/>which starts of their names count and which options are not starts, a word that points at a file, refused unless a rule writes it, a flag only where a rule writes it or the reviewer approves a call that no rule matches and has no write flag"]
+    N2 --> N3["the write flags of the six clients, refused unless writes are on and a rule allows, writes on or off here,<br/>a named client outside the table consumes or produces, only with writes on, an abbreviation counts as the flag, PLAIN_WORDS of the command kind, wildcards never match a flag, the folder and the output limit"]
     N3 --> N4{"reviewed?"}
     N4 -->|"yes"| N5["REVIEWED"]
     N4 -->|"no"| N6["nothing more"]
@@ -11545,12 +12982,14 @@ flowchart TD
 
 | Short reason | When it is given |
 | --- | --- |
-| `unknown kafka command` | the first word is not one of the six |
-| `fixed option refused` | a word that is, or starts with, one of the fixed option names, or whose name holds file, config or propert |
+| `unknown kafka command` | the first word is not one of the six and no rule names it, or a rule names it and it does not start with a lower case letter or a digit and hold only lower case letters, digits and `-` |
+| `fixed option refused` | an option that is, starts with or is a start of one of the fixed option names, or whose name holds file, config, propert or props, when no way names it together with its values |
 | `path refused` | a word with a slash that starts with a slash, a tilde or a dot or holds a two-dot part, or a word that starts with an at sign |
-| `writes are off` | a write flag while the target has writes off |
+| `writes are off` | a write flag of a client of the table, or any client outside the table, while the target has writes off |
+| `set by ksproxy` | a word that gives `--bootstrap-server` or `--command-config`, in any form |
 | `write needs a rule` | a write flag with writes on and no rule that matches |
-| `client not found` | the program of the first word was not found when the target opened |
+| `write not named here` | a write flag with writes on that the rule that matched does not write at its place |
+| `client not found` | the program of the first word was not found when the target opened, or at the call for a first word that only a regex rule names |
 
 ### doctor
 
@@ -11565,7 +13004,7 @@ flowchart TD
 
 ## src/kinds/mongodb/document.js
 
-The command document of the `mongodb` kind: the strict reader `readCommand`, the fixed refusals `judgeCommand`, the words the rules see, the bounds `boundCommand` sets before a document is sent, `passwordParts`, and the connection string through a service tunnel: `uriPieces`, `serviceAddress` and `throughTunnel`. The limits are `MAX_DOCUMENT_BYTES` (65536), `MAX_DEPTH` (20) and `RESULT_LIMIT` (100). `TUNNEL_SELECTION_MS` (30000) is how long `mongosh` waits for the server through a tunnel, in milliseconds. The lists `READ_COMMANDS`, `WRITE_COMMANDS`, `NEVER_COMMANDS`, `FORBIDDEN_KEYS`, `FORBIDDEN_STAGES`, `JOIN_STAGES` and `PROTOCOL_KEYS` are in the tables at the end of this section. Every refusal is an `AllowError` with a reason and a short text; `decide` of the kind turns it into a refusal without `unmatched`, so no rule, reviewer or `ksproxy check` gets past it.
+The command document of the `mongodb` kind: the strict reader `readCommand`, the checks of the shape `judgeCommand`, the closed things that only a rule that names them opens `closedRefusal`, the words the rules see, the bounds `boundCommand` sets before a document is sent, `passwordParts`, and the connection string through a service tunnel: `uriPieces`, `serviceAddress` and `throughTunnel`. The limits are `MAX_DOCUMENT_BYTES` (65536), `MAX_DEPTH` (20) and `RESULT_LIMIT` (100). `TUNNEL_SELECTION_MS` (30000) is how long `mongosh` waits for the server through a tunnel, in milliseconds. The lists `READ_COMMANDS`, `WRITE_COMMANDS`, `NEVER_COMMANDS`, `FORBIDDEN_KEYS`, `FORBIDDEN_STAGES`, `JOIN_STAGES` and `PROTOCOL_KEYS` are in the tables at the end of this section. A refusal of the reader or of the shape is an `AllowError` with a reason and a short text; `decide` of the kind turns it into a refusal without `unmatched`, so no rule, reviewer or `ksproxy check` gets past it. A refusal of `closedRefusal` is `{ reason, short, needs? }`, and also has no `unmatched`.
 
 ### readCommand
 
@@ -11622,79 +13061,80 @@ flowchart TD
     W4 -->|"yes"| W5["the words: the name and the collection, for example find orders"]
 ```
 
-### judgeCommand and keyFrom
+### judgeCommand and keysFrom
 
 ```mermaid
 flowchart TD
-    J1["judgeCommand of the document and the target's writes and joins"] --> J2["keyFrom of the document and FORBIDDEN_KEYS"]
-    J2 --> J3{"a key found?"}
-    J3 -->|"yes"| E1["REFUSE: the key KEY is never allowed, it runs JavaScript on the server or writes to a collection"]
-    J3 -->|"no"| J7{"keyFrom of the document and FORBIDDEN_STAGES: a stage at any depth?"}
-    J7 -->|"yes"| E2["REFUSE: the stage STAGE is never allowed, short forbidden stage"]
-    J7 -->|"no"| J4["judgeOne, not inside explain: the words and write"]
-    J4 --> J5{"keyFrom of the document and JOIN_STAGES: a join stage at any depth?"}
-    J5 -->|"yes, and joins is not true"| E3["REFUSE: the stage STAGE reads collections other than the one the rules see, and this target does not set joins true, short join stage"]
-    J5 -->|"yes, and joins is true"| J6["OK: words, write and joins true"]
-    J5 -->|"no"| J8["OK: words, write and joins false"]
-    F1["keyFrom of a value and a list"] --> F2{"an array?"}
-    F2 -->|"yes"| F3["the first found in its items"]
+    J1["judgeCommand of the document"] --> J2["judgeOne, not inside explain: the words, name, at and view, or a throw for the shape"]
+    J2 --> J3["keys: keysFrom of the document and FORBIDDEN_KEYS"]
+    J3 --> J4["stages: keysFrom of the document and FORBIDDEN_STAGES"]
+    J4 --> J5["join: the first of keysFrom of the document and JOIN_STAGES, joins whether there is one"]
+    J5 --> J7["view: the view key of create, else viewOn at any depth when the command is on neither the read list nor WRITE_COMMANDS, and viewOfCreate"]
+    J7 --> J6["OK: words, name, at, view, viewOfCreate, write when name is in WRITE_COMMANDS as written, keys, stages, join, joins"]
+    F1["keysFrom of a value, a list and the names found"] --> F2{"an array?"}
+    F2 -->|"yes"| F3["keysFrom of each item in order"]
     F2 -->|"no"| F4{"a plain object?"}
-    F4 -->|"no"| F5["none"]
-    F4 -->|"yes"| F6["each key in order: the key when it is in the list, else the first found in its value"]
+    F4 -->|"no"| F5["the names found as they are"]
+    F4 -->|"yes"| F6["each key in order: added when it is in the list and not found yet, then keysFrom of its value"]
+    F3 --> F7["OK: the names found, each once, in the order the walk meets them"]
+    F6 --> F7
 ```
+
+`judgeCommand` no longer refuses a key, a stage or a command: it gives what the rules decide on, and `closedRefusal` refuses under each rule. A document with a fault of its shape is refused before any rule, even when it also holds a closed key.
 
 ### judgeOne
 
 ```mermaid
 flowchart TD
-    O1["judgeOne of a document, the target's writes and joins, and whether it is inside explain"] --> O2["commandName"]
+    O1["judgeOne of a document and whether it is inside explain"] --> O2["commandName"]
     O2 --> O3{"explain?"}
     O3 -->|"yes, inside explain"| E2["REFUSE: explain may not hold another explain"]
     O3 -->|"yes"| O4{"its value a plain object?"}
     O4 -->|"no"| E3["REFUSE: explain must hold one command document"]
     O4 -->|"yes"| K1["checkProtocolKeys of the document"]
     K1 --> O5["judgeOne of the inner document, inside explain"]
-    O5 --> O6["OK: words explain and the inner words, write as the inner"]
+    O5 --> O6["OK: the inner name and view, words explain and the inner words, at 1"]
     O3 -->|"no"| K2["checkProtocolKeys of the document"]
-    K2 --> O7["wordsOf, then writesWith of the name and writes"]
+    K2 --> O7["wordsOf"]
     O7 --> O8{"aggregate?"}
     O8 -->|"yes"| O9["checkPipeline of the pipeline"]
-    O8 -->|"no"| O11{"create?"}
-    O11 -->|"yes"| O12["checkView of the document and joins"]
-    O11 -->|"no"| O10["OK: the words and write"]
+    O8 -->|"no"| O10["OK: the words, the name, at 0, and viewKey of the document and the name"]
     O9 --> O10
-    O12 --> O10
 ```
 
-### checkProtocolKeys and checkView
+### checkProtocolKeys and viewKey
 
 ```mermaid
 flowchart TD
     P1["checkProtocolKeys of a document"] --> P2{"a top-level key that starts with a dollar sign, or one of PROTOCOL_KEYS?"}
     P2 -->|"yes"| E4["REFUSE: the key KEY is not allowed at the top of a command, the client sets the database, the session and the transaction, short protocol key"]
     P2 -->|"no"| P3["OK"]
-    V1["checkView of a create document and joins"] --> V2{"a top-level key of VIEW_KEYS, viewOn or pipeline, and joins not true?"}
-    V2 -->|"yes"| E5["REFUSE: the key KEY of create makes a view that reads another collection than the one the rules see, and this target does not set joins true, short view refused"]
-    V2 -->|"no"| V3["OK"]
+    V1["viewKey of a document and its name"] --> V2{"the name lower-cased is create?"}
+    V2 -->|"no"| V3["none"]
+    V2 -->|"yes"| V4["the first top-level key of VIEW_KEYS, viewOn or pipeline, or none"]
 ```
 
-A view made by `create` reads the collection it is made on, so a later `find` on the view's name reads that collection, which the rule that allowed the `create` never named. On a target without `joins` such a `create` is refused before the rules, like a join stage; `create` without these keys makes an ordinary collection. The check runs inside `explain` too.
+A view made by `create` reads the collection it is made on, so a later `find` on the view's name reads that collection, which the rule that allowed the `create` never named. On a target without `joins` such a `create` is refused by `closedRefusal`, like a join stage, whatever the rules name; `create` without these keys makes an ordinary collection. The check covers the command inside `explain` too, and `create` in any letter case. `judgeCommand` also finds `viewOn` at any depth of a command on neither the read list nor `WRITE_COMMANDS`, as `collMod` and a `create` inside `applyOps` make views too. In a command of the read list, such as a filter of `find`, and in the data of the commands that change data, `viewOn` is an ordinary field, as before.
 
 The client sets `$db`, `lsid`, `txnNumber` and the other protocol fields itself. A key of that kind in the agent's document is refused rather than left to the client to overwrite. Only the top level of the command, and of the command inside `explain`, is checked: a filter may name a field `lsid`.
 
-### writesWith and checkPipeline
+### commandRefusal and checkPipeline
 
 ```mermaid
 flowchart TD
-    W1["writesWith of the name and writes"] --> W2{"the name, lower-cased, in NEVER_COMMANDS lower-cased, or starts with replset?"}
-    W2 -->|"yes"| E1["REFUSE: the command NAME is never allowed"]
+    W1["commandRefusal of the name, whether the rule names it, and writes"] --> W2{"the name, lower-cased, in NEVER_COMMANDS lower-cased, or starts with replset?"}
+    W2 -->|"yes, not named"| E1["REFUSE: the command NAME is not allowed here, it needs writes when the target has none, and no rule of this target names it, short command never allowed"]
+    W2 -->|"yes, named"| W8{"the target has writes?"}
+    W8 -->|"yes"| W0["none"]
+    W8 -->|"no"| E2["REFUSE: the command NAME is not a read command, and this target does not allow writes, needs writes"]
     W2 -->|"no"| W3{"in READ_COMMANDS, compared as written?"}
-    W3 -->|"yes"| W4["false: a read"]
+    W3 -->|"yes"| W0
     W3 -->|"no"| W5{"the target has writes?"}
-    W5 -->|"no"| E2["REFUSE: the command NAME is not a read command, and this target does not allow writes"]
-    W5 -->|"yes"| W7{"in WRITE_COMMANDS, compared as written?"}
-    W7 -->|"no"| E5["REFUSE: the command NAME is neither a read command nor one of the commands that change data, short command not allowed"]
-    W7 -->|"yes"| W6["true: a write, allowed only by a rule"]
+    W5 -->|"no, and a write command of WRITE_COMMANDS lower-cased, or named"| E2
+    W5 -->|"no, not named"| E6["REFUSE: the same text, without needs: writes alone would not open it"]
+    W5 -->|"yes"| W7{"in WRITE_COMMANDS as written, or named?"}
+    W7 -->|"yes"| W0
+    W7 -->|"no"| E5["REFUSE: neither a read command nor one of the commands that change data, and no rule of this target names it"]
     P1["checkPipeline of the pipeline"] --> P2{"a list?"}
     P2 -->|"no"| E3["REFUSE: aggregate needs a pipeline, a list of stages"]
     P2 -->|"yes"| P3{"each stage a plain object with exactly one key?"}
@@ -11702,7 +13142,28 @@ flowchart TD
     P3 -->|"yes"| P5["OK"]
 ```
 
-On a target with `writes`, the read list and `WRITE_COMMANDS` are an allow list: `usersInfo`, `currentOp`, `profile`, `renameCollection` and every other administration command are refused, whatever the rules say. `NEVER_COMMANDS` stays as a second line: it is checked first and compared without regard to case. The forbidden stages are looked for at every depth by `judgeCommand`, so `checkPipeline` checks only the shape of the top pipeline.
+`deleteIndexes`, which the server takes as `dropIndexes`, is a command on no list: it needs `writes` and a rule that names it. On a target without `writes` only the read list runs, whatever the rules name; the two refusals that carry needs are those that `writes` alone would lift. On a target with `writes`, a command of `NEVER_COMMANDS` or on no list runs when the rule names its command word: ksproxy does not know whether it changes data. A command of `WRITE_COMMANDS` in other letters, such as `Insert`, needs `writes` and then still runs only when named. The forbidden stages are looked for at every depth by `judgeCommand`, so `checkPipeline` checks only the shape of the top pipeline.
+
+### closedRefusal
+
+```mermaid
+flowchart TD
+    C1["closedRefusal of the judged command, the target's writes and joins, named and the endings of the rule"] --> C2{"a key of keys that no ending names?"}
+    C2 -->|"yes"| E1["REFUSE: the key KEY is not allowed here, it runs JavaScript on the server or writes to a collection, and no rule of this target names it"]
+    C2 -->|"no"| C3{"a stage of stages that no ending names?"}
+    C3 -->|"yes"| E2["REFUSE: the stage STAGE is not allowed here, no rule of this target names it"]
+    C3 -->|"no"| C4["commandRefusal of name, named at the place at, and writes"]
+    C4 -->|"a refusal"| E3["REFUSE: that refusal"]
+    C4 -->|"none"| C8{"a key of WRITING_KEYS, $out or $merge, and writes not true?"}
+    C8 -->|"yes"| E6["REFUSE: the key KEY writes to a collection, and this target does not allow writes, short forbidden key, needs writes"]
+    C8 -->|"no"| C5{"a view key, and joins not true?"}
+    C5 -->|"yes"| E4["REFUSE: the key KEY, of create when create made it, makes a view, short view refused, needs joins"]
+    C5 -->|"no"| C6{"a join stage, and joins not true?"}
+    C6 -->|"yes"| E5["REFUSE: the stage STAGE reads collections other than the one the rules see, short join stage, needs joins"]
+    C6 -->|"no"| C7["none: the rule allows it"]
+```
+
+With nothing named and no ending, as under `*`, `...`, a pattern that does not write the word, or no rule, the refusal is the one of the base list, in the same order: the keys, the stages, the command, the view, the join stage. An ending opens its own name only, compared whole: `+key:$o` and `+key:$merge` leave `$out` closed. Needs is `set "writes": true on the target` or `set "joins": true on the target`.
 
 ### boundCommand and ownLimit
 
@@ -11721,10 +13182,13 @@ flowchart TD
     B5 --> B6
     B2 -->|"no"| B7{"aggregate?"}
     B7 -->|"yes"| B8["cursor becomes batchSize 100, whatever was sent"]
+    B7 -->|"no"| G1{"getMore, and batchSize not an integer from 1 to 100?"}
+    G1 -->|"yes"| G2["batchSize becomes 100"]
+    G1 -->|"no"| B9
+    G2 --> B9
     B6 --> B9{"find, aggregate, count, distinct, listCollections, collStats or dbStats?"}
     B8 --> B9
-    B7 -->|"no"| B9
-    B9 -->|"no"| B12["OK: the document"]
+    B9 -->|"no"| B12["OK: the document, any other command as it was sent"]
     B9 -->|"yes"| B10["most: the time limit minus 1000 ms, at least 1"]
     B10 --> B11{"maxTimeMS an integer from 1 to most minus 1?"}
     B11 -->|"yes"| B12
@@ -11836,13 +13300,14 @@ flowchart TD
 | List | Entries |
 | --- | --- |
 | `READ_COMMANDS` (compared as written) | `find`, `aggregate`, `count`, `distinct`, `listCollections`, `listIndexes`, `listDatabases`, `collStats`, `dbStats`, `serverStatus`, `ping`, `hello`, `isMaster`, `buildInfo`, `connectionStatus`, `hostInfo`, `whatsmyuri`, `explain` (judged by its inner command). `dataSize` is not on it: it takes a full namespace and so reaches other databases |
-| `WRITE_COMMANDS` (compared as written; only with `writes`) | `insert`, `update`, `delete`, `findAndModify`, `createIndexes`, `dropIndexes`, `create`, `drop` |
-| `NEVER_COMMANDS` (compared lower-cased, with every name that starts with `replSet`) | `eval`, `mapReduce`, `mapreduce`, `shutdown`, `fsync`, `replSetReconfig`, `createUser`, `updateUser`, `dropUser`, `dropAllUsersFromDatabase`, `grantRolesToUser`, `revokeRolesFromUser`, `createRole`, `updateRole`, `dropRole`, `dropAllRolesFromDatabase`, `grantPrivilegesToRole`, `revokePrivilegesFromRole`, `setParameter`, `getParameter`, `setFeatureCompatibilityVersion`, `dropDatabase`, `killOp`, `killSessions`, `killAllSessions`, `killCursors`, `getMore`, `logRotate`, `compact`, `repairDatabase`, `copydb`, `clone`, `applyOps`, `getLog`, `getCmdLineOpts`, `connPoolSync`, `authenticate`, `logout`, `saslStart`, `saslContinue` |
-| `FORBIDDEN_KEYS` (any depth, compared exactly) | `$where`, `$function`, `$accumulator`, `$out`, `$merge`, `$code`, `$scope` |
-| `FORBIDDEN_STAGES` (any depth) | `$currentOp`, `$listSessions`, `$listLocalSessions`, `$changeStream` |
+| `WRITE_COMMANDS` (compared as written; only with `writes`, which every spelling in other letters needs too) | `insert`, `update`, `delete`, `findAndModify`, `createIndexes`, `dropIndexes`, `create`, `drop` |
+| `NEVER_COMMANDS` (compared lower-cased, with every name that starts with `replSet`; open when the rule names the command word) | `eval`, `mapReduce`, `mapreduce`, `shutdown`, `fsync`, `replSetReconfig`, `createUser`, `updateUser`, `dropUser`, `dropAllUsersFromDatabase`, `grantRolesToUser`, `revokeRolesFromUser`, `createRole`, `updateRole`, `dropRole`, `dropAllRolesFromDatabase`, `grantPrivilegesToRole`, `revokePrivilegesFromRole`, `setParameter`, `getParameter`, `setFeatureCompatibilityVersion`, `dropDatabase`, `killOp`, `killSessions`, `killAllSessions`, `killCursors`, `getMore`, `logRotate`, `compact`, `repairDatabase`, `copydb`, `clone`, `applyOps`, `getLog`, `getCmdLineOpts`, `connPoolSync`, `authenticate`, `logout`, `saslStart`, `saslContinue` |
+| `FORBIDDEN_KEYS` (any depth, compared exactly; open when an ending `+key:NAME` of the rule names the key) | `$where`, `$function`, `$accumulator`, `$out`, `$merge`, `$code`, `$scope` |
+| `WRITING_KEYS` (of `FORBIDDEN_KEYS`; they also need `writes`) | `$out`, `$merge` |
+| `FORBIDDEN_STAGES` (any depth; open when an ending `+key:NAME` of the rule names the stage) | `$currentOp`, `$listSessions`, `$listLocalSessions`, `$changeStream` |
 | `JOIN_STAGES` (any depth; refused unless the target sets `joins`, then never sent to the reviewer) | `$lookup`, `$graphLookup`, `$unionWith` |
 | `PROTOCOL_KEYS` (top level, with every key that starts with `$`) | `lsid`, `txnNumber`, `autocommit`, `startTransaction` |
-| `VIEW_KEYS` (top level of `create`; refused unless the target sets `joins`) | `viewOn`, `pipeline` |
+| `VIEW_KEYS` (top level of `create`, and `viewOn` at any depth of a command on neither the read list nor `WRITE_COMMANDS`; refused unless the target sets `joins`) | `viewOn`, `pipeline` |
 
 ### Short reasons in the log
 
@@ -11857,15 +13322,15 @@ flowchart TD
 | `empty command` | a document, or the document inside `explain`, without a key |
 | `bad command name` | a first key that is not a letter then letters, digits and `_`, or is `constructor` or `prototype` |
 | `bad collection name` | the first value is a string that is empty, longer than 255 characters, or holds a space or a control character |
-| `forbidden key` | a key of `FORBIDDEN_KEYS` at any depth |
-| `command never allowed` | a command of `NEVER_COMMANDS` or starting with `replSet`, at the top or inside `explain` |
-| `not a read command` | a command outside `READ_COMMANDS` on a target without `writes` |
-| `command not allowed` | on a target with `writes`, a command on neither `READ_COMMANDS` nor `WRITE_COMMANDS` |
+| `forbidden key` | a key of `FORBIDDEN_KEYS` at any depth that no ending of the rule names, or `$out` or `$merge` on a target without `writes` |
+| `command never allowed` | a command of `NEVER_COMMANDS` or starting with `replSet`, at the top or inside `explain`, whose command word the rule does not name |
+| `not a read command` | on a target without `writes`, any command outside `READ_COMMANDS`, also a command of `NEVER_COMMANDS` that the rule names |
+| `command not allowed` | on a target with `writes`, a command on neither `READ_COMMANDS` nor `WRITE_COMMANDS` whose command word the rule does not name |
 | `join stage` | a stage of `JOIN_STAGES` at any depth, on a target without `"joins": true` |
-| `view refused` | `create` with a key of `VIEW_KEYS`, at the top or inside `explain`, on a target without `"joins": true` |
+| `view refused` | `create` with a key of `VIEW_KEYS`, at the top or inside `explain`, or `viewOn` at any depth of a command on neither the read list nor `WRITE_COMMANDS`, on a target without `"joins": true` |
 | `protocol key` | a top-level key that starts with `$`, or one of `PROTOCOL_KEYS` |
 | `bad pipeline` | `aggregate` without a list as its pipeline, or a stage that is not an object with exactly one key |
-| `forbidden stage` | a stage of `FORBIDDEN_STAGES` at any depth |
+| `forbidden stage` | a stage of `FORBIDDEN_STAGES` at any depth that no ending of the rule names |
 | `bad explain` | `explain` whose value is not a plain object, or that holds another `explain` |
 
 ## src/kinds/mongodb/script.js
@@ -11899,7 +13364,7 @@ The `mongodb` kind: a database reached with `mongosh` inside `ksproxy start`, wh
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, uriEnv, database, writes, joins, description, allow, review"]
+    V1["validate of an entry"] --> V2["checkKeys: name, uriEnv, database, writes, joins, description, allow, block, review"]
     V2 --> V3["checkSecretVariable of uriEnv, which holds the connection string"]
     V3 --> D1["checkDatabase"]
     D1 --> D2{"a string of 1 to 63 characters without the characters in the table below, a space or a control character?"}
@@ -11914,11 +13379,58 @@ flowchart TD
     W5 --> A1
     A1 --> A2{"allow is any?"}
     A2 -->|"yes"| E3["ERROR: allow: any is not supported for mongodb targets, list the commands"]
-    A2 -->|"no"| A3["checkAllow without any, then checkReview without programs"]
-    A3 --> A4["OK: kind mongodb, name, uriEnv, database, writes, joins, description or empty, allow, review"]
+    A2 -->|"no"| A5{"a list?"}
+    A5 -->|"no"| A3["checkAllow without any: none gives an empty list, else an error"]
+    A5 -->|"yes"| A6["each rule: endingProblem, then validateRule of the words of ruleEndings, an error as allow N"]
+    A6 --> B1["checkMongoBlock"]
+    A3 --> B1
+    B1 --> A7["checkReview without programs"]
+    A7 --> A4["OK: kind mongodb, name, uriEnv, database, writes, joins, description or empty, allow, block, review"]
 ```
 
-`joins` lets a command use `$lookup`, `$graphLookup` and `$unionWith`, which read collections other than the one a rule names. Without it, `judgeCommand` refuses them.
+`checkMongoBlock` is `checkBlock` of the shared checks, then one more test of each rule:
+
+```mermaid
+flowchart TD
+    K1["checkMongoBlock of the entry"] --> K2["checkBlock: an empty list when block is left out, else a copy of the list, an error for a list that is not a list of rules"]
+    K2 --> K3{"a rule that is a regex rule?"}
+    K3 -->|"yes"| K6["OK: the list, a regex rule is all words and is never refused here"]
+    K3 -->|"no"| K5{"a word of the rule, split on white space, whose lower case starts with +key: ?"}
+    K5 -->|"yes"| E1["ERROR: block N: a block rule takes no ending: it blocks the command whatever comes with it"]
+    K5 -->|"no"| K6
+```
+
+An ending is part of a rule, never of the words of a command, so a word rule with one is an error. A regex rule has no ending on this kind: it is all words, and a collection may be named `a+key:x`, so a pattern that looks for `+key:` can match and is not refused. `keyWarning` warns about it instead, see `ruleWarnings`: the text of a regex block rule holds `\+key:` or `[+]key:`, in any letter case, and nothing else is tested, so other spellings of a plus sign are not seen.
+
+`joins` lets a command use `$lookup`, `$graphLookup` and `$unionWith`, which read collections other than the one a rule names. Without it, `closedRefusal` refuses them.
+
+### ruleEndings and endingProblem
+
+```mermaid
+flowchart TD
+    R1["ruleEndings of a rule"] --> R2{"a string that does not start with regex( after trimming?"}
+    R2 -->|"no"| R3["words: the rule as it is, endings: none"]
+    R2 -->|"yes"| R4{"a word that starts with +key: ?"}
+    R4 -->|"no"| R3
+    R4 -->|"yes"| R5["words: the words before the first such word, joined by spaces. endings: each word from there without +key:"]
+    P1["endingProblem of a string rule"] --> P0{"a word rule with a word whose lower case starts with +key: but not written +key: ?"}
+    P0 -->|"yes"| E0["an ending is written +key:NAME, not WORD"]
+    P0 -->|"no"| P2{"any ending?"}
+    P2 -->|"no"| P3["none"]
+    P2 -->|"yes"| P4{"no words before it, or a word after it that is not an ending?"}
+    P4 -->|"yes"| E1["an ending +key:NAME must come after the words of the rule, for example aggregate orders +key:$out"]
+    P4 -->|"no"| P5{"an empty NAME?"}
+    P5 -->|"yes"| E2["an ending +key:NAME needs a key name, with the example"]
+    P5 -->|"no"| P8{"a stage of JOIN_STAGES?"}
+    P8 -->|"yes"| E5["the stage NAME is opened by the field joins true of the target, not by an ending"]
+    P8 -->|"no"| P6{"a NAME not in FORBIDDEN_KEYS or FORBIDDEN_STAGES, compared exactly?"}
+    P6 -->|"yes"| E3["the NAME of an ending +key:NAME must be one of the list, written exactly, not NAME"]
+    P6 -->|"no"| P7{"a NAME twice?"}
+    P7 -->|"yes"| E4["the ending +key:NAME is written twice, write each +key:NAME once"]
+    P7 -->|"no"| P3
+```
+
+A rule that starts with `regex(` has no endings: `regex(aggregate .*) +key:$out` fails as a regex rule that is not the whole rule. So only a word rule opens a key or a stage.
 
 | Refused in a database name |
 | --- |
@@ -11939,7 +13451,7 @@ flowchart TD
     O2 --> O3{"an error?"}
     O3 -->|"yes"| E2["FAIL: the error, for example program mongosh was not found on PATH"]
     O3 -->|"no"| O4["OK: the absolute program as an extra"]
-    R1["record"] --> R2["kind, name, description, allow, database, uriEnv, writes, joins, program, state up, review true when reviewed"]
+    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, database, uriEnv, writes, joins, program, state up, review true when reviewed"]
     H1["hint"] --> H2{"a description?"}
     H2 -->|"yes"| H3["database NAME, a dash and the description"]
     H2 -->|"no"| H4["database NAME"]
@@ -11950,13 +13462,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    D1["decideMongo of the target and the call"] --> D2["readCommand, then judgeCommand with the target's writes and joins"]
+    D1["decideMongo of the target and the call"] --> D2["readCommand, then judgeCommand"]
     D2 -->|"throws"| R1["REFUSE: its reason and short text, without unmatched: no rule, reviewer or check gets past it"]
-    D2 --> D3["decide of allowlist with the words and the target's allow: star, dots, backslash star and regex of the words joined by spaces"]
+    D2 --> B1["blockRefusal of the words and the block list of the target, with the plain matcher matchRule"]
+    B1 -->|"a rule matches, is too slow, or the words are too long for a regex rule"| R2["REFUSE: blocked, the refusal of blockRefusal as it is: blocked true, short blocked, no unmatched, no argv. The fields and the lists are not read"]
+    B1 -->|"none"| D3["decideNamed of allowlist with the words, the target's allow, the check refusalUnder and the match matchMongo"]
+    M1["matchMongo of the words, a rule and a way"] --> M2["matchNamed of the words, the words of ruleEndings of the rule, and the way"]
+    U1["refusalUnder of the judged command, the target, named and a rule"] --> U2["closedRefusal with the endings of ruleEndings of the rule, none for no rule"]
     D3 --> D4["the decision with the words as argv"]
-    D4 --> D5{"allowed?"}
-    D5 -->|"yes"| D6["OK: the decision"]
-    D5 -->|"no"| W1["notReviewedWhy of the judged command"]
+    D4 --> D5{"unmatched?"}
+    D5 -->|"no: allowed, or a refusal of a closed thing with its needs"| D6["OK: the decision"]
+    D5 -->|"yes"| W1["notReviewedWhy of the judged command"]
     W1 --> W2{"a write?"}
     W2 -->|"yes"| W3["notReviewed: a command outside the read list runs only when a rule allows it"]
     W2 -->|"no"| W4{"joins? only on a target with joins true"}
@@ -11964,21 +13480,53 @@ flowchart TD
     W4 -->|"no"| W6["no note: unmatched, the reviewer may be asked"]
 ```
 
-### perform: performMongo
+`decideNamed` tries the rules in order: a rule that matches but leaves something closed is passed over, since a later rule may name it, and the first such refusal is given when no rule allows the command. When no rule matches, the refusal of `closedRefusal` with nothing named comes before the refusal for a command not on the allowlist, so a closed thing is never sent to the reviewer.
+
+### ruleWarnings and sampleDocument
+
+```mermaid
+flowchart TD
+    W1["ruleWarnings of a target"] --> W2["allowWarnings of allow: the slow regex rules"]
+    W2 --> W3["fieldWarnings of the words of ruleEndings of each rule"]
+    W3 --> W4["decideSample of the sample words and the index: decideMongo of the target with no block list and that one rule, and the call sampleDocument of the words"]
+    W4 --> W5["a refusal with needs gives allow N: this rule never allows anything: NEEDS"]
+    W5 --> X1["deadEndings: without writes, each ending +key:$out or +key:$merge gives allow N: the ending never opens anything: set writes true"]
+    X1 --> X3["blockWarnings of allow, block and wordTokens: the slow block rules, and the allow rules that a block rule covers. keyWarning of each block rule: a regex rule that holds backslash +key: or square bracket +key: in any letter case"]
+    X3 --> X2["OK: the block warnings first, slow and key warnings in the order of the block rules, then the other warnings sorted by the rule index N of ruleIndex, each rule's own in this order, the dead rule last"]
+    T1["wordTokens of a rule"] --> T2{"a regex rule?"}
+    T2 -->|"yes"| T3["none: the cover test judges a regex rule only against a rule with the same text"]
+    T2 -->|"no"| T4["the words of ruleEndings of the rule, split on white space"]
+    S1["sampleDocument of words"] --> S2{"no words, as for the rule ...?"}
+    S2 -->|"yes"| S3["an empty document, which the reader refuses: no warning"]
+    S2 -->|"no"| S4{"explain with words after it?"}
+    S4 -->|"yes"| S5["explain holding sampleDocument of the words after it"]
+    S4 -->|"no"| S6["the name with the collection or 1, and an empty pipeline for aggregate"]
+```
+
+On a target without `writes`, `insert orders` warns `allow[0]: this rule never allows anything: set "writes": true on the target`. `getMore` and `renameCollection *` warn in the same way, since only the read list runs there. `* orders` does not: its sample is a command on no list that nothing names, refused without needs. `aggregate orders +key:$out` allows `aggregate orders` there, so it gets only `allow[0]: the ending +key:$out never opens anything: set "writes": true on the target`.
+
+### perform: performMongo and runRefusal
 
 ```mermaid
 flowchart TD
     P1["performMongo of the recorded target, the decision and the call's context"] --> P2["readCommand of the input: a decision after review keeps only the words"]
-    P2 --> P3["judgeCommand of that copy again, with the target: a throw ends the call as call failed"]
-    P3 --> P4["boundCommand of that same copy with the call's time limit"]
+    P2 --> P3["judgeCommand of that copy again: a throw ends the call as call failed"]
+    P3 --> Q1["runRefusal of the judged copy, the target and the rule of the decision"]
+    Q1 -->|"a refusal"| Q2["throw it: the call fails and the client never starts"]
+    Q1 -->|"none"| P4["boundCommand of that same copy with the call's time limit"]
     P4 --> P5["runClient: the recorded program, CLIENT_ARGS, no words, homeInWorkFolder true"]
     P5 --> P6["the child's environment: PATH, LANG, LC_ALL, TMPDIR, MGO_URI by clientUri, MGO_DB, MGO_DOC, and HOME the call's working folder"]
     P6 --> P7{"the opened entry has a tunnel?"}
     P7 -->|"no"| P8["OK: the result of runClient as it is, nothing hidden here"]
     P7 -->|"yes"| P9["OK: the result with tunnelHidden replaced by hidden in stdout and stderr"]
-    H1["hiddenForms of the target and the secrets"] --> H2["passwordParts of the connection string: each password in it as written and decoded"]
-    H2 --> H3["then jsonForms of the whole string and those passwords: the fixed script prints the reply as extended JSON. The core hides them with the whole string"]
+    R1["runRefusal of the judged copy, the target and the rule"] --> R2["decideNamed of the words with that rule alone when it is one of the target's allow, else with no rule, refusalUnder and matchMongo"]
+    R2 --> R3{"allowed, or unmatched: nothing in the command is closed?"}
+    R3 -->|"yes"| R4["none"]
+    R3 -->|"no"| R5["the refusal"]
+    H1["hiddenForms of the target and the secrets"] --> H2["passwordParts of the connection string, as written and decoded, then jsonForms of the string and those passwords"]
 ```
+
+So the run tries every way of the rule as `decide` did and reaches its decision with the rule that allowed the command, and a command that a reviewer approved runs only when nothing in it is closed.
 
 ### tunnelTo: tunnelToMongo, clientUri and tunnelHidden
 
@@ -12028,14 +13576,19 @@ flowchart TD
 flowchart TD
     N1["agentSection of a session target"] --> N2["the heading with the description when there is one"]
     N2 --> N3["agentLines: the tool and the document format with an example, the database, Extended JSON"]
-    N3 --> N4["the allowed commands by describeAllow, and the words a rule sees"]
-    N4 --> N5{"writes?"}
-    N5 -->|"yes"| N6["the commands that change data run when a rule names them and are never reviewed, every other command is refused"]
-    N5 -->|"no"| N7["read only, with the read commands"]
-    N6 --> N8["never allowed: the keys and stages anywhere, each written as code by code, and the commands"]
+    N3 --> N4["the allowed commands by describeAllow"]
+    N4 --> N17{"a block list that is not empty?"}
+    N17 -->|"yes"| N18["Blocked commands: the rules by describeBlock, refused whatever is allowed, and never sent to a reviewer"]
+    N17 -->|"no"| N19["no such line"]
+    N18 --> N20["the words a rule sees"]
+    N19 --> N20
+    N20 --> N5{"writes?"}
+    N5 -->|"yes"| N6["the commands that change data run when a rule allows them and are never reviewed, every other command outside the read list when a rule names it"]
+    N5 -->|"no"| N7["writes are off: only the read commands run, when a rule allows them, every other command does not run, also when named"]
+    N6 --> N8["refused unless the rule names them with an ending such as find orders +key:$where: the keys and stages anywhere. $out and $merge write, or do not run without writes"]
     N7 --> N8
     N8 --> N13["the protocol keys at the top are refused"]
-    N13 --> N9["results are bounded to 100, a cursor is closed, maxTimeMS of the timed commands and of the command inside explain"]
+    N13 --> N9["results are bounded to 100, getMore too, a cursor is closed, maxTimeMS of the timed commands and of the command inside explain"]
     N9 --> N14{"joins?"}
     N14 -->|"yes"| N15["the join stages read other collections and are never reviewed"]
     N14 -->|"no"| N16["the join stages are refused on this target, and so is create with viewOn or pipeline"]
@@ -12083,9 +13636,9 @@ flowchart TD
     W6 -->|"no"| W7["a last semicolon is dropped"]
     W7 --> W8{"no words left?"}
     W8 -->|"yes"| E5["REFUSE: the statement is empty, short empty statement"]
-    W8 -->|"no, readStatement"| S2{"mysql, and the first word is a word of the mysql client?"}
-    S2 -->|"yes"| E6["REFUSE: WORD is a command of the mysql client, not SQL, short client command"]
-    S2 -->|"no"| S4{"sqlite, and a line of only go in any case or a slash, with blanks around, SQLITE_END_LINE?"}
+    W8 -->|"no, readStatement"| S2{"mysql, the first word is a word of the mysql client, and the text holds a CR or LF?"}
+    S2 -->|"yes"| E6["REFUSE: a statement that starts with a word of the mysql client, WORD, is one line, short client command line"]
+    S2 -->|"no, or one line"| S4{"sqlite, and a line of only go in any case or a slash, with blanks around, SQLITE_END_LINE?"}
     S4 -->|"yes"| E8["REFUSE: only one statement is allowed, the sqlite3 client ends a statement at such a line, short more than one statement"]
     S4 -->|"no"| S5{"sqlite, and sqliteNameAt of the words is not -1?"}
     S5 -->|"yes"| E9["REFUSE: SQLITE_NAME_TEXT, short string as name"]
@@ -12095,7 +13648,16 @@ flowchart TD
     R2 -->|"no"| R3["OK: the rule words"]
 ```
 
-The words of the mysql client: `system`, `source`, `delimiter`, `tee`, `notee`, `pager`, `nopager`, `edit`, `use`, `connect`, `charset`, `warnings`, `nowarning`, `prompt`, `rehash`, `status`, `help`, `quit`, `exit`, `go`, `ego`, `print`, `resetconnection`, `query_attributes`, `ssl_session_data_print`, `clear` and `?`. The client takes them as its own commands when they start a statement, in any case.
+The words of the mysql client, `MYSQL_CLIENT_WORDS`: `system`, `source`, `delimiter`, `tee`, `notee`, `pager`, `nopager`, `edit`, `use`, `connect`, `charset`, `warnings`, `nowarning`, `prompt`, `rehash`, `status`, `help`, `quit`, `exit`, `go`, `ego`, `print`, `resetconnection`, `query_attributes`, `ssl_session_data_print`, `clear` and `?`. The client takes them as its own commands at the start of any line when no statement is pending, in any case, and reads the rest of that line as their arguments. So a mysql statement that starts with such a word holds no line break: the reader refuses it, whatever the rules say (`client command line`), and a rule such as `use ...` covers no second line. In a statement that starts with another word, a later line that starts with such a word is read as part of the pending statement, by the client and by the reader, as before (`select a,` then a line `status from t`). On one line the client word is the first word, the first item of the fixed list of the mysql kind (see mysqlFindings), which a rule that names it passes. A line ends at LF and also at CR (`LINE_ENDS`, which the sqlite kind uses for its dot commands too); the other control characters, a form feed too, are refused by the reader, and so are `;` before the end (`use shop; drop table orders` is two statements) and a backslash (`\G`, `\g`).
+
+`scan` also fills `starts`, when it is given, with the place in the text where each word starts. `wordStarts` of a text that the reader read gives that list; the sqlite kind uses it to find the word of a `.` that starts a line.
+
+```mermaid
+flowchart TD
+    A1["wordStarts of text and dialect"] --> A2["scan of the text, as readStatement scans it, with a list starts"]
+    A2 --> A3["at each word: the place where it starts in the text"]
+    A3 --> A4["the list starts"]
+```
 
 `SQLITE_END_LINE`: the sqlite3 client takes a line that holds only `go` (in any case) or `/`, with spaces, tabs or a carriage return around it, as the end of a statement, as if it were `;`, and runs what follows as a second statement (seen on sqlite3 3.50.4 and 3.51.0: `select 1`, a line `go`, then `create table y(a)` created the table). A line is the text between two newlines, as the client reads it; a lone carriage return does not end a line. Every line is checked, inside a quote too, so a string that holds such a line is refused as well. A rule is not checked for it, as a rule is not checked for the words of the mysql client: the statement is.
 
@@ -12250,7 +13812,7 @@ Each place was run on node:sqlite (SQLite 3.54.1, an in-memory database): the li
 
 One place the reader cannot tell apart: the arguments of `create virtual table ... using MODULE(...)`. The module reads them its own way: fts5 takes `fts5('a')` as the column `a` and `content = 'users'` as the table `users`. The reader keeps them, and a `*` there gets `MODULE_HOLE_WARNING` (see moduleHole below).
 
-### starWarning, nameHole, moduleHole, matchStatementRule, sqlRuleWarnings and sqlRuleWarning
+### starWarning, nameHole, moduleHole, namedStatementWords, sqlRuleWarnings and sqlRuleWarning
 
 ```mermaid
 flowchart TD
@@ -12264,10 +13826,6 @@ flowchart TD
     O2 -->|"yes"| O3["true: a sqlite module reads its arguments its own way"]
     O2 -->|"no"| O4["false"]
     P1["ruleStatement of rule words"] --> P2["the words as a statement: a hole is the value 0, backslash star the SQL star, the three dots left out"]
-    M1["matchStatementRule of words, rule, dialect"] --> M2{"isRegexRule?"}
-    M2 -->|"yes"| M3["matchRuleDetail: the pattern on the words joined by single spaces, the whole of it, at most 1000 characters"]
-    M2 -->|"no"| M4["matchSqlWords of the words and splitRule of the rule, see the next diagram"]
-    M3 --> M6["true when not null"]
     W1["sqlRuleWarnings of allow and dialect"] --> W2["sqlRuleWarning of each rule: a list"]
     W2 --> W3{"isRegexRule?"}
     W3 -->|"yes"| W4["ruleWarning: this pattern can be very slow on some inputs, when it is"]
@@ -12277,11 +13835,82 @@ flowchart TD
     W5 --> W8
 ```
 
+```mermaid
+flowchart TD
+    M1["namedStatementWords of words, rule, dialect, way, 0 when not given"] --> M2{"isRegexRule?"}
+    M2 -->|"yes"| M3["matchNamed of allowlist with way: the pattern on the words joined by single spaces, at most 1000 characters, and which words that one way of matching names, null when it has no such way"]
+    M2 -->|"no"| M7{"way is 0?"}
+    M7 -->|"yes"| M4["matchSqlWords of the words and splitRule of the rule, see the next diagram"]
+    M7 -->|"no"| M8["null: a word rule has one way"]
+    M8 --> M6
+    M3 --> M6["null, or one true or false per word"]
+    M4 --> M6
+```
+
+#### matchStatementRule, statementTokens and sqlBlockRuleWarnings: for a block list
+
+```mermaid
+flowchart TD
+    B1["matchStatementRule of words, a word rule and the dialect"] --> B2["matchSqlWords of the words and splitRule of the rule"]
+    B2 --> B3["true when it is not null: the match of namedStatementWords, without the naming"]
+    T1["statementTokens of a rule and the dialect"] --> T2{"isRegexRule?"}
+    T2 -->|"yes"| T3["null: the test of cover does not judge it"]
+    T2 -->|"no"| T4["splitRule of the rule, each star made VALUE_TOKEN, star value, which no word of the reader is"]
+    W1["sqlBlockRuleWarnings of a block list and the dialect"] --> W2{"each rule: isRegexRule?"}
+    W2 -->|"yes"| W3{"patternCapitals of its pattern and the dialect?"}
+    W3 -->|"yes"| W6["block[N]: CAPITALS_WARNING"]
+    W3 -->|"no"| W7["nothing here: blockWarnings gives its slow warning, and a wide pattern only blocks more"]
+    W2 -->|"no"| W4["sqlRuleWarning of it: STAR_WARNING, NAME_HOLE_WARNING, and for sqlite MODULE_HOLE_WARNING and SQLITE_RULE_NAME_WARNING"]
+    W4 --> W5["block[N]: the warning, for each warning of each rule, in order"]
+```
+
+`matchStatementRule` is the plain matcher that `blockedStatement` of `src/kinds/engines/sql-service.js` gives `blockRefusal` of `src/block.js`: a block rule names nothing, so it only needs to know whether the rule matches. `blockRefusal` never gives it a regex rule; it tries a regex block rule itself, on the same words joined by single spaces. `statementTokens` is the `tokensOf` of `blockWarnings`: `ruleCovers` there counts a star as covering any literal word that does not start with `-`, but here a star is one value and never a name or a keyword, so a star of a block rule would not match the word `a` that an allow rule `select a` writes. As `VALUE_TOKEN`, a star covers only another star, at the same place after the same words before it, where both take the same value. A literal word, `\*` and `...` stay as they are, in lower case as the reader gives them.
+
 `STAR_WARNING` is `"*" matches one value here (a number or a quoted string); write \* for the SQL star`. `NAME_HOLE_WARNING` is `"*" after FROM, JOIN, INTO, UPDATE, TABLE or DESCRIBE matches one value, never a name, so this rule can never match; write the name, or use a regex(...) rule`. In sqlite the reader refuses a single-quoted text after these words (see sqliteNameAt), so such a rule never matches there either. `MODULE_HOLE_WARNING` is `"*" in the brackets after USING of CREATE VIRTUAL TABLE matches one value, but the module reads its arguments its own way and may take a quoted text there as a name (fts5 reads content = 'users' as a table); write each argument, or use a regex(...) rule`, for sqlite only. `SQLITE_RULE_NAME_WARNING` is `a single-quoted text in this rule stands where sqlite reads a name (a table, a column or an alias), and the reader refuses a statement with it, so this rule can never match; quote the name with "...", backticks or [...]`, for sqlite only: `select \* from 'orders' where id = *` and `select count(\*) 'n' from orders` get it. A rule that holds no warning gives no line, and the rule still works.
+
+#### patternCapitals, escapeAt and classCapitals: a capital that only a quoted text can match
+
+The reader makes every word outside quotes lower case, and a regex rule is matched with no flags, so with the letter case it writes. A capital of a block pattern outside a quoted part therefore never meets a bare word, and the rule blocks less than it seems to. `CAPITALS_WARNING` is `the statement is matched in lower case outside quotes, so the capital letters of this pattern match only inside a quoted text; write the words in lower case`. It is a warning, not an inventory error: a capital can match a quoted text such as `'SECRET'`. The check leans to warning: a quoted part is from a quote mark of the dialect (`'` and `"`, a backtick in mysql and sqlite, an escaped `[` to `]` in sqlite) to the next one, and `|` ends it. `isCapital` says whether a character has a small form other than itself, so a capital that is not ASCII, such as `É`, counts too.
+
+```mermaid
+flowchart TD
+    C1["patternCapitals of the pattern source and the dialect"] --> C2{"the next part?"}
+    C2 -->|"a backslash"| C3["escapeAt, outside a class: the end and the letter it matches, or none"]
+    C3 --> C4["a letter goes to literal"]
+    C2 -->|"an open square bracket"| C5["classEnd, then classCapitals of the class, when it is not negated, outside a quoted part and outside a fold"]
+    C2 -->|"an open bracket"| C6["push the fold: on with i in its flags, off with minus i, else as the group around it; skip a group name"]
+    C2 -->|"anything else"| C7["a closing bracket pops the fold, a bar ends a quoted part; a plain character goes to literal"]
+    C4 --> L1{"literal: no quoted part and a quote mark of the dialect?"}
+    C7 --> L1
+    L1 -->|"yes"| L2["a quoted part opens, until its closing mark"]
+    L1 -->|"no"| L3{"a capital, outside a quoted part and outside a fold?"}
+    L3 -->|"yes"| T1["true"]
+    C5 -->|"true"| T1
+    L2 --> C2
+    L3 -->|"no"| C2
+    C5 -->|"false"| C2
+    C6 --> C2
+    C2 -->|"nothing left"| F1["false"]
+```
+
+```mermaid
+flowchart TD
+    E1["escapeAt of the source, the place, inside a class or not, and whether the pattern has a named group"] --> E2{"what follows the backslash?"}
+    E2 -->|"x and 2 hex digits, or u and 4"| E3["the character of that code"]
+    E2 -->|"c and a letter, digits, or u and a brace"| E4["none: a control or octal code, a backreference, or u repeated"]
+    E2 -->|"k, outside a class, with a named group"| E5["none: a backreference, up to its closing angle bracket"]
+    E2 -->|"S, W, D, s, w, d, b, and B outside a class"| E6["none: a class or a place"]
+    E2 -->|"any other character"| E7["that character: with no flag u, an escaped P or A matches that letter"]
+    K1["classCapitals of a class body"] --> K2["its items: a character, an escape through escapeAt, an unescaped dash"]
+    K2 --> K3["the letters it writes: each character, and every character of a range between two characters"]
+    K3 --> K4{"a capital among them whose small letter the class does not match?"}
+    K4 -->|"yes"| K5["true"]
+    K4 -->|"no"| K6["false"]
+```
 
 #### matchSqlWords and valueLength: a star is one value
 
-In the SQL kinds a `*` hole matches one value, so that `where id = *` cannot be filled with a name such as `id`, which is true for every row. The reader splits `-1` into two words and `1.5` into three, so a hole takes 1 to 4 words. A sqlite blob literal (`x'00ff'`) is one word and one value, like a string; a name in square brackets is never a value. Only the sqlite reader gives a word that starts with `x'`: the other dialects refuse it as a prefixed string. It never tries a shorter number than the longest: where the rule words after a hole could also be read as part of a number (`limit * . *`), the longest reading is the only one, and it cannot allow more than the rule says. Every other kind keeps `matchWords`, where a star is one word.
+`matchSqlWords` gives null when the rule does not match, else one entry per word of the statement: true when a rule word other than `*` and `...` took it (`\*` too). Such a word is named by the rule; a word that a hole or the rest took is not. The comparison is the one of the reader: an unquoted word in lower case, a quoted word as written, a punctuation mark such as `(` a word of its own. In the SQL kinds a `*` hole matches one value, so that `where id = *` cannot be filled with a name such as `id`, which is true for every row. The reader splits `-1` into two words and `1.5` into three, so a hole takes 1 to 4 words. A sqlite blob literal (`x'00ff'`) is one word and one value, like a string; a name in square brackets is never a value. Only the sqlite reader gives a word that starts with `x'`: the other dialects refuse it as a prefixed string. It never tries a shorter number than the longest: where the rule words after a hole could also be read as part of a number (`limit * . *`), the longest reading is the only one, and it cannot allow more than the rule says. Every other kind keeps `matchWords`, where a star is one word.
 
 ```mermaid
 flowchart TD
@@ -12289,18 +13918,18 @@ flowchart TD
     S2 --> S3{"the next rule word?"}
     S3 -->|"a star"| S4["valueLength of the words at at"]
     S4 --> S5{"0?"}
-    S5 -->|"yes"| F1["false"]
-    S5 -->|"no"| S6["at moves past the value"]
+    S5 -->|"yes"| F1["null"]
+    S5 -->|"no"| S6["at moves past the value, its words not named"]
     S3 -->|"backslash star"| S7{"the word at at is the SQL star?"}
     S3 -->|"another word"| S8{"the word at at is that word?"}
     S7 -->|"no"| F1
     S8 -->|"no"| F1
-    S7 -->|"yes"| S9["at moves one word"]
+    S7 -->|"yes"| S9["the word at at is named, at moves one word"]
     S8 -->|"yes"| S9
     S6 --> S3
     S9 --> S3
     S3 -->|"no rule word left"| S10{"the rule ended in three dots, or no word is left over?"}
-    S10 -->|"yes"| T1["true"]
+    S10 -->|"yes"| T1["the named list: the words of the rest not named"]
     S10 -->|"no"| F1
 ```
 
@@ -12371,7 +14000,7 @@ flowchart TD
 
 `WIDE_WARNING` says why and what to write instead: `this pattern can match more than one word: a part that can match a quote, or a space and other characters (".", "\S", "\W", "[\s\S]", "[a-z ]" or a group holding one), repeated with no upper bound ("*", "+", "{n,}"), and a "[^...]" class that does not leave out ', also match spaces and quotes, so '.*' can match a string and the SQL after it; write '[^']*' for one quoted string`. An escaped dot (`\.*`), a dot inside a class (`[.]*`), spaces alone (`\s+`, `[ ]*`) and a repeat with an upper bound (`.{0,3}`) give no warning. The check does not see: a repeat with a large upper bound (`.{0,1000}`), a character written as a code (`\x27`, `\u0020`) inside or outside a class, and a back-reference to a group that matched a quote.
 
-### plainName, calledFunction, headWords and hasPair
+### plainName, calledFunctions, headWords, withFirst and pairsAt
 
 ```mermaid
 flowchart TD
@@ -12380,19 +14009,43 @@ flowchart TD
     N5 -->|"no, a lone open square bracket is the postgres mark"| N2{"starts with a double quote or a backtick?"}
     N2 -->|"yes"| N3["without the quotes, a doubled quote made single, lower-cased"]
     N2 -->|"no"| N4["the word"]
-    F1["calledFunction of words, names, prefixes"] --> F2["each word followed by an open bracket, in order: NAME, its plainName"]
+    F1["calledFunctions of words, names, prefixes"] --> F2["each word followed by an open bracket, in order: NAME, its plainName"]
     F2 --> F6{"a dot before it, and a word before the dot?"}
     F6 -->|"yes"| F7["the qualified name: plainName of that word, a dot, NAME"]
     F6 -->|"no"| F8["the qualified name is NAME"]
-    F7 --> F3{"NAME or the qualified name is one of names, or starts with one of prefixes?"}
+    F7 --> F3{"NAME is one of names, or starts with one of prefixes?"}
     F8 --> F3
-    F3 -->|"yes"| F4["the qualified name of the first such call"]
-    F3 -->|"no, after the last call"| F5["undefined"]
+    F3 -->|"yes"| F4["a call: the qualified name, at the index of NAME"]
+    F3 -->|"no"| F9{"the qualified name is listed?"}
+    F9 -->|"yes"| F10["a call: the qualified name, at the index of the schema and of NAME"]
+    F9 -->|"no"| F5["no call"]
+    F4 --> F11["every call, in order; calledFunction gives the name of the first, or undefined"]
+    F10 --> F11
+    F5 --> F11
     H1["headWords of words"] --> H2{"an open bracket or the word as?"}
     H2 -->|"yes"| H3["the words before the first of them"]
     H2 -->|"no"| H4["all the words"]
-    P1["hasPair of words, firsts, seconds"] --> P2["true when a word of firsts is directly followed by a word of seconds"]
+    P1["pairsAt of words, firsts, seconds"] --> P2["the indexes i and i plus 1 of each word of firsts that a word of seconds directly follows"]
+    Q1["withFirst of words and a test"] --> Q2["the indexes 0 and i of each word i that passes the test: the verb and that word"]
 ```
+
+These give the indexes of the words that an item of a fixed list tests (see judgeFindings).
+
+### judgeFindings
+
+A fixed list of a SQL kind is a list of findings `{ at, reason, short }`, in the order of the checks: `at` holds the indexes of the words the check tests. A rule passes a finding when it names every word of `at`; `[-1]` is never named.
+
+```mermaid
+flowchart TD
+    J1["judgeFindings of the findings and named, one true or false per word"] --> J2{"the next finding?"}
+    J2 -->|"none left"| J3["refusal null, and every finding passed"]
+    J2 -->|"a finding"| J4{"named is true at each index of at?"}
+    J4 -->|"yes"| J5["passed: the finding"]
+    J5 --> J2
+    J4 -->|"no"| J6["refusal: the reason and short of this finding, and the findings passed before it"]
+```
+
+With nothing named, the refusal is the first finding, which is the refusal of the first check, as before rules could name a word.
 
 sqlite calls a function named in square brackets as it calls one named plainly, so a call of the function `load_extension` written with its name in square brackets and one quote-delimited argument is still a call of `load_extension` for `calledFunction`, and a call of `readfile` with the schema `main` and both names in square brackets is one of `main.readfile`.
 
@@ -12414,19 +14067,19 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `character not allowed` | a backtick in postgres, `@`, `:` or `#` in sqlite, any character beyond ASCII outside a quote |
 | `more than one statement` | a `;` that is not the last word, or in sqlite a line of only `go` or `/` |
 | `empty statement` | nothing but spaces and one `;` |
-| `client command` | a mysql statement that starts with a word of the mysql client |
+| `client command` | a mysql statement that starts with a word of the mysql client, when no rule names it (the fixed list of the mysql kind) |
 | `rest not last` | a rule with three dots that are not its last word |
 | `string as name` | in sqlite, a single-quoted text where sqlite reads a name or refuses it (see sqliteNameAt) |
 
 ## src/kinds/engines/sql-service.js
 
-What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `fixedRefusal`, `program`, `invocation`, the notes, the tool name, and for mysql `clientFamily`, which open calls for every `tls` mode, before the TLS check of `verify` and `require`, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow` and `writesData` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and refuses a write on a read-only target the same way.
+What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `findings` (the fixed list of the kind, see judgeFindings), `program`, `invocation`, the notes, the tool name, and for mysql `runOf` (what a call needs at its run) and `clientFamily`, which open calls for every `tls` mode, before the TLS check of `verify` and `require`, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow`, `checkSqlBlock`, `writesData`, `blockedStatement`, `decideStatement`, `statementFieldWarnings`, `blockRuleWarnings` and `blockedLine` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and its block list, decides and refuses a write on a read-only target the same way.
 
 ### validate: checkDbHost, checkDbName, checkReadOnly and checkSqlAllow
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, host, port, database, user, passwordEnv, readOnly, tls, caFile, description, allow, review and the extra keys"]
+    V1["validate of an entry"] --> V2["checkKeys: name, host, port, database, user, passwordEnv, readOnly, tls, caFile, description, allow, block, review and the extra keys"]
     V2 --> H1{"checkDbHost: a string of at most 253 characters, a letter or digit first, then letters, digits, dots and dashes?"}
     H1 -->|"no"| E1["ERROR: host: must be a host name or address of letters, digits, dot and dash, at most 253 characters, not starting with a dash"]
     H1 -->|"yes"| P1["checkInteger of port from 1 to 65535, the default port when absent: 5432 or 3306"]
@@ -12445,9 +14098,21 @@ flowchart TD
     A2 -->|"yes"| E4["ERROR: allow: any is not supported for KIND targets, list the statements"]
     A2 -->|"no"| A3["checkAllow without any, then splitRule of each word rule"]
     A3 -->|"throws"| E5["ERROR: allow[N]: the reason of the reader"]
-    A3 --> A4["extra of the kind, checkReview without programs"]
-    A4 --> A5["OK: kind, name, host, port, database, user, passwordEnv, readOnly, tls, caFile, the extra, description or empty when absent, allow, review"]
+    A3 --> A4["checkSqlBlock, drawn below, then extra of the kind, checkReview without programs"]
+    A4 --> A5["OK: kind, name, host, port, database, user, passwordEnv, readOnly, tls, caFile, the extra, description or empty when absent, allow, block, review"]
 ```
+
+```mermaid
+flowchart TD
+    K1["checkSqlBlock of the entry, where and the dialect"] --> K2["checkBlock of checks: empty when block is absent"]
+    K2 -->|"not an array"| E1["ERROR: block: must be an array of rule strings"]
+    K2 -->|"a rule that validateRule refuses, a regex that does not compile too"| E2["ERROR: block[N]: the reason of validateRule"]
+    K2 --> K3["splitRule of each word rule with the dialect, as checkSqlAllow splits an allow rule"]
+    K3 -->|"throws"| E3["ERROR: block[N]: the reason of the reader"]
+    K3 --> K4["the list as written"]
+```
+
+A block word rule that the reader refuses, such as one with a comment, a backslash or a `$`, would never match a statement, since the reader refuses every statement with it. It is an inventory error, with the same text as for an allow rule, so that no block rule silently blocks nothing. The sqlite kind uses `checkSqlBlock` too.
 
 No value can become an option of the client: the host, the database and the user never start with a dash, and each is its own argument or glued to its option.
 
@@ -12474,18 +14139,47 @@ flowchart TD
 - `checkDbHost` refuses a colon and a slash, so the host is never `::1` or the path of a Unix socket. For the mysql client, the host `localhost` is its Unix socket.
 - With `require` or `prefer` nothing checks the certificate, so a CA file would do nothing there; it is an inventory error instead of a setting that seems to protect and does not.
 
-### decide and writesData
+### decide, decideStatement and writesData
 
 ```mermaid
 flowchart TD
     D1["decide of the target and the query"] --> D2["readStatement with the dialect"]
     D2 -->|"throws"| R1["REFUSE: the reader's reason and short text, never reviewed"]
-    D2 --> D3["fixedRefusal of the kind on the words"]
-    D3 -->|"a refusal"| R2["REFUSE: its reason and short text, never reviewed"]
-    D3 -->|"null"| D4{"readOnly is not false and writesData?"}
-    D4 -->|"yes"| R3["REFUSE: WORD can change data or the schema, and this target is read-only, short read-only target, never reviewed"]
-    D4 -->|"no"| D5["decide of allowlist with the words, the allow list and matchStatementRule"]
-    D5 --> D6["OK: the decision with the words as argv: allowed with its rule, or not on allowlist, unmatched, for the reviewer"]
+    D2 --> B1["blockedStatement of the words, the target and the dialect, drawn below"]
+    B1 -->|"a refusal"| R0["REFUSE: the block text, short blocked, as it is: no argv, no unmatched and no run, never reviewed"]
+    B1 -->|"null"| D3["decideStatement of the words, the target, the findings of the kind and firstWriting"]
+    D3 --> D4["runOf of the kind on the findings passed, none for postgres"]
+    D4 --> D5["the decision, with run when runOf gave something, and the words as argv"]
+```
+
+```mermaid
+flowchart TD
+    S1["decideStatement of the words, the target, found, writing and the dialect"] --> S2["decideNamed of allowlist with the words, the allow list, check, and namedStatementWords with the way as the match: each rule, way 0, 1, 2 and on"]
+    S2 --> S3["check of the words and named, the vector of one way: judgeFindings of found and named"]
+    S3 -->|"a refusal"| R2["the refusal of the first finding the way does not pass: its reason and short"]
+    S3 -->|"none"| S4{"readOnly is not false, and writing gives a word?"}
+    S4 -->|"yes"| R3["WORD can change data or the schema, and this target is read-only, short read-only target, needs: set readOnly false on the target"]
+    S4 -->|"no"| S5["null: the rule allows it"]
+    S2 --> S6["the decision: allowed with the first rule whose check gave null; else the refusal of the first rule that matched, without unmatched; else check with nothing named; else not on allowlist, unmatched, for the reviewer"]
+    S6 --> S7["passed: the findings passed by the way that allowed it, else none, so runOf and -safe follow the way of the decision"]
+```
+
+```mermaid
+flowchart TD
+    B1["blockedStatement of the words, the target and the dialect"] --> B2["blockRefusal of src/block.js with the words, target.block, and matchStatementRule with the dialect as the plain matcher"]
+    B2 --> B3{"target.block is a list, and one of its rules matches, in order?"}
+    B3 -->|"no, or no list"| N1["null"]
+    B3 -->|"a regex rule, tried by blockRefusal on the words joined by single spaces, a dot also a line break"| R1["the refusal: blocked for this target by the rule block[N]: RULE"]
+    B3 -->|"a word rule: matchStatementRule"| R1
+    B3 -->|"a regex rule that took longer than 100 ms, or a statement longer than 1000 characters"| R2["the refusal that says the rule counts as matching"]
+```
+
+The block list comes right after the reader, so a blocked statement gets the block text, not the text of a fixed list or of read-only, and nothing after it is read: no finding is passed, so no `run` (`localInfile` of mysql) is given. The words are the very words that an allow rule is matched on. A block rule names nothing. A statement that no block rule matches is decided exactly as without the list; a target without `block`, or with `[]`, gets `null` here.
+
+A word that a rule does not name is judged as before: with no word named, the first finding refuses, then read-only, as the fixed refusal and the read-only check did before the rules. `firstWriting` gives the first word when `writesData` says the words write. `READ_ONLY_NEEDS` is the `needs` of the read-only refusal: `set "readOnly": false on the target`.
+
+```mermaid
+flowchart TD
     W1["writesData of words"] --> W2{"the first word is one of WRITE_WORDS?"}
     W2 -->|"yes"| W3["true"]
     W2 -->|"no"| W6{"the word into, followed by anything but the at sign?"}
@@ -12495,9 +14189,9 @@ flowchart TD
     W4 -->|"no"| W5["false"]
 ```
 
-`WRITE_WORDS` is one list for both dialects: `insert`, `update`, `delete`, `merge`, `truncate`, `create`, `alter`, `drop`, `grant`, `revoke`, `comment`, `refresh`, `reindex`, `cluster`, `call`, `replace`, `rename`, `vacuum`, `analyze`, `reassign`, `security`, `optimize`, `repair`, `checksum`, `cache` and `load`. A word of one dialect only is not a statement in the other, so it changes nothing there. `vacuum`, `analyze` and the mysql table statements are not stopped by a read-only transaction, so this check is what stops them. A `load data` or a postgres `load` is refused earlier, by the fixed refusal of the kind, which keeps its own reason. `into` followed by `@` fills a mysql user variable and writes no table.
+`WRITE_WORDS` is one list for both dialects: `insert`, `update`, `delete`, `merge`, `truncate`, `create`, `alter`, `drop`, `grant`, `revoke`, `comment`, `refresh`, `reindex`, `cluster`, `call`, `replace`, `rename`, `vacuum`, `analyze`, `reassign`, `security`, `optimize`, `repair`, `checksum`, `cache` and `load`. A word of one dialect only is not a statement in the other, so it changes nothing there. `vacuum`, `analyze` and the mysql table statements are not stopped by a read-only transaction, so this check is what stops them. A `load data` or a postgres `load` is refused earlier, by the fixed list of the kind, which keeps its own reason, unless the rule names it. `into` followed by `@` fills a mysql user variable and writes no table.
 
-None of these refusals has `unmatched`, so no rule, no `regex(...)` rule, no reviewer and no `ksproxy check` gets past them. The read-only transaction of the database is the second layer.
+None of these refusals has `unmatched`, so no reviewer gets past them. A rule passes an item of the fixed list only by naming every word that it tests; read-only is the field `readOnly`, which no rule opens. The read-only transaction of the database is the second layer.
 
 ### The session: secrets, secretFiles, ruleWarnings, openingMessage, tlsText, bundleOf, record, learnedOf, hint and address
 
@@ -12506,7 +14200,7 @@ flowchart TD
     S1["secrets of a target"] --> S2["env: passwordEnv, files: none"]
     HF1["hiddenForms of the target and the secrets"] --> HF2["printedForms of the kind for the password: the forms a reply of the client can show it in, which the core hides with the password"]
     F1["secretFiles of the targets, or of the raw entries of another inventory file"] --> F2["each caFile that is a text: no local target may reach it, so no agent can replace it"]
-    W1["ruleWarnings of a target"] --> W2["sqlRuleWarnings of its allow list and the dialect"]
+    W1["ruleWarnings of a target"] --> W2["sqlRuleWarnings of its allow list and the dialect, then statementFieldWarnings, then blockRuleWarnings, drawn below"]
     O1["openingMessage of the target and the context, none given counts as empty"] --> O2["address, then read-only, or read-write when readOnly is false, then tlsText of the target and bundleOf the target and ctx.extraCaBundle"]
     T1{"tlsText: a caFile?"} -->|"yes"| T2["TLS and the mode, then with caFile"]
     T1 -->|"no"| T3{"a bundle?"}
@@ -12515,7 +14209,7 @@ flowchart TD
     B1{"bundleOf of a target and a bundle: tls is verify, no caFile, and the bundle is a text?"} -->|"yes"| B2["the bundle, the path that start or doctor wrote"]
     B1 -->|"no"| B3["null: the target gets exactly what it got before"]
     A1["address"] --> A2["USER at HOST colon PORT slash DATABASE"]
-    R1["record"] --> R2["the validated target without its review settings, the program, learnedOf the opened, state up, review true when reviewed"]
+    R1["record"] --> R2["the validated target without its review settings, block only when the list is not empty, the program,<br/>learnedOf the opened, state up, review true when reviewed"]
     L1["learnedOf of the opened"] --> L2{"open learned a family?"}
     L2 -->|"yes"| L3["the family, which every call and the doctor check need"]
     L2 -->|"no"| L4["nothing"]
@@ -12524,6 +14218,20 @@ flowchart TD
     H2 -->|"no"| H4["address"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
 ```
+
+```mermaid
+flowchart TD
+    W1["blockRuleWarnings of the target and the dialect"] --> W2{"target.block is a list?"}
+    W2 -->|"no"| W3["none"]
+    W2 -->|"yes"| W4["sqlBlockRuleWarnings of the list and the dialect: a block word rule with a bare star or a star where only a name stands, a regex block rule with a capital that only a quoted text can match"]
+    W4 --> W5["then blockWarnings of src/block.js with the allow list, the block list and statementTokens with the dialect as tokensOf"]
+    W5 --> W6["block[N]: this pattern can be very slow on some inputs, then allow[N]: this rule never allows anything: block[M] blocks every command it matches, only when sure"]
+    L1["blockedLine of the target"] --> L2{"block is a list that is not empty?"}
+    L2 -->|"yes"| L3["one line: Blocked statements: describeBlock of it, refused whatever is allowed, and never sent to a reviewer"]
+    L2 -->|"no"| L4["no line, so the notes are as before"]
+```
+
+The warnings of `block` come after all those of `allow`, so a target without a list warns as before. The cover test judges word rules only; two rules with the same text always cover, a regex one too, since a regex block rule matches all that the same allow rule matches and more. `agentSection` puts the line of `blockedLine` right after the line of the allowed statements.
 
 ### open: the program, the CA file, the client family and the TLS check
 
@@ -12581,16 +14289,28 @@ flowchart TD
 - The word certificate is looked for only after each of the host, the user and the database of the target that holds the word and is longer than it was taken out of the text, as plain text and in any case (a short name such as `a` or `cert`, and a name that is exactly `certificate`, stay in the text: for a target with such a name, a failure whose text shows the name is read as a certificate failure), so that a host such as `certificate-db.internal` with a wrong password is not a TLS failure, while a certificate text that also names the host still is one, except when the client's own word is part of a longer name written in the text.
 - The texts are those of psql 17 (`SSL error: certificate verify failed`, `server certificate for ... does not match host name`, `server does not support SSL, but SSL was required`), of the MariaDB client (`TLS/SSL error: ...`) and of the MySQL client (`SSL connection error: ...`). A libpq older than 16 reads `PGSSLROOTCERT=system` as a file name and says that it does not exist; with the bundle of the extra CAs `PGSSLROOTCERT` is that file, so this text never comes and such a psql is enough. The reason and the way out are fixed texts and the host name; nothing of the client's output is shown.
 
+### statementFieldWarnings
+
+```mermaid
+flowchart TD
+    F1["statementFieldWarnings of the target, findings, writing and the dialect"] --> F2["fieldWarnings of allowlist with the allow list"]
+    F2 --> F3["for each word rule: ruleStatement of splitRule of it, the simplest statement it allows; the rule three dots gives no word"]
+    F3 --> F4["decideStatement of those words, the target with only this rule, and the findings of those words"]
+    F4 --> F5{"refused with needs?"}
+    F5 -->|"yes, read-only"| F6["allow N: this rule never allows anything: set readOnly false on the target"]
+    F5 -->|"no"| F7["no line"]
+```
+
 ### perform, the tool and the notes
 
 ```mermaid
 flowchart TD
-    P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal, input and the opened entry"] --> P2["invocation of the kind with the target, the query as the agent sent it, the password from the secrets, timeoutMs,<br/>and the tunnel and the caBundle of the opened entry, none and null when it has none"]
+    P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal, input and the opened entry"] --> P2["invocation of the kind with the target, the query as the agent sent it, the password from the secrets, timeoutMs,<br/>the tunnel and the caBundle of the opened entry, none and null when it has none, and run of the decision, or nothing"]
     P2 --> P3["runClient with the recorded program, the fixed arguments, the statement as one argument, env, the child environment and the folderPaths of the invocation"]
     P3 --> P4["OK: its result. answerCall hides the password in it before the cut"]
     T1["tool: postgres_query or mysql_query, nameKey target, detailKey query, a string"] --> T2["toolBullet: the tool with target, query and timeout_seconds, run one allowlisted SQL statement on a TITLE target"]
     N1["agentSection"] --> N2["the heading: the title and the name, then a dash and the description only when there is one"]
-    N2 --> N2b["the tool with the target name, the allowed statements, one statement of plain SQL, how a rule is written: a star is one value, a number or one single-quoted string, never a name or a keyword, backslash star is the SQL star"]
+    N2 --> N2b["the tool with the target name, the allowed statements, the line of blockedLine when there is one, one statement of plain SQL, how a rule is written: a star is one value, a number or one single-quoted string, never a name or a keyword, backslash star is the SQL star"]
     N2b --> N3{"readOnly is false?"}
     N3 -->|"yes"| N3a["the user allowed changes on this target"]
     N3 -->|"no"| N3b["read-only: runs in a read-only transaction, a statement that changes data or the schema is refused"]
@@ -12607,7 +14327,7 @@ The statement after a review is the query as sent, the same text the reader read
 
 | Short reason | When it is given |
 | --- | --- |
-| `read-only target` | `writesData` on a target that does not say `"readOnly": false` |
+| `read-only target` | `writesData` on a target that does not say `"readOnly": false`; the decision has `needs` |
 
 ### Tunnel: tunnelTo, tunnelChecksCertificate and tunnelProblem
 
@@ -12660,27 +14380,21 @@ flowchart TD
 
 ## src/kinds/postgres/index.js
 
-The `postgres` kind: key `postgres`, flag `pg`, label `pg`, tool `postgres_query`, built by `sqlServiceKind` with the dialect `postgres`, the default port 5432, `program` from `psqlBin`, `postgresRefusal`, `psqlInvocation` and `printedForms`: `jsonForms` of the password. `psql` prints a text value as it is, but the server writes a json, jsonb or array value with a quote and a backslash escaped, and a call can read such a value in a row.
+The `postgres` kind: key `postgres`, flag `pg`, label `pg`, tool `postgres_query`, built by `sqlServiceKind` with the dialect `postgres`, the default port 5432, `program` from `psqlBin`, `postgresFindings`, `psqlInvocation` and `printedForms`: `jsonForms` of the password. `psql` prints a text value as it is, but the server writes a json, jsonb or array value with a quote and a backslash escaped, and a call can read such a value in a row.
 
-### postgresRefusal and copiesFile
+### postgresFindings and copiedFiles
+
+Each finding names the words it tests (see judgeFindings); a rule that names them all passes it.
 
 ```mermaid
 flowchart TD
-    F1["postgresRefusal of the words"] --> F2{"first word copy, and copiesFile: the word program, or from or to followed by a quoted string?"}
-    F2 -->|"yes"| R1["REFUSE: COPY with a file or a program, short copy with a file or program"]
-    F2 -->|"no"| F3{"first word do, load, listen, notify, unlisten, checkpoint or import?"}
-    F3 -->|"yes"| R2["REFUSE: WORD runs code or acts on the server outside one query, short server command"]
-    F3 -->|"no"| F4{"first word create, alter or drop, and a server object among headWords?"}
-    F4 -->|"yes"| R3["REFUSE: WORD of this object can run code, change rights or reach outside the database, short server object"]
-    F4 -->|"no"| F5{"first word set or reset, and a setting word anywhere, compared by plainName?"}
-    F5 -->|"yes"| R4["REFUSE: changing the role, the transaction or the read-only setting, short role or read-only setting"]
-    F5 -->|"no"| F6{"first word begin, start, commit, end, rollback, abort, savepoint, release, prepare, execute,<br/>deallocate, declare, fetch, move, close or lock?"}
-    F6 -->|"yes"| R5["REFUSE: WORD controls the transaction or a cursor, short transaction control"]
-    F6 -->|"no"| F7{"calledFunction: a server function or prefix followed by an open bracket?"}
-    F7 -->|"yes"| R6["REFUSE: the function NAME reads or writes server files, runs SQL given as text, or acts on the server, short server function"]
-    F7 -->|"no"| F8{"calledFunction: a wait function or prefix followed by an open bracket?"}
-    F8 -->|"yes"| R7["REFUSE: the function NAME waits or takes a lock on the server, short waiting function"]
-    F8 -->|"no"| O1["OK: null, the read-only check and the rules decide"]
+    F1["postgresFindings of the words, in this order"] --> F2["first word copy: copiedFiles, each word program with copy, and each from or to followed by a quoted string with copy and that string: COPY with a file or a program, short copy with a file or program"]
+    F2 --> F3["first word do, load, listen, notify, unlisten, checkpoint or import, the first word: WORD runs code or acts on the server outside one query, short server command"]
+    F3 --> F4["first word create, alter or drop: withFirst of headWords, each server object word with the verb: WORD of this object can run code, change rights or reach outside the database, short server object"]
+    F4 --> F5["first word set or reset: withFirst, each setting word by plainName with the verb: changing the role, the transaction or the read-only setting is not allowed, no rule of this target names it, short role or read-only setting"]
+    F5 --> F6["first word begin, start, commit, end, rollback, abort, savepoint, release, prepare, execute,<br/>deallocate, declare, fetch, move, close or lock, the first word: WORD controls the transaction or a cursor, short transaction control"]
+    F6 --> F7["calledFunctions of a server function or prefix: the function NAME reads or writes server files, runs SQL given as text, or acts on the server, short server function"]
+    F7 --> F8["calledFunctions of a wait function or prefix: the function NAME waits or takes a lock on the server, short waiting function"]
 ```
 
 | List | Words |
@@ -12692,7 +14406,7 @@ flowchart TD
 | wait functions | `pg_sleep`, `pg_sleep_for`, `pg_sleep_until` |
 | wait prefixes | `pg_advisory_`, `pg_try_advisory_` |
 
-A function name is compared by `plainName`, alone and with its schema, so `pg_catalog."pg_read_file" (` and `"cron"."schedule" (` are caught too. A setting word is compared by `plainName` as well, so `set "role" = x` is refused like `set role x`.
+A function name is compared by `plainName`, alone and with its schema, so `pg_catalog."pg_read_file" (` and `"cron"."schedule" (` are caught too. A setting word is compared by `plainName` as well, so `set "role" = x` is refused like `set role x`. To name a word, a rule writes it as the reader gives it: `set "role" = x` is passed by a rule with `"role"`, not by one with `role`.
 
 ### psqlInvocation
 
@@ -12722,7 +14436,7 @@ flowchart TD
 - `verify-full` makes libpq check the certificate against the CA and the host name against the certificate. `PGSSLROOTCERT=system` takes the CAs of this system, as the TLS library of libpq finds them; libpq 16 and later know it (psql 16 and later). Older libpq reads `system` as a file name in the working folder, which does not exist, so the check at open fails and says to name `caFile`. With the bundle of the extra CAs, which `sql-service.js` gives only to a `verify` target without a `caFile`, `PGSSLROOTCERT` is that file, so any libpq reads it and psql 16 is not needed.
 - The child gets only the variables that `runClient` passes, so a `PGSSLMODE` of the environment of `ksproxy start` never reaches psql.
 - psql runs every `--command` in order in one session, and `--single-transaction` wraps them all in one `BEGIN` and `COMMIT`. `SET TRANSACTION READ ONLY` comes first, so the agent's statement runs in a read-only transaction with the time limit set inside it, even when a connection pooler drops `PGOPTIONS` without an error. `--quiet` keeps the `SET` lines out of the output.
-- The agent's statement cannot end the transaction early: `postgresRefusal` refuses transaction control and `SET TRANSACTION` or `SET SESSION CHARACTERISTICS`, and nothing runs after the statement but the `COMMIT`.
+- The fixed list refuses transaction control and `SET TRANSACTION` or `SET SESSION CHARACTERISTICS` unless a rule names the words, and nothing runs after the statement but the `COMMIT`. A named `COMMIT` ends the one transaction after the statement and nothing else runs; a named `SET TRANSACTION READ WRITE` comes after `SET TRANSACTION READ ONLY` in the same transaction, which the server refuses.
 - A statement that cannot run inside a transaction, such as `VACUUM` or `CREATE DATABASE`, fails.
 - `FETCH_COUNT=1000`: psql reads a result 1000 rows at a time instead of holding all of it in memory.
 
@@ -12733,36 +14447,33 @@ flowchart TD
 | `copy with a file or program` | COPY with `program`, or `from` or `to` followed by a quoted file name |
 | `server command` | DO, LOAD, LISTEN, NOTIFY, UNLISTEN, CHECKPOINT, IMPORT |
 | `server object` | CREATE, ALTER or DROP of a server object, `alter system` |
-| `role or read-only setting` | SET or RESET of the role, the session authorization, the transaction or the read-only setting |
+| `role or read-only setting` | SET or RESET of the role, the session authorization, the transaction or the read-only setting, when no rule names it |
 | `transaction control` | a statement that controls the transaction or a cursor |
 | `server function` | a call of a listed function |
 | `waiting function` | a call of `pg_sleep`, `pg_sleep_for`, `pg_sleep_until` or an advisory lock function |
 
 ## src/kinds/mysql/index.js
 
-The `mysql` kind, which covers MariaDB: key `mysql`, flag `mysql`, label `my`, tool `mysql_query`, built by `sqlServiceKind` with the dialect `mysql`, the default port 3306, the extra key `client`, `program` from `mysqlBin` with the client, `mysqlRefusal`, `mysqlInvocation`, `clientFamily` and `printedForms` (`batchForms`). At most 1000 rows per result (`sql_select_limit`).
+The `mysql` kind, which covers MariaDB: key `mysql`, flag `mysql`, label `my`, tool `mysql_query`, built by `sqlServiceKind` with the dialect `mysql`, the default port 3306, the extra key `client`, `program` from `mysqlBin` with the client, `mysqlFindings`, `mysqlRunOf`, `mysqlInvocation`, `clientFamily` and `printedForms` (`batchForms`). At most 1000 rows per result (`sql_select_limit`).
 
-### mysqlRefusal
+### mysqlFindings, loadFinding and mysqlRunOf
+
+Each finding names the words it tests (see judgeFindings); a rule that names them all passes it.
 
 ```mermaid
 flowchart TD
-    F1["mysqlRefusal of the words"] --> F2{"first word load, second data or xml?"}
-    F2 -->|"yes"| R1["REFUSE: LOAD DATA and LOAD XML read a file on the server or on this machine, short load data"]
-    F2 -->|"no"| F3{"hasPair into then outfile or dumpfile, or data or index then directory?"}
-    F3 -->|"yes"| R2["REFUSE: they write files on the database server, short server file"]
-    F3 -->|"no"| F4{"first word handler, install, uninstall, shutdown, restart, reset, purge, change, start, stop, kill,<br/>flush, grant, revoke, clone, binlog or import?"}
-    F4 -->|"yes"| R3["REFUSE: WORD acts on the server, its rights or its replication, short server command"]
-    F4 -->|"no"| F5{"first word begin, commit, rollback, savepoint, release, lock, unlock, prepare, execute, deallocate or xa?"}
-    F5 -->|"yes"| R4["REFUSE: WORD controls the transaction or runs a prepared statement, short transaction control"]
-    F5 -->|"no"| F6{"first word set, and global, persist, persist_only, password, transaction, transaction_read_only or tx_read_only anywhere, compared by plainName?"}
-    F6 -->|"yes"| R5["REFUSE: changing a global setting, a password, the transaction or the read-only setting, short server setting"]
-    F6 -->|"no"| F7{"first word create, alter, drop or rename, and user, role, function, procedure, event, trigger,<br/>server, tablespace, logfile, instance or resource among headWords?"}
-    F7 -->|"yes"| R6["REFUSE: WORD of this object can run code, change rights or change the server, short server object"]
-    F7 -->|"no"| F8{"calledFunction: load_file, sys_exec, sys_eval, sys_get or sys_set?"}
-    F8 -->|"yes"| R7["REFUSE: the function NAME reads server files or runs a program, short server function"]
-    F8 -->|"no"| F9{"calledFunction: one of WAIT_FUNCTIONS?"}
-    F9 -->|"yes"| R8["REFUSE: the function NAME waits, repeats work or takes a lock on the server, and the time limit may not stop it there, short waiting function"]
-    F9 -->|"no"| O1["OK: null, the read-only check and the rules decide"]
+    F1["mysqlFindings of the words, in this order"] --> F0["first word of MYSQL_CLIENT_WORDS, the first word: WORD is a command of the mysql client, not SQL, short client command"]
+    F0 --> F2["loadFinding: first word load, second data or xml, both, and local when it is the third or fourth word: LOAD DATA and LOAD XML read a file, short load data, localFile with local"]
+    F2 --> F3["pairsAt into then outfile or dumpfile, and data or index then directory, both words: they write files on the database server, short server file"]
+    F3 --> F4["first word handler, install, uninstall, shutdown, restart, reset, purge, change, start, stop, kill,<br/>flush, grant, revoke, clone, binlog or import: WORD acts on the server, short server command"]
+    F4 --> F5["first word begin, commit, rollback, savepoint, release, lock, unlock, prepare, execute, deallocate or xa: WORD controls the transaction, short transaction control"]
+    F5 --> F6["first word set: withFirst, each of global, persist, persist_only, password, transaction, transaction_read_only, tx_read_only by plainName: not allowed, no rule of this target names it, short server setting"]
+    F6 --> F7["first word create, alter, drop or rename: withFirst of headWords, each server object word: WORD of this object can run code, short server object"]
+    F7 --> F8["calledFunctions of load_file, sys_exec, sys_eval, sys_get, sys_set: short server function"]
+    F8 --> F9["calledFunctions of WAIT_FUNCTIONS: short waiting function"]
+    U1["mysqlRunOf of the findings passed"] --> U2{"one has localFile?"}
+    U2 -->|"yes"| U3["localInfile true"]
+    U2 -->|"no"| U4["nothing"]
 ```
 
 `set @@global.x` is caught because `global` is a word of it, and `set @x = 1, global y = 2` too. A quoted name counts by its plain name, so ``set `transaction_read_only` = 0`` is refused as well.
@@ -12781,10 +14492,10 @@ flowchart TD
     TP1["mysqlTunnelProblem of the target"] --> TP2{"tls is verify, also the verify a caFile gives?"}
     TP2 -->|"yes"| TP3["REFUSE: verify cannot be used through a tunnel, the clients check the name against the address they connect to, 127.0.0.1, write tls prefer and leave out caFile"]
     TP2 -->|"no"| TP4["null: the route is allowed"]
-    I1["mysqlInvocation of the target, the statement, the password, the tunnel and caBundle"] --> I2{"readOnly is false?"}
+    I1["mysqlInvocation of the target, the statement, the password, the tunnel, caBundle and run"] --> I2{"readOnly is false?"}
     I2 -->|"no"| I3["init: SET SESSION sql_select_limit=1000, then SET SESSION TRANSACTION READ ONLY, joined by a semicolon"]
     I2 -->|"yes"| I4["init: SET SESSION sql_select_limit=1000"]
-    I3 --> I5["fixed arguments: --no-defaults --batch --quick, --default-character-set=utf8mb4, --local-infile=0, --connect-timeout=10, the address, --database=DATABASE, --user=USER, the tlsArgs of the target and caBundle, --init-command=INIT"]
+    I3 --> I5["fixed arguments: --no-defaults --batch --quick, --default-character-set=utf8mb4, --local-infile=1 when run says localInfile, else 0, --connect-timeout=10, the address, --database=DATABASE, --user=USER, the tlsArgs of the target and caBundle, --init-command=INIT"]
     I5 --> I9{"a tunnel is given?"}
     I9 -->|"yes"| I10["the address is --host=127.0.0.1, --port=the tunnel's port and --protocol=TCP"]
     I9 -->|"no"| I11["the address is --host=HOST and --port=PORT, as before"]
@@ -12796,7 +14507,7 @@ flowchart TD
 
 - Through a tunnel the client must connect over TCP to the loopback address, never `localhost`, which would be its Unix socket. Both the MySQL and the MariaDB client check the certificate's name against `--host`, so `verify` could never pass; the inventory refuses it with the text of `mysqlTunnelProblem`, which says what to write instead. `require` and `prefer` work, and `start` prints the WARN of a route that checks no certificate.
 - `--default-character-set=utf8mb4`: the client reads the statement as UTF-8, whatever the locale of `ksproxy start`. Under a GBK, GB18030 or Big5 locale the client would otherwise read some bytes before a backtick as one character with it, and the rest of the text as a second statement or a client command.
-- `--local-infile=0`: the client never sends a file of this machine to the server.
+- `--local-infile=0`: the client sends no file of this machine to the server. Only the run of a call whose rule passed `LOAD DATA` with the word `local` gets `--local-infile=1`; the decision carries it as `run`, and a call that a reviewer allowed has none.
 - `--quick`: the client prints each row as it comes instead of holding the whole result in memory.
 - `MYSQL_TEST_LOGIN_FILE`: the MySQL client reads its login file (`.mylogin.cnf`) even with `--no-defaults`, and a password stored there would replace the one of the inventory. The variable points it at a file that does not exist.
 
@@ -12865,7 +14576,7 @@ flowchart TD
 
 ## src/kinds/sqlite/index.js
 
-The `sqlite` kind: key `sqlite`, no flag (its targets are chosen with the picker or `--all`, and `ksproxy check sqlite NAME ...` names it by its key), label `sqlt`, word `sqlite`, tool `sqlite_query { target, query, timeout_seconds? }`. It is brokered and has `tunnelRuns`: a file is on this machine, or on the last server of a `tunnel` route, where `sqlite3` runs through `tunnel.run` of the core (see `src/kinds/engines/tunnel.js`). There is no credential, so it has no `secrets`, no `hiddenForms` and no `secretFiles`, and its `sample` is empty: `ksproxy init` writes no sqlite target (`sampleInventory` leaves it out). It is not built by `sqlServiceKind`, which is for a host, a password and TLS, but it uses the SQL reader with the `sqlite` dialect and `checkReadOnly`, `checkSqlAllow` and `writesData` of `src/kinds/engines/sql-service.js`.
+The `sqlite` kind: key `sqlite`, no flag (its targets are chosen with the picker or `--all`, and `ksproxy check sqlite NAME ...` names it by its key), label `sqlt`, word `sqlite`, tool `sqlite_query { target, query, timeout_seconds? }`. It is brokered and has `tunnelRuns`: a file is on this machine, or on the last server of a `tunnel` route, where `sqlite3` runs through `tunnel.run` of the core (see `src/kinds/engines/tunnel.js`). There is no credential, so it has no `secrets`, no `hiddenForms` and no `secretFiles`, and its `sample` is empty: `ksproxy init` writes no sqlite target (`sampleInventory` leaves it out). It is not built by `sqlServiceKind`, which is for a host, a password and TLS, but it uses the SQL reader with the `sqlite` dialect and `checkReadOnly`, `checkSqlAllow`, `checkSqlBlock`, `writesData`, `blockedStatement`, `decideStatement`, `statementFieldWarnings`, `blockRuleWarnings` and `blockedLine` of `src/kinds/engines/sql-service.js`.
 
 The agent's statement goes to `sqlite3` on standard input only, exactly as written: no `BEGIN`, `COMMIT`, `;` or newline is added (the owner's decision). `sqlite3` runs a last statement that has no `;` and no newline when its input ends (checked on 3.50.4). No command line holds a word of the statement: on this machine the arguments are `sqliteArgs`, on a server the words are `remoteWords`, each from the kind or the inventory.
 
@@ -12873,7 +14584,7 @@ The agent's statement goes to `sqlite3` on standard input only, exactly as writt
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry, which the core gave without tunnel and maxOutputKiB"] --> V2["checkKeys: name, file, readOnly, description, allow, review"]
+    V1["validate of an entry, which the core gave without tunnel and maxOutputKiB"] --> V2["checkKeys: name, file, readOnly, description, allow, block, review"]
     V2 -->|"another key"| E0["ERROR: unknown key KEY"]
     V2 --> F1{"checkFile: a text, a slash first, then only letters, digits, underscore, dot, slash and dash?"}
     F1 -->|"no"| E1["ERROR: file: must be an absolute path of letters, digits, underscore, dot, slash and dash"]
@@ -12881,8 +14592,8 @@ flowchart TD
     F2 -->|"yes"| E2["ERROR: file: must not have a two-dot part"]
     F2 -->|"no"| R1["checkReadOnly: true when absent, else a boolean, or ERROR: readOnly: must be true or false"]
     R1 --> A1["checkSqlAllow with the sqlite dialect: never any, each word rule split by the reader, else ERROR: allow or allow N"]
-    A1 --> A2["checkReview without programs, a programs list is an ERROR"]
-    A2 --> A3["OK: kind sqlite, name, file, readOnly, description or empty, allow, review"]
+    A1 --> A2["checkSqlBlock of sql-service with the sqlite dialect, else ERROR: block or block N, then checkReview without programs, a programs list is an ERROR"]
+    A2 --> A3["OK: kind sqlite, name, file, readOnly, description or empty, allow, block, review"]
     A3 --> T1{"the entry had a tunnel, a file on a server?"}
     T1 -->|"no"| T2["a file of this machine, read-only, or read-write with readOnly false"]
     T1 -->|"yes"| T3{"tunnelProblem: readOnly is false?"}
@@ -12905,42 +14616,43 @@ flowchart TD
     G3 -->|"a problem"| R0["REFUSE: file cannot be resolved: FILE, short unresolvable file, or OWN_FILES, short ksproxy files, never reviewed"]
     G3 -->|"null"| D2["readStatement with the sqlite dialect"]
     D2 -->|"throws"| R1["REFUSE: the reader's reason and short text, never reviewed"]
-    D2 --> S1["sqliteRefusal of the text as written and the words, drawn below"]
-    S1 -->|"a refusal"| R2["REFUSE: its reason and short text, never reviewed"]
-    S1 -->|"null"| D3{"readOnly is not false, and writeWord gives a word: the first word when writesData says the words write, else a call of optimize, one of WRITE_FUNCTIONS?"}
-    D3 -->|"yes"| R3["REFUSE: WORD can change data or the schema, and this target is read-only, short read-only target"]
-    D3 -->|"no"| D4["decide of the allowlist with the words, the allow list and match, matchStatementRule with the sqlite dialect"]
-    D4 --> D5["OK: the decision with the words as argv: allowed with its rule, or not on allowlist, unmatched, for the reviewer"]
+    D2 --> DL{"dotCommandLine of the text, drawn below?"}
+    DL -->|"a refusal"| RL["REFUSE: a dot command is one line, short dot command, never reviewed"]
+    DL -->|"null"| BL{"blockedStatement of sql-service with the words, the target and the sqlite dialect?"}
+    BL -->|"a refusal"| RB["REFUSE: the block text, short blocked, as it is: no argv, no unmatched and no run withoutSafe, never reviewed"]
+    BL -->|"null"| S1["decideStatement of sql-service with the words, the target, sqliteFindings of the text and the words, drawn below, and writeWord"]
+    S1 --> D3["writeWord: the first word when writesData says the words write, else a call of optimize, one of WRITE_FUNCTIONS"]
+    D3 --> D4{"the rule that allowed it passed a finding?"}
+    D4 -->|"yes"| D5["the decision with run withoutSafe true and the words as argv"]
+    D4 -->|"no"| D6["the decision with the words as argv: allowed with its rule, a refusal of a finding or read-only with needs, never reviewed, or not on allowlist, unmatched, for the reviewer"]
 ```
 
 - A file of this machine is checked again on every call, as `open` checked it, so a file swapped after `start` for a link to a protected path, or for a link that leads nowhere, is refused at the next call with the guard's text, and `sqlite3` does not run. `perform` and `probe` check it once more right before the run (see below), since a review can wait between `decide` and the run.
+- The block list comes after the reader and the one line of a dot command, and before the fixed lists, read-only and the rules, as in postgres and mysql (see blockedStatement in `src/kinds/engines/sql-service.js`). A blocked statement never runs without `-safe`, since no finding is passed.
 - Every target is guarded but one whose record says `onServer`, which `record` writes for a file on a server only. A target with neither the mark nor a list is guarded with an empty list, so ksproxy's own folders are refused there too. `ksproxy check` decides on the target that `forCheck` gives (below), so it guards as `start` does.
 
-### sqliteRefusal and nameIn
+### dotCommandLine, sqliteFindings, dotLines, pragmaValues and nameIn
+
+Each finding names the words it tests (see judgeFindings in `src/kinds/engines/sql.js`); a rule that names them all passes it.
 
 ```mermaid
 flowchart TD
-    S1["sqliteRefusal of the text as written and the words"] --> S2{"a line, split at each CR and LF, whose first character after spaces and tabs is a dot?"}
-    S2 -->|"yes"| R1["REFUSE: a line that starts with a dot is a command of the sqlite3 client, not SQL, short dot command"]
-    S2 -->|"no"| S3{"an unquoted word attach or detach?"}
-    S3 -->|"yes"| R2["REFUSE: WORD opens or closes another database file, short attach"]
-    S3 -->|"no"| S4{"an unquoted word vacuum?"}
-    S4 -->|"yes"| R3["REFUSE: vacuum rewrites the database file, and VACUUM INTO writes a new file, short vacuum"]
-    S4 -->|"no"| S5{"setsPragma: the word pragma, then an equals sign or an open bracket after it?"}
-    S5 -->|"yes"| R4["REFUSE: a PRAGMA with a value can change the database or how sqlite3 reads it, PRAGMA NAME alone is left to the rules, short pragma"]
-    S5 -->|"no"| S6{"calledFunction: one of FILE_FUNCTIONS followed by an open bracket, by its plain name, alone or after its schema?"}
-    S6 -->|"yes"| R5["REFUSE: the function NAME reads or writes files, or loads code, on the machine where sqlite3 runs, short file function"]
-    S6 -->|"no"| S7{"the first word whose nameIn is a name of ANYWHERE, in any place, any quotes and any letter case?"}
-    S7 -->|"a file name"| R6["REFUSE: NAME reads or writes files, or the raw pages of the database file, short file function"]
-    S7 -->|"a query name"| R7["REFUSE: NAME runs or prepares SQL given as text, which these checks and the rules never see, short query function"]
-    S7 -->|"a pragma name"| R8["REFUSE: NAME runs a PRAGMA that can write to the database, short pragma"]
-    S7 -->|"none"| N1["null"]
+    S1["sqliteFindings of the text as written and the words, in this order"] --> S2["dotLines: each dot that starts a line of the text after spaces and tabs, as DOT_AT finds it: the word that starts there by wordStarts and the word after it, the name of the command, or -1 when no word starts there: short dot command"]
+    S2 --> S3["each unquoted word attach or detach: WORD opens or closes another database file, short attach"]
+    S3 --> S4["each unquoted word vacuum: short vacuum"]
+    S4 --> S5["pragmaValues: the first word pragma with each equals sign or open bracket after it: a PRAGMA with a value can change the database, PRAGMA NAME alone is left to the rules, short pragma"]
+    S5 --> S6["calledFunctions of FILE_FUNCTIONS: the function NAME reads or writes files, or loads code, short file function"]
+    S6 --> S7["each word whose nameIn is a name of ANYWHERE, in any place, any quotes and any letter case, a string value too: by its group, short file function, query function or pragma"]
+    C1["dotCommandLine of the text"] --> C2{"a line that starts with a dot after blanks, and a CR or LF in the text?"}
+    C2 -->|"yes"| C3["REFUSE: DOT_COMMAND_LINE, short dot command, for every rule"]
+    C2 -->|"no"| C4["null"]
     I1["nameIn of a word"] --> I2{"in single quotes?"}
     I2 -->|"yes"| I3["the text inside, a doubled quote made single, in lower case: sqlite takes a string where only a name can stand"]
     I2 -->|"no"| I4["plainName: without double quotes, backticks or square brackets, in lower case"]
 ```
 
-- None of the refusals before the rules has `unmatched`, so no rule, `regex(...)` rule, reviewer or `ksproxy check` gets past them.
+- None of the refusals has `unmatched`, so no reviewer gets past them. A rule passes one only by naming every word that it tests: `pragma table_info(orders)` passes `pragma table_info(orders)`; `select ...` passes no item; a string value `'fsdir'` is passed only by a rule that writes `'fsdir'` there. A dot that starts a line inside a quoted string is no word: `-1` is never named. The item of a dot line tests the dot and the name of the command, so `. ...` and `regex(\. .*)` refuse `.shell ls`, and `. shell ...` allows it.
+- A command of the `sqlite3` client is one line, and the client reads the rest of the line as its arguments. `dotCommandLine` refuses a text with a dot line and a line break for every rule, before the fixed list: a rule such as `. tables ...` then covers the arguments of that one command, and no SQL on another line can pass the read-only check, which looks at the first word, or run without `-safe`. `DOT_COMMAND_LINE` is `a line that starts with "." is a command of the sqlite3 client, which is one line: a statement that holds one may hold no other line`. `-readonly` still opens the file read-only for every call, with or without `-safe`, so a dot command that writes to the database file, such as `.import`, fails on a read-only target; it does not stop a named `.shell`, `.system` or `.output` from reaching other files.
 - `FILE_FUNCTIONS`, refused when called, are the functions without a table form that read or write files, run a program or load code: `load_extension`, `readfile`, `writefile`, `edit`, `fts3_tokenizer`, `zipfile_cds` and `realpath`. `-safe` blocks most of them too, but not `realpath`. A column of the same name is not a call.
 - `ANYWHERE` holds the names refused wherever they stand, with their short text. A table function takes its arguments through hidden columns as well as in brackets, so it needs no brackets: on 3.50.4 and 3.51.0, with `-safe` and `-readonly`, `select name, data from fsdir where path = 'FILE'` printed the file and `select name, data from zipfile where z = 'ZIP'` printed a member. File names (`file function`): `fsdir` (lists folders and reads files), `zipfile` (reads and writes zip files, also as `create virtual table t using zipfile(...)` and as an aggregate), `sqlite_dbpage` (reads and writes the raw pages of the database file), `sqlite_dbdata` and `sqlite_dbptr` (read the raw pages, deleted rows included). Query names (`query function`): `bytecode` and `tables_used` (prepare the statement given as text, in brackets or through the hidden column `stmt`; preparing `pragma writable_schema = 1` set it, which defeats the pragma refusal), `sha3_query` and `sha1_query` (run the query given as text and give its hash; a function inside the text, such as `fsdir`, would pass these checks). A pragma name (`pragma`): `pragma_optimize`, the table form of `PRAGMA optimize`, which can run ANALYZE: `select count(*) from pragma_optimize(65538)` created `sqlite_stat1` in a writable file.
 - A name counts in any form: a call, a table, after a schema, in double quotes, backticks, square brackets or single quotes (sqlite reads `from 'sqlite_master'` as the table, checked on 3.50.4), in any letter case, in a view, a subquery or a write. A string with exactly such a name is refused as well, which costs nothing. The reader already refuses a single-quoted text where sqlite reads a name (see sqliteNameAt in `src/kinds/engines/sql.js`), so `select * from 'fsdir'` gets `string as name` before nameIn sees it; nameIn still reads single quotes for the places the reader keeps, such as the arguments of a virtual table.
@@ -13036,9 +14748,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A1["sqliteArgs of the target"] --> A2["FIXED_ARGS: -init /dev/null -safe -bail -batch, then -readonly unless readOnly is false, then the file"]
-    A3["remoteWords of the target"] --> A4["sqlite3, then sqliteArgs: every word from the kind or the inventory, none from the agent"]
-    R1["runSqlite of the target, the opened entry, the input, env, timeoutMs, maxBytes and the signal"] --> R2{"the opened entry has a tunnel?"}
+    A1["sqliteArgs of the target and run"] --> A2["FIXED_ARGS: -init /dev/null -safe -bail -batch, without -safe when run says withoutSafe, then -readonly unless readOnly is false, then the file"]
+    A3["remoteWords of the target and run"] --> A4["sqlite3, then sqliteArgs: every word from the kind or the inventory, none from the agent"]
+    R1["runSqlite of the target, the opened entry, the input, env, timeoutMs, maxBytes, the signal and run"] --> R2{"the opened entry has a tunnel?"}
     R2 -->|"yes, a file on a server"| R3["tunnel.run of remoteWords with the input on standard input, the time limit, the read limit and the signal"]
     R3 --> R4{"the run timed out or was stopped?"}
     R4 -->|"yes"| R5["its result with an empty stderr"]
@@ -13046,7 +14758,7 @@ flowchart TD
     R2 -->|"no, a file here"| R7["runClient of the program of open with sqliteArgs, the input on standard input, HOME in the empty private folder"]
     P1["perform of the target, the decision, env, timeoutMs, maxBytes, signal, input and opened"] --> P0{"no tunnel, and localProblem of the target and env gives a problem?"}
     P0 -->|"yes"| P3["exit code 1, no stdout, stderr: the reason, then sqlite3 did not run"]
-    P0 -->|"no"| P2["runSqlite with the query exactly as the agent sent it, nothing added"]
+    P0 -->|"no"| P2["runSqlite with the query exactly as the agent sent it, nothing added, and run of the decision"]
     Q1["probe of the target, env and opened"] --> Q0{"no tunnel, and localProblem gives a problem?"}
     Q0 -->|"yes"| Q6["the guard's reason as the state: downMessage gives it as it is, such as ksproxy's own files are off limits"]
     Q0 -->|"no"| Q2["runSqlite of select 1, PROBE_MS 10 seconds, 16 KiB, no signal"]
@@ -13056,7 +14768,7 @@ flowchart TD
 ```
 
 - A run on a server that the time limit or the signal stopped has `RUN_FAILED` as its stderr, which names a failed route; the answer already says `timed out after Ns` first, so that text is dropped. A run that failed on its own keeps it.
-- After a review the decision holds only the words, so `perform` gives `sqlite3` the query as sent: the same text the reader read.
+- After a review the decision holds only the words, so `perform` gives `sqlite3` the query as sent: the same text the reader read, with `-safe`. Only a decision whose rule passed a finding carries `run: { withoutSafe: true }`; the run does not judge again.
 - `perform` and `probe` run the guard of a file of this machine once more right before the run, since a review can wait between `decide` and `perform`, and a probe runs every health round. A refused file never reaches `sqlite3`: a read-write `sqlite3` would create a missing file at the end of a link.
 - `-bail` stops at the first error, `-batch` keeps the client from waiting for a terminal, `-safe` blocks most of the dot commands and functions that reach files, programs or other databases. The probe runs every health round of `start` (30 seconds by default); on a server it is one ssh run over the shared connection, and with jumps a login on every hop after the first server. `downMessage(target, state)` gives the DOWN line: `select 1 did not answer` for the state `down`, else the state, which is the guard's reason for a file here; a file here that the guard refuses is never given to `sqlite3`.
 
@@ -13086,7 +14798,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    R1["record of opened, env, secretFiles and reviewed"] --> R2["the validated target without its review settings, state up, review true when reviewed, and for a file of this machine, an opened entry without a tunnel, the program and protected: sessionProtected of the secretFiles and env, else onServer true"]
+    R1["record of opened, env, secretFiles and reviewed"] --> R2["the validated target without its review settings, block only when the list is not empty, state up, review true when reviewed, and for a file of this machine, an opened entry without a tunnel, the program and protected: sessionProtected of the secretFiles and env, else onServer true"]
     C1["forCheck of the inventory target, env, secretFiles, secretFilesProblem and route, for ksproxy check"] --> C2{"route is not null, a file on a server?"}
     C2 -->|"yes"| C3["the target with onServer true, as record marks it: no guard of this machine, also when secretFilesProblem is set, as open"]
     C2 -->|"no"| C4{"secretFilesProblem is set?"}
@@ -13096,14 +14808,14 @@ flowchart TD
     H2 -->|"yes"| H3["the file, a dash and the description"]
     H2 -->|"no"| H4["the file"]
     O1["openingMessage"] --> O2["the file, then read-only, or read-write when readOnly is false. start adds the route"]
-    W1["ruleWarnings"] --> W2["sqlRuleWarnings of the allow list with the sqlite dialect"]
+    W1["ruleWarnings"] --> W2["sqlRuleWarnings of the allow list with the sqlite dialect, then statementFieldWarnings with sqliteFindings and writeWord, then blockRuleWarnings of sql-service"]
     T1["tool: sqlite_query, nameKey target, detailKey query, a string"] --> T2["toolBullet: run one allowlisted SQL statement on a SQLite target, and the cutHint of postgres and mysql"]
     N1["agentSection"] --> N2["the heading SQLite target and the name, then a dash and the description when there is one"]
-    N2 --> N3["the tool, the allowed statements, one statement of plain SQL with no parameter and no line that starts with a dot, a single-quoted text is a value only, how a rule is written"]
+    N2 --> N3["the tool, the allowed statements, the line of blockedLine of sql-service when there is one, one statement of plain SQL with no parameter and no line that starts with a dot, a single-quoted text is a value only, how a rule is written"]
     N3 --> N4{"readOnly is false?"}
     N4 -->|"yes"| N5["the user allowed changes on this target"]
     N4 -->|"no"| N6["read-only: sqlite3 opens the file read-only, a statement that changes data or the schema is refused"]
-    N5 --> N7["never allowed: dot lines, ATTACH and DETACH, VACUUM, a PRAGMA with a value, PRAGMA NAME alone left to the rules as some act, the FILE_FUNCTIONS, the names of ANYWHERE wherever they stand, then the output limit"]
+    N5 --> N7["refused unless a rule writes out the word: dot lines, ATTACH and DETACH, VACUUM, a PRAGMA with a value, PRAGMA NAME alone left to the rules as some act, the FILE_FUNCTIONS, the names of ANYWHERE wherever they stand, then the output limit"]
     N6 --> N7
     N7 --> N8{"reviewed?"}
     N8 -->|"yes"| N9["REVIEWED"]
@@ -13766,12 +15478,12 @@ The sample of `ksproxy init` runs `uvx mcp-atlassian@0.24.8` with `JIRA_URL` `ht
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, arguments, timeoutSeconds"]
+    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, block, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, arguments, timeoutSeconds"]
     V2 --> V3{"review given?"}
     V3 -->|"yes"| E1["ERROR: review is not supported"]
     V3 -->|"no"| V4{"exactly one of command and url?"}
     V4 -->|"no"| E2["ERROR: give exactly one of command and url"]
-    V4 -->|"yes"| V5["allow: checkMcpAllow. arguments: checkPinned. timeoutSeconds: 1 to 600, default 60"]
+    V4 -->|"yes"| V5["allow: checkMcpAllow. block: checkMcpBlock, an empty list when absent.<br/>arguments: checkPinned. timeoutSeconds: 1 to 600, default 60"]
     V5 --> V6{"command?"}
     V6 -->|"yes, with login, tokenEnv, userEnv, scopes or callbackPort"| E3["ERROR: NAME is only for a remote MCP server"]
     V6 -->|"yes"| C1["checkCommand: 1 to 50 words, each at most 1024 bytes, no control characters"]
@@ -13882,7 +15594,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    W1["ruleWarnings of the target, for start and check"] --> W2["regexWarnings of the rules"]
+    W1["ruleWarnings of the target, for start and check"] --> W2["regexWarnings of the allow rules, then mcpBlockWarnings of allow and block,<br/>in the src/kinds/mcp/rules.js section: none when the target has no block rule"]
     W1 --> W6{"a remote target?"}
     W6 -->|"yes"| W7["urlWarnings: each query name of the url that holds key, token, secret, password, passwd, auth or sig, in any letter case,<br/>then plainHttpWarnings of the url at the field url, in the src/checks.js section"]
     W6 -->|"no"| W3{"a text value of env whose name holds TOKEN, PASSWORD, PASSWD, SECRET or KEY anywhere in it, in any letter case?"}
@@ -13913,6 +15625,8 @@ flowchart TD
 | `command[N]: sets a variable whose name looks like a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is `NAME=VALUE` with a value and a name that holds one of the five words (`-e GH_TOKEN=...`; `-e GH_TOKEN` alone passes the variable on and is fine) |
 | `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | a remote target whose url is http and whose host is not localhost, 127.0.0.1 or the IPv6 loopback |
 | `allow[N].arguments.NAME: this pattern can be very slow on some inputs` | a regex value of a rule that `ruleWarning` finds slow |
+| `block[N].arguments.NAME: this pattern can be very slow on some inputs` | the same, for a block rule |
+| `allow[N]: this rule never allows anything: block[M] blocks every call it matches` | the block rule M covers the allow rule N, see `covers` |
 
 ### open, openLocal and serverEnv
 
@@ -14050,7 +15764,7 @@ flowchart TD
     C3 --> C6["a remote one: every request ended, and DELETE of the session when there is one, within 2 seconds.<br/>None for a refused target: its header is not made, so nothing is sent"]
     C5 --> C4["removeFolder: the private folder removed, none for a remote server. A failure is ignored: the reapStale of the command kind removes the run folder at the next start"]
     C6 --> C4
-    R1["record"] --> R2["kind, name, description, allow, then command, or url, login, tokenEnv and userEnv (remoteRecord:<br/>for login oauth url, login oauth and scopes, no tokenEnv or userEnv),<br/>arguments, timeoutSeconds, tools, state up. No value of a secret, nothing of a login"]
+    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, then command, or url, login, tokenEnv and userEnv (remoteRecord:<br/>for login oauth url, login oauth and scopes, no tokenEnv or userEnv),<br/>arguments, timeoutSeconds, tools, state up. No value of a secret, nothing of a login"]
     R2 --> R3["tools is toolNames of the live object itself, the list sessionFiles may still shorten before session.json and AGENT.md are written"]
 ```
 
@@ -14080,7 +15794,9 @@ flowchart TD
     P3 -->|"no"| E1["exit 1, stderr: the first text of the table"]
     P3 -->|"listed twice"| E2["exit 1, stderr: the second text of the table"]
     P3 -->|"yes"| P4["the pinned arguments of the target that the schema declares, all when it has no top-level properties,<br/>added over the call's arguments"]
-    P4 --> P5{"the schema has top-level properties and an argument is not one of them?"}
+    P4 --> PB{"blockedCall of the block list, the tool and the arguments that are sent: a refusal?<br/>A pin the tool does not declare is not sent, so a block rule that names it counts it as left out"}
+    PB -->|"yes"| EB["exit 1, stderr: the reason of the refusal, then the call was not sent. Nothing is sent"]
+    PB -->|"no"| P5{"the schema has top-level properties and an argument is not one of them?"}
     P5 -->|"yes"| E3["exit 1, stderr: the third text of the table"]
     P5 -->|"no"| P9{"a pinned argument left out, as the tool does not declare it?"}
     P9 -->|"yes"| P10{"allowingRule of the rules, the tool and the arguments that are sent: a rule?"}
@@ -14100,6 +15816,7 @@ flowchart TD
 | `the target TARGET is not available: its login must be renewed by the owner` | `refusedText`: a target refused before this call (nothing is sent); a call answered `401` that is a refusal (see `refusalOf`); a call whose outcome the engine marks `notSent` once the target is refused, by another call meanwhile or by the end of its browser login (its header was not made, so nothing was sent). Any other outcome of a call under way keeps its own answer, also when another call refused the target meanwhile. TARGET is the target's name |
 | `the MCP server did not list the tool T when the target opened; the call was not sent` | the tool is not among those listed at open |
 | `the MCP server lists the tool T more than once; the call was not sent` | the server listed the tool twice |
+| `blocked for this target by the rule block[N]: RULE; the call was not sent` | a block rule matches the arguments that are sent, as with the pin `"project": "SANDBOX"` and the block rule `{"tool": "delete_issue", "arguments": {"project": "PROD"}}`, a `delete_issue` that does not declare `project`: decide saw `SANDBOX`, the server gets no project. Any other text of `blockedCall` comes the same way |
 | `the tool T declares no argument "NAME"; the call was not sent` | an argument the schema does not declare. NAME is JSON-quoted and clipped to 64 characters before the quotes are added |
 | `no rule allows T without the pinned arguments it does not declare (NAMES), which ksproxy does not send; the call was not sent` | with `"arguments": {"project": "SANDBOX"}` and only the rule `{"tool": "delete_issue", "arguments": {"project": "SANDBOX"}}`, a `delete_issue` that does not declare `project`. NAMES are the pinned arguments left out, joined by commas. The warning at start, `allow[N]: the tool T declares no argument NAME`, says so before any call |
 
@@ -14167,7 +15884,7 @@ flowchart TD
     T3 --> T4["auditedValue: a text clipped to 500, anything else as sortedJson clipped to 500"]
     T1 --> T5["detailText of what the audit recorded: the tool and its arguments as sorted JSON clipped to 2000 characters, the tool alone without any, else invalid"]
     A1["agentSection through agentLines"] --> A2["the heading with the description, then the tools in the tool list as TARGET__TOOL, or none"]
-    A2 --> A3["the allowed tools from describeRules, the pinned argument names to leave out"]
+    A2 --> A3["the allowed tools from describeRules, then, when the block list is not empty, the line<br/>Blocked tools: describeRules of block, refused whatever is allowed, and never sent to a reviewer,<br/>then the pinned argument names to leave out"]
     A3 --> A4["that a rule on a query argument does not limit what the query reads, that answers are text, the time limit"]
     A1 --> A5["toolBullet: TARGET__TOOL, and mcp_call reaches the same tools"]
     F1["listFields of the recorded target, for list_targets"] --> F2["tools: each text of its tools, none when it has no list, as TARGET__TOOL, the names of the tool list and of AGENT.md"]
@@ -14175,7 +15892,7 @@ flowchart TD
 
 ## src/kinds/mcp/rules.js
 
-The rules of an `mcp` target and its pinned arguments. A rule is a tool name, which allows that tool with any arguments, or `{ "tool": NAME, "arguments": { NAME: VALUE } }`, which also requires each named top-level argument to be present and to match. Arguments a rule does not name are free. The generic rule checks are not used: they refuse `regex(` inside a rule. `TOOL_NAME` is the form of a tool name (letters, digits and `_ . -`, 1 to 128 characters), `MAX_ARGUMENT_BYTES` the most JSON a call's arguments may take (192 KiB). `ruleTool` and `ruleArguments` give the tool and the named arguments of a rule of either form.
+The rules of an `mcp` target and its pinned arguments. A rule is a tool name, which allows that tool with any arguments, or `{ "tool": NAME, "arguments": { NAME: VALUE } }`, which also requires each named top-level argument to be present and to match. Arguments a rule does not name are free. The generic rule checks are not used: they refuse `regex(` inside a rule. `TOOL_NAME` is the form of a tool name (letters, digits and `_ . -`, 1 to 128 characters), `MAX_ARGUMENT_BYTES` the most JSON a call's arguments may take (192 KiB). `ruleTool` and `ruleArguments` give the tool and the named arguments of a rule of either form. A block rule has the forms of an allow rule; `blockOf` gives the block list of a target, an empty one when it has none. These rules are not all strings, so the kind builds its block refusal here, in the shape of `blockRefusal` of `src/block.js` (`allowed` false, `blocked` true, the reason, the short text `blocked`, never `unmatched`) and with its own way of writing a rule, `describeRule`. The text of a rule that matches is the same as in `blockRefusal`. The texts of a value that counts as matching differ, as they name the argument: a slow pattern says `on the argument ARG` where `blockRefusal` says `on this command`, a long value says `the argument ARG is longer than 1000 characters` where `blockRefusal` says `the command is longer than 1000 characters`, and a pattern that cannot be tried has the same text. The table under `blockedCall` gives them all.
 
 ### checkMcpAllow, checkRule, checkNamed and checkPinned
 
@@ -14208,6 +15925,23 @@ flowchart TD
 | `allow: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}` | `allow` is not a list |
 | `allow[N]: must be a tool name of letters, digits and _ . - (at most 128 characters), or {"tool": NAME, "arguments": {...}}` | a rule that is a text but not a tool name, or neither a text nor an object |
 | `allow[N]: tool: must be a tool name of letters, digits and _ . - (at most 128 characters)` | the `tool` of an object rule is not a tool name |
+
+### checkMcpBlock
+
+```mermaid
+flowchart TD
+    B1["checkMcpBlock of the entry"] --> B2{"block absent?"}
+    B2 -->|"yes"| B3["OK: an empty list, which blocks nothing"]
+    B2 -->|"no"| B4{"a list?"}
+    B4 -->|"no, any too"| E1["ERROR: block must be a list of rules, the table gives the text"]
+    B4 -->|"yes"| B5["checkRule of each, as for allow, with block[N] in its errors"]
+    B5 --> B6["OK: the checked rules. A rule the kind could not use, such as a tool name with a space, is an error, never a rule that blocks nothing"]
+```
+
+| Error | When |
+|---|---|
+| `block: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}` | `block` is not a list, `any` included |
+| `block[N]: ...` | each error of an allow rule, with `block[N]` in place of `allow[N]` |
 
 ### checkRuleValue
 
@@ -14246,13 +15980,20 @@ flowchart TD
     C6 -->|"no"| E5["REFUSE: the arguments cannot be written as JSON, invalid arguments"]
     C6 -->|"yes"| C7{"at most MAX_ARGUMENT_BYTES?"}
     C7 -->|"no"| E6["REFUSE: the arguments are larger than 196608 bytes of JSON, arguments too large"]
-    C7 -->|"yes"| C8["OK: tool and arguments"]
+    C7 -->|"yes"| C8["OK: tool and the arguments read back from that JSON, as the session gets them,<br/>so a number JSON cannot hold, such as 1e999, is null"]
+```
+
+```mermaid
+flowchart TD
     D1["decideCall of the target and the input"] --> D2["readCall, its refusal as it is"]
-    D2 --> D3{"a pinned argument given with another value?"}
+    D2 --> DA["the arguments: the pinned values put over the call's own, as perform would send them"]
+    DA --> DB{"blockedCall of the block list, the tool and those arguments: a refusal?"}
+    DB -->|"yes"| EB["REFUSE: blocked, the reason of blockedCall, short blocked, no unmatched.<br/>Also when a pinned argument was given another value"]
+    DB -->|"no"| D3{"a pinned argument given with another value?"}
     D3 -->|"yes"| E7["REFUSE: the argument N is fixed to V for this target, leave it out, fixed argument differs"]
     D3 -->|"no"| D4{"allow empty?"}
     D4 -->|"yes"| E8["REFUSE: the allowlist for this target is empty, so every call is refused, allowlist is empty"]
-    D4 -->|"no"| D5["allowingRule: the first rule that matches, the pinned arguments added over the call's"]
+    D4 -->|"no"| D5["allowingRule: the first rule that matches those arguments"]
     D5 -->|"one"| D6["ALLOW: rule is describeRule of it"]
     D5 -->|"none"| E9["REFUSE: no rule allows T, with these arguments when a rule names T, then Allowed: describeRules, not on allowlist"]
 ```
@@ -14283,7 +16024,54 @@ flowchart TD
     V8 -->|"no"| V10["actual equals expected, the same type"]
     S1["sortedJson of a value and max"] --> S2["compact JSON, the keys of each object sorted, written until it passes max characters, then cut:<br/>no recursion past that, however deep the value"]
     R1["describeRule"] --> R2["the tool, then its named arguments as compact JSON. describeRules: joined by semicolons, clipped to 1000, or nothing (empty allowlist) for an empty list"]
-    W1["regexWarnings of allow"] --> W2["for each regex value that ruleWarning finds slow: the allow[N].arguments.NAME warning, with the text of ruleWarning"]
+    W1["regexWarnings of the rules and the field, allow by default or block"] --> W2["for each regex value that ruleWarning finds slow: the FIELD[N].arguments.NAME warning, with the text of ruleWarning"]
+```
+
+### blockedCall, blockReason, sameTool, blockValue, dotAll, countedText, numberOf and sameValue
+
+A block rule matches every call that the same rule matches as an allow rule, and more where the two could differ: there, no match is the safe side for `allow`, which then refuses, and the open side for `block`, so `block` takes the side that matches. The tool name in any letter case, an argument left out or sent as `null`, a value of another type that a server may read as the same, and a dot that also matches a line break are such places.
+
+```mermaid
+flowchart TD
+    B1["blockedCall of block, the tool and the arguments"] --> B2{"block a list?"}
+    B2 -->|"no"| B3["null"]
+    B2 -->|"yes"| B4["blockReason of each rule in order: the first reason gives blocked, the reason, short blocked, never unmatched"]
+    R1["blockReason of rule i"] --> R2{"sameTool: its tool in small letters the tool of the call in small letters?"}
+    R2 -->|"no"| R3["null"]
+    R2 -->|"yes"| R4["blockValue of each argument it names, present only as an own key: a false gives null"]
+    R4 --> R5["the countedText of the first value that counts as matching, else: blocked for this target by the rule block[i]: describeRule"]
+    V1["blockValue of present, actual, expected"] --> V2{"left out, sent as null, or the star?"}
+    V2 -->|"yes"| V3["true: the server may use a value of its own"]
+    V2 -->|"no, backslash star or a literal"| V4["sameValue of the value and the text star or the literal"]
+    V2 -->|"no, a regex"| V5{"the text, a text as it is, else sortedJson, longer than 1000?"}
+    V5 -->|"yes"| V6["LONG"]
+    V5 -->|"no"| V7["decide of src/allowlist.js on the text with the pattern inside the group with flag s, dotAll:<br/>true when it matches, SLOW when it ran out of time, UNTRIED when dotAll does not compile, else false"]
+    S1["sameValue of actual and expected"] --> S2{"the same value?"}
+    S2 -->|"yes"| S3["true"]
+    S2 -->|"no"| S4{"actual a text, number or boolean, of another type than expected?"}
+    S4 -->|"no"| S5["false: two texts as they are, a list or an object never"]
+    S4 -->|"yes"| S6["true when numberOf gives the same number of both: a text as Number reads it, never a blank one, true 1, false 0,<br/>or when one is a boolean and the other its text, trimmed, in small letters"]
+```
+
+| Reason | When |
+|---|---|
+| `blocked for this target by the rule block[N]: RULE` | the rule matches. RULE is `describeRule` of it, not clipped |
+| `blocked for this target: the rule block[N] RULE took longer than 100 ms on the argument ARG, so it counts as matching` | SLOW, RULE clipped to 64 characters |
+| `blocked for this target: the argument ARG is longer than 1000 characters, so the rule block[N] RULE counts as matching` | LONG |
+| `blocked for this target: the rule block[N] RULE cannot be tried, so it counts as matching` | UNTRIED, never from a checked list |
+
+A value that counts as matching gives its text only when every other argument of the rule matches too.
+
+### blocksTool, blocksWhole, covers and mcpBlockWarnings
+
+```mermaid
+flowchart TD
+    T1["blocksTool of block and a tool name"] --> T2["a block rule of that tool, by sameTool, for which blocksWhole holds: every value is the star, or it names none:<br/>it matches every call of the tool, so exportTools leaves the tool out"]
+    C1["covers of a block rule and an allow rule"] --> C2{"the same tool in any letter case?"}
+    C2 -->|"no"| C3["false"]
+    C2 -->|"yes"| C4["true when each argument of the block rule is the star, or the allow rule names it with the very same value,<br/>not a regex value for which negativeLook of src/block.js holds. Unsure is false, never the other way"]
+    W1["mcpBlockWarnings of allow and block"] --> W2["regexWarnings of block with the field block"]
+    W2 --> W3["then for each allow rule, in order, the first block rule that covers it:<br/>allow[N]: this rule never allows anything: block[M] blocks every call it matches"]
 ```
 
 ### Short reasons in the log
@@ -14296,6 +16084,7 @@ flowchart TD
 | `arguments too deep` | the arguments are nested more than 64 levels deep, checked by `tooDeep` before `JSON.stringify` |
 | `arguments too large` | the arguments are larger than 196608 bytes of JSON |
 | `fixed argument differs` | a pinned argument given with another value |
+| `blocked` | a block rule matches the call |
 | `allowlist is empty` | the target has no rule |
 | `not on allowlist` | no rule allows the tool with these arguments |
 
@@ -14413,7 +16202,9 @@ flowchart TD
     I1["indexTools of the listed tools"] --> I2["each object with a text name, by name. A name seen again: listed twice, for every later look-up"]
     I2 --> I3["each kept tool with properties: the names of the top-level properties of its schema, or null"]
     X1["exportTools of the target, the index and the hidden texts"] --> X2["for each rule, in order: its tool"]
-    X2 --> X3{"listed?"}
+    X2 --> XB{"blocksTool of the block list: blocked whole?"}
+    XB -->|"yes"| X5
+    XB -->|"no"| X3{"listed?"}
     X3 -->|"no"| N1["note: the server does not list the tool"]
     X3 -->|"yes, with properties"| N2["for each argument the rule names that is not a property: note: the tool declares no argument"]
     N2 --> X4{"seen already in an earlier rule?"}
@@ -14424,6 +16215,7 @@ flowchart TD
     D1 -->|"a definition"| X6{"MAX_EXPORTED exported already?"}
     X6 -->|"yes"| X7["counted. At the end, note: N more tools are not exported"]
     X6 -->|"no"| X8["exported: the tool and its definition"]
+    X1 --> XN["at the end, blockNotes of the block list: the notes of the block rules, after every other note"]
 ```
 
 | Note | When |
@@ -14432,6 +16224,8 @@ flowchart TD
 | `allow[N]: the tool T declares no argument A` | the rule N names an argument that is not a top-level property of the tool |
 | `tool T is not exported: the MCP server lists it more than once` | the server listed the tool twice |
 | `tool T is not exported: REASON` | `definitionOf` gave a reason, the next table |
+| `block[N]: the MCP server does not list the tool T` | the block rule N names a tool the server did not list, in any letter case |
+| `block[N]: the tool T declares no argument A` | the block rule N names an argument that is not a top-level property of the tool, listed once under that very name |
 | `N more tools that the rules name are not exported: a target exports at most 200` | N tools that the rules name could not be exported because 200 were exported already |
 
 ### definitionOf

@@ -6,7 +6,7 @@ import { AllowError } from '../src/allowlist.js';
 import { InventoryError, plainHttpWarnings } from '../src/checks.js';
 import {
   BODY_WORD, MAX_BODY_BYTES, METHODS, authHeader, authProblem, authVariables, buildUrl, encodedForms, headerNameProblem, hideSecrets,
-  matchRequestRule, readRequest, requestWords, reviewWords, send, splitRule, validateBaseUrl,
+  matchRequestRule, readRequest, requestRefusal, requestWords, reviewWords, send, splitRule, validateBaseUrl,
 } from '../src/kinds/engines/http.js';
 
 // The stand-in service: an in-process HTTP server on the loopback address that records every request it gets.
@@ -96,6 +96,7 @@ const refusedWith = (input, short) => {
 };
 
 const GOOD = { method: 'GET', path: '/api/search' };
+const NONE = { keys: [], queries: [] };
 
 test('readRequest gives the method, the segments, the query and the body as sent', () => {
   assert.deepEqual(readRequest(GOOD), {
@@ -203,8 +204,11 @@ test('readRequest refuses a bad request, method, query or body with its short te
   refusedWith({ ...GOOD, target: 'x' }, 'unknown field');
   refusedWith({ path: '/x' }, 'invalid method');
   refusedWith({ method: 5, path: '/x' }, 'invalid method');
-  for (const method of ['CONNECT', 'TRACE', 'OPTIONS', 'GET /x', 'G\nET', '']) {
-    assert.match(refusedWith({ method, path: '/x' }, 'method not allowed'), /is not allowed: use GET, HEAD, POST, PUT, DELETE or PATCH$/);
+  for (const method of ['M-SEARCH', 'GET /x', 'G\nET', '', 'A'.repeat(21)]) {
+    assert.match(refusedWith({ method, path: '/x' }, 'method not allowed'), /is not allowed: a method is 1 to 20 letters, and one other than GET, HEAD, POST, PUT, DELETE and PATCH needs a rule that names it$/);
+  }
+  for (const method of ['CONNECT', 'connect']) {
+    assert.equal(refusedWith({ method, path: '/x' }, 'method not allowed'), 'method CONNECT is not allowed: ksproxy never sends it, as it asks for a tunnel');
   }
   const query = (q) => ({ ...GOOD, query: q });
   for (const bad of [null, 'a=1', ['a', '1'], 5]) refusedWith(query(bad), 'invalid query');
@@ -242,8 +246,15 @@ test('readRequest refuses a bad request, method, query or body with its short te
   assert.equal(Buffer.byteLength(JSON.stringify(fits)), MAX_BODY_BYTES);
   assert.equal(readRequest(body(fits)).body.length, MAX_BODY_BYTES);
   assert.equal(refusedWith(body({ a: 'x'.repeat(MAX_BODY_BYTES - 7) }), 'body too large'), 'body is larger than 64 KiB');
+  // A body on GET or HEAD is read; requestRefusal refuses it unless a rule names the method and +body.
   for (const method of ['GET', 'HEAD', 'get']) {
-    assert.equal(refusedWith(body({}, method), 'body not allowed'), 'a GET or HEAD request cannot carry a body');
+    const request = readRequest(body({}, method));
+    assert.equal(request.body, '{}');
+    assert.deepEqual(requestRefusal(request, [false, false, true], NONE), {
+      reason: 'a GET or HEAD request with a body is not allowed: no rule of this target matches this request and names it', short: 'body not allowed', what: 'a GET or HEAD request with a body is not allowed',
+    });
+    assert.equal(requestRefusal(request, [true, false, true], NONE), null);
+    assert.equal(requestRefusal(request, [true, false, false], NONE).short, 'body not allowed');
   }
   assert.equal(readRequest({ ...GOOD, body: undefined }).body, undefined);
 });
@@ -262,10 +273,16 @@ test('reviewWords: the words of the rules, then one word per query name with its
   })), ['POST', '/x', BODY_WORD, '?q=a+b', '?n%26m=x%3Dy%22', '?size=5']);
 });
 
-test('readRequest refuses a query name that can change the method on the server, in any letter case', () => {
+test('requestRefusal refuses a query name that can change the method on the server, in any letter case, unless +query: names it', () => {
   for (const name of ['_method', '_METHOD', 'X-HTTP-Method-Override', 'x-method-override', 'X-Http-Method']) {
-    assert.equal(refusedWith({ ...GOOD, query: { a: '1', [name]: 'DELETE' } }, 'method override refused'),
-      `the query name ${name} is refused: a server may read it as another method`);
+    const request = readRequest({ ...GOOD, query: { a: '1', [name]: 'DELETE' } });
+    assert.deepEqual(requestRefusal(request, [true, true, true], NONE), {
+      reason: `the query name ${name} is refused, as a server may read it as another method: no rule of this target matches this request and names it`,
+      short: 'method override refused',
+      what: `the query name ${name} is refused, as a server may read it as another method`,
+    });
+    assert.equal(requestRefusal(request, [true, true, true], { keys: [], queries: [name] }), null);
+    assert.equal(requestRefusal(request, [true, true, true], { keys: [], queries: [name.toUpperCase() === name ? name.toLowerCase() : name.toUpperCase()] }).short, 'method override refused');
   }
   for (const name of ['method', '_method_x', 'x-http-methods', 'override']) {
     assert.deepEqual(readRequest({ ...GOOD, query: { [name]: 'DELETE' } }).query, [[name, 'DELETE']]);
@@ -273,13 +290,14 @@ test('readRequest refuses a query name that can change the method on the server,
 });
 
 test('splitRule splits a rule the way a request is split, and gives null for any other form', () => {
-  assert.deepEqual(splitRule('GET /api/dashboards/uid/*'), { words: ['GET', '/api', '/dashboards', '/uid', '*'], body: false });
-  assert.deepEqual(splitRule('  GET   /_cat/...  '), { words: ['GET', '/_cat', '...'], body: false });
-  assert.deepEqual(splitRule('POST /*/_search +body'), { words: ['POST', '*', '/_search'], body: true });
-  assert.deepEqual(splitRule('GET /\\*/_search'), { words: ['GET', '/*', '/_search'], body: false });
-  assert.deepEqual(splitRule('GET /logs-*/_search'), { words: ['GET', '/logs-*', '/_search'], body: false });
-  assert.deepEqual(splitRule('* /'), { words: ['*'], body: false });
-  for (const rule of ['GET', 'GET /x extra', 'GET /x +body extra', 'get /x', 'FETCH /x', 'GET x', 'GET //x', 'GET /x/', 'GET /.../x', '...']) {
+  assert.deepEqual(splitRule('GET /api/dashboards/uid/*'), { words: ['GET', '/api', '/dashboards', '/uid', '*'], body: false, keys: [], queries: [] });
+  assert.deepEqual(splitRule('  GET   /_cat/...  '), { words: ['GET', '/_cat', '...'], body: false, keys: [], queries: [] });
+  assert.deepEqual(splitRule('POST /*/_search +body'), { words: ['POST', '*', '/_search'], body: true, keys: [], queries: [] });
+  assert.deepEqual(splitRule('GET /\\*/_search'), { words: ['GET', '/*', '/_search'], body: false, keys: [], queries: [] });
+  assert.deepEqual(splitRule('GET /logs-*/_search'), { words: ['GET', '/logs-*', '/_search'], body: false, keys: [], queries: [] });
+  assert.deepEqual(splitRule('* /'), { words: ['*'], body: false, keys: [], queries: [] });
+  assert.deepEqual(splitRule('FETCH /x'), { words: ['FETCH', '/x'], body: false, keys: [], queries: [] });
+  for (const rule of ['GET', 'GET /x extra', 'GET /x +body extra', 'get /x', 'CONNECT /x', 'GET x', 'GET //x', 'GET /x/', 'GET /.../x', '...']) {
     assert.equal(splitRule(rule), null, rule);
   }
 });

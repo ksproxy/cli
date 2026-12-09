@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sessionProtected } from '../src/kinds/local/folder.js';
 import sqlite, {
-  ANYWHERE, FILE_FUNCTIONS, NOT_ON_SERVER, OWN_FILES, READ_WRITE_TUNNEL, fileProblem, guardOf, remoteWords, sqliteArgs, sqliteRefusal,
-  versionProblem,
+  ANYWHERE, DOT_COMMAND_LINE, FILE_FUNCTIONS, NOT_ON_SERVER, OWN_FILES, READ_WRITE_TUNNEL, fileProblem, guardOf, remoteWords, sqliteArgs,
+  sqliteFindings, versionProblem,
 } from '../src/kinds/sqlite/index.js';
 import mysql from '../src/kinds/mysql/index.js';
 import { RUN_FAILED } from '../src/kinds/engines/tunnel.js';
-import { SQLITE_NAME_TEXT, SQLITE_RULE_NAME_WARNING, readStatement } from '../src/kinds/engines/sql.js';
+import {
+  SQLITE_NAME_TEXT, SQLITE_RULE_NAME_WARNING, judgeFindings, readStatement,
+} from '../src/kinds/engines/sql.js';
 import {
   KINDS, cliName, kindByCliName, kindByFlag, kindByKey, kindByTool,
 } from '../src/kinds/index.js';
@@ -68,11 +70,11 @@ test('sqlite has no sample: ksproxy init writes nothing for it, and the contract
 
 test('inventory: a valid entry is normalised, and every refusal has its text', () => {
   assert.deepEqual(one(), {
-    kind: 'sqlite', name: 'shop', file: '/srv/shop/shop.db', readOnly: true, description: 'shop data', allow: ['select count(\\*) from orders'],
+    kind: 'sqlite', name: 'shop', file: '/srv/shop/shop.db', readOnly: true, description: 'shop data', allow: ['select count(\\*) from orders'], block: [],
   });
   const bare = validateInventory({ sqlite: [{ name: 'bare', file: '/srv/a_b/c-d.db' }] }).sqlite[0];
   assert.deepEqual(bare, {
-    kind: 'sqlite', name: 'bare', file: '/srv/a_b/c-d.db', readOnly: true, description: '', allow: [],
+    kind: 'sqlite', name: 'bare', file: '/srv/a_b/c-d.db', readOnly: true, description: '', allow: [], block: [],
   });
   assert.equal(one({ readOnly: false }).readOnly, false);
   assert.equal(one({ readOnly: true }).readOnly, true);
@@ -144,14 +146,16 @@ test('decide: a line that starts with a dot is refused, on any line, after blank
   for (const text of ['select 1\n.shell id', '.shell id', '.tables', '  .print hi', 'select 1\n\t.read x', 'select 1\r.shell id',
     "select 'a\n.b'", 'select 1\n \t .once x']) {
     const decision = refused(text, 'dot command');
-    assert.equal(decision.reason, 'a line that starts with "." is a command of the sqlite3 client, not SQL');
+    // A dot command with another line is refused by its form, before the rules; alone by the fixed list.
+    const form = /[\r\n]/.test(text);
+    assert.equal(decision.reason, form ? DOT_COMMAND_LINE : 'a line that starts with "." is a command of the sqlite3 client, not SQL', text);
   }
   // The rule would allow each of these words.
   assert.equal(decided(open(false), 'select 1\nshell id').allowed, true);
   // A dot inside a line is SQL.
   assert.equal(decided(open(), 'select t.a from t').allowed, true);
   assert.equal(decided(open(), 'select 1.5').allowed, true);
-  assert.equal(sqliteRefusal('select 1', ['select', '1']), null);
+  assert.equal(judgeFindings(sqliteFindings('select 1', ['select', '1']), []).refusal, null);
 });
 
 test('decide: ATTACH, DETACH, VACUUM, a PRAGMA with a value and the file functions are refused before the rules', () => {
@@ -769,16 +773,21 @@ test('the session: record, hint, opening line, rule warnings, the tool and the a
   const target = one();
   const w = sqliteWorld();
   const secretFiles = [path.join(w.base, 'kube.yaml')];
+  // An empty block list is left out of the record, as before the field existed; a list with rules is kept.
+  const { block: empty, ...bare } = target;
+  assert.deepEqual(empty, []);
+  const blocking = one({ block: ['delete ...'] });
+  assert.deepEqual(sqlite.record({ kind: 'sqlite', target: blocking, program: '/usr/bin/sqlite3' }, { env: w.env, secretFiles, reviewed: false }).block, ['delete ...']);
   // A file here keeps the protected list, as a local target does: decide checks the file with it on every call.
   assert.deepEqual(sqlite.record({ kind: 'sqlite', target, program: '/usr/bin/sqlite3' }, { env: w.env, secretFiles, reviewed: false }), {
-    ...target, program: '/usr/bin/sqlite3', protected: sessionProtected(secretFiles, w.env), state: 'up',
+    ...bare, program: '/usr/bin/sqlite3', protected: sessionProtected(secretFiles, w.env), state: 'up',
   });
   assert.ok(sessionProtected(secretFiles, w.env).includes(secretFiles[0]));
   // On a server nothing runs here, so there is no program and no protected list, and nothing of the route.
   const reviewedTarget = validateInventory({ reviewers: REVIEWERS, sqlite: [{ ...ENTRY, review: { reviewer: 'rv', policy: 'p' } }] }).sqlite[0];
   const remote = withTunnel({ kind: 'sqlite', target: reviewedTarget }, stubTunnel(() => ran()));
   assert.deepEqual(sqlite.record(remote, { env: w.env, secretFiles, reviewed: true }), {
-    ...target, onServer: true, state: 'up', review: true,
+    ...bare, onServer: true, state: 'up', review: true,
   });
   assert.equal(sqlite.hint(target), '/srv/shop/shop.db - shop data');
   assert.equal(sqlite.hint({ ...target, description: '' }), '/srv/shop/shop.db');
@@ -798,7 +807,8 @@ test('the session: record, hint, opening line, rule warnings, the tool and the a
   assert.ok(notes.includes('a PRAGMA with a value (after `=` or in brackets; `PRAGMA name` alone is left to the rules: most such pragmas read a setting, but `optimize`, `wal_checkpoint` and `incremental_vacuum` act)'), notes);
   assert.equal(notes.includes('alone reads a setting'), false);
   assert.ok(notes.includes('- Read-only: sqlite3 opens the file read-only, and a statement that changes data or the schema is refused.'));
-  assert.ok(notes.includes('zipfile_cds, realpath, and the names fsdir, zipfile, sqlite_dbpage, sqlite_dbdata, sqlite_dbptr, bytecode, tables_used, sha3_query, sha1_query, pragma_optimize as a table or a function, wherever they stand.'), notes);
+  assert.ok(notes.includes('zipfile_cds, realpath, and the names fsdir, zipfile, sqlite_dbpage, sqlite_dbdata, sqlite_dbptr, bytecode, tables_used, sha3_query, sha1_query, pragma_optimize wherever they stand: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.'), notes);
+  assert.equal(notes.includes('Never allowed'), false);
   assert.equal(notes.includes(REVIEWED), false);
   const writable = sqlite.agentSection({ ...one({ readOnly: false }), description: '', review: true });
   assert.ok(writable.startsWith('### SQLite target `shop`\n'), writable);

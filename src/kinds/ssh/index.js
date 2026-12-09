@@ -1,9 +1,11 @@
 import path from 'node:path';
 import {
-  AllowError, checkRawSshCommand, decide, describeAllow, tokenizeSshCommand,
+  AllowError, MAX_REGEX_INPUT, SAFE_TOKEN, allowWarnings, checkRawSshCommand, decideNamed, describeAllow, isRegexRule, namedInPattern,
+  plainWordsRefusal, regexSource, splitCommand, tokenizeSshCommand,
 } from '../../allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, checkAllow, checkHost, checkIdentityFile, checkKeys, checkReview,
+  InventoryError, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkReview,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { socketPath, sshBin, startCommand } from '../../paths.js';
@@ -16,7 +18,30 @@ import {
 } from './init.js';
 import { REVIEWED } from '../shared.js';
 
-const SSH_KEYS = ['name', 'host', 'identityFile', 'options', 'jumps', 'init', 'description', 'allow', 'review'];
+const SSH_KEYS = ['name', 'host', 'identityFile', 'options', 'jumps', 'init', 'description', 'allow', 'block', 'review'];
+
+const NEEDS_INIT = 'a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, '
+  + 'for example "init": ["sh"], because each server on the way would read it';
+// The control characters that a command may not hold: C0 but tab, DEL and C1.
+const CONTROL_CHAR = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
+// Regex syntax that does not stand for itself when it is not escaped.
+const REGEX_SYNTAX = '\\^$*+?()[]{}|.';
+
+// The built-in checks of a command on an ssh target for the words that no rule names: plain words, no first word
+// with "-", and, with jumps or init, no word that zsh may rewrite. With jumps and without init a word that is not
+// plain is refused even when a rule names it, as each server on the way reads the command.
+function commandRefusal(words, named, { jumped, init }) {
+  const plain = plainWordsRefusal(words, named);
+  if (plain !== null) return plain;
+  if (jumped && !init && !words.every((word) => SAFE_TOKEN.test(word))) return { reason: NEEDS_INIT, short: 'needs init' };
+  if ((jumped || init) && words.some((word, i) => !named[i] && zshEqualsWord(word))) {
+    return {
+      reason: `a word may not start with "=" or contain "==" or ":=" on a target with ${jumped ? 'jumps' : 'init'}`,
+      short: 'unsafe "=" word',
+    };
+  }
+  return null;
+}
 
 function decideSsh(target, input, env = process.env) {
   const jumped = target.jumps !== undefined;
@@ -46,28 +71,21 @@ function decideSsh(target, input, env = process.env) {
   }
   try {
     if (target.allow === 'any') {
-      return { allowed: true, rule: 'any', command: checkRawSshCommand(input) };
+      const command = checkRawSshCommand(input);
+      // The block list sees the raw command cut on spaces and tabs, as the words of any other command.
+      const blocked = blockRefusal(splitCommand(command), target.block);
+      return blocked ?? { allowed: true, rule: 'any', command };
     }
-    const tokens = tokenizeSshCommand(input);
-    if (jumped && tokens.some(zshEqualsWord)) {
-      return {
-        allowed: false,
-        reason: 'a word may not start with "=" or contain "==" or ":=" on a target with jumps',
-        short: 'unsafe "=" word',
-      };
-    }
-    if (init !== undefined && tokens.some(zshEqualsWord)) {
-      return {
-        allowed: false,
-        reason: 'a word may not start with "=" or contain "==" or ":=" on a target with init',
-        short: 'unsafe "=" word',
-      };
-    }
+    const words = splitCommand(input);
+    // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
+    const blocked = blockRefusal(words, target.block);
+    if (blocked !== null) return blocked;
+    const where = { jumped, init: init !== undefined };
     const carried = prefix ? { prefix } : {};
-    const decision = decide(tokens, target.allow);
-    if (!decision.allowed) return { ...decision, argv: tokens, ...carried };
+    const decision = decideNamed(words, target.allow, (args, named) => commandRefusal(args, named, where));
+    if (!decision.allowed) return decision.unmatched ? { ...decision, argv: words, ...carried } : decision;
     return {
-      allowed: true, rule: decision.rule, command: tokens.join(' '), ...carried,
+      allowed: true, rule: decision.rule, command: words.join(' '), ...carried,
     };
   } catch (err) {
     if (err instanceof AllowError) return { allowed: false, reason: err.message, short: err.short };
@@ -75,8 +93,9 @@ function decideSsh(target, input, env = process.env) {
   }
 }
 
-// The words reach a login shell on the server; the tokenizer already keeps out
-// quotes, ~, globs and braces, so only an assignment and the words that zsh may rewrite remain.
+// The words reach a login shell on the server. Only a command that no rule matched comes here, and its words are all
+// plain (commandRefusal keeps out quotes, ~, globs and braces), so only an assignment and the words that zsh may
+// rewrite remain.
 function wordsNotForReview(argv) {
   if (argv.some((w) => w.startsWith('='))) return 'a word starts with "=", which the server\'s shell may expand';
   if (argv.some((w) => w.includes('==') || w.includes(':='))) {
@@ -109,6 +128,243 @@ function checkJumps(entry, where, allow) {
     }
   });
   return { jumps: out };
+}
+
+// The opener of a group: (, (?:, (?=, (?!, (?<=, (?<!, (?<name> or a modifier group such as (?i: or (?i-s:.
+const GROUP_OPENER_AT = /\((?:\?(?:[:=!]|<[=!]|<[A-Za-z_$][\w$]*>|[a-z]*(?:-[a-z]*)?:))?/y;
+
+// The words that the pattern may write, as the shared naming reads a word: each run of written characters, outside
+// classes, between the things that a written word never holds: a space, a group bracket, "|", "^", "$", a quantifier,
+// a class, an escape that is a letter, a digit or a space, and the ends. A character is written as it is, when it is
+// not regex syntax, or after a backslash; a bare "." stays in the run, as the naming lets it write a dot.
+function patternWords(source) {
+  const words = [];
+  let word = '';
+  const cut = () => {
+    if (word !== '') words.push(word);
+    word = '';
+  };
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '[') {
+      cut();
+      i += 1;
+      while (i < source.length && source[i] !== ']') i += source[i] === '\\' ? 2 : 1;
+      i += 1;
+    } else if (ch === '\\') {
+      const next = source[i + 1];
+      if (/[A-Za-z0-9 ]/.test(next)) cut();
+      else word += next;
+      i += 2;
+    } else if (ch === '(') {
+      cut();
+      GROUP_OPENER_AT.lastIndex = i;
+      i += GROUP_OPENER_AT.exec(source)[0].length;
+    } else if (ch === '.' || !(REGEX_SYNTAX.includes(ch) || ch === ' ')) {
+      word += ch;
+      i += 1;
+    } else {
+      cut();
+      i += 1;
+    }
+  }
+  cut();
+  return words;
+}
+
+// Whether the pattern may name a word that is not plain: one of its words that is not plain has a place where it
+// stands alone, as namedInPattern of src/allowlist.js, the reader of the naming itself, sees it. Each distinct word is
+// asked once, and the scan stops at the first one that gives true.
+function writesNotPlain(source) {
+  return [...new Set(patternWords(source))].some((word) => !SAFE_TOKEN.test(word) && namedInPattern(word, source));
+}
+
+// The warning of one rule of an ssh target, or null. A word rule with a control character in a token never matches a
+// command, as such a command is refused; a line break, a carriage return, a vertical tab or a form feed cuts the rule
+// into tokens, as a space does. On a target with jumps and without init a word rule that is not plain never allows
+// anything, and a regex rule that writes a character that is not plain allows no command that holds it.
+function sshRuleWarning(rule, i, jumpedOnly) {
+  const regex = isRegexRule(rule);
+  if (!regex && rule.trim().split(/\s+/).some((token) => CONTROL_CHAR.test(token))) {
+    return `allow[${i}]: this rule never allows anything: it holds a control character, and a command with a control character is refused`;
+  }
+  if (!jumpedOnly) return null;
+  if (!regex) return ruleIsPlain(rule) ? null : `allow[${i}]: this rule never allows anything: ${NEEDS_INIT}`;
+  if (!writesNotPlain(regexSource(rule))) return null;
+  return `allow[${i}]: a command with characters other than letters, digits and _ @ % + = : , . / - that this rule allows `
+    + 'is refused on a target with jumps without "init"; add "init", for example "init": ["sh"], because each server on the way would read it';
+}
+
+// A quantifier at the start of s: its least number of matches and its length; { min: 1, length: 0 } when there is none.
+const BRACES = /^\{(\d+)(?:,\d*)?\}/;
+const GROUP_OPENER = /^\?(?:(:)|(=|!|<=|<!)|<[^>]*>|[a-z]*(?:-[a-z]*)?:)/;
+const ESCAPE = /^\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|c[A-Za-z]|k<[^>]*>|.)/s;
+const ESCAPED_CHAR = { t: '\t', n: '\n', r: '\r' };
+
+function quantifier(s) {
+  const braces = BRACES.exec(s);
+  let length = 0;
+  let min = 1;
+  if (braces !== null) {
+    length = braces[0].length;
+    min = Number(braces[1]);
+  } else if (s[0] === '*' || s[0] === '?') {
+    length = 1;
+    min = 0;
+  } else if (s[0] === '+') {
+    length = 1;
+  }
+  if (length > 0 && s[length] === '?') length += 1;
+  return { min, length };
+}
+
+// The pattern of a regex rule (it compiles) as a list of alternatives, each a list of items: a literal (its character,
+// for a plain character, a character after a backslash that is not a letter or a digit, and \t, \n and \r), a group
+// (a plain group, a group of flags, or a lookaround, with its alternatives), an anchor, or other (a class, a dot, any
+// other escape). Each item has min, the least number of times its quantifier lets it match.
+function patternTree(source) {
+  let at = 0;
+  const alternatives = () => {
+    const found = [[]];
+    while (at < source.length && source[at] !== ')') {
+      let item;
+      if (source[at] === '|') {
+        found.push([]);
+        at += 1;
+        continue;
+      } else if (source[at] === '(') {
+        const opener = GROUP_OPENER.exec(source.slice(at + 1));
+        at += 1 + (opener === null ? 0 : opener[0].length);
+        item = { kind: 'group', look: opener?.[2] !== undefined };
+        item.alternatives = alternatives();
+        at += 1;
+      } else if (source[at] === '[') {
+        at += source[at + 1] === '^' ? 2 : 1;
+        while (source[at] !== ']') at += source[at] === '\\' ? 2 : 1;
+        at += 1;
+        item = { kind: 'other' };
+      } else if (source[at] === '\\') {
+        const [text] = ESCAPE.exec(source.slice(at));
+        at += text.length;
+        if (text.length === 2 && ESCAPED_CHAR[text[1]] !== undefined) item = { kind: 'literal', ch: ESCAPED_CHAR[text[1]] };
+        else item = text.length === 2 && !/[A-Za-z0-9]/.test(text[1]) ? { kind: 'literal', ch: text[1] } : { kind: 'other' };
+      } else {
+        const ch = source[at];
+        at += 1;
+        if (ch === '^' || ch === '$') item = { kind: 'anchor' };
+        else item = ch === '.' ? { kind: 'other' } : { kind: 'literal', ch };
+      }
+      const q = quantifier(source.slice(at));
+      at += q.length;
+      item.min = q.min;
+      found.at(-1).push(item);
+    }
+    return found;
+  };
+  return alternatives();
+}
+
+// The runs of items that every match of the pattern goes through: the one alternative of the pattern, and inside it,
+// again and again, the one alternative of a group that must match at least once; never a lookaround, an optional
+// group or a group with several alternatives.
+function requiredRuns(alternatives, runs = []) {
+  if (alternatives.length !== 1) return runs;
+  runs.push(alternatives[0]);
+  for (const item of alternatives[0]) {
+    if (item.kind === 'group' && !item.look && item.min >= 1) requiredRuns(item.alternatives, runs);
+  }
+  return runs;
+}
+
+const isChar = (item, test) => item !== undefined && item.kind === 'literal' && item.min >= 1 && test(item.ch);
+const isSpace = (item) => isChar(item, (ch) => ch === ' ');
+
+// The first or last item of a run that every match goes through, past anchors and into a group that must match once.
+function edgeItem(items, last) {
+  const list = items.filter((item) => item.kind !== 'anchor');
+  const item = last ? list.at(-1) : list[0];
+  if (item?.kind === 'group' && !item.look && item.min >= 1 && item.alternatives.length === 1) return edgeItem(item.alternatives[0], last);
+  return item;
+}
+
+// What every warning of a pattern that never matches adds: blockRefusal refuses a command whose words joined by single
+// spaces are over MAX_REGEX_INPUT characters for every regex rule, so even such a pattern blocks that command.
+const OVER_LIMIT = ` (a command whose words joined are over ${MAX_REGEX_INPUT} characters is blocked by every regex rule anyway)`;
+
+// The text of the warning for a regex block rule that surely never matches, or null. The words of a command hold no
+// empty word, no tab and no line break, and are joined by single spaces, so a pattern whose every match must write
+// one of these cannot match. Only characters that every match goes through count: no alternative at the top level, no
+// class, no optional part and no lookaround. The first fault found is told, in the order start, end, two spaces, tab,
+// line break.
+function neverMatchesText(source) {
+  const text = neverMatchesReason(source);
+  return text === null ? null : `${text}${OVER_LIMIT}`;
+}
+
+// The warning text without OVER_LIMIT, or null; the checks are those of the comment above neverMatchesText.
+function neverMatchesReason(source) {
+  const runs = requiredRuns(patternTree(source));
+  if (runs.length === 0) return null;
+  if (isSpace(edgeItem(runs[0], false))) return 'this pattern starts with a space, which never matches: the words of a command never start with a space';
+  if (isSpace(edgeItem(runs[0], true))) return 'this pattern ends with a space, which never matches: the words of a command never end with a space';
+  if (runs.some((run) => run.some((item, k) => isSpace(item) && (item.min >= 2 || isSpace(run[k + 1]))))) {
+    return 'this pattern writes two spaces in a row, which never match: the words of a command are joined by single spaces';
+  }
+  if (runs.some((run) => run.some((item) => isChar(item, (ch) => ch === '\t')))) {
+    return 'this pattern writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces';
+  }
+  if (runs.some((run) => run.some((item) => isChar(item, (ch) => ch === '\n' || ch === '\r')))) {
+    return 'this pattern writes a line break, which never matches: the words of a command hold no line break';
+  }
+  return null;
+}
+
+// The warning of one block rule that never matches, or null. A word rule with a control character in a token never
+// matches, as a command with a control character is refused before the block list. A regex rule gets the warning of
+// neverMatchesText.
+function blockRuleWarning(rule, i) {
+  if (isRegexRule(rule)) {
+    const text = neverMatchesText(regexSource(rule));
+    return text === null ? null : `block[${i}]: ${text}`;
+  }
+  if (!rule.trim().split(/\s+/).some((token) => CONTROL_CHAR.test(token))) return null;
+  return `block[${i}]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`;
+}
+
+// The warnings of start and check: those of every kind (allowWarnings), then those of sshRuleWarning.
+function ruleWarnings(target) {
+  const block = blockWarnings(target.allow, target.block);
+  const slow = block.filter((warning) => warning.startsWith('block['));
+  const dead = block.filter((warning) => !warning.startsWith('block['));
+  const never = (target.block ?? []).map((rule, i) => blockRuleWarning(rule, i)).filter((warning) => warning !== null);
+  const index = (warning) => Number(/^block\[(\d+)\]/.exec(warning)[1]);
+  const first = [...slow, ...never].sort((a, b) => index(a) - index(b));
+  if (target.allow === 'any') return first;
+  const jumpedOnly = target.jumps !== undefined && target.init === undefined;
+  return [
+    ...first,
+    ...allowWarnings(target.allow),
+    ...target.allow.map((rule, i) => sshRuleWarning(rule, i, jumpedOnly)).filter((warning) => warning !== null),
+    ...dead,
+  ];
+}
+
+// The line of AGENT.md for a target whose rules may name a word that is not plain.
+const NAMED_WORDS_LINE = '- A word of a command that no rule writes out is plain: letters, digits and `_ @ % + = : , . / -`. '
+  + 'Quotes, pipes, redirects and other shell syntax pass only in a word that a rule writes, at the place where it writes it; '
+  + 'the words are sent joined by single spaces.';
+
+// Whether a rule of the list may name a word that is not plain: a regex rule, or a word rule with such a token. On a
+// target with jumps and without init no rule may.
+function rulesMayName(target) {
+  if (target.jumps !== undefined && target.init === undefined) return false;
+  return target.allow.some((rule) => isRegexRule(rule) || !ruleIsPlain(rule));
+}
+
+// Whether every token of a word rule but * and ... is a plain word.
+function ruleIsPlain(rule) {
+  return rule.trim().split(/\s+/).every((token) => token === '*' || token === '...' || SAFE_TOKEN.test(token));
 }
 
 // The field init: the shape first, then "any", then the entries (parseInit). The target keeps the clean list.
@@ -155,6 +411,7 @@ export default {
     const identityFile = checkIdentityFile(entry.identityFile, `${where}: identityFile`);
     const options = checkSshOptions(entry.options, `${where}: options`);
     const allow = checkAllow(entry, where);
+    const block = checkBlock(entry, where);
     return {
       kind: 'ssh',
       name: entry.name,
@@ -165,6 +422,7 @@ export default {
       ...checkInit(entry, where, allow),
       description: entry.description ?? '',
       allow,
+      block,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
@@ -227,6 +485,7 @@ export default {
       name: o.target.name,
       description: o.target.description,
       allow: o.target.allow,
+      ...(o.target.block?.length > 0 ? { block: o.target.block } : {}),
       host: o.target.host,
       ...(o.target.jumps ? { jumps: o.target.jumps } : {}),
       ...(o.target.init ? { init: o.target.init } : {}),
@@ -243,6 +502,7 @@ export default {
   },
   backMessage: 'connection is back',
   decide: decideSsh,
+  ruleWarnings,
   wordsNotForReview,
   // With init the first entry goes on the command line and the agent's command on standard input (initInput). A target
   // whose init is not usable throws here: decide refused it before.
@@ -273,7 +533,13 @@ export default {
       `- Tool: \`ssh_exec\` with \`server: "${target.name}"\``,
       `- Allowed commands: ${describeAllow(target.allow)}`,
     ];
-    if (target.allow !== 'any') {
+    if (target.block?.length > 0) {
+      lines.push(`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`);
+    }
+    if (target.allow !== 'any' && rulesMayName(target)) {
+      lines.push(NAMED_WORDS_LINE);
+      lines.push('- `*` in a rule matches exactly one argument that does not start with `-`; `...` matches any remaining arguments.');
+    } else if (target.allow !== 'any') {
       lines.push('- A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax.');
       lines.push('- `*` in a rule matches exactly one argument that does not start with `-`; `...` matches any remaining arguments.');
     }

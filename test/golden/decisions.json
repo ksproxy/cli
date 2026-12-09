@@ -1462,7 +1462,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the \"exec\" command is not available through this proxy",
+        "reason": "the \"exec\" command is not allowed here: no rule of this target names it",
         "short": "verb \"exec\" unavailable"
       },
       "routeOn": null,
@@ -1587,7 +1587,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the \"exec\" command is not available through this proxy",
+        "reason": "the \"exec\" command is not allowed here: no rule of this target names it",
         "short": "verb \"exec\" unavailable"
       },
       "routeOn": null,
@@ -1602,7 +1602,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" command is not available through this proxy",
+        "reason": "the \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" command is not allowed here: no rule of this target names it",
         "short": "verb \"xxxxxxxxxxxxxxxxxxx…\" unavailable"
       },
       "routeOn": null,
@@ -1619,7 +1619,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "\"create token\" is never allowed: it would hand out a credential",
+        "reason": "\"create token\" is not allowed here: it would hand out a credential, and no rule of this target names it",
         "short": "create token"
       },
       "routeOn": null,
@@ -1635,7 +1635,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "\"cluster-info dump\" is never allowed: it writes files and dumps cluster state",
+        "reason": "\"cluster-info dump\" is not allowed here: it writes files and dumps cluster state, and no rule of this target names it",
         "short": "cluster-info dump"
       },
       "routeOn": null,
@@ -1651,7 +1651,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "only \"auth can-i\" and \"auth whoami\" are available through this proxy",
+        "reason": "only \"auth can-i\" and \"auth whoami\" are allowed here, or a word after \"auth\" that a rule writes: no rule of this target names it",
         "short": "auth: only can-i, whoami"
       },
       "routeOn": null,
@@ -1666,7 +1666,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "only \"auth can-i\" and \"auth whoami\" are available through this proxy",
+        "reason": "only \"auth can-i\" and \"auth whoami\" are allowed here, or a word after \"auth\" that a rule writes: no rule of this target names it",
         "short": "auth: only can-i, whoami"
       },
       "routeOn": null,
@@ -1683,7 +1683,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "\"apply edit-last-applied\" is never allowed: it opens an editor",
+        "reason": "\"apply edit-last-applied\" is not allowed here: it opens an editor, and no rule of this target names it",
         "short": "opens an editor"
       },
       "routeOn": null,
@@ -1699,7 +1699,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "secret resources are never allowed",
+        "reason": "a secret resource is not allowed here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1715,7 +1715,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "secret resources are never allowed",
+        "reason": "a secret resource is not allowed here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1731,7 +1731,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "secret resources are never allowed",
+        "reason": "a secret resource is not allowed here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1748,7 +1748,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "secret resources are never allowed",
+        "reason": "a secret resource is not allowed here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1765,7 +1765,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a bare \"--\" is not allowed",
+        "reason": "\"--\" must be written in a rule, after a word that is not a flag",
         "short": "bare \"--\""
       },
       "routeOn": null,
@@ -1815,7 +1815,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the flag --bogus is not available through this proxy",
+        "reason": "the flag --bogus is not allowed here: no rule of this target names it",
         "short": "flag --bogus unavailable"
       },
       "routeOn": null,
@@ -1832,7 +1832,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the flag --bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb is not available through this proxy",
+        "reason": "the flag --bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb is not allowed here: no rule of this target names it",
         "short": "flag --bbbbbbbbbbbbbbbbbbbbbbbbbbb… unavailable"
       },
       "routeOn": null,
@@ -1849,7 +1849,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the flag --kubeconfig is not available through this proxy",
+        "reason": "the flag --kubeconfig is set by ksproxy for this target and cannot be given",
         "short": "flag --kubeconfig unavailable"
       },
       "routeOn": null,
@@ -1952,7 +1952,8 @@
       "decision": {
         "allowed": false,
         "reason": "-f is refused because this target has no manifestRoots configured",
-        "short": "no manifestRoots"
+        "short": "no manifestRoots",
+        "needs": "set \"manifestRoots\" on the target"
       },
       "routeOn": null,
       "routeOff": null
@@ -1969,7 +1970,8 @@
       "decision": {
         "allowed": false,
         "reason": "-f is refused because this target has no manifestRoots configured",
-        "short": "no manifestRoots"
+        "short": "no manifestRoots",
+        "needs": "set \"manifestRoots\" on the target"
       },
       "routeOn": null,
       "routeOff": null
@@ -2153,7 +2155,8 @@
       "decision": {
         "allowed": false,
         "reason": "--from-file is refused because this target has no fileRoots configured",
-        "short": "no fileRoots"
+        "short": "no fileRoots",
+        "needs": "set \"fileRoots\" on the target"
       },
       "routeOn": null,
       "routeOff": null
@@ -2242,7 +2245,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file is only available as: create configmap NAME --from-file=PATH",
+        "reason": "--from-file is only allowed here as: create configmap NAME --from-file=PATH, or where a rule writes --from-file: no rule of this target names it",
         "short": "--from-file: only create configmap"
       },
       "routeOn": null,
@@ -2422,7 +2425,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the flag --from-env-file is not available through this proxy",
+        "reason": "the flag --from-env-file is not allowed here: no rule of this target names it",
         "short": "flag --from-env-file unavailable"
       },
       "routeOn": null,
@@ -2441,7 +2444,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "secret resources are never allowed",
+        "reason": "a secret resource is not allowed here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -2688,7 +2691,7 @@
       "reviewOnTarget": true,
       "decision": {
         "allowed": false,
-        "reason": "secret resources are never allowed",
+        "reason": "a secret resource is not allowed here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,

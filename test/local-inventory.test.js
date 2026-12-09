@@ -57,13 +57,14 @@ test('the sample inventory carries one local target and it is normalised', () =>
     cwd: path.join(os.homedir(), 'projects/infra'),
     description: 'terraform repo',
     allow: ['git status', 'git log --oneline -n * ...', 'terraform plan', 'ls -l ...'],
+    block: [],
   }]);
 });
 
 test('defaults: allow and description', () => {
   const inv = validateInventory({ local: [{ name: 'a', cwd: '/srv/a' }] });
   assert.deepEqual(inv.local[0], {
-    kind: 'local', name: 'a', cwd: '/srv/a', description: '', allow: [],
+    kind: 'local', name: 'a', cwd: '/srv/a', description: '', allow: [], block: [],
   });
 });
 

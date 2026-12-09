@@ -493,6 +493,15 @@ export const inventory = {
         'regex(scale deployment/web --replicas=[1-5] -n shop)',
       ],
     },
+    {
+      // Not an example: the identity of lab-deploy, which may also exec in the pods of shop, and a rule that writes
+      // exec, so that the gate and the proxy of this target let exec through (docs/kinds/kubernetes.md).
+      name: 'lab-exec',
+      kubeconfig: '~/.kube/lab-deployer.yaml',
+      proxyPort: 8003,
+      description: 'lab cluster, may run a command in a pod of shop',
+      allow: ['get ...', 'exec ...'],
+    },
   ],
   command: [
     {

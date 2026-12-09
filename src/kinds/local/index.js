@@ -1,22 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  AllowError, allowWarnings, decide, describeAllow, isRegexRule, matchRuleDetail, regexSource, tokenizeSshCommand,
+  AllowError, allowWarnings, decide, decideNamed, describeAllow, isRegexRule, plainWordsRefusal, regexSource,
+  splitCommand,
 } from '../../allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, absolutePath, checkAllow, checkKeys, checkReview,
+  InventoryError, absolutePath, checkAllow, checkBlock, checkKeys, checkReview,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { checkCommand } from '../../paths.js';
 import { clip } from '../../text.js';
 import {
   cleanPath, localFolderProblem, localScope, looksSecret, pathsOf, reviewProblem, sessionProtected, wildcardProblem,
+  writtenProblem, writtenValues,
 } from './folder.js';
 import {
   BARE_PROGRAM, REFUSED_OPTIONS, actingPrograms, listedPathsProblem, programsOf, programsProblem,
 } from './scope.js';
 
-const LOCAL_KEYS = ['name', 'cwd', 'description', 'allow', 'review', 'protect', 'paths', 'programs'];
+const LOCAL_KEYS = ['name', 'cwd', 'description', 'allow', 'block', 'review', 'protect', 'paths', 'programs'];
 const MAX_PROTECT = 50;
 const MAX_PROGRAMS = 50;
 const MAX_PROTECT_BYTES = 512;
@@ -126,7 +129,7 @@ function looseSecrets(target) {
   return names.filter((name) => looksSecret(name) && !listed.includes(name.toLowerCase())).sort();
 }
 
-// The options always refused for a listed program, by program, and the programs that refuse an argument with ":".
+// The options refused for a listed program when no rule names them, by program, and the programs that refuse an argument with ":".
 function refusedOptionsText() {
   const options = Object.entries(REFUSED_OPTIONS)
     .map(([name, rules]) => [name, [...rules.exact, ...rules.short.map((s) => `-${s}`), ...rules.long]])
@@ -147,7 +150,7 @@ function pathsNotes(target) {
     `- Besides the commands above, these programs may run with any flags and arguments: ${listed.join(', ')}. Name the program exactly as listed, never as a path (\`./run.sh\`, \`/bin/cat\`). A command of these programs that a check refuses is never sent to a reviewer.`,
     `- For these programs an argument is a path when it contains \`/\`, starts with \`.\` or names an existing file or folder of the target's folder; a part after \`=\`, \`:\`, \`@\`, \`,\`, \`+\` or \`%\` counts too. Every path must be a plain relative path (letters, digits and \`_ . / -\`), pass the checks above, and lie inside one of these paths of the folder: ${shown}. A folder covers everything below it; \`*\` matches any characters inside one part of a path, names that start with a dot included, \`**\` any number of parts, and \`.\` the whole folder. Other words, such as a search word, are not checked.`,
     '- Give a path as its own word (`-o out/x`). The value after `=` of a long flag (`--output=out/x`) is checked as a path, and a value glued to a short flag (`-oout/x`) is checked whole, with every tail of the flag, so it is often refused. A word with a `/` is a path, so write a sed script with another separator (`s,a,b,`). Every word after `--` is checked whole and also as a flag would be, since `--` can be the value of the flag before it.',
-    `- These options are always refused, also inside a group of short flags or shortened: ${refusedOptionsText()}. A sed script read from a file (\`-f\`, \`--file\`) is refused, and so is a sed script that uses the commands e, w, W, r or R or the s flags e or w.`,
+    `- Unless a command above writes them out, these options are refused, also inside a group of short flags or shortened: ${refusedOptionsText()}. A sed script read from a file (\`-f\`, \`--file\`) is refused, and so is a sed script that uses the commands e, w, W, r or R or the s flags e or w.`,
   ];
 }
 
@@ -166,13 +169,17 @@ function usableRule(rule) {
   return program !== '*' && program !== '...';
 }
 
-// A regex rule names its program; every other word is checked as if a wildcard had matched it.
-function regexProblem(tokens, rule, target, env, scope) {
+// A regex rule names its program. A word after it that the pattern writes out is checked as a path without the
+// secret names; every other word is checked as if a wildcard had matched it.
+function regexProblem(words, named, rule, target, env, scope) {
   const program = regexProgram(rule);
-  if (tokens[0] !== program) {
+  if (words[0] !== program) {
     return { reason: `the command must start with ${program}, the program this rule names`, short: 'not the rule program' };
   }
-  return wildcardProblem({ star: tokens.slice(1), rest: [] }, target, env, scope);
+  const args = words.slice(1);
+  const loose = args.filter((_, i) => !named[i + 1]);
+  return wildcardProblem({ star: loose, rest: [] }, target, env, scope)
+    ?? writtenProblem(args.filter((_, i) => named[i + 1]), target, env, scope);
 }
 
 function checkRegexRules(allow, where) {
@@ -183,15 +190,27 @@ function checkRegexRules(allow, where) {
   });
 }
 
-// The problem of one listed rule with the tokens: undefined when it does not match, null when it allows them. With
-// paths, every argument of its wildcards that is a path must also lie inside paths.
-function ruleProblem(tokens, rule, target, env, scope, paths) {
-  const detail = matchRuleDetail(tokens, rule);
-  if (detail === null) return undefined;
-  const problem = detail.regex
-    ? regexProblem(tokens, rule, target, env, scope)
-    : wildcardProblem(detail, target, env, scope);
-  return problem ?? listedPathsProblem(detail.regex ? tokens.slice(1) : [...detail.star, ...detail.rest], paths, scope);
+// The values of a word that a regex rule writes out that paths judges: those of writtenValues, without the word
+// itself when it is a flag, since a flag is not a path.
+function writtenPathValues(word) {
+  const values = writtenValues(word);
+  return word.startsWith('-') ? values.slice(1) : values;
+}
+
+// The problem of one listed rule with the words and one way of naming them (named, of matchNamed): null when it
+// allows them, and the refusal marked characters when a word that it does not name is not plain. With paths, every
+// word after the program that it does not name, and for a regex rule each value of a word that it names, must also
+// lie inside paths.
+function ruleProblem(words, named, rule, target, env, scope, paths) {
+  const characters = plainWordsRefusal(words, named);
+  if (characters !== null) return { ...characters, characters: true };
+  const regex = isRegexRule(rule);
+  const loose = words.filter((_, i) => !named[i]);
+  const problem = regex
+    ? regexProblem(words, named, rule, target, env, scope)
+    : wildcardProblem({ star: loose, rest: [] }, target, env, scope);
+  const checked = regex ? words.slice(1).flatMap((word, i) => (named[i + 1] ? writtenPathValues(word) : [word])) : loose;
+  return problem ?? listedPathsProblem(checked, paths, scope);
 }
 
 // On a target with programs, the refusal of a command that no rule allows and whose program is not listed names both.
@@ -221,17 +240,34 @@ function decideLocal(target, input, env = process.env, platform = process.platfo
   const paths = pathsOf(target);
   const listed = programsOf(target, paths);
   try {
-    const tokens = tokenizeSshCommand(input);
+    const tokens = splitCommand(input);
+    // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
+    const blocked = blockRefusal(tokens, target.block);
+    if (blocked !== null) return blocked;
+    // The checks of plain words for the whole command: a word that no rule allows by naming it must pass them.
+    const plain = plainWordsRefusal(tokens, []);
     let first = null;
     let preferred = null;
+    let characters = null;
     const remember = (problem) => {
       first ??= problem;
       if (problem.short !== 'not a plain argument') preferred ??= problem;
     };
-    for (const rule of usable) {
-      const problem = ruleProblem(tokens, rule, target, env, scope, paths);
-      if (problem === null) return { allowed: true, rule, argv: tokens };
-      if (problem !== undefined) remember(problem);
+    // decideNamed tries every way of naming of every rule, in order; each refusal is kept here. It calls check once
+    // more with rule null when no rule allowed the words: the rest of this function decides then.
+    const check = (words, named, rule) => {
+      if (rule === null) return null;
+      const problem = ruleProblem(words, named, rule, target, env, scope, paths);
+      if (problem?.characters) characters ??= problem;
+      else if (problem !== null) remember(problem);
+      return problem;
+    };
+    const ruled = decideNamed(tokens, usable, check);
+    if (ruled.allowed) return { allowed: true, rule: ruled.rule, argv: tokens };
+    // A command that is not plain goes no further. A rule that named its bad words shows its own refusal first.
+    if (plain !== null) {
+      const shown = preferred ?? first ?? characters ?? plain;
+      return { allowed: false, reason: shown.reason, short: shown.short };
     }
     // The programs list comes after every rule, and only for a program word that it holds exactly.
     if (listed.includes(tokens[0])) {
@@ -277,12 +313,14 @@ export default {
     const cwd = path.resolve(absolutePath(entry.cwd, `${where}: cwd`));
     const allow = checkAllow(entry, where, { any: false, program: true });
     checkRegexRules(allow, where);
+    const block = checkBlock(entry, where);
     return {
       kind: 'local',
       name: entry.name,
       cwd,
       description: entry.description ?? '',
       allow,
+      block,
       ...checkReview(entry, where, reviewers, allow, { programs: true }),
       ...checkProtect(entry, where),
       ...checkPaths(entry, where),
@@ -291,7 +329,11 @@ export default {
   },
   // The warnings of the rules, then one line that names the programs of the list that can act as the owner.
   ruleWarnings(target) {
-    const warnings = allowWarnings(target.allow);
+    const blockWarning = blockWarnings(target.allow, target.block);
+    const slow = blockWarning.filter((warning) => warning.startsWith('block['));
+    const dead = blockWarning.filter((warning) => !warning.startsWith('block['));
+    const index = (warning) => Number(/^allow\[(\d+)\]/.exec(warning)[1]);
+    const warnings = [...slow, ...[...allowWarnings(target.allow), ...dead].sort((a, b) => index(a) - index(b))];
     const acting = actingPrograms(target.programs ?? []);
     if (acting.length === 0) return warnings;
     return [...warnings, `programs that can act as you: ${acting.join(', ')}; the agent can use them with your whole account`];
@@ -331,6 +373,7 @@ export default {
       name: o.target.name,
       description: o.target.description,
       allow: o.target.allow,
+      ...(o.target.block?.length > 0 ? { block: o.target.block } : {}),
       cwd: o.target.cwd,
       path: cleanPath(env.PATH, selected.map((t) => t.cwd)),
       protected: sessionProtected(secretFiles, env),
@@ -397,11 +440,12 @@ export default {
       '',
       `- Tool: \`local_exec\` with \`target: "${target.name}"\``,
       `- Allowed commands: ${describeAllow(target.allow)}`,
-      '- Files that usually hold secrets (such as .env and key files) and paths the user protected are refused unless an allowed command above names the file exactly. Do not look for another way to read them.',
-      '- A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it.',
-      '- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally.',
+      ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+      '- Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.',
+      '- A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.',
+      '- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.',
       '- Every plain argument is resolved with links followed and must stay inside the target\'s folder; `..`, links that lead out and links that cannot be resolved are refused.',
-      '- The first word of a command is the program, named by the rules. ksproxy\'s own files are always refused. An argument longer than 512 bytes is refused.',
+      '- The first word of a command is the program, named by the rules. ksproxy\'s own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path. An argument longer than 512 bytes is refused.',
       '- A bare program name is found through the user\'s absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).',
     ];
     if (target.state !== 'up') {

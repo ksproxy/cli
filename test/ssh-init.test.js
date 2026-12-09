@@ -129,7 +129,7 @@ test('the inventory keeps the clean list right after jumps, and a target without
   const keys = Object.keys(t);
   assert.equal(keys.indexOf('init'), keys.indexOf('jumps') + 1);
   const [u] = validateInventory(withInit(['sudo su'])).ssh;
-  assert.deepEqual(Object.keys(u), ['kind', 'name', 'host', 'init', 'description', 'allow']);
+  assert.deepEqual(Object.keys(u), ['kind', 'name', 'host', 'init', 'description', 'allow', 'block']);
   const [plain] = validateInventory({ ssh: [SSH] }).ssh;
   assert.equal(Object.hasOwn(plain, 'init'), false);
 });

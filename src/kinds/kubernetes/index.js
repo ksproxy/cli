@@ -1,19 +1,22 @@
 import path from 'node:path';
-import { decide, describeAllow } from '../../allowlist.js';
 import {
-  InventoryError, absolutePath, checkAllow, checkHost, checkIdentityFile, checkKeys, checkPort, checkReview, isObject,
+  allowWarnings, decideNamed, describeAllow, fieldWarnings, matchNamed, ruleSample,
+} from '../../allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+import {
+  InventoryError, absolutePath, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkPort, checkReview, isObject,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { kubectlBin, socketPath } from '../../paths.js';
 import { checkSshOptions, knownHostsFiles } from '../ssh/master.js';
 import { sessionProtected } from '../local/folder.js';
 import {
-  READ_VERBS, closeCluster, hardRefusalDetail, kubeconfigText, kubectlArgs, openCluster, portListening, reapStaleProxies, versionCheck,
+  READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening, reapStaleProxies, versionCheck,
 } from './cluster.js';
 import { REVIEWED } from '../shared.js';
 
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
-const KUBE_KEYS = ['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'review'];
+const KUBE_KEYS = ['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review'];
 const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options'];
 
 function downMessage(target, state) {
@@ -53,15 +56,54 @@ function nextFree(port, used) {
   return next;
 }
 
-// The gate first, with the manifestRoots and the fileRoots of the target, and the protected files that a session or
-// ksproxy check gave it; then the rules.
+// The rules, each with the gate for the words it names, with the manifestRoots and the fileRoots of the target and the
+// protected files that a session or ksproxy check gave it. Arguments that are not a list of words never reach a rule.
+// A refusal of no rule (unmatched) keeps the arguments, for the reviewer. The block list comes right after the shape of the
+// arguments: a call that a block rule matches is refused whatever the rules and the gate say.
 function decideKube(target, args, env = process.env) {
-  const refusal = hardRefusalDetail(args, target.manifestRoots ?? [], {
+  const shape = argsRefusal(args);
+  if (shape !== null) return { allowed: false, ...shape };
+  const blocked = blockRefusal(args, target.block);
+  if (blocked !== null) return blocked;
+  const options = {
     fileRoots: target.fileRoots ?? [], protectedList: target.protected, protectedProblem: target.protectedProblem === true, env,
+  };
+  const check = (words, named, rule) => hardRefusalDetail(words, target.manifestRoots ?? [], { ...options, named, rule });
+  const decision = decideNamed(args, target.allow, check);
+  return decision.unmatched === true ? { ...decision, argv: [...args] } : decision;
+}
+
+// The word rules that can never allow anything: the gate refuses the simplest command of the rule, with what the rule
+// names, by a refusal that no rule lifts (config, a flag of CLOSED_FLAGS, a combined word that may hold -f, a "--"
+// after a flag, the verb not first). allow[N]: this rule never allows anything: the reason. Only word rules come here
+// (ruleSample gives null for a regex rule), and a word rule has one way of matching, so matchNamed alone gives what
+// decideNamed would try.
+function neverWarnings(target) {
+  if (!Array.isArray(target.allow)) return [];
+  return target.allow.flatMap((rule, i) => {
+    const words = ruleSample(rule);
+    if (words === null || words.length === 0) return [];
+    const refusal = hardRefusalDetail(words, target.manifestRoots ?? [], { fileRoots: target.fileRoots ?? [], named: matchNamed(words, rule), rule });
+    return refusal?.never === true ? [`allow[${i}]: this rule never allows anything: ${refusal.reason}`] : [];
   });
-  if (refusal !== null) return { allowed: false, reason: refusal.reason, short: refusal.short };
-  const decision = decide(args, target.allow);
-  return decision.allowed ? decision : { ...decision, argv: [...args] };
+}
+
+// The warnings of the rules: a slow block rule first, then a block rule that can only match a call that the gate refuses; then a slow pattern, a word rule that a missing field of the target
+// stops (judged without the block list), a word rule that can never allow anything, and a regex rule that writes a word
+// that the proxy guards but does not open its path (a rule that a block rule makes dead opens nothing, and gets none);
+// last, each allow rule that a block rule makes dead.
+function ruleWarnings(target) {
+  const block = blockWarnings(target.allow, target.block);
+  const slow = (warning) => warning.startsWith('block[');
+  return [
+    ...block.filter(slow),
+    ...blockRuleWarnings(target.block),
+    ...allowWarnings(target.allow),
+    ...fieldWarnings(target.allow, (words, rule) => decideKube({ ...target, block: [], allow: [rule] }, words)),
+    ...neverWarnings(target),
+    ...lockWarnings(target.allow, target.block),
+    ...block.filter((warning) => !slow(warning)),
+  ];
 }
 
 export default {
@@ -118,6 +160,7 @@ export default {
     }
 
     const allow = checkAllow(entry, where);
+    const block = checkBlock(entry, where);
     return {
       kind: 'kubernetes',
       name: entry.name,
@@ -127,6 +170,7 @@ export default {
       manifestRoots,
       description: entry.description ?? '',
       allow,
+      block,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
@@ -188,6 +232,7 @@ export default {
       name: o.target.name,
       description: o.target.description,
       allow: o.target.allow,
+      ...(o.target.block?.length > 0 ? { block: o.target.block } : {}),
       proxyPort: o.target.proxyPort,
       manifestRoots: o.target.manifestRoots,
       ...filesOf(o.target, secretFiles, env, o.secretFilesProblem === true),
@@ -205,6 +250,7 @@ export default {
   downMessage,
   backMessage: 'connection is back',
   decide: decideKube,
+  ruleWarnings,
   // ksproxy check has no session: a target with fileRoots gets what record gives it. It never refuses: when another
   // inventory file cannot be read, only --from-file is refused.
   forCheck(target, { env, secretFiles, secretFilesProblem }) {
@@ -245,9 +291,10 @@ export default {
       '',
       `- Tool: \`kubectl\` with \`cluster: "${target.name}"\``,
       `- Allowed commands: ${describeAllow(target.allow)}`,
+      ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
       '- Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.',
       '- Write short flags separately (`-o json`, not `-ojson`).',
-      '- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.',
+      '- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.',
     ];
     if (target.manifestRoots.length > 0) {
       lines.push(`- \`-f\` and \`--patch-file\` each take one regular file (not a directory) inside: ${target.manifestRoots.join(', ')}`);
@@ -255,7 +302,7 @@ export default {
       lines.push('- File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.');
     }
     if (Array.isArray(target.fileRoots) && target.fileRoots.length > 0) {
-      lines.push(`- \`--from-file\` (only with \`create configmap\`) takes the absolute path of one file, or of one folder for the regular files directly in it, inside: ${target.fileRoots.join(', ')}`);
+      lines.push(`- \`--from-file\` (only with \`create configmap\`, unless a rule writes \`--from-file\`) takes the absolute path of one file, or of one folder for the regular files directly in it, inside: ${target.fileRoots.join(', ')}`);
     } else {
       lines.push('- `--from-file` is refused: this cluster has no file folders configured.');
     }

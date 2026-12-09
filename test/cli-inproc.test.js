@@ -278,7 +278,7 @@ test('check reports an inventory problem, an unknown target, and a decision', as
   assert.equal(r.stdout, 'ALLOWED by rule: get ...\n');
   r = await cli(['check', 'kube', 'lab', 'get', 'secrets'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'REFUSED: secret resources are never allowed\n');
+  assert.equal(r.stdout, 'REFUSED: a secret resource is not allowed here: no rule of this target names it\n');
 });
 
 test('an error that is not an inventory error is not hidden by check', async () => {

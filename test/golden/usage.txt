@@ -448,7 +448,7 @@ ALLOWED by rule: get ...
 ### check kube plain get secrets
 code: 1
 --- stdout
-REFUSED: secret resources are never allowed
+REFUSED: a secret resource is not allowed here: no rule of this target names it
 --- stderr
 
 ### check kube plain top nodes

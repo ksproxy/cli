@@ -1,7 +1,9 @@
 import { hideSecrets } from '../engines/http.js';
 import { shownText } from '../engines/mcp-client.js';
 import { isObject } from '../../checks.js';
-import { ruleArguments, ruleTool } from './rules.js';
+import {
+  blockOf, blocksTool, ruleArguments, ruleTool,
+} from './rules.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
 
 // What an mcp target gives the agent's tool list, and the file mcp-tools.json that ksproxy mcp reads it from. Only a
@@ -157,15 +159,31 @@ export function indexTools(tools) {
 
 export const isDuplicate = (entry) => entry === DUPLICATE;
 
+// The notes of the block rules: a tool the server does not list in any letter case, an argument the tool does not
+// declare. byName: the index of indexTools.
+function blockNotes(block, byName) {
+  const names = [...byName.keys()].map((name) => name.toLowerCase());
+  return block.flatMap((rule, i) => {
+    const name = ruleTool(rule);
+    if (!names.includes(name.toLowerCase())) return [`block[${i}]: the MCP server does not list the tool ${name}`];
+    const listed = byName.get(name);
+    if (listed === undefined || isDuplicate(listed) || listed.properties === null) return [];
+    return Object.keys(ruleArguments(rule)).filter((a) => !listed.properties.has(a)).map((a) => `block[${i}]: the tool ${name} declares no argument ${a}`);
+  });
+}
+
 // What a target exports, from its rules and the tools its server listed: { exported: [{ tool, definition }], notes }.
-// The tools are taken in the order the rules first name them, at most MAX_EXPORTED. hidden: the secret texts.
+// The tools are taken in the order the rules first name them, at most MAX_EXPORTED; a tool that a block rule blocks
+// whole (blocksTool) is left out, as start and check warn that its rules are dead. hidden: the secret texts.
 export function exportTools(target, byName, hidden) {
   const notes = [];
   const exported = [];
   const seen = new Set();
+  const block = blockOf(target);
   let over = 0;
   target.allow.forEach((rule, i) => {
     const name = ruleTool(rule);
+    if (blocksTool(block, name)) return;
     const listed = byName.get(name);
     if (listed === undefined) {
       notes.push(`allow[${i}]: the MCP server does not list the tool ${name}`);
@@ -192,7 +210,7 @@ export function exportTools(target, byName, hidden) {
     }
   });
   if (over > 0) notes.push(`${over} more tools that the rules name are not exported: a target exports at most ${MAX_EXPORTED}`);
-  return { exported, notes };
+  return { exported, notes: [...notes, ...blockNotes(block, byName)] };
 }
 
 // The text of mcp-tools.json for the opened targets, in list order: the session's pid and start time, then each

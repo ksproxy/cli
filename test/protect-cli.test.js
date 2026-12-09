@@ -55,7 +55,7 @@ test('check still allows an ordinary file', async () => {
 });
 
 test('AGENT.md carries the line once for each local target', () => {
-  const line = '- Files that usually hold secrets (such as .env and key files) and paths the user protected are refused unless an allowed command above names the file exactly. Do not look for another way to read them.';
+  const line = '- Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.';
   const local = (name) => ({
     kind: 'local', name, description: '', allow: ['cat *'], cwd: proj, path: '/usr/bin:/bin', state: 'up',
   });

@@ -137,6 +137,21 @@ export function checkAllow(entry, where, { any = true, program = false } = {}) {
   return [...entry.allow];
 }
 
+// The optional block list of a target: [] when it is left out, else a copy of its rules, each checked as an allow rule
+// is. A call that one of them matches is refused (src/block.js). where names the entry, for example: ssh "web1".
+export function checkBlock(entry, where) {
+  if (entry.block === undefined) return [];
+  if (!Array.isArray(entry.block)) throw new InventoryError(`${where}: block: must be an array of rule strings`);
+  entry.block.forEach((rule, i) => {
+    try {
+      validateRule(rule);
+    } catch (err) {
+      throw new InventoryError(`${where}: block[${i}]: ${err.message}`);
+    }
+  });
+  return [...entry.block];
+}
+
 function entryLabel(kind, entry, index) {
   const label = isObject(entry) && typeof entry.name === 'string' && NAME_RE.test(entry.name)
     ? `"${entry.name}"`

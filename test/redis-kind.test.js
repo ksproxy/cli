@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import redisKind from '../src/kinds/redis/index.js';
 import {
-  MAX_COMMAND_BYTES, MAX_WORDS, fixedRefusal, matchCommandRule, normalizeWords, readCommand,
+  MAX_COMMAND_BYTES, MAX_WORDS, fixedRefusal, matchCommandNamed, normalizeWords, readCommand, wordsRefusal,
 } from '../src/kinds/redis/words.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
@@ -30,7 +30,7 @@ const ONE_WORD = {
     'TFCALL', 'TFCALLASYNC', 'TFUNCTION', 'PFDEBUG', 'PFSELFTEST'],
   'server-wide command': ['SHUTDOWN', 'FLUSHALL', 'FLUSHDB', 'SWAPDB', 'REPLICAOF', 'SLAVEOF', 'FAILOVER', 'MIGRATE', 'RESTORE', 'RESTORE-ASKING',
     'SAVE', 'BGSAVE', 'BGREWRITEAOF', 'REPLCONF'],
-  'blocking command': ['MONITOR', 'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'SYNC', 'PSYNC', 'WAIT', 'WAITAOF', 'BLPOP', 'BRPOP', 'BLMOVE', 'BRPOPLPUSH', 'BZPOPMIN', 'BZPOPMAX', 'BLMPOP', 'BZMPOP'],
+  'blocking command': ['MONITOR', 'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'WAIT', 'WAITAOF', 'BLPOP', 'BRPOP', 'BLMOVE', 'BRPOPLPUSH', 'BZPOPMIN', 'BZPOPMAX', 'BLMPOP', 'BZMPOP'],
   'connection command': ['AUTH', 'HELLO', 'RESET', 'QUIT', 'SELECT', 'MULTI', 'EXEC', 'WATCH', 'DISCARD'],
 };
 const REASONS = {
@@ -47,6 +47,21 @@ const CONFIG_GET_REFUSED = ['CONFIG GET *', 'CONFIG GET maxmem*', 'CONFIG GET ?'
   'CONFIG GET maxmemory dir*'];
 const STILL_ALLOWED = ['CONFIG GET maxmemory', 'CONFIG GET maxmemory dir', 'CONFIG GET', 'ACL WHOAMI', 'CLIENT INFO', 'CLIENT ID', 'CLIENT GETNAME', 'CLUSTER INFO', 'CLUSTER NODES',
   'CLUSTER SLOTS', 'CLUSTER SHARDS', 'CLUSTER MYID', 'XREAD COUNT 1 STREAMS s 0', 'XREADGROUP GROUP g c COUNT 1 STREAMS s >', 'GET block'];
+
+// The commands after which the server sends no reply that a call can read: refused for every rule.
+const NO_REPLY = {
+  SYNC: 'the server answers it with a raw copy of its data, not with a reply',
+  PSYNC: 'the server answers it with a raw copy of its data, not with a reply',
+  'CLIENT REPLY OFF': 'the server sends no reply to it',
+  'CLIENT REPLY SKIP': 'the server sends no reply to it',
+  'REPLCONF ACK': 'the server sends no reply to it',
+  'REPLCONF GETACK': 'the server sends no reply to it',
+};
+const noReplyText = (what) => `${what} is never allowed on a redis target, whatever the rules say: ksproxy reads one reply to each command, and ${NO_REPLY[what]}`;
+const closedText = (what, why) => `${what} is not allowed here: ${why}, and no rule of this target names it`;
+const PLAIN = 'a redis command is plain words made of letters, digits and _ @ % + = : , . / - * ? [ ] { } ! ~ ^ $ # & ( ) < > |, '
+  + 'and another character only in a word that a rule names; no rule of this target names it';
+const matches = (words, rule) => matchCommandNamed(words, rule) !== null;
 
 const lower = (text) => text.toLowerCase();
 const mixed = (text) => [...text].map((ch, i) => (i % 2 === 0 ? ch.toLowerCase() : ch.toUpperCase())).join('');
@@ -152,11 +167,11 @@ test('a redis entry is validated into a target, and every mistake is an inventor
     }],
   });
   assert.deepEqual(target, {
-    kind: 'redis', name: 'c', host: 'cache.internal', port: 6380, tls: true, db: 2, userEnv: 'REDIS_USER', passwordEnv: 'REDIS_PASSWORD', description: 'd', allow: ['GET *'],
+    kind: 'redis', name: 'c', host: 'cache.internal', port: 6380, tls: true, db: 2, userEnv: 'REDIS_USER', passwordEnv: 'REDIS_PASSWORD', description: 'd', allow: ['GET *'], block: [],
   });
   const one = (entry) => validateInventory({ redis: [{ name: 'c', host: 'h', ...entry }] }).redis[0];
   assert.deepEqual(one({}), {
-    kind: 'redis', name: 'c', host: 'h', port: 6379, tls: false, db: 0, userEnv: null, passwordEnv: null, description: '', allow: [],
+    kind: 'redis', name: 'c', host: 'h', port: 6379, tls: false, db: 0, userEnv: null, passwordEnv: null, description: '', allow: [], block: [],
   });
   assert.equal(one({ host: '127.0.0.1' }).host, '127.0.0.1');
   assert.equal(one({ host: '::1' }).host, '::1');
@@ -206,14 +221,22 @@ test('the words of a command: plain words split on spaces and tabs, each refusal
   refused(`GET ${'k'.repeat(MAX_COMMAND_BYTES - 3)}`, 'command is longer than 4096 bytes', 'command too long');
   refused(`GET ${'é'.repeat(2047)}`, 'command is longer than 4096 bytes', 'command too long');
   refused(Array.from({ length: 65 }, () => 'X').join(' '), 'command has more than 64 words', 'too many words');
-  const plainWords = 'a redis command is plain words made of letters, digits and _ @ % + = : , . / - * ? [ ] { } ! ~ ^ $ # & ( ) < > |; '
-    + 'a value with a space, a quote or a backslash cannot be sent';
-  const bad = [['GET "a"', '"""'], ["GET 'a'", '"\'"'], ['GET a\\b', '"\\"'], ['GET a\nb', 'U+000A'], ['GET a\rb', 'U+000D'],
-    ['GET a\u0000', 'U+0000'], ['GET a\u007f', 'U+007F'], ['GET é', 'U+00E9'], ['GET a`b', '"`"'], ['GET a;b', '";"'], ['GET a\u00a0b', 'U+00A0'],
-    ['GET a\u2028b', 'U+2028']];
-  for (const [command, ch] of bad) refused(command, `character ${ch} is not allowed: ${plainWords}`, `character ${ch} not allowed`);
+  const control = [['GET a\nb', 'U+000A'], ['GET a\rb', 'U+000D'], ['GET a\u0000', 'U+0000'], ['GET a\u007f', 'U+007F'], ['GET a\u0085', 'U+0085'],
+    ['GET a\ud800', 'U+D800'], ['GET "a" b\u0001', 'U+0001']];
+  for (const [command, ch] of control) {
+    refused(command, `character ${ch} is not allowed: a redis command cannot hold a control character, whatever the rules say`, `character ${ch} not allowed`);
+  }
+  assert.deepEqual(readCommand('GET "a" é 😀'), ['GET', '"a"', 'é', '😀'], 'the other characters are for wordsRefusal');
+  const bad = [['GET "a"', '"""'], ["GET 'a'", '"\'"'], ['GET a\\b', '"\\"'], ['GET é', 'U+00E9'], ['GET a`b', '"`"'], ['GET a;b', '";"'], ['GET a b', 'U+00A0'],
+    ['GET a b', 'U+2028'], ['GET ok "x" \'y\'', '"""']];
+  for (const [command, ch] of bad) {
+    assert.deepEqual(wordsRefusal(readCommand(command)), { reason: `character ${ch} is not allowed: ${PLAIN}`, short: `character ${ch} not allowed` }, command);
+  }
+  assert.equal(wordsRefusal(readCommand('GET a_@%+=:,./-*?[]{}!~^$#&()<>|')), null);
+  const nameRefusal = { reason: 'the first word must be a command name made of letters, digits, "_" and "-"', short: 'invalid command name' };
   for (const command of ['* x', '1GET', '-GET', 'GE:T', 'user:1']) {
-    refused(command, 'the first word must be a command name made of letters, digits, "_" and "-"', 'invalid command name');
+    assert.deepEqual(wordsRefusal(readCommand(command)), nameRefusal, command);
+    assert.deepEqual(wordsRefusal(readCommand(command), [true]), nameRefusal, 'a named first word must still be a command name');
   }
 });
 
@@ -226,26 +249,26 @@ test('the command name, and the subcommand of a command that has them, are compa
   assert.deepEqual(normalizeWords(['hget', 'key', 'field']), ['HGET', 'key', 'field']);
   assert.deepEqual(normalizeWords(['*', '...']), ['*', '...']);
   const words = (command) => normalizeWords(readCommand(command));
-  assert.equal(matchCommandRule(words('get k'), 'GET *'), true);
-  assert.equal(matchCommandRule(words('GET k'), 'get *'), true);
-  assert.equal(matchCommandRule(words('config get maxmemory'), 'CONFIG GET *'), true);
-  assert.equal(matchCommandRule(words('CONFIG GET maxmemory'), 'config get *'), true);
-  assert.equal(matchCommandRule(words('GET key'), 'GET Key'), false);
-  assert.equal(matchCommandRule(words('get Key'), 'GET Key'), true);
-  assert.equal(matchCommandRule(words('get user:1'), 'regex(GET user:[0-9]+)'), true);
-  assert.equal(matchCommandRule(words('GET user:1'), 'regex(get user:[0-9]+)'), false);
-  assert.equal(matchCommandRule(words('KEYS *'), 'KEYS \\*'), true);
-  assert.equal(matchCommandRule(words('KEYS x'), 'KEYS \\*'), false);
-  assert.equal(matchCommandRule(words('KEYS user:*'), 'KEYS user:*'), true);
-  assert.equal(matchCommandRule(words('KEYS user:1'), 'KEYS user:*'), false);
-  assert.equal(matchCommandRule(words('GET -x'), 'GET *'), false);
-  assert.equal(matchCommandRule(words('ZRANGE lb -inf +inf'), 'ZRANGE lb ...'), true);
+  assert.equal(matches(words('get k'), 'GET *'), true);
+  assert.equal(matches(words('GET k'), 'get *'), true);
+  assert.equal(matches(words('config get maxmemory'), 'CONFIG GET *'), true);
+  assert.equal(matches(words('CONFIG GET maxmemory'), 'config get *'), true);
+  assert.equal(matches(words('GET key'), 'GET Key'), false);
+  assert.equal(matches(words('get Key'), 'GET Key'), true);
+  assert.equal(matches(words('get user:1'), 'regex(GET user:[0-9]+)'), true);
+  assert.equal(matches(words('GET user:1'), 'regex(get user:[0-9]+)'), false);
+  assert.equal(matches(words('KEYS *'), 'KEYS \\*'), true);
+  assert.equal(matches(words('KEYS x'), 'KEYS \\*'), false);
+  assert.equal(matches(words('KEYS user:*'), 'KEYS user:*'), true);
+  assert.equal(matches(words('KEYS user:1'), 'KEYS user:*'), false);
+  assert.equal(matches(words('GET -x'), 'GET *'), false);
+  assert.equal(matches(words('ZRANGE lb -inf +inf'), 'ZRANGE lb ...'), true);
 });
 
 test('every fixed refusal, in upper, lower and mixed case, is refused before any rule and never reviewed', () => {
   const reviewed = { review: true };
   const rules = ['any', ['* ...'], ['regex(.*)'], ['regex([A-Za-z]+( .*)?)']];
-  const check = (command, short, reason) => {
+  const check = (command, short, reason, extra = {}) => {
     for (const shape of CASES) {
       for (const allow of rules) {
         const decision = redisKind.decide({ allow, ...reviewed }, shape(command));
@@ -255,32 +278,33 @@ test('every fixed refusal, in upper, lower and mixed case, is refused before any
         assert.equal(decision.unmatched, undefined);
         assert.equal(reviewRoute('redis', decision, true), null, 'a fixed refusal is never sent to the reviewer');
       }
-      assert.deepEqual(fixedRefusal(normalizeWords(readCommand(shape(command)))), { reason, short });
+      assert.deepEqual(fixedRefusal(normalizeWords(readCommand(shape(command)))), { reason, short, ...extra });
     }
   };
   for (const [short, names] of Object.entries(ONE_WORD)) {
-    for (const name of names) check(`${name} x`, short, `${name} is never allowed on a redis target: ${REASONS[short]}`);
+    for (const name of names) check(`${name} x`, short, closedText(name, REASONS[short]));
   }
   const only = {
-    CONFIG: 'of CONFIG only CONFIG GET is allowed',
-    ACL: 'of ACL only ACL WHOAMI is allowed',
-    CLIENT: 'of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME are allowed',
-    CLUSTER: 'of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID are allowed',
+    CONFIG: 'of CONFIG only CONFIG GET is open to every rule',
+    ACL: 'of ACL only ACL WHOAMI is open to every rule',
+    CLIENT: 'of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME are open to every rule',
+    CLUSTER: 'of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID are open to every rule',
   };
   for (const command of SUBCOMMAND_REFUSED) {
     const [name, sub] = command.split(' ');
     const what = sub === undefined ? `${name} without a subcommand` : `${name} ${sub}`;
-    check(command, 'subcommand not allowed', `${what} is never allowed on a redis target: ${only[name]}`);
+    check(command, 'subcommand not allowed', closedText(what, only[name]));
   }
   for (const command of CONFIG_GET_REFUSED) {
     const words = command.split(' ');
     const bad = words.slice(2).find((word) => /[*?[]/.test(word) || /pass|auth|masteruser/i.test(word));
-    check(command, 'config pattern or credential refused', `CONFIG GET ${bad.toLowerCase()} is never allowed on a redis target: a pattern or a name that holds pass, auth or masteruser can return credentials`);
+    check(command, 'config pattern or credential refused', closedText(`CONFIG GET ${bad.toLowerCase()}`, 'a pattern or a name that holds pass, auth or masteruser can return credentials'));
   }
   assert.equal(fixedRefusal(['CONFIG', 'GET', `pass${'x'.repeat(100)}`]).reason.split(' ')[2].length, 40);
   for (const command of BLOCKING_READS) {
-    check(command, 'blocking command', `${command.split(' ')[0]} with BLOCK is never allowed on a redis target: it blocks or never returns`);
+    check(command, 'blocking command', closedText(`${command.split(' ')[0]} with BLOCK`, 'it blocks or never returns'));
   }
+  for (const what of Object.keys(NO_REPLY)) check(`${what} 0`, 'no single reply', noReplyText(what), { needs: `ksproxy cannot read the answer to ${what}` });
   for (const command of STILL_ALLOWED) {
     for (const shape of CASES) {
       assert.equal(fixedRefusal(normalizeWords(readCommand(shape(command)))), null, shape(command));
@@ -313,7 +337,7 @@ test('decide: the rules of every form, the words given to the reviewer, and the 
   }
   assert.deepEqual(call('GET "x"'), {
     allowed: false,
-    reason: 'character """ is not allowed: a redis command is plain words made of letters, digits and _ @ % + = : , . / - * ? [ ] { } ! ~ ^ $ # & ( ) < > |; a value with a space, a quote or a backslash cannot be sent',
+    reason: `character """ is not allowed: ${PLAIN}`,
     short: 'character """ not allowed',
   });
   assert.equal(redisKind.decide({ allow: [] }, 'GET x').short, 'allowlist is empty');
@@ -342,9 +366,11 @@ test('the target in the menu, the opening line, the secrets, the session record 
   const notes = redisKind.agentSection({ ...target(), review: true });
   assert.match(notes, /^### redis target `c` - sessions\n\n- Tool: `redis_command` with `target: "c"`/);
   assert.ok(notes.includes('- Allowed commands: GET *'));
-  assert.ok(notes.includes('compared without regard to letter case'));
-  assert.ok(notes.includes('a value with a space, a quote or a backslash cannot be sent'));
-  assert.ok(notes.includes('Never allowed, whatever the rules say'));
+  assert.ok(notes.includes('are compared without regard to the case of the letters a to z; every other word exactly.'));
+  assert.ok(notes.includes('a value with a space cannot be sent. A word that a rule names as it is written may hold other characters too, but no control character;'));
+  assert.ok(notes.includes('- Refused unless a rule names the word (the command name, the subcommand too for CONFIG, ACL, CLIENT and CLUSTER, BLOCK too for XREAD, the argument too for CONFIG GET)'));
+  assert.ok(notes.includes('- Never allowed, whatever the rules say: SYNC, PSYNC, CLIENT REPLY OFF and SKIP, and REPLCONF ACK and GETACK'));
+  assert.ok(!notes.includes('Never allowed, whatever the rules say: scripts'));
   assert.ok(notes.includes('scripts and functions (EVAL, FCALL, FUNCTION, SCRIPT, TFCALL, TFUNCTION)'));
   assert.ok(notes.includes('CONFIG GET with a pattern (`*`, `?`, `[`) or with a name that holds `pass`, `auth` or `masteruser`, because those return credentials'));
   assert.ok(notes.includes('(integer) N'));
@@ -352,8 +378,11 @@ test('the target in the menu, the opening line, the secrets, the session record 
   assert.ok(!notes.includes('cache.internal'), 'the host is not in the notes');
   const any = redisKind.agentSection({ ...target({ description: '' }), allow: 'any' });
   assert.ok(any.startsWith('### redis target `c`\n'));
-  assert.ok(!any.includes('without regard to letter case'));
-  assert.ok(any.includes('Never allowed, whatever the rules say'));
+  assert.ok(!any.includes('without regard to the case'));
+  assert.ok(any.includes('- Refused on this target: scripts and functions (EVAL,'));
+  assert.ok(any.includes('a value with a space, a quote or a backslash cannot be sent.'));
+  assert.ok(!any.includes('Refused unless a rule names'));
+  assert.ok(any.includes('- Never allowed, whatever the rules say: SYNC,'));
   assert.ok(!any.includes('reviewed before'));
   assert.ok(redisKind.toolBullet.includes('`redis_command { target, command, timeout_seconds? }`'));
 });
@@ -366,7 +395,7 @@ test('perform reads the command again, refuses a fixed refusal on any path, and 
     secrets: { [PASSWORD_VAR]: PASSWORD, [USER_VAR]: USER }, timeoutMs: 5000, maxBytes: 262144, signal: new AbortController().signal, input,
   });
   const before = secure.commands.length;
-  await assert.rejects(redisKind.perform(target, { allowed: true, rule: 'review' }, ctx('flushall')), { message: 'FLUSHALL is never allowed on a redis target: it changes the whole server or all of its data' });
+  await assert.rejects(redisKind.perform(target, { allowed: true, rule: 'review' }, ctx('flushall')), { message: closedText('FLUSHALL', 'it changes the whole server or all of its data'), short: 'server-wide command' });
   await assert.rejects(redisKind.perform(target, { allowed: true, rule: 'review' }, ctx('GET "x"')), { short: 'character """ not allowed' });
   assert.equal(secure.commands.length, before);
   const result = await redisKind.perform(target, { allowed: true, rule: 'review' }, ctx('config get dir'));
@@ -388,15 +417,19 @@ test('ksproxy check redis judges the words as the tool would', async () => {
       {
         name: 'rev', host: '127.0.0.1', port: plain.port, allow: ['GET *'], review: { reviewer: 'r1', policy: 'read only' },
       },
+      { name: 'dead', host: '127.0.0.1', port: plain.port, allow: ['GET *', 'sync'] },
     ],
   });
   const check = (...words) => cli(['check', 'redis', ...words], world.env);
+  assert.deepEqual(await check('dead', 'GET', 'k'), {
+    code: 0, stdout: 'ALLOWED by rule: GET *\n', stderr: 'WARNING: redis "dead": allow[1]: this rule never allows anything: ksproxy cannot read the answer to SYNC\n',
+  });
   assert.deepEqual(await check('cache', 'get', 'user:1'), { code: 0, stdout: 'ALLOWED by rule: GET *\n', stderr: '' });
   assert.deepEqual(await check('cache', 'KEYS', '*'), { code: 0, stdout: 'ALLOWED by rule: KEYS \\*\n', stderr: '' });
-  assert.deepEqual(await check('cache', 'flushall'), { code: 1, stdout: 'REFUSED: FLUSHALL is never allowed on a redis target: it changes the whole server or all of its data\n', stderr: '' });
+  assert.deepEqual(await check('cache', 'flushall'), { code: 1, stdout: `REFUSED: ${closedText('FLUSHALL', 'it changes the whole server or all of its data')}\n`, stderr: '' });
   assert.equal((await check('cache', 'DEL', 'x')).stdout, 'REFUSED: not on the allowlist for this target. Allowed: GET *; KEYS \\*\n');
   assert.equal((await check('rev', 'DEL', 'x')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
-  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, 'REFUSED: CONFIG SET is never allowed on a redis target: of CONFIG only CONFIG GET is allowed\n');
+  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, `REFUSED: ${closedText('CONFIG SET', 'of CONFIG only CONFIG GET is open to every rule')}\n`);
   assert.equal(reviewer.asked.length, 0);
 });
 
@@ -460,12 +493,13 @@ test('a session with redis targets: rules on the wire, refusals before the serve
   assert.deepEqual(await ask('cache', 'NOPE x'), { text: 'REFUSED (redis cache): not on the allowlist for this target. Allowed: GET *; KEYS user:*; KEYS \\*', isError: true });
   assert.deepEqual(await ask('wide', 'nope x'), { text: 'exit code: 1\n--- stdout ---\n(error) ERR unknown command', isError: true });
 
-  const fixed = [...Object.values(ONE_WORD).flat().map((name) => `${name} x`), ...SUBCOMMAND_REFUSED, ...BLOCKING_READS, ...CONFIG_GET_REFUSED];
+  const fixed = [...Object.values(ONE_WORD).flat().map((name) => `${name} x`), ...SUBCOMMAND_REFUSED, ...BLOCKING_READS, ...CONFIG_GET_REFUSED,
+    ...Object.keys(NO_REPLY).map((what) => `${what} 0`)];
   const wideBefore = plain.commands.length;
   for (const command of fixed) {
     const reply = await ask('wide', mixed(command));
     assert.equal(reply.isError, true);
-    assert.match(reply.text, /^REFUSED \(redis wide\): [A-Z_-]+ .*is never allowed on a redis target: /, command);
+    assert.match(reply.text, /^REFUSED \(redis wide\): [A-Z_-]+ .*is (not allowed here: .*, and no rule of this target names it|never allowed on a redis target, whatever the rules say: .*)$/, command);
   }
   assert.equal(plain.commands.length, wideBefore, 'no fixed refusal reached the server');
   for (const command of ['GET "a b"', 'GET a\nFLUSHALL', 'get a\\x']) {
@@ -524,7 +558,7 @@ test('an unlisted command goes to the reviewer and runs when approved; a fixed r
   assert.deepEqual(JSON.parse(reviewer.asked[0].messages[1].content).command, ['DBSIZE']);
   assert.deepEqual(plain.commands.slice(before), [['DBSIZE']]);
   const refused = await callTool('redis_command', { target: 'rev', command: 'flushdb' }, world.env);
-  assert.equal(refused.text, 'REFUSED (redis rev): FLUSHDB is never allowed on a redis target: it changes the whole server or all of its data');
+  assert.equal(refused.text, `REFUSED (redis rev): ${closedText('FLUSHDB', 'it changes the whole server or all of its data')}`);
   assert.equal(reviewer.asked.length, 1);
   assert.equal(plain.commands.length, before + 1);
   assert.equal(await stopWith(run), 0);

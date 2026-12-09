@@ -467,7 +467,7 @@ test('a refused call is logged with event, kind and a short reason, and the agen
   const ssh = await callTool('ssh_exec', { server: 'web1', command: 'id' }, env);
   assert.equal(ssh.text, 'REFUSED (ssh web1): not on the allowlist for this target. Allowed: uptime; cat *; fail; slow');
   const kube = await callTool('kubectl', { cluster: 'lab', args: ['get', 'secrets', '-A'] }, env);
-  assert.equal(kube.text, 'REFUSED (kube lab): secret resources are never allowed');
+  assert.equal(kube.text, 'REFUSED (kube lab): a secret resource is not allowed here: no rule of this target names it');
   const [a, b] = auditLines().slice(before);
   assert.equal(a.event, 'call');
   assert.equal(a.kind, 'ssh');
@@ -476,7 +476,7 @@ test('a refused call is logged with event, kind and a short reason, and the agen
   assert.equal(b.event, 'call');
   assert.equal(b.kind, 'kube');
   assert.equal(b.short, 'secret resource');
-  assert.equal(b.reason, 'secret resources are never allowed');
+  assert.equal(b.reason, 'a secret resource is not allowed here: no rule of this target names it');
 });
 
 test('invalid arguments and unknown targets get their own short reasons', async () => {

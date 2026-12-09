@@ -33,6 +33,7 @@
           "uptime",
           "df -h"
         ],
+        "block": [],
         "review": {
           "reviewer": "fast",
           "policy": "read only",
@@ -47,14 +48,16 @@
         "name": "any1",
         "host": "any1.example.com",
         "description": "",
-        "allow": "any"
+        "allow": "any",
+        "block": []
       },
       {
         "kind": "ssh",
         "name": "bare1",
         "host": "bare1.example.com",
         "description": "",
-        "allow": []
+        "allow": [],
+        "block": []
       }
     ],
     "kubernetes": [
@@ -77,6 +80,7 @@
           "get ...",
           "apply -f *"
         ],
+        "block": [],
         "review": {
           "reviewer": "slow",
           "policy": "read only",
@@ -96,7 +100,8 @@
         "tunnel": null,
         "manifestRoots": [],
         "description": "",
-        "allow": []
+        "allow": [],
+        "block": []
       }
     ],
     "local": [
@@ -109,6 +114,7 @@
           "git status",
           "ls ..."
         ],
+        "block": [],
         "review": {
           "reviewer": "fast",
           "policy": "p",
@@ -130,7 +136,8 @@
         "name": "bare",
         "cwd": "/srv/bare",
         "description": "",
-        "allow": []
+        "allow": [],
+        "block": []
       }
     ],
     "http": [],

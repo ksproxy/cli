@@ -179,14 +179,15 @@ const sshTarget = (allow, extra = {}) => ({
   kind: 'ssh', name: 'web1', host: 'web1.example.com', allow, ...extra,
 });
 
-test('ssh: a regex rule and a \\* word, after the strict tokenizer', () => {
+test('ssh: a regex rule and a \\* word: the word * passes only where the rule names it', () => {
   const t = sshTarget(['regex(systemctl status [a-z]+)', 'regex(uptime.*)', 'ls \\*']);
   assert.deepEqual(sshKind.decide(t, 'systemctl  status nginx'), {
     allowed: true, rule: 'regex(systemctl status [a-z]+)', command: 'systemctl status nginx',
   });
   assert.equal(sshKind.decide(t, 'systemctl status nginx2').allowed, false);
   assert.equal(sshKind.decide(t, 'uptime -p').allowed, true);
-  for (const command of ['uptime; rm -rf /', 'uptime | sh', 'uptime $(id)', 'uptime\nid', 'ls *']) {
+  assert.deepEqual(sshKind.decide(t, 'ls *'), { allowed: true, rule: 'ls \\*', command: 'ls *' });
+  for (const command of ['uptime; rm -rf /', 'uptime | sh', 'uptime $(id)', 'uptime\nid', 'ls * *', 'uptime *']) {
     const d = sshKind.decide(t, command);
     assert.equal(d.allowed, false, command);
     assert.match(d.short, /not allowed$/, command);

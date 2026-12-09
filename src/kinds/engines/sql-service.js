@@ -1,19 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { decide, describeAllow, isRegexRule } from '../../allowlist.js';
 import {
-  InventoryError, absolutePath, checkAllow, checkInteger, checkKeys, checkReview, checkSecretVariable,
+  decideNamed, describeAllow, fieldWarnings, isRegexRule,
+} from '../../allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+import {
+  InventoryError, absolutePath, checkAllow, checkBlock, checkInteger, checkKeys, checkReview, checkSecretVariable,
 } from '../../checks.js';
 import { REVIEWED } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
 import { runClient } from './command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf } from './doctor.js';
-import { matchStatementRule, readStatement, splitRule, sqlRuleWarnings } from './sql.js';
+import {
+  judgeFindings, matchStatementRule, namedStatementWords, readStatement, ruleStatement, splitRule, sqlBlockRuleWarnings,
+  sqlRuleWarnings, statementTokens,
+} from './sql.js';
 
 // What postgres and mysql share: the inventory fields, the session, the decision and running the client. A kind
 // gives its names, its dialect, its fixed refusals, how its client is called and its notes.
 
-const BASE_KEYS = ['name', 'host', 'port', 'database', 'user', 'passwordEnv', 'readOnly', 'tls', 'caFile', 'description', 'allow', 'review'];
+const BASE_KEYS = ['name', 'host', 'port', 'database', 'user', 'passwordEnv', 'readOnly', 'tls', 'caFile', 'description', 'allow', 'block', 'review'];
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 const MAX_HOST = 253;
 const DB_NAME = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,62}$/;
@@ -32,6 +38,8 @@ const WRITE_WORDS = [
   'reindex', 'cluster', 'call', 'replace', 'rename', 'vacuum', 'analyze', 'reassign', 'security', 'optimize', 'repair',
   'checksum', 'cache', 'load',
 ];
+// What a rule for a statement that a read-only target refuses needs.
+export const READ_ONLY_NEEDS = 'set "readOnly": false on the target';
 // A statement that starts with one of these can hold a statement that writes.
 const WRAPPERS = ['with', 'explain'];
 const NESTED_WRITES = ['insert', 'update', 'delete', 'merge'];
@@ -197,6 +205,49 @@ export function checkSqlAllow(entry, where, noun, dialect) {
   return allow;
 }
 
+// The block list of a target of a SQL kind: checkBlock, then each word rule split by the SQL reader, as checkSqlAllow
+// splits an allow rule, so that a rule the reader refuses is an inventory error and never a rule that matches nothing.
+// The sqlite kind uses it too.
+export function checkSqlBlock(entry, where, dialect) {
+  const block = checkBlock(entry, where);
+  block.forEach((rule, i) => {
+    if (isRegexRule(rule)) return;
+    try {
+      splitRule(rule, dialect);
+    } catch (err) {
+      throw new InventoryError(`${where}: block[${i}]: ${err.message}`);
+    }
+  });
+  return block;
+}
+
+// The refusal of the first block rule of the target that matches the words of a statement, or null. The words are those
+// that an allow rule sees: a regex rule is tried on them joined by single spaces (blockRefusal), a word rule through
+// matchStatementRule, where * is one value. Every decide of a SQL kind calls it right after its reader and its form
+// checks. The sqlite kind uses it too.
+export function blockedStatement(words, target, dialect) {
+  return blockRefusal(words, target.block, (args, rule) => matchStatementRule(args, rule, dialect));
+}
+
+// The warnings of the block list of a target: the word rules that block less than they seem to or nothing
+// (sqlBlockRuleWarnings), then those of blockWarnings: a slow block pattern, and an allow rule that a block rule makes
+// dead, judged on statementTokens, where a * covers only a *. None for a target without a list. The sqlite kind uses it
+// too.
+export function blockRuleWarnings(target, dialect) {
+  if (!Array.isArray(target.block)) return [];
+  return [
+    ...sqlBlockRuleWarnings(target.block, dialect),
+    ...blockWarnings(target.allow, target.block, (rule) => statementTokens(rule, dialect)),
+  ];
+}
+
+// The line of the agent notes for a block list that is not empty, or none. The sqlite kind uses it too.
+export function blockedLine(target) {
+  return Array.isArray(target.block) && target.block.length > 0
+    ? [`- Blocked statements: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`]
+    : [];
+}
+
 // Whether a read-only target refuses the words: a first word that writes, a wrapper that holds one, or into followed
 // by a name, which makes a new table (into followed by @ fills a mysql variable).
 export function writesData(words) {
@@ -205,13 +256,50 @@ export function writesData(words) {
   return WRAPPERS.includes(words[0]) && words.some((word) => NESTED_WRITES.includes(word));
 }
 
+// The decision of a SQL kind on the words of a statement, after its reader, through decideNamed: for each rule that
+// matches, and for each way of matching it, the findings of the kind's fixed lists (found) that the way does not pass,
+// then read-only, where writing(words) gives the word that writes, or undefined. A way that names every word a finding
+// tests passes it. { decision, passed }: passed holds the findings that the way which allowed the statement passed, else
+// none, so that what the run needs (runOf, -safe) comes from the same way as the decision.
+export function decideStatement(words, target, {
+  found, writing, dialect,
+}) {
+  let passed = [];
+  const check = (args, named) => {
+    const judged = judgeFindings(found, named);
+    passed = judged.passed;
+    if (judged.refusal !== null) return judged.refusal;
+    const word = target.readOnly === false ? undefined : writing(words);
+    if (word === undefined) return null;
+    return { reason: `"${word}" can change data or the schema, and this target is read-only`, short: 'read-only target', needs: READ_ONLY_NEEDS };
+  };
+  const decision = decideNamed(words, target.allow, check, (args, rule, way) => namedStatementWords(args, rule, dialect, way));
+  return { decision, passed: decision.allowed ? passed : [] };
+}
+
+// The warnings of the word rules of a target that its fields stop: the simplest statement of each rule (ruleStatement),
+// decided by that rule alone, refused with needs. findings(words, text) gives the findings of the kind.
+export function statementFieldWarnings(target, { findings, writing, dialect }) {
+  return fieldWarnings(target.allow, (_words, rule) => {
+    const words = ruleStatement(splitRule(rule, dialect));
+    return decideStatement(words, { ...target, allow: [rule] }, {
+      found: findings(words, words.join(' ')), writing, dialect,
+    }).decision;
+  });
+}
+
+// The word of a statement that writes, for a read-only target of postgres or mysql: its first word, or undefined.
+const firstWriting = (words) => (writesData(words) ? words[0] : undefined);
+
 function address(target) {
   return `${target.user}@${target.host}:${target.port}/${target.database}`;
 }
 
 // spec: key, flag, label, word, noun, countNoun, title, dialect, defaultPort, sample, extraKeys, extra(entry, where),
-// fixedRefusal(words), program(target, env), invocation(target, statement, { password, timeoutMs, tunnel, caBundle }),
-// notes, tool, and optionally clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
+// findings(words), the findings of the fixed lists (judgeFindings), program(target, env), invocation(target, statement,
+// { password, timeoutMs, tunnel, caBundle, run }), where run is what the decision of a call gave runOf (an empty object
+// for every other run), notes, tool, and optionally runOf(passed), what a call that passed these findings needs at its
+// run, clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
 // TLS check, tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real
 // host name even through a tunnel. The invocation puts the loopback address and port of the tunnel (when it is given)
 // where the client connects, and without one it is what it was before. caBundle is the path of the bundle of the extra
@@ -219,7 +307,8 @@ function address(target) {
 // when the target names no caFile, or null: then the invocation is what it was before.
 export function sqlServiceKind(spec) {
   const { key, dialect } = spec;
-  const match = (words, rule) => matchStatementRule(words, rule, dialect);
+  const findings = (words) => spec.findings(words);
+  const runOf = spec.runOf ?? (() => ({}));
   return {
     key,
     flag: spec.flag,
@@ -253,6 +342,7 @@ export function sqlServiceKind(spec) {
       const tls = checkTls(entry, where);
       const caFile = checkCaFile(entry, tls, where);
       const allow = checkSqlAllow(entry, where, spec.noun, dialect);
+      const block = checkSqlBlock(entry, where, dialect);
       return {
         kind: key,
         name: entry.name,
@@ -267,6 +357,7 @@ export function sqlServiceKind(spec) {
         ...spec.extra(entry, where),
         description: entry.description ?? '',
         allow,
+        block,
         ...checkReview(entry, where, reviewers, allow, { programs: false }),
       };
     },
@@ -284,7 +375,10 @@ export function sqlServiceKind(spec) {
       return targets.map((target) => target.caFile).filter((file) => typeof file === 'string');
     },
     ruleWarnings(target) {
-      return sqlRuleWarnings(target.allow, dialect);
+      return [
+        ...sqlRuleWarnings(target.allow, dialect), ...statementFieldWarnings(target, { findings, writing: firstWriting, dialect }),
+        ...blockRuleWarnings(target, dialect),
+      ];
     },
     // ctx is the context of open, with extraCaBundle when start or doctor wrote the bundle of the extra CAs.
     openingMessage(target, ctx = {}) {
@@ -312,17 +406,20 @@ export function sqlServiceKind(spec) {
       ctx.say(failure.wayOut);
       return { ok: false, error: failure.error };
     },
+    // The target as start recorded it; an empty block list is left out, as on the other kinds.
     record(opened, { reviewed }) {
-      const { review, ...target } = opened.target;
+      const { review, block, ...target } = opened.target;
       return {
-        ...target, program: opened.program, ...learnedOf(opened), state: 'up', ...(reviewed ? { review: true } : {}),
+        ...target, ...(block?.length > 0 ? { block } : {}), program: opened.program, ...learnedOf(opened), state: 'up', ...(reviewed ? { review: true } : {}),
       };
     },
     downMessage() {
       return 'the call service is not answering';
     },
     backMessage: 'the call service is back',
-    // The reader, the fixed refusals and read-only come before the rules; none of their refusals is reviewed.
+    // The reader first, then the block list (blockedStatement), whose refusal is never reviewed. Then for each rule that
+    // matches, the fixed lists that it does not pass and read-only; none of their refusals is reviewed. An allowed call
+    // carries in run what its run needs (runOf), when it needs something; a blocked one never has run.
     decide(target, input) {
       let words;
       try {
@@ -330,22 +427,22 @@ export function sqlServiceKind(spec) {
       } catch (err) {
         return { allowed: false, reason: err.message, short: err.short };
       }
-      const fixed = spec.fixedRefusal(words);
-      if (fixed !== null) return { allowed: false, ...fixed };
-      if (target.readOnly !== false && writesData(words)) {
-        return { allowed: false, reason: `"${words[0]}" can change data or the schema, and this target is read-only`, short: 'read-only target' };
-      }
-      return { ...decide(words, target.allow, match), argv: words };
+      const blocked = blockedStatement(words, target, dialect);
+      if (blocked !== null) return blocked;
+      const { decision, passed } = decideStatement(words, target, { found: findings(words), writing: firstWriting, dialect });
+      const run = runOf(passed);
+      return { ...decision, ...(Object.keys(run).length === 0 ? {} : { run }), argv: words };
     },
     // The statement the agent sent, as one argument; the password only in the child's environment; the tunnel and the
-    // bundle of the extra CAs of the opened entry, none when it has none.
+    // bundle of the extra CAs of the opened entry, none when it has none; what the decision said the run needs, which a
+    // call that a reviewer allowed never has.
     perform(target, decision, {
       env, secrets, timeoutMs, maxBytes, signal, input, opened,
     }) {
       const {
         fixedArgs, words, childEnv, folderPaths,
       } = spec.invocation(target, input, {
-        password: secrets[target.passwordEnv], timeoutMs, tunnel: opened?.tunnel, caBundle: opened?.caBundle ?? null,
+        password: secrets[target.passwordEnv], timeoutMs, tunnel: opened?.tunnel, caBundle: opened?.caBundle ?? null, run: decision.run ?? {},
       });
       return runClient({
         program: target.program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs, maxBytes, signal,
@@ -387,6 +484,7 @@ export function sqlServiceKind(spec) {
         '',
         `- Tool: \`${spec.tool.name}\` with \`target: "${target.name}"\` and one SQL statement in \`query\`.`,
         `- Allowed statements: ${describeAllow(target.allow)}`,
+        ...blockedLine(target),
         '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E\'...\'`. Quote a string with single quotes and double a quote inside it.',
         '- In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name, a keyword such as `null`, or anything in brackets. `\\*` is the SQL star and `...` is the rest. Keywords and names are compared in lower case; a quoted string or name must match as written.',
         target.readOnly === false

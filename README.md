@@ -25,7 +25,7 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 ## What you can do with it
 
 - **Read the logs of a service on a server,** with a command such as `journalctl -u nginx -n 200 --no-pager` ([ssh examples](docs/kinds/ssh.md#examples)).
-- **Look at a cluster** without `exec`, port forwarding or secrets ([kubernetes examples](docs/kinds/kubernetes.md#examples)).
+- **Look at a cluster** with `exec`, port forwarding and secrets kept closed unless a rule names them ([kubernetes examples](docs/kinds/kubernetes.md#examples)).
 - **Read a few rows of a database** with a read-only user ([postgres examples](docs/kinds/postgres.md#examples)), or of a SQLite file ([sqlite examples](docs/kinds/sqlite.md#examples)). A database that only a bastion server can reach works too, with the limits in [docs/TUNNELS.md](docs/TUNNELS.md): add `"tunnel": { "host": "bastion1" }` to the target.
 - **Count the rows of a large file on a server** and bring back only the number ([ssh examples](docs/kinds/ssh.md#examples), under "Another example").
 - **Call an HTTP API** whose token the agent never sees ([http examples](docs/kinds/http.md#examples)).
@@ -86,7 +86,7 @@ Every command but `token` and `secrets` takes `--project NAME`.
 | Kind | Flag | What the agent gets | Details |
 |---|---|---|---|
 | `ssh` | `--ssh` | commands on a server, also one behind another server (`jumps`), or after commands such as `sudo su` (`init`) | [ssh](docs/kinds/ssh.md), [JUMPS](docs/JUMPS.md) |
-| `kubernetes` | `--kube` | kubectl through a fixed gate: no `exec`, no port forwarding, no secrets | [kubernetes](docs/kinds/kubernetes.md#the-kubernetes-command-gate) |
+| `kubernetes` | `--kube` | kubectl through a gate: `exec`, port forwarding and secrets only where a rule names them | [kubernetes](docs/kinds/kubernetes.md#the-kubernetes-command-gate) |
 | `local` | `--local` | a short list of commands in one folder, as you | [local](docs/kinds/local.md) |
 | `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka` | requests, statements or client commands, run by `start` with the credential it holds. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) | [SERVICES](docs/SERVICES.md), [TUNNELS](docs/TUNNELS.md) |
 | `sqlite` | none: the picker or `--all` | one SQL statement on a SQLite database file, on this machine or, read-only, on a server (`tunnel`): `sqlite3` runs there. No credential | [sqlite](docs/kinds/sqlite.md), [TUNNELS](docs/TUNNELS.md#a-client-on-a-server) |
@@ -104,7 +104,9 @@ A rule is a list of words matched against the call:
 | `regex(...)` | the whole call, when it is the whole rule |
 
 - **Example:** `systemctl status *` allows `systemctl status nginx`, not `systemctl status --all`.
+- **A word you write opens it.** A thing that a kind keeps closed, such as kubectl `exec` or Redis `FLUSHDB`, is allowed when a rule writes that word; `*`, `...` and `"any"` open nothing ([what a rule opens](docs/RULES.md#what-a-rule-opens)).
 - **Strict inventory:** an unknown key is an error, so a typo never drops a restriction. A missing `allow` refuses everything.
+- **`block` takes away.** An optional `block` list on any target refuses what it matches, also under `"allow": "any"` and `review`, and a blocked call is never sent to a reviewer. It is only as strong as `allow` is narrow ([block rules](docs/RULES.md#block-rules)).
 - **Every field, and what each token matches on each kind:** [docs/RULES.md](docs/RULES.md) and the page of the kind.
 
 ## Model review (optional)

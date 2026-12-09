@@ -47,7 +47,7 @@ export async function redisScenario({ checks, agent }) {
   await allowed('cache-ops', 'DEL cache:page:home', (text) => text.includes('(integer) 1'));
   await allowed('cache-ops', 'GET cache:page:home', (text) => text.includes('(nil)'), 'the page is gone');
   await refused('cache-ops', 'DEL session:7f3a', 'the pattern allows cache:page: keys only', 'not on the allowlist');
-  await refused('cache-ops', 'FLUSHDB', 'never allowed on a redis target', 'FLUSHDB is never allowed on a redis target');
+  await refused('cache-ops', 'FLUSHDB', 'no rule of this target names it', 'FLUSHDB is not allowed here: it changes the whole server or all of its data, and no rule of this target names it');
   await allowed('cache', 'GET session:7f3a', (text) => text.includes('"user:42"'), 'the refused calls changed nothing: session:7f3a is still there');
   await allowed('cache-ops', 'GET cache:page:about', (text) => text.includes('"cached-about-page"'), 'the other page is still there');
 

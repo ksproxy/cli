@@ -51,14 +51,14 @@ On a target with the field `init`, the first entry of `init` stands after the `-
 | Options | `-i`, `-p`, `-l`, `-o` and `-J`, each followed by its value as a separate word. `-p2222` and other flags are refused. Neither the login nor the host of a hop of `-J` or `ProxyJump` may start with `-`: `-J a,-x` and `-o ProxyJump=a@-x` are refused. |
 | `-o` settings | `Port`, `User`, `IdentityFile`, `IdentitiesOnly`, `StrictHostKeyChecking`, `UserKnownHostsFile`, `HostKeyAlias`, `ConnectTimeout`, `AddressFamily`, `LogLevel`, `ServerAliveInterval`, `ServerAliveCountMax`, `ProxyJump`, `Compression`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, `KexAlgorithms`, `Ciphers`, `MACs`, `PreferredAuthentications`. Written as `-o Key=Value`. |
 | Server | One word after the options, such as `opsuser@192.0.2.10`. Nothing may follow it. |
-| Rules | The target needs a list of rules. `"allow": "any"` is an error. |
+| Rules | The target needs a list of rules. `"allow": "any"` is an error. Without `init`, a word that is not plain is refused at the call, also when a rule names it, and `ksproxy start` and `ksproxy check` warn about each rule that holds or writes such a word, such as `ps aux \| grep *`; see [How commands arrive](kinds/ssh.md#how-commands-arrive). |
 
 Settings that run a program or open a port on that server, such as `ProxyCommand`, `LocalCommand` and `RemoteForward`, are refused. `WarnWeakCrypto`, which `options` of a target accepts (see [the fields](kinds/ssh.md#the-fields)), is not accepted in a jump.
 
 ## What ksproxy guarantees
 
 - Through the ksproxy tools, the only command ksproxy sends to the first server is the fixed jump followed by an allowed command, or, on a target with `init`, by the first entry of `init`, with the other entries and the allowed command on standard input.
-- The agent's words come after `--`. They cannot become options of that ssh, and they cannot start another command, because no shell syntax gets through.
+- The agent's words come after `--`. They cannot become options of that ssh, and they cannot start another command, because no shell syntax gets through: without `init` every word must be plain, also a word that a rule names, and a word that is not plain is refused at the call with `a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it`. With `init`, a word that a rule names may hold shell syntax, as on a target without jumps ([How commands arrive](kinds/ssh.md#how-commands-arrive)): it goes on standard input to the shell of the last server only.
 - A command sent to the model reviewer and approved runs with the same fixed jump.
 - `"allow": "any"` is refused, in the inventory and again on every call.
 - The tools never show the jump text: not in `list_targets`, the agent notes, a refusal or a log entry of a call.
@@ -74,7 +74,7 @@ Settings that run a program or open a port on that server, such as `ProxyCommand
 - The key must work without a prompt: no passphrase, and the host key already known on the server before the jump.
 - An `-i` path is read on the server before that jump. A path without a leading `/` starts in that login's home folder.
 - IPv6 literal addresses are not accepted. Use a name from that server's ssh configuration.
-- A word that starts with `=`, or contains `==` or `:=`, is refused in a command for such a target. zsh may rewrite such words.
+- A word that no rule names and that starts with `=`, or contains `==` or `:=`, is refused in a command for such a target. zsh may rewrite such words.
 - Each hop gives up connecting after 10 seconds, unless you set `-o ConnectTimeout=...` yourself.
 - A call that times out can leave the inner ssh and its command running on the servers until they end or next write output.
 - The health check only sees the first server. An inner server that is down shows as a failed command.

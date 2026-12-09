@@ -140,7 +140,7 @@ test('mongoshBin: the test override or mongosh', () => {
 
 test('a mongodb entry is validated into a target', () => {
   assert.deepEqual(one({ allow: ['find orders'], description: 'd', writes: true }), {
-    kind: 'mongodb', name: 'o', uriEnv: 'ORDERS_URI', database: 'shop', writes: true, joins: false, description: 'd', allow: ['find orders'],
+    kind: 'mongodb', name: 'o', uriEnv: 'ORDERS_URI', database: 'shop', writes: true, joins: false, description: 'd', allow: ['find orders'], block: [],
   });
   const bare = one({});
   assert.deepEqual([bare.writes, bare.joins, bare.allow, bare.description], [false, false, [], '']);
@@ -263,7 +263,7 @@ test('rules of every form decide on the words, case-sensitively', () => {
 });
 
 test('the fixed refusals hold against a rule of every form', () => {
-  const everything = [['...'], ['regex(.*)'], ['find ...', 'aggregate ...', 'count ...', 'explain ...', 'insert ...', 'eval ...', 'mapReduce ...']];
+  const everything = [['...'], ['regex(.*)'], ['find ...', 'aggregate ...', 'count ...', 'explain ...', 'insert ...', '* ...']];
   const refused = (command, short, writes = true) => {
     for (const allow of everything) refusedWith(mongodb.decide(target({ allow, writes }), { command }), short);
   };
@@ -271,11 +271,12 @@ test('the fixed refusals hold against a rule of every form', () => {
     refused({ find: 'orders', filter: { [key]: 'x' } }, 'forbidden key');
     refused({ aggregate: 'orders', pipeline: [{ $match: { a: [{ b: { [key]: 1 } }] } }] }, 'forbidden key');
   }
-  assert.equal(ask({ find: 'orders', filter: { $where: 'sleep(1)' } }).reason, 'the key $where is never allowed: it runs JavaScript on the server or writes to a collection');
+  assert.equal(ask({ find: 'orders', filter: { $where: 'sleep(1)' } }).reason, 'the key $where is not allowed here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it');
   assert.equal(ask({ find: 'orders', filter: { $Where: 1 } }).allowed, true, 'keys are compared exactly; MongoDB has no $Where');
   for (const name of NEVER_COMMANDS) refused({ [name]: 1 }, 'command never allowed');
   for (const name of ['replSetGetStatus', 'replSetStepDown', 'MapReduce', 'EVAL', 'ShutDown', 'replsetreconfig']) refused({ [name]: 1 }, 'command never allowed');
-  assert.equal(ask({ shutdown: 1 }).reason, 'the command shutdown is never allowed');
+  assert.equal(ask({ shutdown: 1 }).reason, 'the command shutdown is not allowed here: it needs "writes": true on the target, and no rule of this target names it');
+  assert.equal(ask({ shutdown: 1 }, { writes: true }).reason, 'the command shutdown is not allowed here: no rule of this target names it');
   refused({ explain: { mapReduce: 'orders' } }, 'command never allowed');
   refused({ explain: { find: 'orders', filter: { $function: {} } } }, 'forbidden key');
   for (const name of ['insert', 'update', 'delete', 'findAndModify', 'create', 'drop', 'createIndexes']) {
@@ -284,7 +285,7 @@ test('the fixed refusals hold against a rule of every form', () => {
   assert.equal(ask({ insert: 'orders' }).reason, 'the command insert is not a read command, and this target does not allow writes');
   refused({ explain: { update: 'orders' } }, 'not a read command', false);
   for (const stage of FORBIDDEN_STAGES) refused({ aggregate: 1, pipeline: [{ [stage]: {} }] }, 'forbidden stage');
-  assert.equal(ask({ aggregate: 1, pipeline: [{ $currentOp: {} }] }).reason, 'the stage $currentOp is never allowed');
+  assert.equal(ask({ aggregate: 1, pipeline: [{ $currentOp: {} }] }).reason, 'the stage $currentOp is not allowed here: no rule of this target names it');
   refused({ explain: { aggregate: 'orders', pipeline: [{ $changeStream: {} }] } }, 'forbidden stage');
   refused({ aggregate: 'orders' }, 'bad pipeline');
   for (const pipeline of [null, {}, 'x']) refused({ aggregate: 'orders', pipeline }, 'bad pipeline');
@@ -304,9 +305,8 @@ test('the fixed refusals hold against a rule of every form', () => {
     'setDefaultRWConcern', 'setUserWriteBlockMode', 'rotateCertificates', 'renameCollection', 'dataSize', 'bulkWrite', 'findandmodify', 'Insert']) {
     refused({ [name]: 1 }, 'command not allowed');
   }
-  assert.throws(() => judgeCommand({ usersInfo: 1, showCredentials: true }, { writes: true }), (err) => err.short === 'command not allowed');
   assert.equal(mongodb.decide(target({ writes: true, allow: ['...'] }), { command: { currentOp: 1, ownOps: false } }).reason,
-    'the command currentOp is neither a read command nor one of the commands that change data: insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop');
+    'the command currentOp is neither a read command nor one of the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop), and no rule of this target names it');
   refused({ dataSize: 'admin.system.users' }, 'not a read command', false);
   refused({ explain: { renameCollection: 'shop.orders' } }, 'command not allowed');
 
@@ -556,7 +556,7 @@ test('the session functions: hint, opening line, secrets, open with the checks o
   const notes = mongodb.agentSection({ ...target({ description: 'orders db' }), review: true });
   assert.match(notes, /^### mongodb target `orders` - orders db\n\n- Tool: `mongodb_command` with `target: "orders"`/);
   for (const text of [
-    'database `shop`', `Allowed commands: ${ALLOW.join('; ')}`, 'Extended JSON', '`find orders`', 'Read only',
+    'database `shop`', `Allowed commands: ${ALLOW.join('; ')}`, 'Extended JSON', '`find orders`', 'Writes are off',
     '`$where`', '`$currentOp`', 'at most 100 documents', 'more results exist',
     '- `$lookup`, `$graphLookup` and `$unionWith` are refused on this target, because they read collections other than the one the rules see. So is `create` with `viewOn` or `pipeline`, which makes a view over another collection.',
     'a top-level key that starts with `$`, and `lsid`, `txnNumber`, `autocommit` and `startTransaction`, are refused',
@@ -569,7 +569,7 @@ test('the session functions: hint, opening line, secrets, open with the checks o
   assert.ok(!notes.includes(URI_VAR), 'the variable is not in the notes');
   const writer = mongodb.agentSection(target({ writes: true }));
   assert.ok(writer.startsWith('### mongodb target `orders`\n'));
-  assert.ok(writer.includes('- Writes: the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop) run when a rule names them, and are never sent to the reviewer. Every other command outside the read list is refused.'));
+  assert.ok(writer.includes('- Writes: the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop) run when a rule allows them, and are never sent to the reviewer.'));
   assert.ok(!writer.includes('reviewed before'));
 });
 
@@ -659,7 +659,7 @@ test('perform: the argument array is byte-identical for every input, and everyth
   assert.ok(mongodb.hiddenForms(recorded, { [URI_VAR]: URI }).includes(PASSWORD_DECODED));
   await assert.rejects(mongodb.perform(recorded, { allowed: true, rule: 'review', argv: ['find', 'orders'] }, {
     env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command: { find: 'orders', filter: { $where: '1' } } },
-  }), /the key \$where is never allowed/);
+  }), /the key \$where is not allowed here/);
   assert.equal(client.lines().length, inputs.length + 1, 'a refused document never starts the client');
 });
 
@@ -684,6 +684,10 @@ test('ksproxy check mongo takes the document as one JSON argument', async () => 
     reviewer,
     targets: [
       { name: 'orders', uriEnv: URI_VAR, database: 'shop', allow: ['find orders'] },
+      { name: 'named', uriEnv: URI_VAR, database: 'shop', allow: ['insert orders', 'aggregate orders +key:$out', 'find orders'] },
+      {
+        name: 'writer', uriEnv: URI_VAR, database: 'shop', writes: true, allow: ['aggregate orders +key:$out', 'renameCollection *'],
+      },
       {
         name: 'rev', uriEnv: URI_VAR, database: 'shop', writes: true, allow: ['find orders'], review: { reviewer: 'r1', policy: 'reads only' },
       },
@@ -692,11 +696,23 @@ test('ksproxy check mongo takes the document as one JSON argument', async () => 
   const check = (name, ...words) => cli(['check', 'mongo', name, ...words], world.env);
   assert.deepEqual(await check('orders', '{"find": "orders", "filter": {"a": 1}}'), { code: 0, stdout: 'ALLOWED by rule: find orders\n', stderr: '' });
   assert.equal((await check('orders', '{"find":', '"orders"}')).stdout, 'ALLOWED by rule: find orders\n');
-  assert.equal((await check('orders', '{"find": "orders", "filter": {"$where": "1"}}')).stdout, 'REFUSED: the key $where is never allowed: it runs JavaScript on the server or writes to a collection\n');
+  assert.equal((await check('orders', '{"find": "orders", "filter": {"$where": "1"}}')).stdout, 'REFUSED: the key $where is not allowed here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it\n');
   assert.equal((await check('orders', '{"insert": "orders"}')).stdout, 'REFUSED: the command insert is not a read command, and this target does not allow writes\n');
   assert.equal((await check('orders', 'find', 'orders')).stdout.startsWith('REFUSED: command must be one JSON object'), true);
   assert.equal((await check('rev', '{"count": "orders"}')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
   assert.equal((await check('rev', '{"insert": "orders"}')).stdout, 'REFUSED: not on the allowlist for this target. Allowed: find orders. It was not sent to the reviewer: a command outside the read list runs only when a rule allows it.\n');
+  const warning = 'WARNING: mongodb "named": allow[0]: this rule never allows anything: set "writes": true on the target\n'
+    + 'WARNING: mongodb "named": allow[1]: the ending +key:$out never opens anything: set "writes": true on the target\n';
+  assert.deepEqual(await check('named', '{"insert": "orders"}'), {
+    code: 1, stdout: 'REFUSED: the command insert is not a read command, and this target does not allow writes\n', stderr: warning,
+  });
+  assert.deepEqual(await check('named', '{"aggregate": "orders", "pipeline": [{"$out": "logs-old"}]}'), {
+    code: 1, stdout: 'REFUSED: the key $out writes to a collection, and this target does not allow writes\n', stderr: warning,
+  });
+  assert.deepEqual(await check('writer', '{"aggregate": "orders", "pipeline": [{"$out": "logs-old"}]}'), {
+    code: 0, stdout: 'ALLOWED by rule: aggregate orders +key:$out\n', stderr: '',
+  });
+  assert.equal((await check('writer', '{"renameCollection": "shop.orders", "to": "shop.logs-old"}')).stdout, 'ALLOWED by rule: renameCollection *\n');
   assert.equal(world.client.lines().length, 0, 'check never starts the client');
   assert.equal(reviewer.asked.length, 0);
 });

@@ -20,6 +20,8 @@ Before you add a local server, read "What the MCP server changes" in [SECURITY.m
 - [Rules](#rules)
   - [Pinned arguments](#pinned-arguments)
   - [A rule cannot limit what a query reads](#a-rule-cannot-limit-what-a-query-reads)
+- [Block rules](#block-rules)
+  - [What a block rule does not see](#what-a-block-rule-does-not-see)
 - [What the agent sees](#what-the-agent-sees)
 - [What you see at `ksproxy start`](#what-you-see-at-ksproxy-start)
   - [`ksproxy check` and `ksproxy doctor`](#ksproxy-check-and-ksproxy-doctor)
@@ -95,6 +97,7 @@ Each target has exactly one of `command` and `url`.
 | `callbackPort` (optional) | Only with `login` `oauth`: an integer from 1024 to 65535, the port on `127.0.0.1` where the browser's answer is waited for. Left out, a free port is used. |
 | `env` | With `command`: the server's environment variables. A value is a plain string, or `{ "fromEnv": "NAME" }` for a value that `ksproxy start` holds in its own environment; that value is treated as a secret and hidden everywhere, also without the spaces and line ends at its ends, as a server that trims it shows it. A name that starts with `LD_` or `DYLD_` is refused, as for the `command` kind. `start` warns when a plain value has a name that looks like a secret (it holds `TOKEN`, `PASSWORD`, `KEY` or `SECRET`): use `fromEnv` for it. |
 | `arguments` (optional) | Pins arguments; see [Pinned arguments](#pinned-arguments). |
+| `block` (optional) | Rules of the same forms as `allow`. A call that one of them matches is refused, whatever `allow` holds. See [Block rules](#block-rules). |
 | `timeoutSeconds` (optional) | 1 to 600, default 60. The time limit of one call. A tool argument named `timeout_seconds` goes to the server unchanged. |
 | `review` | Not available for `mcp` targets: it is an inventory error. |
 
@@ -161,6 +164,56 @@ With `"arguments": { "cloudId": "0123-example" }` on the target, ksproxy adds th
 
 A regex on a query-language value (JQL, CQL, a search string) cannot say what the query reads: `project = SHOP OR project = HR` can pass a pattern meant for `SHOP`. Rules choose tools and fixed values. The rights of the account behind the credential limit the data, so give the server an account that has only the rights the agent needs, and read what a server does before you add it.
 
+## Block rules
+
+`block` is a list of rules of the same forms as `allow`: a tool name, or `{ "tool": NAME, "arguments": { ARG: VALUE, ... } }`. A call that a block rule matches is refused, whatever `allow` holds, with `blocked for this target by the rule block[N]: RULE`, and is never sent to the server. N counts from 0. RULE is written as in the allowed list: the tool, then the arguments the rule names as compact JSON. The field in general is in [RULES.md](../RULES.md#block-rules).
+
+```json
+{ "name": "jira", "command": ["uvx", "mcp-atlassian@0.24.8"],
+  "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" } },
+  "allow": ["jira_get_issue", "jira_add_comment", "jira_delete_issue"],
+  "block": ["jira_delete_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(HR-.*)" } }] }
+```
+
+Here the agent can read issues and comment on them, but not on `HR` issues, and it cannot delete an issue: `jira_delete_issue` is not in its tool list, and `start` warns that `allow[2]` never allows anything.
+
+**How a block rule matches.** A block rule matches a call when the tool is its tool and every argument it names matches. Arguments it does not name are free, as in `allow`. Where `allow` and `block` differ, `block` always matches more, never less:
+
+- **The tool name in any letter case:** `jira_delete_issue` also blocks `JIRA_DELETE_ISSUE`.
+- **An argument the call leaves out, or sends as `null`, counts as matching.** The server may then use a value of its own, which ksproxy cannot see. So `{"tool": "x", "arguments": {"force": true}}` blocks a call of `x` without `force` and a call with `"force": null`, and a value `"*"` blocks every call of the tool, like the bare tool name. A call passes such a rule only when it gives at least one argument the rule names a value that is not `null` and does not match. (In `allow`, `null` is a value like any other.) A number that JSON cannot hold, such as `1e999`, reaches the session as `null`, and `ksproxy check` reads it the same way.
+- **A value of another type counts when a server may read it as the same:** a text read as a number (`"5"`, `" 5 "` or `"5.0"` for `5`), a number for its text (`5` for `"5"`), `true` and `false` as `1` and `0`, and as their text in any letter case with spaces around (`"True"`). Two texts are compared as they are.
+- **A `regex(...)` value** sees what it sees in `allow`: a text as it is, anything else as compact JSON with its keys sorted, so the order of keys does not matter. In a block rule a dot also matches a line break. A pattern that takes longer than 100 ms on the value, or a value longer than 1,000 characters, counts as matching, and the refusal says why: `blocked for this target: the rule block[N] RULE took longer than 100 ms on the argument ARG, so it counts as matching`, or `blocked for this target: the argument ARG is longer than 1000 characters, so the rule block[N] RULE counts as matching` (RULE clipped to 64 characters).
+- **Pinned arguments.** The block list is checked on the arguments with the pinned values put over the call's own, as they would be sent: with the pin `"project": "SANDBOX"`, a call that gives `"project": "PROD"` is judged with `SANDBOX`. The call is checked again on the arguments that are really sent, without the pins the tool does not declare, which then count as left out. A call stopped there answers `blocked for this target by the rule block[N]: RULE; the call was not sent`.
+
+**When it is checked.** The call is first checked for its shape, with the texts of today. Then the block list. Then a pinned argument given another value, then `allow`, as without the list. So with the pin `"project": "SANDBOX"` and `"block": ["delete_issue"]`, a call of `delete_issue` with `"project": "PROD"` gets the block refusal, not `fixed argument differs`. Without `block`, or with `[]`, every decision, warning, tool list and note for the agent is as before.
+
+**What you and the agent see.**
+
+- **Errors.** `block: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}` when it is not a list (`"any"` too), and the errors of an `allow` rule with `block[N]` in place of `allow[N]`. A tool name with a space or another character, or a `regex(...)` as a tool name, is an error, never a rule that blocks nothing.
+- **A tool blocked whole is not in the agent's tool list.** That is a block rule that is a tool name, or whose every value is `"*"`. `start` and `check` warn `allow[N]: this rule never allows anything: block[M] blocks every call it matches` for each `allow` rule of that tool. They also warn for an `allow` rule that a block rule of its tool with values makes useless: one that names each argument of the block rule whose value is not `"*"`, with the very same value, but a `regex(...)` value with a negative look-around (`(?!` or `(?<!`), where the dot of the block rule, which also matches a line break, can make it match less. When ksproxy is not sure, there is no warning.
+- **Other warnings.** `block[N].arguments.ARG: this pattern can be very slow on some inputs` at `start` and `check`; `block[N]: the MCP server does not list the tool T` (in any letter case) and `block[N]: the tool T declares no argument ARG` when the target opens.
+- **The agent** reads `- Blocked tools: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)` under the allowed tools, and `list_targets` gives `block` when the list is not empty.
+
+### What a block rule does not see
+
+`block` is only as strong as `allow` is narrow. With a wide `allow`, the same thing can often be reached in a form the block rule does not see:
+
+- **An argument the server reads in another spelling.** A server that takes `issueKey` as well as `issue_key`: a call with only `issueKey` is blocked by a rule `{"issue_key": "HR-1"}` (`issue_key` is left out), but a call with `issue_key` `SHOP-2` and `issueKey` `HR-1` is not.
+- **A tool that does the same as the blocked one.** Blocking `jira_delete_issue` does not block another tool that deletes, or a tool that runs a query or a script. Leave such tools out of `allow` instead.
+- **A value written another way.** A block rule knows only the spellings listed under "How a block rule matches". A server may read other spellings as the same value, and the rule does not see them:
+  - other words for true and false: `"yes"`, `"on"`, `"y"`, `"t"`, `"enable"` or `2` against `true`; `"n"`, `"f"`, `"no"` or `"off"` against `false`;
+  - an empty text `""` against `false`;
+  - a value inside a list: `[5]` against `5`, `[true]` against `true`;
+  - digits with `_`, such as `"1_0"` against `10`, and full-width digits, such as `"１０"`;
+  - against a rule written as a text, every other spelling of that text: against `"5"`, the texts `"05"`, `" 5"` and `"5.0"` (only the number `5` counts); against `"true"`, the text `"TRUE"` and the number `1` (only `true` counts);
+  - against `"main"`: `"MAIN"`, `" main"`, `["main"]`, `{"name": "main"}` and `"refs/heads/main"`.
+
+  `regex((?i:.*main.*))` blocks each of the last ones: it finds the word anywhere in the value, also inside a list or an object, in any letter case. Write a block value as a `regex(...)` in the same way when a server may take more than one spelling, such as `regex((?i:true|yes|on|y|t|1))`.
+- **What a query reads.** As for `allow`, a rule does not see what a JQL, CQL or search value reads.
+- **What the call does not hold.** The site or the account that the server uses by its own setting, such as `JIRA_URL` in `env`, is not in the call, so no rule can block by it.
+
+A tool name with spaces around it or another character is refused before the block list, as an invalid call. A tool name in another letter case is blocked, and is sent only when the server listed that very name.
+
 ## What the agent sees
 
 - **`TARGET__TOOL`.** Each allowed tool of a target is in the agent's tool list as `TARGET__TOOL` (for example `jira__jira_get_issue`), with the server's input schema. The description starts with `[from the MCP server "jira"]`, so the agent knows the text comes from the server. The whole name is at most 50 characters.
@@ -177,7 +230,7 @@ A regex on a query-language value (JQL, CQL, a search string) cannot say what th
 - **When the tools exist.** The tools exist while a session of the project runs, listed after ksproxy's own tools. A call of one goes through the same rules, audit and answer as `mcp_call`, and is logged as `mcp_call`. The agent's arguments are sent as given (an argument named `timeout_seconds` belongs to the server); the time limit is the target's `timeoutSeconds`.
 - **When the list changes.** Over the local `ksproxy mcp`, the agent is told within about 2 seconds when the tools appear or go (`list_changed`), when the inventory held an `mcp` target (or could not be read) as the agent connected. After you add your first `mcp` target, reconnect the agent's ksproxy server once (in Claude Code, `/mcp`). Over the network listener nothing is pushed, so a client sees the tools after it reconnects or asks for the list again.
 - **`mcp_call`.** A fixed tool, `mcp_call` with `target`, `tool` and `arguments`, answers when it is called but is not in the tool list. It serves clients that cannot refresh their list.
-- **`list_targets`** shows the target, its state and, in `tools`, the names of the exported tools. `AGENT.md` says which tools are exported and repeats the warning about queries.
+- **`list_targets`** shows the target, its state, its `block` list when it is not empty and, in `tools`, the names of the exported tools. `AGENT.md` says which tools are exported, lists the blocked tools when there are any, and repeats the warning about queries.
 - **Answers are text.** An image, audio or binary part becomes one line such as `[image, image/png, 41213 bytes, not shown]`. An answer that the server marks as an error is an error answer. The usual output limit applies.
 - **Requests from the server.** A server that asks the client for something (sampling, elicitation, roots) is told it is not supported, and the call goes on. If the server then says it needs input, the call ends as an error.
 - **One call at a time.** Calls to one local server run one at a time.
@@ -192,7 +245,7 @@ Starting a local server can take a while, because the first `uvx` run downloads 
 10:00:09 mcp  jira       UP
 ```
 
-- **Warnings.** `start` warns when a rule names a tool the server does not list, when a tool is not exported, and for the secret-looking plain values of `env`. It also warns when a secret is shorter than 8 characters, or, for a local server, when a part of it is that short once the spaces and line ends at its ends are taken off: hiding it in output can give it away.
+- **Warnings.** `start` warns when a rule names a tool the server does not list (also a block rule), when a tool is not exported, and for the secret-looking plain values of `env`. It also warns when a secret is shorter than 8 characters, or, for a local server, when a part of it is that short once the spaces and line ends at its ends are taken off: hiding it in output can give it away.
 - **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden, also a secret that spans lines) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token. A few cut or escaped pieces of a secret can still show there; see [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
 - **A remote server that cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons are: the server's certificate is not trusted (set `extraCaFiles`, or `NODE_EXTRA_CA_CERTS` for `start`, to its CA; see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
 - **A server that stops** makes its target `down`. It is not restarted.

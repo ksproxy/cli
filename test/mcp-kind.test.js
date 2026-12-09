@@ -101,7 +101,7 @@ test('the kind meets the contract: no flag, the word mcp, and a tool that is nev
 
 test('validate: a local and a remote target, with their defaults', () => {
   assert.deepEqual(validated({ command: ['uvx', 'mcp-atlassian@0.24.8'], description: 'd' }), {
-    kind: 'mcp', name: 'jira', description: 'd', allow: ['get_issue'], arguments: {}, timeoutSeconds: 60, command: ['uvx', 'mcp-atlassian@0.24.8'], env: {},
+    kind: 'mcp', name: 'jira', description: 'd', allow: ['get_issue'], block: [], arguments: {}, timeoutSeconds: 60, command: ['uvx', 'mcp-atlassian@0.24.8'], env: {},
   });
   assert.deepEqual(validated({
     command: ['~/bin/server', '--x'], env: { A: 'b', T: { fromEnv: 'JIRA_TOKEN' } }, arguments: { cloudId: 'c1' }, timeoutSeconds: 600,
@@ -110,13 +110,14 @@ test('validate: a local and a remote target, with their defaults', () => {
     name: 'jira',
     description: '',
     allow: ['get_issue'],
+    block: [],
     arguments: { cloudId: 'c1' },
     timeoutSeconds: 600,
     command: [path.join(process.env.HOME, 'bin', 'server'), '--x'],
     env: { A: 'b', T: { fromEnv: 'JIRA_TOKEN' } },
   });
   assert.deepEqual(validated({ url: 'https://api.example.com/mcp/x/issues/readonly?tools=all' }), {
-    kind: 'mcp', name: 'jira', description: '', allow: ['get_issue'], arguments: {}, timeoutSeconds: 60, url: 'https://api.example.com/mcp/x/issues/readonly?tools=all', login: 'none', tokenEnv: null, userEnv: null,
+    kind: 'mcp', name: 'jira', description: '', allow: ['get_issue'], block: [], arguments: {}, timeoutSeconds: 60, url: 'https://api.example.com/mcp/x/issues/readonly?tools=all', login: 'none', tokenEnv: null, userEnv: null,
   });
   assert.deepEqual(validated({ url: 'http://127.0.0.1:8080/mcp', login: 'token', tokenEnv: 'GH_TOKEN' }).tokenEnv, 'GH_TOKEN');
   const basic = validated({
@@ -126,7 +127,7 @@ test('validate: a local and a remote target, with their defaults', () => {
   // A browser login: no token variables, the scopes and the port as given, else null; the other logins have neither key.
   const oauth = validated({ url: 'https://mcp.example.com/mcp', login: 'oauth' });
   assert.deepEqual(oauth, {
-    kind: 'mcp', name: 'jira', description: '', allow: oauth.allow, arguments: {}, timeoutSeconds: 60,
+    kind: 'mcp', name: 'jira', description: '', allow: oauth.allow, block: [], arguments: {}, timeoutSeconds: 60,
     url: 'https://mcp.example.com/mcp', login: 'oauth', tokenEnv: null, userEnv: null, scopes: null, callbackPort: null,
   });
   const scoped = validated({
@@ -495,6 +496,57 @@ test('perform: pinned arguments the tool declares are added, an undeclared argum
   assert.deepEqual(await late(1000), {
     exitCode: null, stdout: '', stderr: 'the MCP server did not answer within 1 seconds', timedOut: true, ownStderr: true,
   });
+});
+
+test('perform: the block list is checked again on the arguments that are really sent', async () => {
+  const { base, env } = place();
+  const record = path.join(base, 'record.jsonl');
+  const tools = [
+    { name: 'delete_issue', inputSchema: { type: 'object', properties: { issue_key: { type: 'string' } } } },
+    { name: 'create_issue', inputSchema: { type: 'object', properties: { issue_key: { type: 'string' }, project: { type: 'string' } } } },
+  ];
+  const target = validated({
+    command: standIn({ tools, record }),
+    arguments: { project: 'SANDBOX' },
+    allow: ['delete_issue', 'create_issue'],
+    block: [
+      { tool: 'delete_issue', arguments: { project: 'PROD' } }, { tool: 'create_issue', arguments: { project: 'PROD' } },
+      { tool: 'create_issue', arguments: { issue_key: 'HR-1' } },
+    ],
+  });
+  const { opened } = await openWith(target, { env });
+  // An argument sent as null counts as left out, in decide and in perform alike.
+  const nullKey = { tool: 'create_issue', arguments: { issue_key: null } };
+  const nullText = 'blocked for this target by the rule block[2]: create_issue {"issue_key":"HR-1"}';
+  assert.deepEqual(mcp.decide(target, nullKey), {
+    allowed: false, blocked: true, reason: nullText, short: 'blocked',
+  });
+  assert.deepEqual(await mcp.perform(target, { allowed: true }, {
+    timeoutMs: 5000, maxBytes: 1000, signal: new AbortController().signal, input: nullKey, opened,
+  }), { exitCode: 1, stdout: '', stderr: `${nullText}; the call was not sent` });
+  const send = async (tool) => {
+    const input = { tool, arguments: { issue_key: 'PROD-1' } };
+    // decide sees the pinned project SANDBOX, which no block rule names, and allows the call.
+    const decision = mcp.decide(target, input);
+    assert.deepEqual(decision, { allowed: true, rule: tool });
+    return mcp.perform(target, decision, {
+      timeoutMs: 5000, maxBytes: 1000, signal: new AbortController().signal, input, opened,
+    });
+  };
+  // delete_issue does not declare project, so it is sent without it, and the server picks the project: the rule that
+  // names project counts it as left out, and blocks.
+  assert.deepEqual(await send('delete_issue'), {
+    exitCode: 1, stdout: '', stderr: 'blocked for this target by the rule block[0]: delete_issue {"project":"PROD"}; the call was not sent',
+  });
+  assert.deepEqual(await send('create_issue'), {
+    exitCode: 0, stdout: 'called create_issue with {"issue_key":"PROD-1","project":"SANDBOX"}', stderr: '', truncated: false,
+  });
+  // A call that reaches perform without decide, as no path of the core does, is still checked.
+  assert.deepEqual(await mcp.perform(target, { allowed: true }, {
+    timeoutMs: 5000, maxBytes: 1000, signal: new AbortController().signal, input: { tool: 'DELETE_ISSUE' }, opened,
+  }), { exitCode: 1, stdout: '', stderr: 'the MCP server did not list the tool DELETE_ISSUE when the target opened; the call was not sent' });
+  const calls = readRecord(record).filter((entry) => entry.got?.method === 'tools/call').map((entry) => entry.got.params.name);
+  assert.deepEqual(calls, ['create_issue']);
 });
 
 test('perform: a call is sent only when a rule allows the arguments that are sent, without the pinned ones the tool does not declare', async () => {

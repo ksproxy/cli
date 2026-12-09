@@ -115,6 +115,7 @@ test('a command entry is validated into a target', () => {
     env: { REPORT_TOKEN: 'REPORT_TOKEN', OTHER: 'SRC_B' },
     description: 'd',
     allow: ['usage *'],
+    block: [],
   });
   const bare = one({});
   assert.deepEqual([bare.args, bare.env, bare.allow, bare.description], [[], {}, [], '']);
@@ -247,7 +248,7 @@ test('decide: plain words only, flags only where a rule writes them, the fixed o
   unlisted('usage daily weekly', ['usage', 'daily', 'weekly']);
   unlisted('other', ['other']);
   assert.deepEqual(call('list --format'), {
-    allowed: false, reason: '"--format" repeats an option the user fixed for this target', short: 'repeats a fixed option',
+    allowed: false, reason: '"--format" repeats an option the user fixed for this target: no rule of this target names it', short: 'repeats a fixed option',
   });
   assert.equal(call('usage -q').short, 'repeats a fixed option');
   assert.equal(call('list text').rule, 'list ...', 'a fixed word that is not a flag may be repeated');
@@ -279,7 +280,7 @@ test('a regex rule allows a word that starts with "-" only when the pattern writ
   assert.equal(decideWith('regex(^r -x$)', 'r -x'), true);
   assert.equal(decideWith('regex(r (-x|-y))', 'r -y'), true);
   assert.equal(decideWith('regex(r (?:-x|-y) \\d+)', 'r -x 5'), true);
-  assert.equal(decideWith('regex(r( -v)? \\w+)', 'r -v abc'), false, 'a flag in a group that may be skipped is not written');
+  assert.equal(decideWith('regex(r( -v)? \\w+)', 'r -v abc'), true, 'a flag in a group that may be skipped is named when the group was used');
   assert.equal(decideWith('regex(r( -v)? \\w+)', 'r abc'), true);
   assert.equal(decideWith('regex(r|r -v \\w+)', 'r -v abc'), true, 'the way to write an optional flag');
   assert.equal(decideWith('regex(r -x -x)', 'r -x -x'), true);
@@ -287,14 +288,13 @@ test('a regex rule allows a word that starts with "-" only when the pattern writ
   assert.equal(decideWith('regex(-q|r -q)', 'r -q'), true);
 });
 
-test('a flag in a group repeated with a quantifier that allows zero times is not written by the rule', () => {
+test('a flag in a group that allows zero times is named only when the group was used', () => {
   const decideWith = (rule, input) => commandKind.decide({ args: [], allow: [rule] }, input).allowed;
-  for (const rule of ['regex(r(?: --force){0}( \\S+)*)', 'regex(r(?: --force)?( \\S+)*)', 'regex(r( --force)*( \\S+)*)',
-    'regex(r( --force){0,2}( \\S+)*)', 'regex(r( --force){0,}( \\S+)*)', 'regex(r(( --force) x){0}( \\S+)*)', 'regex(r(?:( --force)+)??( \\S+)*)',
-    'regex(r(( --force)+ x){00,3}( \\S+)*)']) {
+  for (const rule of ['regex(r(?: --force){0}( \\S+)*)', 'regex(r(( --force) x){0}( \\S+)*)', 'regex(r(( --force)+ x){00,3}( \\S+)*)']) {
     assert.equal(decideWith(rule, 'r --force'), false, rule);
   }
-  for (const rule of ['regex(r( --force){1}( \\S+)*)', 'regex(r( --force)+( \\S+)*)', 'regex(r( --force){1,}( \\S+)*)', 'regex(r(( --force)){1,3}( \\S+)*)',
+  for (const rule of ['regex(r(?: --force)?( \\S+)*)', 'regex(r( --force)*( \\S+)*)', 'regex(r( --force){0,2}( \\S+)*)', 'regex(r( --force){0,}( \\S+)*)',
+    'regex(r(?:( --force)+)??( \\S+)*)', 'regex(r( --force){1}( \\S+)*)', 'regex(r( --force)+( \\S+)*)', 'regex(r( --force){1,}( \\S+)*)', 'regex(r(( --force)){1,3}( \\S+)*)',
     'regex(r( --force)[?]?( \\S+)*)', 'regex(r( --force)( [(]?\\S+)*)', 'regex(r( --force)( [\\](]?\\S+)*)', 'regex(r\\(?( --force)( \\S+)*)']) {
     assert.equal(decideWith(rule, 'r --force'), true, rule);
   }
@@ -386,7 +386,7 @@ test('ksproxy check command takes the words of a call, and refuses a program tha
   const check = (...words) => cli(['check', 'command', 'rep', ...words], world.env);
   assert.deepEqual(await check('usage', 'disk'), { code: 0, stdout: 'ALLOWED by rule: usage *\n', stderr: '' });
   assert.equal((await check('usage', '-x')).stdout, `REFUSED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
-  assert.equal((await check('list', '--format')).stdout, 'REFUSED: "--format" repeats an option the user fixed for this target\n');
+  assert.equal((await check('list', '--format')).stdout, 'REFUSED: "--format" repeats an option the user fixed for this target: no rule of this target names it\n');
   assert.equal((await check('usage', '$(id)')).stdout.startsWith('REFUSED: character "$" is not allowed'), true);
   const missing = await cli(['check', 'command', 'rep', 'summary'], { ...world.env, PATH: '/usr/bin:/bin' });
   assert.equal(missing.stdout, 'REFUSED: program fake-client.js was not found on PATH\n');

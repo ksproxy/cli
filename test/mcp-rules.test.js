@@ -87,6 +87,10 @@ test('readCall: the call is an object of tool and arguments, nothing else', () =
   refused({ tool: 'x', arguments: { a: 1n } }, 'the arguments cannot be written as JSON', 'invalid arguments');
   assert.deepEqual(readCall({ tool: 'x' }), { call: { tool: 'x', arguments: {} } });
   assert.deepEqual(readCall({ tool: 'x', arguments: { a: 1 } }), { call: { tool: 'x', arguments: { a: 1 } } });
+  // The arguments as the session gets them, after a JSON round trip: a number that JSON cannot hold becomes null.
+  assert.deepEqual(readCall({ tool: 'x', arguments: JSON.parse('{"a":1e999,"b":[-1e999],"c":{"d":1}}') }), {
+    call: { tool: 'x', arguments: { a: null, b: [null], c: { d: 1 } } },
+  });
 });
 
 test('decideCall: every rule form and value form, pinned arguments and prototype keys', () => {

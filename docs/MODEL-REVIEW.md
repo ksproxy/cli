@@ -2,7 +2,7 @@
 
 The README has the short version. This page lists every check and every limit.
 
-Model review is optional. When no allow rule matches a command and the target has `review`, ksproxy asks a model whether the command fits your policy. Fixed refusals and allow rules always run first, and the model can never override them.
+Model review is optional. When no allow rule matches a command and the target has `review`, ksproxy asks a model whether the command fits your policy. Fixed refusals, block rules and allow rules always run first, and the model can never override them.
 
 **Contents**
 
@@ -72,6 +72,8 @@ Any provider with an OpenAI-compatible chat API works. Review is off by default 
 4. Anything else is a refusal: a timeout, a bad answer, a missing key, a spent call budget, a review service that does not answer.
 
 A command that is never sent to the model can still be put on the allow list.
+
+A command that a rule of `block` matches is refused before your `allow` rules are tried, and is never sent to the model (see [Block rules](RULES.md#block-rules)).
 
 ## What is checked before the model is asked
 

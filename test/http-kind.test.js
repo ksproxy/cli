@@ -144,7 +144,7 @@ test('an http entry is validated into a target, and every mistake is an inventor
     }],
   });
   assert.deepEqual(target, {
-    kind: 'http', name: 'g', baseUrl: 'https://grafana.example.com/', auth: { bearerEnv: 'GRAFANA_TOKEN' }, description: '', allow: ['GET /api/search'],
+    kind: 'http', name: 'g', baseUrl: 'https://grafana.example.com/', auth: { bearerEnv: 'GRAFANA_TOKEN' }, description: '', allow: ['GET /api/search'], block: [],
   });
   const one = (entry) => validateInventory({ http: [{ name: 'g', baseUrl: 'https://h.example.com', ...entry }] }).http[0];
   assert.equal(one({}).auth, null);
@@ -177,8 +177,9 @@ test('an http entry is validated into a target, and every mistake is an inventor
   for (const headerName of ['Authorization', 'cookie', 'Host', 'proxy-authorization', 'Proxy-Connection', 'TRAILER', 'X Key', 5]) {
     fails({ auth: { headerName, headerEnv: 'K' } }, 'http "g": auth.headerName: must be letters, digits and "-", and not one of host, content-length, transfer-encoding, connection, cookie, authorization, accept, content-type, proxy-authorization, proxy-connection, trailer');
   }
-  const rule = (i) => `http "g": allow[${i}]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body`;
-  for (const bad of ['GET', 'get /x', 'GET x', 'GET /x extra', 'GET //x', 'GET /.../x', '...', 'uptime']) fails({ allow: ['GET /ok', bad] }, rule(1));
+  const rule = (i) => `http "g": allow[${i}]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name`;
+  for (const bad of ['GET', 'get /x', 'GET x', 'GET //x', 'GET /.../x', '...', 'uptime']) fails({ allow: ['GET /ok', bad] }, rule(1));
+  fails({ allow: ['GET /ok', 'GET /x extra'] }, 'http "g": allow[1]: "extra" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters');
   let compileError = '';
   try {
     RegExp('GET (/x');
@@ -254,7 +255,7 @@ test('the target in the menu, the opening line, the session record, the secrets 
   assert.match(notes, /^### http target `g` - dash\n\n- Tool: `http_request` with `target: "g"`/);
   assert.ok(notes.includes('The query is not checked against the rules.'));
   assert.ok(notes.includes('You cannot set headers'));
-  assert.ok(notes.includes('The query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` are refused in any letter case. A reviewer and the log see the query.'));
+  assert.ok(notes.includes('The query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` are refused in any letter case, unless a rule names the exact name with `+query:NAME`. A reviewer and the log see the query.'));
   assert.ok(notes.endsWith('- A command that is not on this list is reviewed before it runs and may be refused.'));
   const any = httpKind.agentSection({ ...target(null, { description: '' }), allow: 'any' });
   assert.ok(any.startsWith('### http target `g`\n'));

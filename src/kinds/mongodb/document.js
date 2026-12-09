@@ -1,8 +1,9 @@
 import { AllowError } from '../../allowlist.js';
 import { clip } from '../../text.js';
 
-// The command document of the mongodb kind: the strict reader, the fixed refusals that no rule can override, the
-// words the rules see, the bounds set before a document is sent, and the password parts of a connection string.
+// The command document of the mongodb kind: the strict reader, the closed things that only a rule that names them
+// opens, the words the rules see, the bounds set before a document is sent, and the password parts of a connection
+// string.
 
 export const MAX_DOCUMENT_BYTES = 65536;
 export const MAX_DEPTH = 20;
@@ -14,10 +15,13 @@ export const READ_COMMANDS = [
   'serverStatus', 'ping', 'hello', 'isMaster', 'buildInfo', 'connectionStatus', 'hostInfo', 'whatsmyuri', 'explain',
 ];
 // The commands that change data. They run only on a target with "writes": true, and only when a rule allows them;
-// every other command is refused.
+// a spelling of one in other letters needs writes too. Every other command outside the read list needs writes and a
+// rule that names it.
 export const WRITE_COMMANDS = ['insert', 'update', 'delete', 'findAndModify', 'createIndexes', 'dropIndexes', 'create', 'drop'];
+const WRITE_LOWER = WRITE_COMMANDS.map((name) => name.toLowerCase());
 
-// Never allowed, compared without regard to case, and every command that starts with replSet.
+// Refused unless the target sets "writes": true and a rule names the command word, compared without regard to case,
+// and every command that starts with replSet.
 export const NEVER_COMMANDS = [
   'eval', 'mapReduce', 'mapreduce', 'shutdown', 'fsync', 'replSetReconfig', 'createUser', 'updateUser', 'dropUser', 'dropAllUsersFromDatabase',
   'grantRolesToUser', 'revokeRolesFromUser', 'createRole', 'updateRole', 'dropRole', 'dropAllRolesFromDatabase',
@@ -29,19 +33,28 @@ export const NEVER_COMMANDS = [
 const NEVER_LOWER = NEVER_COMMANDS.map((name) => name.toLowerCase());
 const REPLICA_PREFIX = 'replset';
 
-// Keys refused at any depth, compared exactly: server-side JavaScript, writes from a pipeline, and the Extended JSON
-// form of JavaScript code.
+// Keys refused at any depth, compared exactly, unless the rule that allows the command names each one with an ending
+// +key:NAME: server-side JavaScript, writes from a pipeline, and the Extended JSON form of JavaScript code. The stages
+// are opened in the same way.
 export const FORBIDDEN_KEYS = ['$where', '$function', '$accumulator', '$out', '$merge', '$code', '$scope'];
 export const FORBIDDEN_STAGES = ['$currentOp', '$listSessions', '$listLocalSessions', '$changeStream'];
+// The keys of FORBIDDEN_KEYS that write to a collection: they also need "writes": true on the target.
+export const WRITING_KEYS = ['$out', '$merge'];
 // Stages that read collections other than the one the rules see: refused unless the target sets "joins": true, then
-// left to the rules, never to the reviewer.
+// left to the rules, never to the reviewer. No ending opens them.
 export const JOIN_STAGES = ['$lookup', '$graphLookup', '$unionWith'];
-// The keys of create that make a view over another collection: refused unless the target sets "joins": true.
+// The keys of create that make a view over another collection: refused unless the target sets "joins": true. So is
+// the key viewOn at any depth of a command that is neither on the read list nor on WRITE_COMMANDS (collMod, applyOps):
+// in those it is a field, as before.
 export const VIEW_KEYS = ['viewOn', 'pipeline'];
+const VIEW_ON = ['viewOn'];
 // Top-level keys the client sets itself, with every top-level key that starts with $.
 export const PROTOCOL_KEYS = ['lsid', 'txnNumber', 'autocommit', 'startTransaction'];
 const TIMED_COMMANDS = ['find', 'aggregate', 'count', 'distinct', 'listCollections', 'collStats', 'dbStats'];
 
+const WRITES_NEEDED = 'set "writes": true on the target';
+const JOINS_NEEDED = 'set "joins": true on the target';
+const NOT_NAMED = 'no rule of this target names it';
 const COMMAND_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const RESERVED_NAMES = ['constructor', 'prototype'];
 const COLLECTION = /^[^\s\p{Cc}]{1,255}$/u;
@@ -115,33 +128,40 @@ export function readCommand(input) {
   return document;
 }
 
-// The first key of the list anywhere in a value, or undefined.
-function keyFrom(value, list) {
-  if (Array.isArray(value)) return value.map((item) => keyFrom(item, list)).find((key) => key !== undefined);
-  if (!isPlainObject(value)) return undefined;
-  for (const [key, inner] of Object.entries(value)) {
-    if (list.includes(key)) return key;
-    const found = keyFrom(inner, list);
-    if (found !== undefined) return found;
+// Every key of the list anywhere in a value, each once, in the order a walk of the value meets them: keys in order,
+// each before its own value.
+function keysFrom(value, list, found = []) {
+  if (Array.isArray(value)) {
+    for (const item of value) keysFrom(item, list, found);
+  } else if (isPlainObject(value)) {
+    for (const [key, inner] of Object.entries(value)) {
+      if (list.includes(key) && !found.includes(key)) found.push(key);
+      keysFrom(inner, list, found);
+    }
   }
-  return undefined;
+  return found;
 }
 
-// true when the command writes (allowed by a rule only), false when it reads; throws for a command never allowed and
-// for a command that is on neither list.
-function writesWith(name, writes) {
+// The refusal of a command by its name, or null. named: whether the rule names the command word. A command outside the
+// read list needs writes; a command of the never list or on no list also needs a rule that names it. A refusal that
+// only writes would lift carries needs.
+function commandRefusal(name, named, writes) {
   const lower = name.toLowerCase();
+  const notRead = { reason: `the command ${name} is not a read command, and this target does not allow writes`, short: 'not a read command' };
   if (NEVER_LOWER.includes(lower) || lower.startsWith(REPLICA_PREFIX)) {
-    throw new AllowError(`the command ${name} is never allowed`, 'command never allowed');
+    if (!named) {
+      const need = writes ? '' : 'it needs "writes": true on the target, and ';
+      return { reason: `the command ${name} is not allowed here: ${need}${NOT_NAMED}`, short: 'command never allowed' };
+    }
+    return writes ? null : { ...notRead, needs: WRITES_NEEDED };
   }
-  if (READ_COMMANDS.includes(name)) return false;
-  if (!writes) {
-    throw new AllowError(`the command ${name} is not a read command, and this target does not allow writes`, 'not a read command');
-  }
-  if (!WRITE_COMMANDS.includes(name)) {
-    throw new AllowError(`the command ${name} is neither a read command nor one of the commands that change data: ${WRITE_COMMANDS.join(', ')}`, 'command not allowed');
-  }
-  return true;
+  if (READ_COMMANDS.includes(name)) return null;
+  if (!writes) return WRITE_LOWER.includes(lower) || named ? { ...notRead, needs: WRITES_NEEDED } : notRead;
+  if (WRITE_COMMANDS.includes(name) || named) return null;
+  return {
+    reason: `the command ${name} is neither a read command nor one of the commands that change data (${WRITE_COMMANDS.join(', ')}), and ${NOT_NAMED}`,
+    short: 'command not allowed',
+  };
 }
 
 function checkPipeline(pipeline) {
@@ -161,17 +181,15 @@ function checkProtocolKeys(document) {
   }
 }
 
-// A create that makes a view: a later find on the view reads the collection it is made on, which the rules of the
-// create never saw. Refused unless the target sets joins.
-function checkView(document, joins) {
-  const key = VIEW_KEYS.find((name) => Object.hasOwn(document, name));
-  if (key !== undefined && joins !== true) {
-    throw new AllowError(`the key ${key} of create makes a view that reads another collection than the one the rules see, and this target does not set "joins": true`, 'view refused');
-  }
+// The key of VIEW_KEYS of a create, in any letter case of create, or undefined: a later find on the view reads the
+// collection it is made on, which the rules of the create never saw.
+function viewKey(document, name) {
+  return name.toLowerCase() === 'create' ? VIEW_KEYS.find((key) => Object.hasOwn(document, key)) : undefined;
 }
 
-// One command, or the command inside explain: { words, write }.
-function judgeOne(document, { writes, joins }, insideExplain) {
+// One command, or the command inside explain: { words, name, at, view }. name is the command that is judged (the one
+// inside explain), at its place in the words.
+function judgeOne(document, insideExplain) {
   const name = commandName(document);
   if (name === 'explain') {
     if (insideExplain) throw new AllowError('explain may not hold another explain', 'bad explain');
@@ -179,41 +197,81 @@ function judgeOne(document, { writes, joins }, insideExplain) {
       throw new AllowError('explain must hold one command document, for example {"explain": {"find": "orders"}}', 'bad explain');
     }
     checkProtocolKeys(document);
-    const inner = judgeOne(document.explain, { writes, joins }, true);
-    return { words: ['explain', ...inner.words], write: inner.write };
+    const inner = judgeOne(document.explain, true);
+    return { ...inner, words: ['explain', ...inner.words], at: 1 };
   }
   checkProtocolKeys(document);
   const words = wordsOf(document, name);
-  const write = writesWith(name, writes);
   if (name === 'aggregate') checkPipeline(document.pipeline);
-  if (name === 'create') checkView(document, joins);
-  return { words, write };
+  return {
+    words, name, at: 0, view: viewKey(document, name),
+  };
 }
 
-// The fixed refusals, before any rule: forbidden keys and stages anywhere, then the command, explain and the pipeline,
-// with a view made by create unless the target sets joins, then the join stages anywhere unless the target sets joins. target: { writes, joins }. Returns { words, write,
-// joins } for the rules, joins true when a stage of JOIN_STAGES appears anywhere; throws AllowError for a refusal
-// that no rule, reviewer or check can lift.
-export function judgeCommand(document, { writes, joins }) {
-  const key = keyFrom(document, FORBIDDEN_KEYS);
+// The reader's checks of the shape, which no rule opens, and what the rules decide on. Returns { words, name, at,
+// view, viewOfCreate, write, keys, stages, join, joins }: view the key of a view that create makes, else viewOn when
+// it stands at any depth of a command on neither list, viewOfCreate whether create made it; keys and stages are those of FORBIDDEN_KEYS and
+// FORBIDDEN_STAGES anywhere, join the first stage of JOIN_STAGES anywhere and joins whether there is one, write whether
+// the command is one of WRITE_COMMANDS. Throws AllowError for a shape that is refused whatever the
+// rules say.
+export function judgeCommand(document) {
+  const judged = judgeOne(document, false);
+  const [join] = keysFrom(document, JOIN_STAGES);
+  const listed = READ_COMMANDS.includes(judged.name) || WRITE_COMMANDS.includes(judged.name);
+  const [viewOn] = listed ? [] : keysFrom(document, VIEW_ON);
+  return {
+    ...judged,
+    view: judged.view ?? viewOn,
+    viewOfCreate: judged.view !== undefined,
+    write: WRITE_COMMANDS.includes(judged.name),
+    keys: keysFrom(document, FORBIDDEN_KEYS),
+    stages: keysFrom(document, FORBIDDEN_STAGES),
+    join,
+    joins: join !== undefined,
+  };
+}
+
+// The closed things of a judged command that the matching rule does not open, as one refusal { reason, short, needs? },
+// or null. target: { writes, joins }. named: one boolean per word, true when the rule names it. endings: the names
+// of the rule's endings +key:NAME. In order: a key, then a stage that no ending names; the command by commandRefusal;
+// a key of WRITING_KEYS without writes; a view and a join stage without joins. With nothing named, the refusal is the
+// one of every rule.
+export function closedRefusal(judged, { writes, joins }, named, endings) {
+  const key = judged.keys.find((name) => !endings.includes(name));
   if (key !== undefined) {
-    throw new AllowError(`the key ${key} is never allowed: it runs JavaScript on the server or writes to a collection`, 'forbidden key');
+    return { reason: `the key ${key} is not allowed here: it runs JavaScript on the server or writes to a collection, and ${NOT_NAMED}`, short: 'forbidden key' };
   }
-  const stage = keyFrom(document, FORBIDDEN_STAGES);
-  if (stage !== undefined) throw new AllowError(`the stage ${stage} is never allowed`, 'forbidden stage');
-  const judged = judgeOne(document, { writes, joins }, false);
-  const join = keyFrom(document, JOIN_STAGES);
-  if (join !== undefined && joins !== true) {
-    throw new AllowError(`the stage ${join} reads collections other than the one the rules see, and this target does not set "joins": true`, 'join stage');
+  const stage = judged.stages.find((name) => !endings.includes(name));
+  if (stage !== undefined) return { reason: `the stage ${stage} is not allowed here: ${NOT_NAMED}`, short: 'forbidden stage' };
+  const command = commandRefusal(judged.name, named[judged.at] === true, writes);
+  if (command !== null) return command;
+  const writing = judged.keys.find((name) => WRITING_KEYS.includes(name));
+  if (writing !== undefined && !writes) {
+    return { reason: `the key ${writing} writes to a collection, and this target does not allow writes`, short: 'forbidden key', needs: WRITES_NEEDED };
   }
-  return { ...judged, joins: join !== undefined };
+  if (judged.view !== undefined && joins !== true) {
+    return {
+      reason: `the key ${judged.view}${judged.viewOfCreate ? ' of create' : ''} makes a view that reads another collection than the one the rules see, and this target does not set "joins": true`,
+      short: 'view refused',
+      needs: JOINS_NEEDED,
+    };
+  }
+  if (judged.joins && joins !== true) {
+    return {
+      reason: `the stage ${judged.join} reads collections other than the one the rules see, and this target does not set "joins": true`,
+      short: 'join stage',
+      needs: JOINS_NEEDED,
+    };
+  }
+  return null;
 }
 
 const ownLimit = (value, most) => Number.isInteger(value) && value >= 1 && value <= most;
 
 // The bounds, set on the judged copy after the decision: find returns one batch of at most RESULT_LIMIT documents,
-// aggregate its first batch of at most RESULT_LIMIT, and the timed commands stop on the server just before the call's
-// time limit. The command inside explain is bounded the same way. Returns the same document.
+// aggregate its first batch of at most RESULT_LIMIT, getMore a batch of at most RESULT_LIMIT, and the timed commands
+// stop on the server just before the call's time limit. The command inside explain is bounded the same way. Any other
+// command is sent as it is. Returns the same document.
 export function boundCommand(document, timeoutMs) {
   const [name] = Object.keys(document);
   if (name === 'explain') boundCommand(document.explain, timeoutMs);
@@ -222,6 +280,7 @@ export function boundCommand(document, timeoutMs) {
     Object.assign(document, { limit, batchSize: limit, singleBatch: true });
   }
   if (name === 'aggregate') document.cursor = { batchSize: RESULT_LIMIT };
+  if (name === 'getMore' && !ownLimit(document.batchSize, RESULT_LIMIT)) document.batchSize = RESULT_LIMIT;
   if (TIMED_COMMANDS.includes(name)) {
     const most = Math.max(1, timeoutMs - 1000);
     if (!ownLimit(document.maxTimeMS, most - 1)) document.maxTimeMS = most;

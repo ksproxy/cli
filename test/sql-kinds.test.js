@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
-import postgres, { postgresRefusal, psqlInvocation } from '../src/kinds/postgres/index.js';
-import mysql, { clientFamily, mysqlInvocation, mysqlRefusal } from '../src/kinds/mysql/index.js';
+import postgres, { postgresFindings, psqlInvocation } from '../src/kinds/postgres/index.js';
+import mysql, { clientFamily, mysqlFindings, mysqlInvocation } from '../src/kinds/mysql/index.js';
 import { tlsFailure, writesData } from '../src/kinds/engines/sql-service.js';
-import { readStatement } from '../src/kinds/engines/sql.js';
+import { judgeFindings, readStatement } from '../src/kinds/engines/sql.js';
 import {
   KINDS, kindByFlag, kindByKey, kindByTool, secretFilesOf,
 } from '../src/kinds/index.js';
@@ -17,6 +17,10 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import { reviewRoute, toolDefinitions } from '../src/tools.js';
 import { agentMdText } from '../src/agent-md.js';
 import { MY_FIXED, PG_FIXED, TLS_TEXT } from './sql-fixed.js';
+
+// The refusal of the fixed list of a kind when no rule names a word.
+const postgresRefusal = (words) => judgeFindings(postgresFindings(words), []).refusal;
+const mysqlRefusal = (words) => judgeFindings(mysqlFindings(words), []).refusal;
 import { tempDir } from './temp.js';
 
 const fakePsql = fileURLToPath(new URL('./fixtures/fake-psql.js', import.meta.url));
@@ -63,14 +67,14 @@ test('psqlBin and mysqlBin: the override for tests, else the client name', () =>
 
 test('an entry is validated into a target, with read-only on, the default port and the default client', () => {
   assert.deepEqual(onePg({ description: 'd', review: undefined }), {
-    kind: 'postgres', name: 'shop', host: 'db.internal', port: 5432, database: 'shop', user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD', readOnly: true, tls: 'prefer', caFile: null, description: 'd', allow: ['select ...'],
+    kind: 'postgres', name: 'shop', host: 'db.internal', port: 5432, database: 'shop', user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD', readOnly: true, tls: 'prefer', caFile: null, description: 'd', allow: ['select ...'], block: [],
   });
   assert.equal(onePg({ port: undefined }).port, 5432);
   assert.equal(onePg({ readOnly: false }).readOnly, false);
   assert.equal(onePg({ readOnly: true }).readOnly, true);
   assert.deepEqual(onePg({ allow: undefined }).allow, []);
   assert.deepEqual(oneMy({}), {
-    kind: 'mysql', name: 'crm', host: 'crm-db.internal', port: 3306, database: 'crm', user: 'agent_ro', passwordEnv: 'CRM_DB_PASSWORD', readOnly: true, tls: 'prefer', caFile: null, client: 'mysql', description: '', allow: ['select ...'],
+    kind: 'mysql', name: 'crm', host: 'crm-db.internal', port: 3306, database: 'crm', user: 'agent_ro', passwordEnv: 'CRM_DB_PASSWORD', readOnly: true, tls: 'prefer', caFile: null, client: 'mysql', description: '', allow: ['select ...'], block: [],
   });
   assert.equal(oneMy({ client: 'mariadb' }).client, 'mariadb');
   assert.equal(onePg({ host: 'h'.repeat(253) }).host.length, 253);
@@ -107,8 +111,9 @@ test('every mistake in an entry is an inventory error; no value can become an op
   for (const value of ['psql', 5, '', null]) fails(oneMy, { client: value }, 'mysql "crm": client: must be "mysql" or "mariadb"');
 });
 
+// Rules that name no word that a fixed list tests: the rest, a regex that writes no word, and select.
 function decideAll(kind, rows, readOnly) {
-  const target = { allow: ['regex(.*)', 'select ...', ...rows.map(([text]) => `${text.split(/[\s(]/)[0].toLowerCase()} ...`)], readOnly };
+  const target = { allow: ['regex(.*)', 'regex(\\S+(?: \\S+)*)', '...', 'select ...'], readOnly };
   for (const [text, short] of rows) {
     const decision = kind.decide(target, text);
     assert.equal(decision.allowed, false, text);
@@ -118,7 +123,7 @@ function decideAll(kind, rows, readOnly) {
   }
 }
 
-test('the fixed refusals win over a "regex(.*)" rule and a "word ..." rule, in read-only and read-write mode', () => {
+test('the fixed refusals win over rules that name none of their words, in read-only and read-write mode', () => {
   for (const readOnly of [true, false]) {
     decideAll(postgres, PG_FIXED, readOnly);
     decideAll(mysql, MY_FIXED, readOnly);
@@ -126,14 +131,14 @@ test('the fixed refusals win over a "regex(.*)" rule and a "word ..." rule, in r
   assert.equal(postgresRefusal(readStatement("copy orders to 'x'", 'postgres')).reason, 'COPY with a file or a program reads or writes files, or runs a program, on the database server');
   assert.equal(postgresRefusal(readStatement('do x', 'postgres')).reason, '"do" runs code or acts on the server outside one query');
   assert.equal(postgresRefusal(readStatement('drop role x', 'postgres')).reason, '"drop" of this object can run code, change rights or reach outside the database');
-  assert.equal(postgresRefusal(readStatement('set role x', 'postgres')).reason, 'changing the role, the transaction or the read-only setting is not allowed');
+  assert.equal(postgresRefusal(readStatement('set role x', 'postgres')).reason, 'changing the role, the transaction or the read-only setting is not allowed: no rule of this target names it');
   assert.equal(postgresRefusal(readStatement('commit', 'postgres')).reason, '"commit" controls the transaction or a cursor; each statement runs on its own');
   assert.equal(postgresRefusal(readStatement("select pg_ls_dir('.')", 'postgres')).reason, 'the function pg_ls_dir reads or writes server files, runs SQL given as text, or acts on the server');
   assert.equal(mysqlRefusal(readStatement('load data infile x', 'mysql')).reason, 'LOAD DATA and LOAD XML read a file on the database server or on this machine');
   assert.equal(mysqlRefusal(readStatement('select 1 into outfile x', 'mysql')).reason, 'INTO OUTFILE, INTO DUMPFILE and DATA or INDEX DIRECTORY write files on the database server');
   assert.equal(mysqlRefusal(readStatement('flush logs', 'mysql')).reason, '"flush" acts on the server, its rights or its replication');
   assert.equal(mysqlRefusal(readStatement('xa start x', 'mysql')).reason, '"xa" controls the transaction or runs a prepared statement; each statement runs on its own');
-  assert.equal(mysqlRefusal(readStatement('set global x = 1', 'mysql')).reason, 'changing a global setting, a password, the transaction or the read-only setting is not allowed');
+  assert.equal(mysqlRefusal(readStatement('set global x = 1', 'mysql')).reason, 'changing a global setting, a password, the transaction or the read-only setting is not allowed: no rule of this target names it');
   assert.equal(mysqlRefusal(readStatement('create user x', 'mysql')).reason, '"create" of this object can run code, change rights or change the server');
   assert.equal(mysqlRefusal(readStatement("select load_file('x')", 'mysql')).reason, 'the function load_file reads server files or runs a program');
   assert.equal(postgresRefusal(readStatement('select cron.schedule(1)', 'postgres')).reason, 'the function cron.schedule reads or writes server files, runs SQL given as text, or acts on the server');
@@ -175,7 +180,11 @@ test('read-only is on unless the target says readOnly false: the writing first w
     const refused = kind.decide({ allow: ['regex(.*)'], readOnly: true }, text);
     if (refused.short !== 'server command') {
       assert.deepEqual(refused, {
-        allowed: false, reason: `"${readStatement(text, dialect)[0]}" can change data or the schema, and this target is read-only`, short: 'read-only target',
+        allowed: false,
+        reason: `"${readStatement(text, dialect)[0]}" can change data or the schema, and this target is read-only`,
+        short: 'read-only target',
+        needs: 'set "readOnly": false on the target',
+        argv: readStatement(text, dialect),
       }, text);
       assert.equal(kind.decide({ allow: ['regex(.*)'], readOnly: false }, text).allowed, true, text);
       assert.equal(kind.decide({ allow: ['regex(.*)'] }, text).allowed, false, `${text}: read-only when the field is absent`);

@@ -111,7 +111,7 @@ test('hardRefusal refuses what the spec forbids', () => {
     [['get', 'a\nb'], [], 'single-line'],
     [['-n', 'web', 'exec', 'pod'], [], 'verb first'],
     [['get', 'pods', '-ojson'], [], 'separately'],
-    [['get', 'pods', '-As', 'http://x'], [], 'separately'],
+    [['get', 'pods', '-As', 'http://x'], [], 'the flag -s chooses where the call goes'],
     [['get', 'pods', '--kubeconfig', '/x'], [], '--kubeconfig'],
     [['get', 'pods', '--kubeconfig=/x'], [], '--kubeconfig'],
     [['get', 'pods', '--context', 'admin'], [], '--context'],
@@ -182,7 +182,7 @@ test('hardRefusal v2 refuses every row of the allowlist table', () => {
     [['create', '-n', 'kube-system', 'token', 'default'], 'create token'],
     [['cluster-info', 'dump'], 'dump'],
     [['auth', 'reconcile', '-f', '/x'], 'auth can-i'],
-    [['get', 'pods', '--', '-o', 'yaml'], 'bare'],
+    [['get', 'pods', '--', '-o', 'yaml'], 'after a word that is not a flag'],
     [['get', 'secrets '], 'secret'],
     [['get', 'pods', '\u001b[2K'], 'control characters'],
     [['get', ''], 'non-empty'],
@@ -481,10 +481,11 @@ test('hardRefusalDetail gives a short reason for every refusal row', () => {
 });
 
 test('hardRefusal keeps its exact long reasons', () => {
-  assert.equal(hardRefusal(['get', 'secrets'], []), 'secret resources are never allowed');
-  assert.equal(hardRefusal(['exec', 'pod'], []), 'the "exec" command is not available through this proxy');
-  assert.equal(hardRefusal(['get', 'pods', '--context', 'x'], []), 'the flag --context is not available through this proxy');
-  assert.equal(hardRefusal(['create', 'token', 'a'], []), '"create token" is never allowed: it would hand out a credential');
+  assert.equal(hardRefusal(['get', 'secrets'], []), 'a secret resource is not allowed here: no rule of this target names it');
+  assert.equal(hardRefusal(['exec', 'pod'], []), 'the "exec" command is not allowed here: no rule of this target names it');
+  assert.equal(hardRefusal(['get', 'pods', '--context', 'x'], []), 'the flag --context is set by ksproxy for this target and cannot be given');
+  assert.equal(hardRefusal(['get', 'pods', '--as', 'x'], []), 'the flag --as is not allowed here: no rule of this target names it');
+  assert.equal(hardRefusal(['create', 'token', 'a'], []), '"create token" is not allowed here: it would hand out a credential, and no rule of this target names it');
   assert.equal(hardRefusal(['apply', '-f'], ['/tmp']), 'the flag -f needs a path');
   assert.equal(
     hardRefusal(['apply', '-f', '-'], ['/tmp']),

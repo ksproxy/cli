@@ -5,8 +5,9 @@ import path from 'node:path';
 import { main } from '../src/cli.js';
 import { NO_CERTIFICATE_WHY } from '../src/start.js';
 import { callTool } from '../src/tools.js';
+import { CAPITALS_WARNING } from '../src/kinds/engines/sql.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  alive, cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import {
   FIXED, SQLITE3_KEY, STATE_KEY, CONFIG_KEY, VERSION_ARGS, steering, writeWrapper,
@@ -107,7 +108,7 @@ test('start opens a file here and a file on a server; each call gives the statem
     const before = w.server.calls().length;
     const refused = await callTool('sqlite_query', { target: 'there', query: 'select 1\n.shell id' }, w.env);
     assert.equal(refused.isError, true);
-    assert.equal(refused.text, 'REFUSED (sqlite there): a line that starts with "." is a command of the sqlite3 client, not SQL');
+    assert.equal(refused.text, 'REFUSED (sqlite there): a line that starts with "." is a command of the sqlite3 client, which is one line: a statement that holds one may hold no other line');
     assert.equal(w.server.calls().length, before);
     const write = await callTool('sqlite_query', { target: 'here', query: 'delete from orders' }, w.env);
     assert.equal(write.text, 'REFUSED (sqlite here): "delete" can change data or the schema, and this target is read-only');
@@ -122,6 +123,42 @@ test('start opens a file here and a file on a server; each call gives the statem
   } finally {
     await stopWith(run);
   }
+  await noChildLeft(w);
+});
+
+test('block: a blocked statement stops in a call here and on a server and in ksproxy check, and sqlite3 never runs for it', async () => {
+  const block = ['delete ...', 'regex(.*secret.*)'];
+  // On the server, a third rule with capitals, which blocks no bare word: start and check warn for it.
+  const w = await sqliteWorld((world) => [{ name: 'here', file: world.file, allow: [...ALLOW, 'delete ...'], readOnly: false, block }, there({ block: [...block, 'regex(.*DROP.*)'] })]);
+  const blockedText = (n) => `blocked for this target by the rule block[${n}]: ${block[n]}`;
+  const check = async (name, statement) => {
+    const proc = fakeProcess();
+    const code = await main(['check', 'sqlite', name, statement], w.env, { process: proc });
+    // The last warning line: allow[2] is a wide pattern on both targets.
+    return [code, proc.stdout.text.trim(), proc.stderr.text.trim().split('\n').at(-1)];
+  };
+  assert.deepEqual(await check('here', 'delete from orders'), [1, `REFUSED: ${blockedText(0)}`, 'WARNING: sqlite "here": allow[3]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(await check('there', "select 'secret'"), [1, `REFUSED: ${blockedText(1)}`, `WARNING: sqlite "there": block[2]: ${CAPITALS_WARNING}`]);
+  assert.deepEqual((await check('there', 'select 1')).slice(0, 2), [0, 'ALLOWED by rule: select 1']);
+  const run = launch(w, { all: true });
+  await ready(run);
+  try {
+    assert.match(run.proc.stderr.text, new RegExp(`there +WARN +block\\[2\\]: ${escaped(CAPITALS_WARNING)}\n`));
+    const here = w.here.calls().length;
+    const server = w.server.calls().length;
+    for (const [name, query, n] of [['here', 'DELETE FROM orders', 0], ['here', "select 'secret'", 1], ['there', 'delete from orders', 0], ['there', 'select secret from t', 1]]) {
+      const answer = await callTool('sqlite_query', { target: name, query }, w.env);
+      assert.deepEqual(answer, { text: `REFUSED (sqlite ${name}): ${blockedText(n)}`, isError: true }, query);
+    }
+    assert.equal(w.here.calls().length, here, 'sqlite3 did not run here');
+    assert.equal(w.server.calls().length, server, 'sqlite3 did not run on the server');
+    const notes = fs.readFileSync(path.join(w.sessionDir, 'AGENT.md'), 'utf8');
+    assert.equal(notes.split('- Blocked statements: delete ...; regex(.*secret.*) (refused whatever is allowed, and never sent to a reviewer)').length, 2);
+    assert.equal(notes.split('- Blocked statements: delete ...; regex(.*secret.*); regex(.*DROP.*) (refused whatever is allowed, and never sent to a reviewer)').length, 2);
+  } finally {
+    await stopWith(run);
+  }
+  assert.deepEqual(auditEntries(w).filter((e) => e.event === 'call').map((e) => e.short), ['blocked', 'blocked', 'blocked', 'blocked']);
   await noChildLeft(w);
 });
 

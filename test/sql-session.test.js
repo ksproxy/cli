@@ -300,6 +300,48 @@ test('ksproxy check: the warning for a bare star, the verdict, the fixed refusal
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+test('block: a blocked statement stops in a call of a session and in ksproxy check, never starts a client and never reaches the reviewer', async () => {
+  const reviewer = await provider();
+  const block = ['delete ...', 'regex(.*secret.*)'];
+  const world = await sqlWorld({
+    reviewer,
+    postgres: [pgTarget({
+      readOnly: false, allow: ['regex(.*)'], block, review: { reviewer: 'r1', policy: 'reads only' },
+    })],
+    mysql: [myTarget({ readOnly: false, allow: ['select ...', 'delete ...'], block })],
+  });
+  const check = (...words) => cli(['check', ...words], world.env);
+  const blockedText = (n) => `blocked for this target by the rule block[${n}]: ${block[n]}`;
+  assert.deepEqual(await check('pg', 'shop', 'delete', 'from', 'orders'), {
+    code: 1, stdout: `REFUSED: ${blockedText(0)}\n`, stderr: `WARNING: postgres "shop": allow[0]: ${WIDE}\n`,
+  });
+  assert.deepEqual(await check('mysql', 'crm', 'select', 'secret', 'from', 't'), { code: 1, stdout: `REFUSED: ${blockedText(1)}\n`, stderr: 'WARNING: mysql "crm": allow[1]: this rule never allows anything: block[0] blocks every command it matches\n' });
+  assert.equal((await check('mysql', 'crm', 'select', '1')).stdout, 'ALLOWED by rule: select ...\n');
+
+  const run = launch(world, { pg: ['shop'], mysql: ['crm'] });
+  await ready(run);
+  assert.match(run.proc.stderr.text, /my +crm +WARN +allow\[1\]: this rule never allows anything: block\[0\] blocks every command it matches\n/);
+  const atOpen = world.starts().length;
+  for (const [tool, name, query, n] of [
+    ['postgres_query', 'shop', 'DELETE FROM orders', 0], ['postgres_query', 'shop', "select 'top secret'", 1],
+    ['mysql_query', 'crm', 'delete from t', 0], ['mysql_query', 'crm', 'select secret from t', 1],
+  ]) {
+    const reply = await callTool(tool, { target: name, query }, world.agentEnv);
+    assert.deepEqual(reply, { text: `REFUSED (${tool.split('_')[0]} ${name}): ${blockedText(n)}`, isError: true }, query);
+  }
+  assert.equal(world.starts().length, atOpen, 'no blocked statement started a client');
+  assert.equal(reviewer.asked.length, 0);
+  // A statement that no block rule matches runs as before.
+  assert.equal((await callTool('postgres_query', { target: 'shop', query: 'select 1' }, world.agentEnv)).isError, false);
+  const listed = JSON.parse((await callTool('list_targets', {}, world.agentEnv)).text);
+  assert.deepEqual(JSON.stringify(listed).includes('"block":["delete ...","regex(.*secret.*)"]'), true);
+  const notes = fs.readFileSync(path.join(world.sessionDir, 'AGENT.md'), 'utf8');
+  assert.equal(notes.match(/- Blocked statements: delete \.\.\.; regex\(\.\*secret\.\*\) \(refused whatever is allowed, and never sent to a reviewer\)/g).length, 2);
+  assert.equal(await stopWith(run), 0);
+  const refused = auditOf(world).filter((e) => e.event === 'call' && e.decision === 'refused');
+  assert.deepEqual(refused.map((e) => e.short), ['blocked', 'blocked', 'blocked', 'blocked']);
+});
+
 test('a TLS check that fails skips the target at start and fails it in doctor, with the reason and the way out; local targets cannot reach caFile', async () => {
   const caDir = fs.realpathSync(tempDir('ks-sqlca-'));
   const ca = path.join(caDir, 'db-ca.pem');

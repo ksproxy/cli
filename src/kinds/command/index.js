@@ -1,18 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  decide, describeAllow, isRegexRule, matchRuleDetail, regexSource, tokenizeSshCommand,
+  LOOKAROUNDS, allowWarnings, decideNamed, describeAllow, isRegexRule, matchNamed, plainWordsRefusal, regexSource, splitCommand,
+  writtenInPattern,
 } from '../../allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable, isObject,
+  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject,
 } from '../../checks.js';
 import { configDir, expandHome, rootStateDir, stateDir } from '../../paths.js';
 import { clip } from '../../text.js';
 import { REVIEWED } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
+import { neverBlocksText, ruleWords } from './block-words.js';
 
-const COMMAND_KEYS = ['name', 'program', 'args', 'env', 'description', 'allow', 'review'];
+const COMMAND_KEYS = ['name', 'program', 'args', 'env', 'description', 'allow', 'block', 'review'];
 const PROGRAM_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_.+-]*$/;
 const MAX_PROGRAM_BYTES = 1024;
 const MAX_ARGS = 50;
@@ -21,7 +24,7 @@ const MAX_ENV = 50;
 const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
 export const LOADER_PREFIXES = ['LD_', 'DYLD_'];
 const HOME_PREFIX = '~/';
-const LOOKAROUNDS = ['(?=', '(?!', '(?<=', '(?<!'];
+export const PLAIN_WORDS = 'A command is plain words only: letters, digits and `_ @ % + = : , . / -`, and the first word does not start with `-`. A word that a rule writes out may hold other characters, but not a control character. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it.';
 
 // A leading ~/ is the user's home; any other text is kept as written.
 const withHome = (text) => (text.startsWith(HOME_PREFIX) ? expandHome(text) : text);
@@ -136,71 +139,67 @@ export function resolveProgram(program, env) {
   return { program: found };
 }
 
-// A quantifier that allows zero times: "?", "*", or a brace whose least count is 0 ({0}, {0,3}, {0,}).
-const ZERO_TIMES = /^(?:[?*]|\{0+(?:,\d*)?\})/;
-
-// The spans [open, close] of the groups that a quantifier allows zero times, found outside escapes and character
-// classes. The rule compiled, so every ")" here closes a group. A word inside one may be skipped by the match, so the pattern does not write it.
-function skippableGroups(source) {
-  const open = [];
-  const spans = [];
-  let i = 0;
-  while (i < source.length) {
-    const ch = source[i];
-    if (ch === '\\') {
-      i += 2;
-    } else if (ch === '[') {
-      i += 1;
-      while (i < source.length && source[i] !== ']') i += source[i] === '\\' ? 2 : 1;
-      i += 1;
-    } else {
-      if (ch === '(') open.push(i);
-      if (ch === ')') {
-        const start = open.pop();
-        if (ZERO_TIMES.test(source.slice(i + 1))) spans.push([start, i]);
-      }
-      i += 1;
-    }
-  }
-  return spans;
+// The warnings of the block rules that surely never match, or that start with the program name: the words of a command
+// come after the program and its fixed arguments. A rule of allow that starts with the same word shows that the program takes
+// it as a word of its own, so then there is no warning.
+function neverBlocks(target) {
+  const names = [target.program, path.basename(target.program)];
+  const written = new Set(target.allow.filter((rule) => !isRegexRule(rule)).map((rule) => ruleWords(rule)[0]));
+  return (target.block ?? []).flatMap((rule, i) => {
+    const [first] = ruleWords(rule);
+    const program = !isRegexRule(rule) && names.includes(first) && !written.has(first);
+    const text = neverBlocksText(rule) ?? (program
+      ? `the first word of this rule is "${first}", the name of the program: the words of a command come after the program and its fixed arguments, so this rule only sees a command whose first word is "${first}"`
+      : null);
+    return text === null ? [] : [`block[${i}]: ${text}`];
+  });
 }
 
-// A word that starts with "-" is allowed by a regex rule only when the pattern holds it as a whole word: at the
-// start or after a space, "(", "(?:", "|" or "^", and at the end or before a space, ")", "|" or "$"; and not inside a
-// group that a quantifier allows zero times ("?", "*", {0}, {0,n}).
-function writtenInPattern(word, source) {
-  const skippable = skippableGroups(source);
-  for (let at = source.indexOf(word); at !== -1; at = source.indexOf(word, at + 1)) {
-    if (skippable.some(([start, end]) => start < at && at < end)) continue;
-    const before = source[at - 1] ?? '';
-    const after = source[at + word.length] ?? '';
-    const opens = ['', ' ', '(', '|', '^'].includes(before) || source.slice(at - 3, at) === '(?:';
-    if (opens && ['', ' ', ')', '|', '$'].includes(after)) return true;
-  }
-  return false;
-}
-
-// One rule against the words: a wildcard never matches a word that starts with "-", and a regex rule allows such a
-// word only when it writes it.
-export function matchCommandRule(words, rule) {
-  const detail = matchRuleDetail(words, rule);
-  if (detail === null) return false;
-  if (detail.regex) return words.every((word) => !word.startsWith('-') || writtenInPattern(word, regexSource(rule)));
-  return detail.rest.every((word) => !word.startsWith('-'));
-}
+const blockIndex = (warning) => Number(/^block\[(\d+)\]/.exec(warning)[1]);
 
 function decideCommand(target, input) {
   let words;
   try {
-    words = tokenizeSshCommand(input);
+    words = splitCommand(input);
   } catch (err) {
     return { allowed: false, reason: err.message, short: err.short };
   }
-  const repeated = words.find((word) => word.startsWith('-') && target.args.includes(word));
-  if (repeated !== undefined) {
-    return { allowed: false, reason: `"${repeated}" repeats an option the user fixed for this target`, short: 'repeats a fixed option' };
+  // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
+  const blocked = blockRefusal(words, target.block);
+  if (blocked !== null) return blocked;
+  const check = (args, named) => plainWordsRefusal(args, named) ?? repeatedRefusal(target, args, named);
+  return withArgv(decideNamed(words, target.allow, check, matchNamedFlags), words);
+}
+
+// What one rule names of the words by its way number way, or null. A way of matchNamed counts when every word that
+// starts with "-" is named by it or, for a regex rule, written whole in the pattern (writtenInPattern, the test of main);
+// way N is the N-th way that counts. The vector is the one of matchNamed, so a check that main made whatever the rules
+// opens only for a word that the way names. A wildcard never takes a flag.
+export function matchNamedFlags(words, rule, way = 0) {
+  // A word rule needs no text test: * and ... never take a word that starts with "-", so such a word that it
+  // matched is one of its literal words, which matchNamed names.
+  const source = isRegexRule(rule) ? regexSource(rule) : null;
+  const written = (word) => source !== null && writtenInPattern(word, source);
+  let found = -1;
+  for (let k = 0, named = matchNamed(words, rule, 0); named !== null; k += 1, named = matchNamed(words, rule, k)) {
+    if (words.every((word, i) => !word.startsWith('-') || named[i] || written(word))) {
+      found += 1;
+      if (found === way) return named;
+    }
   }
-  return { ...decide(words, target.allow, matchCommandRule), argv: words };
+  return null;
+}
+
+// A word that starts with "-", equals one of the fixed arguments and is not named: null, or the refusal.
+function repeatedRefusal(target, words, named) {
+  const repeated = words.find((word, i) => !named[i] && word.startsWith('-') && target.args.includes(word));
+  if (repeated === undefined) return null;
+  return { reason: `"${repeated}" repeats an option the user fixed for this target: no rule of this target names it`, short: 'repeats a fixed option' };
+}
+
+// The decision with the words as argv when it is allowed or goes to the reviewer; a fixed refusal is given as it is.
+export function withArgv(decision, words) {
+  return decision.allowed || decision.unmatched ? { ...decision, argv: words } : decision;
 }
 
 function envText(env) {
@@ -235,6 +234,7 @@ export default {
     const args = checkArgs(entry.args, where);
     const env = checkEnv(entry.env, where);
     const allow = checkCommandAllow(entry, where);
+    const block = checkBlock(entry, where);
     return {
       kind: 'command',
       name: entry.name,
@@ -243,6 +243,7 @@ export default {
       env,
       description: entry.description ?? '',
       allow,
+      block,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
@@ -275,6 +276,7 @@ export default {
       name: target.name,
       description: target.description,
       allow: target.allow,
+      ...(target.block?.length > 0 ? { block: target.block } : {}),
       program: opened.program,
       args: target.args,
       env: target.env,
@@ -295,6 +297,16 @@ export default {
       program: target.program, fixedArgs: target.args, words: decision.argv, env, childEnv, timeoutMs, maxBytes, signal,
     });
   },
+  // The warnings of start and check: a slow pattern of allow; then the warnings of the block list, in this order: a slow or never
+  // matching block rule, a block rule that starts with the program name, the warnings of allow, an allow rule that a block rule
+  // makes dead.
+  ruleWarnings(target) {
+    const block = blockWarnings(target.allow, target.block);
+    const slow = block.filter((warning) => warning.startsWith('block['));
+    const dead = block.filter((warning) => !warning.startsWith('block['));
+    const first = [...slow, ...neverBlocks(target)].sort((a, b) => blockIndex(a) - blockIndex(b));
+    return [...first, ...allowWarnings(target.allow), ...dead];
+  },
   forCheck(target, { env }) {
     const resolved = resolveProgram(target.program, env);
     return resolved.error === undefined ? { target: { ...target, program: resolved.program } } : { refusal: resolved.error };
@@ -307,8 +319,9 @@ export default {
       '',
       `- Tool: \`command_exec\` with \`target: "${target.name}"\`. The user fixed the program and its first arguments; give only the words that follow them.`,
       `- Allowed commands: ${describeAllow(target.allow)}`,
-      '- A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it.',
-      '- `*` in a rule matches exactly one word and `...` any number of words, never a word that starts with `-`: a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches. A word that repeats one of the options the user fixed is refused.',
+      ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+      `- ${PLAIN_WORDS}`,
+      '- `*` in a rule matches exactly one word and `...` any number of words, never a word that starts with `-`: a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches. A word that repeats one of the options the user fixed is refused, unless a rule writes it.',
       '- The program runs in an empty folder of its own, removed afterwards, with a small environment. Its output stops at the output limit.',
       '- ksproxy does not know what this program does: the rules only say which words may be passed. Do not look for words that make it read files or start other programs.',
     ];

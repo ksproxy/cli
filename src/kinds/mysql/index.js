@@ -4,7 +4,7 @@ import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
 import {
-  calledFunction, hasPair, headWords, plainName,
+  MYSQL_CLIENT_WORDS, calledFunctions, headWords, pairsAt, plainName, withFirst,
 } from '../engines/sql.js';
 
 const TUNNEL_VERIFY = '"tls": "verify" cannot be used through a tunnel, because the MySQL and MariaDB clients check the certificate\'s name against the address they connect to, which is 127.0.0.1 there; write "tls": "prefer" instead and leave out "caFile", which only "verify" uses';
@@ -34,39 +34,56 @@ const WAIT_FUNCTIONS = [
   'source_pos_wait', 'wait_for_executed_gtid_set', 'wait_until_sql_thread_after_gtids',
 ];
 
-// The refusal no rule, regex rule, reviewer or check can override, or null.
-export function mysqlRefusal(words) {
+// LOAD DATA or LOAD XML: LOAD, DATA or XML, and the word LOCAL when it comes before INFILE, where the grammar puts it
+// (LOAD DATA [LOW_PRIORITY | CONCURRENT] LOCAL INFILE); localFile says that the client reads a file of this machine.
+function loadFinding(words) {
   const [first, second] = words;
-  if (first === 'load' && (second === 'data' || second === 'xml')) {
-    return { reason: 'LOAD DATA and LOAD XML read a file on the database server or on this machine', short: 'load data' };
-  }
-  if (hasPair(words, ['into'], ['outfile', 'dumpfile']) || hasPair(words, ['data', 'index'], ['directory'])) {
-    return { reason: 'INTO OUTFILE, INTO DUMPFILE and DATA or INDEX DIRECTORY write files on the database server', short: 'server file' };
-  }
-  if (SERVER_COMMANDS.includes(first)) {
-    return { reason: `"${first}" acts on the server, its rights or its replication`, short: 'server command' };
-  }
-  if (TRANSACTION_WORDS.includes(first)) {
-    return { reason: `"${first}" controls the transaction or runs a prepared statement; each statement runs on its own`, short: 'transaction control' };
-  }
-  if (first === 'set' && words.some((word) => SETTING_WORDS.includes(plainName(word)))) {
-    return { reason: 'changing a global setting, a password, the transaction or the read-only setting is not allowed', short: 'server setting' };
-  }
-  if (OBJECT_VERBS.includes(first) && headWords(words).some((word) => SERVER_OBJECTS.includes(word))) {
-    return { reason: `"${first}" of this object can run code, change rights or change the server`, short: 'server object' };
-  }
-  const called = calledFunction(words, SERVER_FUNCTIONS, []);
-  if (called !== undefined) {
-    return { reason: `the function ${called} reads server files or runs a program`, short: 'server function' };
-  }
-  const waiting = calledFunction(words, WAIT_FUNCTIONS, []);
-  if (waiting !== undefined) {
-    return {
-      reason: `the function ${waiting} waits, repeats work or takes a lock on the server, and the time limit may not stop it there`,
-      short: 'waiting function',
-    };
-  }
-  return null;
+  if (first !== 'load' || (second !== 'data' && second !== 'xml')) return [];
+  const local = [2, 3].find((i) => words[i] === 'local');
+  return [{
+    at: local === undefined ? [0, 1] : [0, 1, local],
+    reason: 'LOAD DATA and LOAD XML read a file on the database server or on this machine',
+    short: 'load data',
+    ...(local === undefined ? {} : { localFile: true }),
+  }];
+}
+
+// What the fixed lists find in the words, in their order (judgeFindings): a first word of the mysql client (the reader
+// lets a statement that starts with one through only when it is one line), LOAD DATA,
+// INTO OUTFILE or DUMPFILE and DATA or INDEX DIRECTORY (both words), a first word that acts on the server or controls
+// the transaction, SET of a global setting, a password, the transaction or read-only (SET and the word), CREATE, ALTER,
+// DROP or RENAME of a server object (the verb and the object word), and each call of a function that reads files or
+// runs a program, then each that waits, repeats work or locks.
+export function mysqlFindings(words) {
+  const [first] = words;
+  const serverFile = 'INTO OUTFILE, INTO DUMPFILE and DATA or INDEX DIRECTORY write files on the database server';
+  return [
+    ...(MYSQL_CLIENT_WORDS.includes(first) ? [{ at: [0], reason: `"${first}" is a command of the mysql client, not SQL`, short: 'client command' }] : []),
+    ...loadFinding(words),
+    ...[...pairsAt(words, ['into'], ['outfile', 'dumpfile']), ...pairsAt(words, ['data', 'index'], ['directory'])]
+      .map((at) => ({ at, reason: serverFile, short: 'server file' })),
+    ...(SERVER_COMMANDS.includes(first) ? [{ at: [0], reason: `"${first}" acts on the server, its rights or its replication`, short: 'server command' }] : []),
+    ...(TRANSACTION_WORDS.includes(first)
+      ? [{ at: [0], reason: `"${first}" controls the transaction or runs a prepared statement; each statement runs on its own`, short: 'transaction control' }] : []),
+    ...(first === 'set' ? withFirst(words, (word) => SETTING_WORDS.includes(plainName(word))) : []).map((at) => ({
+      at, reason: 'changing a global setting, a password, the transaction or the read-only setting is not allowed: no rule of this target names it', short: 'server setting',
+    })),
+    ...(OBJECT_VERBS.includes(first) ? withFirst(headWords(words), (word) => SERVER_OBJECTS.includes(word)) : [])
+      .map((at) => ({ at, reason: `"${first}" of this object can run code, change rights or change the server`, short: 'server object' })),
+    ...calledFunctions(words, SERVER_FUNCTIONS, []).map(({ name, at }) => ({
+      at, reason: `the function ${name} reads server files or runs a program`, short: 'server function',
+    })),
+    ...calledFunctions(words, WAIT_FUNCTIONS, []).map(({ name, at }) => ({
+      at, reason: `the function ${name} waits, repeats work or takes a lock on the server, and the time limit may not stop it there`, short: 'waiting function',
+    })),
+  ];
+}
+
+
+// What a call needs at its run: the client may read a file of this machine only when the rule that allowed the call
+// passed LOAD DATA with the word LOCAL.
+export function mysqlRunOf(passed) {
+  return passed.some((finding) => finding.localFile === true) ? { localInfile: true } : {};
 }
 
 // Both clients check the certificate's name against --host, which is the loopback address through a tunnel, so verify
@@ -126,12 +143,15 @@ function tlsArgs(target, caBundle) {
 // utf8mb4 keeps the client from reading a backtick as part of a multi-byte character of the machine's locale; the
 // login file named inside the empty working folder does not exist, so no stored login replaces the password.
 // Through a tunnel the client connects to the tunnel's loopback address and port over TCP, never a socket. caBundle is
-// the bundle of the extra CAs, or null, for tlsArgs.
-export function mysqlInvocation(target, statement, { password, tunnel, caBundle }) {
+// the bundle of the extra CAs, or null, for tlsArgs. The client reads no file of this machine for LOAD DATA LOCAL
+// (--local-infile=0), but in the run of a call whose decision said localInfile (mysqlRunOf).
+export function mysqlInvocation(target, statement, {
+  password, tunnel, caBundle, run = {},
+}) {
   const init = [`SET SESSION sql_select_limit=${ROW_LIMIT}`, ...(target.readOnly === false ? [] : ['SET SESSION TRANSACTION READ ONLY'])];
   return {
     fixedArgs: [
-      '--no-defaults', '--batch', '--quick', '--default-character-set=utf8mb4', '--local-infile=0', '--connect-timeout=10',
+      '--no-defaults', '--batch', '--quick', '--default-character-set=utf8mb4', `--local-infile=${run.localInfile === true ? 1 : 0}`, '--connect-timeout=10',
       ...(tunnel === undefined
         ? [`--host=${target.host}`, `--port=${target.port}`]
         : [`--host=${tunnel.host}`, `--port=${tunnel.port}`, '--protocol=TCP']),
@@ -179,7 +199,8 @@ export default sqlServiceKind({
   }],
   extraKeys: ['client'],
   extra: checkClient,
-  fixedRefusal: mysqlRefusal,
+  findings: mysqlFindings,
+  runOf: mysqlRunOf,
   program: (target, env) => mysqlBin(env, target.client),
   invocation: mysqlInvocation,
   printedForms: batchForms,
@@ -187,7 +208,7 @@ export default sqlServiceKind({
   tunnelProblem: mysqlTunnelProblem,
   notes: [
     '- Double quotes make a string here; quote a name with backticks. A backslash is refused inside a string too, and `#` starts a comment.',
-    `- At most ${ROW_LIMIT} rows per result. Never allowed, whatever the rules: LOAD DATA, INTO OUTFILE and INTO DUMPFILE, commands of the mysql client, server commands, global settings, users and other server objects, transaction control, LOAD_FILE, and SLEEP, BENCHMARK and the lock and wait functions. The time limit stops the client; the server may go on with the statement until it ends.`,
+    `- At most ${ROW_LIMIT} rows per result. LOAD DATA, INTO OUTFILE and INTO DUMPFILE, commands of the mysql client, server commands, global settings, users and other server objects, transaction control, LOAD_FILE, and SLEEP, BENCHMARK and the lock and wait functions: refused unless a rule of this target writes out the word that does it; a word that \`*\` or \`...\` matched, or a part of a regex that is not written out, does not count. The time limit stops the client; the server may go on with the statement until it ends.`,
   ],
   tool: { name: 'mysql_query' },
 });

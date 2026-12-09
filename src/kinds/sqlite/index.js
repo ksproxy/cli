@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { decide, describeAllow } from '../../allowlist.js';
+import { describeAllow } from '../../allowlist.js';
 import { InventoryError, checkKeys, checkReview } from '../../checks.js';
 import { sqlite3Bin } from '../../paths.js';
 import { REVIEWED } from '../shared.js';
@@ -9,9 +9,12 @@ import {
 } from '../local/folder.js';
 import { runClient } from '../engines/command.js';
 import { DOCTOR_MAX_BYTES, shown, stopped } from '../engines/doctor.js';
-import { checkReadOnly, checkSqlAllow, writesData } from '../engines/sql-service.js';
 import {
-  calledFunction, matchStatementRule, plainName, readStatement, sqlRuleWarnings,
+  blockRuleWarnings, blockedLine, blockedStatement, checkReadOnly, checkSqlAllow, checkSqlBlock, decideStatement,
+  statementFieldWarnings, writesData,
+} from '../engines/sql-service.js';
+import {
+  LINE_ENDS, calledFunction, calledFunctions, plainName, readStatement, sqlRuleWarnings, wordStarts,
 } from '../engines/sql.js';
 
 // The sqlite kind: a SQLite database file, on this machine or on the last server of a route (tunnelRuns), read by the
@@ -22,7 +25,7 @@ const KEY = 'sqlite';
 const DIALECT = 'sqlite';
 const NOUN = 'sqlite target';
 const TOOL = 'sqlite_query';
-const KEYS = ['name', 'file', 'readOnly', 'description', 'allow', 'review'];
+const KEYS = ['name', 'file', 'readOnly', 'description', 'allow', 'block', 'review'];
 // An absolute path of plain characters: each shell on the way to a server reads it as it is written.
 const FILE = /^\/[A-Za-z0-9_./-]*$/;
 export const FIXED_ARGS = ['-init', '/dev/null', '-safe', '-bail', '-batch'];
@@ -38,8 +41,11 @@ const CHECK = 'select 1';
 const VERSION = /^(\d+)\.(\d+)(?:\.\d+)*(?=\s|$)/;
 // The exit code of a shell that did not find the program.
 const NOT_FOUND = 127;
-const LINES = /[\r\n]/;
-const DOT_LINE = /^[ \t]*\./;
+// The "." that starts a line, after blanks: the dot of a command of the sqlite3 client.
+const DOT_AT = /(?:^|[\r\n])[ \t]*\./g;
+const DOT_LINE = /(?:^|[\r\n])[ \t]*\./;
+// A command of the sqlite3 client is one line; a statement with one and a second line is refused for every rule.
+export const DOT_COMMAND_LINE = 'a line that starts with "." is a command of the sqlite3 client, which is one line: a statement that holds one may hold no other line';
 // Functions of sqlite3 without a table form that read or write files, run a program or load code, refused when
 // called. -safe blocks them too.
 export const FILE_FUNCTIONS = ['load_extension', 'readfile', 'writefile', 'edit', 'fts3_tokenizer', 'zipfile_cds', 'realpath'];
@@ -77,14 +83,16 @@ export function checkFile(value, where) {
 }
 
 // The arguments of sqlite3 after its name: the fixed words, -readonly unless the target says "readOnly": false, then
-// the file. Nothing else: the statement is the input.
-export function sqliteArgs(target) {
-  return [...FIXED_ARGS, ...(target.readOnly === false ? [] : ['-readonly']), target.file];
+// the file. Nothing else: the statement is the input. run is what the decision of the call said its run needs: with
+// withoutSafe the fixed words leave out -safe.
+export function sqliteArgs(target, run = {}) {
+  const fixed = run.withoutSafe === true ? FIXED_ARGS.filter((arg) => arg !== '-safe') : FIXED_ARGS;
+  return [...fixed, ...(target.readOnly === false ? [] : ['-readonly']), target.file];
 }
 
 // The words of a run on a server: sqlite3, then its arguments. Each comes from the kind or the inventory.
-export function remoteWords(target) {
-  return [REMOTE_PROGRAM, ...sqliteArgs(target)];
+export function remoteWords(target, run = {}) {
+  return [REMOTE_PROGRAM, ...sqliteArgs(target, run)];
 }
 
 // The name a word gives, in lower case, without its quotes of any kind: also single quotes, since sqlite takes a string
@@ -93,38 +101,52 @@ function nameIn(word) {
   return word.startsWith("'") ? word.slice(1, -1).replaceAll("''", "'").toLowerCase() : plainName(word);
 }
 
-// Whether a PRAGMA in the words has a value: "=" or "(" after the word pragma.
-function setsPragma(words) {
+// The indexes [the word pragma, "=" or "("] of each "=" or "(" after the first word pragma: a PRAGMA with a value.
+function pragmaValues(words) {
   const at = words.indexOf('pragma');
-  return at !== -1 && words.slice(at + 1).some((word) => word === '=' || word === '(');
+  if (at === -1) return [];
+  return words.flatMap((word, i) => (i > at && (word === '=' || word === '(') ? [[at, i]] : []));
 }
 
-// The refusal no rule, regex rule, reviewer or check can override, or null. text is the statement as written, words
-// what the reader made of it. A line that starts with "." is a command of the client, which -safe alone does not
-// stop: on sqlite3 3.50.4 .trace FILE passes -safe and creates the file. A word counts only unquoted: "attach" is a name.
-export function sqliteRefusal(text, words) {
-  if (text.split(LINES).some((line) => DOT_LINE.test(line))) {
-    return { reason: 'a line that starts with "." is a command of the sqlite3 client, not SQL', short: 'dot command' };
-  }
-  const other = words.find((word) => word === 'attach' || word === 'detach');
-  if (other !== undefined) return { reason: `"${other}" opens or closes another database file`, short: 'attach' };
-  if (words.includes('vacuum')) {
-    return { reason: '"vacuum" rewrites the database file, and VACUUM INTO writes a new file', short: 'vacuum' };
-  }
-  if (setsPragma(words)) {
-    return {
-      reason: 'a PRAGMA with a value, after "=" or in brackets, can change the database or how sqlite3 reads it; PRAGMA NAME alone is left to the rules',
-      short: 'pragma',
-    };
-  }
-  const called = calledFunction(words, FILE_FUNCTIONS, []);
-  if (called !== undefined) {
-    return { reason: `the function ${called} reads or writes files, or loads code, on the machine where sqlite3 runs`, short: 'file function' };
-  }
-  const named = words.map(nameIn).find((name) => ANYWHERE.has(name));
-  if (named === undefined) return null;
-  const short = ANYWHERE.get(named);
-  return { reason: ANYWHERE_WHY[short](named), short };
+// The indexes of each line that starts with ".": the "." and the word after it, the name of the command. A "." that is
+// no word of its own, inside a quoted text, gets [-1], which no rule names.
+function dotLines(text, words) {
+  const starts = wordStarts(text, DIALECT);
+  return [...text.matchAll(DOT_AT)].map((found) => {
+    const at = starts.indexOf(found.index + found[0].length - 1);
+    return at === -1 || at >= words.length ? [-1] : [at, at + 1];
+  });
+}
+
+// What the fixed lists find, in their order (judgeFindings). text is the statement as written, words what the reader
+// made of it. A line that starts with "." is a command of the client, which -safe alone does not stop: on sqlite3
+// 3.50.4 .trace FILE passes -safe and creates the file. Then each unquoted word attach or detach and vacuum ("attach" is
+// a name), a PRAGMA with a value (the word pragma and its "=" or "("), each call of a file function, and each word that
+// is a name of ANYWHERE, in any quotes, a string value too.
+export function sqliteFindings(text, words) {
+  const pragma = 'a PRAGMA with a value, after "=" or in brackets, can change the database or how sqlite3 reads it; PRAGMA NAME alone is left to the rules';
+  return [
+    ...dotLines(text, words).map((at) => ({ at, reason: 'a line that starts with "." is a command of the sqlite3 client, not SQL', short: 'dot command' })),
+    ...words.flatMap((word, i) => (word === 'attach' || word === 'detach'
+      ? [{ at: [i], reason: `"${word}" opens or closes another database file`, short: 'attach' }] : [])),
+    ...words.flatMap((word, i) => (word === 'vacuum'
+      ? [{ at: [i], reason: '"vacuum" rewrites the database file, and VACUUM INTO writes a new file', short: 'vacuum' }] : [])),
+    ...pragmaValues(words).map((at) => ({ at, reason: pragma, short: 'pragma' })),
+    ...calledFunctions(words, FILE_FUNCTIONS, []).map(({ name, at }) => ({
+      at, reason: `the function ${name} reads or writes files, or loads code, on the machine where sqlite3 runs`, short: 'file function',
+    })),
+    ...words.flatMap((word, i) => {
+      const name = nameIn(word);
+      return ANYWHERE.has(name) ? [{ at: [i], reason: ANYWHERE_WHY[ANYWHERE.get(name)](name), short: ANYWHERE.get(name) }] : [];
+    }),
+  ];
+}
+
+// The form rule of a dot command, which no rule opens: a text with a line that starts with "." holds no line break, so
+// that a rule for the command (". tables ...") covers the arguments of that one command and no SQL on another line,
+// which the read-only check and -safe would not see. null, or the refusal.
+export function dotCommandLine(text) {
+  return DOT_LINE.test(text) && LINE_ENDS.test(text) ? { reason: DOT_COMMAND_LINE, short: 'dot command' } : null;
 }
 
 // The paths that a file on this machine may not reach: ksproxy's own folders, and the list protected, which
@@ -191,16 +213,16 @@ export function versionProblem(result, { remote, signal }) {
 // a server that the time limit or the signal stopped gets an empty stderr: its stderr is then the fixed text of a
 // failed route, and the first line of the answer already says that the time limit stopped it.
 async function runSqlite(target, opened, input, {
-  env, timeoutMs, maxBytes, signal,
+  env, timeoutMs, maxBytes, signal, run = {},
 }) {
   if (opened.tunnel !== undefined) {
-    const result = await opened.tunnel.run(remoteWords(target), {
+    const result = await opened.tunnel.run(remoteWords(target, run), {
       input, timeoutMs, maxBytes, signal,
     });
     return result.timedOut ? { ...result, stderr: '' } : result;
   }
   return runClient({
-    program: opened.program, fixedArgs: sqliteArgs(target), input, env, homeInWorkFolder: true, timeoutMs, maxBytes, signal,
+    program: opened.program, fixedArgs: sqliteArgs(target, run), input, env, homeInWorkFolder: true, timeoutMs, maxBytes, signal,
   });
 }
 
@@ -212,8 +234,6 @@ function checkVerdict(result, signal) {
     ? { ok: true, detail: 'select 1 answered' }
     : { ok: false, detail: 'sqlite3 gave an answer that was not as expected' };
 }
-
-const match = (words, rule) => matchStatementRule(words, rule, DIALECT);
 
 // The word that makes a statement write, or undefined: its first word when writesData says it writes, else a call of
 // one of WRITE_FUNCTIONS, with its schema when it has one.
@@ -244,6 +264,7 @@ export default {
     const file = checkFile(entry.file, where);
     const readOnly = checkReadOnly(entry.readOnly, where);
     const allow = checkSqlAllow(entry, where, NOUN, DIALECT);
+    const block = checkSqlBlock(entry, where, DIALECT);
     return {
       kind: KEY,
       name: entry.name,
@@ -251,11 +272,16 @@ export default {
       readOnly,
       description: entry.description ?? '',
       allow,
+      block,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
   ruleWarnings(target) {
-    return sqlRuleWarnings(target.allow, DIALECT);
+    return [
+      ...sqlRuleWarnings(target.allow, DIALECT),
+      ...statementFieldWarnings(target, { findings: (words, text) => sqliteFindings(text, words), writing: writeWord, dialect: DIALECT }),
+      ...blockRuleWarnings(target, DIALECT),
+    ];
   },
   openingMessage(target) {
     return `${target.file}, ${target.readOnly === false ? 'read-write' : 'read-only'}`;
@@ -277,11 +303,12 @@ export default {
   },
   // A file on this machine keeps the protected list, as a local target does, so that each call checks the file again;
   // a file on a server has neither a program nor the list, and says onServer, the one target that decide does not guard.
+  // The target as start recorded it; an empty block list is left out, as on the other kinds.
   record(opened, { env, secretFiles, reviewed }) {
-    const { review, ...target } = opened.target;
+    const { review, block, ...target } = opened.target;
     const here = opened.tunnel === undefined ? { program: opened.program, protected: sessionProtected(secretFiles, env) } : { onServer: true };
     return {
-      ...target, ...here, state: 'up', ...(reviewed ? { review: true } : {}),
+      ...target, ...(block?.length > 0 ? { block } : {}), ...here, state: 'up', ...(reviewed ? { review: true } : {}),
     };
   },
   // ksproxy check has no session: it decides as start would. A file on a server is marked onServer, as record marks
@@ -299,7 +326,9 @@ export default {
   },
   backMessage: 'select 1 answers again',
   // The guard of the file first, as open ran it, for every target but one recorded onServer: the file may have become
-  // a link since. Then the reader, the fixed refusals and read-only before the rules; none of their refusals is reviewed.
+  // a link since. Then the reader and the one line of a dot command, then the block list (blockedStatement), and for
+  // each rule that matches the fixed lists that it does not pass and read-only; none of their refusals is reviewed. A
+  // call whose rule passed one of the fixed lists runs without -safe: its decision says so in run; a blocked one never.
   decide(target, input, env) {
     if (target.onServer !== true) {
       const guarded = localProblem(target, env);
@@ -311,17 +340,17 @@ export default {
     } catch (err) {
       return { allowed: false, reason: err.message, short: err.short };
     }
-    const fixed = sqliteRefusal(input, words);
-    if (fixed !== null) return { allowed: false, ...fixed };
-    const writing = target.readOnly === false ? undefined : writeWord(words);
-    if (writing !== undefined) {
-      return { allowed: false, reason: `"${writing}" can change data or the schema, and this target is read-only`, short: 'read-only target' };
-    }
-    return { ...decide(words, target.allow, match), argv: words };
+    const form = dotCommandLine(input);
+    if (form !== null) return { allowed: false, ...form };
+    const blocked = blockedStatement(words, target, DIALECT);
+    if (blocked !== null) return blocked;
+    const { decision, passed } = decideStatement(words, target, { found: sqliteFindings(input, words), writing: writeWord, dialect: DIALECT });
+    return { ...decision, ...(passed.length > 0 ? { run: { withoutSafe: true } } : {}), argv: words };
   },
   // The statement the agent sent, as its input; after a review it is the same text that the reader read. A file of this
   // machine is guarded once more right before the run, since a review can wait between decide and here: a problem
-  // gives exit code 1 and its text, and sqlite3 does not run.
+  // gives exit code 1 and its text, and sqlite3 does not run. -safe is left out only when the decision says so; a call
+  // that a reviewer allowed never does.
   async perform(target, decision, {
     env, timeoutMs, maxBytes, signal, input, opened,
   }) {
@@ -330,7 +359,7 @@ export default {
       if (guarded !== null) return { exitCode: 1, stdout: '', stderr: `${guarded.reason}; sqlite3 did not run` };
     }
     return runSqlite(target, opened, input, {
-      env, timeoutMs, maxBytes, signal,
+      env, timeoutMs, maxBytes, signal, run: decision.run,
     });
   },
   // select 1; a file of this machine that the guard refuses is down with the guard's reason as its state, which the
@@ -364,12 +393,13 @@ export default {
       '',
       `- Tool: \`${TOOL}\` with \`target: "${target.name}"\` and one SQL statement in \`query\`.`,
       `- Allowed statements: ${describeAllow(target.allow)}`,
+      ...blockedLine(target),
       '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no parameter such as `@x`, `:x` or `#x`, and no line that starts with `.`. Quote a string with single quotes and double a quote inside it; quote a name with double quotes, backticks or square brackets. A single-quoted text is a value only: where sqlite would read it as a name (`from \'users\'`, `insert into t(\'a\')`, an alias such as `select 1 \'n\'`) it is refused.',
       '- In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name, a keyword such as `null`, or anything in brackets. `\\*` is the SQL star and `...` is the rest. Keywords and names are compared in lower case; a quoted string or name must match as written.',
       target.readOnly === false
         ? '- The user allowed changes on this target.'
         : '- Read-only: sqlite3 opens the file read-only, and a statement that changes data or the schema is refused.',
-      `- Never allowed, whatever the rules: a line that starts with \`.\` (a command of the sqlite3 client), ATTACH and DETACH, VACUUM, a PRAGMA with a value (after \`=\` or in brackets; \`PRAGMA name\` alone is left to the rules: most such pragmas read a setting, but \`optimize\`, \`wal_checkpoint\` and \`incremental_vacuum\` act), the functions ${FILE_FUNCTIONS.join(', ')}, and the names ${[...ANYWHERE.keys()].join(', ')} as a table or a function, wherever they stand.`,
+      `- A line that starts with \`.\` (a command of the sqlite3 client), ATTACH and DETACH, VACUUM, a PRAGMA with a value (after \`=\` or in brackets; \`PRAGMA name\` alone is left to the rules: most such pragmas read a setting, but \`optimize\`, \`wal_checkpoint\` and \`incremental_vacuum\` act), the functions ${FILE_FUNCTIONS.join(', ')}, and the names ${[...ANYWHERE.keys()].join(', ')} wherever they stand: refused unless a rule of this target writes out the word that does it; a word that \`*\` or \`...\` matched, or a part of a regex that is not written out, does not count.`,
       '- The output stops at the output limit. The rights of the user that runs sqlite3 on the file are the real limit of what a statement can do.',
     ];
     if (target.review === true) lines.push(REVIEWED);

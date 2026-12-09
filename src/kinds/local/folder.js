@@ -206,8 +206,9 @@ function simplify(value) {
 
 const tooLong = () => ({ reason: 'the argument is too long to check', short: 'argument too long' });
 
-// null when the value is acceptable, else { reason, short }.
-export function valueProblem(value, target, env = process.env, scope = localScope(target, env)) {
+// null when the value is acceptable, else { reason, short }. With secretNames false the last check, of the names that
+// usually hold secrets, is left out: a word that a regex rule writes out is checked so.
+export function valueProblem(value, target, env = process.env, scope = localScope(target, env), secretNames = true) {
   if (Buffer.byteLength(value) > MAX_VALUE_BYTES) return tooLong();
   if (value.split('/').includes('..')) {
     return { reason: `the argument ${value} contains ".."`, short: 'contains ".."' };
@@ -244,6 +245,7 @@ export function valueProblem(value, target, env = process.env, scope = localScop
       };
     }
   }
+  if (!secretNames) return null;
   const names = [...simple.split('/'), ...path.relative(scope.cwdReal, real).split(path.sep)];
   if (names.some(looksSecret)) {
     return { reason: `the argument ${value} names a file or folder that usually holds secrets`, short: 'secret file' };
@@ -349,6 +351,41 @@ export function wildcardProblem(detail, target, env = process.env, scope = local
       const problem = scope.checked.get(value);
       if (problem) return problem;
     }
+  }
+  return null;
+}
+
+// The values that a word that a regex rule writes out can carry, after the word itself: for a short flag (-fx, not
+// --) every tail from its third character on, since -oout may be -o out, as argumentValues of scope.js finds them;
+// every part of the word cut at = : @ , + and %, as isPath cuts it; and the text after each of those separators
+// (--file=a=b opens a=b). An empty part is not a path and is left out; "." is the folder itself.
+export function writtenValues(word) {
+  const values = new Set([word]);
+  if (word.startsWith('-') && !word.startsWith('--')) {
+    for (let k = 2; k < word.length; k += 1) values.add(word.slice(k));
+  }
+  for (const part of word.split(SEPARATORS)) values.add(part);
+  for (let at = 0; at < word.length; at += 1) {
+    if (SEPARATORS.test(word[at])) values.add(word.slice(at + 1));
+  }
+  values.delete('');
+  return [...values];
+}
+
+// null when every word that a regex rule writes out is acceptable, else { reason, short }. Such a word is named: it may
+// hold any character and any name, but the word and each value that it carries are still checked as paths, like a
+// word that a wildcard matched, but for the names that usually hold secrets. A value that starts with "~" is refused
+// first: the check would read it as a folder named ~, while a program may read it as the home folder.
+export function writtenProblem(words, target, env = process.env, scope = localScope(target, env)) {
+  for (const value of words.flatMap(writtenValues)) {
+    if (value.startsWith('~')) {
+      return {
+        reason: `the argument ${value} starts with "~", which a program may read as your home folder: write the path out in full, or use a word rule`,
+        short: 'home folder',
+      };
+    }
+    const problem = valueProblem(value, target, env, scope, false);
+    if (problem) return problem;
   }
   return null;
 }

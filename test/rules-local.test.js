@@ -79,10 +79,12 @@ test('decide: a matching regex rule allows plain arguments inside the folder and
   assert.deepEqual(decide('uptime', { allow: ['regex(^uptime$)'] }), { allowed: true, rule: 'regex(^uptime$)', argv: ['uptime'] });
 });
 
-test('decide: a regex rule on a local target never allows a flag', () => {
+test('decide: a regex rule on a local target allows only the flags it writes out', () => {
   refused('cat -n a.txt', 'not a plain argument');
   refused('cat --show-all a.txt', 'not a plain argument');
-  refused('git log --oneline', 'not a plain argument', { allow: ['regex(git log --oneline)'] });
+  assert.deepEqual(decide('git log --oneline', { allow: ['regex(git log --oneline)'] }), {
+    allowed: true, rule: 'regex(git log --oneline)', argv: ['git', 'log', '--oneline'],
+  });
 });
 
 test('decide: a regex rule cannot reach outside the folder, protected paths, ksproxy files or secret files', () => {
@@ -115,9 +117,10 @@ test('decide: a regex rule without a usable program name, as in an edited sessio
 });
 
 test('decide: the first rule that matches wins, of either sort, and a refused match is reported', () => {
-  const allow = ['regex(cat -n a\\.txt)', 'cat *'];
+  const allow = ['regex(cat -n \\S+)', 'cat *'];
   assert.equal(decide('cat a.txt', { allow }).rule, 'cat *');
-  refused('cat -n a.txt', 'not a plain argument', { allow });
+  refused('cat -n -v', 'not a plain argument', { allow });
+  assert.equal(decide('cat -n a.txt', { allow }).rule, 'regex(cat -n \\S+)');
   assert.equal(decide('cat a.txt', { allow: ['regex(cat a\\.txt)', 'cat *'] }).rule, 'regex(cat a\\.txt)');
 });
 

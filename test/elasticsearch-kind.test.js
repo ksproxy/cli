@@ -140,6 +140,7 @@ test('an elasticsearch entry is validated into a target, and every mistake is an
     auth: { basicUserEnv: 'ES_USER', basicPasswordEnv: 'ES_PASSWORD' },
     description: '',
     allow: EXAMPLE,
+    block: [],
   });
   assert.equal(one({}).auth, null);
   assert.deepEqual(one({}).allow, []);
@@ -172,8 +173,9 @@ test('an elasticsearch entry is validated into a target, and every mistake is an
   fails({ userEnv: 'U', passwordEnv: 5 }, 'elasticsearch "e": passwordEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
   fails({ apiKeyEnv: 'NODE_X' }, 'elasticsearch "e": apiKeyEnv: NODE_X is a variable the session needs; name a variable that must hold only the API key');
   fails({ apiKeyEnv: null }, 'elasticsearch "e": apiKeyEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
-  const rule = (i) => `elasticsearch "e": allow[${i}]: a rule is a method and a path, for example GET /_cat/indices, and may end in +body to allow a JSON body`;
-  for (const bad of ['GET', 'get /x', 'GET x', 'GET /x extra', 'GET //x', 'GET /.../x', '...']) fails({ allow: ['GET /ok', bad] }, rule(1));
+  const rule = (i) => `elasticsearch "e": allow[${i}]: a rule is a method and a path, for example GET /_cat/indices, and may end in +body to allow a JSON body, +key:NAME to name a key of the body and +query:NAME to name a query name`;
+  for (const bad of ['GET', 'get /x', 'GET x', 'GET //x', 'GET /.../x', '...']) fails({ allow: ['GET /ok', bad] }, rule(1));
+  fails({ allow: ['GET /ok', 'GET /x extra'] }, 'elasticsearch "e": allow[1]: "extra" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters');
   let compileError = '';
   try {
     RegExp('GET (/x');
@@ -184,7 +186,7 @@ test('an elasticsearch entry is validated into a target, and every mistake is an
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'elasticsearch "e": review.programs: is only for local targets');
 });
 
-test('every fixed refusal is refused whatever the rules say, with its own text', () => {
+test('every fixed refusal is refused under rules that do not name it, with its own text', () => {
   for (const [method, requestPath, body, short] of REFUSALS) {
     const input = body === undefined ? { method, path: requestPath } : { method, path: requestPath, body };
     for (const allow of [WIDE, 'any', ['regex(.*)']]) {
@@ -193,37 +195,41 @@ test('every fixed refusal is refused whatever the rules say, with its own text',
       assert.equal(decision.short, short, `${method} ${requestPath}`);
       assert.equal(decision.unmatched, undefined, 'a fixed refusal is never sent to the reviewer');
       assert.equal(decision.argv, undefined);
-      assert.ok(decision.reason.length > 20 && decision.reason.endsWith('.'), decision.reason);
+      const endings = { any: ': no rule of this target matches this request and names it', 'regex(.*)': ' matches this request, but not in a way that names it' };
+      const ending = endings[allow] ?? ' matches this request and does not name it';
+      assert.ok(decision.reason.length > 20 && (decision.reason.endsWith(ending) || decision.reason.endsWith(', whatever the rules say.')), decision.reason);
     }
   }
   const reasonOf = (method, requestPath, body) => decideOf({ method, path: requestPath, ...(body === undefined ? {} : { body }) }).reason;
-  const sentence = (what) => `${what} is refused for every elasticsearch target, whatever the rules say.`;
+  // The first rule of WIDE that matches: * /... without a body, * /... +body with one.
+  const sentence = (what, rule = '* /...') => `${what} is not allowed here: the rule ${rule} matches this request and does not name it`;
+  const closed = (what) => `${what} is refused for every elasticsearch target, whatever the rules say.`;
   assert.equal(reasonOf('POST', '/_nodes/shutdown'), sentence('shutting a node down'));
   assert.equal(reasonOf('POST', '/_nodes/reload_secure_settings'), sentence('reloading secure settings'));
   assert.equal(reasonOf('PUT', '/_cluster/settings'), sentence('changing cluster settings'));
   assert.equal(reasonOf('POST', '/_cluster/reroute'), sentence('rerouting shards'));
   assert.equal(reasonOf('DELETE', '/_all'), sentence('DELETE on _all'));
   assert.equal(reasonOf('PUT', '/logs/_search'), sentence('PUT on a path that ends in _search'));
-  assert.equal(reasonOf('POST', '/logs/_search', { script: 1 }), sentence('a "script" key in the body'));
-  assert.equal(reasonOf('POST', '/logs/_search', { a: { script_fields: 1 } }), sentence('a "script_fields" key in the body'));
-  assert.equal(reasonOf('POST', '/logs/_search', { [`${'s'.repeat(100)}script`]: 1 }), sentence(`a "${'s'.repeat(63)}…" key in the body`));
-  assert.equal(reasonOf('POST', '/_aliases', { actions: [{ remove_index: { index: 'l' } }] }), sentence('a "remove_index" key in the body, which deletes an index,'));
+  assert.equal(reasonOf('POST', '/logs/_search', { script: 1 }), sentence('a "script" key in the body', '* /... +body'));
+  assert.equal(reasonOf('POST', '/logs/_search', { a: { script_fields: 1 } }), sentence('a "script_fields" key in the body', '* /... +body'));
+  assert.equal(reasonOf('POST', '/logs/_search', { [`${'s'.repeat(100)}script`]: 1 }), sentence(`a "${'s'.repeat(63)}…" key in the body`, '* /... +body'));
+  assert.equal(reasonOf('POST', '/_aliases', { actions: [{ remove_index: { index: 'l' } }] }), sentence('a "remove_index" key in the body, which deletes an index,', '* /... +body'));
   assert.equal(reasonOf('DELETE', '/_data_stream/x'), sentence('DELETE on _data_stream'));
   assert.equal(reasonOf('POST', '/logs/_mapping'), sentence('POST on a path with a _mapping segment'));
   assert.equal(reasonOf('PUT', '/logs/_mappings/_doc'), sentence('PUT on a path with a _mappings segment'));
   assert.equal(reasonOf('PUT', '/logs/_search'), sentence('PUT on a path that ends in _search'));
-  assert.equal(reasonOf('POST', '/logs/_search', deeperBody), sentence('a body nested more than 32 levels'));
-  assert.equal(decideOf({ method: 'POST', path: '/_bulk' }).reason, '_bulk is refused for every elasticsearch target, whatever the rules say.');
-  assert.equal(decideOf({ method: 'DELETE', path: '/logs' }).reason, 'DELETE on an index is refused for every elasticsearch target, whatever the rules say.');
+  assert.equal(reasonOf('POST', '/logs/_search', deeperBody), closed('a body nested more than 32 levels'));
+  assert.equal(decideOf({ method: 'POST', path: '/_bulk' }).reason, sentence('_bulk'));
+  assert.equal(decideOf({ method: 'DELETE', path: '/logs' }).reason, sentence('DELETE on an index'));
 });
 
-test('a body sent in the query as source is refused, and a method override in the query is refused by the reader', () => {
+test('a body sent in the query as source is refused, and so is a method override in the query', () => {
   for (const name of ['source', 'SOURCE', 'source_content_type', 'Source_Content_Type']) {
     for (const allow of [['GET /logs/_search'], 'any', WIDE]) {
       const decision = decideOf({ method: 'GET', path: '/logs/_search', query: { size: 1, [name]: '{"script_fields":{}}' } }, allow);
       assert.deepEqual(decision, {
         allowed: false,
-        reason: `the query name "${name.toLowerCase()}" is refused for every elasticsearch target, whatever the rules say.`,
+        reason: `the query name "${name.toLowerCase()}" is not allowed here: ${allow === 'any' ? 'no rule of this target matches this request and names it' : `the rule ${allow[0]} matches this request and does not name it`}`,
         short: 'body in query refused',
       });
     }
@@ -331,23 +337,23 @@ test('the agent notes say how a rule is written, that the query is not matched a
   assert.match(notes, /^### Elasticsearch target `e` - logs\n\n- Tool: `elasticsearch_request` with `target: "e"`\. The user fixed the host/);
   assert.ok(notes.includes('- Allowed requests: GET /_cat/...\n'));
   assert.ok(notes.includes('A rule is the method, then one word per path segment: `GET /_cat/indices` is `GET`, `/_cat`, `/indices`.'));
-  assert.ok(notes.includes('`*` matches one path segment, `...` the rest of the path'));
+  assert.ok(notes.includes('`*` matches one path segment and `...` the rest of the path. A rule that ends in `+body` allows, and needs, a JSON body. `+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime` or `runtime_mappings`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.'));
   assert.ok(notes.includes('The query is not checked against the rules.'));
   assert.ok(notes.includes('`_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license` or `_xpack`'));
   assert.ok(notes.includes('DELETE on an index, on `_all` or on a path with a `_data_stream` segment'));
   assert.ok(notes.includes('any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it'));
   assert.ok(notes.includes('a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime` or `remove_index`'));
-  assert.ok(notes.includes('These are refused whatever the rules say, and a reviewer cannot allow them.'));
+  assert.ok(notes.includes('These are refused unless a rule names each word that they test, and a reviewer cannot allow them.'));
   assert.ok(notes.includes('the query names `source` and `source_content_type`, which carry a request body'));
   assert.ok(notes.includes('You cannot set headers'));
-  assert.ok(notes.includes('The query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` are refused in any letter case. A reviewer and the log see the query.'));
+  assert.ok(notes.includes('The query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` are refused in any letter case, unless a rule names the exact name with `+query:NAME`. A reviewer and the log see the query.'));
   assert.ok(notes.endsWith('- A command that is not on this list is reviewed before it runs and may be refused.'));
   assert.ok(!notes.includes('es.internal.example.com'), 'the host is not in the notes');
   const any = elasticsearch.agentSection(make({ description: '', allow: 'any' }));
   assert.ok(any.startsWith('### Elasticsearch target `e`\n'));
   assert.ok(!any.includes('The query is not checked'));
   assert.ok(!any.includes('reviewed before'));
-  assert.ok(any.includes('refused whatever the rules say'));
+  assert.ok(any.includes('refused unless a rule names each word that they test'));
   assert.equal(elasticsearch.toolBullet, '- `elasticsearch_request { target, method, path, query?, body?, timeout_seconds? }` - send one request to an Elasticsearch target.');
   const def = elasticsearch.tool.definition;
   assert.equal(def.name, TOOL);
@@ -384,8 +390,8 @@ test('ksproxy check elasticsearch runs the fixed refusals before the rules', asy
   assert.deepEqual(await check('GET', '/_cat/indices'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const bulk = await check('POST', '/_bulk');
   assert.equal(bulk.code, 1);
-  assert.equal(bulk.stdout, 'REFUSED: _bulk is refused for every elasticsearch target, whatever the rules say.\n');
-  assert.equal((await check('DELETE', '/logs')).stdout, 'REFUSED: DELETE on an index is refused for every elasticsearch target, whatever the rules say.\n');
+  assert.equal(bulk.stdout, 'REFUSED: _bulk is not allowed here: the rule * /... matches this request and does not name it\n');
+  assert.equal((await check('DELETE', '/logs')).stdout, 'REFUSED: DELETE on an index is not allowed here: the rule * /... matches this request and does not name it\n');
   assert.equal((await check('GET', '//evil')).stdout, 'REFUSED: path may not contain an empty segment: no "//" and no "/" at the end\n');
   const usage = await cli(['--help'], {});
   assert.ok(usage.stdout.includes('[--es x,y]'), usage.stdout);
@@ -442,7 +448,7 @@ test('a session: every fixed refusal stays away from the service, every audit on
     });
     assert.equal(reply.isError, true, `${method} ${requestPath}`);
     assert.match(reply.text, /^REFUSED \(elasticsearch es2\): /);
-    assert.ok(reply.text.includes('.'), short);
+    assert.ok(/(the rule \* \/\.\.\.( \+body)? matches this request and does not name it|whatever the rules say\.)$/.test(reply.text), short);
   }
   assert.equal(seen.length, start + 5, 'no refused request reached the service');
 
@@ -460,7 +466,7 @@ test('a session: every fixed refusal stays away from the service, every audit on
   const before = seen.length;
   provider.asked.length = 0;
   const bulk = await ask({ target: 'es3', method: 'POST', path: '/_bulk', body: { index: {} } });
-  assert.match(bulk.text, /^REFUSED \(elasticsearch es3\): _bulk is refused for every elasticsearch target, whatever the rules say\.$/);
+  assert.match(bulk.text, /^REFUSED \(elasticsearch es3\): _bulk is not allowed here: no rule of this target matches this request and names it$/);
   const gone = await ask({ target: 'es3', method: 'DELETE', path: '/logs' });
   assert.equal(gone.isError, true);
   assert.equal(provider.asked.length, 0, 'a fixed refusal is never sent to the reviewer');

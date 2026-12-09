@@ -15,11 +15,12 @@ The README has the short version. This page holds what the ten kinds that talk t
 
 A service target lets the agent send one request, one query or one command to a service that needs a password or a token. The agent never holds that credential. You name the credential in the inventory as the name of an environment variable. `ksproxy start` reads it once, keeps it in its own memory, removes it from the environment of everything else it runs, and uses it to carry out the call. The `sqlite` kind has no credential at all: it reads a database file. The Kafka kind is the exception among the kinds that have one: its credentials stay in the client configuration file that you name. `ksproxy start` never reads or hides that file, and the Kafka client reads it on every call. `ksproxy mcp`, the program on the agent's side, only checks the shape of the call and forwards it to `ksproxy start` over a private socket. See "Brokered kinds" in [KINDS.md](KINDS.md) for the exact steps.
 
-Every call is still default-deny. A call runs only when all of these hold, in this order:
+Every call is still default-deny. A call runs only when all of these hold:
 
 1. The kind's strict reader accepts the call. It refuses what it cannot judge.
-2. No fixed refusal of the kind applies. A fixed refusal is never lifted by a rule, by a `regex(...)` rule, by a reviewer or by `ksproxy check`.
-3. One rule of the target's `allow` list matches the words of the call, or the model reviewer approves it (only when the target has `review`, and only for calls that may be reviewed).
+2. No rule of the target's `block` list matches the words of the call. A blocked call is refused whatever `allow` and the reviewer say (see [Block rules](RULES.md#block-rules)).
+3. No refusal of the kind that holds whatever the rules say applies: a few on each kind, and the fields of the target, such as `readOnly` or `writes`, which still decide what they cover. The page of each kind lists them.
+4. One rule of the target's `allow` list matches the words of the call and names every thing in it that the kind keeps closed (see [What a rule opens](RULES.md#what-a-rule-opens)), or the model reviewer approves a call in which nothing is closed (only when the target has `review`, and only for calls that may be reviewed). A reviewer never opens a closed thing.
 
 Then the call runs, with the time and output limits below, and one entry is written to the audit log.
 
@@ -30,7 +31,7 @@ Then the call runs, with the time and output limits below, and one entry is writ
 
 ## What every service kind has in common
 
-- **Inventory.** Each kind is a top-level array in `inventory.json`, named after the kind: `"postgres": [ ... ]`. Unknown keys are errors. `name`, `description`, `allow` and `review` work as for the other kinds. `maxOutputKiB` (below) and `fileRoots` are keys of every kind; a service kind accepts and checks `fileRoots`, and nothing reads from it yet (see [RULES.md](RULES.md#the-fields)). The value of a field that names a secret is always the name of an environment variable: capital letters, digits and `_`, not starting with `KSPROXY_` and not a variable the session needs (`PATH`, `HOME`, `SSH_*` and similar).
+- **Inventory.** Each kind is a top-level array in `inventory.json`, named after the kind: `"postgres": [ ... ]`. Unknown keys are errors. `name`, `description`, `allow`, `block` and `review` work as for the other kinds. `maxOutputKiB` (below) and `fileRoots` are keys of every kind; a service kind accepts and checks `fileRoots`, and nothing reads from it yet (see [RULES.md](RULES.md#the-fields)). The value of a field that names a secret is always the name of an environment variable: capital letters, digits and `_`, not starting with `KSPROXY_` and not a variable the session needs (`PATH`, `HOME`, `SSH_*` and similar).
 - **A missing secret.** When the variable is not set or is empty, the target is `SKIPPED` with `<VAR> is not set`, and the other targets still open.
 - **Allow rules.** `*` is one word (for `postgres`, `mysql` and `sqlite`, one value: see the page of each kind), `...` is the rest of the words and may only be the last word, `\*` is a literal star (written `\\*` in the inventory file, because JSON uses the backslash itself), and `regex(...)` as the whole rule is a pattern tried on the words joined by single spaces. A regex rule is not tried on a command longer than 1000 characters. A `*` never matches a word that starts with `-`. A rule is words or one `regex(...)`, never both. The full table is in [RULES.md](RULES.md#rule-tokens).
 - **`"allow": "any"`.** It is an error for `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mcp` targets (and ssh targets with `jumps` or `init`). It is accepted for `http`, `elasticsearch`, `rabbitmq` and `redis`: then every call that passes the strict reader and the fixed refusals is allowed. Use a list.

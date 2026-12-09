@@ -102,12 +102,12 @@ test('a rabbitmq rule may name %2F; an http or elasticsearch rule that names it 
   });
   for (const rule of ['GET /%2F/_search', 'GET /%2f', 'DELETE /a/%2F/b']) {
     fails({ elasticsearch: [{ name: 'e', url: 'https://es.internal.example.com:9200', allow: ['GET /_cat/indices', rule] }] },
-      'elasticsearch "e": allow[1]: a rule is a method and a path, for example GET /_cat/indices, and may end in +body to allow a JSON body');
+      'elasticsearch "e": allow[1]: a rule is a method and a path, for example GET /_cat/indices, and may end in +body to allow a JSON body, +key:NAME to name a key of the body and +query:NAME to name a query name');
     fails({ http: [{ name: 'h', baseUrl: 'https://grafana.example.com', allow: [rule] }] },
-      'http "h": allow[0]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body');
+      'http "h": allow[0]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name');
   }
   fails({ rabbitmq: [{ name: 'm', url: 'https://mq.internal.example.com:15671', allow: ['GET /api/queues/%2F/'] }] },
-    'rabbitmq "m": allow[0]: a rule is a method and a path, for example GET /api/queues, and may end in +body to allow a JSON body');
+    'rabbitmq "m": allow[0]: a rule is a method and a path, for example GET /api/queues, and may end in +body to allow a JSON body and +query:NAME to name a query name');
 });
 
 test('elasticsearch and http refuse a %2F segment in the reader, as before', () => {
@@ -143,7 +143,7 @@ test('ksproxy check rabbitmq allows the default virtual host by its rule and kee
   assert.equal(other.code, 1);
   assert.match(other.stdout, /^REFUSED: not on the allowlist for this target/);
   const get = await check('POST', '/api/queues/%2F/q/get', '+body');
-  assert.equal(get.stdout, 'REFUSED: taking messages off a queue is refused for every rabbitmq target, whatever the rules say.\n');
+  assert.equal(get.stdout, 'REFUSED: taking messages off a queue is not allowed here: the rule * /api/... +body matches this request and does not name it\n');
   assert.equal((await check('GET', '/api/queues/a%2Fb/orders')).stdout, 'REFUSED: path may not encode "/", "\\", ".", ";", "%" or a control character\n');
 });
 
@@ -194,7 +194,7 @@ test('a session reads the default virtual host, the fixed refusals never reach t
   assert.deepEqual(question.command, ['GET', '/api', '/exchanges', '/%2F']);
   assert.equal(seen.at(-1).url, '/prefix/api/exchanges/%2F');
   const purge = await callTool(TOOL, { target: 'mq3', method: 'DELETE', path: '/api/queues/%2F/q/contents' }, world.env);
-  assert.match(purge.text, /^REFUSED \(rabbitmq mq3\): purging a queue is refused/);
+  assert.match(purge.text, /^REFUSED \(rabbitmq mq3\): purging a queue is not allowed here: no rule of this target matches this request and names it$/);
   assert.equal(provider.asked.length, 1, 'a fixed refusal is never sent to the reviewer');
   assert.equal(seen.length, start + 3);
   assert.equal(await stopWith(run), 0);

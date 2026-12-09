@@ -1,5 +1,5 @@
 import {
-  AllowError, isRegexRule, matchRuleDetail, regexSource, ruleWarning,
+  AllowError, isRegexRule, matchNamed, regexSource, ruleWarning,
 } from '../../allowlist.js';
 
 // The SQL reader: one statement of plain SQL turned into words, or an AllowError for what it cannot judge.
@@ -13,6 +13,7 @@ export const MODULE_HOLE_WARNING = '"*" in the brackets after USING of CREATE VI
 // The words after which only a name can stand.
 const NAME_PLACES = ['from', 'join', 'into', 'update', 'table', 'describe'];
 export const WIDE_WARNING = 'this pattern can match more than one word: a part that can match a quote, or a space and other characters (".", "\\S", "\\W", "[\\s\\S]", "[a-z ]" or a group holding one), repeated with no upper bound ("*", "+", "{n,}"), and a "[^...]" class that does not leave out \', also match spaces and quotes, so \'.*\' can match a string and the SQL after it; write \'[^\']*\' for one quoted string';
+export const CAPITALS_WARNING = 'the statement is matched in lower case outside quotes, so the capital letters of this pattern match only inside a quoted text; write the words in lower case';
 export const LITERAL_STAR = '\\*';
 export const REST = '...';
 
@@ -27,8 +28,11 @@ const NAME_QUOTES = ['"', '`'];
 const SQLITE_PARAMETER_MARKS = ['@', ':', '#'];
 // A line the sqlite3 client takes as the end of a statement, as if it were ";".
 const SQLITE_END_LINE = /^[ \t\r]*(?:go|\/)[ \t\r]*$/i;
-// Words the mysql client takes as its own command when they start a statement.
-const MYSQL_CLIENT_WORDS = [
+// The ends of a line, for the client commands of mysql and sqlite: LF, and CR, taken as one too.
+export const LINE_ENDS = /[\r\n]/;
+// Words the mysql client takes as its own command at the start of a line when no statement is pending; it reads the
+// rest of the line as their arguments.
+export const MYSQL_CLIENT_WORDS = [
   'system', 'source', 'delimiter', 'tee', 'notee', 'pager', 'nopager', 'edit', 'use', 'connect', 'charset', 'warnings',
   'nowarning', 'prompt', 'rehash', 'status', 'help', 'quit', 'exit', 'go', 'ego', 'print', 'resetconnection',
   'query_attributes', 'ssl_session_data_print', 'clear', '?',
@@ -93,13 +97,15 @@ function refuseComment(dialect, versioned) {
   throw new AllowError(`a comment is not allowed in a ${dialect} statement`, 'comment');
 }
 
-// The words of text. rule is true for a rule of the allow list, where \* and ... are rule words.
-function scan(text, dialect, rule) {
+// The words of text. rule is true for a rule of the allow list, where \* and ... are rule words. starts, when given,
+// gets the place in text where each word starts.
+function scan(text, dialect, rule, starts = []) {
   const words = [];
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
     const next = text[i + 1];
+    if (!SPACES.includes(ch)) starts[words.length] = i;
     if (SPACES.includes(ch)) {
       i += 1;
     } else if (QUOTES[dialect].includes(ch)) {
@@ -157,17 +163,29 @@ function readWords(text, dialect, rule) {
 }
 
 // The words of one statement: unquoted words lower-cased, a quoted string or name one word as written, each
-// punctuation mark one word. Throws AllowError for what the reader refuses.
+// punctuation mark one word. Throws AllowError for what the reader refuses. A command of the mysql client is one line,
+// and the client reads the rest of the line as its arguments: a mysql statement whose first word is a client word may
+// hold no line break, whatever the rules say, so that a rule that names the word (use ...) covers no second line. On
+// one line the fixed list of the mysql kind judges the word, and a rule that names it passes it. A client word at the
+// start of a later line of another statement is judged as before: the client reads it there as part of the pending
+// statement.
 export function readStatement(text, dialect) {
   const words = readWords(text, dialect, false);
-  if (dialect === 'mysql' && MYSQL_CLIENT_WORDS.includes(words[0])) {
-    throw new AllowError(`"${words[0]}" is a command of the mysql client, not SQL`, 'client command');
+  if (dialect === 'mysql' && MYSQL_CLIENT_WORDS.includes(words[0]) && LINE_ENDS.test(text)) {
+    throw new AllowError(`a statement that starts with a word of the mysql client ("${words[0]}") is one line: write it without a line break`, 'client command line');
   }
   if (dialect === 'sqlite' && text.split('\n').some((line) => SQLITE_END_LINE.test(line))) {
     throw new AllowError('only one statement is allowed: the sqlite3 client ends a statement at a line of only "go" or "/"', 'more than one statement');
   }
   if (dialect === 'sqlite' && sqliteNameAt(words) !== -1) throw new AllowError(SQLITE_NAME_TEXT, 'string as name');
   return words;
+}
+
+// The place in text where each word of readStatement starts, for a text that it read.
+export function wordStarts(text, dialect) {
+  const starts = [];
+  scan(text, dialect, false, starts);
+  return starts;
 }
 
 // sqlite reads a single-quoted text as a name wherever its grammar wants a name: select * from 'users' reads the table
@@ -380,35 +398,82 @@ export function valueLength(words, at) {
 
 // A word rule against the words of a statement: each * takes one value (valueLength, the longest number, never
 // tried shorter), \* the SQL star, any other rule word that word; ... at the end takes the rest, and without it
-// nothing may be left over.
+// nothing may be left over. null when the rule does not match, else for each word whether a rule word other than * and
+// ... took it: such a word is named by the rule.
 export function matchSqlWords(words, ruleWords) {
   const open = ruleWords[ruleWords.length - 1] === REST;
   const fixed = open ? ruleWords.slice(0, -1) : ruleWords;
+  const named = words.map(() => false);
   let at = 0;
   for (const ruleWord of fixed) {
     if (ruleWord === '*') {
       const size = valueLength(words, at);
-      if (size === 0) return false;
+      if (size === 0) return null;
       at += size;
     } else {
-      if (words[at] !== (ruleWord === LITERAL_STAR ? '*' : ruleWord)) return false;
+      if (words[at] !== (ruleWord === LITERAL_STAR ? '*' : ruleWord)) return null;
+      named[at] = true;
       at += 1;
     }
   }
-  return open || at === words.length;
+  return open || at === words.length ? named : null;
 }
 
-// One rule against the words of a statement: a regex rule on the words joined by single spaces, a word rule by
-// matchSqlWords, where * is one value.
+// One rule against the words of a statement, by way number way of matching it: null when it does not match or has no
+// such way, else for each word whether that way names it. A regex rule is tried on the words joined by single spaces
+// and names a word that its pattern writes out (matchNamed, way by way); a word rule goes through matchSqlWords, where
+// * is one value, and has only way 0.
+export function namedStatementWords(words, rule, dialect, way = 0) {
+  if (isRegexRule(rule)) return matchNamed(words, rule, way);
+  return way === 0 ? matchSqlWords(words, splitRule(rule, dialect)) : null;
+}
+
+// A word rule against the words of a statement, as namedStatementWords matches it, without the naming: true when it
+// matches. The plain matcher of a block rule, which names nothing; blockRefusal never gives it a regex rule.
 export function matchStatementRule(words, rule, dialect) {
-  if (isRegexRule(rule)) return matchRuleDetail(words, rule) !== null;
-  return matchSqlWords(words, splitRule(rule, dialect));
+  return matchSqlWords(words, splitRule(rule, dialect)) !== null;
+}
+
+// What a * of a rule is in the test of cover (ruleCovers of src/block.js): one value, which no word of the reader is,
+// so that only another * covers it, and a * never covers a literal word.
+const VALUE_TOKEN = '* value';
+
+// The tokens of a word rule for the test of cover: the words of splitRule, with each * as VALUE_TOKEN; null for a regex
+// rule, which that test does not judge.
+export function statementTokens(rule, dialect) {
+  if (isRegexRule(rule)) return null;
+  return splitRule(rule, dialect).map((word) => (word === '*' ? VALUE_TOKEN : word));
+}
+
+
+// The first refusal of the fixed lists of a SQL kind that the rule does not pass, and the findings it passed. A
+// finding is { at, reason, short }: at holds the indexes of the words that its check tests, and it is passed when the
+// rule names every one of them. With nothing named the first finding is the refusal, as before there were rules that
+// name words. { refusal: null or { reason, short }, passed }.
+export function judgeFindings(findings, named) {
+  const passed = [];
+  for (const finding of findings) {
+    if (!finding.at.every((i) => named[i] === true)) return { refusal: { reason: finding.reason, short: finding.short }, passed };
+    passed.push(finding);
+  }
+  return { refusal: null, passed };
 }
 
 // The warnings of an allow list of a SQL kind, by index: a slow pattern, a pattern that can match more than one
 // word, a bare star, or a hole where only a name can stand.
 export function sqlRuleWarnings(allow, dialect) {
   return allow.flatMap((rule, i) => sqlRuleWarning(rule, dialect).map((warning) => `allow[${i}]: ${warning}`));
+}
+
+// The warnings of a block list, by index, for rules that block less than they seem to or nothing: a word rule with a
+// bare star or a hole where only a name can stand, and a regex rule with a capital letter that only a quoted text can
+// match (patternCapitals). A regex block rule gets its slow warning from blockWarnings, and no wide warning: a wide
+// pattern only blocks more.
+export function sqlBlockRuleWarnings(block, dialect) {
+  return block.flatMap((rule, i) => {
+    if (!isRegexRule(rule)) return sqlRuleWarning(rule, dialect).map((warning) => `block[${i}]: ${warning}`);
+    return patternCapitals(regexSource(rule), dialect) ? [`block[${i}]: ${CAPITALS_WARNING}`] : [];
+  });
 }
 
 // Whether a * hole stands right after a word of NAME_PLACES, where only a name can stand and a value never fits.
@@ -423,9 +488,9 @@ export function moduleHole(ruleWords) {
   return at !== -1 && ruleWords.slice(at + 3).includes('*');
 }
 
-// The words of a sqlite rule as a statement, for the name check: a hole is a value (0), the SQL star "*", the rest
-// nothing.
-function ruleStatement(ruleWords) {
+// The words of a rule as a statement: a hole is a value (0), the SQL star "*", the rest nothing. For the name check
+// of sqlite, and as the simplest statement a rule allows.
+export function ruleStatement(ruleWords) {
   return ruleWords.filter((word) => word !== REST).map((word) => {
     if (word === '*') return '0';
     return word === LITERAL_STAR ? '*' : word;
@@ -519,6 +584,115 @@ export function widePattern(source) {
   return false;
 }
 
+// A letter that has a small form other than itself.
+const isCapital = (ch) => ch !== ch.toLowerCase();
+// The escapes that stand for a class or a place, never for a letter as written, outside a class and inside one (there
+// \b is a backspace and \B the letter B): with no flag u, any other escaped capital, such as \P or \A, matches that letter.
+const CLASS_ESCAPES = { outside: 'SWDBswdb', inside: 'SWDswdb' };
+
+// The end of the escape of a pattern that starts at i, and the character it matches as written, or null for a class, a
+// place, a backreference, a control or octal code and \u{...}, which with no flag u is u repeated. \xHH and \uHHHH give
+// their character; \k<name> is a backreference when the pattern has a named group, else k and the text after it.
+function escapeAt(source, i, inside, named) {
+  const rest = source.slice(i + 1);
+  const code = /^(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4})/.exec(rest);
+  if (code !== null) return { end: i + 1 + code[0].length, ch: String.fromCharCode(parseInt(code[0].slice(1), 16)) };
+  const other = /^(?:c[A-Za-z]|[0-9]+|u\{[0-9A-Fa-f]*\}?)/.exec(rest);
+  if (other !== null) return { end: i + 1 + other[0].length, ch: null };
+  if (rest[0] === 'k' && named && !inside) return { end: source.indexOf('>', i) + 1, ch: null };
+  const ch = rest[0];
+  return { end: i + 2, ch: CLASS_ESCAPES[inside ? 'inside' : 'outside'].includes(ch) ? null : ch };
+}
+
+// Whether the class "[body]" (not negated) holds a capital as written, a letter or a range that holds one, whose small
+// letter it does not hold.
+function classCapitals(body, named) {
+  const items = [];
+  let j = 0;
+  while (j < body.length) {
+    if (body[j] === '\\') {
+      const escape = escapeAt(body, j, true, named);
+      items.push({ ch: escape.ch });
+      j = escape.end;
+    } else {
+      items.push({ ch: body[j], dash: body[j] === '-' });
+      j += 1;
+    }
+  }
+  const written = [];
+  for (let k = 0; k < items.length; k += 1) {
+    const [low, dash, high] = items.slice(k, k + 3);
+    if (dash?.dash === true && high !== undefined && low.ch !== null && high.ch !== null) {
+      for (let code = low.ch.charCodeAt(0); code <= high.ch.charCodeAt(0); code += 1) written.push(String.fromCharCode(code));
+      k += 2;
+    } else if (low.ch !== null) written.push(low.ch);
+  }
+  const holds = RegExp(`[${body}]`);
+  return written.some((ch) => isCapital(ch) && !holds.test(ch.toLowerCase()));
+}
+
+// The marks that open a quoted text of a statement in a pattern, with the mark that closes it: the quotes of the
+// dialect, and in sqlite an escaped "[" that ends at "]".
+const PATTERN_QUOTES = {
+  postgres: { "'": "'", '"': '"' },
+  mysql: { "'": "'", '"': '"', '`': '`' },
+  sqlite: { "'": "'", '"': '"', '`': '`', '[': ']' },
+};
+
+// Whether a regex rule's pattern writes a capital letter that only a quoted text can match: the reader makes every word
+// outside quotes lower case, and a pattern is matched with the letter case it writes. A capital counts outside a quoted
+// part that the pattern writes (from a quote mark of the dialect to the next one; "|" ends it), outside a group that
+// turns on the flag i, such as "(?i:", and outside a negated class "[^...]"; a class counts when it holds a capital and
+// not its small letter. An escape that stands for a class or a place, such as \S, \W, \D or \B, is no letter.
+export function patternCapitals(source, dialect) {
+  const named = /\(\?<[^=!]/.test(source);
+  const quotes = PATTERN_QUOTES[dialect];
+  const folded = [false];
+  let quote = null;
+  // A character the pattern matches as written: it opens or closes a quoted part, or it is a capital that counts.
+  const literal = (ch) => {
+    if (quote === null && Object.hasOwn(quotes, ch)) {
+      quote = quotes[ch];
+      return false;
+    }
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      return false;
+    }
+    return isCapital(ch) && folded.at(-1) === false;
+  };
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    let found = false;
+    if (ch === '\\') {
+      const escape = escapeAt(source, i, false, named);
+      found = escape.ch !== null && literal(escape.ch);
+      i = escape.end;
+    } else if (ch === '[') {
+      const close = classEnd(source, i);
+      const body = source.slice(i + 1, close);
+      found = quote === null && folded.at(-1) === false && !body.startsWith('^') && classCapitals(body, named);
+      i = close + 1;
+    } else if (ch === '(') {
+      const flags = /^\(\?([a-z]*)(?:-([a-z]*))?:/.exec(source.slice(i));
+      const name = /^\(\?<([A-Za-z_$][\w$]*)>/.exec(source.slice(i));
+      let fold = folded.at(-1);
+      if (flags !== null && flags[1].includes('i')) fold = true;
+      else if (flags !== null && (flags[2] ?? '').includes('i')) fold = false;
+      folded.push(fold);
+      i += flags?.[0].length ?? name?.[0].length ?? 1;
+    } else {
+      if (ch === ')') folded.pop();
+      if (ch === '|') quote = null;
+      found = !'^$.*+?(){}|'.includes(ch) && literal(ch);
+      i += 1;
+    }
+    if (found) return true;
+  }
+  return false;
+}
+
 // The name a word stands for: a quoted name without its quotes, a doubled quote made single, lower case. A sqlite name
 // in square brackets has no escape; a lone "[" is the postgres mark, not a name.
 export function plainName(word) {
@@ -533,22 +707,35 @@ export function headWords(words) {
   return end === -1 ? words : words.slice(0, end);
 }
 
-// Whether a word of firsts is directly followed by a word of seconds.
-export function hasPair(words, firsts, seconds) {
-  return words.some((word, i) => firsts.includes(word) && seconds.includes(words[i + 1]));
+// The indexes [0, i] of each word i of words for which fn(word) is true: the first word, a verb, and that word.
+export function withFirst(words, fn) {
+  return words.flatMap((word, i) => (fn(word) ? [[0, i]] : []));
 }
 
-// The first function called (a word followed by "(") whose plain name, alone or after its schema and a dot, is one of
-// names or starts with one of prefixes: that name with its schema when it has one, or undefined.
-export function calledFunction(words, names, prefixes) {
+// The indexes [i, i + 1] of each word of firsts that a word of seconds directly follows.
+export function pairsAt(words, firsts, seconds) {
+  return words.flatMap((word, i) => (firsts.includes(word) && seconds.includes(words[i + 1]) ? [[i, i + 1]] : []));
+}
+
+// Each function called (a word followed by "(") whose plain name, alone or after its schema and a dot, is one of names
+// or starts with one of prefixes, in order: { name, at }, name with its schema when it has one, at the index of the
+// name, and of the schema too when only the name with its schema is listed (cron.schedule by the prefix cron.).
+export function calledFunctions(words, names, prefixes) {
   const listed = (name) => names.includes(name) || prefixes.some((prefix) => name.startsWith(prefix));
+  const called = [];
   for (const [i, word] of words.entries()) {
     if (words[i + 1] === '(') {
       const name = plainName(word);
       const schema = words[i - 1] === '.' ? words[i - 2] : undefined;
       const qualified = schema === undefined ? name : `${plainName(schema)}.${name}`;
-      if (listed(name) || listed(qualified)) return qualified;
+      if (listed(name)) called.push({ name: qualified, at: [i] });
+      else if (listed(qualified)) called.push({ name: qualified, at: [i - 2, i] });
     }
   }
-  return undefined;
+  return called;
+}
+
+// The first function of calledFunctions with its schema when it has one, or undefined.
+export function calledFunction(words, names, prefixes) {
+  return calledFunctions(words, names, prefixes)[0]?.name;
 }

@@ -1,7 +1,9 @@
 import { psqlBin } from '../../paths.js';
 import { jsonForms } from '../shared.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
-import { calledFunction, headWords, plainName } from '../engines/sql.js';
+import {
+  calledFunctions, headWords, plainName, withFirst,
+} from '../engines/sql.js';
 
 const OBJECT_VERBS = ['create', 'alter', 'drop'];
 // Objects that run code, hold rights, reach outside the database or change the server.
@@ -33,39 +35,40 @@ const WAIT_PREFIXES = ['pg_advisory_', 'pg_try_advisory_'];
 // The sslmode of libpq for each value of tls: verify-full checks the CA and the host name.
 const SSL_MODES = { verify: 'verify-full', require: 'require', prefer: 'prefer' };
 
-// COPY with a program, or from or to a quoted file name.
-function copiesFile(words) {
-  return words.includes('program') || words.some((word, i) => (word === 'from' || word === 'to') && words[i + 1]?.startsWith("'"));
+// Where COPY names a program (the word program) or a quoted file (from or to and the quoted name): COPY, and those words.
+function copiedFiles(words) {
+  const at = [];
+  for (const [i, word] of words.entries()) {
+    if (word === 'program') at.push([0, i]);
+    if ((word === 'from' || word === 'to') && words[i + 1]?.startsWith("'")) at.push([0, i, i + 1]);
+  }
+  return at;
 }
 
-// The refusal no rule, regex rule, reviewer or check can override, or null.
-export function postgresRefusal(words) {
+// What the fixed lists find in the words, in their order (judgeFindings): COPY with a program or a quoted file, a
+// first word that runs code on the server, CREATE, ALTER or DROP of a server object (the verb and the object word), SET
+// or RESET of the role, the transaction or read-only (the verb and the setting word), transaction control, and each
+// call of a function that reads files, runs SQL given as text or acts on the server, then each that waits or locks.
+export function postgresFindings(words) {
   const [first] = words;
-  if (first === 'copy' && copiesFile(words)) {
-    return { reason: 'COPY with a file or a program reads or writes files, or runs a program, on the database server', short: 'copy with a file or program' };
-  }
-  if (SERVER_COMMANDS.includes(first)) {
-    return { reason: `"${first}" runs code or acts on the server outside one query`, short: 'server command' };
-  }
-  if (OBJECT_VERBS.includes(first) && headWords(words).some((word) => SERVER_OBJECTS.includes(word))) {
-    return { reason: `"${first}" of this object can run code, change rights or reach outside the database`, short: 'server object' };
-  }
-  if ((first === 'set' || first === 'reset') && words.some((word) => SETTING_WORDS.includes(plainName(word)))) {
-    return { reason: 'changing the role, the transaction or the read-only setting is not allowed', short: 'role or read-only setting' };
-  }
-  if (TRANSACTION_WORDS.includes(first)) {
-    return { reason: `"${first}" controls the transaction or a cursor; each statement runs on its own`, short: 'transaction control' };
-  }
-  const called = calledFunction(words, SERVER_FUNCTIONS, FUNCTION_PREFIXES);
-  if (called !== undefined) {
-    return { reason: `the function ${called} reads or writes server files, runs SQL given as text, or acts on the server`, short: 'server function' };
-  }
-  const waiting = calledFunction(words, WAIT_FUNCTIONS, WAIT_PREFIXES);
-  if (waiting !== undefined) {
-    return { reason: `the function ${waiting} waits or takes a lock on the server`, short: 'waiting function' };
-  }
-  return null;
+  const copy = 'COPY with a file or a program reads or writes files, or runs a program, on the database server';
+  return [
+    ...(first === 'copy' ? copiedFiles(words) : []).map((at) => ({ at, reason: copy, short: 'copy with a file or program' })),
+    ...(SERVER_COMMANDS.includes(first) ? [{ at: [0], reason: `"${first}" runs code or acts on the server outside one query`, short: 'server command' }] : []),
+    ...(OBJECT_VERBS.includes(first) ? withFirst(headWords(words), (word) => SERVER_OBJECTS.includes(word)) : [])
+      .map((at) => ({ at, reason: `"${first}" of this object can run code, change rights or reach outside the database`, short: 'server object' })),
+    ...(first === 'set' || first === 'reset' ? withFirst(words, (word) => SETTING_WORDS.includes(plainName(word))) : [])
+      .map((at) => ({ at, reason: 'changing the role, the transaction or the read-only setting is not allowed: no rule of this target names it', short: 'role or read-only setting' })),
+    ...(TRANSACTION_WORDS.includes(first) ? [{ at: [0], reason: `"${first}" controls the transaction or a cursor; each statement runs on its own`, short: 'transaction control' }] : []),
+    ...calledFunctions(words, SERVER_FUNCTIONS, FUNCTION_PREFIXES).map(({ name, at }) => ({
+      at, reason: `the function ${name} reads or writes server files, runs SQL given as text, or acts on the server`, short: 'server function',
+    })),
+    ...calledFunctions(words, WAIT_FUNCTIONS, WAIT_PREFIXES).map(({ name, at }) => ({
+      at, reason: `the function ${name} waits or takes a lock on the server`, short: 'waiting function',
+    })),
+  ];
 }
+
 
 // psql with fixed options, the statement as the one argument after the last --command, the password in the
 // environment. The settings ride on the startup options and are set again inside the one transaction that wraps
@@ -129,7 +132,7 @@ export default sqlServiceKind({
   }],
   extraKeys: [],
   extra: () => ({}),
-  fixedRefusal: postgresRefusal,
+  findings: postgresFindings,
   program: (target, env) => psqlBin(env),
   invocation: psqlInvocation,
   checksCertificate: true,
@@ -138,7 +141,7 @@ export default sqlServiceKind({
   printedForms: (password) => jsonForms([password]),
   notes: [
     '- Each statement runs inside one transaction, so a statement that cannot run in a transaction, such as VACUUM or CREATE DATABASE, fails.',
-    '- Never allowed, whatever the rules: COPY with a file or a program, DO, LOAD, LISTEN and NOTIFY, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks.',
+    '- COPY with a file or a program, DO, LOAD, LISTEN and NOTIFY, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.',
   ],
   tool: { name: 'postgres_query' },
 });

@@ -84,6 +84,7 @@ test('a rabbitmq entry is validated into a target, and every mistake is an inven
     auth: { basicUserEnv: 'MQ_USER', basicPasswordEnv: 'MQ_PASSWORD' },
     description: 'prod',
     allow: EXAMPLE,
+    block: [],
   });
   assert.equal(one().auth, null);
   assert.equal(one({ allow: 'any' }).allow, 'any');
@@ -107,13 +108,13 @@ test('a rabbitmq entry is validated into a target, and every mistake is an inven
   fails({ userEnv: 'PATH', passwordEnv: 'P' }, 'rabbitmq "m": userEnv: PATH is a variable the session needs; name a variable that must hold only the user name');
   fails({ userEnv: 'U', passwordEnv: 'XDG_X' }, 'rabbitmq "m": passwordEnv: XDG_X is a variable the session needs; name a variable that must hold only the password');
   fails({ userEnv: 'U', passwordEnv: '' }, 'rabbitmq "m": passwordEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
-  const rule = (i) => `rabbitmq "m": allow[${i}]: a rule is a method and a path, for example GET /api/queues, and may end in +body to allow a JSON body`;
-  for (const bad of ['GET', 'get /api', 'GET api', 'GET /api extra', 'GET //api', 'GET /.../x', 'uptime']) fails({ allow: ['GET /api/ok', bad] }, rule(1));
+  const rule = (i) => `rabbitmq "m": allow[${i}]: a rule is a method and a path, for example GET /api/queues, and may end in +body to allow a JSON body and +query:NAME to name a query name`;
+  for (const bad of ['GET', 'get /api', 'GET api', 'GET //api', 'GET /.../x', 'uptime']) fails({ allow: ['GET /api/ok', bad] }, rule(1));
   fails({ allow: ['regex()'] }, 'rabbitmq "m": allow[0]: regex pattern is empty');
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'rabbitmq "m": review.programs: is only for local targets');
 });
 
-test('every fixed refusal is refused whatever the rules say, with its own text', () => {
+test('every fixed refusal is refused under rules that do not name it, with its own text', () => {
   for (const [method, requestPath, body, short] of REFUSALS) {
     const input = body === undefined ? { method, path: requestPath } : { method, path: requestPath, body };
     for (const allow of [WIDE, 'any', ['regex(.*)']]) {
@@ -125,7 +126,7 @@ test('every fixed refusal is refused whatever the rules say, with its own text',
     }
   }
   const reasonOf = (method, requestPath) => decideOf({ method, path: requestPath }).reason;
-  const sentence = (what) => `${what} is refused for every rabbitmq target, whatever the rules say.`;
+  const sentence = (what) => `${what} is not allowed here: the rule * /... matches this request and does not name it`;
   assert.equal(reasonOf('GET', '/overview'), sentence('a path that does not start with /api'));
   assert.equal(reasonOf('PUT', '/api/users/x'), sentence('PUT on /api/users'));
   assert.equal(reasonOf('POST', '/api/vhosts'), sentence('POST on /api/vhosts'));
@@ -188,9 +189,9 @@ test('the session pieces and the agent notes', () => {
   assert.ok(notes.includes('- Allowed requests: GET /api/overview\n'));
   assert.ok(notes.includes('A rule is the method, then one word per path segment: `GET /api/queues` is `GET`, `/api`, `/queues`.'));
   assert.ok(notes.includes('The query is not checked against the rules.'));
-  assert.ok(notes.includes('Only the management HTTP API is spoken: every path must start with `/api`.'));
+  assert.ok(notes.includes('Only the management HTTP API is spoken. Refused: a path that does not start with `/api`, any method'));
   assert.ok(notes.includes('any method but GET or HEAD on users, permissions, topic-permissions, user-limits, vhost-limits, parameters, global-parameters, policies, operator-policies, vhosts, auth and reset, any method but GET on definitions, taking messages off a queue (a path under queues that ends in get), purging a queue (DELETE on a path under queues that ends in contents) and publishing (a path under exchanges that ends in publish)'));
-  assert.ok(notes.includes('These are refused whatever the rules say, and a reviewer cannot allow them.'));
+  assert.ok(notes.includes('These are refused unless a rule names each word that they test, and a reviewer cannot allow them.'));
   assert.ok(notes.endsWith('- A command that is not on this list is reviewed before it runs and may be refused.'));
   const any = rabbitmq.agentSection(make({ description: '', allow: 'any' }));
   assert.ok(any.startsWith('### RabbitMQ target `m`\n'));
@@ -233,9 +234,9 @@ test('ksproxy check rabbitmq runs the fixed refusals before the rules', async ()
   assert.deepEqual(await check('GET', '/api/nodes'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const publish = await check('POST', '/api/exchanges/v/e/publish', '+body');
   assert.equal(publish.code, 1);
-  assert.equal(publish.stdout, 'REFUSED: publishing a message is refused for every rabbitmq target, whatever the rules say.\n');
-  assert.equal((await check('GET', '/metrics')).stdout, 'REFUSED: a path that does not start with /api is refused for every rabbitmq target, whatever the rules say.\n');
-  assert.equal((await check('DELETE', '/api/queues/v/q/contents')).stdout, 'REFUSED: purging a queue is refused for every rabbitmq target, whatever the rules say.\n');
+  assert.equal(publish.stdout, 'REFUSED: publishing a message is not allowed here: no rule of this target matches this request and names it\n');
+  assert.equal((await check('GET', '/metrics')).stdout, 'REFUSED: a path that does not start with /api is not allowed here: the rule * /... matches this request and does not name it\n');
+  assert.equal((await check('DELETE', '/api/queues/v/q/contents')).stdout, 'REFUSED: purging a queue is not allowed here: the rule * /... matches this request and does not name it\n');
   const usage = await cli(['--help'], {});
   assert.ok(usage.stdout.includes('[--mq a,b]'), usage.stdout);
 });
@@ -300,7 +301,7 @@ test('a session: every fixed refusal stays away from the service, basic auth and
   const before = seen.length;
   provider.asked.length = 0;
   const purge = await ask({ target: 'mq3', method: 'DELETE', path: '/api/queues/vh1/q1/contents' });
-  assert.match(purge.text, /^REFUSED \(rabbitmq mq3\): purging a queue is refused for every rabbitmq target, whatever the rules say\.$/);
+  assert.match(purge.text, /^REFUSED \(rabbitmq mq3\): purging a queue is not allowed here: no rule of this target matches this request and names it$/);
   const taken = await ask({ target: 'mq3', method: 'POST', path: '/api/queues/vh1/q1/get', body: { count: 1 } });
   assert.equal(taken.isError, true);
   assert.equal(provider.asked.length, 0, 'a fixed refusal is never sent to the reviewer');
