@@ -4,6 +4,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { start } from '../src/start.js';
+import './guard.js';
 
 export const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
 export const fakeKubectl = fileURLToPath(new URL('./fixtures/fake-kubectl.js', import.meta.url));

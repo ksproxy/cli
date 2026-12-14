@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import {
   adoptOldLogs, appendAudit, formatLogLine, formatSaidLine, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
-import { agentMdText, mcpConfig } from './agent-md.js';
+import { agentMdText, claudeCodeLine, mcpConfig } from './agent-md.js';
 import { allowWarnings } from './allowlist.js';
 import { reapDoctorFolders } from './doctor-folder.js';
 import {
@@ -42,7 +42,7 @@ import {
 } from './trust.js';
 import { LOCKED_NO_TERMINAL, vaultAccess } from './vault-access.js';
 
-const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
+export const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const FOLLOW_INTERVAL_MS = 500;
 const RETIRE_MS = 2000;
 const DEFAULT_HEALTH_MS = 30000;
@@ -884,13 +884,14 @@ export async function start(options, startEnv = process.env, host = {}) {
   const terminal = host.terminal ?? makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
   // ended is true when the run ended on its own and only its clean-up asks the stop: the terminal, which startMany shares,
   // is not stopped then, so another project at a question hears its own stop before that question ends. host.ended,
-  // which only startMany gives, is called then, before the clean-up runs, so that every other project stops at once.
+  // which only startMany gives, is called then, before the clean-up runs, so that every other project stops at once. It
+  // is told whether any target is open: with --all-projects, a project that opened none is left out and stops nobody.
   const requestStop = (reason, ended = false) => {
     if (reason !== undefined && closeReason === null) closeReason = reason;
     if (stopping) return;
     stopping = true;
     signals.fire();
-    if (ended) host.ended?.();
+    if (ended) host.ended?.(slots.some((slot) => slot.state === 'open'));
     else terminal.stop();
     wake();
   };
@@ -1680,7 +1681,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         `Session folder: ${sessionDir}`,
         'MCP config (add once to your agent):',
         configText.trimEnd(),
-        `Claude Code: claude mcp add ksproxy -- ${[config.mcpServers.ksproxy.command, ...config.mcpServers.ksproxy.args].join(' ')}`,
+        claudeCodeLine(proc.execPath, BIN_PATH, { project }),
         '',
         'Leave this running. Ctrl-C closes every connection.',
         '',

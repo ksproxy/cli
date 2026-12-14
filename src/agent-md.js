@@ -5,10 +5,24 @@ import { KINDS, kindByKey } from './kinds/index.js';
 // inspector of ksproxy mcp, not even in the first milliseconds, before the bin adds its listener.
 export const NODE_FLAGS = ['--disable-sigusr1'];
 
-// The MCP server of a project is started with --project NAME, so that it reads that project's session only.
+// The words that start the MCP server after node itself: of one project, or of every project that runs. The server of a
+// project is started with --project NAME, so that it reads that project's session only.
+function serverArgs(binPath, project, everyProject) {
+  const one = project === null ? [] : ['--project', project];
+  return [...NODE_FLAGS, binPath, 'mcp', ...(everyProject ? ['--all-projects'] : one)];
+}
+
 export function mcpConfig(nodePath, binPath, project = null) {
-  const args = [...NODE_FLAGS, binPath, 'mcp', ...(project === null ? [] : ['--project', project])];
-  return { mcpServers: { 'ksproxy': { command: nodePath, args } } };
+  return { mcpServers: { 'ksproxy': { command: nodePath, args: serverArgs(binPath, project, false) } } };
+}
+
+// The line of start that adds the MCP server to Claude Code: of its project, with the words of mcpConfig, or with
+// everyProject the one entry for every project. That one is added at user scope, so that it serves in any folder.
+export function claudeCodeLine(nodePath, binPath, { project = null, everyProject = false } = {}) {
+  const words = [nodePath, ...serverArgs(binPath, project, everyProject)].join(' ');
+  return everyProject
+    ? `Claude Code, one entry for every project: claude mcp add -s user ksproxy -- ${words}`
+    : `Claude Code: claude mcp add ksproxy -- ${words}`;
 }
 
 // One line under the section of a target whose output limit is not the default, else none.

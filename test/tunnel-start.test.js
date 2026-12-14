@@ -10,7 +10,7 @@ import {
   resetSteer, startService, steer, tunnelledKind,
 } from './fixtures/kind-tunnelled.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
 import {
   JUMP, auditEntries, doctorOf, entry, noChildLeft as sharedNoChildLeft, pidsOf, refused, said, tnlSockets, writeProject,
@@ -394,6 +394,42 @@ test('nothing of the route or the port reaches the agent: session files, list_ta
     await stopWith(run);
   }
 });
+
+// The shared connection of ops is a process of its own, as ssh -f leaves it, and its target fails behind it: the project
+// is left out once that process is gone. With stop, a Ctrl-C comes while ops closes it.
+for (const stop of [false, true]) {
+  test(`--all-projects: a project left out after its shared connection opened leaves no process and no file${stop ? ', also when Ctrl-C comes meanwhile' : ''}`, async () => {
+    const w = await tunnelWorld({ ssh: [], extraEnv: { [FAIL_KEY]: '0', [key('FAKE_SSH_MASTER_PROCESS')]: '1' } });
+    delete w.env[PROJECT_KEY];
+    writeProject(w, 'shop', { local: [{ name: 'infra', cwd: w.proj, allow: ['cat *'] }] });
+    writeProject(w, 'ops', { tvs: [A] });
+    const own = (folder) => path.join(w.env[STATE_KEY], 'p', 'ops', folder);
+    const filesOf = (folder) => fs.readdirSync(own(folder));
+    let master = null;
+    const proc = fakeProcess();
+    proc.stderr.onWrite = (text) => {
+      if (!text.startsWith('[ops] nothing could be opened')) return;
+      const [socket] = tnlSockets(own('s'));
+      master = Number(fs.readFileSync(path.join(own('s'), socket), 'utf8'));
+      assert.ok(alive(master), 'the shared connection still runs');
+      if (stop) setImmediate(() => proc.emit('SIGINT'));
+    };
+    const run = { proc, done: main(['start', '--all-projects', '--all'], w.env, { process: proc, limits: { followMs: 50 } }) };
+    registerRun(run);
+    await waitFor(() => /^\[ops\] nothing to open: left out$/m.test(proc.stderr.text), 20000, 'ops to be left out');
+    assert.equal(alive(master), false, 'the shared connection is closed before ops is left out');
+    assert.deepEqual([filesOf('s'), filesOf('session')], [[], []]);
+    await noChildLeft(w);
+    if (!stop) {
+      await ready(run);
+      assert.doesNotMatch(proc.stderr.text, /CLOSING/, 'shop stays up');
+      proc.emit('SIGINT');
+    }
+    assert.equal(await run.done, 0);
+    assert.match(proc.stderr.text, /^\[shop\] .*CLOSING +Ctrl-C$/m);
+    assert.doesNotMatch(proc.stderr.text, /^\[ops\] .*CLOSING/m);
+  });
+}
 
 test('a socket path of a first server that is too long stops start before anything opens', async () => {
   const w = await tunnelWorld({ tvs: [A], ssh: [] });

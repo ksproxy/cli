@@ -21,7 +21,8 @@ When `ksproxy start` fails, run the same line again with `doctor` in place of `s
 - **`--new-token`** is accepted with `--listen` only, and then changes nothing. Without `--listen` it is a usage error (exit 2).
 - **Target names** may also be given as plain words (`ksproxy doctor web1 shop-db`). A name is used once in one inventory file, so a name always means one target; the same name in two projects is told apart by `--project`.
 - **With no selection,** doctor checks every target of the selected projects and never shows the picker.
-- It has no flag of its own.
+- **`--all-projects`** takes the place of `--project`: the default inventory, when `inventory.json` exists, and each project file. A project that runs is skipped (see below). It cannot be given with `--project`. The kind flags and plain target names need a single project, so they cannot be given with it either. A project without any target is a `FAIL` (`nothing selected`).
+- It has no other flag of its own.
 
 ## The pre-checks of `start`
 
@@ -89,13 +90,14 @@ $ ksproxy doctor
 - **The lines that `start` would print** while it opens a target (`WARN`, `SKIPPED`) are printed too.
 - **The `extra CAs` line.** It is printed only when an extra CA file is named. Doctor trusts the files of every inventory it loaded and of `--extra-ca-file`, once, as a `start` of several projects does (see [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca)). The line is `OK` with one text for each certificate, joined by `; `, for example `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`. A certificate that ends within 30 days still gives `OK`, and its text ends in `, expires within 30 days`. A certificate that has expired gives `FAIL` with the same texts, its own ending in `, expired`, since Node refuses an expired root: the CAs are still trusted for the run, every target is still checked, and doctor exits with 1. A file exported with all the matching certificates of a keychain often holds an old expired root next to the current one: to clear the `FAIL`, remove the expired certificate from the file, or name a file that holds only the current one. A file that is not a regular file, is larger than 4 MiB, cannot be read, holds no certificate or holds one that cannot be read, a Node before 24.5, or system CAs that cannot be read give `FAIL` with the message of `start`, and then no target is checked.
 - **A socket path that is too long** is a `FAIL` on a line named `sockets`: the path of an ssh target and the path of the shared connection to the first server of a tunnel, both as `ksproxy start` would build them, and again in the temporary folder.
-- **With several projects** each line starts with `[NAME] `, as in `start`.
+- **With several projects, and with `--all-projects`,** each line starts with `[NAME] `, as in `start`.
 - **The last line** is `N of M targets OK`.
 - **Exit code:** 0 when every checked target is `OK`, 1 otherwise, 2 for a usage error.
 
 ## A project with a running session
 
 - It is reported as `FAIL` (`a session of project NAME is running`, with its process number), and its targets are not opened, because a session holds fixed ports and the socket folder.
+- **With `--all-projects` it is skipped instead.** Its `session` line is `SKIPPED already running (pid N)`, which is not counted as a failure, and its inventory is not loaded. When every project runs, doctor prints `every project is already running: nothing to check` and exits 0. See [PROJECTS.md](PROJECTS.md#start---all-projects-and-doctor---all-projects).
 - Other projects of the same run are checked.
 - To look at a running session, use `ksproxy status`.
 

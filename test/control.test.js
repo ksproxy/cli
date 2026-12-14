@@ -327,12 +327,16 @@ test('askControl ends with closed on an answer that is not one of the five shape
 });
 
 test('askControl ends with closed on a line over the limit, whole or not', TIMEOUT, async (t) => {
-  const whole = await textServer(t, `${JSON.stringify({ line: 'x'.repeat(MAX_CONTROL_LINE_BYTES) })}\n{"end":0}\n`);
+  // One byte over the limit with its line end, after a short line: a socket of macOS gives at most 8 KiB at once, so
+  // without the short line the limit would be reached just before the line end came, as with the endless line below.
+  const line = JSON.stringify({ line: 'x'.repeat(MAX_CONTROL_LINE_BYTES - '{"line":""}'.length) });
+  assert.equal(Buffer.byteLength(`${line}\n`), MAX_CONTROL_LINE_BYTES + 1);
+  const whole = await textServer(t, `{"line":"fine"}\n${line}\n{"end":0}\n`);
   const seen = [];
   assert.deepEqual(await askControl(whole, 'web1', (m) => seen.push(m)), { gone: 'closed' });
   const endless = await textServer(t, 'y'.repeat(MAX_CONTROL_LINE_BYTES + 1));
   assert.deepEqual(await askControl(endless, 'web1', (m) => seen.push(m)), { gone: 'closed' });
-  assert.deepEqual(seen, []);
+  assert.deepEqual(seen, [{ line: 'fine' }]);
 });
 
 test('askControl ends with closed and drops the connection when over the limit is held with no newline and the server stays open', TIMEOUT, async (t) => {

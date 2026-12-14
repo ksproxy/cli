@@ -1,5 +1,6 @@
 import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,33 +29,14 @@ const checksOf = (file, host) => readLines(file).filter((e) => e.argv[0] === '-F
 // The inputs of the calls (-F ssh_config).
 const callsOf = (file) => readLines(file).filter((e) => e.argv[1] !== '/dev/null');
 
-// The pids of the processes whose command line holds ControlPath=SOCKET: the shared connection of the stand-in.
-function mastersOf(socket) {
-  const pids = [];
-  for (const name of fs.readdirSync('/proc')) {
-    if (!/^[0-9]+$/.test(name)) continue;
-    try {
-      if (fs.readFileSync(`/proc/${name}/cmdline`, 'utf8').split('\0').includes(`ControlPath=${socket}`)) pids.push(Number(name));
-    } catch {
-      // gone meanwhile
-    }
-  }
-  return pids;
-}
-
+// The pids of the processes whose command line has a part that fits, as ps lists them on Linux and on macOS. -ww: the ps
+// of macOS cuts each line when no stream is a terminal.
+const pidsWith = (fits) => execFileSync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8', maxBuffer: 2 ** 26 })
+  .split('\n').map((line) => line.trim().split(' ')).filter((parts) => parts.some(fits)).map(([pid]) => Number(pid));
+// The shared connection of the stand-in: its command line holds ControlPath=SOCKET.
+const mastersOf = (socket) => pidsWith((part) => part === `ControlPath=${socket}`);
 // The same for every socket under the folder base, as doctor opens its targets in a temporary folder of its own.
-function mastersUnder(base) {
-  const pids = [];
-  for (const name of fs.readdirSync('/proc')) {
-    if (!/^[0-9]+$/.test(name)) continue;
-    try {
-      if (fs.readFileSync(`/proc/${name}/cmdline`, 'utf8').split('\0').some((part) => part.startsWith(`ControlPath=${base}/`))) pids.push(Number(name));
-    } catch {
-      // gone meanwhile
-    }
-  }
-  return pids;
-}
+const mastersUnder = (base) => pidsWith((part) => part.startsWith(`ControlPath=${base}/`));
 
 // A reviewed call through the tools.
 

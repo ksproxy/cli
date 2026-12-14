@@ -670,7 +670,7 @@ test('the page says that doctor runs its own fixed check, and the code does', as
   fs.writeFileSync(client, `#!/bin/sh\necho "$*" >> '${seen}'\necho orders\n`, { mode: 0o755 });
   const opened = { target: target({ allow: ['groups --list'], block: ['topics ...', 'regex(.*)'], clientConfig: '/etc/kafka/client.properties' }), programs: { topics: client } };
   const result = await kafkaKind.doctor(opened, {
-    env: { PATH: process.env.PATH }, secrets: {}, timeoutMs: 10000, signal: new AbortController().signal,
+    env: { PATH: process.env.PATH, KSPROXY_STATE_DIR: path.join(base, 'st') }, secrets: {}, timeoutMs: 10000, signal: new AbortController().signal,
   });
   assert.equal(result.ok, true, result.detail);
   assert.equal(fs.readFileSync(seen, 'utf8').trim(), '--bootstrap-server broker1.example.com:9093 --command-config /etc/kafka/client.properties --list');

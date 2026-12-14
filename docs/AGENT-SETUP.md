@@ -107,7 +107,7 @@ running, tell me which `ksproxy start` command to run, and wait.
 
 In the prompt, every backslash of a regex is written twice, so a dot is `\\.`, the way the agent must write it inside the JSON of the inventory. The two pages are read from GitHub `main`, so they can describe a newer version than the one you installed.
 
-If the target belongs to a project, tell the agent so. Then the commands get `--project NAME`: `ksproxy check --project NAME ssh web1 ...`, `ksproxy doctor --project NAME --ssh web1` and `ksproxy start --project NAME --ssh web1`. In `check`, `--project NAME` comes before the kind. See [PROJECTS.md](PROJECTS.md).
+If the target belongs to a project, tell the agent so. Then the commands get `--project NAME`: `ksproxy check --project NAME ssh web1 ...`, `ksproxy doctor --project NAME --ssh web1` and `ksproxy start --project NAME --ssh web1`. In `check`, `--project NAME` comes before the kind. In an MCP entry for every project (`ksproxy mcp --all-projects`), the agent names a target `PROJECT/TARGET`, for example `shop/web1`. See [PROJECTS.md](PROJECTS.md).
 
 ## Example: logs of a service on a server
 

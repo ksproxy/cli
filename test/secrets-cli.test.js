@@ -737,7 +737,7 @@ test('secrets forget of a plain http revocation address uses it as it is', { tim
 
 test('secrets forget and the list of logins work through main with the keychain stand-ins', { timeout: 60000 }, async () => {
   const env = setup({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' });
-  const vault = vaultAccess({ env, terminal: fakeTerminal(), platform: 'linux', now: () => NOW });
+  const vault = vaultAccess({ env, terminal: fakeTerminal(), now: () => NOW });
   assert.deepEqual(await vault.write('login', NAME, loginValue()), { ok: true });
   assert.equal((await cli([], env)).stdout, `login ${NAME}, ${MCP_URL}, remembered ${DAY}\n`);
   const r = await cli(['forget', NAME], env);

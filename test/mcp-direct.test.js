@@ -405,6 +405,11 @@ test('a name that is not in the live list is an unknown tool, as any other', asy
   assert.deepEqual([audited.tool, audited.kind, audited.target, audited.request, audited.short], [
     'mcp_call', 'mcp', 'jira', { tool: 'get_issue', arguments: { issue_key: 'A-1' } }, 'unknown target',
   ]);
+  // The view of the caller reaches the routed call too.
+  const view = { target: (short) => `shop/${short}`, noSession: () => 'not asked' };
+  assert.deepEqual(await callTool('jira__get_issue', { issue_key: 'A-1' }, env, { view }), {
+    text: 'unknown MCP server "shop/jira". Open targets: none', isError: true,
+  });
   assert.deepEqual(await handleMessage({
     jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wiki__get_page' },
   }, env), { jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'unknown tool: wiki__get_page' }], isError: true } });

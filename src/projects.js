@@ -23,20 +23,56 @@ function whereOf(project) {
 // The errors of a projects folder that hold no project file: it is missing, or it is a file.
 const NO_FOLDER = ['ENOENT', 'ENOTDIR'];
 
-// Every live session: the default first, then each project in name order, each with the env of its own project. A
-// project is an entry of root/p that is a folder itself, by the type readdir gives as lstat would (a link is never
-// followed), and whose name passes the project rule and is not default, which is never a project.
-export function liveSessions(env) {
-  const out = [];
-  let names = [];
+// The names of the project files in projects/, sorted: each file NAME.json whose NAME passes the project rule, but not
+// default, which means inventory.json. problem is a text when the folder cannot be read, else null; a folder that is
+// missing, or is a file, holds no project.
+export function projectFileNames(env) {
+  const folder = projectsDir(env);
   try {
-    names = fs.readdirSync(path.join(rootStateDir(env), 'p'), { withFileTypes: true })
+    const names = fs.readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length))
+      .filter((name) => PROJECT_RE.test(name) && name !== PROJECT_DEFAULT).sort();
+    return { names, problem: null };
+  } catch (e) {
+    return { names: [], problem: NO_FOLDER.includes(e.code) ? null : `cannot read ${folder}: ${e.message}` };
+  }
+}
+
+// The projects that have an inventory file, as projectFileNames gives them, with null, the default, first in names when
+// inventory.json exists. The project of env does not matter.
+export function projectNames(env) {
+  const { names, problem } = projectFileNames(env);
+  return { names: fs.existsSync(inventoryPath(withProject(env, null))) ? [null, ...names] : names, problem };
+}
+
+// Whether a project is the default, null, or has a state folder of its own: root/p/NAME is a folder itself, not a link
+// (a link is never followed). default and a name that breaks the project rule are never a project, as in liveSessions.
+export function isProjectFolder(env, project) {
+  if (project === null) return true;
+  if (!PROJECT_RE.test(project) || project === PROJECT_DEFAULT) return false;
+  try {
+    return fs.lstatSync(path.join(rootStateDir(env), 'p', project)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// The projects that have a state folder, sorted: the entries of root/p that are folders themselves, by the type readdir
+// gives as lstat would (a link is never followed), and whose name passes the project rule and is not default, which is
+// never a project. None when root/p cannot be read.
+export function projectFolders(env) {
+  try {
+    return fs.readdirSync(path.join(rootStateDir(env), 'p'), { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && PROJECT_RE.test(entry.name) && entry.name !== PROJECT_DEFAULT)
       .map((entry) => entry.name).sort();
   } catch {
-    names = [];
+    return [];
   }
-  for (const project of [null, ...names]) {
+}
+
+// Every live session: the default first, then each project of projectFolders, each with the env of its own project.
+export function liveSessions(env) {
+  const out = [];
+  for (const project of [null, ...projectFolders(env)]) {
     const own = withProject(env, project);
     const session = liveSession(sessionDirOf(own));
     if (session !== null && Array.isArray(session.targets)) out.push({ project, session, env: own });

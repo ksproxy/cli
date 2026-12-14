@@ -235,7 +235,9 @@ const notSentRefusal = (why, short, word, name) => ({ ...callRefusal(why, word, 
 // ackWaitMs, GO_LINE answers the acknowledgement while the caller still waits, and a refusal before GO was sent is
 // marked notSent too, as the session never runs a call without it; without acks, only a refusal before the connection
 // opened is.
-export function askCall(socket, request, timeoutMs, word, { acks = false } = {}) {
+// leave: an AbortSignal of a caller that is about to end. Its abort ends the wait at once, as a session that does not
+// answer does: no GO is sent after it, and a call whose GO was sent goes on in the session, which audits it.
+export function askCall(socket, request, timeoutMs, word, { acks = false, leave } = {}) {
   const name = request?.name;
   const sent = acks ? { ...request, ackWaitMs: timeoutMs } : request;
   let line;
@@ -261,13 +263,15 @@ export function askCall(socket, request, timeoutMs, word, { acks = false } = {})
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      leave?.removeEventListener('abort', noAnswer);
       conn.destroy();
       resolve(value);
     };
+    const noAnswer = () => finish(failed(CALL_FAILED.noAnswer, 'session did not answer'));
     // At the time limit the caller finishes and closes: it never sends GO after it, so the session never runs the call.
     const timer = setTimeout(() => finish(failed(CALL_FAILED.timedOut, 'session did not answer')), timeoutMs);
     conn.setEncoding('utf8');
-    conn.on('error', () => finish(failed(CALL_FAILED.noAnswer, 'session did not answer')));
+    conn.on('error', noAnswer);
     conn.on('connect', () => {
       connected = true;
       conn.write(line);
@@ -298,11 +302,13 @@ export function askCall(socket, request, timeoutMs, word, { acks = false } = {})
     conn.on('close', () => {
       const answer = buffered.startsWith(ACK_LINE) ? buffered.slice(ACK_LINE.length) : buffered;
       if (answer === '') {
-        finish(failed(CALL_FAILED.noAnswer, 'session did not answer'));
+        noAnswer();
         return;
       }
       finish(readAnswer(answer) ?? callRefusal(CALL_FAILED.badReply, word, name));
     });
+    if (leave?.aborted) noAnswer();
+    else leave?.addEventListener('abort', noAnswer, { once: true });
   });
 }
 

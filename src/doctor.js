@@ -14,7 +14,8 @@ import {
   everyCredential, everySecretFile, otherInventories, usedPorts,
 } from './projects.js';
 import {
-  LineStream, listenerProblem, loadProject, nameOf, parseAddresses, readTls, runningSession, tokenProblem,
+  EVERY_RUNNING, LineStream, listenerProblem, loadProject, nameOf, notRunning, parseAddresses, readTls, runningSession,
+  tokenProblem,
 } from './start-many.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import {
@@ -113,17 +114,18 @@ async function runCheck(kind, opened, ctx, ms, stopped) {
 }
 
 // Runs ksproxy doctor. plan is what parseStartArgs gave, with the projects: options, listen, newToken, tls, the
-// plain target names and the extraCaFiles of --extra-ca-file. env is the root env, without a project. host.process is
+// plain target names and the extraCaFiles of --extra-ca-file; everyProject is true with --all-projects: then a project
+// that runs is skipped, as start skips it, which is no failure. env is the root env, without a project. host.process is
 // the real process; host.limits may name checkMs and the close limits of the kinds; host.now is the clock of the token
 // check and of the extra CA lines; host.tlsModule is the tls module of a test. Gives 0 when every line is OK, else 1.
 export async function doctor(plan, env, host) {
   const {
-    projects, options, listen, names,
+    options, listen, names, everyProject = false,
   } = plan;
   const { process: proc } = host;
   const now = host.now ?? (() => new Date());
   const limits = { checkMs: CHECK_MS, ...host.limits };
-  const label = (project) => (projects.length > 1 ? `[${nameOf(project)}] ` : '');
+  const label = (project) => (everyProject || plan.projects.length > 1 ? `[${nameOf(project)}] ` : '');
   // startMany protects the TLS key file of its listener from every local target: so does doctor, and the files of
   // --extra-ca-file as start does.
   const tlsKey = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
@@ -344,7 +346,20 @@ export async function doctor(plan, env, host) {
   for (const [name, handler] of handlers) proc.on(name, handler);
   proc.stdout.on('error', onOutputError);
   try {
-    const streams = projects.map((project) => new LineStream(proc.stdout, label(project)));
+    const streamOf = (project) => new LineStream(proc.stdout, label(project));
+    let { projects } = plan;
+    if (everyProject) {
+      const skipped = [];
+      projects = notRunning(projects, env, (project, pid) => skipped.push({ project, pid }));
+      if (projects.length === 0) {
+        write(proc.stdout, `${EVERY_RUNNING}: nothing to check\n`);
+        return 0;
+      }
+      for (const { project, pid } of skipped) {
+        show(streamOf(project), { event: 'target_skipped', target: 'session', message: `already running (pid ${pid})` }, []);
+      }
+    }
+    const streams = projects.map(streamOf);
     const inventories = projects.map((project, i) => {
       const loaded = loadProject(project, env);
       precheck(streams[i], 'inventory', loaded.error ?? null, `loaded ${inventoryPath(withProject(env, project))}`);

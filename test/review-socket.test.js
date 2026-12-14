@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -200,6 +201,33 @@ test('askReview never rejects: no socket, a silent server, a bad reply', async (
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a caller that leaves gets not available at once, also when it has left already, and its connection is closed', async () => {
+  const dir = tmp();
+  const socket = path.join(dir, 's');
+  const leaver = new AbortController();
+  let closed;
+  const gone = new Promise((resolve) => { closed = resolve; });
+  const server = net.createServer((conn) => {
+    conn.on('close', closed);
+    conn.once('data', () => leaver.abort());
+  });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  try {
+    // The server never answers. The time limit has an answer of its own.
+    assert.deepEqual(await askReview(socket, subject(), 10000, leaver.signal), unavailable);
+    await gone;
+    assert.equal(getEventListeners(leaver.signal, 'abort').length, 0);
+    assert.deepEqual(await askReview(socket, subject(), 10000, leaver.signal), unavailable);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  await withServer(answerWith(allow), async (own) => {
+    const { signal } = new AbortController();
+    assert.equal((await askReview(own, subject(), undefined, signal)).allowed, true);
+    assert.equal(getEventListeners(signal, 'abort').length, 0);
+  });
 });
 
 test('close ends a review that is still waiting on the model', async () => {

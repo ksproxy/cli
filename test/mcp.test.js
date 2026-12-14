@@ -15,12 +15,14 @@ const bin = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 
 function emptyEnv() {
   const dir = fs.realpathSync(tempDir('ks-mcp-'));
-  return { ...process.env, KSPROXY_STATE_DIR: dir, KSPROXY_SSH: fakeSsh, KSPROXY_KUBECTL: fakeKubectl };
+  return {
+    ...process.env, KSPROXY_CONFIG_DIR: path.join(dir, 'cfg'), KSPROXY_STATE_DIR: dir, KSPROXY_SSH: fakeSsh, KSPROXY_KUBECTL: fakeKubectl,
+  };
 }
 
 test('SERVER_INFO', () => {
   assert.equal(SERVER_INFO.name, 'ksproxy');
-  assert.equal(SERVER_INFO.version, '0.14.0');
+  assert.equal(SERVER_INFO.version, '0.15.0');
 });
 
 test('initialize echoes a known protocol version', async () => {

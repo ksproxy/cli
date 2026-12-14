@@ -453,6 +453,79 @@ test('startMany gives one terminal and one store to every project: the passphras
   assert.deepEqual(opens.sort(), ['j1', 's1']);
 });
 
+test('--all-projects: the passphrase is asked once for every project, also when one of them is left out', async () => {
+  const w = await world({});
+  writeProject(w, 'shop', { gate: [gateTarget('s1', CF)] });
+  writeProject(w, 'jira', { gate: [gateTarget('j1', JIRA)] });
+  writeProject(w, 'ops', { gate: [gateTarget('o1', 'OPS_TOKEN')] });
+  // The remembered value of ops is one that the service refuses.
+  await remembered(w, { [CF]: 'good-shop', [JIRA]: 'good-jira', OPS_TOKEN: 'bad-ops' });
+  const proc = fakeProcess({ stdin: ttyStdin() });
+  const events = answering(proc, [PASS]);
+  const run = runMany(w, proc, ['start', '--all-projects', '--all']);
+  await waitFor(() => proc.stdout.text.includes('one entry for every project'), 20000, 'every project');
+  assert.match(proc.stderr.text, /^\[default\] nothing to open: left out\n/);
+  assert.match(proc.stderr.text, /^\[ops\] nothing could be opened\n(.*\n)*\[ops\] nothing to open: left out$/m);
+  for (const p of ['shop', 'jira']) assert.ok(proc.stdout.text.includes(`[${p}] Leave this running`), p);
+  assert.doesNotMatch(proc.stderr.text, /CLOSING/);
+  proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+  assert.deepEqual(asked(events), [ASK_PASSPHRASE]);
+  assert.deepEqual(opens.sort(), ['j1', 'o1', 's1']);
+});
+
+test('--all-projects: Ctrl-C at the question of one project ends every project with 0, and none is left out', async () => {
+  const w = await world({});
+  writeProject(w, 'shop', { gate: [gateTarget('s1')] });
+  writeProject(w, 'ops', { gate: [gateTarget('o1', CF)] });
+  await remembered(w, { [CF]: 'good-ops' });
+  const proc = fakeProcess({ stdin: ttyStdin() });
+  const events = answering(proc, [null]);
+  const run = runMany(w, proc, ['start', '--all-projects', '--all']);
+  assert.equal(await run.done, 0);
+  assert.deepEqual(asked(events), [ASK_PASSPHRASE]);
+  for (const p of ['shop', 'ops']) assert.match(proc.stderr.text, new RegExp(`^\\[${p}\\] .*CLOSING +Ctrl-C$`, 'm'));
+  assert.deepEqual(proc.stderr.text.match(/^.*left out$/gm), ['[default] nothing to open: left out']);
+  assert.doesNotMatch(proc.stdout.text, /one entry for every project/);
+});
+
+// A project that is left out ends by itself, with no stop asked: the terminal that every project shares goes on asking.
+// ops has a value that the service refuses, and a target whose name starts with slow holds its project until the test
+// lets it go on.
+for (const [when, shopTargets, opsTarget] of [
+  ['a question of shop that is open while ops is left out', [gateTarget('s1', CF)], 'slow2'],
+  ['a question of shop that is asked after ops was left out', [gateTarget('slow1'), gateTarget('s1', CF)], 'o1'],
+]) {
+  test(`--all-projects: ${when} is answered, and shop opens`, async () => {
+    const w = await world({}, { bus: true, extraEnv: { OPS_TOKEN: 'refused-ops' } });
+    writeProject(w, 'shop', { gate: shopTargets });
+    writeProject(w, 'ops', { gate: [gateTarget(opsTarget, 'OPS_TOKEN')] });
+    const proc = fakeProcess({ stdin: ttyStdin() });
+    const run = runMany(w, proc, ['start', '--all-projects', '--all']);
+    const opsLeftOut = () => /^\[ops\] nothing to open: left out$/m.test(proc.stderr.text);
+    const question = ask(CF, 's1', '[shop] ');
+    const questionAsked = () => waitFor(() => proc.stderr.text.includes(question), 10000, 'the question of shop');
+    if (opsTarget === 'slow2') {
+      await questionAsked();
+      await waitFor(() => slow.release !== null, 10000, 'ops to wait in its open');
+      assert.ok(!opsLeftOut(), 'ops is still opening when the question is asked');
+      slow.release();
+      await waitFor(opsLeftOut, 10000, 'ops to be left out');
+    } else {
+      await waitFor(() => opsLeftOut() && slow.release !== null, 10000, 'ops to be left out while shop opens');
+      assert.ok(!proc.stderr.text.includes(question), 'nothing was asked yet');
+      slow.release();
+      await questionAsked();
+    }
+    proc.stdin.emit('data', 'good-shop\r');
+    await waitFor(() => proc.stdout.text.includes('[shop] Leave this running'), 10000, `shop to be ready: ${proc.stderr.text}`);
+    assert.match(proc.stderr.text, /^\[shop\] .*gate +s1 +UP$/m);
+    assert.doesNotMatch(proc.stderr.text, /CLOSING/);
+    proc.emit('SIGINT');
+    assert.equal(await run.done, 0);
+  });
+}
+
 test('a command of project shop does not get the credential variables of project jira', async () => {
   const w = await world({}, { extraEnv: { [JIRA]: 'good-jira', FAKE_SECRET_OUT: b64('good-shop') } });
   const envFile = path.join(w.base, 'cmd-env.json');

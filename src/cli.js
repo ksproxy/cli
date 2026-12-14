@@ -15,6 +15,7 @@ import {
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import { listenerLines } from './listen-status.js';
 import { serve, SERVER_INFO } from './mcp.js';
+import { serveAll } from './mcp-all.js';
 import { reconnectCommand } from './reconnect-cli.js';
 import { secretsCommand } from './secrets-cli.js';
 import {
@@ -22,7 +23,7 @@ import {
   projectsDir, rootStateDir, startCommand, withProject, writeFileAtomic,
 } from './paths.js';
 import {
-  everyCredential, everySecretFile, liveSessions, otherInventories, usedPorts,
+  everyCredential, everySecretFile, liveSessions, otherInventories, projectFileNames, projectNames, usedPorts,
 } from './projects.js';
 import { start, withoutVariables } from './start.js';
 import { startMany } from './start-many.js';
@@ -39,16 +40,19 @@ const PROJECT_USAGE = '[--project NAME]';
 // The last item of the start lines: the extra CA files, which doctor and the listener take as start ... too.
 const EXTRA_CA_USAGE = '[--extra-ca-file FILE]...';
 const DESCRIPTION_INDENT = ' '.repeat(44);
-// The two lines of the usage that name what start can do beyond one project: several projects, and the listener.
+const ALL_PROJECTS = '--all-projects';
+// The lines of the usage that name what start can do beyond one project: several projects, every one, and the listener.
 const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
+const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
 const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]';
 // The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
-// The commands that take the arguments of start, a list of projects among them.
+// The commands that take the arguments of start, a list of projects and --all-projects among them.
 const START_LIKE = ['start', 'doctor'];
 // The reconnect line of the usage.
 const RECONNECT_USAGE_LINE = `${'  reconnect [--project NAME] TARGET'.padEnd(DESCRIPTION_INDENT.length)}connect one target of the running start again`;
 const NAMES_OF_ONE = 'target names belong to one project; use them with a single --project';
+const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 
 // The start line of the usage, from the list of kinds: the flag of each kind that is not brokered, then --all and
 // --verbose, then the flags of the brokered kinds, --project and --extra-ca-file on lines of their own, wrapped at
@@ -82,6 +86,7 @@ Commands:
 ${startUsage()}
 ${DESCRIPTION_INDENT}pick targets, open them, stay in the foreground
 ${START_MANY_USAGE}
+${START_EVERY_USAGE}
 ${START_LISTEN_USAGE}
 ${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
 ${DOCTOR_USAGE}
@@ -92,7 +97,7 @@ ${RECONNECT_USAGE_LINE}
 ${DESCRIPTION_INDENT}show the last N log entries (default 50)
 ${checkUsage()}
 ${DESCRIPTION_INDENT}say whether a command would be allowed
-  mcp ${PROJECT_USAGE}                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | ${ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -125,26 +130,44 @@ function oldDefaultProject(env) {
     .find((file) => fs.existsSync(file)) ?? null;
 }
 
+// Why the default cannot be used while an old project of that name is still there, or null.
+function oldDefaultRefusal(env) {
+  const old = oldDefaultProject(env);
+  return old === null ? null
+    : `--project default now means inventory.json, but an old project named default is still here (${old}); rename it, for example to default-old, and update its agent configs`;
+}
+
 // --project NAME or --project=NAME, once. With beforeKind (check) only the words before the first word that does not
 // start with a dash are looked at: the words after the kind are the command being checked. The name default is the
 // default inventory, as no flag is, for every command, unless an old project of that name is still there: with env,
 // a given default is then refused. With list (start) the value may be a comma-separated list of names, none twice, and
 // projects gives them in order; any other command refuses a list. With named (list) the result also says whether the
 // flag was given, so that no flag and default, which both give null, can be told apart.
+// --all-projects, once and never with --project, is taken only with allProjects: the result then has allProjects true,
+// no project, and the other words in rest. Without allProjects the flag is refused.
 export function takeProject(args, {
-  beforeKind = false, list = false, env = null, named = false,
+  beforeKind = false, list = false, env = null, named = false, allProjects = false,
 } = {}) {
   let projects = [null];
   let given = false;
+  let every = false;
   const rest = [];
   let open = true;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
+    if (open && arg === ALL_PROJECTS) {
+      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor and mcp` };
+      if (every) return { error: `${ALL_PROJECTS} given twice` };
+      if (given) return { error: ALL_AND_ONE };
+      every = true;
+      continue;
+    }
     if (!open || (arg !== '--project' && !arg.startsWith('--project='))) {
       rest.push(arg);
       continue;
     }
+    if (every) return { error: ALL_AND_ONE };
     if (given) return { error: '--project given twice' };
     const value = arg === '--project' ? args[i + 1] : arg.slice('--project='.length);
     if (arg === '--project') i += 1;
@@ -154,10 +177,15 @@ export function takeProject(args, {
     if (!names.every((name) => PROJECT_RE.test(name))) return { error: PROJECT_RULE };
     const twice = names.find((name, at) => names.indexOf(name) !== at);
     if (twice !== undefined) return { error: `--project names ${twice} twice` };
-    const old = names.includes(PROJECT_DEFAULT) && env !== null ? oldDefaultProject(env) : null;
-    if (old !== null) return { error: `--project default now means inventory.json, but an old project named default is still here (${old}); rename it, for example to default-old, and update its agent configs` };
+    const old = names.includes(PROJECT_DEFAULT) && env !== null ? oldDefaultRefusal(env) : null;
+    if (old !== null) return { error: old };
     given = true;
     projects = names.map((name) => (name === PROJECT_DEFAULT ? null : name));
+  }
+  if (every) {
+    return {
+      allProjects: true, project: null, projects: [], rest,
+    };
   }
   const taken = list ? { project: projects[0], projects, rest } : { project: projects[0], rest };
   return named ? { ...taken, named: given } : taken;
@@ -259,6 +287,25 @@ function parseStartArgs(args, count, command = 'start') {
     options, listen, newToken, tls: cert === null ? null : { cert, key }, names: plain, extraCaFiles,
   };
 }
+
+// The projects of start and doctor, from what takeProject gave: { projects }, or with --all-projects
+// { projects, everyProject: true }, the default when inventory.json exists and then every project file by name, read
+// now, once. { code } is the exit code once it said why there are none: no inventory file, a folder projects/ that
+// cannot be read, or an old project named default while the default is one of them, which is a usage error as it is for
+// --project default.
+function projectsOf(taken, env, ctx) {
+  if (!taken.allProjects) return { projects: taken.projects };
+  const { names, problem } = projectNames(env);
+  if (problem !== null || names.length === 0) {
+    ctx.err(problem ?? NO_INVENTORY);
+    return { code: 1 };
+  }
+  const old = names.includes(null) ? oldDefaultRefusal(env) : null;
+  return old === null ? { projects: names, everyProject: true } : { code: usageError(ctx, old) };
+}
+
+// The number of projects for parseStartArgs: --all-projects counts as several, also when it finds one.
+const projectCount = (taken) => (taken.allProjects ? Infinity : taken.projects.length);
 
 function parseLogArgs(args) {
   const options = { count: 50, denied: false, json: false };
@@ -454,20 +501,6 @@ async function status(env, { out }) {
 
 const NO_INVENTORY = 'no inventory \u2014 run: ksproxy init';
 
-// The names of the project files in projects/, sorted: each file NAME.json whose NAME passes the project rule, but not
-// default, which means inventory.json. problem is a text when the folder cannot be read, else null; a folder that is
-// missing, or is a file, holds no project.
-function projectFileNames(env) {
-  const folder = projectsDir(env);
-  try {
-    const names = fs.readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length))
-      .filter((name) => PROJECT_RE.test(name) && name !== PROJECT_DEFAULT).sort();
-    return { names, problem: null };
-  } catch (e) {
-    return { names: [], problem: ['ENOENT', 'ENOTDIR'].includes(e.code) ? null : `cannot read ${folder}: ${e.message}` };
-  }
-}
-
 // The lines of one project: its name, then each kind that has targets (only, when it is not null, is the one kind to
 // show) with the names of its targets. A project without any target shows (no targets) when no kind is asked for, and
 // no line when one is.
@@ -627,7 +660,11 @@ export async function main(argv, env = process.env, host = {}) {
     return secretsCommand(args, { ...ctx, usage: (message) => usageError(ctx, message) }, { terminal, vault });
   }
   const taken = takeProject(args, {
-    beforeKind: command === 'check', list: START_LIKE.includes(command), env, named: command === 'list' || command === 'reconnect',
+    beforeKind: command === 'check',
+    list: START_LIKE.includes(command),
+    env,
+    named: command === 'list' || command === 'reconnect',
+    allProjects: START_LIKE.includes(command) || command === 'mcp',
   });
   if (taken.error) return usageError(ctx, taken.error);
   const projectEnv = withProject(env, taken.project);
@@ -635,19 +672,23 @@ export async function main(argv, env = process.env, host = {}) {
     case 'init':
       return init(projectEnv, ctx);
     case 'start': {
-      const parsed = parseStartArgs(taken.rest, taken.projects.length);
+      const parsed = parseStartArgs(taken.rest, projectCount(taken));
       if (parsed.error) return usageError(ctx, parsed.error);
-      // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more runs
-      // through startMany.
+      // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more, and
+      // --all-projects always, runs through startMany.
       if (taken.projects.length === 1 && parsed.listen.length === 0) {
         return start(parsed.options, projectEnv, { ...host, extraCaFiles: parsed.extraCaFiles });
       }
-      return startMany({ projects: taken.projects, ...parsed }, withProject(env, null), { ...host, process: proc });
+      const chosen = projectsOf(taken, env, ctx);
+      if (chosen.code !== undefined) return chosen.code;
+      return startMany({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'doctor': {
-      const parsed = parseStartArgs(taken.rest, taken.projects.length, command);
+      const parsed = parseStartArgs(taken.rest, projectCount(taken), command);
       if (parsed.error) return usageError(ctx, parsed.error);
-      return doctor({ projects: taken.projects, ...parsed }, withProject(env, null), { ...host, process: proc });
+      const chosen = projectsOf(taken, env, ctx);
+      if (chosen.code !== undefined) return chosen.code;
+      return doctor({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'status':
       return status(projectEnv, ctx);
@@ -662,9 +703,21 @@ export async function main(argv, env = process.env, host = {}) {
     }
     case 'check':
       return check(taken.rest, projectEnv, ctx);
-    case 'mcp':
-      await serve({ input: proc.stdin, output: proc.stdout, env: projectEnv });
-      return 0;
+    case 'mcp': {
+      // mcp ignores a word that it does not know, but not a near miss of the flag: the agent would get one project only.
+      const near = taken.rest.find((arg) => arg.startsWith('--all'));
+      if (near !== undefined) return usageError(ctx, `unknown option: ${near} (did you mean ${ALL_PROJECTS}?)`);
+      const streams = { input: proc.stdin, output: proc.stdout, env: projectEnv };
+      if (taken.allProjects !== true) {
+        await serve(streams);
+        return 0;
+      }
+      const code = await serveAll({ ...streams, signals: proc });
+      // After a signal, an answer that nobody reads, or a program that a second signal did not wait for, would keep the
+      // process alive. At the end of the input every answer is written by now.
+      proc.exit(code);
+      return code;
+    }
     default:
       return usageError(ctx, `unknown command: ${command}`);
   }

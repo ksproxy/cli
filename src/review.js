@@ -256,7 +256,8 @@ function readReply(text) {
   return UNAVAILABLE;
 }
 
-export function askReview(socket, subject, timeoutMs = 70000) {
+// leave: an AbortSignal of a caller that is about to end. Its abort ends the wait at once, without an approval.
+export function askReview(socket, subject, timeoutMs = 70000, leave) {
   let line;
   try {
     line = `${JSON.stringify(subject)}\n`;
@@ -271,17 +272,21 @@ export function askReview(socket, subject, timeoutMs = 70000) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      leave?.removeEventListener('abort', unavailable);
       conn.destroy();
       resolve(value);
     };
+    const unavailable = () => finish(UNAVAILABLE);
     const timer = setTimeout(() => finish({ allowed: false, short: 'review timed out' }), timeoutMs);
     conn.setEncoding('utf8');
-    conn.on('error', () => finish(UNAVAILABLE));
+    conn.on('error', unavailable);
     conn.on('connect', () => conn.write(line));
     conn.on('data', (chunk) => {
       buffered += chunk;
       if (Buffer.byteLength(buffered) > MAX_REPLY_BYTES) finish(UNAVAILABLE);
     });
     conn.on('close', () => finish(readReply(buffered)));
+    if (leave?.aborted) unavailable();
+    else leave?.addEventListener('abort', unavailable, { once: true });
   });
 }

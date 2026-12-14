@@ -144,7 +144,7 @@ async function world({ targets = ['cloudflare'] } = {}) {
     DBUS_SESSION_BUS_ADDRESS: BUS,
   };
   w.vault = () => vaultAccess({
-    env: w.env, terminal: { canAsk: false, exclusive: (fn) => fn(), note() {} }, platform: 'linux',
+    env: w.env, terminal: { canAsk: false, exclusive: (fn) => fn(), note() {} },
   });
   w.item = async (name = 'default/cloudflare') => (await w.vault().read('login', name)).value;
   w.tokens = () => auth.log.filter((entry) => entry.path === '/token').map((entry) => entry.form.grant_type);
@@ -733,7 +733,7 @@ test('the open of the kind: a server out of reach, a refused connect, a failed l
   // The list of tools fails after the connect of a new login: the target is skipped, and the login is not remembered.
   w.accepting = () => true;
   const elsewhere = vaultAccess({
-    env: { ...w.env, [STATE_KEY]: path.join(w.base, 'other') }, terminal: { canAsk: false, exclusive: (fn) => fn(), note() {} }, platform: 'linux',
+    env: { ...w.env, [STATE_KEY]: path.join(w.base, 'other') }, terminal: { canAsk: false, exclusive: (fn) => fn(), note() {} },
   });
   connectors.http = async (options) => {
     const client = await savedConnectors.http(options);

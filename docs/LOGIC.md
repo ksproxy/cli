@@ -24,6 +24,7 @@ How to read the diagrams:
 - [9. A reconnect while start runs](#9-a-reconnect-while-start-runs)
 - [bin/ksproxy.js](#binksproxyjs)
 - [src/agent-md.js](#srcagent-mdjs)
+- [src/all-projects.js](#srcall-projectsjs)
 - [src/allowlist.js](#srcallowlistjs)
 - [src/block.js](#srcblockjs)
 - [src/audit.js](#srcauditjs)
@@ -52,6 +53,7 @@ How to read the diagrams:
 - [src/listen-status.js](#srclisten-statusjs)
 - [src/listen.js](#srclistenjs)
 - [src/mcp.js](#srcmcpjs)
+- [src/mcp-all.js](#srcmcp-alljs)
 - [src/paths.js](#srcpathsjs)
 - [src/projects.js](#srcprojectsjs)
 - [src/reconnect-cli.js](#srcreconnect-clijs)
@@ -129,7 +131,7 @@ sequenceDiagram
     Tools->>Session: liveSession of the session folder
     Session-->>Tools: the session, or null when none is live
     alt no live session
-        Tools-->>Server: noSessionText, which names the start command of the project, isError except for list_targets
+        Tools-->>Server: noSession of the view, by default noSessionText, which names the start command of the project, isError except for list_targets
     else list_targets
         Tools->>Log: append an entry with event list
         Tools->>Target: targetState of each target: connecting for a record that says so, else by ssh check, folder stat or port probe
@@ -229,7 +231,7 @@ This diagram shows the first steps of start, up to the check for a live session 
 
 ```mermaid
 flowchart TD
-    A1["main: takeProject and withProject, then parseStartArgs of the arguments left, then start with the options and the project environment.<br/>A list of projects, or --listen, runs startMany instead, which runs this start once per project, see src/start-many.js"] --> A2["register handlers for SIGINT, SIGTERM, SIGHUP,<br/>uncaughtException, unhandledRejection and stream errors"]
+    A1["main: takeProject and withProject, then parseStartArgs of the arguments left, then start with the options and the project environment.<br/>A list of projects, --all-projects, or --listen, runs startMany instead, which runs this start once per project, see src/start-many.js"] --> A2["register handlers for SIGINT, SIGTERM, SIGHUP,<br/>uncaughtException, unhandledRejection and stream errors"]
     A2 --> A3["projectOf of env, a value that breaks the rule rejects here, see The project of a run in src/start.js, then loadInventory of inventoryPath with initCommand as the hint"]
     A3 --> A4{"thrown?"}
     A4 -->|"InventoryError"| A5["print its message, exit 1, nothing to clean"]
@@ -457,7 +459,7 @@ flowchart TD
     W10 --> W11["record session_start in logs/audit.log, with project NAME for a project only, not printed yet"]
     W11 --> W12["mcp.json atomically, then writeSessionFiles with every kind of KINDS: sessionFiles of each kind in list order that has it,<br/>given the entries of its open slots, also none: ssh_config, then kubeconfig, then AGENT.md, each atomically"]
     W12 --> W13["session.json last, so its presence means ready, then firstWritten.<br/>A stop asked by now: writeSessionFiles writes nothing"]
-    W13 --> W14["print on stdout: session folder, MCP config,<br/>the claude mcp add line, which ends with mcp, or mcp --project NAME for a project, leave this running"]
+    W13 --> W14["print on stdout: session folder, MCP config,<br/>claudeCodeLine, the claude mcp add line, which ends with mcp, or mcp --project NAME for a project, leave this running"]
     W14 --> W15["READY line on stdout"]
     W15 --> W16["start the audit follower: new call and list lines print live"]
     W16 --> W17["startHealth, diagram 5"]
@@ -529,7 +531,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    K1["cleanup, runs once whoever calls it"] --> K2["requestStop without a reason and as an end of the run: when it begins the stop, host.ended, which startMany gives,<br/>stops every other project now. The terminal is not stopped: a question of another project ends when that project hears its stop"]
+    K1["cleanup, runs once whoever calls it"] --> K2["requestStop without a reason and as an end of the run: when it begins the stop, host.ended, which startMany gives, is told whether any slot is open:<br/>it stops every other project now, but for a project of --all-projects with none open, which is left out.<br/>The terminal is not stopped: a question of another project ends when that project hears its stop"]
     K2 --> K1c["then the control server, before the other steps, when its start was begun: wait for its start, then close it, at most 2 s.<br/>No reconnect request is taken from now on, and a request in progress ends with a closed connection. Stop the health timer"]
     K1c --> K3{"a health check running?"}
     K3 -->|"yes"| K4["wait for it, at most 6 s"]
@@ -706,7 +708,7 @@ The texts of the health loop, by kind: `backMessage` for the `UP` line, `downMes
 
 ### 6.1 Reading a line and checking its shape
 
-This diagram shows how serve reads a line and decides whether it is a request, a response, a notification or an error.
+This diagram shows how serve reads a line and decides whether it is a request, a response, a notification or an error. `ksproxy mcp --all-projects` has another loop, diagram 6.5; `handleMessage` checks the shape for both.
 
 ```mermaid
 flowchart TD
@@ -732,7 +734,7 @@ flowchart TD
 
 ### 6.2 The method
 
-This diagram shows what each method of a valid request with an id answers.
+This diagram shows what each method of a valid request with an id answers. `initialize`, `tools/list` and `tools/call` ask the backend: `oneProject` of the env, which the diagram shows, or the one that the caller gives: `serveAll` of `src/mcp-all.js` gives one that answers for every running project.
 
 ```mermaid
 flowchart TD
@@ -766,7 +768,7 @@ flowchart TD
 
 ### 6.4 The tools of MCP servers, and telling the client that they changed
 
-While a session with an `mcp` target runs, its allowed tools are in the agent's tool list as `TARGET__TOOL`, read from `mcp-tools.json` in the session folder, and a call to one is a call of `mcp_call`. This diagram shows how `ksproxy mcp` tells its client that the list changed. `tools.listChanged` is declared only when the inventory holds an `mcp` target, or cannot be read: a user without an `mcp` target gets the `initialize` answer of before, byte for byte, no poll runs, and no notification is ever sent. The network listener never declares it and pushes nothing; its clients see the tools on their next `tools/list`.
+While a session with an `mcp` target runs, its allowed tools are in the agent's tool list as `TARGET__TOOL`, read from `mcp-tools.json` in the session folder, and a call to one is a call of `mcp_call`. This diagram shows how `ksproxy mcp` tells its client that the list changed. `tools.listChanged` is declared only when the inventory holds an `mcp` target, or cannot be read: a user without an `mcp` target gets the `initialize` answer of before, byte for byte, no poll runs, and no notification is ever sent. The network listener never declares it and pushes nothing; its clients see the tools on their next `tools/list`. `ksproxy mcp --all-projects` always declares it and watches every project with the same poll, see the `src/mcp-all.js` section.
 
 ```mermaid
 sequenceDiagram
@@ -792,6 +794,37 @@ sequenceDiagram
         end
     end
     Note over Serve: the input ends, stop clears the timer, and nothing the poll does can throw
+```
+
+### 6.5 Every project at once: ksproxy mcp --all-projects
+
+Diagrams 6.1 to 6.3 show `serve`, for an entry with `--project` or with no flag: it answers one message, then reads the next. `ksproxy mcp --all-projects` has a loop of its own, `serveAll` of `src/mcp-all.js`. It reads every line at once, so answers can come in another order than the requests, which JSON-RPC allows. This diagram shows two calls of one project and what does not wait for them.
+
+```mermaid
+sequenceDiagram
+    participant Agent
+    participant Loop
+    participant Shop
+    participant Ops
+    Agent->>Loop: tools/call 1 for shop/web1
+    Loop->>Shop: call 1 runs, with the environment of shop only
+    Agent->>Loop: tools/call 2 for shop/web1, it waits for call 1
+    Agent->>Loop: tools/call 3 for ops/web1
+    Loop->>Ops: call 3 runs at the same time as call 1
+    Agent->>Loop: ping, initialize or tools/list
+    Loop-->>Agent: answered at once
+    Agent->>Loop: list_targets
+    Loop-->>Agent: waits for no call, only for a list_targets that came before it
+    Ops-->>Loop: call 3 ends
+    Loop-->>Agent: the answer 3
+    Shop-->>Loop: call 1 ends
+    Loop-->>Agent: the answer 1, and only then call 2 begins
+    Loop->>Shop: call 2 runs
+    alt the input ends
+        Loop-->>Agent: the answer 2, then the process ends with 0
+    else the client is gone, or a signal comes
+        Loop->>Shop: call 2 is stopped, its end is written to the log of shop, then the process ends
+    end
 ```
 
 ## 7. Life of a session
@@ -978,7 +1011,7 @@ flowchart TD
     R0 -->|"no: a start without startMany"| R2["requestedSlot of NAME and send"]
     R0 -->|"yes"| RW["await everyReady or a stop, whatever comes first: nothing is touched or sent while it waits"]
     RW -->|"a stop was asked"| R3
-    RW -->|"every session is ready"| R2
+    RW -->|"every session is ready, or was left out"| R2
     R2 -->|"null: refused, the error and end 1 were sent"| R3["the reconnect ends"]
     R2 -->|"a slot"| R4["beginReconnect of the slot: hold and calling"]
     R4 --> R5["inside a try: writeSessionFiles with no kind,<br/>AGENT.md and session.json, the record of an open slot with the state connecting"]
@@ -1271,19 +1304,24 @@ flowchart TD
 
 ## src/agent-md.js
 
-Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
+Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder, and the line that adds the MCP server to Claude Code (`claudeCodeLine`), which `start` and `startMany` print. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
 
-### mcpConfig
+### mcpConfig and claudeCodeLine
 
-This diagram shows the MCP config block, for the default and for a project.
+This diagram shows the MCP config block, for the default and for a project, and the lines for Claude Code.
 
 ```mermaid
 flowchart TD
-    C1["mcpConfig of nodePath, binPath and project, null by default"] --> C4{"project is null?"}
-    C4 -->|"yes"| C2["mcpServers, entry ksproxy: command nodePath, args NODE_FLAGS, binPath and mcp, as before projects"]
-    C4 -->|"no"| C5["mcpServers, entry ksproxy: command nodePath, args NODE_FLAGS, binPath, mcp, --project and NAME:<br/>the MCP server of the agent then reads the session of that project only"]
-    C2 --> C3["NODE_FLAGS is the disable-sigusr1 flag of the shebang: the agent runs node itself, so the shebang is not read.<br/>start prints the claude mcp add line from these args, so it has the same flag and the same project"]
-    C5 --> C3
+    C1["mcpConfig of nodePath, binPath and project, null by default"] --> C6["mcpServers, entry ksproxy: command nodePath, args from serverArgs of binPath and project"]
+    L1["claudeCodeLine of nodePath, binPath, and project, null by default, or everyProject"] --> L2["the words: nodePath, then serverArgs of binPath, project and everyProject, joined by spaces"]
+    L2 --> L3{"everyProject?"}
+    L3 -->|"no"| L4["Claude Code: claude mcp add ksproxy -- and the words: the server of one project, as start prints it"]
+    L3 -->|"yes"| L5["Claude Code, one entry for every project: claude mcp add -s user ksproxy -- and the words, as startMany prints it:<br/>user scope, so that it serves an agent in any folder"]
+    S1["serverArgs of binPath, project and everyProject"] --> S2["NODE_FLAGS, the disable-sigusr1 flag of the shebang, as the agent runs node itself and the shebang is not read,<br/>then binPath and mcp"]
+    S2 --> S3{"which sessions?"}
+    S3 -->|"everyProject"| S4["then --all-projects: every project that runs"]
+    S3 -->|"a project"| S5["then --project and NAME: the server reads the session of that project only"]
+    S3 -->|"null, the default"| S6["nothing more, as before projects"]
 ```
 
 ### agentMdText
@@ -1324,6 +1362,177 @@ flowchart TD
     K4 --> K6["one line under the fixed ones for each hint text, in the order the texts first came: the tool names, then the hint"]
     K5 --> K6
 ```
+
+## src/all-projects.js
+
+One MCP server for every project: the names, and `allProjects`, what answers for every running project. The name of a target is `PROJECT/TARGET`, with `default` for the default project: `fullName` writes it and `parseName` reads it. The tool of a proxied MCP server has the name `directName` gives it. `allProjects` of an env gives `instructions`, a fixed text, `tools`, the tool list, `stamp`, a text that changes when the tool list may have changed, and `projectOfCall`, where a call goes before it runs. Every environment it uses comes from `withProject`, for one project or for none, so a project that the env names chooses nothing. The inventories and the sessions are read again at each question, so a project that was made or started later is found. `ksproxy mcp --all-projects` uses it, through the loop of `src/mcp-all.js`. The loop adds the `call` that `handleMessage` asks of a backend: `projectOfCall`, then the wait for the turn of the call, then its `run` or its `list`, with the options that `callTool` takes.
+
+### parseName and fullName
+
+```mermaid
+flowchart TD
+    P1["parseName of a value"] --> P2{"a text?"}
+    P2 -->|"no"| P3["null: no name of a target"]
+    P2 -->|"yes"| P4{"split at each slash, at most three parts made: exactly two?"}
+    P4 -->|"no: a name without a project, or a second slash"| P3
+    P4 -->|"yes"| P5{"the first part matches PROJECT_RE and the second NAME_RE?"}
+    P5 -->|"no, also an empty part"| P3
+    P5 -->|"yes"| P6{"the first part is default, PROJECT_DEFAULT?"}
+    P6 -->|"yes"| P7["OK: project null, the default project, and target"]
+    P6 -->|"no"| P8["OK: project and target"]
+    F1["fullName of a project or null, and a target"] --> F2["PROJECT/TARGET, with default for null: the name that parseName reads"]
+```
+
+Neither name rule allows a slash, so a name can be read in one way only. A name without a project is never guessed: `parseName` does not look at what is running.
+
+### directName
+
+```mermaid
+flowchart TD
+    D1["directName of a project or null, a target and a tool"] --> D2["the plain name: PROJECT__TARGET__TOOL, with default for null"]
+    D2 --> D3{"the project's name holds __?"}
+    D3 -->|"yes"| D5
+    D3 -->|"no"| D4{"the plain name has at most MAX_NAME, 50, characters?"}
+    D4 -->|"yes"| D6["OK: the plain name"]
+    D4 -->|"no"| D5["sha256 of the JSON text of the list project, target and tool, with default for null"]
+    D5 --> D7["the start: the plain name with each run of _ as one _, its first 41 characters, less a _ at their end"]
+    D7 --> D8["OK: the start, then _ and the first HASH_LENGTH, 8, hex characters of the hash: at most 50 characters, and never __ in it"]
+```
+
+`MAX_NAME` is the one of `src/kinds/mcp/export.js`. The name depends on project, target and tool only, so a tool has the same name in every run. A project whose name holds `__` always gets a shortened name, because project `a__b` with target `c` and project `a` with target `b` could otherwise give the same plain name. Every other plain name can be read in one way only, as a target name holds no `_`. A plain name always holds `__` and a shortened one never does, so the two are never equal, whatever name a server gives its tool. Two shortened names are equal only when their starts and the 8 characters of their hashes are. No fixed tool has a name of either form.
+
+### projectOfCall: where a call goes
+
+This diagram shows how a call finds its one project, or its answer without one, before it runs. `failed` gives an answer with `isError` true. An `answer` reaches no project, so no log gets an entry.
+
+```mermaid
+flowchart TD
+    A1["projectOfCall of a name and arguments, an empty object by default"] --> A2{"list_targets?"}
+    A2 -->|"yes"| A3["listCall, below: list, its run, or an answer"]
+    A2 -->|"no"| A4{"kindByTool finds the kind of a fixed tool, mcp_call too?"}
+    A4 -->|"no"| A5["directCall, below"]
+    A4 -->|"yes"| A6{"the argument nameKey, server, cluster or target, is a text?"}
+    A6 -->|"no"| A7["answer: invalid arguments: NAMEKEY must be a string, isError"]
+    A6 -->|"yes"| A8{"parseName reads it?"}
+    A8 -->|"no"| A9["answer: INVALID_TARGET, which names the form and no project, isError"]
+    A8 -->|"yes"| A10["OK: project, and run: runOf of that project, with the short name in a copy of the arguments,<br/>and notRunningText as the answer for a project that is not running"]
+```
+
+### runOf: one call of one project
+
+This diagram shows the run of a call. The session, the sockets, the rules, the reviewer, the limits and the log all follow from the environment of its project, and are read when `run` is called.
+
+```mermaid
+flowchart TD
+    R1["run of a project, its short target, the tool and the arguments"] --> R2{"isProjectFolder of the project, in the src/projects.js section?"}
+    R2 -->|"no: no such folder, or a link, which is never followed"| R3["the answer for a project that is not running, isError"]
+    R2 -->|"yes"| R4["callTool with withProject of the project, the options of the caller, and a view of its own,<br/>which takes the place of one in the options"]
+    R4 --> R5["the view: target gives fullName, for the answer for an unknown target,<br/>noSession gives the answer for a project that is not running"]
+    R5 --> R6["withFullName of the answer"]
+    R6 --> R7{"the text starts with exactly the refusal of this call: REFUSED, the word of the kind and the short name?"}
+    R7 -->|"no"| R8["the answer as it is, also when the output of a program holds such words: a line comes before it"]
+    R7 -->|"yes"| R9["the same text with the full name in that start, and nothing after it changed"]
+    N1["notRunningText of a project"] --> N2["project NAME, its name in double quotes, or the default project, is not running.<br/>Ask the user to run the startCommand of that project, in backticks, in their terminal.<br/>The same for a project that does not exist"]
+```
+
+The log entry is written inside `callTool`, or by `ksproxy start`, before the full name is put in, so it keeps the short name.
+
+### directCall, directByName and everyInventory: the tools of MCP servers
+
+This diagram shows the list of the tools that the MCP servers of the running projects give the agent, and a call of one. A name is looked up in that list and never split.
+
+```mermaid
+flowchart TD
+    T1["directByName of what everyInventory gives"] --> T2{"the projects folder could be read?"}
+    T2 -->|"yes"| T3["the projects whose inventory may hold an mcp target, mayHaveMcp, and that isProjectFolder accepts:<br/>no session is read for another one, so no ps runs for it"]
+    T2 -->|"no"| T4["every live session, as any of them may have one"]
+    T3 --> T5["directTools of each, in the src/tools.js section, each tool under its directName"]
+    T4 --> T5
+    T5 --> T6{"a name comes more than once?"}
+    T6 -->|"yes"| T7["every tool of that name is left out"]
+    T6 -->|"no"| T8["a Map from the name to project, target, tool and definition, the default first, then by project"]
+    D1["directCall of a name and arguments"] --> D2{"DIRECT_NAME: the name holds __ or ends with _ and 8 hex characters?"}
+    D2 -->|"no"| D3["answer: unknown tool: NAME, isError, and nothing is read"]
+    D2 -->|"yes"| D4{"directByName has exactly this name?"}
+    T8 --> D4
+    D4 -->|"no"| D3b["answer: unknown tool: NAME, isError"]
+    D4 -->|"yes"| D5["OK: its project, and run: runOf with the name in its session, TARGET__TOOL, and the arguments whole"]
+    D5 --> D6{"when it runs: the project is not running, or the whole answer is unknown tool: and the name in its session,<br/>as that session has no such tool any more?"}
+    D6 -->|"yes"| D7["unknown tool: the name that the agent used, isError"]
+    D6 -->|"no"| D8["the answer of runOf: a call of mcp_call, so the word of a refusal is mcp"]
+```
+
+### The tool list: unionOf, fixedDefinition and directDefinition
+
+This diagram shows what `tools` gives. The fixed tools come from the inventories, so a tool is listed before its project starts. The definitions of the kinds are shared, and never changed.
+
+```mermaid
+flowchart TD
+    L1["tools"] --> L2["everyInventory: projectNames, the default first when inventory.json exists, then the project files, each with its environment and inventoryForTools of it,<br/>and the problem of a projects folder that cannot be read"]
+    L2 --> L3{"unionOf: a problem, or an inventory that is null?"}
+    L3 -->|"yes"| L4["null: the tool of every kind"]
+    L3 -->|"no"| L5["one inventory with the targets of all of them, kind by kind"]
+    L4 --> L6["toolDefinitions of it, in the src/tools.js section"]
+    L5 --> L6
+    L6 --> L7["fixedDefinition of each: a deep copy"]
+    L7 --> L8{"the tool of a kind?"}
+    L8 -->|"yes"| L9["the description of its nameKey argument is TARGET_ARGUMENT"]
+    L8 -->|"no, list_targets"| L10["an optional argument project, a text, with the description PROJECT_ARGUMENT"]
+    L9 --> L11["then directDefinition of each tool of directByName, above"]
+    L10 --> L11
+    L11 --> L12{"its description starts with the words of ksproxy start that name its server?"}
+    L12 -->|"yes"| L13["in their place the words of this server: the MCP server PROJECT/TARGET and the tool's own name"]
+    L12 -->|"no"| L14["the words of this server before it"]
+    L13 --> L15["OK: the name of directName, that description, and the input schema as it is"]
+    L14 --> L15
+```
+
+### stampOfAll and orCode: what the tool list depends on
+
+This diagram shows `stamp`, which the watch of the tool list compares every 2 seconds (`listWatch`, in the `src/mcp.js` section). While it is the same, `tools` is not asked: no inventory is read and no `ps` starts.
+
+```mermaid
+flowchart TD
+    S1["stamp, the function that stampOfAll gives: the JSON of the parts below"] --> S2["projectFileNames, in the src/projects.js section: the names of the project files, and the problem of a folder that cannot be read"]
+    S1 --> S3["orCode of fileStamp of inventory.json, of the projects folder and of each project file"]
+    S1 --> S4["projectFolders: the names of the project folders, a link is not one"]
+    S4 --> S5["for the default, then each of them: orCode of sessionStamp of its session folder, with a pid kept for each project,<br/>so session.json is read only when its part changed"]
+    O1["orCode of a look"] --> O2{"it throws?"}
+    O2 -->|"no"| O3["what it gives"]
+    O2 -->|"yes"| O4["the code of the error: one file that cannot be looked at never hides a change elsewhere"]
+```
+
+### listCall, listOf and listedHere: list_targets
+
+```mermaid
+flowchart TD
+    G1["listCall of the arguments"] --> G2{"project is left out?"}
+    G2 -->|"yes"| G5["OK: list, listOf for every running project"]
+    G2 -->|"no"| G3{"a text that matches PROJECT_RE?"}
+    G3 -->|"no"| G4["answer: INVALID_PROJECT, isError"]
+    G3 -->|"yes"| G6["OK: list, listOf for that project only, null for default"]
+    G5 --> H1["when it runs: liveSessions, the default first, then by name, less each project that was not asked for"]
+    G6 --> H1
+    H1 --> H2{"none is left?"}
+    H2 -->|"yes, and every project was asked for"| H3["NONE_RUNNING, isError false"]
+    H2 -->|"yes, and one was asked for"| H4["notRunningText of it, isError false"]
+    H2 -->|"no"| H5["listedTargets of each, in the src/tools.js section: one entry with event list in the log of each project shown"]
+    H5 --> H6["listedHere of each target: name is the full name, and tools, which an mcp target has,<br/>are the names of directName, those of the tool list. Every other field is as with one project"]
+    H6 --> H7["OK: JSON with projects, a name and startedAt each, and targets, isError false"]
+    H1 -->|"anything in the run throws"| H8["internal error: MESSAGE, isError, for the whole answer: the run never rejects"]
+    H5 -->|"the same, such as for a session that cannot be shown, which ksproxy start never writes"| H8
+```
+
+### The texts
+
+| Constant | Text |
+| --- | --- |
+| `INSTRUCTIONS` | the instructions of `initialize`: what the server reaches, the form `PROJECT/TARGET`, `list_targets` first, the allowlist and the log, and the commands that start one project or every project |
+| `INVALID_TARGET` | `invalid target: this server names a target PROJECT/TARGET, for example "shop/web1". Call list_targets for the names.` |
+| `INVALID_PROJECT` | `invalid arguments: project must be the name of a project, as list_targets gives it` |
+| `NONE_RUNNING` | `No project is running.`, then the commands that start every project or one |
+| `TARGET_ARGUMENT` | `Target as PROJECT/TARGET, as list_targets names it` |
+| `PROJECT_ARGUMENT` | `Show only this project, by the name list_targets gives it` |
 
 ## src/allowlist.js
 
@@ -2291,11 +2500,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A1["askCall of socket, request, timeoutMs, word, and acks, true when session.json says callGo: then the request carries ackWaitMs, its time limit"] --> A2{"the request can be written as one JSON line of at most 256 KiB?"}
+    A1["askCall of socket, request, timeoutMs, word, and the options leave, the AbortSignal of a caller that may end before the answer, or undefined,<br/>and acks, true when session.json says callGo: then the request carries ackWaitMs, its time limit"] --> A2{"the request can be written as one JSON line of at most 256 KiB?"}
     A2 -->|"no"| A3["the call could not be sent, without connecting, marked notSent with the short call not sent"]
     A2 -->|"yes"| A4["connect, send the line once connected. With acks, a whole ACK_LINE first, read within timeoutMs by this process clock, is answered with GO_LINE and sets owned. Read later, by a caller that was frozen, it gets no GO and the session did not answer in time. A reply without it, from an older session, sets owned too"]
-    A4 --> A5{"first of: an error, more than MAX_ANSWER_BYTES, 16 MiB, plus the length of ACK_LINE with acks, timeoutMs, the connection closes"}
-    A5 -->|"an error"| A6["the session did not answer"]
+    A4 --> A5{"first of: an error, more than MAX_ANSWER_BYTES, 16 MiB, plus the length of ACK_LINE with acks, timeoutMs, the connection closes, leave aborts or is aborted already"}
+    A5 -->|"an error, or leave: no GO is sent after it"| A6["the session did not answer"]
     A5 -->|"timeoutMs"| A8["the session did not answer in time: the caller finishes and closes, so it never sends GO after its limit"]
     A5 -->|"too large"| A7["the answer is too large"]
     A5 -->|"closes"| A9{"anything left once a leading ACK_LINE is taken off?"}
@@ -2307,13 +2516,15 @@ flowchart TD
     A8 --> A14
     A14 -->|"yes"| A15["marked notSent with the short session did not answer: the session never runs a call without GO, so the caller audits it"]
     A14 -->|"no"| A13
-    A3 --> A13["each failure: callRefusal of the text with the word and the request name, isError true, the connection destroyed. notSentRefusal adds notSent, the reason and the short text"]
+    A3 --> A13["each failure: callRefusal of the text with the word and the request name, isError true, the connection destroyed, leave no longer listened to.<br/>notSentRefusal adds notSent, the reason and the short text"]
     A15 --> A13
     A7 --> A13
     A12 --> A13
 ```
 
 With `acks` (a session whose `session.json` says `callGo`), the request carries `ackWaitMs`, the caller's time limit. The session writes `ACK_LINE` as soon as it has read a call (only a valid call, and none once a stop has begun) and waits for the next line; the caller answers `GO_LINE` only while it still waits, by its own clock, and the session runs the call only on that line. So exactly one side decides and audits, with no clock compared between them: the session once it read GO, the caller (as `notSent`) when it sent none, as at its time limit it finishes and closes before it could send one. The session waits `GO_MARGIN_MS` longer than the caller and then one more turn of the loop, so a GO the caller sent is never missed by a session that was stopped for a while; at a stop it waits up to `STOP_GO_WAIT_MS`, and then one more turn of the loop, for a GO already sent, runs that call with the stopped signal, and its handler audits it. Left: a crash of `start` during a call leaves only the `call_start` entry of that call, since the handler writes the end entry once the call ends, and `ksproxy log` shows it as `STARTED`; a `ksproxy mcp` killed between sending its call and its GO leaves a call that is never run and not audited; and at a stop, a GO that reaches `start` more than `STOP_GO_WAIT_MS` after the stop began leaves a call that is neither run nor audited. A request without `ackWaitMs` (an older `ksproxy mcp`) gets the answer line alone, as before. That covers a call over `MAX_CONNECTIONS` that the server drops unread, a call still queued when `start` stops, and a `start` that is suspended. A session without `callGo` (an older `start`) sends no acknowledgement; then only a failure before the connection opened is marked, so that no call is audited twice. `askCall` adds the size in bytes of each chunk as it comes. The connection decodes UTF-8 into whole characters, so the sum is the size of the text, and no chunk is counted twice: an answer of 16 MiB costs one pass over its bytes, not one pass per chunk. At most `MAX_ANSWER_BYTES`, the acknowledgement and one chunk are held.
+
+`leave` is how `ksproxy mcp --all-projects` ends without waiting for `start` (`src/mcp-all.js`). The same rule of one auditor holds: before the GO the call is marked `notSent`, is never run, and the caller audits it. After the GO the session goes on with the call: the closed connection stops nothing in `startCallServer`, the handler ends the call within its own time limit and writes the end entry, and `sendAndClose` finds the connection destroyed and drops the answer. No other caller gives `leave`.
 
 ## src/checks.js
 
@@ -2511,9 +2722,9 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor` and `mcp`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know.
 
-### main and runCli
+### main
 
 ```mermaid
 flowchart TD
@@ -2525,7 +2736,7 @@ flowchart TD
     MT -->|"yes"| MU["token with the words after it and withProject of the environment and null, see token"]
     MT -->|"no"| MQ{"secrets? It takes no --project either"}
     MQ -->|"yes"| MR["secretsCommand with the words after it and the terminal and the store of the host,<br/>else makeTerminal on stdin, stderr and the process, and vaultAccess of withProject of the environment and null<br/>without everyCredential of it, every valid inventory file, see src/secrets-cli.js"]
-    MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start and doctor with a list, for list and reconnect with named"]
+    MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start and doctor with a list and with allProjects, for list and reconnect with named, for mcp with allProjects"]
     P1 --> P2{"error?"}
     P2 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
     P2 -->|"no"| P3["withProject of the environment and the project: a copy without any inherited project, then the flag value when given"]
@@ -2537,7 +2748,7 @@ flowchart TD
     M6 -->|"reconnect"| MC["reconnectCommand with the result of takeProject, withProject of the environment and null, the writers and a usage function that is usageError, and the openBrowser of the host, see src/reconnect-cli.js"]
     M6 -->|"log"| M12["parseLogArgs of the arguments left: an error is a usageError, else showLog with the project environment"]
     M6 -->|"check"| M15["check with the project environment"]
-    M6 -->|"mcp"| M16["serve on stdin and stdout with the project environment until the input ends, then 0"]
+    M6 -->|"mcp"| M16["continues in: main, mcp"]
     M6 -->|"anything else"| U2["usage error: unknown command: NAME, 2"]
 ```
 
@@ -2545,14 +2756,54 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    M8["parseStartArgs of the arguments left, the number of projects, and the command: start or doctor"] --> M9{"error?"}
+    M8["parseStartArgs of the arguments left, projectCount, and the command: start or doctor"] --> M9{"error?"}
     M9 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
-    M9 -->|"no"| MD{"doctor?"}
-    MD -->|"yes"| MX["doctor with the projects, the options, the listen values, newToken, tls, the target names and extraCaFiles,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/doctor.js"]
-    MD -->|"no, start"| MS{"one project and no --listen value?"}
-    MS -->|"yes"| M10["start with the options and the project environment, exactly as before,<br/>and host with extraCaFiles, the files of --extra-ca-file, its result is the exit code"]
-    MS -->|"no"| MM["startMany with the projects, the options, the listen values, newToken, tls and extraCaFiles,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/start-many.js"]
+    M9 -->|"no"| MD{"start, with one project, without --all-projects and without a --listen value?"}
+    MD -->|"yes"| M10["start with the options and the project environment, exactly as before,<br/>and host with extraCaFiles, the files of --extra-ca-file, its result is the exit code"]
+    MD -->|"no"| MP["projectsOf, see below"]
+    MP -->|"a code: it said why there is no project"| MC["that exit code"]
+    MP -->|"projects, with --all-projects also everyProject"| MS{"doctor?"}
+    MS -->|"yes"| MX["doctor with them, the options, the listen values, newToken, tls, the target names and extraCaFiles,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/doctor.js"]
+    MS -->|"no"| MM["startMany with them, the options, the listen values, newToken, tls and extraCaFiles,<br/>withProject of the environment and null, and host with the process, its result is the exit code, see src/start-many.js"]
 ```
+
+This diagram shows how `start` and `doctor` find their projects. With `--all-projects` the inventory files are looked at once, now: a project that is made later is not part of the run.
+
+```mermaid
+flowchart TD
+    J1["projectsOf of what takeProject gave, the environment and the writers"] --> J2{"--all-projects?"}
+    J2 -->|"no"| J3["OK: the projects of --project, or the default"]
+    J2 -->|"yes"| J4["projectNames of the environment, see src/projects.js"]
+    J4 --> J5{"the folder projects/ could not be read?"}
+    J5 -->|"yes"| J6["print on stderr: cannot read FOLDER: and the error, code 1, also when inventory.json exists"]
+    J5 -->|"no"| J7{"no name at all?"}
+    J7 -->|"yes"| J8["print on stderr NO_INVENTORY: no inventory, a dash, run: ksproxy init, code 1"]
+    J7 -->|"no"| J9{"the default is one of them, as inventory.json exists, and oldDefaultRefusal gives a text?"}
+    J9 -->|"yes"| J10["usageError of that text, the one of --project default, code 2"]
+    J9 -->|"no"| J11["OK: the projects, null for the default first, and everyProject true.<br/>projects/default.json is never one of them"]
+    C1["projectCount of what takeProject gave"] --> C2{"--all-projects?"}
+    C2 -->|"yes"| C3["Infinity: the flags and words that name targets of one project are refused, also when one project is found"]
+    C2 -->|"no"| C4["the number of projects of --project, 1 without it"]
+    D1["oldDefaultRefusal of the environment"] --> D2{"oldDefaultProject finds projects/default.json in the config folder, or p/default in the root state folder?"}
+    D2 -->|"yes"| D3["the refusal of the table under takeProject, with the first one that exists as PATH"]
+    D2 -->|"no"| D4["null"]
+```
+
+### main, mcp
+
+`mcp` ignores a word that it does not know, as before. A word that starts with `--all` and is not the flag is refused: `mcp --all-project` would else serve the default project only, and nobody would be told.
+
+```mermaid
+flowchart TD
+    A1["mcp with the arguments left and the project environment"] --> A2{"a word that starts with --all is left: not the flag, which takeProject took?"}
+    A2 -->|"yes, with the flag or without it"| A3["usageError: unknown option: WORD (did you mean --all-projects?), 2"]
+    A2 -->|"no"| A4{"--all-projects given?"}
+    A4 -->|"no"| A5["serve on stdin and stdout with the project environment until the input ends, then 0"]
+    A4 -->|"yes"| A6["serveAll on stdin and stdout, with the signals of the process, until the input ends, the client is gone or a signal comes: its exit code"]
+    A6 --> A7["process.exit with that code: the input may still be open, and after a signal an answer that nobody reads, or a program<br/>that a second signal did not wait for, would keep the process alive. At the end of the input every answer is written already.<br/>main then gives the same code, which only a stand-in process with an exit that returns reaches"]
+```
+
+### runCli
 
 ```mermaid
 flowchart TD
@@ -2566,32 +2817,63 @@ Help, the version and the empty command line are answered before any path is bui
 
 ### takeProject
 
+This diagram shows how the words are walked through.
+
 ```mermaid
 flowchart TD
-    T1["takeProject of args, beforeKind, list, env and named: main gives its environment, so every command refuses an old default"] --> T2["next argument"]
+    T1["takeProject of args, beforeKind, list, env, named and allProjects: main gives its environment, so every command refuses an old default"] --> T2["next argument"]
     T2 --> T3{"beforeKind and the argument does not start with a dash?"}
     T3 -->|"yes"| T4["the kind is reached: later words are the checked command"]
-    T3 -->|"no"| T5{"the kind reached, or the argument is neither --project nor starts with --project=?"}
+    T3 -->|"no"| T5{"the kind reached?"}
     T4 --> T5
-    T5 -->|"yes"| T6["keep the word in rest"]
-    T5 -->|"no"| T7{"the flag already given?"}
-    T7 -->|"yes"| E1["ERROR: --project given twice"]
-    T7 -->|"no"| T8["the value: after the equals sign, or the next argument which is consumed"]
-    T8 --> T9{"no value or an empty one?"}
-    T9 -->|"yes"| E2["ERROR: --project needs a project name"]
-    T9 -->|"no"| TL{"the value split on commas gives more than one name, and list is false: neither start nor doctor?"}
-    TL -->|"yes"| E4["ERROR: a list of projects works only with start, the text of every command but start and doctor"]
-    TL -->|"no"| T10{"every name matches PROJECT_RE?"}
-    T10 -->|"no"| E3["ERROR: the PROJECT_RULE text, also for an empty name"]
-    T10 -->|"yes"| TW{"a name twice?"}
-    TW -->|"yes"| E5["ERROR: --project names NAME twice"]
-    TW -->|"no"| TD{"env given, and a name is default, and oldDefaultProject finds projects/default.json in the config folder or p/default in the root state folder, the first that exists?"}
-    TD -->|"yes"| E6["ERROR: the text of the table below, with PATH the place that oldDefaultProject found"]
-    TD -->|"no"| T11["given: the projects are the names in order, default, PROJECT_DEFAULT, as null:<br/>the default inventory, projects/default.json is not used as a project"]
+    T5 -->|"yes"| T6["keep the word in rest, also --project and --all-projects"]
+    T5 -->|"no"| T7{"the word --all-projects?"}
+    T7 -->|"yes"| T8["takeProject, --all-projects: the next diagram"]
+    T7 -->|"no"| T9{"--project, or a word that starts with --project=?"}
+    T9 -->|"no"| T6
+    T9 -->|"yes"| T10["takeProject, --project: the last diagram"]
     T6 --> T12{"more arguments?"}
-    T11 --> T12
+    T8 -->|"no error"| T12
+    T10 -->|"no error"| T12
     T12 -->|"yes"| T2
-    T12 -->|"no"| T13["OK: project, the first of the projects, null when none was given, and rest.<br/>With list also projects, every name in order.<br/>With named also named: whether the flag was given, as null is both no flag and default"]
+    T12 -->|"no"| T13{"--all-projects given?"}
+    T13 -->|"yes"| T14["OK: allProjects true, project null, projects an empty list, and rest"]
+    T13 -->|"no"| T15["OK: project, the first of the projects, null when none was given, and rest, without a key allProjects.<br/>With list also projects, every name in order.<br/>With named also named: whether --project was given, as null is both no flag and default"]
+```
+
+This diagram shows the flag `--all-projects`. An error ends `takeProject` at once.
+
+```mermaid
+flowchart TD
+    A1["takeProject, --all-projects"] --> A2{"allProjects, the command takes the flag?"}
+    A2 -->|"no"| A3["ERROR: --all-projects works only with start, doctor and mcp, also when it comes twice or beside --project"]
+    A2 -->|"yes"| A4{"--all-projects already given?"}
+    A4 -->|"yes"| A5["ERROR: --all-projects given twice"]
+    A4 -->|"no"| A6{"--project already given?"}
+    A6 -->|"yes"| A7["ERROR: ALL_AND_ONE, --all-projects and --project cannot be given together"]
+    A6 -->|"no"| A8["--all-projects is given: no project is read here, the command finds them"]
+```
+
+This diagram shows the flag `--project`. An error ends `takeProject` at once.
+
+```mermaid
+flowchart TD
+    P1["takeProject, --project"] --> P2{"--all-projects already given?"}
+    P2 -->|"yes"| E7["ERROR: ALL_AND_ONE, --all-projects and --project cannot be given together"]
+    P2 -->|"no"| P3{"--project already given?"}
+    P3 -->|"yes"| E1["ERROR: --project given twice"]
+    P3 -->|"no"| P4["the value: after the equals sign, or the next argument which is consumed, whatever it is"]
+    P4 --> P5{"no value or an empty one?"}
+    P5 -->|"yes"| E2["ERROR: --project needs a project name"]
+    P5 -->|"no"| P6{"the value split on commas gives more than one name, and list is false: neither start nor doctor?"}
+    P6 -->|"yes"| E4["ERROR: a list of projects works only with start, the text of every command but start and doctor"]
+    P6 -->|"no"| P7{"every name matches PROJECT_RE?"}
+    P7 -->|"no"| E3["ERROR: the PROJECT_RULE text, also for an empty name"]
+    P7 -->|"yes"| P8{"a name twice?"}
+    P8 -->|"yes"| E5["ERROR: --project names NAME twice"]
+    P8 -->|"no"| P9{"env given, and a name is default, and oldDefaultRefusal of env gives a text, see projectsOf:<br/>an old project of that name is still there?"}
+    P9 -->|"yes"| E6["ERROR: that text, of the table below, with PATH the place that oldDefaultProject found"]
+    P9 -->|"no"| P10["given: the projects are the names in order, default, PROJECT_DEFAULT, as null:<br/>the default inventory, projects/default.json is not used as a project"]
 ```
 
 | Text | Where |
@@ -2600,7 +2882,7 @@ flowchart TD
 
 ### startUsage
 
-This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, list, log and mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, then the three `secrets` lines (`secrets`, `secrets set NAME`, `secrets forget NAME`), and has the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)` after `--version`. After the start lines and their text come two more start lines, `START_MANY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today the line of `--project` is full, so it has a line of its own, and `start ... --listen` and `doctor ...` take it as part of `start ...`. In the fixed part, the line `reconnect [--project NAME] TARGET`, with the text `connect one target of the running start again` at the description column (`RECONNECT_USAGE_LINE`), comes right after the `list` line.
+This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, list and log, and `[--project NAME | --all-projects]` after mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, then the three `secrets` lines (`secrets`, `secrets set NAME`, `secrets forget NAME`), and has the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)` after `--version`. After the start lines and their text come three more start lines, `START_MANY_USAGE`, `START_EVERY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, `start ... --all-projects` with the text `run every project in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today the line of `--project` is full, so it has a line of its own, and `start ... --listen` and `doctor ...` take it as part of `start ...`. In the fixed part, the line `reconnect [--project NAME] TARGET`, with the text `connect one target of the running start again` at the description column (`RECONNECT_USAGE_LINE`), comes right after the `list` line.
 
 ```mermaid
 flowchart TD
@@ -2623,7 +2905,7 @@ flowchart TD
 
 ### parseStartArgs
 
-`parseStartArgs` takes the arguments left, the number of projects and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before; so do the `extraCaFiles` of `--extra-ca-file`. `VALUE_FLAG` matches the four options that take one value, and `VALUE_NEEDS` says what each needs.
+`parseStartArgs` takes the arguments left, the number of projects (`projectCount`, more than one for `--all-projects`) and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before; so do the `extraCaFiles` of `--extra-ca-file`. `VALUE_FLAG` matches the four options that take one value, and `VALUE_NEEDS` says what each needs.
 
 #### parseStartArgs, one argument
 
@@ -2885,7 +3167,7 @@ flowchart TD
     LS6 -->|"yes"| LS7["usage error, 2: unknown kind: WORD"]
     LS6 -->|"no"| LS8{"named: --project was given, NAME or default?"}
     LS8 -->|"yes"| LS9["the one project: NAME, or the default inventory"]
-    LS8 -->|"no"| LS10["projectFileNames of the environment, and the default inventory first when inventory.json exists"]
+    LS8 -->|"no"| LS10["projectFileNames of the environment, in src/projects.js, and the default inventory first when inventory.json exists"]
     LS10 --> LS11{"no project at all and no problem with the folder?"}
     LS11 -->|"yes"| LS12["print on stderr: no inventory, a dash, run: ksproxy init, 1"]
     LS11 -->|"no"| LS13{"the folder could not be read?"}
@@ -2910,20 +3192,6 @@ flowchart TD
 ```
 
 `list` reads the inventory files only: it reads no session, opens no connection, reads no secret and writes no file. An error of `loadInventory` is shown with `--project` as `check` shows it, on stderr, but the exit code is 1.
-
-### projectFileNames
-
-```mermaid
-flowchart TD
-    F1["projectFileNames of the environment"] --> F2["readdir of projects/ in the config folder"]
-    F2 --> F3{"it throws?"}
-    F3 -->|"ENOENT or ENOTDIR"| F4["OK: no names, no problem: no project file"]
-    F3 -->|"any other error"| F5["OK: no names, and the problem cannot read FOLDER: and the error"]
-    F3 -->|"no"| F6["keep the files that end in .json, drop the ending, keep the names that match PROJECT_RE and are not default, sort them"]
-    F6 --> F7["OK: the names, no problem"]
-```
-
-The name `default` is dropped because it means `inventory.json`, which `list` shows as `project default`; an old `projects/default.json` is not shown a second time.
 
 ### projectLines
 
@@ -3175,16 +3443,16 @@ The lines are those of the kinds: today only the kubernetes kind gives one, `clo
 
 ## src/doctor.js
 
-Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed: `the first server HOST failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. `doctor` skips a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`, `parseAddresses`, `readTls`, `listenerProblem`, `tokenProblem`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. The extra CA files are trusted with `trustCas` of `src/start.js`, as `start` trusts them. It never runs the picker, never makes or changes a token, and writes no session file, agent file, call socket or audit entry.
+Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed: `the first server HOST failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. `doctor` opens nothing of a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`, `parseAddresses`, `readTls`, `listenerProblem`, `tokenProblem`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. The extra CA files are trusted with `trustCas` of `src/start.js`, as `start` trusts them. It never runs the picker, never makes or changes a token, and writes no session file, agent file, call socket or audit entry.
 
 Where the files go: a kind puts its sockets and proxy pid files in the socket folder and the kubernetes kind its log in the session folder, both built on `stateDir`. For each project, `doctor` makes a temporary folder `d-XXXXXX` with an owner record inside the root state folder (`makeDoctorFolder` of `src/doctor-folder.js`) and gives the kinds an env whose `STATE_FOLDER` (see `src/paths.js`) is that folder: the sockets go to `d-XXXXXX/s`, the kube logs to `d-XXXXXX/session`. `rootStateDir` and `configDir` stay the real ones, so the folder checks of the local and command kinds are those of `start`, and every local target refuses a path inside the root state folder, the temporary one included. The folder is removed when the project is done, after a stop too; a doctor killed with SIGKILL leaves it, and the next `doctor` or `start` cleans it up (`reapDoctorFolders`). Inside the root state folder its socket paths are about as long as those of `start`; the system's temporary folder is long on macOS and would push an ssh socket over its 83 bytes.
 
-Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a `formatSaidLine` line among the lines of its project, never clipped, with every value that is hidden in the other lines hidden. With several projects each line of a project starts with `[NAME] ` (a `LineStream` of `src/start-many.js`, `nameOf`); the `extra CAs` line and the `leftovers` lines, which go to stdout for the whole run, the lines of `--listen` and the last line have no prefix. The kind column is two dashes for a check that is not a target, and the target column names the check:
+Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a `formatSaidLine` line among the lines of its project, never clipped, with every value that is hidden in the other lines hidden. With several projects, and always with `--all-projects` (`everyProject` in the plan), each line of a project starts with `[NAME] ` (a `LineStream` of `src/start-many.js`, `nameOf`); the `extra CAs` line and the `leftovers` lines, which go to stdout for the whole run, the lines of `--listen` and the last line have no prefix. The kind column is two dashes for a check that is not a target, and the target column names the check:
 
 | Column | OK text | FAIL text |
 | --- | --- | --- |
 | `inventory` | `loaded FILE` | the InventoryError of `start` |
-| `session` | `no session is running` | `runningText`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status` |
+| `session` | `no session is running` | `runningText`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status`. With `--all-projects` such a project gets one `SKIPPED` line instead, `already running (pid N)`, which is no failure |
 | `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file ~/certs/proxy-root.pem: cannot be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
 | `leftovers`, only after a killed doctor | each line of `reapDoctorFolders`, such as `closed 1 proxy process(es) left by an earlier run` | none |
 | `listen`, one per value | the value | the parse error of `start`, or `cannot listen on HOST:PORT: MESSAGE` |
@@ -3197,7 +3465,7 @@ Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as O
 
 ```mermaid
 flowchart TD
-    D1["doctor of plan, env without a project, host: checkMs is CHECK_MS, 30 s, unless host.limits names it,<br/>now is host.now, else the clock, the time of the token check and of the extra CA lines"] --> D2["add the handlers: SIGINT, SIGTERM, SIGHUP, uncaughtException, unhandledRejection, an error of stdout"]
+    D1["doctor of plan, env without a project, host: checkMs is CHECK_MS, 30 s, unless host.limits names it,<br/>now is host.now, else the clock, the time of the token check and of the extra CA lines"] --> D2["add the handlers: SIGINT, SIGTERM, SIGHUP, uncaughtException, unhandledRejection, an error of stdout.<br/>With --all-projects: skip the projects that run, see the next diagram"]
     D2 --> D3["1: loadProject of each project in order, one inventory line each"]
     D3 --> D4["2: runningSession of each project in order, one session line each"]
     D4 --> D7["credentials: the variables of every loaded inventory, credentialVariables. One store for the run, vaultAccess of env without them<br/>and without everyCredential of env, every valid inventory file, with the terminal of the run on stdin and stderr: it is read for the targets, never made"]
@@ -3222,6 +3490,21 @@ flowchart TD
     D16 --> D17
     D3 -->|"another error than an InventoryError throws"| D17
 ```
+
+This diagram shows the projects of a run with `--all-projects`. `start` skips a project that runs, so `doctor` does too: its inventory is not loaded and none of its targets is checked. As in `start`, an inventory of it that is not JSON or cannot be read still fails the local targets, the `sqlite` targets with a file on this machine and the targets with a port of the others.
+
+```mermaid
+flowchart TD
+    E1["doctor, the handlers are added"] --> E2{"everyProject?"}
+    E2 -->|"no"| E3["the projects of the plan, a running one gives a FAIL session line later"]
+    E2 -->|"yes"| E4["notRunning of the projects and env, see src/start-many.js: the projects without a live session, in order,<br/>the others kept with the pid of their session"]
+    E4 --> E5{"none is left?"}
+    E5 -->|"yes"| E6["one line, EVERY_RUNNING and nothing to check: every project is already running: nothing to check, then 0.<br/>Finally every handler is removed"]
+    E5 -->|"no"| E7["for each of the others one line: session SKIPPED already running, with its pid, not counted as a failure"]
+    E7 --> E8["the projects that are left go on as a list, each line with its prefix, also when one is left"]
+```
+
+A project of `--all-projects` whose inventory has no target is `FAIL` with `nothing selected`, as with a list: `start` would leave it out.
 
 A usage error never reaches `doctor`: `main` gives 2 for it, after the usage.
 
@@ -3376,7 +3659,7 @@ flowchart TD
 
 ## src/exec.js
 
-Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Three options are used only by the command engine: `signal`, an AbortSignal that kills the group at once, `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`, and `input`, for a client that reads its statement on standard input: a string written whole to a pipe that is then ended. Without `input` standard input is /dev/null, and with `inherit` it is the terminal and `input` is not used. The write never holds up the call: the time limit, the output limit and the signal kill the group as before, and the write error that follows (`EPIPE`) is ignored, as it is when the child exits without reading all of its input; the result is then the exit code and output of the child. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. One is used only by `runSecretCommand`: `terminal`, for a credential command that may ask a question on the terminal. Its standard input and standard error are those of ksproxy, its standard output is collected, and it is not put in its own process group, because a child in its own group cannot read the terminal, and so Ctrl-C reaches it with ksproxy. `inherit` and `input` are not used then, it is stopped with a signal to the child alone, and the result gains `stdoutBuffer`, the bytes kept, as they are. One more is used only by `runSecretCommand` for a command run without the terminal: `keepStdout`, false by default, gives the result `stdoutBuffer` without `terminal` too; the child then runs as any other child without `terminal` (standard input /dev/null, standard error collected, its own process group), and nothing else changes. Without them `run` behaves as before.
+Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Three options are used by the command engine: `signal`, an AbortSignal that kills the group at once, which `execTool` gives too, for the network listener and for `ksproxy mcp --all-projects`, `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`, and `input`, for a client that reads its statement on standard input: a string written whole to a pipe that is then ended. Without `input` standard input is /dev/null, and with `inherit` it is the terminal and `input` is not used. The write never holds up the call: the time limit, the output limit and the signal kill the group as before, and the write error that follows (`EPIPE`) is ignored, as it is when the child exits without reading all of its input; the result is then the exit code and output of the child. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. One is used only by `runSecretCommand`: `terminal`, for a credential command that may ask a question on the terminal. Its standard input and standard error are those of ksproxy, its standard output is collected, and it is not put in its own process group, because a child in its own group cannot read the terminal, and so Ctrl-C reaches it with ksproxy. `inherit` and `input` are not used then, it is stopped with a signal to the child alone, and the result gains `stdoutBuffer`, the bytes kept, as they are. One more is used only by `runSecretCommand` for a command run without the terminal: `keepStdout`, false by default, gives the result `stdoutBuffer` without `terminal` too; the child then runs as any other child without `terminal` (standard input /dev/null, standard error collected, its own process group), and nothing else changes. Without them `run` behaves as before.
 
 ### run
 
@@ -7257,7 +7540,7 @@ flowchart TD
 
 ## src/mcp.js
 
-The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve` gives neither, so nothing changes for `ksproxy mcp`. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
+The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together, and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, gives a signal too, and no origin. `serve` gives neither. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
 
 ### serve
 
@@ -7280,11 +7563,11 @@ flowchart TD
 
 ### handleMessage
 
-`success` builds a JSON-RPC result from an id and a result, `failure` builds an error from an id, a code and a message, and `validId` accepts an id only when it is a string or a finite number.
+`success` builds a JSON-RPC result from an id and a result, `failure`, which `src/mcp-all.js` uses too, builds an error from an id, a code and a message, and `validId` accepts an id only when it is a string or a finite number.
 
 ```mermaid
 flowchart TD
-    H1["handleMessage of message, env, origin and signal, neither from serve, and listChanged, only from serve"] --> H2{"an object with no method and a result or error field?"}
+    H1["handleMessage of message, env, origin and signal, neither from serve, listChanged, only from serve and serveAll,<br/>and backend, oneProject of env by default"] --> H2{"an object with no method and a result or error field?"}
     H2 -->|"yes"| N1["OK: null"]
     H2 -->|"no"| H3{"an object, jsonrpc 2.0, method a string?"}
     H3 -->|"no"| E1["error -32600 Invalid Request, id when a string or finite number, else null"]
@@ -7296,28 +7579,39 @@ flowchart TD
     H6 -->|"initialize"| I1{"asked protocolVersion is 2024-11-05, 2025-03-26 or 2025-06-18?"}
     I1 -->|"yes"| I2["that version"]
     I1 -->|"no"| I3["2025-06-18"]
-    I2 --> I4["OK: capabilities tools, with listChanged true when the option says so, else empty as before,<br/>serverInfo SERVER_INFO, instructions from instructionsFor of env, see below"]
+    I2 --> I4["OK: capabilities tools, with listChanged true when the option says so, else empty as before,<br/>serverInfo SERVER_INFO, and the instructions of the backend"]
     I3 --> I4
     H6 -->|"ping"| P1["OK: empty result"]
-    H6 -->|"tools/list"| L1["OK: tools from listedTools of env, see below"]
+    H6 -->|"tools/list"| L1["OK: the tools of the backend"]
     H6 -->|"tools/call"| C1{"params an object with a string name,<br/>arguments absent or a plain object?"}
     C1 -->|"no"| E3["error -32602 Invalid params"]
-    C1 -->|"yes"| C2["callTool of name and arguments, or an empty object, with the origin and the signal"]
+    C1 -->|"yes"| C2["call of the backend with the name, the arguments, or an empty object, and the origin and the signal"]
     C2 --> C3["OK: content with one text item, isError"]
     H6 -->|"anything else"| E4["error -32601 Method not found: METHOD"]
     H6 -->|"a handler throws"| E5["error -32603 Internal error: MESSAGE"]
 ```
 
-### answerOnStdio, watchesTools and listedTools
+### oneProject
 
-This diagram shows what `serve` adds to `handleMessage` on stdio, and the list that `tools/list` gives everywhere.
+This diagram shows the backend of one project, the one of the env. `allProjects`, in the `src/all-projects.js` section, has `instructions` and `tools` for every running project, and `serveAll` of `src/mcp-all.js` adds `call`. With another backend `handleMessage` does not use its env.
 
 ```mermaid
 flowchart TD
-    A1["answerOnStdio of a parsed message, env, the watch and pollMs"] --> A2{"method initialize?"}
+    B1["oneProject of env: nothing is read until one of the three is called"] --> B2["instructions: instructionsFor of env, below"]
+    B1 --> B3["tools: listedTools of env, below"]
+    B1 --> B4["call of a name, arguments and options: callTool with env, in the src/tools.js section"]
+```
+
+### answerOnStdio, watchesTools and listedTools
+
+This diagram shows what `serve`, and `serveAll` of `src/mcp-all.js`, add to `handleMessage` on stdio, and the list that `tools/list` gives for one project.
+
+```mermaid
+flowchart TD
+    A1["answerOnStdio of a parsed message, env, the watch, pollMs, and more options for handleMessage:<br/>none from serve, the backend and the signal from serveAll"] --> A2{"method initialize?"}
     A2 -->|"yes"| A3["listChanged is declare of the watch"]
     A2 -->|"no"| A4["listChanged false"]
-    A3 --> A5["handleMessage with listChanged"]
+    A3 --> A5["handleMessage with the options and listChanged"]
     A4 --> A5
     A5 --> A6{"method notifications/initialized, and no answer, so a notification?"}
     A6 -->|"yes"| A7["start of the watch with pollMs"]
@@ -7336,25 +7630,27 @@ flowchart TD
 
 ### listWatch
 
-This diagram shows the poll of diagram 6.4. A tick reads no file and computes nothing while the stamp stays the same.
+This diagram shows the poll of diagram 6.4. A tick reads no file and computes nothing while the stamp stays the same. The source says what is watched: `oneList`, below, unless the caller gives one, as `ksproxy mcp --all-projects` does (`src/mcp-all.js`).
 
 ```mermaid
 flowchart TD
-    L1["listWatch of env and write: not declared, no timer, given null, stamp null, pid null"] --> L2["declare: declared is watchesTools of env, returned"]
+    L1["listWatch of env, write and source, oneList of env by default: not declared, no timer, given null, stamp null"] --> L2["declare: declared is watches of the source, returned"]
     L1 --> L3{"start of everyMs: declared, and no timer yet?"}
     L3 -->|"yes"| L4["setInterval of tick, unref, so it never keeps the process alive"]
     L3 -->|"no"| L5["nothing"]
     L1 --> L6["gave of tools: given is their JSON"]
     L1 --> L7["stop: clearInterval, no timer"]
-    K1["tick"] --> K2["toolsStamp of sessionDir of env and the pid, in the src/session-tools.js section"]
-    K2 --> K3{"the same as stamp?"}
+    K1["tick"] --> K2["stamp of the source, kept"]
+    K2 --> K3{"the same as the one of the last tick?"}
     K3 -->|"yes"| K4["false: nothing read, nothing computed"]
-    K3 -->|"no"| K5["pid from readSession, else null, then stamp is toolsStamp again with that pid"]
-    K5 --> K6["the JSON of listedTools of env"]
+    K3 -->|"no"| K6["the JSON of tools of the source"]
     K6 --> K7{"given is null, or the same?"}
     K7 -->|"yes"| K8["false: nothing written"]
     K7 -->|"no"| K9["given is that JSON, write one line notifications/tools/list_changed, true"]
     K1 -->|"anything throws"| K10["false: the poll goes on, nothing escapes"]
+    O1["oneList of env: nothing is read until one of the three is called"] --> O2["watches: watchesTools of env, above"]
+    O1 --> O3["stamp: sessionStamp of sessionDir of env, in the src/session-tools.js section: it costs no ps and no inventory"]
+    O1 --> O4["tools: listedTools of env, above"]
 ```
 
 ### instructionsFor
@@ -7383,9 +7679,143 @@ flowchart TD
     V2 -->|"yes"| V4{"loadInventory reads and validates it?"}
     V4 -->|"yes"| V5["that inventory: a brokered tool is listed when it holds a target of the kind"]
     V4 -->|"throws, unreadable or not valid"| V6["null: every tool is listed"]
-    V3 --> V7["toolDefinitions through listedTools, and watchesTools, in the src/tools.js section and above"]
+    V3 --> V7["toolDefinitions through listedTools, in the src/tools.js section, watchesTools, above,<br/>and everyInventory, in the src/all-projects.js section"]
     V5 --> V7
     V6 --> V7
+```
+
+## src/mcp-all.js
+
+The loop of `ksproxy mcp --all-projects`: `serveAll` reads JSON-RPC lines from the input and answers them through `allProjects` of `src/all-projects.js`, and gives the exit code. `serve` of `src/mcp.js` answers one message after the other; here only the calls of the same project wait for each other (`callQueues`), so a long call of one project holds up no other project. So at most one call for each project runs. The calls of `list_targets` have a queue of their own, `LISTS`: they wait for each other, for no call of a project, and no call waits for them. Each one asks for the state of every target, which costs a connection to `ksproxy start` or a program for each, and `start` takes 64 connections at once (`MAX_CONNECTIONS`): several at the same time would leave none for a call, which is then refused. `STOP_SIGNALS` holds the signals that stop the server: `SIGTERM`, `SIGINT` and `SIGHUP`. `signals` is what gives them, the process unless a test gives another emitter. The environment is `withProject` of the given one and null, so a project that it names chooses nothing.
+
+### onLine: one line of the input
+
+`isCancel` says whether a message is the notification `notifications/cancelled`.
+
+```mermaid
+flowchart TD
+    L1["a line of the input: the next one is read without waiting for this one"] --> L2{"the server stops already, or the line is blank?"}
+    L2 -->|"yes"| L3["nothing: after a stop nothing new starts, also when the line was read before it"]
+    L2 -->|"no"| L4{"JSON.parse works?"}
+    L4 -->|"no"| L5["write the failure -32700 Parse error, id null"]
+    L4 -->|"yes"| L6{"isCancel: jsonrpc 2.0, method notifications/cancelled, no id?"}
+    L6 -->|"yes"| L7["drop of callQueues for the calls that wait with the id params.requestId, a text and a number are never the same.<br/>Before the next line, so a call that comes after the cancel is not dropped.<br/>No such id, or the id of a running call: nothing"]
+    L6 -->|"no"| L8["one more message is open, then take of it, below"]
+    L7 --> L8
+```
+
+### take: one message
+
+`handleMessage` checks the message and the parameters of a call, as for `serve`, and calls `call` of its backend only for a valid one: that is where a call waits for its turn.
+
+```mermaid
+flowchart TD
+    T1["take of a message: answerOnStdio, in the src/mcp.js section, with the signal of stopper and allProjects as the backend, with a call of its own"] --> T2{"a tools/call with valid parameters?"}
+    T2 -->|"no"| T9
+    T2 -->|"yes"| T3["call: projectOfCall of the name and the arguments, in the src/all-projects.js section"]
+    T3 --> T4{"what does it give?"}
+    T4 -->|"answer: it reaches no project"| T9["the answer of handleMessage, null for a notification"]
+    T4 -->|"list: list_targets"| T4b["turn of callQueues for LISTS"]
+    T4 -->|"project and run"| T5["turn of callQueues for that project"]
+    T4b --> T6
+    T5 --> T6{"its turn, or dropped?"}
+    T6 -->|"its turn"| T7["run with the options: signal, which kills a program of the call, and the same signal as leave,<br/>which ends the waits for ksproxy start, see callTool"]
+    T6 -->|"dropped"| T8["no answer is written"]
+    T7 --> T9
+    T9 --> T10["write it as one JSON line, unless it is null"]
+    T10 --> T10b{"the call had a turn?"}
+    T10b -->|"no"| T12
+    T10b -->|"yes"| T10c["loopPass: when the client is gone, the write has failed by now, and the stop dropped every call that waits"]
+    T10c --> T11["ended of callQueues: the next call of the queue begins only now, so the answers of one project keep their order"]
+    T8 --> T12["the message is not open any more, then check, below"]
+    T11 --> T12
+```
+
+### loopPass: when a failed write is known
+
+A call must not start for a client that is gone, and that is known only once the write of an answer has failed. So a turn ends one `loopPass` after the write: two `setImmediate`, one behind the other.
+
+```mermaid
+flowchart TD
+    P1["an answer is written in a pipe or a socket whose reader is gone"] --> P2{"the output still holds data that nobody read?"}
+    P2 -->|"no"| P3["the write is tried at once and fails: the error comes before any setImmediate"]
+    P2 -->|"yes"| P4["the write waits behind that data, and the error comes when the loop polls the output again"]
+    P4 --> P5["the first setImmediate can run before that poll, the one behind it runs after it"]
+    P3 --> P6["clientGone: the stop drops every call that waits"]
+    P5 --> P6
+    P6 --> P7["only then the turn ends, and the queue is empty"]
+    Q1["the reader is there, and only reads late"] --> Q2["no error: the turn ends after the pass, so a client that reads late does not hold up its project"]
+```
+
+The stdout of a process is one of these, or a file or a terminal, which Node writes at once, so that an error comes before any `setImmediate` too. Two cases stay, as nothing tells the process: a client on the other side of a network connection, and on macOS a named pipe that still holds data. Behind a network connection such a call is stopped as soon as a write fails. On that named pipe no write fails: the calls run to their end or time limit, and the server ends at a signal, as `serve` does.
+
+### callQueues
+
+```mermaid
+flowchart TD
+    Q1["turn of a queue and a request id: a project, null for the default, or LISTS for list_targets"] --> Q2["put the call at the end of that queue"]
+    Q2 --> Q3{"it is the only one?"}
+    Q3 -->|"yes"| Q4["true at once: it runs"]
+    Q3 -->|"no"| Q5["it waits: true when its turn comes, false when it is dropped"]
+    E1["ended of a queue"] --> E2["take the running call, the first one, out of the queue"]
+    E2 --> E3{"another call waits?"}
+    E3 -->|"yes"| E4["true for the first of them: it runs"]
+    E3 -->|"no"| E5["forget the queue"]
+    D1["drop of a test for ids"] --> D2["for each queue: every call but the first one, whose id passes, leaves the queue with false. The running call stays"]
+```
+
+A `list_targets` waits for each one before it. One of them takes as long as its slowest state check, as the checks run at the same time: an ssh target has 5 seconds, and 2 more when its program does not end on SIGTERM, a Kubernetes target half a second, and the others are asked at once. So one project that hangs holds up the next `list_targets` by about 7 seconds, and no call of any project.
+
+### write, stop and the end
+
+This diagram shows how the server ends. `check` is asked after each message, after each write, at a stop, and when the input ends. A stop closes the reader of the lines, whose close event also marks the input as ended.
+
+```mermaid
+flowchart TD
+    Z1["serveAll: listen for each of STOP_SIGNALS on signals, for an error of the output, and for line, error and close of a readline reader of the input"] --> I1
+    Z1 --> G1
+    Z1 --> S1
+    W1["write of one line, in one write of the output"] --> W2{"the server stops already?"}
+    W2 -->|"yes"| W3["nothing is written: the client is gone, or asked for the end"]
+    W2 -->|"no"| W4{"the output takes it?"}
+    W4 -->|"no: an error in its callback, or its error event"| G1
+    W4 -->|"yes"| C1
+    G1["clientGone: the output or the input failed"] --> G2{"the server stops already?"}
+    G2 -->|"no"| P1["stop with 0"]
+    G2 -->|"yes"| P0["nothing: the code of the first stop stays"]
+    S1["a signal of STOP_SIGNALS"] --> S2{"the first one?"}
+    S2 -->|"yes, also after the client is gone"| P2["stop with 128 and the number of the signal: 143, 130 or 129"]
+    S2 -->|"no"| F2
+    P1 --> P3["stop: drop every call that waits, abort stopper, read no line any more"]
+    P2 --> P3
+    P3 --> C1{"check: no message is open, and the server stops, or the input ended and the output took every write?"}
+    I1["the input ends"] --> C1
+    C1 -->|"no"| C2["go on: a message that ends, or a write that is taken, asks again"]
+    C1 -->|"yes"| F2["stop the watch, take away the error listener of the output and each signal handler, and give the code: 0, or that of the stop.<br/>The reader took its own listeners off the input when it closed"]
+```
+
+What a stop does to a call that runs, by where it runs:
+
+| The call | What happens |
+| --- | --- |
+| `ssh_exec`, `kubectl`, `local_exec` | `signal` kills the process group at once (`run` in the `src/exec.js` section), and `execTool` writes the end entry, with the exit code null, before the server ends |
+| the same, while the reviewer is asked | `leave` ends the wait: the call is refused with the short reason `review not available`, and nothing runs |
+| a brokered call that `start` was told to run | `leave` ends the wait. `start` goes on with the call, within its time limit, and writes its end entry; the answer is dropped, see `askCall` |
+| a brokered call that `start` was not told to run yet | `leave` ends the wait: the call never runs, and this side audits it with the short reason `session did not answer` |
+| `list_targets` | the one that runs ends on its own: the state check of an ssh target has a limit of 5 seconds. Each one that waits is dropped |
+
+### The watch of the tool list
+
+`serveAll` gives `listWatch` (the `src/mcp.js` section) a source for every project: it always watches, so `tools.listChanged` is always declared, and `stamp` and `tools` are those of `allProjects`. The rest is diagram 6.4.
+
+```mermaid
+flowchart TD
+    A1["every LIST_POLL_MS, 2000 ms, once the client is initialized: tick"] --> A2{"stamp of allProjects: the same as at the last tick?"}
+    A2 -->|"yes"| A3["nothing: no inventory is read and no ps starts"]
+    A2 -->|"no: a project was made, changed, removed, started or stopped"| A4["tools of allProjects: every inventory is read, and one ps runs for each running project that may have an mcp target"]
+    A4 --> A5{"a list was given, and this one differs from the last one given or announced?"}
+    A5 -->|"yes"| A6["notifications/tools/list_changed"]
+    A5 -->|"no"| A3
 ```
 
 ## src/paths.js
@@ -7551,17 +7981,52 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/projects.js
 
-What one command needs to know of the other inventory files and the other live sessions. `liveSessions` gives every live session, for `ksproxy status` and for the ports; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read or is not JSON. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, which `extraCaFilesOf` gives, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
+What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read or is not JSON. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, which `extraCaFilesOf` gives, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
 
-### liveSessions
+### projectFileNames and projectNames
 
 ```mermaid
 flowchart TD
-    L1["liveSessions of the environment"] --> L2["readdir with the type of each entry of p in the root state folder"]
+    F1["projectFileNames of the environment"] --> F2["readdir of projects/ in the config folder"]
+    F2 --> F3{"it throws?"}
+    F3 -->|"NO_FOLDER: ENOENT or ENOTDIR"| F4["OK: no names, no problem: no project file"]
+    F3 -->|"any other error"| F5["OK: no names, and the problem cannot read FOLDER: and the error"]
+    F3 -->|"no"| F6["keep the files that end in .json, drop the ending, keep the names that match PROJECT_RE and are not default, sort them"]
+    F6 --> F7["OK: the names, no problem"]
+    N1["projectNames of the environment, its project does not matter"] --> N2["projectFileNames of it: the names and the problem"]
+    N2 --> N3{"inventory.json, the file of the environment without a project, exists?"}
+    N3 -->|"yes"| N4["OK: null, the default, then the names, and the problem"]
+    N3 -->|"no"| N5["OK: the names and the problem as they are"]
+```
+
+The name `default` is dropped because it means `inventory.json`, which `list` shows as `project default`; an old `projects/default.json` is not shown a second time, and it is no project of `--all-projects`.
+
+### isProjectFolder
+
+```mermaid
+flowchart TD
+    I1["isProjectFolder of the environment and a project"] --> I2{"the project is null, the default?"}
+    I2 -->|"yes"| I3["true: its state is the root state folder itself"]
+    I2 -->|"no"| I4{"the name matches PROJECT_RE and is not default, PROJECT_DEFAULT?"}
+    I4 -->|"no"| I5["false: never a project"]
+    I4 -->|"yes"| I6["lstat of p/NAME in the root state folder"]
+    I6 --> I7{"it works, and it is a folder itself?"}
+    I7 -->|"yes"| I8["true"]
+    I7 -->|"no: missing, a file, a link to a folder, or p cannot be read"| I5b["false"]
+```
+
+It is the test of `projectFolders` for one name: the name rule first, so that no path is built from another name, and a link is never followed.
+
+### projectFolders and liveSessions
+
+```mermaid
+flowchart TD
+    L1["projectFolders of the environment"] --> L2["readdir with the type of each entry of p in the root state folder"]
     L2 --> L3{"the folder can be read?"}
     L3 -->|"no"| L4["no project names"]
     L3 -->|"yes"| L5["keep the entries that are folders themselves, a link to a folder is not one and is never followed,<br/>whose names match PROJECT_RE and are not default, PROJECT_DEFAULT, sorted"]
-    L4 --> L6["the default first, then each name in order"]
+    L0["liveSessions of the environment: projectFolders of it"] --> L6["the default first, then each name in order"]
+    L4 --> L6
     L5 --> L6
     L6 --> L7["next: withProject and that project, liveSession of its session folder"]
     L7 --> L8{"live, and its targets are a list?"}
@@ -7835,13 +8300,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A1["askReview of socket, subject, timeoutMs, 70000 ms by default"] --> A1b{"the subject can be written as JSON?"}
-    A1b -->|"yes"| A2["connect and send the subject as one JSON line"]
-    A2 --> A3{"first of: the reply ends, an error, more than 64 KiB, timeoutMs"}
-    A1b -->|"no"| A5
-    A3 -->|"timeoutMs"| A4["refused: review timed out"]
-    A3 -->|"error or too large"| A5["refused: review not available"]
-    A3 -->|"reply ends"| A6{"allowed true with certainty sure or likely and a string reason?"}
+    A1["askReview of socket, subject, timeoutMs, 70000 ms by default, and leave, an AbortSignal or undefined"] --> A1b{"the subject can be written as JSON?"}
+    A1b -->|"yes"| A2["connect, start the timer of timeoutMs, listen to leave once, and send the subject as one JSON line once connected"]
+    A2 --> A3{"first of: the reply ends, an error, more than 64 KiB, timeoutMs, leave aborts or is aborted already: the caller is about to end"}
+    A1b -->|"no, and nothing is connected"| A5
+    A3 --> A3b["finish, for the first of them only: the timer cleared, leave no longer listened to, the connection destroyed"]
+    A3b -->|"timeoutMs"| A4["refused: review timed out"]
+    A3b -->|"error, too large or leave"| A5["refused: review not available"]
+    A3b -->|"reply ends"| A6{"allowed true with certainty sure or likely and a string reason?"}
     A6 -->|"yes"| A7["OK: allowed, certainty, reason with whitespace collapsed and clipped to 120"]
     A6 -->|"no"| A8{"allowed false with a string short?"}
     A8 -->|"yes"| A9["refused with that short reason, whitespace collapsed and clipped to 120"]
@@ -8231,7 +8697,7 @@ flowchart TD
 
 ## src/session-tools.js
 
-The tools that the MCP servers of a live session give the agent directly, as `TARGET__TOOL`. `ksproxy start` writes them to `mcp-tools.json` in the session folder (`toolsFileText` in the `src/kinds/mcp/export.js` section); `readSessionTools` reads them for `ksproxy mcp` and the network listener, and `toolsStamp` is what the poll of `ksproxy mcp` compares. The file is used only when it is whole and has the shape `start` writes, and its pid and start time are those of the live session.json: a file that a killed run left, or one of another run, is never used. `MAX_TOOLS_FILE_BYTES` is 4 MiB, four times the 1 MiB budget of definitions: a definition is at least 80 bytes and the fields around it at most 120, so a file that `start` wrote never comes near it. Nothing here writes a file.
+The tools that the MCP servers of a live session give the agent directly, as `TARGET__TOOL`. `ksproxy start` writes them to `mcp-tools.json` in the session folder (`toolsFileText` in the `src/kinds/mcp/export.js` section); `readSessionTools` reads them for `ksproxy mcp` and the network listener, and `toolsStamp`, through `sessionStamp`, is what the poll of `ksproxy mcp` compares. `fileStamp` is the part of a stamp for one file. The file is used only when it is whole and has the shape `start` writes, and its pid and start time are those of the live session.json: a file that a killed run left, or one of another run, is never used. `MAX_TOOLS_FILE_BYTES` is 4 MiB, four times the 1 MiB budget of definitions: a definition is at least 80 bytes and the fields around it at most 120, so a file that `start` wrote never comes near it. Nothing here writes a file.
 
 ### readSessionTools and readSmall
 
@@ -8270,10 +8736,24 @@ flowchart TD
     V5 -->|"yes"| V6{"a text description, and an inputSchema that is an object of type object?"}
     V6 -->|"no"| V9
     V6 -->|"yes"| V7["true"]
-    T1["toolsStamp of the session folder and a pid"] --> T2["stat of session.json, SESSION_FILE, and of mcp-tools.json: inode, size and mtime, or null when missing"]
+    T1["toolsStamp of the session folder and a pid"] --> T2["fileStamp of session.json, SESSION_FILE, and of mcp-tools.json: inode, size, mtime and ctime, or null when missing"]
     T2 --> T3["pidAlive of the pid, in the src/session.js section"]
     T3 --> T4["the JSON of the three: it changes when a file is written, appears or goes, or when the process starts or ends.<br/>No file is read and no program starts"]
-    T2 -->|"stat fails for another reason"| T5["ERROR: thrown, and the tick of listWatch catches it"]
+    T2 -->|"stat fails for another reason"| T5["ERROR: thrown, and the tick of listWatch, or orCode of src/all-projects.js, catches it"]
+```
+
+### fileStamp and sessionStamp
+
+```mermaid
+flowchart TD
+    F1["fileStamp of a file or a folder"] --> F2{"stat finds it?"}
+    F2 -->|"yes"| F3["inode, size, mtime and ctime, which changes with the mode too: it is not read"]
+    F2 -->|"no, it is missing"| F4["null"]
+    F2 -->|"another error"| F5["ERROR: thrown"]
+    S1["sessionStamp gives a function that keeps a pid and the last stamp, both null at first"] --> S2["the function of a session folder: toolsStamp with the pid kept"]
+    S2 --> S3{"the same as the last stamp?"}
+    S3 -->|"yes"| S4["that stamp: no file is read"]
+    S3 -->|"no"| S5["the pid that readSession of the folder gives, or null, then toolsStamp again with it: the stamp kept and given"]
 ```
 
 ## src/kinds/ssh/master.js
@@ -8801,7 +9281,7 @@ flowchart TD
 
 ## src/start.js
 
-Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower`, `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind` and `withoutVariables` are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once. `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
+Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower`, `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `withoutVariables` and `BIN_PATH`, the path of `bin/ksproxy.js`, are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once. `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
 
 The run walks `KINDS` and names no kind: what is particular to a kind sits in its object (the "The session" diagrams of `src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js` and `src/kinds/local/index.js`). The core keeps the skeleton: the stop checks, the empty-allow warning, the order of the lines, the guard that closes a target opened during a stop, the review service, the files, the follower and the health loop. `closeOne` closes one opened target through `closeTarget`: its kind's `close`, bounded by `limits[closeLimit]` and with the kind's `onCloseTimeout` past it; the time limits keep their names `sshCloseMs` and `kubeCloseMs`. `closeStaleSockets` lives in `src/kinds/ssh/master.js` and is no longer exported from here. Before it reaps its own leftovers, the run calls `reapDoctorFolders` of `src/doctor-folder.js` and prints its lines (diagram 2a.2): it prints nothing when no killed doctor left a folder.
 
@@ -8846,7 +9326,7 @@ flowchart TD
     R6 -->|"no"| W3
 ```
 
-### The hooks of startMany: stop, secretFiles, the extra CAs and ready
+### The hooks of startMany: stop, ended, secretFiles, the extra CAs and ready
 
 This diagram shows the hooks of `host` that `startMany` gives each `start` it runs. Without them, as for a start with one project and no `--listen`, the run is exactly as before; `main` gives such a start `host.extraCaFiles` alone.
 
@@ -8868,10 +9348,12 @@ flowchart TD
     H8 --> HF
     HF --> H9["the run, diagrams 2a to 2d"]
     H9 --> H10{"host.ready given, once the session file, the summary and READY are written, the follower and health loop run,<br/>and the control socket is open, or reconnect is off was said?"}
-    H10 -->|"yes"| H11["host.ready, once: startMany starts its listener when every session it runs has called it.<br/>host.everyReady settles then too, and a reconnect of any session waits for it, diagram 9.2"]
+    H10 -->|"yes"| H11["host.ready, once: startMany starts its listener when every session it runs, less those left out, has called it.<br/>host.everyReady settles then too, and a reconnect of any session waits for it, diagram 9.2"]
     H10 -->|"no"| H12["wait for a stop, as before"]
     H11 --> H12
 ```
+
+`host.ended` is called once, when the clean-up of a run begins its stop, so never for a run that a signal, `host.stop` or a closed output stopped, and never after `host.ready`: from then on the run ends only at a stop. It gets true when a slot is open by then, and false when none is: every target was skipped, or the run ended before any open (a session that runs already, a socket path that is too long, an error). `startMany` with `--all-projects` leaves out a project that gave false.
 
 `ksproxy check` cannot know the TLS key file of a running listener: it protects only the files that the inventory files name. It takes no `--extra-ca-file` either, so it protects the extra CA files of the inventory files only.
 
@@ -8907,7 +9389,7 @@ flowchart TD
     E4 --> J1
     J1 -->|"no"| J2["session.json and the session_start entry carry no project field,<br/>mcpConfig with project null: mcp.json and the claude mcp add line end with mcp, as before projects"]
     J1 -->|"yes"| J3["session.json and the session_start entry carry project NAME after version and event,<br/>mcpConfig with NAME: mcp.json and the claude mcp add line end with mcp --project NAME"]
-    J2 --> J4["the claude mcp add line is the command and args of that config, joined by spaces.<br/>AGENT.md from agentMdText of the session: its title names the project when the session has one"]
+    J2 --> J4["claudeCodeLine: the claude mcp add line has the command and args of that config, joined by spaces, see src/agent-md.js.<br/>AGENT.md from agentMdText of the session: its title names the project when the session has one"]
     J3 --> J4
 ```
 
@@ -8976,7 +9458,7 @@ This diagram shows where a secret of a selected target or of its reviewer comes 
 
 ```mermaid
 flowchart TD
-    A0["start: host.terminal, the one startMany shares, else makeTerminal on stdin and stderr with the process for its signals.<br/>requestStop calls its stop, but not when cleanup asks it at the end of the run: then it calls host.ended when given, only when no stop was asked before"] --> A1["the run: held is read, env loses the credential variables, otherInventories is read"]
+    A0["start: host.terminal, the one startMany shares, else makeTerminal on stdin and stderr with the process for its signals.<br/>requestStop calls its stop, but not when cleanup asks it at the end of the run: then it calls host.ended when given, with whether any slot is open, only when no stop was asked before"] --> A1["the run: held is read, env loses the credential variables, otherInventories is read"]
     A1 --> A2["bare: env without host.allCredentials, the variables of every project of startMany,<br/>and without everyCredential of src/projects.js: those of every valid inventory file, its own included"]
     A2 --> A3{"host.vault given, by startMany?"}
     A3 -->|"yes"| A4["the store that every project of startMany shares"]
@@ -8996,7 +9478,7 @@ flowchart TD
 
 `login` goes into the context of every open, beside `say` and `signal`; only a kind that logs in through the browser reads it (today an `mcp` target with `"login": "oauth"`, see the section of `src/kinds/mcp/index.js`). The opener of the browser gets the address alone and `bare` as its whole environment, the environment of a credential command: no credential variable of any valid inventory file, while `PATH`, `HOME`, `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and the `XDG_` variables stay, so that `xdg-open` works.
 
-A lookup and a remember are never made inside the lock of the terminal: the command, the question and the unlock of the store each take it by themselves. A stop, a signal to the process or Ctrl-C at a question, fires the signal of the sources and stops the terminal: a lookup after it reads no store, asks nothing and runs nothing and gives `VAR is not set`, `remember` writes nothing, and an ask of the store's own unlock or making gives cancelled, so the store answers `the store is locked`. A target whose lookup ends after the stop is not opened and gets no SKIPPED line, whatever the lookup gave, and a reviewer key whose lookup ends after it gets no `review is off` line: that answer may be the one the stop gave. A credential command or a keychain program that was already running when the stop came is left to end, within its time limit, and nothing is done with its answer: the store is not made with what a keychain program gave (`make` checks `stopped` of the terminal after each program and before `key.json` is written, `write` before an item is written), and a value is not remembered, with no line. In a start of several projects the shared terminal is stopped only once every project was told to stop: `relay` tells them all at once when no listener was opened, then stops it, and `stopAll` leaves it to the stop of each project. A project that ends on its own calls `host.ended` as its clean-up begins, before it closes anything, and `startMany` then stops every other project. So no project asks, remembers or opens anything after another one stopped or began to end. REASON is one of the texts of a store that cannot be unlocked or written, `STORE_NOT_MADE`, `STORE_NOT_WRITTEN` and `STORE_NOT_READ` among them, see the section of `src/vault-access.js`.
+A lookup and a remember are never made inside the lock of the terminal: the command, the question and the unlock of the store each take it by themselves. A stop, a signal to the process or Ctrl-C at a question, fires the signal of the sources and stops the terminal: a lookup after it reads no store, asks nothing and runs nothing and gives `VAR is not set`, `remember` writes nothing, and an ask of the store's own unlock or making gives cancelled, so the store answers `the store is locked`. A target whose lookup ends after the stop is not opened and gets no SKIPPED line, whatever the lookup gave, and a reviewer key whose lookup ends after it gets no `review is off` line: that answer may be the one the stop gave. A credential command or a keychain program that was already running when the stop came is left to end, within its time limit, and nothing is done with its answer: the store is not made with what a keychain program gave (`make` checks `stopped` of the terminal after each program and before `key.json` is written, `write` before an item is written), and a value is not remembered, with no line. In a start of several projects the shared terminal is stopped only once every project was told to stop: `relay` tells them all at once when no listener was opened, then stops it, and `stopAll` leaves it to the stop of each project. A project that ends on its own calls `host.ended` as its clean-up begins, before it closes anything, and `startMany` then stops every other project. So no project asks, remembers or opens anything after another one stopped or began to end. The one exception is a project of `--all-projects` that opened no target: it is left out, and the others ask and open as if it had not been there. REASON is one of the texts of a store that cannot be unlocked or written, `STORE_NOT_MADE`, `STORE_NOT_WRITTEN` and `STORE_NOT_READ` among them, see the section of `src/vault-access.js`.
 
 The lifecycle events `start` records, each with the status the log prints:
 
@@ -9553,7 +10035,9 @@ flowchart TD
 
 ## src/start-many.js
 
-Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`). `startMany` checks everything before anything opens (`checkProjects`, `checkListen`, `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line, starts the listener once every session is ready, and stops them together. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project the prefix is empty, so its lines are as they were; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself.
+Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen` and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line, starts the listener once every session is ready, and stops them together. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself.
+
+A list and `--all-projects` differ in what one project can do to the others. In a list, a project that runs already or that cannot open stops the whole start. With `--all-projects` a project that runs already is skipped, and one with nothing to open is left out, each with one line on stderr: `[shop] already running (pid N): skipped` and `[shop] nothing to open: left out`. Neither changes the exit code. An inventory that does not load stops both, and once every project that is left is ready, one that ends stops all in both.
 
 ### The pre-checks, in order
 
@@ -9561,13 +10045,13 @@ This diagram shows the checks that run before any session opens. The first failu
 
 ```mermaid
 flowchart TD
-    A1["startMany of plan, env without a project, host with the real process: now is host.now, else the clock,<br/>limits.warnMs is DAY_MS unless host.limits names it, pick is host.checkbox, else the checkbox picker"] --> A2["checkProjects, 1: loadProject of each project in order, loadInventory with its own initCommand"]
+    A1["startMany of plan, env without a project, host with the real process: now is host.now, else the clock,<br/>limits.warnMs is DAY_MS unless host.limits names it, pick is host.checkbox, else the checkbox picker.<br/>With --all-projects checkEveryProject takes the place of checkProjects, see the next diagram"] --> A2["checkProjects, 1, loadProjects: loadProject of each project in order, loadInventory with its own initCommand"]
     A2 --> A3{"thrown?"}
     A3 -->|"an InventoryError: loadProject gives its message as the error"| X1["print its message, 1"]
     A3 -->|"another error, such as a project name that breaks the rule"| X2["rethrown: startMany rejects, runCli prints ksproxy: MESSAGE, 1"]
     A3 -->|"no"| A4{"checkProjects, 2: runningSession, liveSession of the session folder of a listed project, in order?"}
     A4 -->|"yes"| X3["print PREFIX a session is already running, pid N, the text of start, 1"]
-    A4 -->|"no"| T1["trustCas of the extraCaFiles of every project in order, then plan.extraCaFiles, those of --extra-ca-file,<br/>each line cleaned by sanitizeForTerminal and printed once on stderr as [trust] LINE, without a prefix, with host.tlsModule and now"]
+    A4 -->|"no"| T1["trustCas of the extraCaFiles of every project in order, but for those skipped or left out by now, then plan.extraCaFiles, those of --extra-ca-file,<br/>each line cleaned by sanitizeForTerminal and printed once on stderr as [trust] LINE, without a prefix, with host.tlsModule and now"]
     T1 --> T2{"an error, the text of a TrustError?"}
     T2 -->|"yes"| X6["print it, such as extra CA file PATH: cannot be read, 1"]
     T2 -->|"no"| A5{"a --listen value?"}
@@ -9583,7 +10067,30 @@ flowchart TD
     A11 -->|"no"| A12["continues in: startMany, running the sessions"]
 ```
 
-PREFIX is `[NAME] ` with several projects, `[default] ` for the default, and nothing with one project. The exact text of a live session: `[ops] a session is already running (pid N); stop it with Ctrl-C in its terminal`.
+PREFIX is `[NAME] ` with several projects and with `--all-projects`, `[default] ` for the default, and nothing with one project of `--project`. The exact text of a live session: `[ops] a session is already running (pid N); stop it with Ctrl-C in its terminal`.
+
+This diagram shows checks 1 and 2 with `--all-projects`. The projects that run are taken out first, so their inventories are not loaded: one that is JSON but not valid changes nothing for the others. One that is not JSON, or cannot be read, does not stop the start either, but the protection of every other project's files and ports stays as it is: `start` then skips every local target and every `sqlite` target with a file on this machine of the others with `cannot read FILE to protect the files it names`, and every target with a port with `cannot read FILE to check its ports` (`everySecretFile` and `portProblem` of `src/projects.js`). A project that has only such targets is then left out.
+
+```mermaid
+flowchart TD
+    E1["checkEveryProject of the projects, env, label, skip and leaveOut"] --> E2["2, notRunning: runningSession of each project, in order"]
+    E2 -->|"one that has a live session"| E3["skip: print PREFIX already running, its pid, skipped, on stderr. Nothing of it is loaded"]
+    E2 -->|"the others"| E4{"none is left?"}
+    E3 --> E4
+    E4 -->|"yes"| X1["ERROR: EVERY_RUNNING, every project is already running, 1"]
+    E4 -->|"no"| E5["1, loadProjects of them, in order"]
+    E5 -->|"the first that does not load"| X2["ERROR: PREFIX and its message, 1, nothing opens. With a list the message has no PREFIX"]
+    E5 -->|"all loaded"| E6{"next one: its inventory has a target of any kind?"}
+    E6 -->|"no"| E7["leaveOut: print PREFIX nothing to open: left out, on stderr"]
+    E6 -->|"yes"| E8["it stays"]
+    E7 --> E9{"more?"}
+    E8 --> E9
+    E9 -->|"yes"| E6
+    E9 -->|"no, and none stayed"| X3["ERROR: NOTHING_ANYWHERE, no project has anything to open, 1"]
+    E9 -->|"no"| E10["OK: entries, the project and the inventory of each that stayed, and loaded, those of every one that loaded:<br/>the credential variables of the ones left out are kept from the listener and from every credential command too"]
+```
+
+A project that another start opens between this check and its own open is found by `start` itself, which says `a session is already running` and touches nothing of it: it opened no target, so it is left out.
 
 ```mermaid
 flowchart TD
@@ -9614,43 +10121,51 @@ The exact text of check 5: `another ksproxy start is listening (pid N)`. Check 5
 
 ```mermaid
 flowchart TD
-    C1["chooseAll of projects, inventories, options, the real process, pick, label"] --> C2{"--all, or namesByKind of the options gives names for some kind, a kind flag given?"}
+    C1["chooseAll of the entries, options, the real process, pick, label, and leaveOut, null with a list"] --> C2{"--all, or namesByKind of the options gives names for some kind, a kind flag given?"}
     C2 -->|"yes"| C3["OK: every start gets the options as given, kind flags are resolved by name in start as before"]
-    C2 -->|"no"| C4{"several projects, and stdin is not a terminal?"}
+    C2 -->|"no"| C4{"several projects, or --all-projects also with one left, and stdin is not a terminal?"}
     C4 -->|"yes"| X1["ERROR: several projects need --all when not running in a terminal"]
     C4 -->|"no"| C5["next project, in the order given"]
-    C5 --> C6["chooseTargets of src/start.js with its inventory and the real process,<br/>through pick with the title after PREFIX, such as [shop] Which kinds of proxy?"]
+    C5 --> C6["chooseTargets of src/start.js with its inventory and the real process,<br/>through pick with the title after PREFIX, such as [shop] Which kinds of proxy?, noting a picker that was cancelled"]
     C6 --> C7{"an error? Only one project gets here without a terminal"}
     C7 -->|"yes"| X2["ERROR: its text, no targets selected: use FLAGS or --all when not running in a terminal"]
-    C7 -->|"no"| C8["the names picked, by kind key, become named in the options of that project, which reaches a kind without a flag too"]
-    C8 --> C9{"no name in any kind: cancelled or nothing chosen?"}
-    C9 -->|"yes"| X3["ERROR: PREFIX nothing selected"]
-    C9 -->|"no"| C10{"more projects?"}
+    C7 -->|"no"| C9{"a name in some kind?"}
+    C9 -->|"yes"| C8["the names picked, by kind key, become named in the options of that project, which reaches a kind without a flag too"]
+    C9 -->|"no"| C12{"a list, or the picker was cancelled?"}
+    C12 -->|"yes"| X3["ERROR: PREFIX nothing selected"]
+    C12 -->|"no: --all-projects, and nothing was ticked"| C13["leaveOut: PREFIX nothing to open: left out"]
+    C8 --> C10{"more projects?"}
+    C13 --> C10
     C10 -->|"yes"| C5
-    C10 -->|"no"| C11["OK: one options object per project, start never runs a picker of its own"]
+    C10 -->|"no, and all were left out"| X4["ERROR: NOTHING_ANYWHERE, no project has anything to open"]
+    C10 -->|"no"| C11["OK: the project and the options of each, start never runs a picker of its own"]
     P1["pick: host.checkbox, else checkbox of src/select.js on the real stdin and stderr, the real process for its signals"]
 ```
 
-Kind flags with several projects never get here: `parseStartArgs` in `src/cli.js` refuses them.
+Kind flags with several projects never get here: `parseStartArgs` in `src/cli.js` refuses them. A picker is cancelled with `q`, Esc or Ctrl-C, by SIGTERM or SIGHUP, or by the end of the input: `pick` then gives null. With `--all-projects` that stops the start, since the owner, or the signal, asks for an end and not for the question about the next project.
 
 ### startMany: running the sessions
 
 ```mermaid
 flowchart TD
-    R1["servedEnvs, the secret files: the TLS key file as an absolute path, or none, and http or https"] --> R2["wrapProcess of the real process for each project, with its PREFIX"]
+    R1["servedEnvs of the projects chosen and of every inventory that loaded, the secret files: the TLS key file as an absolute path, or none, and http or https"] --> R2["wrapProcess of the real process for each project, with its PREFIX"]
     R2 --> R2a["allCredentials of every inventory, one makeTerminal on the real stdin and stderr, whose questions no LineStream holds,<br/>and one vaultAccess of env without allCredentials and everyCredential of env, every valid inventory file:<br/>one question at a time and one passphrase for every project"]
     R2a --> R3["add to the real process: a handler for each event of RELAYED, and one for the error of stdout and of stderr"]
-    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, the terminal, the store, terminalLabel PREFIX, allCredentials,<br/>and ended, called by a session that begins to end on its own: the run fails, unless a stop was asked already, and every other session is stopped"]
+    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, the terminal, the store, terminalLabel PREFIX, allCredentials,<br/>and ended, called by a session that begins to end on its own, see Ending, stopping and relaying"]
     R4 --> R5{"what comes first?"}
-    R5 -->|"every session called ready"| R6{"stopping, or no --listen value?"}
-    R5 -->|"a session ended"| R7["stopAll with ANOTHER_STOPPED: stopping is set"]
+    R5 -->|"checkReady: every session, less those left out, called ready"| R6["opened: the projects that were not left out"]
+    R5 -->|"a session ended and was not left out"| R7["stopAll with ANOTHER_STOPPED: stopping is set"]
     R7 --> R6
-    R6 -->|"no"| R8["openListener, see the listener"]
-    R6 -->|"yes"| R10["wait until every session has ended"]
-    R8 --> R9{"it gives a listener?"}
-    R9 -->|"no"| R11["failed, stopAll with NO_LISTENER: the listener could not start"]
-    R9 -->|"yes"| R10
-    R11 --> R10
+    R6 --> R15{"which of them, and stopping?"}
+    R15 -->|"none, only with --all-projects"| R16["failed, NOTHING_ANYWHERE on stderr: no line, no listener, no token"]
+    R15 -->|"stopping"| R10["wait until every session has ended"]
+    R15 -->|"more than one"| R17["announce claudeCodeLine with everyProject on stdout, once, without a prefix, with a list too"]
+    R15 -->|"one"| R18{"a --listen value, and not stopping?"}
+    R17 --> R18
+    R16 --> R10
+    R18 -->|"yes"| R8["openListener, see the listener: failed and stopAll with NO_LISTENER, the listener could not start, when it gives null"]
+    R18 -->|"no"| R10
+    R8 --> R10
     R10 --> R12["closeListener once more, nothing when it is closed"]
     R12 --> R13["finally: close the typed lines, clear the warning timer, remove every handler it added to the real process"]
     R13 --> R14["0 when not failed and every session gave 0, else 1"]
@@ -9660,16 +10175,28 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+    H1["host.ended of a session, called as its clean-up begins a stop of its own, before it closes anything,<br/>with whether any target of it is open"] --> H2{"everyProject, and none is open?"}
+    H2 -->|"yes"| H3["nothingOpened: nobody is stopped, the session goes on with its clean-up"]
+    H2 -->|"no"| E7["endedAlone: failed when not stopping already, so the exit code will be 1, then stopAll with ANOTHER_STOPPED"]
     E1["the start of one session settles"] --> E2{"rejected?"}
     E2 -->|"yes"| E3["write ksproxy: MESSAGE on its stderr, with its PREFIX, its code is 1"]
     E2 -->|"no"| E4["its exit code"]
     E3 --> E5["flush both of its streams"]
     E4 --> E5
-    E5 --> E6{"stopping already?"}
-    E6 -->|"no: it ended on its own"| E7["failed: the exit code will be 1"]
-    E6 -->|"yes"| E8["stopAll with ANOTHER_STOPPED, then wake the main flow"]
-    H1["host.ended of a session, called as its clean-up begins a stop of its own, before it closes anything:<br/>failed when not stopping already, then stopAll with ANOTHER_STOPPED"] --> S1
-    E7 --> E8
+    E5 --> E6{"nothingOpened?"}
+    E6 -->|"yes"| E9["left out, its clean-up is done: announce PREFIX nothing to open: left out on stderr, add it to leftOut,<br/>then checkReady, the others do not wait for it any longer. Its code counts as 0"]
+    E6 -->|"no"| E8["endedAlone, then wake the main flow"]
+    N1["announce of a stream and a text"] --> N2["write the line"]
+    N2 -->|"it throws: the output is gone"| N3["failed, stopAll with OUTPUT_CLOSED"]
+    D1["ready of one session"] --> D2["checkReady"]
+    E9 --> D2
+    D2 --> D3{"as many sessions ready as projects that are not left out?"}
+    D3 -->|"yes"| D4["settle everyReady, which only this settles, so a reconnect waits on until a stop when a session ended first.<br/>Then wake the main flow"]
+    D3 -->|"no"| D5["nothing"]
+```
+
+```mermaid
+flowchart TD
     S1["stopAll of a reason"] --> S2{"stopping already? Else, was a listener opened?"}
     S2 -->|"stopping already"| S3["nothing"]
     S2 -->|"not stopping, a listener was opened"| S6["stopping, await closeListener, then settle the host.stop of every session with the reason"]
@@ -9681,18 +10208,17 @@ flowchart TD
     C2 --> C3{"a listener?"}
     C3 -->|"yes"| C4["close it: every connection is cut and listen.json removed, a second close does nothing"]
     C3 -->|"no"| S3
-    D1["ready of one session"] --> D2{"every session ready now?"}
-    D2 -->|"yes"| D3["settle everyReady, which only this settles, so a reconnect waits on until a stop when a session ended first.<br/>Then wake the main flow"]
-    D2 -->|"no"| S3
 ```
 
 A session that ends while the others run, such as one whose output failed or that could not open any target, ends on its own: the listener, when one was opened, closes, then every other session stops with the close reason `another project stopped`, and the exit code is 1, as the design asks, even when that session gave 0 (for example after its output closed). A session that ends because startMany stopped it, after Ctrl-C or another signal, does not count as ending on its own.
+
+With `--all-projects`, a session that ends on its own with no target open is left out instead: every target was skipped, or its start ended before any open. Its `start` closes what it had opened by then (a shared connection of a service tunnel, the session file, the sockets, the bundle of the extra CAs) as for any end, and only then is it left out, so the listener and a reconnect that waits begin with nothing of it left. It can be started again by itself while the others run. A session that ends on its own with a target open and before it was ready, such as one that could not write its session folder, stops all, as with a list. After Ctrl-C while some projects still open, no session is left out: each hears the signal and ends with 0.
 
 ### The listener: openListener
 
 ```mermaid
 flowchart TD
-    L1["openListener"] --> L2["startListener with the addresses, tls, servedEnvs, the root env, onEvent and now"]
+    L1["openListener"] --> L2["startListener with the addresses, tls, the env of servedEnvs of each project in opened, the root env, onEvent and now:<br/>a project that was skipped or left out gets 404"]
     L2 --> L3{"it threw?"}
     L3 -->|"yes"| X1["fail: LISTEN cannot listen: MESSAGE on the real stderr, null"]
     L3 -->|"no"| L4["print LISTEN listening on the bound addresses, joined by a comma and a space, then http or https"]
@@ -9701,7 +10227,7 @@ flowchart TD
     L6 -->|"yes"| L13{"stdout is a terminal? Else the token changed since check 7"}
     L13 -->|"no"| X3["fail: close this listener, LISTEN a new token is shown only on a terminal on the real stderr, null"]
     L13 -->|"yes"| L7["showNewToken, see the token lines"]
-    L6 -->|"no"| L8["print LISTEN token from DAY, expires DAY, then for each project LISTEN NAME: its projectUrl"]
+    L6 -->|"no"| L8["print LISTEN token from DAY, expires DAY, then for each project in opened LISTEN NAME: its projectUrl"]
     L7 --> L9["warn once now, then every warnMs, a day unless host.limits names it, a timer that does not keep the process alive"]
     L8 --> L9
     L9 --> L10{"the real stdin is a terminal?"}
@@ -9753,7 +10279,7 @@ flowchart TD
     N1 --> N2["newToken of the root env at now: the old token stops at once, only its digest is kept"]
     N2 -->|"it threw, before anything is printed"| T7["from a typed line: LISTEN cannot make a new token: MESSAGE on the real stderr, the old token stays.<br/>From openListener: the throw goes on to its catch, see the listener"]
     N2 --> N3["print LISTEN a new token was made, it is shown only now"]
-    N3 --> N4["for each project, without any prefix so it can be copied: claude mcp add --transport http ksproxy-NAME URL<br/>--header Authorization: Bearer TOKEN, the URL from projectUrl, ksproxy-default for the default"]
+    N3 --> N4["for each project in opened, without any prefix so it can be copied: claude mcp add --transport http ksproxy-NAME URL<br/>--header Authorization: Bearer TOKEN, the URL from projectUrl, ksproxy-default for the default"]
     W1["warn"] --> W2["tokenState of the root env at now"]
     W2 --> W3{"a record, and expiryWarning of it gives a text: not revoked, at most 30 days left?"}
     W3 -->|"yes"| W4["print LISTEN the token expires on DAY, type new-token to replace it"]
@@ -9795,7 +10321,7 @@ flowchart TD
     N1["nameOf of a project"] --> N2["its name, or default for null"]
 ```
 
-Only a link-local IPv6 address has a zone after `%`, as `parseListen` requires, so the terminal prints a URL on another address when there is one. The listener serves each project with the env from `servedEnvs`: no credential variable of any listed project reaches it, and each session holds its own.
+Only a link-local IPv6 address has a zone after `%`, as `parseListen` requires, so the terminal prints a URL on another address when there is one. The listener serves each project with the env from `servedEnvs`: no credential variable of any project whose inventory this start loaded reaches it, and each session holds its own.
 
 ## src/terminal.js
 
@@ -10097,7 +10623,7 @@ The real warning has a semicolon after the day: `the token expires on DAY; type 
 
 ## src/tools.js
 
-The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listFieldsOf` (what the kind of a target adds in `list_targets`), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
+The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listedTargets` (the targets of one session as `list_targets` shows them, and the log entry of that call), `listFieldsOf` (what the kind of a target adds there), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. `callTool` takes a `view`, `{ target, noSession }`, which says how the agent is shown the name of a target in the answer for an unknown target, and the answer while no session is live; `plainView` is the view when none is given. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
 
 The decisions, the commands, the state checks and the output rewrites of each kind live in the kind objects (`src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js`, `src/kinds/local/index.js`). This file finds the kind with `kindByTool` or `kindByKey` and calls it. It imports nothing under `src/kinds/` except the list.
 
@@ -10126,21 +10652,21 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>and signal: undefined, or the AbortSignal of the network listener"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
-    C2 -->|"no"| C3["callDirect, below: a tool of the live session, else unknown tool: NAME, isError"]
+    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of mcp with --all-projects, leave: undefined, or the AbortSignal<br/>that ends the waits for start, and view: plainView of env unless one is given"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
+    C2 -->|"no"| C3["callDirect with the view, below: a tool of the live session, else unknown tool: NAME, isError"]
     C2 -->|"yes"| C4["liveSession of the session folder"]
     C4 --> C5{"none, or targets not a list?"}
-    C5 -->|"yes"| C6["noSessionText of env, see below, isError unless the tool is list_targets"]
+    C5 -->|"yes"| C6["noSession of the view, by default noSessionText of env, see below, isError unless the tool is list_targets"]
     C5 -->|"no"| C7{"list_targets?"}
-    C7 -->|"yes"| C8["listTargets: audit an entry with event list, and from and client when there is an origin,<br/>a failed write is reported on stderr"]
+    C7 -->|"yes"| C8["listTargets, through listedTargets: audit an entry with event list, and from and client when there is an origin,<br/>a failed write is reported on stderr"]
     C8 --> C9["OK: JSON with startedAt and each target's kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
     C7 -->|"no"| C10{"isPlainObject: args an object, not null and not an array?"}
     C10 -->|"no"| C11["invalid arguments: expected an object, isError"]
-    C10 -->|"yes"| C12["execTool with the origin and the signal, next diagrams"]
+    C10 -->|"yes"| C12["execTool with the origin, the signal, leave and the view, next diagrams"]
     C1 -->|"anything throws"| C13["internal error: MESSAGE, isError"]
 ```
 
-The session folder, the sockets and the log of a call all come from the env, so the MCP server of a project reads and reaches the session of that project only, and never another project's or the default's.
+The session folder, the sockets and the log of a call all come from the env, so the MCP server of a project reads and reaches the session of that project only, and never another project's or the default's. `listTargets` puts `startedAt` before what `listedTargets` gives. The server for every project, `src/all-projects.js`, calls `listedTargets` for each running project, with the env of that project.
 
 ### refuseConnecting
 
@@ -10171,7 +10697,7 @@ flowchart TD
     G5 -->|"no: stale, not exported, of another project, or no session"| G6["unknown tool: NAME, isError, as for any unknown tool"]
     G5 -->|"yes"| G7{"isPlainObject of args?"}
     G7 -->|"no"| G8["invalid arguments: expected an object, isError"]
-    G7 -->|"yes"| G9["execTool of ROUTED_TOOL, mcp_call, with the session read: target and tool of the entry,<br/>arguments the args whole, timeout_seconds the timeoutSeconds of the target"]
+    G7 -->|"yes"| G9["execTool of ROUTED_TOOL, mcp_call, with the session read and the view: target and tool of the entry,<br/>arguments the args whole, timeout_seconds the timeoutSeconds of the target"]
     G9 --> G10["the refusals, the audit entry and the answer are those of mcp_call, diagram 8.1"]
     S1["sessionTools of env"] --> S2["sessionDirOf env, then liveSession of it"]
     S2 --> S3{"live, with a list of targets?"}
@@ -10183,9 +10709,28 @@ flowchart TD
     T1["directTools of env"] --> T2["the tools of sessionTools, for toolDefinitions"]
 ```
 
+### plainView and listOpen
+
+This diagram shows the view of `callTool`, and the two answers that use it. A view changes no decision and nothing in the log.
+
+```mermaid
+flowchart TD
+    V1["callTool: a view given by the caller?"] -->|"yes"| V2["its target and its noSession"]
+    V1 -->|"no"| V3["plainView of env: target gives the short name as it is, noSession gives noSessionText of env"]
+    V2 --> V4{"which answer?"}
+    V3 --> V4
+    V4 -->|"the session is not live"| V5["noSession of the view"]
+    V4 -->|"unknown target"| V6["the text for the agent: unknown KIND, target of the view for the name, cut to 64 characters,<br/>and listOpen with the view"]
+    V4 -->|"any other"| V7["the view is not used"]
+    V6 --> V8["the reason in the audit entry: the same text with plainView, so with the short names"]
+    L1["listOpen of the session, a kind and a view"] --> L2{"an open target of that kind?"}
+    L2 -->|"yes"| L3["target of the view for each of them, in the order of the session, with commas"]
+    L2 -->|"no"| L4["none"]
+```
+
 ### noSessionText
 
-This diagram shows the answer of every tool while the session is not live.
+This diagram shows the answer of every tool while the session is not live, when `callTool` gets no view.
 
 ```mermaid
 flowchart TD
@@ -10248,7 +10793,7 @@ flowchart TD
     X6 -->|"no"| R1
     X6 -->|"yes"| X7["timeout is timeout_seconds or 60"]
     X7 --> X8{"an open target of this kind with this name?"}
-    X8 -->|"no"| R2["REFUSE: unknown target, the text lists the open targets of that kind from listOpen, or none"]
+    X8 -->|"no"| R2["REFUSE: unknown target, see plainView and listOpen"]
     X8 -->|"yes"| Z0["continues in: execTool, a connecting target and a brokered kind"]
     R1 & R2 & R6 --> Z2["continues in: execTool, the audit of a refusal"]
 ```
@@ -10265,8 +10810,8 @@ flowchart TD
     X9 -->|"no"| Z1["continues in: execTool, the decision and the review"]
     X9 -->|"yes"| X9a{"callSocketOrNull: the call socket path can be used?"}
     X9a -->|"no"| R5["REFUSE: session did not answer, the text is REFUSED with the word and the name: the session did not answer"]
-    X9a -->|"yes"| X9c["the answer of askCall with kind, name, the call, the timeout and, when there is an origin, origin with from and client, waiting the timeout plus 75 s.<br/>The signal is not passed: the session ends the call when it stops"]
-    X9c --> X9d{"marked notSent: too large to send, or the socket could not be reached, so start never saw the call?"}
+    X9a -->|"yes"| X9c["the answer of askCall with kind, name, the call, the timeout and, when there is an origin, origin with from and client, waiting the timeout plus 75 s, or until leave aborts.<br/>The signal is not passed: the session ends the call when it stops"]
+    X9c --> X9d{"marked notSent: too large to send, the socket could not be reached, or no GO was sent because the connection closed,<br/>the time passed or leave aborted first, so start never runs the call?"}
     X9d -->|"yes"| R7["REFUSE: call not sent, or session did not answer, the text of askCall"]
     X9d -->|"no"| X9e["OK: that answer, not audited here: start audits what it decides, diagram 8.1"]
     R5 & R7 & R8 --> Z2["continues in: execTool, the audit of a refusal"]
@@ -10282,7 +10827,7 @@ flowchart TD
     X10 --> X13{"reviewStep: allowed?"}
     X13 -->|"no"| X15{"reviewRoute gives an argument list?"}
     X15 -->|"no"| R3["REFUSE: the decision's short reason, the text is REFUSED, the word and the name, and the reason,<br/>plus the reviewRoute note when there is one"]
-    X15 -->|"yes"| X16["ask the reviewer with kind, name and the argument list: execTool gives askReview over the review socket,<br/>answerCall the ask of the review service in start. A throw counts as review not available"]
+    X15 -->|"yes"| X16["ask the reviewer with kind, name and the argument list: execTool gives askReview over the review socket, with leave,<br/>answerCall the ask of the review service in start. A throw counts as review not available"]
     X16 --> X17{"approved?"}
     X17 -->|"no"| R4["REFUSE: short is the reviewer's short reason, or review not available when it gave none or the call threw.<br/>The text is REFUSED, the word and the name, the original refusal reason, then The reviewer did not approve it.<br/>The audit entry keeps the original refusal reason. The model reason is never shown"]
     X17 -->|"yes"| X18["ALLOW: rule review, argv is the argument list as tokenised, command is those words joined by single spaces, and the prefix of the refused decision is kept when it has one"]

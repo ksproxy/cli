@@ -106,7 +106,7 @@ after(() => {
 });
 
 test('golden: the tool definitions and the tools/list reply', async () => {
-  const reply = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  const reply = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, env);
   golden('tools.json', json({ tools: TOOLS, reply }));
 });
 

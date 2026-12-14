@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NAME_RE, isObject } from './checks.js';
 import { MAX_NAME, SESSION_BUDGET, TOOLS_FILE } from './kinds/mcp/export.js';
-import { SESSION_FILE, pidAlive } from './session.js';
+import { SESSION_FILE, pidAlive, readSession } from './session.js';
 
 // The tools that the MCP servers of a live session give the agent directly, as TARGET__TOOL. ksproxy start writes them
 // to mcp-tools.json in the session folder (src/kinds/mcp/export.js); ksproxy mcp and the network listener read them
@@ -79,13 +79,31 @@ export function readSessionTools(dir, session) {
   }));
 }
 
+// The inode, the size and the two times of a file or a folder, or null when there is none: it is not read. The second
+// time, ctime, also changes with its mode, which can make a file that was read before unreadable. It throws when the file
+// cannot be looked at for another reason than being missing.
+export function fileStamp(file) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat === undefined ? null : [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs];
+}
+
 // A short text that changes when session.json or mcp-tools.json in dir is written, appears or goes, and when the
 // process pid starts or stops being: what the poll of ksproxy mcp compares before it computes the tool list again. It
 // reads no file and starts no program. It throws when a file cannot be looked at for another reason than being missing.
 export function toolsStamp(dir, pid) {
-  const of = (name) => {
-    const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
-    return stat === undefined ? null : [stat.ino, stat.size, stat.mtimeMs];
+  return JSON.stringify([fileStamp(path.join(dir, SESSION_FILE)), fileStamp(path.join(dir, TOOLS_FILE)), pidAlive(pid)]);
+}
+
+// A function that gives toolsStamp of one session folder, with the pid that session.json has. It keeps that pid: the file
+// is read only when the stamp is not the one of the last time.
+export function sessionStamp() {
+  let pid = null;
+  let last = null;
+  return (dir) => {
+    if (toolsStamp(dir, pid) !== last) {
+      pid = readSession(dir)?.pid ?? null;
+      last = toolsStamp(dir, pid);
+    }
+    return last;
   };
-  return JSON.stringify([of(SESSION_FILE), of(TOOLS_FILE), pidAlive(pid)]);
 }

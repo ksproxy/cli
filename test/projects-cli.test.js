@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 import { main, takeProject } from '../src/cli.js';
 import { appendAudit } from '../src/audit.js';
 import { PROJECT_KEY, PROJECT_RULE } from '../src/paths.js';
+import { SECRETS_USAGE } from '../src/secrets-cli.js';
 import { writeSession } from '../src/session.js';
 import { sampleInventory } from '../src/inventory.js';
 import { fakeProcess, fakeSsh } from './start-helpers.js';
@@ -30,9 +31,9 @@ function world() {
   return { base, env, cfg: env[CONFIG_KEY], st: env[STATE_KEY] };
 }
 
-async function cli(args, env) {
+async function cli(args, env, host = {}) {
   const proc = fakeProcess();
-  const code = await main(args, env, { process: proc });
+  const code = await main(args, env, { process: proc, ...host });
   return { code, stdout: proc.stdout.text, stderr: proc.stderr.text };
 }
 
@@ -91,6 +92,249 @@ test('takeProject for check only looks before the kind', () => {
   assert.deepEqual(takeProject(['ssh', 'web1', 'grep', '--project', 'x'], beforeKind), { project: null, rest: ['ssh', 'web1', 'grep', '--project', 'x'] });
   assert.deepEqual(takeProject(['ssh', 'web1', 'grep', '--project=Bad'], beforeKind), { project: null, rest: ['ssh', 'web1', 'grep', '--project=Bad'] });
   assert.deepEqual(takeProject(['--project', 'a', '--project', 'b', 'ssh'], beforeKind), { error: '--project given twice' });
+});
+
+const ALL_ONLY = '--all-projects works only with start, doctor and mcp';
+const ALL_TOGETHER = '--all-projects and --project cannot be given together';
+const ALL_TWICE = '--all-projects given twice';
+const everyProject = (rest) => ({
+  allProjects: true, project: null, projects: [], rest,
+});
+
+test('takeProject with allProjects takes --all-projects, anywhere, and leaves the other words', () => {
+  assert.deepEqual(takeProject(['--all-projects'], { allProjects: true }), everyProject([]));
+  assert.deepEqual(takeProject(['--all', '--all-projects', '-v'], { allProjects: true }), everyProject(['--all', '-v']));
+  assert.deepEqual(takeProject(['web1', '--all-projects'], { allProjects: true, list: true, env: world().env }), everyProject(['web1']));
+  // Only the exact word is the flag: any other one is left for the command.
+  for (const word of ['--all-project', '--all-projects=shop', '--all-projects=', '-all-projects', 'all-projects']) {
+    assert.deepEqual(takeProject([word], { allProjects: true }), { project: null, rest: [word] }, word);
+  }
+  // Where --project needs its value the word is a project name that breaks the rule, as --all is.
+  assert.deepEqual(takeProject(['--project', '--all-projects'], { allProjects: true }), { error: PROJECT_RULE });
+});
+
+test('takeProject with allProjects gives the result of before when the flag is not there, without the key allProjects', () => {
+  assert.deepEqual(takeProject([], { allProjects: true }), { project: null, rest: [] });
+  assert.deepEqual(takeProject(['--project', 'shop', '-v'], { allProjects: true }), { project: 'shop', rest: ['-v'] });
+  assert.deepEqual(takeProject(['--project=shop,ops'], { allProjects: true, list: true }), {
+    project: 'shop', projects: ['shop', 'ops'], rest: [],
+  });
+  assert.deepEqual(takeProject(['--project', 'default'], { allProjects: true, named: true }), { project: null, rest: [], named: true });
+});
+
+test('takeProject refuses --all-projects with --project, in both orders and spellings, and given twice', () => {
+  const take = (args) => takeProject(args, { allProjects: true, list: true });
+  for (const project of [['--project', 'shop'], ['--project=shop'], ['--project', 'shop,ops'], ['--project=default']]) {
+    assert.deepEqual(take(['--all-projects', ...project]), { error: ALL_TOGETHER }, project.join(' '));
+    assert.deepEqual(take([...project, '--all-projects']), { error: ALL_TOGETHER }, project.join(' '));
+    assert.deepEqual(take([...project, '-v', '--all-projects', '--all']), { error: ALL_TOGETHER }, project.join(' '));
+  }
+  assert.deepEqual(take(['--all-projects', '--project']), { error: ALL_TOGETHER }, 'a --project without its value');
+  assert.deepEqual(take(['--all-projects', '--all-projects']), { error: ALL_TWICE });
+  assert.deepEqual(take(['--all-projects', '--all', '--all-projects', '--project', 'shop']), { error: ALL_TWICE });
+});
+
+test('takeProject without allProjects refuses the flag, also beside --project and given twice', () => {
+  for (const args of [
+    ['--all-projects'], ['-v', '--all-projects'], ['--all-projects', '--project', 'shop'], ['--project', 'shop', '--all-projects'],
+    ['--all-projects', '--all-projects'],
+  ]) {
+    assert.deepEqual(takeProject(args), { error: ALL_ONLY }, args.join(' '));
+    assert.deepEqual(takeProject(args, { named: true, list: true, env: world().env }), { error: ALL_ONLY }, args.join(' '));
+  }
+});
+
+test('takeProject for check refuses --all-projects before the kind and leaves it in the command after the kind', () => {
+  const beforeKind = { beforeKind: true };
+  assert.deepEqual(takeProject(['--all-projects', 'ssh', 'web1', 'uptime'], beforeKind), { error: ALL_ONLY });
+  assert.deepEqual(takeProject(['--project', 'shop', '--all-projects', 'ssh', 'web1', 'uptime'], beforeKind), { error: ALL_ONLY });
+  for (const rest of [
+    ['ssh', 'web1', 'grep', '--all-projects', 'x'],
+    ['ssh', '--all-projects', 'web1'],
+    ['ssh', 'web1', 'x', '--all-projects', '--all-projects', '--project', 'a'],
+  ]) {
+    assert.deepEqual(takeProject(rest, beforeKind), { project: null, rest });
+    assert.deepEqual(takeProject(['--project', 'shop', ...rest], beforeKind), { project: 'shop', rest });
+    assert.deepEqual(takeProject(rest, { ...beforeKind, allProjects: true }), { project: null, rest });
+  }
+});
+
+test('an inherited project variable changes nothing in what takeProject gives for --all-projects', () => {
+  for (const inherited of ['ops', 'default', 'Bad Name']) {
+    const { env } = world();
+    env[PROJECT_KEY] = inherited;
+    const before = { ...env };
+    assert.deepEqual(takeProject(['--all-projects', '-v'], { allProjects: true, list: true, env }), everyProject(['-v']), inherited);
+    assert.deepEqual(env, before, 'the environment of the caller is not changed');
+  }
+});
+
+test('--all-projects is a usage error for every command that does not take it, before anything is read', async () => {
+  for (const inherited of [undefined, 'ops', 'Bad Name']) {
+    const { env } = world();
+    if (inherited !== undefined) env[PROJECT_KEY] = inherited;
+    for (const args of [
+      ['init', '--all-projects'],
+      ['status', '--all-projects'],
+      ['status', '--all-projects', '--project', 'shop'],
+      ['status', '--project', 'shop', '--all-projects'],
+      ['list', '--all-projects'],
+      ['list', 'ssh', '--all-projects'],
+      ['log', '-n', '5', '--all-projects'],
+      ['reconnect', '--all-projects', 'web1'],
+      ['reconnect', 'web1', '--all-projects'],
+      ['check', '--all-projects', 'ssh', 'web1', 'uptime'],
+    ]) {
+      const r = await cli(args, env);
+      assert.equal(r.code, 2, args.join(' '));
+      assert.ok(r.stderr.startsWith(`${ALL_ONLY}\nUsage: ksproxy <command>`), r.stderr);
+      assert.equal(r.stdout, '');
+    }
+    // token and secrets take no project flag at all: they answer as for any word they do not know. The store of this
+    // test throws on any use, so no keychain program can start.
+    const vault = new Proxy({}, { get: () => { throw new Error('the store was used'); } });
+    for (const [args, message] of [
+      [['token', '--all-projects'], 'usage: ksproxy token [revoke]; the token serves every project, so it takes no --project'],
+      [['secrets', '--all-projects'], SECRETS_USAGE],
+    ]) {
+      const r = await cli(args, env, { vault });
+      assert.equal(r.code, 2, args.join(' '));
+      assert.ok(r.stderr.startsWith(`${message}\nUsage: ksproxy <command>`), r.stderr);
+    }
+    assert.ok(!fs.existsSync(env[CONFIG_KEY]) && !fs.existsSync(env[STATE_KEY]), 'nothing was read or written');
+  }
+});
+
+// start and doctor with --all-projects, each with the words that let it run without a terminal.
+const EVERY = [['start', '--all-projects', '--all'], ['doctor', '--all-projects']];
+
+test('start and doctor with --all-projects: a wrong line of arguments is the usage error of several projects, before anything is read', async () => {
+  const { env } = world();
+  const ofOne = (flag) => `--${flag} names targets of one project; use it with a single --project`;
+  const cases = [
+    [['start', '--all-projects', '--ssh', 'web1'], ofOne('ssh')],
+    [['start', '--kube=lab', '--all', '--all-projects'], ofOne('kube')],
+    [['doctor', '--all-projects', '--local', 'infra'], ofOne('local')],
+    [['doctor', '--all-projects', 'web1'], 'target names belong to one project; use them with a single --project'],
+    [['start', '--all-projects', 'web1'], 'unknown option for start: web1'],
+    [['start', '--all-projects', '--project', 'shop'], ALL_TOGETHER],
+    [['doctor', '--project=shop', '--all-projects'], ALL_TOGETHER],
+    [['start', '--all-projects', '--all-projects'], ALL_TWICE],
+    [['start', '--all-project', '--all'], 'unknown option for start: --all-project'],
+    [['doctor', '--all-projects=shop'], 'unknown option for doctor: --all-projects=shop'],
+    [['start', '--all-projects', '--new-token'], '--new-token, --tls-cert and --tls-key work only with --listen'],
+  ];
+  for (const [args, message] of cases) {
+    const r = await cli(args, env);
+    assert.equal(r.code, 2, args.join(' '));
+    assert.ok(r.stderr.startsWith(`${message}\nUsage: ksproxy <command>`), r.stderr);
+    assert.equal(r.stdout, '');
+  }
+  assert.ok(!fs.existsSync(env[CONFIG_KEY]) && !fs.existsSync(env[STATE_KEY]), 'nothing was read or written');
+});
+
+// Runs mcp with these arguments on streams of its own: it gets the lines given, and then the end of its input. exited is
+// the code that main gave process.exit, if it did.
+async function mcp(args, env, lines = []) {
+  const proc = fakeProcess({ stdin: new PassThrough(), stdout: new PassThrough() });
+  let written = '';
+  proc.stdout.on('data', (chunk) => { written += chunk; });
+  proc.exit = (code) => { proc.exited = code; };
+  proc.stdin.end(lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
+  const code = await main(['mcp', ...args], env, { process: proc });
+  return {
+    code, exited: proc.exited, stderr: proc.stderr.text, answers: written.split('\n').filter(Boolean).map((line) => JSON.parse(line)),
+  };
+}
+const LIST_TARGETS = {
+  jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_targets' },
+};
+
+test('mcp --all-projects serves every running project, ends the process itself, and an inherited project chooses nothing', async () => {
+  for (const inherited of [undefined, 'ops', 'Bad Name']) {
+    const { env, st } = world();
+    if (inherited !== undefined) env[PROJECT_KEY] = inherited;
+    liveSessionOf(path.join(st, 'session'), '2026-12-13T08:00:00.000Z', ['web0']);
+    liveSessionOf(path.join(st, 'p', 'shop', 'session'), '2026-12-13T09:00:00.000Z', ['web1']);
+    // Words that mcp does not know are ignored, as before.
+    for (const args of [['--all-projects'], ['-v', '--all-projects', 'word', '--al', '-all', 'all-projects', '--ALL']]) {
+      const r = await mcp(args, env, [LIST_TARGETS]);
+      assert.deepEqual([r.code, r.exited, r.stderr], [0, 0, ''], args.join(' '));
+      assert.deepEqual(JSON.parse(r.answers[0].result.content[0].text).targets.map((target) => target.name), ['default/web0', 'shop/web1']);
+    }
+  }
+});
+
+test('mcp without the flag serves one project as before, and does not end the process itself', async () => {
+  const { env, st } = world();
+  liveSessionOf(path.join(st, 'session'), '2026-12-13T08:00:00.000Z', ['web0']);
+  liveSessionOf(path.join(st, 'p', 'shop', 'session'), '2026-12-13T09:00:00.000Z', ['web1']);
+  for (const [args, names] of [[[], ['web0']], [['--project', 'shop'], ['web1']], [['--project=default', '-v', 'word', '--al', 'all-projects'], ['web0']]]) {
+    const r = await mcp(args, env, [LIST_TARGETS]);
+    assert.deepEqual([r.code, r.exited, r.stderr], [0, undefined, ''], args.join(' '));
+    assert.deepEqual(JSON.parse(r.answers[0].result.content[0].text).targets.map((target) => target.name), names);
+  }
+});
+
+test('mcp refuses a word that starts with --all and is not the flag, with the flag or without it, and the flag beside --project', async () => {
+  const { env } = world();
+  const near = (word) => `unknown option: ${word} (did you mean --all-projects?)`;
+  for (const [args, message] of [
+    [['--all-project'], near('--all-project')],
+    [['--all'], near('--all')],
+    [['--all-projects=shop'], near('--all-projects=shop')],
+    [['--allprojects', '--all'], near('--allprojects')],
+    [['-v', '--all-projects', '--all-project'], near('--all-project')],
+    [['--project', 'shop', '--all-project'], near('--all-project')],
+    [['--all-projects', '--project', 'shop'], ALL_TOGETHER],
+    [['--project=default', '--all-projects'], ALL_TOGETHER],
+    [['--all-projects', '--all-projects'], ALL_TWICE],
+  ]) {
+    const r = await mcp(args, env, [LIST_TARGETS]);
+    assert.deepEqual([r.code, r.exited, r.answers], [2, undefined, []], args.join(' '));
+    assert.ok(r.stderr.startsWith(`${message}\nUsage: ksproxy <command>`), r.stderr);
+  }
+  assert.ok(!fs.existsSync(env[CONFIG_KEY]) && !fs.existsSync(env[STATE_KEY]), 'nothing was read or written');
+});
+
+test('start and doctor with --all-projects and no inventory file say so, exit 1; an old projects/default.json is none', async () => {
+  const { env, cfg, st } = world();
+  const none = { code: 1, stdout: '', stderr: 'no inventory — run: ksproxy init\n' };
+  for (const args of EVERY) assert.deepEqual(await cli(args, env), none, args.join(' '));
+  writeInventory(path.join(cfg, 'projects', 'default.json'), inventoryOf('old'));
+  for (const args of EVERY) assert.deepEqual(await cli(args, env), none, args.join(' '));
+  assert.equal(fs.existsSync(st), false, 'nothing was made');
+});
+
+test('start and doctor with --all-projects and a projects folder that cannot be read say so, exit 1, also with a default inventory', { skip: process.getuid?.() === 0 }, async () => {
+  const { env, cfg, st } = world();
+  const folder = path.join(cfg, 'projects');
+  writeInventory(path.join(folder, 'shop.json'), inventoryOf('web1'));
+  fs.chmodSync(folder, 0o000);
+  try {
+    for (const withDefault of [false, true]) {
+      if (withDefault) writeInventory(path.join(cfg, 'inventory.json'), inventoryOf('web0'));
+      for (const args of EVERY) {
+        const r = await cli(args, env);
+        assert.equal(r.code, 1, args.join(' '));
+        assert.ok(r.stderr.startsWith(`cannot read ${folder}: EACCES`), r.stderr);
+        assert.equal(r.stderr.indexOf('\n'), r.stderr.length - 1, 'one line');
+        assert.equal(r.stdout, '');
+      }
+    }
+    assert.equal(fs.existsSync(st), false, 'nothing was made');
+  } finally {
+    fs.chmodSync(folder, 0o700);
+  }
+});
+
+test('check gives --all-projects after the kind to the rules of the target, unchanged', async () => {
+  const { env, cfg } = world();
+  writeInventory(path.join(cfg, 'inventory.json'), { ssh: [{ name: 'web1', host: 'h', allow: ['grep --all-projects x'] }] });
+  let r = await cli(['check', 'ssh', 'web1', 'grep', '--all-projects', 'x'], env);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, 'ALLOWED by rule: grep --all-projects x\n', '']);
+  r = await cli(['check', 'ssh', 'web1', 'grep', 'x'], env);
+  assert.equal(r.code, 1);
 });
 
 test('init --project writes the sample into the project folder and says how to start it', async () => {
@@ -385,6 +629,14 @@ test('an old project named default makes --project default a usage error, whiche
       const result = await cli(args, w.env);
       assert.equal(result.code, 2, args.join(' '));
       assert.ok(result.stderr.startsWith(`${message}\n`), result.stderr);
+    }
+    // --all-projects takes the default too once there is an inventory.json: the same refusal, before anything opens.
+    writeInventory(path.join(w.cfg, 'inventory.json'), inventoryOf('web1'));
+    for (const args of EVERY) {
+      const result = await cli(args, w.env);
+      assert.equal(result.code, 2, args.join(' '));
+      assert.ok(result.stderr.startsWith(`${message}\nUsage: ksproxy <command>`), result.stderr);
+      assert.equal(result.stdout, '');
     }
     // Without the flag, or with another name, nothing changes.
     assert.notEqual((await cli(['status'], w.env)).code, 2);

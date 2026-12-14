@@ -1,11 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentMdText, mcpConfig } from '../src/agent-md.js';
+import { agentMdText, claudeCodeLine, mcpConfig } from '../src/agent-md.js';
 
 test('mcpConfig names the node binary, the flag that turns the inspector signal off, and the bin script', () => {
   assert.deepEqual(mcpConfig('/usr/bin/node', '/x/bin/ksproxy.js'), {
     mcpServers: { ksproxy: { command: '/usr/bin/node', args: ['--disable-sigusr1', '/x/bin/ksproxy.js', 'mcp'] } },
   });
+});
+
+test('claudeCodeLine gives the line for the default, for a project and for every project, with the words of mcpConfig', () => {
+  const [node, bin] = ['/usr/bin/node', '/x/bin/ksproxy.js'];
+  assert.equal(claudeCodeLine(node, bin), `Claude Code: claude mcp add ksproxy -- ${node} --disable-sigusr1 ${bin} mcp`);
+  assert.equal(claudeCodeLine(node, bin, { project: 'shop' }), `Claude Code: claude mcp add ksproxy -- ${node} --disable-sigusr1 ${bin} mcp --project shop`);
+  assert.equal(
+    claudeCodeLine(node, bin, { everyProject: true }),
+    `Claude Code, one entry for every project: claude mcp add -s user ksproxy -- ${node} --disable-sigusr1 ${bin} mcp --all-projects`,
+  );
+  for (const project of [null, 'shop']) {
+    const { command, args } = mcpConfig(node, bin, project).mcpServers.ksproxy;
+    assert.ok(claudeCodeLine(node, bin, { project }).endsWith(` -- ${[command, ...args].join(' ')}`));
+  }
 });
 
 test('targets without a description get a plain heading', () => {

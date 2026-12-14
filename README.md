@@ -68,7 +68,7 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--project`, `--listen`, `--extra-ca-file`. |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
 | `ksproxy doctor` | Check every target with the arguments of `start`, without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
@@ -77,9 +77,9 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | `ksproxy log [-n N] [--denied] [--json] [--from ADDRESS]` | The history of calls and events. |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME`, `ksproxy secrets forget NAME` | List, set (typed hidden) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
-| `ksproxy mcp` | The MCP server. Your agent starts it. |
+| `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
 
-Every command but `token` and `secrets` takes `--project NAME`.
+Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor` and `mcp` also take `--all-projects`, in place of `--project`.
 
 ## Targets and rules
 
@@ -90,7 +90,7 @@ Every command but `token` and `secrets` takes `--project NAME`.
 | `local` | `--local` | a short list of commands in one folder, as you | [local](docs/kinds/local.md) |
 | `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka` | requests, statements or client commands, run by `start` with the credential it holds. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) | [SERVICES](docs/SERVICES.md), [TUNNELS](docs/TUNNELS.md) |
 | `sqlite` | none: the picker or `--all` | one SQL statement on a SQLite database file, on this machine or, read-only, on a server (`tunnel`): `sqlite3` runs there. No credential | [sqlite](docs/kinds/sqlite.md), [TUNNELS](docs/TUNNELS.md#a-client-on-a-server) |
-| `mcp` | none: the picker or `--all` | the tools of an MCP server, as `TARGET__TOOL` | [mcp](docs/kinds/mcp.md) |
+| `mcp` | none: the picker or `--all` | the tools of an MCP server, as `TARGET__TOOL` (`PROJECT__TARGET__TOOL` with one entry for every project) | [mcp](docs/kinds/mcp.md) |
 
 Each kind has its own page, with its reference and its examples: [ssh](docs/kinds/ssh.md), [kubernetes](docs/kinds/kubernetes.md), [local](docs/kinds/local.md), [http](docs/kinds/http.md), [command](docs/kinds/command.md), [elasticsearch](docs/kinds/elasticsearch.md), [rabbitmq](docs/kinds/rabbitmq.md), [redis](docs/kinds/redis.md), [postgres](docs/kinds/postgres.md), [mysql](docs/kinds/mysql.md), [sqlite](docs/kinds/sqlite.md), [mongodb](docs/kinds/mongodb.md), [kafka](docs/kinds/kafka.md), [mcp](docs/kinds/mcp.md).
 
@@ -124,6 +124,7 @@ Details: [docs/MODEL-REVIEW.md](docs/MODEL-REVIEW.md).
 A project is a set of targets for one agent, in its own inventory file, `~/.config/ksproxy/projects/NAME.json`.
 
 - **Use:** `ksproxy init --project shop`, then `ksproxy start --project shop --all`. Several in one terminal: `--project shop,ops`.
+- **One MCP entry for every project:** `claude mcp add -s user ksproxy -- ksproxy mcp --all-projects`. The agent is then offered every project that runs, with targets named `PROJECT/TARGET`. Remove older entries first: see [docs/PROJECTS.md](docs/PROJECTS.md#one-mcp-entry-for-every-project). `ksproxy start --all-projects --all` opens every project in one terminal.
 - **Not a wall between your own agents:** any process of your user can reach every project.
 
 Details: [docs/PROJECTS.md](docs/PROJECTS.md).

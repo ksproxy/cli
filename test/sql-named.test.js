@@ -198,7 +198,7 @@ test('mysql: --local-infile=1 only in the run of a call whose decision says so',
   fs.writeFileSync(program, `#!/bin/sh\nexec '${process.execPath}' -e 'process.stdout.write(JSON.stringify(process.argv.slice(1)))' -- "$@"\n`, { mode: 0o755 });
   const run = async (decision) => {
     const result = await mysql.perform({ ...target, program, passwordEnv: 'P' }, decision, {
-      env: { PATH: process.env.PATH }, secrets: { P: 'p' }, timeoutMs: 10000, maxBytes: 65536, input: 'select 1', opened: {},
+      env: { PATH: process.env.PATH, KSPROXY_STATE_DIR: path.join(dir, 'st') }, secrets: { P: 'p' }, timeoutMs: 10000, maxBytes: 65536, input: 'select 1', opened: {},
     });
     return JSON.parse(result.stdout).filter((arg) => arg.startsWith('--local-infile'));
   };

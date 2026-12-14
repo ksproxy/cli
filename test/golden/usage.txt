@@ -11,6 +11,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -23,7 +24,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -51,6 +52,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -63,7 +65,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -90,6 +92,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -102,7 +105,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -129,6 +132,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -141,7 +145,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -168,6 +172,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -180,7 +185,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -207,6 +212,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -219,7 +225,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -246,6 +252,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -258,7 +265,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -285,6 +292,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -297,7 +305,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -324,6 +332,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -336,7 +345,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -550,6 +559,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -562,7 +572,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -589,6 +599,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -601,7 +612,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -628,6 +639,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -640,7 +652,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -765,6 +777,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -777,7 +790,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -804,6 +817,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -816,7 +830,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -843,6 +857,7 @@ Commands:
         [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
+  start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
   doctor ... [NAME...]                      check each target start ... would open, then close it
@@ -855,7 +870,7 @@ Commands:
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
                                             say whether a command would be allowed
-  mcp [--project NAME]                      run the MCP server on stdio (started by the agent)
+  mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { getEventListeners } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -553,6 +554,72 @@ test('a call whose caller left before GO is never run', async () => {
       });
     });
     assert.deepEqual(await askCall(socket, call(), 2000, 'vault', { acks: true }), { text: 'ran', isError: false });
+  });
+  assert.equal(ran, 1);
+});
+
+test('a caller that leaves before its GO answers at once and sends none: with acks the call is marked not sent', async () => {
+  for (const acks of [true, false]) {
+    const leaver = new AbortController();
+    let read = '';
+    let closed;
+    const gone = new Promise((resolve) => { closed = resolve; });
+    await withRawServer((conn) => {
+      conn.setEncoding('utf8');
+      conn.on('data', (chunk) => {
+        read += chunk;
+        if (read.endsWith('\n')) leaver.abort();
+      });
+      conn.on('close', closed);
+    }, async (socket) => {
+      // The server never answers. The time limit has an answer of its own.
+      const answer = await askCall(socket, call(), 10000, 'vault', { acks, leave: leaver.signal });
+      assert.deepEqual(answer, acks ? notSent(CALL_FAILED.noAnswer, 'session did not answer') : refused(CALL_FAILED.noAnswer));
+      await gone;
+      assert.equal(read.split('\n').length, 2, 'the request line, and no GO');
+      assert.equal(getEventListeners(leaver.signal, 'abort').length, 0);
+    });
+  }
+});
+
+test('a caller that leaves after its GO does not stop the call: the session ends it, and nobody gets the answer', async () => {
+  const leaver = new AbortController();
+  let began;
+  const running = new Promise((resolve) => { began = resolve; });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let ended = false;
+  await withServer(async (request, signal) => {
+    if (request.input === 'next') return { text: 'the next call', isError: false };
+    began(signal);
+    await held;
+    ended = true;
+    return { text: 'ran', isError: false };
+  }, async (socket) => {
+    const asked = askCall(socket, call(), 10000, 'vault', { acks: true, leave: leaver.signal });
+    const signal = await running;
+    leaver.abort();
+    // Not marked: the session has the call, and audits it.
+    assert.deepEqual(await asked, refused(CALL_FAILED.noAnswer));
+    assert.deepEqual([ended, signal.aborted], [false, false], 'the call goes on');
+    release();
+    assert.deepEqual(await askCall(socket, call({ input: 'next' }), 5000, 'vault', { acks: true }), { text: 'the next call', isError: false });
+    assert.deepEqual([ended, signal.aborted], [true, false]);
+  });
+});
+
+test('a caller that has left already sends nothing, and one that got its answer listens to its signal no more', async () => {
+  const leaver = new AbortController();
+  let ran = 0;
+  await withServer(async () => {
+    ran += 1;
+    return { text: 'ran', isError: false };
+  }, async (socket) => {
+    const options = { acks: true, leave: leaver.signal };
+    assert.deepEqual(await askCall(socket, call(), 5000, 'vault', options), { text: 'ran', isError: false });
+    assert.equal(getEventListeners(leaver.signal, 'abort').length, 0);
+    leaver.abort();
+    assert.deepEqual(await askCall(socket, call(), 5000, 'vault', options), notSent(CALL_FAILED.noAnswer, 'session did not answer'));
   });
   assert.equal(ran, 1);
 });

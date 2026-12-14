@@ -476,11 +476,12 @@ test('fileRootsRefusal: a link to / or above a temporary folder, followed by wri
   for (const tail of ['proc/self/status', 'proc', 'dev/null', 'dev', 'sys', 'sys/kernel', 'proc/no-such-file-ks']) {
     assert.deepEqual(check(`${slash}/${tail}`, [root]), PSEUDO, tail);
   }
-  // A live process whose working folder is the root: kubectl would open a /proc path that ends in the root.
+  // A live process whose working folder is the root: kubectl would open a /proc path that ends in the root. macOS has no
+  // /proc, and there the path is refused by its names all the same.
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { cwd: root, stdio: 'ignore' });
   try {
     await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.equal(fs.realpathSync(`/proc/${child.pid}/cwd`), root);
+    if (fs.existsSync('/proc')) assert.equal(fs.realpathSync(`/proc/${child.pid}/cwd`), root);
     assert.deepEqual(check(`${slash}/proc/${child.pid}/cwd/f.txt`, [root]), PSEUDO);
   } finally {
     child.kill();
@@ -560,16 +561,19 @@ test('fileRootsRefusal: the real parts are tested before the parts as given', ()
   assert.deepEqual(check(path.join(root, '.aws', 'f.txt'), [root]), secretName('real.env'));
 });
 
-test('fileRootsRefusal: a path of 1,000 parts inside a root is checked quickly, and the last part is still tested', () => {
+// The number of one-letter folders of a long path: macOS opens no path of more than 1,023 bytes, Linux of 4,095.
+const LONG = process.platform === 'darwin' ? 450 : 1000;
+
+test(`fileRootsRefusal: a path of ${LONG} parts inside a root is checked quickly, and the last part is still tested`, () => {
   const root = at('long');
-  const deep = path.join(root, ...Array.from({ length: 1000 }, () => 'a'));
+  const deep = path.join(root, ...Array.from({ length: LONG }, () => 'a'));
   fs.mkdirSync(deep, { recursive: true });
   fs.writeFileSync(path.join(deep, 'f.txt'), 'f\n');
   fs.writeFileSync(path.join(deep, '.env'), 'e\n');
   // A link half way down, so that a link is also walked.
-  const half = path.join(root, ...Array.from({ length: 500 }, () => 'a'));
+  const half = path.join(root, ...Array.from({ length: LONG / 2 }, () => 'a'));
   fs.symlinkSync(path.join(half, 'a'), path.join(half, 'b'));
-  const viaLink = `${half}/b/${Array.from({ length: 499 }, () => 'a').join('/')}/f.txt`;
+  const viaLink = `${half}/b/${Array.from({ length: LONG / 2 - 1 }, () => 'a').join('/')}/f.txt`;
   // One check took 16 seconds when each part was resolved from the start; it now takes well under one.
   const started = process.hrtime.bigint();
   assert.equal(check(path.join(deep, 'f.txt'), [root]), null);
@@ -583,39 +587,42 @@ test('fileRootsRefusal: a walk that needs more than 4,096 lstat calls is refused
   const dir = at('steps');
   // walkPath makes one lstat for each part it steps to that is not empty and not a single dot: each folder of dir,
   // the link s itself, each a and each .. of its target, each a of the tail, and f.txt. The link s in dir points to
-  // a/.. written 800 times, so one use of s costs 1 + 1,600 lstat calls and ends in dir again.
-  const pairs = 800;
+  // a/.. written 100 times, so one use of s costs 1 + 200 lstat calls and ends in dir again. The target of a link and
+  // the path are far below the 1,023 bytes of macOS, and no path has more links than the 32 that macOS follows.
+  const pairs = 100;
+  const uses = 20;
   const above = dir.split('/').filter(Boolean).length;
   const viaLinks = (links, tail) => [dir, ...Array(links).fill('s'), ...Array(tail).fill('a'), 'f.txt'].join('/');
   const steps = (links, tail) => above + links * (1 + 2 * pairs) + tail + 1;
-  // Two uses of s, then just enough folders a: 4,096 lstat calls; one folder more: 4,097.
-  const tail = 4096 - above - 2 * (1 + 2 * pairs) - 1;
+  // The uses of s, then just enough folders a: 4,096 lstat calls; one folder more: 4,097.
+  const tail = 4096 - above - uses * (1 + 2 * pairs) - 1;
   assert.ok(tail > 0);
   fs.mkdirSync(path.join(dir, ...Array(tail + 1).fill('a')), { recursive: true });
   fs.writeFileSync(path.join(dir, ...Array(tail).fill('a'), 'f.txt'), 'f\n');
   fs.writeFileSync(path.join(dir, ...Array(tail + 1).fill('a'), 'f.txt'), 'f\n');
   fs.writeFileSync(path.join(dir, 'f.txt'), 'f\n');
   fs.symlinkSync(Array(pairs).fill('a/..').join('/'), path.join(dir, 's'));
-  const exact = viaLinks(2, tail);
-  const over = viaLinks(2, tail + 1);
-  assert.equal(steps(2, tail), 4096);
-  assert.equal(steps(2, tail + 1), 4097);
+  const exact = viaLinks(uses, tail);
+  const over = viaLinks(uses, tail + 1);
+  assert.equal(steps(uses, tail), 4096);
+  assert.equal(steps(uses, tail + 1), 4097);
   assert.equal(check(exact, [dir]), null);
   assert.ok(fs.statSync(over).isFile());
   assert.deepEqual(check(over, [dir]), missing(over));
-  // Three uses of s, 3 x 1,601 calls, take more than 4,096 on their own, though the kernel opens the path.
-  const three = viaLinks(3, 0);
-  assert.ok(fs.statSync(three).isFile());
-  assert.deepEqual(check(three, [dir]), missing(three));
+  // One use of s more, 21 x 201 calls, takes more than 4,096 on its own, though the kernel opens the path.
+  const more = viaLinks(uses + 1, 0);
+  assert.ok((uses + 1) * (1 + 2 * pairs) > 4096);
+  assert.ok(fs.statSync(more).isFile());
+  assert.deepEqual(check(more, [dir]), missing(more));
   // A place under /proc that the walk reaches before the limit is still refused as such.
   fs.symlinkSync('/proc/self', path.join(dir, 'p'));
   const late = [dir, 's', 's', 'p', 'cwd'].join('/');
   assert.deepEqual(check(late, [dir]), PSEUDO);
   // The /proc check comes before the count: a link to / in the last of the tail folders, then proc. The walk has made
-  // 4 + 2 x 1,601 + 889 lstat calls for DIR, s, s and the a folders, and 1 for the link itself, whose target / adds
-  // none: 4,096 in all, when it steps to /proc, which would be the 4,097th.
+  // above + 20 x 201 + tail lstat calls for DIR, each s and the a folders, and 1 for the link itself, whose target /
+  // adds none: 4,096 in all, when it steps to /proc, which would be the 4,097th.
   fs.symlinkSync('/', path.join(dir, ...Array(tail).fill('a'), 'slash'));
-  assert.equal(steps(2, tail), 4096);
-  const atLimit = [viaLinks(2, tail).slice(0, -'/f.txt'.length), 'slash', 'proc', 'self'].join('/');
+  assert.equal(steps(uses, tail), 4096);
+  const atLimit = [viaLinks(uses, tail).slice(0, -'/f.txt'.length), 'slash', 'proc', 'self'].join('/');
   assert.deepEqual(check(atLimit, [dir]), PSEUDO);
 });

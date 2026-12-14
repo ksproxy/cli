@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-14
+
+### Added
+
+- **`ksproxy mcp --all-projects`: one MCP entry for every project that runs.** Add it once at user scope, `claude mcp add -s user ksproxy -- ksproxy mcp --all-projects`, and the agent is offered every running project in any folder. A target is named `PROJECT/TARGET` (`default/web1` for the default inventory), and a name without a project is refused, never guessed. The tool of an `mcp` target is `PROJECT__TARGET__TOOL`, shortened when it is longer than 50 characters or when the project name holds `__`. `list_targets` takes an optional `project`. A project that starts, stops or is created while the agent runs is found at the next question, and the agent is told that the tool list changed. Calls to different projects run at the same time, calls to one project one after the other. The rules, review, limits and log of each target stay those of its project, and entries with `--project` or with no flag are unchanged. See [docs/PROJECTS.md](docs/PROJECTS.md#one-mcp-entry-for-every-project).
+- **`ksproxy start --all-projects` and `ksproxy doctor --all-projects`.** They take the default inventory, when it exists, and every project file. A project that runs is skipped, and `start` leaves out a project that has nothing to open, each with its own line. `start` exits 1 when no project is left. `doctor` shows a project that runs as `SKIPPED already running (pid N)`, which is not a failure.
+
+### Changed
+
+- **`ksproxy mcp` refuses a word that starts with `--all`**, such as `--all` or `--all-project`, with a usage error and exit code 2. Before, it ignored the word. `--all-projects` is the new flag above. Every other word that `mcp` does not know is still ignored.
+- **`ksproxy start` with a list of projects prints one more line** when it opened more than one project: the `claude mcp add -s user` line for the one entry for every project.
+
 ## [0.14.0] - 2026-12-09
 
 ### Added
@@ -303,6 +315,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.15.0]: https://github.com/ksproxy/cli/releases/tag/v0.15.0
 [0.14.0]: https://github.com/ksproxy/cli/releases/tag/v0.14.0
 [0.13.0]: https://github.com/ksproxy/cli/releases/tag/v0.13.0
 [0.12.0]: https://github.com/ksproxy/cli/releases/tag/v0.12.0

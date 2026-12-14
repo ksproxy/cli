@@ -111,6 +111,30 @@ test('startMany with shop and ops: each has its own control socket, web1 alone i
   assert.equal(await run.done, 0);
 });
 
+test('--all-projects: a reconnect that waits for every project goes on once the one that cannot open is left out', LIMIT, async () => {
+  const w = await world({ shop: [target('s1')], ops: [{ ...target('o1'), needs: true, tokenEnv: 'AGN_VAR_TOKEN' }] });
+  w.env.AGN_VAR_TOKEN = 'refused-value';
+  againControl.slow.add('o1');
+  const proc = fakeProcess();
+  const run = { proc, done: main(['start', '--all-projects', '--all'], w.env, { process: proc, limits: { followMs: 50 } }) };
+  runs.add(run);
+  const shop = w.of('shop');
+  await waitFor(() => proc.stdout.text.includes('[shop] Leave this running') && fs.existsSync(controlSocketPath(shop)), 20000, 'shop to be ready');
+  const messages = [];
+  const going = askControl(controlSocketPath(shop), 's1', (message) => messages.push(message));
+  assert.ok(!proc.stdout.text.includes('one entry for every project'), 'ops still opens');
+  againControl.letOpen();
+  assert.deepEqual(await going, { end: 0 });
+  assert.deepEqual(messages, [{ line: 'agn s1 UP' }]);
+  assert.match(proc.stderr.text, /^\[ops\] nothing to open: left out$/m);
+  assert.doesNotMatch(proc.stderr.text, /CLOSING/);
+  // ops never ran: its control socket is gone, and shop is the one project of this start.
+  assert.equal(fs.existsSync(controlSocketPath(w.of('ops'))), false);
+  assert.ok(!proc.stdout.text.includes('one entry for every project'));
+  proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
 test('two start runs, one per project, on one state folder: each has its own control socket, and stopping one leaves the other', LIMIT, async () => {
   const w = await world({ shop: [target('s1')], ops: [target('o1')] });
   const begin = (project) => {

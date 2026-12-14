@@ -101,6 +101,69 @@ test('list_targets shows state and rules but no host, socket or port', async () 
   assert.ok(!r.text.includes(String(session.targets[2].proxyPort)));
 });
 
+// The answer for one project: agents read its fields, their order and its indentation, and they do not change.
+test('list_targets of one project gives this text, byte for byte', async () => {
+  const dir = fs.realpathSync(tempDir('ks-tools-'));
+  const cwd = path.join(dir, 'folder');
+  for (const folder of [cwd, path.join(dir, 'logs')]) fs.mkdirSync(folder);
+  const local = {
+    kind: 'local', cwd, path: '/usr/bin:/bin', protected: [], state: 'up',
+  };
+  writeSession(path.join(dir, 'session'), {
+    version: 1,
+    pid: process.pid,
+    startedAt: '2026-12-13T08:00:00.000Z',
+    targets: [
+      { ...local, name: 'infra', description: 'a repo', allow: ['cat *'] },
+      {
+        review: true, maxOutputKiB: 512, block: ['ls x'], ...local, name: 'docs', description: '', allow: [],
+      },
+      {
+        tools: ['get_issue'], kind: 'mcp', name: 'jira', description: 'issues', allow: ['get_issue'], state: 'connecting',
+      },
+    ],
+  });
+  const text = `{
+  "startedAt": "2026-12-13T08:00:00.000Z",
+  "targets": [
+    {
+      "kind": "local",
+      "name": "infra",
+      "description": "a repo",
+      "state": "up",
+      "allow": [
+        "cat *"
+      ]
+    },
+    {
+      "kind": "local",
+      "name": "docs",
+      "description": "",
+      "state": "up",
+      "allow": [],
+      "block": [
+        "ls x"
+      ],
+      "review": true,
+      "outputLimit": "512 KiB per stream"
+    },
+    {
+      "kind": "mcp",
+      "name": "jira",
+      "description": "issues",
+      "state": "connecting",
+      "allow": [
+        "get_issue"
+      ],
+      "tools": [
+        "jira__get_issue"
+      ]
+    }
+  ]
+}`;
+  assert.deepEqual(await callTool('list_targets', {}, { ...env, KSPROXY_STATE_DIR: dir }), { text, isError: false });
+});
+
 test('ssh_exec runs an allowed command', async () => {
   const r = await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, env);
   assert.equal(r.isError, false);

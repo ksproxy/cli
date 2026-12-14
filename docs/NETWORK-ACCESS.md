@@ -32,6 +32,7 @@ ksproxy start --project shop,ops --all --listen 192.168.1.20:7443 --listen 127.0
 
 - `POST http://192.168.1.20:7443/p/shop/mcp` reaches the project `shop`; `/mcp` reaches the default project.
 - A project that this `start` does not run answers `404`.
+- `ksproxy start --all-projects` with `--listen` serves one URL for each project that this `start` opened. A project that was skipped or left out has no URL here and answers `404`. No URL serves every project: `ksproxy mcp --all-projects` is for an agent on this machine (see [PROJECTS.md](PROJECTS.md#one-mcp-entry-for-every-project)).
 - Only Claude Code and other MCP clients that can send a token in a header are served, not the Claude app.
 
 When `start` makes a token, it prints it once, with one line per project:

@@ -8,7 +8,7 @@ import { kindByKey } from '../src/kinds/index.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
 import { withProject } from '../src/paths.js';
 import {
-  everySecretFile, liveSessions, otherInventories, portProblem, usedPorts,
+  everySecretFile, isProjectFolder, liveSessions, otherInventories, portProblem, projectFileNames, projectNames, usedPorts,
 } from '../src/projects.js';
 import { writeSession } from '../src/session.js';
 import { callTool } from '../src/tools.js';
@@ -250,6 +250,75 @@ test('usedPorts takes the integer ports of the kind from every other file and ev
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: { localPort: 2002 } }), { used, unreadable: null }), 'port 2002 is also used by the default inventory; give each project its own port');
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: null }), { used, unreadable: null }), null);
   assert.equal(portProblem(kindByKey('ssh'), web1('shop'), blocked), null, 'a kind without ports is never refused here');
+});
+
+test('projectNames gives the default first when inventory.json exists, then the project files by name, whatever the project of the env', async () => {
+  const w = await world();
+  const root = envOf(w, null);
+  assert.deepEqual(projectNames(root), { names: [null], problem: null }, 'no projects folder');
+  for (const project of ['shop', 'ops', 'a_b-1', 'p'.repeat(24)]) writeInventory(w, project, {});
+  // A file that is no inventory still names a project; its reader says what is wrong with it.
+  writeRaw(w, 'web', 'not json');
+  // default.json is no project, and neither is a name that breaks the rule or a file that is not .json.
+  for (const odd of ['default', 'Bad Name', '-x', '', 'p'.repeat(25)]) writeInventory(w, odd, {});
+  fs.writeFileSync(path.join(w.cfg, 'projects', 'notes.txt'), '');
+  const names = ['a_b-1', 'ops', 'p'.repeat(24), 'shop', 'web'];
+  for (const env of [root, envOf(w, 'ops'), envOf(w, 'none')]) {
+    assert.deepEqual(projectNames(env), { names: [null, ...names], problem: null });
+    assert.deepEqual(projectFileNames(env), { names, problem: null });
+  }
+  fs.rmSync(fileOf(w, null));
+  for (const env of [root, envOf(w, 'ops')]) assert.deepEqual(projectNames(env), { names, problem: null }, 'no inventory.json');
+});
+
+test('projectNames with no project file, or with a projects folder that cannot be read', async () => {
+  const w = await world();
+  const root = envOf(w, null);
+  const folder = path.join(w.cfg, 'projects');
+  fs.writeFileSync(folder, '');
+  assert.deepEqual(projectNames(root), { names: [null], problem: null }, 'a file in the place of the folder');
+  fs.rmSync(folder);
+  // A link to itself cannot be read, by any user.
+  fs.symlinkSync('projects', folder);
+  const { names, problem } = projectNames(root);
+  assert.deepEqual(names, [null], 'the default is still named');
+  assert.ok(problem.startsWith(`cannot read ${folder}: `), problem);
+  assert.deepEqual(projectFileNames(root), { names: [], problem });
+  fs.rmSync(fileOf(w, null));
+  assert.deepEqual(projectNames(root), { names: [], problem });
+  fs.rmSync(folder);
+  assert.deepEqual(projectNames(root), { names: [], problem: null }, 'nothing at all');
+});
+
+test('isProjectFolder is true for the default and for a project that has a folder of its own, as liveSessions finds it', async () => {
+  const w = await world();
+  const root = envOf(w, null);
+  const names = () => liveSessions(root).map((live) => live.project).filter((project) => project !== null);
+  const session = (dir) => writeSession(path.join(dir, 'session'), {
+    version: 1, pid: process.pid, startedAt: 't', targets: [],
+  });
+  assert.equal(isProjectFolder(root, null), true);
+  assert.equal(isProjectFolder(root, 'shop'), false, 'no folder p');
+  session(stateOf(w, 'shop'));
+  assert.equal(isProjectFolder(root, 'shop'), true);
+  assert.equal(isProjectFolder(envOf(w, 'ops'), 'shop'), true, 'the project of the env does not matter');
+  // A link to a folder with a live session, outside or inside p, and a file are no project folders.
+  session(path.join(w.base, 'outside'));
+  fs.symlinkSync(path.join(w.base, 'outside'), stateOf(w, 'linked'));
+  fs.symlinkSync('shop', stateOf(w, 'again'));
+  fs.writeFileSync(stateOf(w, 'file'), '');
+  // Folders that are there, but whose names are never a project: default, and names that break the rule.
+  session(stateOf(w, 'default'));
+  session(stateOf(w, 'Bad Name'));
+  for (const name of ['ops', 'linked', 'again', 'file', 'default', 'Bad Name', '', '.', '..', '../p/shop', 'shop/session', 'shop/']) {
+    assert.equal(isProjectFolder(root, name), false, name);
+  }
+  assert.deepEqual(names(), ['shop']);
+  // The folder p cannot be read: a link to itself.
+  fs.rmSync(path.join(w.root, 'p'), { recursive: true });
+  fs.symlinkSync('p', path.join(w.root, 'p'));
+  assert.equal(isProjectFolder(root, 'shop'), false);
+  assert.deepEqual(names(), []);
 });
 
 test('init picks for the cluster sample the first ports from its own upward that no other file or live session uses', async () => {

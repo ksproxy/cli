@@ -179,8 +179,9 @@ test('the ssh of the check gets the small environment: PATH, HOME, LANG, LC_ALL,
   const keys = Object.keys(seen[0].env);
   assert.equal(keys.includes('SHOP_DB_PASSWORD'), false);
   assert.ok(keys.includes('PATH') && keys.includes('LANG') && keys.includes('TMPDIR') && keys.includes('KSPROXY_SSH'));
-  // Under npm test, Node itself adds NODE_V8_COVERAGE to the environment of every child process, for the coverage.
-  for (const name of keys.filter((one) => one !== 'NODE_V8_COVERAGE')) {
+  // Under npm test, Node itself adds NODE_V8_COVERAGE to the environment of every child process, for the coverage, and
+  // macOS adds __CF_USER_TEXT_ENCODING to that of a Node process as it starts; neither comes from ksproxy.
+  for (const name of keys.filter((one) => !['NODE_V8_COVERAGE', '__CF_USER_TEXT_ENCODING'].includes(one))) {
     assert.ok(['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR'].includes(name) || name.startsWith('KSPROXY_'), name);
   }
 });

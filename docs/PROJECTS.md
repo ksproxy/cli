@@ -2,7 +2,7 @@
 
 The README has the short version. This page lists every rule, message and limit of projects.
 
-A project is a set of targets for one agent, kept in its own inventory file. Use projects when two agents work in two repositories at the same time and each should be offered only its own targets. Nothing changes for you if you never pass `--project`.
+A project is a set of targets for one agent, kept in its own inventory file. Use projects when two agents work in two repositories at the same time and each should be offered only its own targets. Nothing changes for you if you never pass `--project`. An agent that should be offered every project that runs can use one entry for all of them: see [One MCP entry for every project](#one-mcp-entry-for-every-project).
 
 A project is not a wall between your own agents: see "What is not in scope" in [SECURITY.md](../SECURITY.md#what-is-not-in-scope).
 
@@ -10,6 +10,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 
 - [Making and starting a project](#making-and-starting-a-project)
 - [Several projects in one start](#several-projects-in-one-start)
+- [One MCP entry for every project](#one-mcp-entry-for-every-project)
 - [Listing what is defined](#listing-what-is-defined)
 - [Sessions, status, log and check](#sessions-status-log-and-check)
 - [Project names](#project-names)
@@ -31,7 +32,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 
 ## Several projects in one start
 
-`ksproxy start --project shop,ops --all` runs several projects in one process and one terminal. `--project` takes a comma-separated list only for `start`.
+`ksproxy start --project shop,ops --all` runs several projects in one process and one terminal. `--project` takes a comma-separated list only for `start` and `doctor`. Both also take `--all-projects` in place of a list: see [`start --all-projects` and `doctor --all-projects`](#start---all-projects-and-doctor---all-projects).
 
 - Each project runs as a separate `start` would: its own inventory file, state folder, session, log and health checks.
 - Before anything opens, `start` checks every project. If one check fails, nothing opens, and `start` exits 1 with the message of the first failure.
@@ -40,6 +41,63 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 - Without `--all`, the picker runs once per project in a terminal. Outside a terminal, several projects need `--all`.
 - When one project stops, all of them stop, and `start` exits 1.
 - A `ksproxy reconnect` asked while another project of the same `start` is still starting waits until every project is ready, and then runs. Until then it changes nothing, and the target keeps working. If `start` stops first, the command says that the running `start` stopped before the reconnect ended.
+
+## One MCP entry for every project
+
+`ksproxy mcp --all-projects` is one MCP server for every project that runs. Add it to Claude Code once:
+
+1. **Remove the older entries for single projects.** Run `claude mcp remove ksproxy --scope local` in each folder where you added one. For an entry in the MCP configuration of a repository (`.mcp.json`), run `claude mcp remove ksproxy --scope project` there. In that folder the older entry hides the new one, so the agent would still be offered one project only. An older entry with another name shows the agent the same targets a second time.
+2. **Check your older approvals** with `/permissions` in Claude Code. An approval for a tool of `ksproxy` also counts for the new entry, and then covers every project that runs.
+3. **Add the new entry:**
+
+   ```
+   claude mcp add -s user ksproxy -- ksproxy mcp --all-projects
+   ```
+
+   With `-s user` it works in every folder. Without it, Claude Code keeps the entry for the current folder only. When one `ksproxy start` opened more than one project, it prints this command with full paths, after `Claude Code, one entry for every project:`. Use that one if Claude Code does not find `ksproxy`. Do not add the `Claude Code:` lines of the single projects as well.
+
+   For another client, write the same in its JSON configuration:
+
+   ```json
+   {
+     "mcpServers": {
+       "ksproxy": { "command": "ksproxy", "args": ["mcp", "--all-projects"] }
+     }
+   }
+   ```
+
+What the agent sees:
+
+- **Targets.** A target is named `PROJECT/TARGET`, for example `shop/web1`. The default inventory is the project `default`, as in `default/web1`. Any other form is refused with `invalid target: this server names a target PROJECT/TARGET, for example "shop/web1". Call list_targets for the names.` ksproxy never guesses the project. Such a call belongs to no project, so it is in no log.
+- **Tools of an `mcp` target.** They are named `PROJECT__TARGET__TOOL`, for example `shop__jira__get_issue`. The name is shortened when it is longer than 50 characters, or when the project name holds `__`. A shortened name is the start of the full name, with each run of `_` written as one `_`, then `_` and 8 characters of a hash, for example `shop_jira_create_issue_with_a_very_long_n_c25f43ab`. A tool has the same name in every run. If two tools get the same name, neither is in the list.
+- **`list_targets`** shows every project that runs, with its targets. With the argument `project` it shows one project only.
+- **Changes.** A project that you start, stop or create is seen at the next call. The server looks for changes every 2 seconds and tells the client when the tool list changed.
+- **A project that does not run.** The agent gets ``project "shop" is not running. Ask the user to run `ksproxy start --project shop` in their terminal.`` A project that does not exist gives the same text. A tool of an `mcp` target gives `unknown tool: NAME`.
+- **Order.** Calls to one project run one after the other. Calls to different projects run at the same time. `list_targets` waits for no call, only for a `list_targets` that came before it. A call that names no project is answered at once.
+- **When the server gets a signal, or an answer cannot be written,** the calls that wait are dropped, and running `ssh`, `kubernetes` and `local` calls are stopped. A call to any other kind goes on in `ksproxy start` until it ends. When the agent only closes the input of the server, every call that was read is still carried out.
+
+The rules, the review, the limits and the log of each target stay those of its project. Two things change for safety: the agent is offered every project that runs, and an approval by tool name covers all of them. See [SECURITY.md](../SECURITY.md#what-one-mcp-entry-for-every-project-changes).
+
+**To offer an agent one project only,** for example to keep it away from production, use an entry with `--project`. No setting hides a project from `--all-projects`. In the folder of that agent, run `claude mcp add ksproxy -- ksproxy mcp --project shop`. With the same name `ksproxy`, it hides the user entry in that folder.
+
+`--project` and `--all-projects` together are a usage error. `ksproxy mcp` also refuses a wrong spelling such as `--all-project`.
+
+### `start --all-projects` and `doctor --all-projects`
+
+`ksproxy start --all-projects --all` opens every project in one terminal. `--all-projects` chooses the projects, and `--all` chooses all their targets. Without `--all`, the picker runs once for each project; outside a terminal `--all` is needed. The projects are `default`, when `inventory.json` exists, and each file in `projects/`, as they are when the command starts.
+
+1. **A project that already runs is skipped:** `[shop] already running (pid N): skipped`. So after you create a project, run the same command in another terminal, and it opens only what does not run yet. When every project runs, `start` says `every project is already running` and exits 1.
+2. **Every other inventory file must be valid.** If one is not, nothing opens and `start` exits 1. The message starts with the name of the project, such as `[shop] `. The same happens when a file in the `extraCaFiles` of a project with targets cannot be read, holds no certificate, or holds one that cannot be read. An expired certificate only gives a warning. That message names the file, not the project.
+3. **A project with nothing to open is left out:** `[shop] nothing to open: left out`. Its file has no target, you picked nothing for it, or none of its targets opened. The others go on. When no project is left, `start` says `no project has anything to open` and exits 1. `q` or Ctrl-C in the picker ends the whole `start`.
+4. **When a project that opened a target stops on its own, all of them stop,** and `start` exits 1.
+
+With a list such as `--project shop,ops`, a project that already runs, or one with nothing to open, ends the whole `start` with exit 1.
+
+- **The kind flags,** such as `--ssh web1`, need a single project.
+- **When the inventory file of a running project is broken** (it cannot be read or is not JSON), `start` cannot tell which files and ports that project uses. To be safe, it then opens no `local` target, no Kubernetes cluster and no `sqlite` target with a file on this machine in the other projects. A project that has only such targets is left out.
+- **An old project named `default`** is an error here too, when `inventory.json` exists: see [The name `default`](#the-name-default).
+
+`ksproxy doctor --all-projects` checks every project that does not run. A project that runs has the line `SKIPPED already running (pid N)`, which is not a failure. A project without any target is a failure: `FAIL nothing selected`. When every project runs, doctor says `every project is already running: nothing to check` and exits 0. See [DOCTOR.md](DOCTOR.md#a-project-with-a-running-session).
 
 ## Listing what is defined
 
@@ -104,11 +162,11 @@ project shop
 
 Nothing is shared between two project files, with one exception. A target written in two files is opened twice, once for each running project.
 
-Two projects may use the same target name, because a name is used once in one inventory file only; `--project` picks the file.
+Two projects may use the same target name, because a name is used once in one inventory file only; `--project` picks the file. In `ksproxy mcp --all-projects` the name has the project in front, as in `shop/web1`.
 
 What ksproxy remembers in its store is not kept by project file. A value remembered with `ksproxy secrets set NAME` is kept by its variable name for the whole user, so it serves every project that names that variable, as an exported variable does: two projects that need two values use two variable names. A browser login of an `mcp` target is kept for its project and its target, so `cloudflare` in `shop` and `cloudflare` in `ops` are two logins.
 
-The exception is the extra CA files. A CA is trusted by the whole process, so when one `start` runs several projects (`--project shop,ops`), the files of every project's `extraCaFiles` and of every `--extra-ca-file` are trusted by all the projects of that run, once. `ksproxy doctor` trusts the files of every inventory it loaded, once, as a `start` of several projects does. A run of one project trusts that project's `extraCaFiles` and the files of the flag. See [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca).
+The exception is the extra CA files. A CA is trusted by the whole process, so when one `start` runs several projects (`--project shop,ops`), the files of every project's `extraCaFiles` and of every `--extra-ca-file` are trusted by all the projects of that run, once. `ksproxy doctor` trusts the files of every inventory it loaded, once, as a `start` of several projects does. A run of one project trusts that project's `extraCaFiles` and the files of the flag. With `--all-projects`, a project that is skipped adds none, and a project that has targets adds its files also when none of its targets opened. See [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca).
 
 Kubernetes ports are checked across files:
 

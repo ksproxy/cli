@@ -1,11 +1,14 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import vault, { control } from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
 import { InventoryError, checkSecretVariable } from '../src/checks.js';
 import { validateInventory } from '../src/inventory.js';
+import { serve } from '../src/mcp.js';
 import { callTool } from '../src/tools.js';
 import { writeSession } from '../src/session.js';
 import {
@@ -143,6 +146,127 @@ test('a 65th call while 64 run is dropped unread by start, so mcp refuses and au
   assert.equal(byMcp[0].short, 'session did not answer');
   assert.equal(byMcp[0].reason, 'the session did not answer');
   assert.equal(calls.filter((e) => e.command === 'hang').length, 64);
+});
+
+test('an entry without --all-projects waits for start as long as ever: the limit of the call and 75 s, and 70 s for the reviewer', async (t) => {
+  const world = await vaultWorld();
+  const state = world.env.KSPROXY_STATE_DIR;
+  for (const folder of ['logs', 's']) fs.mkdirSync(path.join(state, folder), { recursive: true });
+  writeSession(path.join(state, 'session'), {
+    pid: process.pid,
+    startedAt: 'now',
+    callGo: true,
+    targets: [
+      {
+        kind: 'vault', name: 'v1', description: '', allow: ['read *'], state: 'up',
+      },
+      {
+        kind: 'local', name: 'infra', description: '', allow: [], state: 'up', review: true, programs: ['touch'], cwd: world.proj, path: '/usr/bin:/bin', protected: [],
+      },
+    ],
+  });
+  // Stand-ins for the two sockets of start, which read and answer only when the test closes them.
+  const held = [];
+  const silent = ['call', 'review'].map((name) => net.createServer((conn) => conn.once('data', () => held.push(conn)))
+    .listen(path.join(state, 's', `${name}-sock`)));
+  await Promise.all(silent.map((server) => new Promise((resolve) => { server.on('listening', resolve); })));
+  const timers = t.mock.method(globalThis, 'setTimeout');
+  const limits = () => timers.mock.calls.map((call) => call.arguments[1]).filter((ms) => ms >= 60000);
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let written = '';
+  output.on('data', (chunk) => { written += chunk; });
+  try {
+    const done = serve({ input, output, env: world.env });
+    const send = (id, name, args) => input.write(`${JSON.stringify({
+      jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args },
+    })}\n`);
+    send(1, 'vault_read', { target: 'v1', command: 'read a', timeout_seconds: 600 });
+    await waitFor(() => held.length === 1, 20000, 'the call');
+    send(2, 'local_exec', { target: 'infra', command: 'touch made.txt' });
+    // The end of the input ends no wait: the two calls are answered one after the other, once their sockets close.
+    input.end();
+    assert.deepEqual([written, limits()], ['', [675000]]);
+    held[0].destroy();
+    await waitFor(() => held.length === 2, 20000, 'the review');
+    assert.deepEqual(limits(), [675000, 70000]);
+    held[1].destroy();
+    await done;
+  } finally {
+    await Promise.all(silent.map((server) => new Promise((resolve) => { server.close(resolve); })));
+  }
+  const answers = written.trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(answers.map((answer) => [answer.id, answer.result.isError]), [[1, true], [2, true]]);
+  assert.equal(answers[0].result.content[0].text, 'REFUSED (vault v1): the session did not answer');
+  assert.match(answers[1].result.content[0].text, /^REFUSED \(local infra\): .* The reviewer did not approve it\.$/);
+});
+
+test('a caller that leaves during a call of start does not end it: start writes its one entry, and mcp none', async () => {
+  const world = await vaultWorld();
+  const file = path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json');
+  const inventory = JSON.parse(fs.readFileSync(file, 'utf8'));
+  inventory.vault[0].allow = ['hang'];
+  fs.writeFileSync(file, JSON.stringify(inventory));
+  const run = launch(world, { vault: ['v1'] });
+  await ready(run);
+  const [before, aborted] = [control.hanging, control.aborted];
+  const leaver = new AbortController();
+  // signal, the one that ends a program of this process, does not end the wait for start. leave does.
+  const { signal } = leaver;
+  let ended = false;
+  const call = (options) => callTool('vault_read', { target: 'v1', command: 'hang', timeout_seconds: 20 }, world.env, options);
+  const waiting = call({ signal }).then(() => { ended = true; });
+  const left = call({ leave: signal });
+  await waitFor(() => control.hanging === before + 2, 20000, 'two calls running inside start');
+  leaver.abort();
+  assert.deepEqual(await left, { text: 'REFUSED (vault v1): the session did not answer', isError: true });
+  assert.deepEqual([ended, control.aborted], [false, aborted], 'both calls go on in start');
+  assert.deepEqual(callsOf(world.auditFile), []);
+  assert.equal(await stopWith(run), 0);
+  await waiting;
+  assert.deepEqual(callsOf(world.auditFile).map((e) => [e.command, e.decision, e.short]), [
+    ['hang', 'refused', 'session stopped'], ['hang', 'refused', 'session stopped'],
+  ]);
+});
+
+test('a caller that leaves before start has read its call, or while the reviewer is asked, is audited by mcp', async () => {
+  const world = await vaultWorld();
+  const state = world.env.KSPROXY_STATE_DIR;
+  for (const folder of ['logs', 's']) fs.mkdirSync(path.join(state, folder), { recursive: true });
+  const folder = { cwd: world.proj, path: '/usr/bin:/bin', protected: [] };
+  writeSession(path.join(state, 'session'), {
+    pid: process.pid,
+    startedAt: 'now',
+    callGo: true,
+    targets: [
+      {
+        kind: 'vault', name: 'v1', description: '', allow: ['read *'], state: 'up',
+      },
+      {
+        kind: 'local', name: 'infra', description: '', allow: [], state: 'up', review: true, programs: ['touch'], ...folder,
+      },
+    ],
+  });
+  // Stand-ins for the two sockets of start, which read and never answer.
+  const leavers = { call: new AbortController(), review: new AbortController() };
+  const silent = Object.entries(leavers).map(([name, leaver]) => net.createServer((conn) => conn.once('data', () => leaver.abort()))
+    .listen(path.join(state, 's', `${name}-sock`)));
+  await Promise.all(silent.map((server) => new Promise((resolve) => { server.on('listening', resolve); })));
+  try {
+    assert.deepEqual(await callTool('vault_read', { target: 'v1', command: 'read a' }, world.env, { leave: leavers.call.signal }), {
+      text: 'REFUSED (vault v1): the session did not answer', isError: true,
+    });
+    const refused = await callTool('local_exec', { target: 'infra', command: 'touch made.txt' }, world.env, { leave: leavers.review.signal });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /^REFUSED \(local infra\): .* The reviewer did not approve it\.$/);
+    assert.equal(fs.existsSync(path.join(world.proj, 'made.txt')), false);
+  } finally {
+    await Promise.all(silent.map((server) => new Promise((resolve) => { server.close(resolve); })));
+  }
+  const entries = fs.readFileSync(world.auditFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(entries.map((e) => [e.event, e.target, e.decision, e.short]), [
+    ['call', 'v1', 'refused', 'session did not answer'], ['call', 'infra', 'refused', 'review not available'],
+  ]);
 });
 
 test('checkSecretVariable checks the name of any variable that holds a secret, with the field in the message', () => {

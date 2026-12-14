@@ -26,6 +26,12 @@ export function noSessionText(env) {
   return `No active session. Ask the user to run \`${startCommand(env)}\` in their terminal.`;
 }
 
+// The view of callTool when its caller gives none: a target has its short name, and a session that is not live has the
+// text noSessionText.
+function plainView(env) {
+  return { target: (short) => short, noSession: () => noSessionText(env) };
+}
+
 const KIB = 1024;
 // The room past the visible limit of a stream that it is read with, OUTPUT_MARGIN: a path cut by the read limit is
 // less than LONGEST_PATH bytes, and hiding or scrubbing makes each of its bytes at most GROWTH bytes ([hidden] for one
@@ -542,8 +548,8 @@ function auditStart(env, entry, decision, reviewed, stderr) {
   audit(env, { ...entry, event: 'call_start', ...allowedFields(decision, reviewed) }, stderr);
 }
 
-function listOpen(session, kind) {
-  const names = session.targets.filter((t) => t.kind === kind).map((t) => t.name);
+function listOpen(session, kind, view) {
+  const names = session.targets.filter((t) => t.kind === kind).map((t) => view.target(t.name));
   return names.length > 0 ? names.join(', ') : 'none';
 }
 
@@ -553,9 +559,11 @@ function listFieldsOf(target) {
   return listFields === undefined ? {} : listFields(target);
 }
 
-async function listTargets(session, dir, env, stderr, origin) {
+// The targets of a live session as list_targets shows them, each with its state now. First one entry, event list, is
+// written to the log of env, the project of the session.
+export async function listedTargets(session, env, { stderr = process.stderr, origin } = {}) {
   audit(env, { event: 'list', ...originFields(origin) }, stderr);
-  const targets = await Promise.all(session.targets.map(async (t) => ({
+  return Promise.all(session.targets.map(async (t) => ({
     kind: t.kind,
     name: t.name,
     description: t.description,
@@ -566,6 +574,11 @@ async function listTargets(session, dir, env, stderr, origin) {
     ...(outputKiB(t) === DEFAULT_OUTPUT_KIB ? {} : { outputLimit: `${outputKiB(t)} KiB per stream` }),
     ...listFieldsOf(t),
   })));
+}
+
+// The answer of list_targets for the session of one project.
+async function listTargets(session, env, stderr, origin) {
+  const targets = await listedTargets(session, env, { stderr, origin });
   return { text: JSON.stringify({ startedAt: session.startedAt, targets }, null, 2), isError: false };
 }
 
@@ -631,9 +644,13 @@ function detailProblem(tool, detail) {
   return null;
 }
 
-// signal: undefined, or the AbortSignal of the network listener: an abort kills the program of the call at once. A
-// brokered call does not take it: its session ends it when it stops.
-async function execTool(tool, args, session, dir, env, stderr, review, origin, signal) {
+// The options are those of callTool, each with its value there. signal: undefined, or the AbortSignal of the network
+// listener or of ksproxy mcp --all-projects: an abort kills the program of the call at once. A brokered call does not
+// take it: its session ends it when it stops. leave: undefined, or the AbortSignal that ends the two waits for ksproxy
+// start, for its reviewer and for a brokered call. view is for the answer for an unknown target.
+async function execTool(tool, args, session, dir, env, {
+  stderr, review, origin, signal, leave, view,
+}) {
   const kindObject = kindByTool(tool);
   const {
     key: kind, word, label: logKind, noun: label,
@@ -681,7 +698,9 @@ async function execTool(tool, args, session, dir, env, stderr, review, origin, s
 
   const target = session.targets.find((t) => t.kind === kind && t.name === name);
   if (!target) {
-    return refuse(`unknown ${label} "${clip(name, 64)}". Open targets: ${listOpen(session, kind)}`, 'unknown target');
+    // The log keeps the short names, whatever the view shows.
+    const unknown = (shown) => `unknown ${label} "${clip(shown.target(name), 64)}". Open targets: ${listOpen(session, kind, shown)}`;
+    return refuse(unknown(view), 'unknown target', unknown(plainView(env)));
   }
   // A target that the owner's reconnect is connecting again: every kind is refused at once, before the review, the call
   // socket or any program.
@@ -693,7 +712,7 @@ async function execTool(tool, args, session, dir, env, stderr, review, origin, s
     if (socket === null) return refuse(callRefusal(CALL_FAILED.noAnswer, word, name).text, 'session did not answer', CALL_FAILED.noAnswer);
     const answer = await askCall(socket, {
       kind, name, input: detail, timeoutSeconds, ...(origin === undefined ? {} : { origin: originFields(origin) }),
-    }, timeoutSeconds * 1000 + CALL_MARGIN_MS, word, { acks: session.callGo === true });
+    }, timeoutSeconds * 1000 + CALL_MARGIN_MS, word, { acks: session.callGo === true, leave });
     // A call that start never runs (too large to send, a socket that could not be reached, or no GO sent) is audited
     // here, as start cannot audit it.
     if (answer.notSent !== undefined) return refuse(answer.text, answer.notSent.short, answer.notSent.reason);
@@ -705,7 +724,7 @@ async function execTool(tool, args, session, dir, env, stderr, review, origin, s
     name,
     kindObject.decide(target, detail, env),
     target.review === true,
-    (subject) => review(reviewSocketPath(env), subject),
+    (subject) => review(reviewSocketPath(env), subject, undefined, leave),
   );
   if (step.refusal) return refuse(...step.refusal);
   const { decision, reviewed } = step;
@@ -965,9 +984,7 @@ export async function answerCall(request, {
 // arguments (nothing taken out or added, timeout_seconds included), and the target's timeoutSeconds as the time limit.
 // The audit entry is the one of mcp_call. A name that is not in that list is an unknown tool, as any other; a name
 // without __ is never one, so it is answered without reading the session.
-async function callDirect(name, args, env, {
-  stderr, review, origin, signal,
-}) {
+async function callDirect(name, args, env, options) {
   const unknown = { text: `unknown tool: ${name}`, isError: true };
   if (typeof name !== 'string' || !name.includes('__')) return unknown;
   const { session, dir, tools } = sessionTools(env);
@@ -977,26 +994,34 @@ async function callDirect(name, args, env, {
   const routed = {
     target: item.target, tool: item.tool, arguments: args, timeout_seconds: item.timeoutSeconds,
   };
-  return execTool(ROUTED_TOOL, routed, session, dir, env, stderr, review, origin, signal);
+  return execTool(ROUTED_TOOL, routed, session, dir, env, options);
 }
 
+// view: { target, noSession }, how two answers are shown to the agent. target(short) gives the name to show for a
+// target, in the answer for an unknown target only; noSession() gives the answer while the session is not live. A view
+// changes no decision and nothing in the log.
+// leave: undefined, or the AbortSignal of a caller that is about to end and waits for ksproxy start no more. A command
+// that the reviewer has not approved yet is then refused, and a brokered call that start was not told to run is audited
+// here as one that the session did not answer. One that start was told to run goes on there, within its time limit, and
+// start writes its end entry.
 export async function callTool(name, args, env = process.env, {
-  stderr = process.stderr, review = askReview, origin, signal,
+  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env),
 } = {}) {
+  const options = {
+    stderr, review, origin, signal, leave, view,
+  };
   try {
     if (name !== LIST_TARGETS.name && kindByTool(name) === undefined) {
-      return await callDirect(name, args, env, {
-        stderr, review, origin, signal,
-      });
+      return await callDirect(name, args, env, options);
     }
     const dir = sessionDirOf(env);
     const session = liveSession(dir);
     if (session === null || !Array.isArray(session.targets)) {
-      return { text: noSessionText(env), isError: name !== 'list_targets' };
+      return { text: view.noSession(), isError: name !== 'list_targets' };
     }
-    if (name === 'list_targets') return await listTargets(session, dir, env, stderr, origin);
+    if (name === 'list_targets') return await listTargets(session, env, stderr, origin);
     if (!isPlainObject(args)) return { text: 'invalid arguments: expected an object', isError: true };
-    return await execTool(name, args, session, dir, env, stderr, review, origin, signal);
+    return await execTool(name, args, session, dir, env, options);
   } catch (err) {
     return { text: `internal error: ${err?.message ?? err}`, isError: true };
   }

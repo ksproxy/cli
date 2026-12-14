@@ -34,7 +34,9 @@ import { tempDir } from './temp.js';
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const HEALTH_KEY = ['KSPROXY', 'HEALTH', 'MS'].join('_');
+const SECURITY_KEY = ['KSPROXY', 'SECURITY'].join('_');
 const SECRET_TOOL_KEY = ['KSPROXY', 'SECRET', 'TOOL'].join('_');
+const fakeSecurity = fileURLToPath(new URL('./fixtures/fake-security.js', import.meta.url));
 const fakeSecretTool = fileURLToPath(new URL('./fixtures/fake-secret-tool.js', import.meta.url));
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const BUS = 'unix:path=/run/user/1000/bus';
@@ -116,13 +118,14 @@ const write = (file, value) => {
 };
 
 // The stand-ins and the folders of one test. The MCP server takes a token the authorization server issued unless it
-// is in refused. reachable false makes every request of the kind fail as a server out of reach. keychain false leaves
-// out the session bus, so that the store is a passphrase store. The inventory has cloudflare (a browser login), keep (a
+// is in refused. reachable false makes every request of the kind fail as a server out of reach. The stores of the test
+// take the platform of this machine, as the store that main makes does, so that they read one another; keychain false
+// makes a passphrase store, of Linux without a session bus. The inventory has cloudflare (a browser login), keep (a
 // token login whose variable SHOP_TOKEN is set, which the server refuses: it is skipped) and notes, a local MCP server
 // that always opens.
 async function world({ keychain = true, project = null, more = {} } = {}) {
   const w = {
-    refused: new Set(), reachable: true, keychain,
+    refused: new Set(), reachable: true, keychain, platform: keychain ? process.platform : 'linux',
   };
   connectors.fetch = (address, init) => (w.reachable ? loopbackFetch(address, init)
     : Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) })));
@@ -157,6 +160,7 @@ async function world({ keychain = true, project = null, more = {} } = {}) {
     [CONFIG_KEY]: w.configDir,
     [STATE_KEY]: w.stateDir,
     [HEALTH_KEY]: '200',
+    [SECURITY_KEY]: fakeSecurity,
     [SECRET_TOOL_KEY]: fakeSecretTool,
     FAKE_KEYCHAIN_FILE: path.join(base, 'items.json'),
     FAKE_KEYCHAIN_LOG: path.join(base, 'keychain.log'),
@@ -170,7 +174,7 @@ async function world({ keychain = true, project = null, more = {} } = {}) {
     terminal: {
       canAsk: true, exclusive: (fn) => fn(), ask: async () => ({ value: PASSPHRASE }), note() {},
     },
-    platform: 'linux',
+    platform: w.platform,
     scrypt: FAST,
   });
   w.item = async (name = 'default/cloudflare') => (await w.store().read('login', name)).value;
@@ -217,7 +221,7 @@ function launch(w, {
   if (argv === undefined) {
     const terminal = makeTerminal({ input, output: proc.stderr, signals: proc });
     const vault = vaultAccess({
-      env: w.env, terminal, platform: 'linux', scrypt: FAST,
+      env: w.env, terminal, platform: w.platform, scrypt: FAST,
     });
     done = start({ all: true }, w.env, { ...host, terminal, vault });
   } else {

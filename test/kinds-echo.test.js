@@ -12,6 +12,7 @@ import { main } from '../src/cli.js';
 import {
   cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
+import { tempDir } from './temp.js';
 
 KINDS.push(echo);
 
@@ -64,7 +65,9 @@ test('echo meets the contract of a kind', () => {
 });
 
 test('tools/list ends with echo_exec', async () => {
-  const reply = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  const dir = tempDir('ks-echo-');
+  const env = { KSPROXY_CONFIG_DIR: path.join(dir, 'cfg'), KSPROXY_STATE_DIR: path.join(dir, 'st') };
+  const reply = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, env);
   assert.deepEqual(reply.result.tools.map((t) => t.name), ['list_targets', 'ssh_exec', 'kubectl', 'local_exec', 'echo_exec']);
 });
 

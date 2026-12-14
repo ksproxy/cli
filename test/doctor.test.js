@@ -370,6 +370,95 @@ test('a running session of one project: that project fails and opens nothing, th
   assert.deepEqual(sshCalls(w).filter((argv) => argv.includes('-M')).map((argv) => argv.at(-1)), ['web1.shop.example']);
 });
 
+const runsElsewhere = (w, project) => writeSession(path.dirname(sessionFileOf(w, project)), { version: 1, pid: process.pid, targets: [] });
+
+test('--all-projects checks the default and every project by name, each line with its project, whatever project the environment names', async () => {
+  const w = await world();
+  w.env[PROJECT_KEY] = 'ops';
+  const r = await runDoctor(['--all-projects'], w);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.err, '');
+  assert.deepEqual(brief(r.out), [
+    `[default] -- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
+    `[ops] -- inventory OK loaded ${projectFile(w, 'ops')}`,
+    `[shop] -- inventory OK loaded ${projectFile(w, 'shop')}`,
+    '[default] -- session OK no session is running',
+    '[ops] -- session OK no session is running',
+    '[shop] -- session OK no session is running',
+    '[default] ssh web1 OK connected',
+    '[default] loc infra OK folder checks passed',
+    '[ops] ssh web1 OK connected',
+    '[ops] loc infra OK folder checks passed',
+    '[shop] ssh web1 OK connected',
+    '[shop] loc infra OK folder checks passed',
+    '[shop] vlt v1 OK read 1 secret',
+    '7 of 7 targets OK',
+  ]);
+  assertNothingWritten(w, 'shop');
+});
+
+test('--all-projects: a running project is SKIPPED, no failure, and nothing of it is loaded; one project left keeps its prefix', async () => {
+  const w = await world({ vaults: [] });
+  // The inventory of a project that runs is not loaded: one that is JSON but not valid changes nothing.
+  writeInventory(w, 'ops', { ssh: [{ name: 'web1' }] });
+  for (const project of [null, 'ops']) runsElsewhere(w, project);
+  const r = await runDoctor(['--all-projects', '--all'], w);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(brief(r.out), [
+    `[default] -- session SKIPPED already running (pid ${process.pid})`,
+    `[ops] -- session SKIPPED already running (pid ${process.pid})`,
+    `[shop] -- inventory OK loaded ${projectFile(w, 'shop')}`,
+    '[shop] -- session OK no session is running',
+    '[shop] ssh web1 OK connected',
+    '[shop] loc infra OK folder checks passed',
+    '2 of 2 targets OK',
+  ]);
+  assert.deepEqual(sshCalls(w).filter((argv) => argv.includes('-M')).map((argv) => argv.at(-1)), ['web1.shop.example']);
+
+  // One that is not JSON still keeps the local targets of the others from opening, as start does.
+  fs.writeFileSync(projectFile(w, 'ops'), '{ not JSON');
+  const unread = await runDoctor(['--all-projects'], w);
+  assert.equal(unread.code, 1);
+  const why = `cannot read ${projectFile(w, 'ops')} to protect the files it names`;
+  assert.deepEqual(brief(unread.out).slice(-4), [
+    '[shop] ssh web1 OK connected', `[shop] loc infra SKIPPED ${why}`, `[shop] loc infra FAIL ${why}`, '1 of 2 targets OK',
+  ]);
+
+  // A wrong inventory of a project that does not run is a failure, as with a list, and the others are checked.
+  writeInventory(w, 'ops', { ssh: [{ name: 'web1' }] });
+  fs.rmSync(sessionFileOf(w, 'ops'));
+  const wrong = await runDoctor(['--all-projects'], w);
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.out, /^\[ops\] .* inventory +FAIL +.*host/m);
+  assert.equal(brief(wrong.out).at(-1), '2 of 2 targets OK');
+});
+
+test('--all-projects with one project file only: each line of it still has its prefix', async () => {
+  const w = await world({ vaults: [] });
+  fs.rmSync(path.join(w.env[CONFIG_KEY], 'inventory.json'));
+  fs.rmSync(projectFile(w, 'shop'));
+  const r = await runDoctor(['--all-projects'], w);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(brief(r.out), [
+    `[ops] -- inventory OK loaded ${projectFile(w, 'ops')}`,
+    '[ops] -- session OK no session is running',
+    '[ops] ssh web1 OK connected',
+    '[ops] loc infra OK folder checks passed',
+    '2 of 2 targets OK',
+  ]);
+});
+
+test('--all-projects with every project running: one line that says so, exit 0, and nothing is checked', async () => {
+  const w = await world({ vaults: [] });
+  for (const project of [null, 'shop', 'ops']) runsElsewhere(w, project);
+  const [port] = await freePorts(1);
+  const r = await runDoctor(['--all-projects', '--listen', `127.0.0.1:${port}`, '--new-token'], w);
+  assert.deepEqual([r.code, r.out, r.err], [0, 'every project is already running: nothing to check\n', '']);
+  assert.deepEqual(sshCalls(w), []);
+  assert.deepEqual(doctorFolders(w), []);
+  assert.equal(listenerTotal(r.proc), 0);
+});
+
 test('--listen: each address is bound for a moment and closed, the TLS pair is read, and no token or listener file is made', async () => {
   const w = await world({ vaults: [] });
   const [port] = await freePorts(1);

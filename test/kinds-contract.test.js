@@ -5,6 +5,7 @@ import { InventoryError } from '../src/checks.js';
 import {
   KINDS, kindByFlag, kindByKey, kindByTool, secretFilesOf,
 } from '../src/kinds/index.js';
+import './guard.js';
 import { checkKind } from './kind-contract.js';
 
 const OPTIONAL = [
