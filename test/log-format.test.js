@@ -435,6 +435,43 @@ test('a line is cut by places: a wide sign takes two, and a cut never leaves hal
   assert.equal(one.line(status, { width: 34, color: true, name }), `${first}${name}  exit …`);
 });
 
+// The ten ranges of wide signs, written out here and not taken from the source, so that a change of the source is seen. For each
+// range: its first and last sign, then the sign just before and just after it that is in no other range. Those are chosen where
+// they pass the printer: U+FEFF (before U+FF00) is removed on the way, so U+FEFE stands in; U+E000-F8FF is private use.
+const RANGES = [
+  { low: 0x1100, high: 0x115f, before: 0x10ff, after: 0x1160 },
+  { low: 0x2300, high: 0x2bff, before: 0x22ff, after: 0x2c00 },
+  { low: 0x2e80, high: 0xa4cf, before: 0x2e7f, after: 0xa4d0 },
+  { low: 0xa960, high: 0xa97f, before: 0xa95f, after: 0xa980 },
+  { low: 0xac00, high: 0xd7a3, before: 0xabff, after: 0xd7a4 },
+  { low: 0xf900, high: 0xfaff, before: 0xf8ff, after: 0xfb00 },
+  { low: 0xfe10, high: 0xfe6f, before: 0xfe0f, after: 0xfe70 },
+  { low: 0xff00, high: 0xff60, before: 0xfefe, after: 0xff61 },
+  { low: 0xffe0, high: 0xffe6, before: 0xffdf, after: 0xffe7 },
+  { low: 0x10000, high: 0x10ffff, before: 0xffff, after: null },
+];
+
+test('each of the ten ranges of wide signs counts two places at both ends and one place just outside', () => {
+  const bare = makeLogPrinter({ format: pattern('{command}') });
+  const at20 = (sign, count) => bare.line({ ...OK, command: String.fromCodePoint(sign).repeat(count) }, { width: 20 });
+  const wide = (code) => {
+    const sign = String.fromCodePoint(code);
+    assert.equal(at20(code, 10), sign.repeat(10), code.toString(16));
+    assert.equal(at20(code, 11), `${sign.repeat(9)}…`, code.toString(16));
+  };
+  const narrow = (code) => {
+    const sign = String.fromCodePoint(code);
+    assert.equal(at20(code, 20), sign.repeat(20), code.toString(16));
+    assert.equal(at20(code, 21), `${sign.repeat(19)}…`, code.toString(16));
+  };
+  for (const range of RANGES) {
+    wide(range.low);
+    wide(range.high);
+    narrow(range.before);
+    if (range.after !== null) narrow(range.after);
+  }
+});
+
 test('refused calls with wide signs never pass the width of the terminal, plain or coloured', () => {
   const one = printer();
   const commands = {
