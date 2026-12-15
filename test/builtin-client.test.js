@@ -98,6 +98,9 @@ const echoEngine = (overrides = {}) => ({
     stdout.write(`${request.statement}\n`);
     return 0;
   },
+  quit(wire) {
+    wire.write(Buffer.from('QUIT\n'));
+  },
   ...overrides,
 });
 
@@ -163,16 +166,16 @@ test('builtinInvocation: readOnly is true unless the target says false', () => {
   assert.equal(readOnly(false), false);
 });
 
-test('builtinInvocation: the TLS check has no statement and no password', () => {
+test('builtinInvocation: the TLS check has no statement, and the password to log in', () => {
   const request = JSON.parse(builtinInvocation(target({ tls: 'require' }), null, { password: PASSWORD }).input);
   assert.equal(request.statement, null);
-  assert.equal(request.password, null);
+  assert.equal(request.password, PASSWORD);
 });
 
 test('readRequest takes a request with every field of the right type', () => {
   const engines = { echo: echoEngine() };
   assert.deepEqual(readRequest(JSON.stringify(requestOf()), engines), requestOf());
-  assert.deepEqual(readRequest(JSON.stringify(requestOf({ statement: null, password: null })), engines), requestOf({ statement: null, password: null }));
+  assert.deepEqual(readRequest(JSON.stringify(requestOf({ statement: null })), engines), requestOf({ statement: null }));
   assert.deepEqual(readRequest(JSON.stringify(requestOf({ password: '' })), engines).password, '');
 });
 
@@ -197,7 +200,7 @@ test('readRequest refuses anything else with one fixed text that repeats nothing
       { caFile: '' }, { caFile: 'relative.pem' }, { caFile: 5 },
       { readOnly: 'yes' },
       { statement: 5 },
-      { statement: null },
+      { statement: 'select \ud800' },
       { password: null },
     ].map((fields) => JSON.stringify(requestOf(fields))),
   ];
@@ -295,16 +298,14 @@ test('answer: an unexpected error is one fixed text and exit code 1, without its
   }
 });
 
-test('answer: the TLS check answers ok, noTls or certificate as one JSON line, and never logs in', async () => {
-  let loggedIn = false;
+test('answer: the TLS check logs in, quits and answers ok, or answers noTls or certificate before any login', async () => {
+  let loggedIn = 0;
   const engine = echoEngine({
     async login() {
-      loggedIn = true;
+      loggedIn += 1;
     },
   });
-  const check = (fields, port) => call({
-    statement: null, password: null, ...fields,
-  }, { port, engine });
+  const check = (fields, port) => call({ statement: null, ...fields }, { port, engine });
   const plain = await server((socket) => socket.write('P'));
   assert.deepEqual(await check({ tls: 'prefer' }, plain), { code: 0, stdout: '{"result":"ok"}\n', stderr: '' });
   assert.deepEqual(await check({ tls: 'require' }, plain), { code: 0, stdout: '{"result":"noTls"}\n', stderr: '' });
@@ -316,12 +317,20 @@ test('answer: the TLS check answers ok, noTls or certificate as one JSON line, a
   assert.deepEqual(await check({ tls: 'verify', caFile }, secure), { code: 0, stdout: '{"result":"ok"}\n', stderr: '' });
   assert.deepEqual(await check({ tls: 'require' }, secure), { code: 0, stdout: '{"result":"ok"}\n', stderr: '' });
   assert.deepEqual(await check({ tls: 'verify', caFile, name: 'db2.example.com' }, secure), { code: 0, stdout: '{"result":"certificate"}\n', stderr: '' });
-  assert.equal(loggedIn, false);
+  assert.equal(loggedIn, 3, 'the three checks that got TLS or plain text as wanted logged in');
+});
+
+test('answer: a TLS check whose login fails is that failure, not a TLS answer', async () => {
+  const refusing = await server((socket) => {
+    socket.write('P');
+    socket.on('data', () => socket.write('NO'));
+  });
+  assert.deepEqual(await call({ statement: null }, { port: refusing }), { code: 1, stdout: '', stderr: 'the login failed\n' });
 });
 
 test('answer: any other failure of the TLS check is its text and exit code, as for a call', async () => {
   const silent = await server(() => {});
-  const result = await call({ statement: null, password: null }, { port: silent, loginMs: 100 });
+  const result = await call({ statement: null }, { port: silent, loginMs: 100 });
   assert.deepEqual(result, { code: 1, stdout: '', stderr: 'the server did not let the call log in within 10 seconds\n' });
 });
 

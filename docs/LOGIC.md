@@ -15381,7 +15381,7 @@ flowchart TD
 
 ## src/kinds/engines/builtin-client.js
 
-The helper process of the built-in clients. ksproxy runs this file as a child of its own Node for each call, through `runClient`, as it runs `psql` or `mysql`, so the time limit, the output limit, Ctrl-C and the rows printed before a limit work as for a program. A hostile server can break one call only, never `ksproxy start`, and the child knows the password of one target only. `BUILTIN_SCRIPT` is the path of this file. `builtinInvocation` gives what `runClient` needs; `readRequest` checks the request; `answer` runs it; `guard` and `main` make the script; `readInput` reads standard input. The protocols are in `ENGINES`, by kind: `mysql`, which `mysqlEngine` of `src/kinds/engines/mysql-wire.js` speaks; each has `greet`, `login` and `run`.
+The helper process of the built-in clients. ksproxy runs this file as a child of its own Node for each call, through `runClient`, as it runs `psql` or `mysql`, so the time limit, the output limit, Ctrl-C and the rows printed before a limit work as for a program. A hostile server can break one call only, never `ksproxy start`, and the child knows the password of one target only. `BUILTIN_SCRIPT` is the path of this file. `builtinInvocation` gives what `runClient` needs; `readRequest` checks the request; `answer` runs it; `guard` and `main` make the script; `readInput` reads standard input. The protocols are in `ENGINES`, by kind: `mysql`, which `mysqlEngine` of `src/kinds/engines/mysql-wire.js` speaks; each has `greet`, `login`, `run` and `quit`.
 
 ### builtinInvocation
 
@@ -15395,7 +15395,7 @@ flowchart TD
     I5 -->|"no"| I7["caFile null"]
     I6 --> I8{"statement null?"}
     I7 --> I8
-    I8 -->|"yes"| I9["the TLS check of open: password null"]
+    I8 -->|"yes"| I9["the TLS check of open: it logs in and runs nothing, so the server counts no connection error"]
     I8 -->|"no"| I10["a call: the password and the statement as the agent wrote it. readOnly true unless the target says false"]
 ```
 
@@ -15409,12 +15409,10 @@ flowchart TD
     R2 -->|"no"| R0["THROW WireError: the request to the built-in client is not valid"]
     R2 -->|"yes"| R3{"exactly the keys kind, host, port, name, user, password, database,<br/>tls, caFile, readOnly, statement, each passing its check in FIELDS?"}
     R3 -->|"no"| R0
-    R3 -->|"yes"| R4{"statement and password both null or both strings?"}
-    R4 -->|"no"| R0
-    R4 -->|"yes"| R5["OK: the request"]
+    R3 -->|"yes"| R5["OK: the request"]
 ```
 
-`FIELDS`: `kind` an own key of the engines; `host` and `name` a host of letters, digits, `.` and `-`, at most 253 characters, by `isHost`; `port` 1 to 65535 (`isPort`); `user` and `database` 1 to 256 characters without NUL (`isName`); `password` null or a string without NUL; `tls` `verify`, `require` or `prefer`; `caFile` null or an absolute path; `readOnly` true or false; `statement` null or a string. The text never repeats anything of the request.
+`FIELDS`: `kind` an own key of the engines; `host` and `name` a host of letters, digits, `.` and `-`, at most 253 characters, by `isHost`; `port` 1 to 65535 (`isPort`); `user` and `database` 1 to 256 characters without NUL (`isName`); `password` a string without NUL; `tls` `verify`, `require` or `prefer`; `caFile` null or an absolute path; `readOnly` true or false; `statement` null for the TLS check, or well-formed text: a lone surrogate could not be sent as it is. The text never repeats anything of the request.
 
 ### answer
 
@@ -15423,10 +15421,10 @@ flowchart TD
     A1["answer of text, stdout, stderr"] --> A2["readRequest"]
     A2 --> A3["Wire.open of host and port, with the limit to log in, LOGIN_MS"]
     A3 --> A4["engine.greet: the greeting, and TLS when useTls says so"]
-    A4 --> A5{"statement null, the TLS check?"}
-    A5 -->|"yes"| A6["stdout: result ok, exit 0"]
-    A5 -->|"no"| A7["engine.login, then unlimit: the time limit of the call goes on alone"]
-    A7 --> A8["engine.run: its exit code"]
+    A4 --> A7["engine.login, then unlimit: the time limit of the call goes on alone"]
+    A7 --> A5{"statement null, the TLS check?"}
+    A5 -->|"yes"| A6["engine.quit, stdout: result ok, exit 0"]
+    A5 -->|"no"| A8["engine.run: its exit code"]
     A2 & A3 & A4 & A7 & A8 -.->|"throws"| E1{"TLS check and an error with tls noTls or certificate?"}
     E1 -->|"yes"| E2["stdout: result noTls or certificate, exit 0"]
     E1 -->|"no"| E3{"a WireError?"}
@@ -15580,7 +15578,7 @@ Over TLS with `require` or `prefer` the certificate is not checked, so a false s
 
 The messages of the login, the settings and their OKs, and each column definition are read with a limit of 4096 bytes (`SMALL`), so 4096 columns stay within 16 MiB; a row or an error may be up to `MAX_MESSAGE`.
 
-`nativePassword` is `sha1(password) XOR sha1(scramble + sha1(sha1(password)))`, `cachingSha2Password` is `sha256(password) XOR sha256(sha256(sha256(password)) + scramble)`; both are empty for an empty password; `hash` is one digest of node:crypto and `xor` joins two of them byte by byte. `loginError` gives a fixed text by the number of the error, never what the server wrote: 1045 the server refused the user or the password, 1049 the server does not know the database, 1040 and 1203 the server has too many connections, any other the login failed. `readError` reads the number, the SQLSTATE (HY000 without one, refused when it is not five capitals or digits) and the message.
+`nativePassword` is `sha1(password) XOR sha1(scramble + sha1(sha1(password)))`, `cachingSha2Password` is `sha256(password) XOR sha256(sha256(sha256(password)) + scramble)`; both are empty for an empty password; `hash` is one digest of node:crypto and `xor` joins two of them byte by byte. `loginError` gives a fixed text by the number of the error, never what the server wrote: 1045 the server refused the user or the password, 1044 the user may not use the database, 1049 the server does not know the database, 1040 and 1203 the server has too many connections, 1129 the server blocks this host after many connection errors, 1130 the server does not let this host connect, 3159 the server requires TLS for this user, any other the login failed. `readError` reads the number, the SQLSTATE (HY000 without one, refused when it is not five capitals or digits) and the message.
 
 ### run: the settings, the statement and its results
 
@@ -15601,7 +15599,7 @@ flowchart TD
     R11 -->|"an error among the rows"| R8
 ```
 
-`printResult`: the number of columns, at most 4096; each definition read to its end by `columnName`; the EOF after them (`eofStatus`: exactly 5 bytes); the line of names (`printNames`, the names as they are); then each row (`rowValues`, read to its end) printed by `printRow`, until an EOF, whose status says whether more results come, or an ERR, which is printed after the rows. `okStatus` reads the status of an OK. `printValue` writes a backslash, a tab, a newline and a NUL out as `\\`, `\t`, `\n` and `\0`, and NULL as `NULL`, as `mysql --batch` does, so a password in a row is in one of the forms that `batchForms` gives. `line` joins fields with tabs; `errorLine` is the error as the program writes it; `emit` waits for `drain` when stdout is full, so a fast server cannot fill memory.
+`printResult`: the number of columns, at most 4096; each definition read to its end by `columnName`; the EOF after them (`eofStatus`: exactly 5 bytes); the line of names (`printNames`, the names as they are); then each row (`rowValues`, read to its end) printed by `printRow`, until an EOF, whose status says whether more results come, or an ERR, which is printed after the rows. `okStatus` reads the status of an OK. `printValue` counts the bytes to write out first and makes the line in one buffer of its final size, in one pass; it writes a backslash, a tab, a newline and a NUL out as `\\`, `\t`, `\n` and `\0`, and NULL as `NULL`, as `mysql --batch` does, so a password in a row is in one of the forms that `batchForms` gives. `line` joins fields with tabs; `errorLine` is the error as the program writes it; `emit` waits for `drain` when stdout is full, so rows that come faster than ksproxy reads them do not pile up; one row may still hold up to `MAX_MESSAGE`. `quit` sends COM_QUIT after the login of the TLS check.
 
 ## src/kinds/sqlite/index.js
 

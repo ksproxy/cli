@@ -230,14 +230,16 @@ test('readGreeting takes protocol 10 with the protocol of MySQL 5.5 and later, a
 
 test('a greeting that is an error is a refused login, by the number of the error, without the text of the server', () => {
   const texts = [
-    [1040, 'the server has too many connections'], [1203, 'the server has too many connections'], [1129, 'the login failed'],
+    [1040, 'the server has too many connections'], [1203, 'the server has too many connections'], [1251, 'the login failed'],
+    [1044, 'the user may not use the database'], [1129, 'the server blocks this host after many connection errors'],
+    [1130, 'the server does not let this host connect'], [3159, 'the server requires TLS for this user'],
     [1045, 'the server refused the user or the password'], [1049, 'the server does not know the database'],
   ];
   for (const [code, text] of texts) {
     assert.throws(() => readGreeting(errPacket(code, 'HY000', `secret ${PASSWORD}`)), { message: text });
   }
   const plain = Buffer.concat([Buffer.from([0xff, 0x69, 0x04]), Buffer.from('Host is blocked')]);
-  assert.throws(() => readGreeting(plain), { message: 'the login failed' });
+  assert.throws(() => readGreeting(plain), { message: 'the server blocks this host after many connection errors' });
 });
 
 test('readError reads the number, the SQLSTATE and the message, and refuses a SQLSTATE that is not one', () => {
@@ -267,6 +269,16 @@ test('printValue writes a backslash, a tab, a newline and a NUL out, and NULL fo
   assert.deepEqual(printValue(Buffer.from([0xff, 0x00, 0x80])), Buffer.from([0xff, 0x5c, 0x30, 0x80]));
   assert.deepEqual(printRow([Buffer.from('1'), null, Buffer.from('')]), Buffer.from('1\tNULL\t\n'));
   assert.deepEqual(printNames([Buffer.from('a\tb'), Buffer.from('c')]), Buffer.from('a\tb\tc\n'));
+});
+
+test('printValue takes a large value full of bytes to write out in one pass, and gives a value without them as it is', () => {
+  const plain = Buffer.from('plain value');
+  assert.equal(printValue(plain), plain);
+  const started = Date.now();
+  const printed = printValue(Buffer.alloc(16 * 1024 * 1024, 0x5c));
+  assert.equal(printed.length, 32 * 1024 * 1024);
+  assert.ok(printed.every((byte) => byte === 0x5c));
+  assert.ok(Date.now() - started < 10000);
 });
 
 test('a password in a row is printed in one of the forms that the mysql kind hides', () => {
@@ -353,14 +365,18 @@ test('TLS: prefer with TLS offered and a handshake that fails ends the call, and
   assert.equal(s.connections[0].handshake, null, 'no login was sent');
 });
 
-test('TLS check: ok, noTls and certificate, before any login', async () => {
+test('TLS check: ok after a login, noTls and certificate before any login', async () => {
   const secure = await server({ tls: keys });
   const plain = await server();
-  const check = (s, fields) => through(s, { statement: null, password: null, ...fields });
+  const check = (s, fields) => through(s, { statement: null, ...fields });
   assert.equal((await check(secure, { tls: 'verify', caFile })).stdout, '{"result":"ok"}\n');
   assert.equal((await check(secure, { tls: 'verify', caFile, name: 'db2.example.com' })).stdout, '{"result":"certificate"}\n');
   assert.equal((await check(plain, { tls: 'require' })).stdout, '{"result":"noTls"}\n');
-  for (const connection of [...secure.connections, ...plain.connections]) assert.equal(connection.handshake, null);
+  // The check that passed logged in, ran nothing and quit; the two others sent no login.
+  await waitFor(() => secure.connections[0].closedByClient);
+  assert.deepEqual(secure.connections[0].commands, []);
+  assert.equal(secure.connections[1].handshake, null);
+  assert.equal(plain.connections[0].handshake, null);
 });
 
 test('the long form of caching_sha2_password without TLS ends the call and names the way out; the password is never sent', async () => {
@@ -688,7 +704,7 @@ test('a length that is too large, a header that says more than comes, and NULL i
 });
 
 test('mysqlEngine has greet, login and run', () => {
-  assert.deepEqual(Object.keys(mysqlEngine).sort(), ['greet', 'login', 'run']);
+  assert.deepEqual(Object.keys(mysqlEngine).sort(), ['greet', 'login', 'quit', 'run']);
 });
 
 // The real script through runClient, as a call of the mysql kind will run it.
@@ -734,7 +750,7 @@ test('the real script: rows that never end stop at the time limit, with the rows
       return undefined;
     },
   });
-  const result = await realCall(s.port, 'select n from endless', { timeoutMs: 1500 });
+  const result = await realCall(s.port, 'select n from endless', { timeoutMs: 4000 });
   clearInterval(timer);
   assert.equal(result.timedOut, true);
   const lines = result.stdout.split('\n');

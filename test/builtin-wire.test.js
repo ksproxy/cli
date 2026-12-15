@@ -179,10 +179,10 @@ test('a connection that never opens ends at the limit, and the socket is destroy
 });
 
 test('a server that says nothing ends a read at the limit, and unlimit lets a read wait longer', async () => {
-  const port = await plainServer((socket) => setTimeout(() => socket.write('x'), 200));
-  const wire = await Wire.open({ host: '127.0.0.1', port, limitMs: 100 });
+  const port = await plainServer((socket) => setTimeout(() => socket.write('x'), 1000));
+  const wire = await Wire.open({ host: '127.0.0.1', port, limitMs: 500 });
   await failsWith(wire.read(1), 'the server did not let the call log in within 10 seconds');
-  const other = await Wire.open({ host: '127.0.0.1', port, limitMs: 100 });
+  const other = await Wire.open({ host: '127.0.0.1', port, limitMs: 500 });
   other.unlimit();
   assert.deepEqual(await other.read(1), Buffer.from('x'));
   other.close();

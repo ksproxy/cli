@@ -26,7 +26,8 @@ const UNEXPECTED = 'the built-in client failed unexpectedly';
 // input. The address is the target's host and port, or the loopback address and port of its tunnel; name is always
 // the target's host, the name its certificate is checked against. caFile is the CA file that verify trusts: the
 // target's own, else the bundle of the extra CAs (caBundle), else null for the CAs of Node and of the system. A
-// statement of null asks for the TLS check of open, which needs no password and gets none.
+// statement of null asks for the TLS check of open, which logs in and runs nothing: a server counts a connection that
+// ends before its login as an error, and blocks the host after enough of them.
 export function builtinInvocation(target, statement, { password, tunnel, caBundle = null }) {
   const request = {
     kind: target.kind,
@@ -34,7 +35,7 @@ export function builtinInvocation(target, statement, { password, tunnel, caBundl
     port: tunnel?.port ?? target.port,
     name: target.host,
     user: target.user,
-    password: statement === null ? null : password,
+    password,
     database: target.database,
     tls: target.tls,
     caFile: target.tls === 'verify' ? target.caFile ?? caBundle ?? null : null,
@@ -55,19 +56,20 @@ const isHost = (value) => typeof value === 'string' && value.length <= MAX_HOST 
 const isName = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_NAME && !value.includes('\0');
 const isPort = (value) => Number.isInteger(value) && value >= 1 && value <= 65535;
 
-// The checks of each field. password and statement are both null for the TLS check, and both strings for a call.
+// The checks of each field. statement is null for the TLS check; a statement that is not well-formed text (a lone
+// surrogate) is refused, as it could not be sent as it is.
 const FIELDS = {
   kind: (value, engines) => typeof value === 'string' && Object.hasOwn(engines, value),
   host: isHost,
   port: isPort,
   name: isHost,
   user: isName,
-  password: (value) => value === null || (typeof value === 'string' && !value.includes('\0')),
+  password: (value) => typeof value === 'string' && !value.includes('\0'),
   database: isName,
   tls: (value) => TLS_MODES.includes(value),
   caFile: (value) => value === null || (typeof value === 'string' && path.isAbsolute(value)),
   readOnly: (value) => typeof value === 'boolean',
-  statement: (value) => value === null || typeof value === 'string',
+  statement: (value) => value === null || (typeof value === 'string' && value.isWellFormed()),
 };
 
 // The request in text: a JSON object with exactly the fields of builtinInvocation, each of its type, for a kind that
@@ -84,13 +86,12 @@ export function readRequest(text, engines = ENGINES) {
   if (keys.length !== KEYS.length || !KEYS.every((key) => Object.hasOwn(request, key) && FIELDS[key](request[key], engines))) {
     throw new WireError(NOT_VALID);
   }
-  if ((request.statement === null) !== (request.password === null)) throw new WireError(NOT_VALID);
   return request;
 }
 
-// One request, from its text to the exit code: connect, greet (the engine changes to TLS there when it should), and
-// for the TLS check one JSON line with ok, noTls or certificate; for a call log in, end the time limit to log in, and
-// run. stdout and stderr are what the program would write; a failure of the wire or the engine is its fixed text on
+// One request, from its text to the exit code: connect, greet (the engine changes to TLS there when it should), log in
+// and end the time limit to log in; then for the TLS check quit and one JSON line with ok, noTls or certificate, and
+// for a call run. stdout and stderr are what the program would write; a failure of the wire or the engine is its fixed text on
 // stderr with its exit code, and any other error one fixed text with exit code 1, never its message or a stack.
 // connect, loginMs and engines are for the tests.
 export async function answer(text, {
@@ -106,12 +107,13 @@ export async function answer(text, {
     });
     try {
       const session = await engine.greet(wire, request);
+      await engine.login(wire, request, session);
+      wire.unlimit();
       if (check) {
+        engine.quit(wire);
         stdout.write('{"result":"ok"}\n');
         return 0;
       }
-      await engine.login(wire, request, session);
-      wire.unlimit();
       return await engine.run(wire, request, session, { stdout, stderr });
     } finally {
       wire.close();

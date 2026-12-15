@@ -52,7 +52,11 @@ const SWITCHED_TWICE = 'the server asked to change the login method twice';
 const TOO_LONG = 'the statement is longer than 16 MiB';
 const LOGIN_TEXTS = {
   1045: 'the server refused the user or the password',
+  1044: 'the user may not use the database',
   1049: 'the server does not know the database',
+  1129: 'the server blocks this host after many connection errors',
+  1130: 'the server does not let this host connect',
+  3159: 'the server requires TLS for this user',
   1040: 'the server has too many connections',
   1203: 'the server has too many connections',
 };
@@ -348,23 +352,30 @@ async function setting(wire, statement) {
 }
 
 const ESCAPES = {
-  0x5c: Buffer.from('\\\\'), 0x09: Buffer.from('\\t'), 0x0a: Buffer.from('\\n'), 0x00: Buffer.from('\\0'),
+  0x5c: 0x5c, 0x09: 0x74, 0x0a: 0x6e, 0x00: 0x30,
 };
 
-// A value as mysql --batch prints it: a backslash, a tab, a newline and a NUL written out; NULL as NULL.
+// A value as mysql --batch prints it: a backslash, a tab, a newline and a NUL written out; NULL as NULL. The bytes to
+// write out are counted first, so the line is one buffer of its final size, made in one pass.
 export function printValue(value) {
   if (value === null) return Buffer.from('NULL');
-  const parts = [];
-  let from = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    const escape = ESCAPES[value[i]];
-    if (escape !== undefined) {
-      parts.push(value.subarray(from, i), escape);
-      from = i + 1;
+  let count = 0;
+  for (const byte of value) if (ESCAPES[byte] !== undefined) count += 1;
+  if (count === 0) return value;
+  const out = Buffer.alloc(value.length + count);
+  let at = 0;
+  for (const byte of value) {
+    const letter = ESCAPES[byte];
+    if (letter === undefined) {
+      out[at] = byte;
+      at += 1;
+    } else {
+      out[at] = 0x5c;
+      out[at + 1] = letter;
+      at += 2;
     }
   }
-  parts.push(value.subarray(from));
-  return Buffer.concat(parts);
+  return out;
 }
 
 // One line of tab-separated fields.
@@ -459,4 +470,11 @@ export async function run(wire, request, session, out) {
   return code;
 }
 
-export const mysqlEngine = { greet, login, run };
+// The end of a connection that ran no statement, as the TLS check of open ends after its login.
+export function quit(wire) {
+  writePacket(wire, { seq: 0 }, Buffer.from([0x01]));
+}
+
+export const mysqlEngine = {
+  greet, login, run, quit,
+};
