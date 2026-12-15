@@ -46,10 +46,11 @@ const WRITE_WORDS = [
 ];
 // What a rule for a statement that a read-only target refuses needs.
 export const READ_ONLY_NEEDS = 'set "readOnly": false on the target';
-// A statement that starts with one of these can hold a statement that writes.
-const WRAPPERS = ['with', 'explain', 'trace', 'vexplain'];
-// REPLACE writes without INTO in mysql; followed by "(" it is the function.
-const NESTED_WRITES = ['insert', 'update', 'delete', 'merge', 'replace'];
+// A statement that starts with one of these can hold a statement that writes; DESC and DESCRIBE are EXPLAIN in mysql,
+// and COPY runs the statement in its brackets.
+const WRAPPERS = ['with', 'explain', 'desc', 'describe', 'trace', 'vexplain', 'copy'];
+// REPLACE writes without INTO in mysql; followed by "(" it is the function. EXPLAIN ANALYZE runs CREATE TABLE AS.
+const NESTED_WRITES = ['insert', 'update', 'delete', 'merge', 'replace', 'create'];
 // TRACE of TiDB and VEXPLAIN of Vitess run the statement they hold, after their own options; one that starts so reads.
 const RUNNERS = ['trace', 'vexplain'];
 const READ_HEADS = ['select', 'with', 'values', 'table', '('];
@@ -279,7 +280,7 @@ export function writesData(words) {
   if (WRITE_WORDS.includes(words[0])) return true;
   if (words.some((word, i) => word === 'into' && words[i + 1] !== '@')) return true;
   if (RUNNERS.includes(words[0]) && !READ_HEADS.includes(words.slice(1).find((word) => HEADS.includes(word)))) return true;
-  return WRAPPERS.includes(words[0]) && words.some((word, i) => NESTED_WRITES.includes(word) && words[i + 1] !== '(');
+  return WRAPPERS.includes(words[0]) && words.some((word, i) => NESTED_WRITES.includes(word) && !(word === 'replace' && words[i + 1] === '('));
 }
 
 // The decision of a SQL kind on the words of a statement, after its reader, through decideNamed: for each rule that
@@ -489,8 +490,9 @@ export function sqlServiceKind(spec) {
     // and its way out as wayOut, so that the trial of a tunnelled target says what an untunnelled one says. A client
     // that ran into the time limit or was stopped gets the usual verdict. Any other result gets the kind's doctorAdvice,
     // a fixed text for the owner, after the detail; the trial of a tunnelled target at start runs this check too, so its
-    // SKIPPED line can show the text. The bundle of the extra CAs is the one open kept, or for the entry of the trial,
-    // which open has not seen, the one of ctx.extraCaBundle.
+    // SKIPPED line can show the text, where the kind's advice does not need what only open learns. The bundle of the
+    // extra CAs is the one open kept, or for the entry of the trial, which open has not seen, the one of
+    // ctx.extraCaBundle.
     async doctor(opened, ctx) {
       const { secrets, timeoutMs, signal } = ctx;
       const client = await clientOf(spec, opened, ctx);

@@ -171,6 +171,11 @@ test('what the fixed refusals leave to the rules', () => {
 });
 
 test('read-only is on unless the target says readOnly false: the writing first words, and a with or explain that holds one', () => {
+  // Reads with these words still pass: REPLACE( is the function, and DESC and DESCRIBE of a table only read.
+  assert.equal(writesData(readStatement('copy (select a from t) to stdout', 'postgres')), false);
+  for (const text of ['describe t', 'desc t', "explain select replace(a, 'x', 'y') from t", "desc select replace(a, 'x', 'y') from t"]) {
+    assert.equal(writesData(readStatement(text, 'mysql')), false, text);
+  }
   const writes = [
     'insert into t values (1)', 'update t set a = 1', 'delete from t', 'merge into t using s on true when matched then delete', 'truncate t',
     'create table t (a int)', 'alter table t add b int', 'drop table t', 'comment on table t is \'x\'', 'refresh materialized view v',
@@ -183,8 +188,12 @@ test('read-only is on unless the target says readOnly false: the writing first w
     "distribute table t rule = 'r' engine = 'tikv'", "revert vitess_migration '0a1b'", 'trace delete from t', "trace format = 'row' update t set a = 1",
     'vexplain queries insert into t values (1)', 'vexplain all delete from t', 'trace replace t values (1)', 'vexplain queries replace t values (1)',
     'explain analyze replace t values (1)', "trace set global read_only = off", 'trace analyze table t', "trace plan target = 'x' set password = 'x'",
+    'explain analyze update (t) set a = 1', 'explain analyze update(t) set a = 1', 'with x as (select 1) update (t) set a = 1',
+    'explain analyze update (t1 join t2 on t1.id = t2.id) set t1.a = 1', 'describe update t set a = 1', "desc format = 'row' delete from t",
+    'desc analyze update (t) set a = 1', 'copy (update t set a = 1 returning a) to stdout', 'copy (delete from t returning *) to stdout',
+    'explain analyze create table x as select 1', 'explain (analyze) create materialized view v as select 1',
   ];
-  const mysqlFirst = ['replace', 'rename', 'optimize', 'repair', 'checksum', 'cache', 'load', 'batch', 'recover', 'split', 'distribute', 'revert', 'trace', 'vexplain'];
+  const mysqlFirst = ['replace', 'rename', 'optimize', 'repair', 'checksum', 'cache', 'load', 'batch', 'recover', 'split', 'distribute', 'revert', 'trace', 'vexplain', 'desc', 'describe'];
   for (const text of writes) {
     const [kind, dialect] = mysqlFirst.includes(text.split(' ')[0]) ? [mysql, 'mysql'] : [postgres, 'postgres'];
     assert.equal(writesData(readStatement(text, dialect)), true, text);

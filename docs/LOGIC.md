@@ -14988,7 +14988,7 @@ flowchart TD
     W6 -->|"yes, select into makes a table"| W3
     W6 -->|"no"| W7{"the first word is trace or vexplain, and the first word after it that starts a statement is not select, with, values, table or a bracket?"}
     W7 -->|"yes, it runs that statement"| W3
-    W7 -->|"no"| W4{"the first word is with, explain, trace or vexplain, and insert, update, delete, merge, or replace not followed by a bracket, is a word of it?"}
+    W7 -->|"no"| W4{"the first word is with, explain, desc, describe, trace, vexplain or copy, and insert, update, delete, merge or create, or replace not followed by a bracket, is a word of it?"}
     W4 -->|"yes"| W3
     W4 -->|"no"| W5["false"]
 ```
