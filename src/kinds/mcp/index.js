@@ -20,7 +20,8 @@ import {
   TOOLS_FILE, exportTools, indexTools, isDuplicate, toolsFileText,
 } from './export.js';
 import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
-import { SCOPE_RE } from './oauth-http.js';
+import { CLIENT_ID_RE } from './oauth-client.js';
+import { loginUrlProblem, SCOPE_RE } from './oauth-http.js';
 import { pinProblem } from './pin.js';
 import {
   allowingRule, blockOf, blockedCall, checkMcpAllow, checkMcpBlock, checkPinned, decideCall, describeRules, mcpBlockWarnings, readCall,
@@ -33,8 +34,10 @@ import {
 // never listed but answers when called. The server's stderr never reaches the audit log: its last lines go to the
 // terminal through ctx.say, every secret of the target hidden first.
 
-const MCP_KEYS = ['name', 'description', 'allow', 'block', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'arguments', 'timeoutSeconds'];
-const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort'];
+const MCP_KEYS = ['name', 'description', 'allow', 'block', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'clientId', 'issuer', 'clientSecretEnv', 'arguments', 'timeoutSeconds'];
+const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'clientId', 'issuer', 'clientSecretEnv'];
+// The fields that go only with a browser login.
+const OAUTH_KEYS = ['scopes', 'callbackPort', 'clientId', 'issuer', 'clientSecretEnv'];
 const LOGINS = ['none', 'token', 'basic', 'oauth'];
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const SECRET_LIKE = /TOKEN|PASSWORD|PASSWD|SECRET|KEY/i;
@@ -158,8 +161,31 @@ function checkScopes(value, where) {
   return value;
 }
 
+// The owner's own app at an authorization server: its client id, the issuer it is registered at (required, so that its
+// secret goes to no other server), and the variable of its secret when it has one. No key without an own app.
+function checkOwnApp(entry, where) {
+  if (entry.clientId === undefined) {
+    for (const key of ['issuer', 'clientSecretEnv']) {
+      if (entry[key] !== undefined) throw new InventoryError(`${where}: ${key}: needs clientId`);
+    }
+    return {};
+  }
+  if (typeof entry.clientId !== 'string' || !CLIENT_ID_RE.test(entry.clientId)) {
+    throw new InventoryError(`${where}: clientId: must be a text of 1 to 1024 printable ASCII characters`);
+  }
+  if (entry.issuer === undefined) {
+    throw new InventoryError(`${where}: clientId needs issuer, the address of the authorization server where the app is registered`);
+  }
+  if (loginUrlProblem(entry.issuer) !== null) {
+    throw new InventoryError(`${where}: issuer: must be an http or https address without a user name, a password or a fragment`);
+  }
+  const own = { clientId: entry.clientId, issuer: entry.issuer };
+  if (entry.clientSecretEnv === undefined) return own;
+  return { ...own, clientSecretEnv: checkSecretVariable(entry.clientSecretEnv, `${where}: clientSecretEnv`, 'the client secret') };
+}
+
 // The login of a remote server: none, token (tokenEnv, sent as a bearer token), basic (userEnv and tokenEnv) or oauth
-// (a login in the owner's browser, with optional scopes and callbackPort and no variable).
+// (a login in the owner's browser, with optional scopes and callbackPort, and the owner's own app of checkOwnApp).
 function checkLogin(entry, where) {
   const login = entry.login ?? 'none';
   if (!LOGINS.includes(login)) throw new InventoryError(`${where}: login: must be "none", "token", "basic" or "oauth"`);
@@ -169,9 +195,9 @@ function checkLogin(entry, where) {
     }
     const scopes = checkScopes(entry.scopes, where);
     const callbackPort = checkInteger(entry.callbackPort, null, 1024, 65535, `${where}: callbackPort`);
-    return { login, tokenEnv: null, userEnv: null, scopes, callbackPort };
+    return { login, tokenEnv: null, userEnv: null, scopes, callbackPort, ...checkOwnApp(entry, where) };
   }
-  for (const key of ['scopes', 'callbackPort']) {
+  for (const key of OAUTH_KEYS) {
     if (entry[key] !== undefined) throw new InventoryError(`${where}: ${key}: goes only with login "oauth"`);
   }
   const tokenEnv = entry.tokenEnv === undefined ? null : checkSecretVariable(entry.tokenEnv, `${where}: tokenEnv`, 'the token');
@@ -197,6 +223,12 @@ function engineAuth(target) {
   return null;
 }
 
+// The secret of a remote target as the http engine knows it: the client secret of an own app is read, checked and
+// hidden as a token is. It is no login of the MCP server, so engineAuth, which makes the headers, does not give it.
+function secretAuth(target) {
+  return target.clientSecretEnv === undefined ? engineAuth(target) : { bearerEnv: target.clientSecretEnv };
+}
+
 const commandText = (command) => [path.basename(command[0]), ...command.slice(1)].join(' ');
 
 function serverText(target) {
@@ -219,11 +251,11 @@ export function serverEnv(target, env, secrets) {
 }
 
 // The forms a server may echo a secret in, where they differ from the value: for a remote server, encodedForms of its
-// login (the base64 credential of basic auth, the token as it is sent); for a local one, each value without the spaces
-// and line ends at its ends (trimmedForms), as a server that trims it shows it; then each value and form written inside a
-// JSON text.
+// secret (the base64 credential of basic auth, the token or the client secret as it is sent); for a local one, each
+// value without the spaces and line ends at its ends (trimmedForms), as a server that trims it shows it; then each
+// value and form written inside a JSON text.
 function hiddenForms(target, secrets) {
-  if (target.url !== undefined) return encodedForms(engineAuth(target), secrets);
+  if (target.url !== undefined) return encodedForms(secretAuth(target), secrets);
   const values = Object.values(secrets);
   const own = values.flatMap(trimmedForms);
   return [...own, ...jsonBodyForms([...values, ...own])];
@@ -599,8 +631,10 @@ export default {
     if (entry.env !== undefined) throw new InventoryError(`${where}: env: is only for a local MCP server (command)`);
     return { ...common, url: checkUrl(entry.url, where), ...checkLogin(entry, where) };
   },
+  // The variables that start reads as secrets: those of the login of a remote server, the client secret of an own app,
+  // or the fromEnv values of a local one.
   secrets(target) {
-    if (target.url !== undefined) return authSecrets(engineAuth(target));
+    if (target.url !== undefined) return authSecrets(secretAuth(target));
     return { env: [...new Set(Object.values(target.env).filter(isObject).map((value) => value.fromEnv))], files: [] };
   },
   hiddenForms,

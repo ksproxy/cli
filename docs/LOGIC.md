@@ -16280,14 +16280,14 @@ The sample of `ksproxy init` runs `uvx mcp-atlassian@0.24.8` with `JIRA_URL` `ht
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, block, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, arguments, timeoutSeconds"]
+    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, block, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, clientId, issuer, clientSecretEnv, arguments, timeoutSeconds"]
     V2 --> V3{"review given?"}
     V3 -->|"yes"| E1["ERROR: review is not supported"]
     V3 -->|"no"| V4{"exactly one of command and url?"}
     V4 -->|"no"| E2["ERROR: give exactly one of command and url"]
     V4 -->|"yes"| V5["allow: checkMcpAllow. block: checkMcpBlock, an empty list when absent.<br/>arguments: checkPinned. timeoutSeconds: 1 to 600, default 60"]
     V5 --> V6{"command?"}
-    V6 -->|"yes, with login, tokenEnv, userEnv, scopes or callbackPort"| E3["ERROR: NAME is only for a remote MCP server"]
+    V6 -->|"yes, with a field of REMOTE_KEYS: login, tokenEnv, userEnv, scopes, callbackPort, clientId, issuer or clientSecretEnv"| E3["ERROR: NAME is only for a remote MCP server"]
     V6 -->|"yes"| C1["checkCommand: 1 to 50 words, each at most 1024 bytes, no control characters"]
     C1 -->|"no"| E4["ERROR: command must be a list of 1 to 50 words"]
     C1 -->|"yes"| C2["the program, word 0: checkProgram of the command kind, then pinProblem of the words"]
@@ -16325,7 +16325,7 @@ flowchart TD
 | `command: must be a list of 1 to 50 words, ...` | not a list, empty, too long, a word too long or with a control character |
 | `command[0]: program: must be an absolute path, ...` | the program as the command kind refuses it |
 | `command: ...` | the text of `pinProblem` |
-| `login: is only for a remote MCP server (url)`, and the same for `tokenEnv`, `userEnv`, `scopes` and `callbackPort` | with `command` |
+| `login: is only for a remote MCP server (url)`, and the same for `tokenEnv`, `userEnv`, `scopes`, `callbackPort`, `clientId`, `issuer` and `clientSecretEnv` | with `command` |
 | `env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}` | not an object, or too many |
 | `env["N"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit` | a name that is not 1 to 128 characters of that form |
 | `env["N"]: N changes how programs are loaded; name another variable` | `LD_` or `DYLD_` first |
@@ -16333,7 +16333,7 @@ flowchart TD
 | `env["N"]: must be a text or {"fromEnv": NAME}` | a value that is not a text and not an object whose only key is `fromEnv` |
 | `env: is only for a local MCP server (command)` | with `url` |
 
-### checkUrl and checkLogin
+### checkUrl, checkLogin and checkOwnApp
 
 ```mermaid
 flowchart TD
@@ -16348,8 +16348,9 @@ flowchart TD
     L2 -->|"no"| E4["ERROR: login: must be none, token, basic or oauth"]
     L2 -->|"oauth"| O1["tokenEnv or userEnv given: ERROR: NAME is not used with login oauth"]
     O1 --> O2["checkScopes of scopes, null when absent. callbackPort: an integer from 1024 to 65535, null when absent"]
-    O2 --> O3["OK: login oauth, tokenEnv null, userEnv null, scopes, callbackPort"]
-    L2 -->|"none, token or basic"| M1{"scopes or callbackPort given?"}
+    O2 --> O3["checkOwnApp, below"]
+    O3 --> O4["OK: login oauth, tokenEnv null, userEnv null, scopes, callbackPort, and the keys of checkOwnApp"]
+    L2 -->|"none, token or basic"| M1{"a field of OAUTH_KEYS given: scopes, callbackPort, clientId, issuer or clientSecretEnv?"}
     M1 -->|"yes"| M2["ERROR: NAME goes only with login oauth"]
     M1 -->|"no"| L3["tokenEnv and userEnv through checkSecretVariable when given, else null"]
     L3 --> L4{"token or basic without tokenEnv?"}
@@ -16358,10 +16359,25 @@ flowchart TD
     L5 -->|"yes"| E6["ERROR: tokenEnv needs login token or basic"]
     L5 -->|"no"| L6{"userEnv given exactly when login is basic?"}
     L6 -->|"no"| E7["ERROR: userEnv goes with login basic, and login basic needs it"]
-    L6 -->|"yes"| L7["OK: login, tokenEnv, userEnv, without scopes and callbackPort"]
+    L6 -->|"yes"| L7["OK: login, tokenEnv, userEnv, without the fields of OAUTH_KEYS"]
 ```
 
-### checkScopes and engineAuth
+```mermaid
+flowchart TD
+    W1["checkOwnApp"] --> W2{"clientId given?"}
+    W2 -->|"no"| W3{"issuer or clientSecretEnv given?"}
+    W3 -->|"yes"| E8["ERROR: NAME: needs clientId"]
+    W3 -->|"no"| W4["OK: no key, so a target without an own app keeps its shape"]
+    W2 -->|"yes"| W5{"a text of CLIENT_ID_RE, 1 to 1024 printable ASCII characters?"}
+    W5 -->|"no"| E9["ERROR: clientId: must be a text of 1 to 1024 printable ASCII characters"]
+    W5 -->|"yes"| W6{"issuer given?"}
+    W6 -->|"no"| E10["ERROR: clientId needs issuer"]
+    W6 -->|"yes"| W7{"loginUrlProblem of the issuer?"}
+    W7 -->|"a problem"| E11["ERROR: issuer: must be an http or https address without a user name, a password or a fragment"]
+    W7 -->|"none"| W8["OK: clientId, issuer and, when given, clientSecretEnv through checkSecretVariable"]
+```
+
+### checkScopes, engineAuth and secretAuth
 
 ```mermaid
 flowchart TD
@@ -16371,6 +16387,9 @@ flowchart TD
     K4 -->|"no"| K5["ERROR: scopes: must be a list of 1 to 64 scope names"]
     K4 -->|"yes"| K6["OK: the list"]
     A1["engineAuth of a target"] --> A2["token: bearerEnv tokenEnv. basic: basicUserEnv userEnv and basicPasswordEnv tokenEnv. none and oauth: null"]
+    B1["secretAuth of a target"] --> B2{"clientSecretEnv?"}
+    B2 -->|"yes"| B3["bearerEnv clientSecretEnv: the client secret is read, checked and hidden as a token is.<br/>engineAuth does not give it, so it is never in a header for the MCP server"]
+    B2 -->|"no"| B4["engineAuth of the target"]
 ```
 
 ### The names, the secrets and the warnings
@@ -16383,9 +16402,9 @@ flowchart TD
     O2 -->|"yes"| O3["its origin and path, never the query, then loginText: no login, token from TOKENENV, basic auth from USERENV and TOKENENV, browser login"]
     O2 -->|"no"| O4["commandText clipped to 120, then N variables"]
     S1["secrets"] --> S2{"url?"}
-    S2 -->|"yes"| S3["authSecrets of engineAuth, empty for login oauth, which holds no variable: the user of basic auth also in users, so it gets no short secret warning"]
+    S2 -->|"yes"| S3["authSecrets of secretAuth, for login oauth the variable of the client secret or none: the user of basic auth also in users, so it gets no short secret warning"]
     S2 -->|"no"| S4["env: each name of a fromEnv value of env, once. files: none"]
-    F1["hiddenForms of the target and its secrets"] --> F2["url: encodedForms of engineAuth, the base64 credential of basic auth, and jsonBodyForms of the secret values and of that credential, as the http engine gives them"]
+    F1["hiddenForms of the target and its secrets"] --> F2["url: encodedForms of secretAuth, the base64 credential of basic auth, the token or the client secret without the spaces at its ends, and jsonBodyForms of the secret values and of that credential, as the http engine gives them"]
     F1 --> F5["command: trimmedForms of each secret value, from the http engine: the value without spaces, tabs or line ends at its two ends,<br/>where that is not empty and not the value, as a server that trims it shows it"]
     F5 --> F3["then jsonBodyForms of the secret values and of those forms: each as JSON writes it inside a string, with a slash escaped and with the signs less-than, greater-than and ampersand escaped, where that differs from every value"]
     F2 --> F4["the core hides these with the values. hiddenOf: the values and these forms, for what the kind hides itself"]

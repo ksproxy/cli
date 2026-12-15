@@ -142,12 +142,13 @@ test('validate: a local and a remote target, with their defaults', () => {
   assert.ok(Object.hasOwn(proto.env, '__proto__'));
 });
 
+const refused = (entry, text) => assert.throws(
+  () => validateInventory({ mcp: [{ name: 'jira', ...entry }] }),
+  (err) => err instanceof InventoryError && err.message === `${W}: ${text}`,
+  `${text} for ${JSON.stringify(entry)}`,
+);
+
 test('validate: every inventory error', () => {
-  const refused = (entry, text) => assert.throws(
-    () => validateInventory({ mcp: [{ name: 'jira', ...entry }] }),
-    (err) => err instanceof InventoryError && err.message === `${W}: ${text}`,
-    `${text} for ${JSON.stringify(entry)}`,
-  );
   const words = 'command: must be a list of 1 to 50 words, the program and its arguments, each at most 1024 bytes and without control characters';
   refused({ command: ['x'], nope: 1 }, 'unknown key "nope"');
   refused({ command: ['x'], review: { reviewer: 'r' } }, 'review: is not supported for mcp targets in this version');
@@ -204,6 +205,41 @@ test('validate: every inventory error', () => {
   refused({ url, login: 'basic', tokenEnv: 'GH_TOKEN' }, 'userEnv goes with login "basic", and login "basic" needs it');
   refused({ url, login: 'token', tokenEnv: 'HOME' }, 'tokenEnv: HOME is a variable the session needs; name a variable that must hold only the token');
   refused({ url, login: 'basic', tokenEnv: 'T_VAR', userEnv: 'KSPROXY_X' }, 'userEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
+});
+
+test('an own OAuth app: clientId and issuer together, clientSecretEnv when the app has a secret', () => {
+  const url = 'https://mcp.example.com/mcp';
+  const issuer = 'https://auth.example.com';
+  const own = { url, login: 'oauth', clientId: 'shop-app', issuer };
+  const plain = validated(own);
+  assert.equal(plain.clientId, 'shop-app');
+  assert.equal(plain.issuer, issuer);
+  assert.equal(Object.hasOwn(plain, 'clientSecretEnv'), false);
+  assert.deepEqual(mcp.secrets(plain), { env: [], files: [] });
+  const withSecret = validated({ ...own, clientSecretEnv: 'SHOP_CLIENT_SECRET' });
+  assert.deepEqual(mcp.secrets(withSecret), { env: ['SHOP_CLIENT_SECRET'], files: [] });
+  // The secret is hidden as a token is: also without the spaces at its ends, and each as JSON writes it.
+  assert.deepEqual(mcp.hiddenForms(withSecret, { SHOP_CLIENT_SECRET: ' a"b ' }), ['a"b', ' a\\"b ', 'a\\"b']);
+  assert.deepEqual(mcp.hiddenForms(plain, {}), []);
+  for (const key of ['clientId', 'issuer', 'clientSecretEnv']) assert.equal(Object.hasOwn(validated({ url, login: 'oauth' }), key), false);
+
+  for (const bad of ['', 'x'.repeat(1025), 'shop\napp', 'café', 42, null]) {
+    refused({ ...own, clientId: bad }, 'clientId: must be a text of 1 to 1024 printable ASCII characters');
+  }
+  refused({ url, login: 'oauth', clientId: 'shop-app' }, 'clientId needs issuer, the address of the authorization server where the app is registered');
+  for (const bad of ['auth.example.com', 'ftp://auth.example.com', 'https://u:p@auth.example.com', 'https://auth.example.com/#x', 42]) {
+    refused({ ...own, issuer: bad }, 'issuer: must be an http or https address without a user name, a password or a fragment');
+  }
+  refused({ ...own, clientSecretEnv: 'lower' }, 'clientSecretEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
+  refused({ ...own, clientSecretEnv: 'PATH' }, 'clientSecretEnv: PATH is a variable the session needs; name a variable that must hold only the client secret');
+  for (const [key, value] of [['issuer', issuer], ['clientSecretEnv', 'SHOP_CLIENT_SECRET']]) {
+    refused({ url, login: 'oauth', [key]: value }, `${key}: needs clientId`);
+  }
+  for (const [key, value] of [['clientId', 'shop-app'], ['issuer', issuer], ['clientSecretEnv', 'SHOP_CLIENT_SECRET']]) {
+    refused({ url, [key]: value }, `${key}: goes only with login "oauth"`);
+    refused({ url, login: 'token', tokenEnv: 'GH_TOKEN', [key]: value }, `${key}: goes only with login "oauth"`);
+    refused({ command: ['shop-mcp'], [key]: value }, `${key}: is only for a remote MCP server (url)`);
+  }
 });
 
 test('the names, the secrets, their hidden forms, the warnings and the agent notes of a target', () => {
