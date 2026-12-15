@@ -161,7 +161,7 @@ For everything that asks or talks, the screen steps aside: the normal screen and
 
 - **A start that is opening** keeps the normal screen until it is ready, or has failed.
 - **A question of a session** (a passphrase, a login at a reconnect) makes the screen step aside when the session takes the terminal. The address of a login is printed before it.
-- **The wait for Enter** holds up nobody. The start or the reconnect goes on at once, and a question that arrives meanwhile takes the input first. An Enter that you type early ends the wait at once.
+- **The wait for Enter** holds up nobody. The start or the reconnect goes on at once, and a question that arrives meanwhile takes the input first. An Enter that you type early ends the wait at once. Text that you paste there does not end the wait, and none of it counts as a key.
 - **While the screen is aside for one project,** only the lines of that project show. The lines of the others wait: they are in the log file, and the lines a session said are on the Log screen. They are not shown later on the normal screen.
 - **Ctrl-C while the screen is aside** goes only to what runs there: the project that starts, the reconnect, or doctor. It never means Quit. A Ctrl-C at a question goes to the project that asked, and no other project is touched. Where nothing runs aside, it does nothing.
 

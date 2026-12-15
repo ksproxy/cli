@@ -34,6 +34,18 @@ function setup({
 
 const count = (text, part) => text.split(part).length - 1;
 
+// What a terminal sends for a paste of text: with the marks around it while bracketed paste is on, else the text alone.
+const pasted = (t, text) => (t.output.paste ? `\u001b[200~${text}\u001b[201~` : text);
+
+// Writes each chunk and waits until the screen has read it.
+async function feed(t, chunks) {
+  for (const chunk of chunks) {
+    t.input.write(chunk);
+    // eslint-disable-next-line no-await-in-loop
+    await until(() => t.input.readableLength === 0, `the chunk ${JSON.stringify(chunk)} read`);
+  }
+}
+
 test('open: the full screen and raw input; close brings the terminal back, also when called twice', () => {
   const t = setup();
   assert.equal(t.screen.state, 'new');
@@ -412,11 +424,14 @@ test('an aside during the wait for Enter stops the wait, and the wait starts aga
   t.screen.open(t.handlers);
   await t.screen.aside(() => t.output.write('first\n'));
   assert.equal(t.input.isPaused(), false);
+  assert.equal(t.output.paste, true);
   const second = await t.screen.aside(() => {
     assert.equal(t.input.isPaused(), true);
+    assert.equal(t.output.paste, false);
     t.output.write('second\n');
     return 2;
   });
+  assert.equal(t.output.paste, true);
   assert.equal(second, 2);
   assert.equal(t.output.normalText(), `first\n${GO_BACK}\nsecond\n${GO_BACK}`);
   assert.equal(t.screen.state, 'aside');
@@ -466,6 +481,72 @@ test('a Ctrl-C at the wait whose onSignal steps aside: the rest of its chunk is 
   assert.equal(count(t.output.normalText(), GO_BACK), 2);
   t.input.write('\r');
   await until(() => t.screen.state === 'full', 'the full screen again');
+  t.screen.close();
+  cameBack(t);
+});
+
+test('a paste at the wait for Enter neither ends it nor gives keys, in one chunk or in several; an Enter alone goes back', async () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  await t.screen.aside(() => {});
+  assert.equal(t.output.paste, true, 'bracketed paste on at the wait');
+  // One chunk: a new line in the middle, then q and y, as a quit and its yes would be on the full screen.
+  await feed(t, [pasted(t, 'abc\rq\ny')]);
+  // Several chunks, cut inside the marks too, each new line in a chunk of its own place.
+  await feed(t, ['\u001b[20', '0~one\r', 'q', '\ry\n', 'x\u0003y\u001b[2', '01~']);
+  assert.equal(t.screen.state, 'aside');
+  assert.deepEqual(t.told.signals, []);
+  assert.equal(count(t.output.normalText(), GO_BACK), 1);
+  t.input.write('\r');
+  await until(() => t.screen.state === 'full', 'the full screen again');
+  assert.deepEqual(t.told.keys, []);
+  t.input.write('k');
+  await until(() => t.told.keys.length === 1, 'a key again');
+  assert.deepEqual(t.told.keys, ['k']);
+  t.screen.close();
+  cameBack(t);
+});
+
+test('a paste that starts in the chunk of the Enter at the wait is no key on the full screen, to its end mark', async () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  await t.screen.aside(() => {});
+  await feed(t, ['\r\u001b[200~q']);
+  assert.equal(t.screen.state, 'full');
+  await feed(t, ['\ry', 'x\u001b[201~']);
+  t.input.write('k');
+  await until(() => t.told.keys.length === 1, 'a key after the paste');
+  assert.deepEqual(t.told.keys, ['k']);
+  // A mark cut at the end of the chunk of the Enter waits for its next piece too.
+  await t.screen.aside(() => {});
+  await feed(t, ['\n\u001b[20', '0~q\ry\u001b[201~']);
+  t.input.write('j');
+  await until(() => t.told.keys.length === 2, 'a key after the second paste');
+  assert.deepEqual(t.told.keys, ['k', 'j']);
+  t.screen.close();
+  cameBack(t);
+});
+
+test('a question during the wait reads a paste as today: paste mode off while it asks, no marks in its answer', async () => {
+  const t = setup();
+  const terminal = makeTerminal({ input: t.input, output: t.output, signals: t.proc });
+  terminal.lendInput(t.screen.reader);
+  t.screen.open(t.handlers);
+  await t.screen.aside(() => {});
+  assert.equal(t.output.paste, true);
+  // A paste that was cut off at the wait: the question takes the input, and the wait reads anew after it.
+  await feed(t, ['\u001b[200~half']);
+  const answer = terminal.exclusive(() => terminal.ask('Name: '));
+  await until(() => t.output.normalText().includes('Name:'), 'the question');
+  assert.equal(t.output.paste, false, 'paste mode off while the question asks');
+  t.input.write(pasted(t, 'shop'));
+  t.input.write('\r');
+  assert.deepEqual(await answer, { value: 'shop' });
+  assert.equal(t.screen.state, 'aside');
+  assert.equal(t.output.paste, true, 'paste mode on again at the wait');
+  t.input.write('\r');
+  await until(() => t.screen.state === 'full', 'the full screen again');
+  assert.deepEqual(t.told.keys, []);
   t.screen.close();
   cameBack(t);
 });
