@@ -426,10 +426,10 @@ test('ksproxy check redis judges the words as the tool would', async () => {
   });
   assert.deepEqual(await check('cache', 'get', 'user:1'), { code: 0, stdout: 'ALLOWED by rule: GET *\n', stderr: '' });
   assert.deepEqual(await check('cache', 'KEYS', '*'), { code: 0, stdout: 'ALLOWED by rule: KEYS \\*\n', stderr: '' });
-  assert.deepEqual(await check('cache', 'flushall'), { code: 1, stdout: `REFUSED: ${closedText('FLUSHALL', 'it changes the whole server or all of its data')}\n`, stderr: '' });
-  assert.equal((await check('cache', 'DEL', 'x')).stdout, 'REFUSED: not on the allowlist for this target. Allowed: GET *; KEYS \\*\n');
+  assert.deepEqual(await check('cache', 'flushall'), { code: 1, stdout: `DENIED: ${closedText('FLUSHALL', 'it changes the whole server or all of its data')}\n`, stderr: '' });
+  assert.equal((await check('cache', 'DEL', 'x')).stdout, 'DENIED: not on the allowlist for this target. Allowed: GET *; KEYS \\*\n');
   assert.equal((await check('rev', 'DEL', 'x')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
-  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, `REFUSED: ${closedText('CONFIG SET', 'of CONFIG only CONFIG GET is open to every rule')}\n`);
+  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, `DENIED: ${closedText('CONFIG SET', 'of CONFIG only CONFIG GET is open to every rule')}\n`);
   assert.equal(reviewer.asked.length, 0);
 });
 

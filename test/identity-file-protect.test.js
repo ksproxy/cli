@@ -115,7 +115,7 @@ test('the UserKnownHostsFile of options is kept from local targets in the four p
   fs.writeFileSync(known, '');
   writeInventory(w, null, {});
   writeInventory(w, 'shop', { ssh: [{ name: 'web1', host: 'web1.example.com', options: kh(known), allow: ['uptime'] }], local: [local(w.repo)] });
-  assert.deepEqual(await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `REFUSED: ${HOLDS}\n`, err: '' });
+  assert.deepEqual(await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' });
 });
 
 test('UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local target both open', async () => {
@@ -152,7 +152,7 @@ test('otherSecretFiles takes identityFile of ssh entries and tunnel.identityFile
 test('ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file', async () => {
   const w = await world();
   const call = ['--project', 'shop', 'local', 'infra', 'cat', 'keys/shop_key'];
-  const refused = { code: 1, out: `REFUSED: ${HOLDS}\n`, err: '' };
+  const refused = { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' };
   for (const named of [{ ssh: [sshWithKey(w.key)] }, { kubernetes: [kubeWithKey(w.key)] }, { redis: [redisWithKey(w.key)] }]) {
     writeInventory(w, 'shop', { ...named, local: [local(w.repo)] });
     assert.deepEqual(await check(w, call), refused, JSON.stringify(named));

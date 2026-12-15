@@ -385,11 +385,11 @@ test('ksproxy check command takes the words of a call, and refuses a program tha
   const world = await commandWorld();
   const check = (...words) => cli(['check', 'command', 'rep', ...words], world.env);
   assert.deepEqual(await check('usage', 'disk'), { code: 0, stdout: 'ALLOWED by rule: usage *\n', stderr: '' });
-  assert.equal((await check('usage', '-x')).stdout, `REFUSED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
-  assert.equal((await check('list', '--format')).stdout, 'REFUSED: "--format" repeats an option the user fixed for this target: no rule of this target names it\n');
-  assert.equal((await check('usage', '$(id)')).stdout.startsWith('REFUSED: character "$" is not allowed'), true);
+  assert.equal((await check('usage', '-x')).stdout, `DENIED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
+  assert.equal((await check('list', '--format')).stdout, 'DENIED: "--format" repeats an option the user fixed for this target: no rule of this target names it\n');
+  assert.equal((await check('usage', '$(id)')).stdout.startsWith('DENIED: character "$" is not allowed'), true);
   const missing = await cli(['check', 'command', 'rep', 'summary'], { ...world.env, PATH: '/usr/bin:/bin' });
-  assert.equal(missing.stdout, 'REFUSED: program fake-client.js was not found on PATH\n');
+  assert.equal(missing.stdout, 'DENIED: program fake-client.js was not found on PATH\n');
 });
 
 test('a session with a command target: the exact call, refusals before any run, the folder removed, every audit once, no secret anywhere', async () => {

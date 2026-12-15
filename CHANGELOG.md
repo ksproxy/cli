@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-15
+
+### Added
+
+- **`ksproxy secrets set NAME [VALUE]` takes the value on the command line, and the value is optional.** `ksproxy secrets set NAME` asks for it, hidden, as before. With `VALUE` the command remembers it without asking and prints `remembered NAME, HINT` (see the next entry for the hint). The value is stored as given, with no trimming. An empty `VALUE` prints `the value is empty; nothing changed` and ends with exit code 1, a `VALUE` of more than 64 KiB prints `the value is longer than 64 KiB; nothing changed` and ends with exit code 1, and neither touches the store. A terminal is still needed, with or without `VALUE`. A value on the command line stays in your shell history and can be seen by other programs on this machine while the command runs: leave `VALUE` out to type it hidden. The text of the missing terminal is now `ksproxy secrets set needs a terminal`, and the usage line is `usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; ...`.
+- **`ksproxy secrets` shows a hint of each remembered value.** The hint is the first two characters, `***` and the last character, such as `ab***z`, or only `***` for a value of fewer than 12 characters. In a terminal the list line is now `secret NAME, HINT, remembered DAY`; when its output is not a terminal, as in `ksproxy secrets | grep NAME`, it stays `secret NAME, remembered DAY`. And `ksproxy secrets set` prints `remembered NAME, HINT` in place of `remembered NAME`. The hint is made when it is shown and is not stored, so a value remembered by an older version has one at once. A browser login has none, and `ksproxy start` is unchanged. Three characters of a value are then on your screen: mind that before you share the output.
+- **`--log-format FORMAT` on `ksproxy start` and `ksproxy log`.** `FORMAT` is a pattern such as `'{time} {status} {name} {duration} {command}'`, or the word `json`. The other fields are `{date}`, `{kind}`, `{project}` and `{target}`; `{{` and `}}` print a brace. A wrong pattern is a usage error (exit code 2) before anything opens. On `start`, `json` prints each log line as one JSON object with `"project"` first, but the other lines stay text. A program should read `ksproxy log --log-format json`, which is the same as `ksproxy log --json`.
+
+### Changed
+
+- **`ksproxy check` prints `DENIED: REASON` for a call that is not allowed,** the word that the log uses. Before it was `REFUSED: REASON`. The exit code is still 1. A script that looks for `REFUSED` in the output of `check` must look for `DENIED`. The answer that an agent gets for a refused call still begins with `REFUSED`.
+- **The log lines of `ksproxy start` and `ksproxy log` line up.** The columns are two spaces apart. The name column is as wide as the longest name, from 10 to 40 characters, and a target name is no longer cut at 10.
+- **With several projects, a log line of `start` shows `PROJECT/TARGET`** (`default/web1` for the default project) and has no `[NAME] ` in front. The other lines of a project, such as `Session folder:`, keep it.
+- **`ksproxy doctor` with several projects prints the same columns, with no `[NAME] ` in front.** A target is `PROJECT/TARGET`. A check of one project is the project and the check, such as `shop session`. A long name is no longer cut. With one project, `doctor` has the new columns too and no longer cuts a name at 10 characters.
+- **A script that looks for `[shop] ` in the output of `start` no longer finds the log lines;** use `ksproxy log --project shop`.
+- **In the target of a refused call, each space and each sign outside plain ASCII is written as `\uXXXX`**, so that a made-up name cannot pass for a status.
+- **A log line of `ksproxy start` or `ksproxy log` with wide signs, such as Chinese or emoji, is cut so that it stays on one row of the terminal.** A wide sign counts as two places. A line that a target says, a line of `ksproxy doctor` and a JSON line are never cut.
+
+### Fixed
+
+- **`ksproxy secrets set NAME` no longer gives an exported variable `NAME` to the keychain program.** When `NAME` was exported in the shell and no inventory file named it yet, the store's keychain program (`security` or `secret-tool`) got it in its environment. The name after `set` is now left out of that environment too, when it follows the rule of secret names.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added
@@ -315,6 +337,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.16.0]: https://github.com/ksproxy/cli/releases/tag/v0.16.0
 [0.15.0]: https://github.com/ksproxy/cli/releases/tag/v0.15.0
 [0.14.0]: https://github.com/ksproxy/cli/releases/tag/v0.14.0
 [0.13.0]: https://github.com/ksproxy/cli/releases/tag/v0.13.0

@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  clock, formatLogLine, logOptionsFor, readAuditEntries, rotatedLogs, sanitizeForTerminal,
+  clock, logOptionsFor, readAuditEntries, rotatedLogs, sanitizeForTerminal,
 } from './audit.js';
 import { allowWarnings } from './allowlist.js';
-import { NAME_RE, absolutePath, isObject } from './checks.js';
+import { NAME_RE, absolutePath, checkSecretVariable, isObject } from './checks.js';
 import { doctor } from './doctor.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
@@ -14,6 +14,7 @@ import {
 } from './kinds/index.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import { listenerLines } from './listen-status.js';
+import { DEFAULT_FORMAT, makeLogPrinter, parseLogFormat } from './log-format.js';
 import { serve, SERVER_INFO } from './mcp.js';
 import { serveAll } from './mcp-all.js';
 import { reconnectCommand } from './reconnect-cli.js';
@@ -45,6 +46,10 @@ const ALL_PROJECTS = '--all-projects';
 const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
 const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
 const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]';
+// The line of the format of the live log lines, which start takes and doctor does not.
+const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`;
+// The line of the format of the lines of ksproxy log, as --json for a program.
+const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`;
 // The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
 // The commands that take the arguments of start, a list of projects and --all-projects among them.
@@ -89,19 +94,21 @@ ${START_MANY_USAGE}
 ${START_EVERY_USAGE}
 ${START_LISTEN_USAGE}
 ${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
+${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
   list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
 ${RECONNECT_USAGE_LINE}
   log [-n N] [--denied] [--json] [--from ADDRESS] ${PROJECT_USAGE}
 ${DESCRIPTION_INDENT}show the last N log entries (default 50)
+${LOG_FORMAT_USAGE}
 ${checkUsage()}
 ${DESCRIPTION_INDENT}say whether a command would be allowed
   mcp [--project NAME | ${ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -191,11 +198,13 @@ export function takeProject(args, {
   return named ? { ...taken, named: given } : taken;
 }
 
-// The start options that take a value: --listen, given once per address, the two TLS files, given once each, and
-// --extra-ca-file, given once per file. VALUE_NEEDS says what each needs when its value is missing or empty.
-const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key|--extra-ca-file)(?:=(.*))?$/;
+// The start options that take a value: --listen, given once per address, the two TLS files, given once each,
+// --extra-ca-file, given once per file, and --log-format, given once, which doctor does not take. VALUE_NEEDS says what
+// each needs when its value is missing or empty.
+const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key|--extra-ca-file|--log-format)(?:=(.*))?$/;
+const LOG_FORMAT_FLAG = /^--log-format(?:=(.*))?$/;
 const VALUE_NEEDS = {
-  '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file', '--extra-ca-file': 'a path',
+  '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file', '--extra-ca-file': 'a path', '--log-format': 'a pattern or json',
 };
 
 // One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
@@ -208,10 +217,22 @@ function extraCaFile(written) {
   }
 }
 
+// Puts the format that parseLogFormat reads from the value of --log-format into options.logFormat: null when it did, or
+// the error: the flag given twice, or a pattern that parseLogFormat refuses.
+function setLogFormat(options, value) {
+  if (options.logFormat !== undefined) return { error: '--log-format given twice' };
+  const read = parseLogFormat(value);
+  if (read.error !== undefined) return read;
+  options.logFormat = read.format;
+  return null;
+}
+
 // The arguments of start: options, the object start takes as before, and for the listener the --listen values, whether
 // --new-token was given, and the TLS files or null. count is the number of projects: a kind flag names targets of one.
 // command is start or doctor: doctor takes the same arguments, and a word that does not start with a dash is a target
 // name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option.
+// --log-format puts the format that parseLogFormat reads into options.logFormat, only when given: a pattern that it
+// refuses is an error here, before anything opens.
 function parseStartArgs(args, count, command = 'start') {
   const flagged = flaggedKinds();
   const options = {
@@ -240,6 +261,7 @@ function parseStartArgs(args, count, command = 'start') {
     const valued = VALUE_FLAG.exec(arg);
     if (valued) {
       const [, flag] = valued;
+      if (flag === '--log-format' && command === 'doctor') return { error: `unknown option for doctor: ${arg}` };
       let value = valued[2];
       if (value === undefined) {
         i += 1;
@@ -252,6 +274,9 @@ function parseStartArgs(args, count, command = 'start') {
         const entry = extraCaFile(value);
         if (entry.error !== undefined) return entry;
         extraCaFiles.push(entry);
+      } else if (flag === '--log-format') {
+        const refused = setLogFormat(options, value);
+        if (refused !== null) return refused;
       } else if (files[flag] !== null) {
         return { error: `${flag} given twice` };
       } else {
@@ -307,11 +332,23 @@ function projectsOf(taken, env, ctx) {
 // The number of projects for parseStartArgs: --all-projects counts as several, also when it finds one.
 const projectCount = (taken) => (taken.allProjects ? Infinity : taken.projects.length);
 
+// The arguments of log. --log-format json is --json: it sets options.json and leaves no format; any other pattern is
+// options.logFormat. Both flags together are an error, in either order.
 function parseLogArgs(args) {
   const options = { count: 50, denied: false, json: false };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (arg === '--denied') {
+    const valued = LOG_FORMAT_FLAG.exec(arg);
+    if (valued) {
+      let value = valued[1];
+      if (value === undefined) {
+        i += 1;
+        value = args[i];
+      }
+      if (value === undefined || value === '') return { error: `--log-format needs ${VALUE_NEEDS['--log-format']}` };
+      const refused = setLogFormat(options, value);
+      if (refused !== null) return refused;
+    } else if (arg === '--denied') {
       options.denied = true;
     } else if (arg === '--json') {
       options.json = true;
@@ -330,6 +367,11 @@ function parseLogArgs(args) {
       return { error: `unknown option for log: ${arg}` };
     }
   }
+  if (options.json && options.logFormat !== undefined) return { error: '--json and --log-format cannot be used together' };
+  if (options.logFormat?.json === true) {
+    options.json = true;
+    delete options.logFormat;
+  }
   return { options };
 }
 
@@ -337,9 +379,11 @@ function isCall(entry) {
   return entry.event === undefined || entry.event === 'call';
 }
 
-// The lines of one log file. ended holds the callIds of the calls among the entries read so far, this file's added: a
-// call_start whose callId is among them has its end, and is shown only with --json, which prints every line.
-function logLines(file, options, format, ended) {
+// The rows of one log file that log shows: those that pass --denied and --from, and without --json no call_start whose
+// end was read. ended holds the callIds of the calls among the entries read so far, this file's added: a call_start whose
+// callId is among them has its end, and is shown only with --json, which prints every line. Without --json a row that
+// gives no line, or that cannot be shown, is left out here, so that -n counts only rows that give a line.
+function logRows(file, options, printer, ended) {
   let rows = readAuditEntries(file);
   for (const { entry } of rows) {
     if (isCall(entry) && typeof entry.callId === 'string') ended.add(entry.callId);
@@ -347,18 +391,18 @@ function logLines(file, options, format, ended) {
   if (options.denied) rows = rows.filter(({ entry }) => isCall(entry) && entry.decision === 'refused');
   if (options.from !== undefined) rows = rows.filter(({ entry }) => entry.from === options.from);
   if (!options.json) rows = rows.filter(({ entry }) => entry.event !== 'call_start' || !ended.has(entry.callId));
-  const lines = [];
-  for (const { entry, raw } of rows) {
+  return rows.filter(({ entry }) => {
+    if (options.json) return true;
     try {
-      const line = options.json ? sanitizeForTerminal(raw) : formatLogLine(entry, format);
-      if (line !== null) lines.push(line);
+      return printer.line(entry) !== null;
     } catch {
-      // a row that cannot be shown is skipped
+      return false;
     }
-  }
-  return lines;
+  });
 }
 
+// The rows are chosen first (the newest files are read only while -n needs more), then the width of the name column
+// is set from the targets of the rows that are shown, then the lines are built.
 function showLog(options, env, { proc, out }) {
   const file = auditLogPath(env);
   const older = rotatedLogs(logDir(env));
@@ -366,15 +410,19 @@ function showLog(options, env, { proc, out }) {
     out('no log yet');
     return 0;
   }
-  const format = { ...logOptionsFor(proc.stdout, env), verbose: true };
+  const project = projectOf(env);
+  const printer = makeLogPrinter({ format: options.logFormat ?? DEFAULT_FORMAT, project, verbose: true });
   // The files are read newest first, so the end of a call is read before its call_start in an older file.
   const ended = new Set();
-  let lines = logLines(file, options, format, ended);
+  let rows = logRows(file, options, printer, ended);
   for (const name of older) {
-    if (lines.length >= options.count) break;
-    lines = [...logLines(path.join(logDir(env), name), options, format, ended), ...lines];
+    if (rows.length >= options.count) break;
+    rows = [...logRows(path.join(logDir(env), name), options, printer, ended), ...rows];
   }
-  for (const line of lines.slice(-options.count)) out(line);
+  const shown = rows.slice(-options.count);
+  printer.setNames(shown.map(({ entry }) => ({ project, target: entry.target })));
+  const look = logOptionsFor(proc.stdout, env);
+  for (const { entry, raw } of shown) out(options.json ? sanitizeForTerminal(raw) : printer.line(entry, look));
   return 0;
 }
 
@@ -584,7 +632,7 @@ function check(args, env, ctx) {
       env, secretFiles: secret.files, secretFilesProblem: secret.problem, route: tunnelRoute(inventory, kindOfArg.key, target.name),
     });
   if (prepared.refusal !== undefined) {
-    out(`REFUSED: ${prepared.refusal}`);
+    out(`DENIED: ${prepared.refusal}`);
     return 1;
   }
   let input = kindOfArg.tool.detailIsArray ? rest : rest.join(' ');
@@ -602,7 +650,7 @@ function check(args, env, ctx) {
     out(`NOT ON THE ALLOWLIST: a running session asks reviewer "${target.review.reviewer}"`);
     return 1;
   }
-  out(`REFUSED: ${decision.reason}${route?.note ? `. ${route.note}` : ''}`);
+  out(`DENIED: ${decision.reason}${route?.note ? `. ${route.note}` : ''}`);
   return 1;
 }
 
@@ -637,6 +685,17 @@ function token(args, env, ctx) {
   return 0;
 }
 
+// The name after set when it follows the rule of secret names, as a list of one; else, and for any other command, none.
+// A word that breaks the rule is left in the environment: it ends as a usage error before the store is used, and it may
+// be a variable that the store's folder is found by, such as KSPROXY_STATE_DIR.
+function nameOfSet(args) {
+  try {
+    return args[0] === 'set' && args.length > 1 ? [checkSecretVariable(args[1], 'NAME')] : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function main(argv, env = process.env, host = {}) {
   const { process: proc = process } = host;
   const ctx = makeContext(proc);
@@ -653,11 +712,12 @@ export async function main(argv, env = process.env, host = {}) {
   if (command === 'secrets') {
     const secretsEnv = withProject(env, null);
     const terminal = host.terminal ?? makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
-    // The store, and the keychain program it runs, get no credential variable of any valid inventory file.
+    // The store, and the keychain program it runs, get no credential variable of any valid inventory file, and not the
+    // variable that set names, when that is a secret name: it may be exported though no inventory names it yet.
     const vault = host.vault ?? vaultAccess({
-      env: withoutVariables(secretsEnv, everyCredential(secretsEnv)), terminal,
+      env: withoutVariables(secretsEnv, [...everyCredential(secretsEnv), ...nameOfSet(args)]), terminal,
     });
-    return secretsCommand(args, { ...ctx, usage: (message) => usageError(ctx, message) }, { terminal, vault });
+    return secretsCommand(args, { ...ctx, usage: (message) => usageError(ctx, message) }, { terminal, vault, hints: proc.stdout.isTTY === true });
   }
   const taken = takeProject(args, {
     beforeKind: command === 'check',

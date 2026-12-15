@@ -80,7 +80,7 @@ test('ksproxy check prints the regex rule that allowed a command, and warns firs
     assert.equal(ok.stderr, `WARNING: ssh "web1": allow[1]: ${SLOW}\nWARNING: ssh "web1": allow[3]: ${SLOW}\n`);
     const no = await cli(['check', 'ssh', 'web1', 'uptime', '-a'], env);
     assert.equal(no.code, 1);
-    assert.match(no.stdout, /^REFUSED: not on the allowlist for this target/);
+    assert.match(no.stdout, /^DENIED: not on the allowlist for this target/);
     assert.ok(no.stderr.startsWith('WARNING: ssh "web1": allow[1]: '));
     const kube = await cli(['check', 'kube', 'lab', 'get', 'nodes'], env);
     assert.equal(kube.code, 0);
@@ -88,7 +88,7 @@ test('ksproxy check prints the regex rule that allowed a command, and warns firs
     assert.equal(kube.stderr, '');
     const secret = await cli(['check', 'kube', 'lab', 'get', 'secrets'], env);
     assert.equal(secret.code, 1);
-    assert.match(secret.stdout, /^REFUSED: /);
+    assert.match(secret.stdout, /^DENIED: /);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
@@ -106,6 +106,6 @@ test('ksproxy start warns about a slow pattern after the empty-allow warning and
   const second = err.indexOf(`allow[2]: ${SLOW}\n`);
   const opening = err.indexOf('OPENING');
   assert.ok(first !== -1 && second > first && opening > second, err);
-  assert.match(err, /loc {2}infra +WARN +allow\[0\]: this pattern can be very slow on some inputs\n/);
+  assert.match(err, /loc {3}infra +WARN +allow\[0\]: this pattern can be very slow on some inputs\n/);
   assert.equal(await stopWith(run), 0);
 });

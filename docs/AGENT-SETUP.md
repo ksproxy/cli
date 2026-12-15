@@ -80,10 +80,10 @@ When I ask for access to something:
    write each single quote inside as '\'' (so it's becomes 'it'\''s').
    I must add the entry to my inventory before these lines work.
 5. Give me the commands to run: `ksproxy doctor` first, then
-   `ksproxy start`. `doctor` takes the same arguments as `start` (the
-   kind flags, `--all`, `--project NAME`), or target names as plain
-   words. Use the flag of the kind and the target name. The flag of a
-   kind is `--` followed by its KIND word from item 4, for example
+   `ksproxy start`. `doctor` takes the arguments of `start`
+   (the kind flags, `--all`, `--project NAME`) except `--log-format`, or
+   target names as plain words. Use the flag of the kind and the target
+   name. The flag of a kind is `--` followed by its KIND word from item 4, for example
    `ksproxy doctor --ssh web1`, `--kube` for kubernetes, `--pg` for
    postgres; mcp has none, and sqlite has none. For an `mcp` or a
    `sqlite` target: `ksproxy doctor NAME`,
@@ -133,9 +133,9 @@ Add the entry to your inventory first: `ksproxy check` reads it from there. Then
 
 - **Allowed:** `ksproxy check ssh web1 journalctl -u nginx -n 200 --no-pager`
 - **Allowed:** `ksproxy check ssh web1 tail -n 50 /var/log/nginx/error.log`
-- **Refused:** `ksproxy check ssh web1 journalctl -u nginx -n 100000 --no-pager`: the number has more than 3 digits. ksproxy says a line that begins `REFUSED: not on the allowlist for this target`.
-- **Refused:** `ksproxy check ssh web1 tail -n 50 /etc/shadow`: the rules name one file. ksproxy says a line that begins `REFUSED: not on the allowlist for this target`.
-- **Refused:** `ksproxy check ssh web1 tail -n 50 /var/log/nginx/error log`: two files. ksproxy says a line that begins `REFUSED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check ssh web1 journalctl -u nginx -n 100000 --no-pager`: the number has more than 3 digits. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check ssh web1 tail -n 50 /etc/shadow`: the rules name one file. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check ssh web1 tail -n 50 /var/log/nginx/error log`: two files. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
 
 If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name.
 
@@ -183,8 +183,8 @@ Add the entry to your inventory first. Then test the rules:
 
 - **Allowed:** `ksproxy check pg shop-db "select id, status, total from orders where id = 42"`
 - **Allowed:** `ksproxy check pg shop-db "select count(*) from orders where status = 'open'"`
-- **Refused:** `ksproxy check pg shop-db "update orders set status = 'paid' where id = 42"`: ksproxy says a line that begins `REFUSED: "update" can change data or the schema, and this target is read-only`.
-- **Refused:** `ksproxy check pg shop-db "select id, status, total from orders where id = 42 or 1 = 1"`: the statement has more words than the rule. ksproxy says a line that begins `REFUSED: not on the allowlist for this target`.
+- **Refused:** `ksproxy check pg shop-db "update orders set status = 'paid' where id = 42"`: ksproxy says a line that begins `DENIED: "update" can change data or the schema, and this target is read-only`.
+- **Refused:** `ksproxy check pg shop-db "select id, status, total from orders where id = 42 or 1 = 1"`: the statement has more words than the rule. ksproxy says a line that begins `DENIED: not on the allowlist for this target`.
 
 If a session already runs, stop it with Ctrl-C in its terminal before you run `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name.
 

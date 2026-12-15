@@ -14,7 +14,7 @@ import { checkbox } from './select.js';
 import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
 import {
-  BIN_PATH, chooseTargets, namesByKind, start, trustCas, withoutVariables,
+  BIN_PATH, chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
 import {
@@ -24,10 +24,11 @@ import { FileProblem, readLimitedFile } from './trust.js';
 import { vaultAccess } from './vault-access.js';
 
 // Several projects in one ksproxy start, and the network listener that serves them. Each project runs the start of
-// src/start.js, unchanged, with a stand-in process whose output lines carry the project's name; this module checks
-// everything before any of them opens, starts the listener once every session is ready, and stops them together. With
-// --all-projects, everyProject in the plan, a project that runs already is skipped and one with nothing to open is left
-// out, each with its line, and the others go on; with a list both stop the start.
+// src/start.js, unchanged, with a stand-in process whose output lines carry the project's name, its log lines in their
+// name column; this module checks everything before any of them opens, starts the listener once every session is
+// ready, and stops them together. With --all-projects, everyProject in the plan, a project that runs already is
+// skipped and one with nothing to open is left out, each with its line, and the others go on; with a list both stop
+// the start.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // The events of the real process that go to every session: startMany closes the listener first.
@@ -44,8 +45,9 @@ const NO_TERMINAL = 'a new token is shown only on a terminal';
 const NO_TERMINAL_START = `${NO_TERMINAL}: run this start once with its output on a terminal`;
 
 // One output stream of a session: each whole line goes to the real stream with the prefix in front, and a line without
-// its end waits for the rest. isTTY is that of the real stream, columns that of the real stream less the width of the
-// prefix. fail passes an error of the real stream on to the error listeners of the session, when it still has any.
+// its end waits for the rest. A log line goes through writeWhole instead, without the prefix. isTTY and columns are
+// those of the real stream: only a log line is cut at the width, and it has no prefix. fail passes an error of the
+// real stream on to the error listeners of the session, when it still has any.
 export class LineStream extends EventEmitter {
   #real;
 
@@ -64,14 +66,20 @@ export class LineStream extends EventEmitter {
   }
 
   get columns() {
-    const { columns } = this.#real;
-    return Number.isInteger(columns) ? columns - this.#prefix.length : columns;
+    return this.#real.columns;
   }
 
   write(text) {
     const lines = `${this.#partial}${text}`.split('\n');
     this.#partial = lines.pop();
     if (lines.length > 0) this.#real.write(lines.map((line) => `${this.#prefix}${line}\n`).join(''));
+    return true;
+  }
+
+  // Whole lines of the log, which name their project themselves, written to the real stream as they are, in one write,
+  // without the prefix. A piece that waits for its end keeps waiting. An error of the write is thrown to the caller.
+  writeWhole(text) {
+    this.#real.write(text);
     return true;
   }
 
@@ -250,15 +258,24 @@ function checkListen(plan, env, now, terminal) {
   return problem === null ? { addresses: parsed.addresses, tls: read.tls } : { error: problem };
 }
 
-// Pre-check 7: the options each start gets, added to its entry of loadProjects: { chosen }, or { error }. --all or kind
-// flags go to every start as given. Else the picker runs here, once per project, one after the other, its titles with
-// the prefix of the project, and the names picked go to the start of that project by kind key, as named, which reaches
-// a kind without a flag too, so start never runs a picker of its own. A project with nothing picked is an error of a
-// list; with --all-projects, leaveOut given, it gets the project, which is then not in chosen. A picker that was
-// cancelled (q, Ctrl-C, a signal, the end of the input) is an error of both: the owner stops the start.
+// Pre-check 7: the options each start gets, added to its entry of loadProjects with names, the chosen targets of the
+// project as chosenNames of src/start.js gives them: { chosen }, or { error }. --all or kind flags go to every start as
+// given, and chooseTargets finds the names they choose without a picker; a name that the inventory does not have gives
+// none, and the start of that project says so, as before. Else the picker runs here, once per project, one after the
+// other, its titles with the prefix of the project, and the names picked go to the start of that project by kind key,
+// as named, which reaches a kind without a flag too, so start never runs a picker of its own. A project with nothing
+// picked is an error of a list; with --all-projects, leaveOut given, it gets the project, which is then not in chosen.
+// A picker that was cancelled (q, Ctrl-C, a signal, the end of the input) is an error of both: the owner stops the start.
 async function chooseAll(entries, options, proc, pick, label, leaveOut) {
   const given = namesByKind(options);
-  if (options.all || KINDS.some((kind) => given[kind.key])) return { chosen: entries.map((entry) => ({ ...entry, options })) };
+  if (options.all || KINDS.some((kind) => given[kind.key])) {
+    const chosen = [];
+    for (const entry of entries) {
+      const picked = await chooseTargets(entry.inventory, options, proc, pick);
+      chosen.push({ ...entry, options, names: picked.error === undefined ? chosenNames(entry.project, picked.selection) : [] });
+    }
+    return { chosen };
+  }
   const several = leaveOut !== null || entries.length > 1;
   if (several && !proc.stdin.isTTY) return { error: 'several projects need --all when not running in a terminal' };
   const chosen = [];
@@ -273,9 +290,13 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
     const picked = await chooseTargets(inventory, options, proc, ask);
     if (picked.error !== undefined) return { error: picked.error };
     const named = Object.fromEntries(KINDS.map((kind) => [kind.key, picked.selection[kind.key].map((t) => t.name)]));
-    if (Object.values(named).some((list) => list.length > 0)) chosen.push({ ...entry, options: { ...options, named } });
-    else if (leaveOut === null || cancelled) return { error: `${label(project)}nothing selected` };
-    else leaveOut(project);
+    if (Object.values(named).some((list) => list.length > 0)) {
+      chosen.push({ ...entry, options: { ...options, named }, names: chosenNames(project, picked.selection) });
+    } else if (leaveOut === null || cancelled) {
+      return { error: `${label(project)}nothing selected` };
+    } else {
+      leaveOut(project);
+    }
   }
   return chosen.length === 0 ? { error: NOTHING_ANYWHERE } : { chosen };
 }
@@ -294,7 +315,10 @@ export async function startMany(plan, env, host) {
   const pick = host.checkbox ?? ((request) => checkbox({
     ...request, input: proc.stdin, output: proc.stderr, signals: proc,
   }));
-  const label = (project) => (everyProject || plan.projects.length > 1 ? `[${nameOf(project)}] ` : '');
+  // Several projects: a list of two or more, or --all-projects, also when one project is left. Their lines that are no
+  // log lines then carry the prefix of the project, and their log lines name it in the name column.
+  const several = everyProject || plan.projects.length > 1;
+  const label = (project) => (several ? `[${nameOf(project)}] ` : '');
   // Only a stdout that is a terminal shows a new token.
   const terminal = proc.stdout.isTTY === true;
   const complain = (text) => proc.stderr.write(`${text}\n`);
@@ -325,6 +349,9 @@ export async function startMany(plan, env, host) {
   if (picked.error !== undefined) return refuse(picked.error);
 
   const projects = picked.chosen.map(({ project }) => project);
+  // The chosen targets of every project that starts, for the widths of the log lines of each one: a project that runs
+  // already, or that was left out before it starts, is not among them.
+  const logNames = picked.chosen.flatMap(({ names }) => names);
   const inventories = checked.loaded.map(({ inventory }) => inventory);
   const served = servedEnvs(projects, inventories, env);
   const secretFiles = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
@@ -535,6 +562,8 @@ export async function startMany(plan, env, host) {
         terminal: sharedTerminal,
         vault: sharedVault,
         terminalLabel: label(project),
+        several,
+        logNames,
         allCredentials,
         // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
         // one with no target open stops nobody: it was never ready, and it is left out below, once its clean-up is done.

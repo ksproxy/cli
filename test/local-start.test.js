@@ -19,8 +19,8 @@ test('--local opens a folder, records it in the session with the absolute PATH e
   await ready(run);
 
   const err = run.proc.stderr.text;
-  assert.ok(err.includes(`loc  infra      OPENING         ${world.proj}\n`), err);
-  assert.match(err, /loc {2}infra +UP\n/);
+  assert.ok(err.includes(`loc   infra       OPENING           ${world.proj}\n`), err);
+  assert.match(err, /loc {3}infra +UP\n/);
   assert.match(run.proc.stdout.text, /READY +1 targets, pid \d+/);
 
   const session = sessionOf(world);
@@ -45,8 +45,8 @@ test('--local opens a folder, records it in the session with the absolute PATH e
   const denied = await callTool('local_exec', { target: 'infra', command: 'cat /etc/hosts' }, world.env);
   assert.equal(denied.isError, true);
   await waitFor(() => /DENIED/.test(run.proc.stdout.text), 10000, 'the call lines');
-  assert.match(run.proc.stdout.text, /loc {2}infra +ok .*cat a\.txt/);
-  assert.match(run.proc.stdout.text, /loc {2}infra +DENIED +cat \/etc\/hosts {2}\[not a plain argument\]/);
+  assert.match(run.proc.stdout.text, /loc {3}infra +ok .*cat a\.txt/);
+  assert.match(run.proc.stdout.text, /loc {3}infra +DENIED +cat \/etc\/hosts {2}\[not a plain argument\]/);
 
   assert.equal(await stopWith(run), 0);
   assert.match(run.proc.stderr.text, /CLOSED +2 calls: 1 ok, 0 failed, 1 denied/);
@@ -168,9 +168,9 @@ test('a missing folder and a file instead of a folder are skipped with their rea
   const run = launch(world, { local: ['gone', 'file', 'good'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /loc {2}gone +SKIPPED +folder not found: \/tmp\/ks-sp-no-such-folder-here\n/);
-  assert.ok(err.includes(`SKIPPED         not a directory: ${file}\n`), err);
-  assert.match(err, /loc {2}good +UP\n/);
+  assert.match(err, /loc {3}gone +SKIPPED +folder not found: \/tmp\/ks-sp-no-such-folder-here\n/);
+  assert.ok(err.includes(`SKIPPED           not a directory: ${file}\n`), err);
+  assert.match(err, /loc {3}good +UP\n/);
   assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
   assert.equal(await stopWith(run), 0);
 });
@@ -186,8 +186,8 @@ test('a local folder that contains a kubeconfig of the inventory is skipped with
   fs.writeFileSync(inventoryFile, JSON.stringify(inventory));
   const run = launch(world, { local: ['bad', 'good'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, new RegExp(`loc {2}bad +SKIPPED +${escaped(HOLDS)}\\n`));
-  assert.match(run.proc.stderr.text, /loc {2}good +UP\n/);
+  assert.match(run.proc.stderr.text, new RegExp(`loc {3}bad +SKIPPED +${escaped(HOLDS)}\\n`));
+  assert.match(run.proc.stderr.text, /loc {3}good +UP\n/);
   assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
   assert.equal(await stopWith(run), 0);
 });
@@ -205,7 +205,7 @@ test('an empty allowlist is warned about before the folder opens', async () => {
   const world = await makeWorld({ ssh: [], local: [{ allow: [] }] });
   const run = launch(world, { local: ['infra'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /loc {2}infra +WARN +allowlist is empty, every command will be refused\n/);
+  assert.match(run.proc.stderr.text, /loc {3}infra +WARN +allowlist is empty, every command will be refused\n/);
   assert.equal(await stopWith(run), 0);
 });
 
@@ -290,7 +290,7 @@ test('a stop requested while targets are opening skips the local folders still t
   const early = await makeWorld({ local: [{}] });
   let proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/ssh {2}web1 +UP/.test(text)) proc.emit('SIGINT');
+    if (/ssh {3}web1 +UP/.test(text)) proc.emit('SIGINT');
   };
   let run = launch(early, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
@@ -301,7 +301,7 @@ test('a stop requested while targets are opening skips the local folders still t
   const between = await makeWorld({ ssh: [], local: [{}, { name: 'second' }] });
   proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/loc {2}infra +UP/.test(text)) proc.emit('SIGINT');
+    if (/loc {3}infra +UP/.test(text)) proc.emit('SIGINT');
   };
   run = launch(between, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
@@ -322,9 +322,9 @@ test('the health check reports a folder that disappears and one that comes back'
   const run = launch(world, { local: ['infra'] });
   await ready(run);
   fs.rmSync(folder, { recursive: true });
-  await waitFor(() => /loc {2}infra +DOWN +folder is gone\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
+  await waitFor(() => /loc {3}infra +DOWN +folder is gone\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
   fs.mkdirSync(folder);
-  await waitFor(() => /loc {2}infra +UP +folder is back\n/.test(run.proc.stderr.text), 10000, 'the UP line');
+  await waitFor(() => /loc {3}infra +UP +folder is back\n/.test(run.proc.stderr.text), 10000, 'the UP line');
   assert.equal(await stopWith(run), 0);
 });
 
@@ -342,7 +342,7 @@ test('a folder that holds ksproxy\'s folders, or lies inside them, is skipped as
     pointAt(world, pick(world));
     const run = launch(world, { local: ['infra'] });
     assert.equal(await run.done, 1);
-    assert.match(run.proc.stderr.text, /loc {2}infra +SKIPPED +folder overlaps ksproxy's own files\n/);
+    assert.match(run.proc.stderr.text, /loc {3}infra +SKIPPED +folder overlaps ksproxy's own files\n/);
     assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
     assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
   }
@@ -367,10 +367,10 @@ test('the home directory and the root are skipped as too broad, a link to nowher
     const run = launch(world, { local: ['home', 'root', 'nowhere', 'good'] });
     await ready(run);
     const err = run.proc.stderr.text;
-    assert.ok(err.includes(`SKIPPED         folder is too broad: pick a project folder, not ${home}\n`), err);
-    assert.ok(err.includes('SKIPPED         folder is too broad: pick a project folder, not /\n'), err);
-    assert.ok(err.includes(`SKIPPED         folder not found: ${dangling}\n`), err);
-    assert.match(err, /loc {2}good +UP\n/);
+    assert.ok(err.includes(`SKIPPED           folder is too broad: pick a project folder, not ${home}\n`), err);
+    assert.ok(err.includes('SKIPPED           folder is too broad: pick a project folder, not /\n'), err);
+    assert.ok(err.includes(`SKIPPED           folder not found: ${dangling}\n`), err);
+    assert.match(err, /loc {3}good +UP\n/);
     assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
     assert.equal(await stopWith(run), 0);
   } finally {

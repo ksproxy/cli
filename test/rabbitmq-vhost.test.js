@@ -141,10 +141,10 @@ test('ksproxy check rabbitmq allows the default virtual host by its rule and kee
   assert.deepEqual(await check('GET', '/api/queues/%2f/orders'), { code: 0, stdout: `ALLOWED by rule: ${VHOST_RULE}\n`, stderr: '' });
   const other = await check('GET', '/api/queues/vh1/orders');
   assert.equal(other.code, 1);
-  assert.match(other.stdout, /^REFUSED: not on the allowlist for this target/);
+  assert.match(other.stdout, /^DENIED: not on the allowlist for this target/);
   const get = await check('POST', '/api/queues/%2F/q/get', '+body');
-  assert.equal(get.stdout, 'REFUSED: taking messages off a queue is not allowed here: the rule * /api/... +body matches this request and does not name it\n');
-  assert.equal((await check('GET', '/api/queues/a%2Fb/orders')).stdout, 'REFUSED: path may not encode "/", "\\", ".", ";", "%" or a control character\n');
+  assert.equal(get.stdout, 'DENIED: taking messages off a queue is not allowed here: the rule * /api/... +body matches this request and does not name it\n');
+  assert.equal((await check('GET', '/api/queues/a%2Fb/orders')).stdout, 'DENIED: path may not encode "/", "\\", ".", ";", "%" or a control character\n');
 });
 
 test('a session reads the default virtual host, the fixed refusals never reach the service, and the reviewer sees /%2F', async () => {

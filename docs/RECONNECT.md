@@ -22,7 +22,7 @@ ksproxy reconnect [--project NAME] TARGET
 A target stops working while `start` runs, for example because its token was replaced on the server, or its server was restarted. The terminal of `start` shows it. You give the new credential and ask for the target again, from any other terminal:
 
 ```
-19:02:41 mcp  cloudflare DOWN            the server refused the token   (terminal of start)
+19:02:41  mcp   cloudflare  DOWN              the server refused the token   (terminal of start)
 
 $ ksproxy secrets set CLOUDFLARE_API_TOKEN                                (another terminal)
 remembered CLOUDFLARE_API_TOKEN
@@ -80,7 +80,7 @@ The running `start` opens its control socket, `s/ctl-sock` (mode 0600), once the
 For one request, `start` does this:
 
 1. It finds the target of that name among the targets selected at the start. A name that is not one of them gets the error `web1 is not part of the running session`, and nothing is done. A target that is being connected again already gets `web1 is being connected again already`. Both end with exit code 1.
-2. It writes an entry `target_reconnect` to the audit log, with the message `the owner asked to connect this target again`. The terminal of `start` and `ksproxy log` show it with the status `REOPEN`, for example `19:03:10 mcp  cloudflare REOPEN          the owner asked to connect this target again`.
+2. It writes an entry `target_reconnect` to the audit log, with the message `the owner asked to connect this target again`. The terminal of `start` and `ksproxy log` show it with the status `REOPEN`, for example `19:03:10  mcp   cloudflare  REOPEN            the owner asked to connect this target again`.
 3. The target is `connecting`. When it was open, its record in `session.json` gets `"state": "connecting"`, and a new call of the agent to the target, of any kind, is refused at once, see [What the agent sees](#what-the-agent-sees), for example `REFUSED (mcp cloudflare): this target is being connected again by the owner; try again in a moment`. The health check leaves the target alone, and the result of a check that was running when the reconnect began is dropped: it gives no `DOWN` or `UP` line.
 4. A call of the agent to a target of a brokered kind that is already running gets up to 3 seconds to end. A call that ends in that time is answered as usual. A call still running then is cut: the agent gets, for example, `REFUSED (mcp cloudflare): the call failed inside the session`, and its entry in the audit log has the reason `the target was connected again during the call` and the short reason `target reconnected`. `start` then waits up to 3 seconds more for the cut call to end. A call to any other target runs as usual. A call that already runs on the target through `ksproxy mcp` itself (an ssh, Kubernetes or local target) is neither waited for nor cut: a call of ssh or Kubernetes ends when the connection under it is closed in step 5, and a command of a local target runs on until it ends or reaches its time limit, as a local target has nothing to close.
 5. It closes the target, with its own tunnel when it has one. A shared ssh connection under several targets is not closed when it answers; one that does not answer is closed and opened again, once, see [TUNNELS.md](TUNNELS.md#when-the-shared-connection-drops). When the close of the kind fails in a way that it reports later, or does not end within the time limit of its kind, it counts as done, as it does when `start` stops, and the reconnect goes on to open the target; a close that throws ends the reconnect, see below.

@@ -14,12 +14,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -27,8 +29,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -55,12 +57,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -68,8 +72,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -95,12 +99,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -108,8 +114,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -135,12 +141,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -148,8 +156,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -175,12 +183,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -188,8 +198,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -215,12 +225,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -228,8 +240,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -255,12 +267,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -268,8 +282,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -295,12 +309,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -308,8 +324,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -335,12 +351,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -348,8 +366,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -384,19 +402,19 @@ NOT ON THE ALLOWLIST: a running session asks reviewer "r1"
 ### check ssh web1 LD_PRELOAD=x uptime
 code: 1
 --- stdout
-REFUSED: not on the allowlist for this target. Allowed: uptime; df -h. It was not sent to the reviewer: the first word sets an environment variable on the server.
+DENIED: not on the allowlist for this target. Allowed: uptime; df -h. It was not sent to the reviewer: the first word sets an environment variable on the server.
 --- stderr
 
 ### check ssh web1 ls;
 code: 1
 --- stdout
-REFUSED: character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
+DENIED: character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
 --- stderr
 
 ### check ssh web2 free
 code: 1
 --- stdout
-REFUSED: not on the allowlist for this target. Allowed: uptime
+DENIED: not on the allowlist for this target. Allowed: uptime
 --- stderr
 
 ### check ssh jmp uptime
@@ -409,13 +427,13 @@ sent to jmp.example.com: ssh -T -e none -o BatchMode=yes -i .ssh/key -o ConnectT
 ### check ssh jmp uptime =x
 code: 1
 --- stdout
-REFUSED: a word may not start with "=" or contain "==" or ":=" on a target with jumps
+DENIED: a word may not start with "=" or contain "==" or ":=" on a target with jumps
 --- stderr
 
 ### check ssh jmp free
 code: 1
 --- stdout
-REFUSED: not on the allowlist for this target. Allowed: uptime
+DENIED: not on the allowlist for this target. Allowed: uptime
 --- stderr
 
 ### check ssh anyx ls -la
@@ -445,7 +463,7 @@ NOT ON THE ALLOWLIST: a running session asks reviewer "r1"
 ### check kube lab delete pod x
 code: 1
 --- stdout
-REFUSED: not on the allowlist for this target. Allowed: get .... It was not sent to the reviewer: only read verbs are reviewed, and delete is not one.
+DENIED: not on the allowlist for this target. Allowed: get .... It was not sent to the reviewer: only read verbs are reviewed, and delete is not one.
 --- stderr
 
 ### check kube lab get pods -l a"b
@@ -457,13 +475,13 @@ ALLOWED by rule: get ...
 ### check kube plain get secrets
 code: 1
 --- stdout
-REFUSED: a secret resource is not allowed here: no rule of this target names it
+DENIED: a secret resource is not allowed here: no rule of this target names it
 --- stderr
 
 ### check kube plain top nodes
 code: 1
 --- stdout
-REFUSED: not on the allowlist for this target. Allowed: get ...
+DENIED: not on the allowlist for this target. Allowed: get ...
 --- stderr
 
 ### check kube plain get pods -n web
@@ -487,55 +505,55 @@ ALLOWED by rule: cat *
 ### check local infra ls -a
 code: 1
 --- stdout
-REFUSED: the argument -a is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
+DENIED: the argument -a is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
 --- stderr
 
 ### check local infra git status
 code: 1
 --- stdout
-REFUSED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program git is not one the reviewer may approve for this target.
+DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program git is not one the reviewer may approve for this target.
 --- stderr
 
 ### check local infra cat vault/x
 code: 1
 --- stdout
-REFUSED: the argument vault/x is, lies inside or contains a path this target protects
+DENIED: the argument vault/x is, lies inside or contains a path this target protects
 --- stderr
 
 ### check local infra cat /etc/hosts
 code: 1
 --- stdout
-REFUSED: the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
+DENIED: the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
 --- stderr
 
 ### check local infra ls; id
 code: 1
 --- stdout
-REFUSED: character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
+DENIED: character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
 --- stderr
 
 ### check local infra rm a.txt
 code: 1
 --- stdout
-REFUSED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program rm is not one the reviewer may approve for this target.
+DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program rm is not one the reviewer may approve for this target.
 --- stderr
 
 ### check local bad ls
 code: 1
 --- stdout
-REFUSED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)
+DENIED: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)
 --- stderr
 
 ### check local broad ls
 code: 1
 --- stdout
-REFUSED: folder is too broad: pick a project folder, not /
+DENIED: folder is too broad: pick a project folder, not /
 --- stderr
 
 ### check local plainl cat <tmp>/kube.yaml
 code: 1
 --- stdout
-REFUSED: the argument <tmp>/kube.yaml is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
+DENIED: the argument <tmp>/kube.yaml is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
 --- stderr
 
 ### check local nope ls
@@ -562,12 +580,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -575,8 +595,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -602,12 +622,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -615,8 +637,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -642,12 +664,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -655,8 +679,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -780,12 +804,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -793,8 +819,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -820,12 +846,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -833,8 +861,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:
@@ -860,12 +888,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -873,8 +903,8 @@ Commands:
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers
-  secrets set NAME                          type a value for NAME, hidden, and remember it
+  secrets                                   list the names that the store remembers, with a hint of each value
+  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
   secrets forget NAME                       forget the remembered value of NAME
 
 Options:

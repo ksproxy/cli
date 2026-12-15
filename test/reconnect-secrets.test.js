@@ -692,7 +692,7 @@ for (const how of ['Ctrl-C at the question of the begin', 'SIGTERM']) {
     assert.ok(Date.now() - from < 5000, `start ended in ${Date.now() - from} ms, not after reconnectStopMs`);
     assert.equal(sigints, how === 'SIGTERM' ? 0 : 1);
     for (const project of ['shop', 'ops']) {
-      assert.match(run.proc.stderr.text, new RegExp(`^\\[${project}\\] .*CLOSING +${how === 'SIGTERM' ? 'terminated' : 'Ctrl-C'}$`, 'm'));
+      assert.match(run.proc.stderr.text, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  --    ${project} +CLOSING +${how === 'SIGTERM' ? 'terminated' : 'Ctrl-C'}$`, 'm'));
     }
     // The commands got no end, which they show as C8; nothing of the reconnects began.
     for (const asked of [a1, a3]) {
@@ -794,7 +794,7 @@ test('a reconnect whose new value is short: the command prints the warning of st
     { error: SHORT_WARN }, { line: 'agn a1 UP' }, { end: 0 },
   ]);
   // The terminal of start is as before: UP, then the warning.
-  const lines = run.proc.stderr.text.slice(offset).split('\n').filter(Boolean).map((line) => line.replace(/^\d\d:\d\d:\d\d /, '').replace(/ +/g, ' '));
+  const lines = run.proc.stderr.text.slice(offset).split('\n').filter(Boolean).map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
   assert.deepEqual(lines.slice(-2), ['agn a1 UP', SHORT_WARN]);
   assert.deepEqual(lengthsOf('a1'), ['bad-value'.length, SHORT.length]);
   // The next reconnect with a value that is not short sends nothing more than its result.

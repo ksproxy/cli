@@ -38,7 +38,7 @@ test('a cluster whose token is rejected is opened with a warning and its state i
   const world = await makeWorld({ ssh: [], kubernetes: [{}], extraEnv: { KSPROXY_FAKE_KUBECTL_STATUS: '401' } });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /kube lab +WARN +token rejected by the cluster/);
+  assert.match(run.proc.stderr.text, /kube {2}lab +WARN +token rejected by the cluster/);
   const session = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8'));
   assert.equal(session.targets[0].state, 'auth');
   assert.equal(await stopWith(run), 0);

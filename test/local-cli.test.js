@@ -62,18 +62,18 @@ test('check local says whether a command would be allowed', async () => {
   assert.equal(r.stdout, 'ALLOWED by rule: cat *\n');
   r = await cli(['check', 'local', 'infra', 'cat', '/etc/hosts'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'REFUSED: the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally\n');
+  assert.equal(r.stdout, 'DENIED: the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally\n');
   r = await cli(['check', 'local', 'infra', 'rm', 'a.txt'], env);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /^REFUSED: not on the allowlist for this target\. Allowed: cat \*; ls \.\.\.\n$/);
+  assert.match(r.stdout, /^DENIED: not on the allowlist for this target\. Allowed: cat \*; ls \.\.\.\n$/);
   fs.mkdirSync(env.KSPROXY_STATE_DIR, { recursive: true });
   fs.symlinkSync(env.KSPROXY_STATE_DIR, path.join(proj, 'stlink'));
   r = await cli(['check', 'local', 'infra', 'cat', 'stlink/session/session.json'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'REFUSED: ksproxy\'s own files are off limits\n');
+  assert.equal(r.stdout, 'DENIED: ksproxy\'s own files are off limits\n');
   r = await cli(['check', 'local', 'infra', 'ls;', 'id'], env);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /^REFUSED: character ";" is not allowed/);
+  assert.match(r.stdout, /^DENIED: character ";" is not allowed/);
 });
 
 test('an inventory that carries allowOutsidePaths is an error naming it, for check and for start', async () => {
@@ -110,11 +110,11 @@ test('check local refuses the kubeconfig of any cluster in the inventory, by abs
   addCluster(env, kube);
   let r = await cli(['check', 'local', 'infra', 'cat', kube], env);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /^REFUSED: the argument .* is not a plain name or path/);
+  assert.match(r.stdout, /^DENIED: the argument .* is not a plain name or path/);
   fs.symlinkSync(kube, path.join(proj, 'kubelink'));
   r = await cli(['check', 'local', 'infra', 'cat', 'kubelink/'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, "REFUSED: ksproxy's own files are off limits\n");
+  assert.equal(r.stdout, "DENIED: ksproxy's own files are off limits\n");
   r = await cli(['check', 'local', 'infra', 'cat', 'a.txt'], env);
   assert.equal(r.code, 0);
 });
@@ -124,7 +124,7 @@ test('check local reports a folder that contains a kubeconfig of the inventory, 
   addCluster(env, path.join(proj, 'kube.yaml'));
   const r = await cli(['check', 'local', 'infra', 'ls'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, `REFUSED: ${HOLDS}\n`);
+  assert.equal(r.stdout, `DENIED: ${HOLDS}\n`);
 });
 
 test('check local reports the same folder refusals as start', async () => {
@@ -138,10 +138,10 @@ test('check local reports the same folder refusals as start', async () => {
   point(base);
   let r = await cli(['check', 'local', 'infra', 'ls'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, "REFUSED: folder overlaps ksproxy's own files\n");
+  assert.equal(r.stdout, "DENIED: folder overlaps ksproxy's own files\n");
   point(env.KSPROXY_STATE_DIR);
   r = await cli(['check', 'local', 'infra', 'ls'], env);
-  assert.equal(r.stdout, "REFUSED: folder overlaps ksproxy's own files\n");
+  assert.equal(r.stdout, "DENIED: folder overlaps ksproxy's own files\n");
 
   const saved = process.env.HOME;
   const home = path.join(base, 'home');
@@ -151,7 +151,7 @@ test('check local reports the same folder refusals as start', async () => {
     point(home);
     r = await cli(['check', 'local', 'infra', 'ls'], env);
     assert.equal(r.code, 1);
-    assert.equal(r.stdout, `REFUSED: folder is too broad: pick a project folder, not ${home}\n`);
+    assert.equal(r.stdout, `DENIED: folder is too broad: pick a project folder, not ${home}\n`);
   } finally {
     if (saved === undefined) delete process.env.HOME;
     else process.env.HOME = saved;
@@ -219,8 +219,8 @@ test('log shows a loc call in the standard shape', async () => {
   });
   const r = await cli(['log'], env);
   const lines = r.stdout.trim().split('\n');
-  assert.match(lines[0], /^\d\d:\d\d:\d\d loc {2}infra +ok +0\.1s +git status {2}\(rule: git status, out 4B, err 0B\)$/);
-  assert.match(lines[1], /^\d\d:\d\d:\d\d loc {2}infra +DENIED +cat \/etc\/hosts {2}\[outside the folder\]$/);
+  assert.match(lines[0], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}ok {10}0\.1s {2}git status {2}\(rule: git status, out 4B, err 0B\)$/);
+  assert.match(lines[1], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}DENIED {12}cat \/etc\/hosts {2}\[outside the folder\]$/);
   const denied = await cli(['log', '--denied'], env);
   assert.equal(denied.stdout.trim().split('\n').length, 1);
 });

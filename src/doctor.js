@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { formatLogLine, formatSaidLine, logOptionsFor } from './audit.js';
+import { logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
 import { hideSecrets } from './kinds/engines/http.js';
 import { credentialVariables } from './inventory.js';
+import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { secretSources } from './secret-sources.js';
 import { KINDS } from './kinds/index.js';
 import {
@@ -14,13 +15,13 @@ import {
   everyCredential, everySecretFile, otherInventories, usedPorts,
 } from './projects.js';
 import {
-  EVERY_RUNNING, LineStream, listenerProblem, loadProject, nameOf, notRunning, parseAddresses, readTls, runningSession,
+  EVERY_RUNNING, listenerProblem, loadProject, nameOf, notRunning, parseAddresses, readTls, runningSession,
   tokenProblem,
 } from './start-many.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import {
-  checkRouteSockets, chooseTargets, closeTarget, namesByKind, openFirstServers, openTarget, prepareTargets,
-  routesOf, stopSignals, trustCas, withoutVariables,
+  checkRouteSockets, chooseTargets, chosenNames, closeTarget, namesByKind, openFirstServers, openTarget,
+  prepareTargets, routesOf, stopSignals, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
 import { holdTunnel } from './tools.js';
@@ -43,6 +44,9 @@ const NO_CLIP = Number.MAX_SAFE_INTEGER;
 const SHOWN = ['target_warn', 'target_skipped'];
 const SIGNALS = { SIGINT: 'Ctrl-C', SIGTERM: 'terminated', SIGHUP: 'terminal closed' };
 const FATAL = ['uncaughtException', 'unhandledRejection'];
+
+// The name of a line that belongs to the whole run, not to a project: the printers give each line of a target its own name.
+const RUN = Symbol('run');
 
 const runningText = (project, pid) => `a session of project ${nameOf(project)} is running (pid ${pid}): start would stop here; see ksproxy status`;
 
@@ -125,7 +129,21 @@ export async function doctor(plan, env, host) {
   const { process: proc } = host;
   const now = host.now ?? (() => new Date());
   const limits = { checkMs: CHECK_MS, ...host.limits };
-  const label = (project) => (everyProject || plan.projects.length > 1 ? `[${nameOf(project)}] ` : '');
+  const several = everyProject || plan.projects.length > 1;
+  // One printer per project, as start makes them, and one for the lines of the whole run: the lines of every project have
+  // the same columns, from the same list of names, set when every inventory is loaded and every target chosen. The lines
+  // are never cut, so the name column has no upper width: a long name stays whole and two names that start alike stay apart.
+  const printers = new Map(plan.projects.map((project) => [project, makeLogPrinter({
+    format: DEFAULT_FORMAT, project, several, maxName: Infinity,
+  })]));
+  const runPrinter = makeLogPrinter({ format: DEFAULT_FORMAT, several, maxName: Infinity });
+  const setNames = (list) => {
+    for (const printer of [runPrinter, ...printers.values()]) printer.setNames(list);
+  };
+  const printerOf = (who) => (who === RUN ? runPrinter : printers.get(who));
+  // The name of a check: the check alone for the whole run and for one project; with several projects a check of a
+  // project is the project, a space and the check, which keeps it apart from a target of the same name.
+  const checkName = (who, check) => (who === RUN || !several ? check : `${nameOf(who)} ${check}`);
   // startMany protects the TLS key file of its listener from every local target: so does doctor, and the files of
   // --extra-ca-file as start does.
   const tlsKey = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
@@ -148,26 +166,29 @@ export async function doctor(plan, env, host) {
     wake();
   };
   let alive = true;
-  const write = (stream, text) => {
+  const write = (text) => {
     if (!alive) return;
     try {
-      stream.write(text);
+      proc.stdout.write(text);
     } catch {
       alive = false;
       requestStop('output closed');
     }
   };
-  // One line in the format of the log, with every value of hide in its message replaced by [hidden].
-  const show = (stream, entry, hide) => {
+  // One line in the format of the log, with every value of hide in its message replaced by [hidden]. who is a project, or
+  // RUN: the line of a check has the name that checkName gives for the check; a line of a target has the name that its
+  // printer builds.
+  const show = (who, entry, hide, check) => {
     const message = hideSecrets(String(entry.message), hide);
-    const format = { ...logOptionsFor(stream, env), width: NO_CLIP };
-    write(stream, `${formatLogLine({ ts: new Date().toISOString(), ...entry, message }, format)}\n`);
+    const options = { ...logOptionsFor(proc.stdout, env), width: NO_CLIP };
+    if (check !== undefined) options.name = checkName(who, check);
+    write(`${printerOf(who).line({ ts: new Date().toISOString(), ...entry, message }, options)}\n`);
   };
-  const report = (stream, ok, entry, hide) => {
+  const report = (who, ok, entry, hide, check) => {
     if (!ok) counts.failed += 1;
-    show(stream, { event: ok ? 'doctor_ok' : 'doctor_fail', ...entry }, hide);
+    show(who, { event: ok ? 'doctor_ok' : 'doctor_fail', ...entry }, hide, check);
   };
-  const precheck = (stream, check, problem, fine) => report(stream, problem === null, { target: check, message: problem ?? fine }, []);
+  const precheck = (who, check, problem, fine) => report(who, problem === null, { message: problem ?? fine }, [], check);
 
   const handlers = [
     ...Object.entries(SIGNALS).map(([name, why]) => [name, () => requestStop(why)]),
@@ -184,27 +205,27 @@ export async function doctor(plan, env, host) {
     for (const text of listen) {
       const parsed = parseAddresses([text]);
       const problem = parsed.error ?? await bindOnce(parsed.addresses[0], text);
-      precheck(proc.stdout, 'listen', problem, text);
+      precheck(RUN, 'listen', problem, text);
     }
-    if (plan.tls !== null) precheck(proc.stdout, 'tls', readTls(plan.tls).error ?? null, 'the certificate and the key work together');
-    precheck(proc.stdout, 'listener', listenerProblem(env), 'no other listener is running');
+    if (plan.tls !== null) precheck(RUN, 'tls', readTls(plan.tls).error ?? null, 'the certificate and the key work together');
+    precheck(RUN, 'listener', listenerProblem(env), 'no other listener is running');
     const { state } = tokenState(env, now());
     const fine = plan.newToken || state !== 'ok' ? 'start would make a new token' : 'the token can be used';
-    precheck(proc.stdout, 'token', tokenProblem(plan, env, now, proc.stdout.isTTY === true), fine);
+    precheck(RUN, 'token', tokenProblem(plan, env, now, proc.stdout.isTTY === true), fine);
   };
 
   // One target: opened as start opens it, with start's WARN and SKIPPED lines, then its check, OK or FAIL, then closed.
   // Every credential of the project, the target's own secrets and their hidden forms are hidden in each line, also in
   // a line the kind says through ctx.say, which goes with the other lines of the target, never clipped.
   const checkTarget = async (kind, t, {
-    stream, lookup, heldValues, ports, context, tunnel,
+    project, lookup, heldValues, ports, context, tunnel,
   }) => {
     const { env: openEnv } = context;
     let hide = heldValues;
     const lifecycle = (entry) => {
-      if (SHOWN.includes(entry.event)) show(stream, entry, hide);
+      if (SHOWN.includes(entry.event)) show(project, entry, hide);
     };
-    const say = (text) => write(stream, `${formatSaidLine({
+    const say = (text) => write(`${printerOf(project).said({
       ts: new Date().toISOString(), kind: kind.label, target: t.name, text: hideSecrets(String(text), hide),
     })}\n`);
     // The secrets are hidden from the moment they are read, before the tunnel's trial. A kind with close is closed
@@ -224,7 +245,7 @@ export async function doctor(plan, env, host) {
     if (result.skipped !== undefined) {
       // A failure of a first server names it: the text of ssh alone does not say which layer failed.
       const message = result.firstServer === undefined ? result.skipped : `the first server ${result.firstServer} failed: ${result.skipped}`;
-      report(stream, false, { kind: kind.label, target: t.name, message }, hide);
+      report(project, false, { kind: kind.label, target: t.name, message }, hide);
       return;
     }
     if (result.late) return;
@@ -239,29 +260,29 @@ export async function doctor(plan, env, host) {
     if (check !== null) {
       if (check.ok) counts.ok += 1;
       const detail = clip(hideSecrets(check.detail, hide), DETAIL_MAX);
-      report(stream, check.ok, { kind: kind.label, target: t.name, message: detail }, hide);
+      report(project, check.ok, { kind: kind.label, target: t.name, message: detail }, hide);
     }
     await closeTarget(kind, result.opened, openEnv, limits);
   };
 
-  // One project with a loaded inventory and no live session: its selection, the socket paths of start, then each
-  // selected target in a temporary state folder, removed at the end. credentials are the variables of every loaded
-  // inventory: no target gets any of them in its env. extraCas is what trustCas trusted, null without any extra CA:
-  // its bundle for psql and mysql, the default CAs of before, the system's CAs and the extra ones, is written in the
-  // session folder of the temporary folder, and goes with it. vault is the store of the run: it is read, never made.
-  const checkProject = async (project, inventory, stream, credentials, extraCas, vault) => {
+  // One project with a loaded inventory and no live session, and its selection, chosen before anything is printed: the
+  // socket paths of start, then each selected target in a temporary state folder, removed at the end. credentials are
+  // the variables of every loaded inventory: no target gets any of them in its env. extraCas is what trustCas trusted,
+  // null without any extra CA: its bundle for psql and mysql, the default CAs of before, the system's CAs and the extra
+  // ones, is written in the session folder of the temporary folder, and goes with it. vault is the store of the run: it
+  // is read, never made.
+  const checkProject = async (project, inventory, picked, credentials, extraCas, vault) => {
     const own = withProject(env, project);
     const held = new Map(credentialVariables(inventory).map((name) => [name, env[name]]));
     const heldValues = [...held.values()].filter((value) => typeof value === 'string');
-    const picked = await selectionOf(inventory, options, names, proc);
     if (picked.error !== undefined) {
-      report(stream, false, { target: 'targets', message: picked.error }, heldValues);
+      report(project, false, { message: picked.error }, heldValues, 'targets');
       return;
     }
     const { selection } = picked;
     const chosen = KINDS.flatMap((kind) => selection[kind.key].map((t) => ({ kind, t })));
     if (chosen.length === 0) {
-      report(stream, false, { target: 'targets', message: 'nothing selected' }, heldValues);
+      report(project, false, { message: 'nothing selected' }, heldValues, 'targets');
       return;
     }
     counts.total += chosen.length;
@@ -286,13 +307,13 @@ export async function doctor(plan, env, host) {
     try {
       prepareTargets(selection, bare);
     } catch (err) {
-      report(stream, false, { target: 'sockets', message: err.message }, heldValues);
+      report(project, false, { message: err.message }, heldValues, 'sockets');
     }
     // The shared connection of a first server, in the state folder that start will use: opens nothing here.
     try {
       checkRouteSockets(routes, sharedMasters(bare));
     } catch (err) {
-      report(stream, false, { target: 'sockets', message: err.message }, heldValues);
+      report(project, false, { message: err.message }, heldValues, 'sockets');
     }
     const folder = makeDoctorFolder(env, proc.pid);
     const openEnv = { ...bare, [STATE_FOLDER]: folder };
@@ -306,7 +327,7 @@ export async function doctor(plan, env, host) {
         prepared = prepareTargets(selection, openEnv);
         checkRouteSockets(routes, masters);
       } catch (err) {
-        report(stream, false, { target: 'sockets', message: err.message }, heldValues);
+        report(project, false, { message: err.message }, heldValues, 'sockets');
         return;
       }
       let firstServers = false;
@@ -329,11 +350,11 @@ export async function doctor(plan, env, host) {
           // ctx.login of a kind that logs in through the browser: the store and the terminal of the run, and no
           // browser: doctor uses a remembered login, renews it, and never makes a new one.
           login: {
-            vault, terminal, label: label(project), project: projectOf(own), browser: false, openBrowser: null,
+            vault, terminal, project: projectOf(own), browser: false, openBrowser: null,
           },
         };
         await checkTarget(kind, t, {
-          stream, lookup, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
+          project, lookup, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
         });
       }
     } finally {
@@ -346,29 +367,42 @@ export async function doctor(plan, env, host) {
   for (const [name, handler] of handlers) proc.on(name, handler);
   proc.stdout.on('error', onOutputError);
   try {
-    const streamOf = (project) => new LineStream(proc.stdout, label(project));
     let { projects } = plan;
+    const skipped = [];
     if (everyProject) {
-      const skipped = [];
       projects = notRunning(projects, env, (project, pid) => skipped.push({ project, pid }));
       if (projects.length === 0) {
-        write(proc.stdout, `${EVERY_RUNNING}: nothing to check\n`);
+        write(`${EVERY_RUNNING}: nothing to check\n`);
         return 0;
       }
-      for (const { project, pid } of skipped) {
-        show(streamOf(project), { event: 'target_skipped', target: 'session', message: `already running (pid ${pid})` }, []);
-      }
     }
-    const streams = projects.map(streamOf);
+    // Everything the lines name is read before the first line, so that every line has the width of the longest name:
+    // the inventories, the sessions and the targets of the projects that will be checked. The names of the checks of the
+    // whole run are never longer than the smallest width, and the checks `session`, `targets` and `sockets` of a project
+    // never longer than its check `inventory`, so they do not count.
+    const loaded = projects.map((project) => loadProject(project, env));
+    const sessions = projects.map((project) => runningSession(project, env));
+    const picks = [];
+    for (const [i, { inventory }] of loaded.entries()) {
+      picks.push(inventory !== undefined && sessions[i] === null ? await selectionOf(inventory, options, names, proc) : null);
+    }
+    setNames([
+      ...skipped.map(({ project }) => ({ name: checkName(project, 'session') })),
+      ...projects.flatMap((project, i) => [
+        { name: checkName(project, 'inventory') },
+        ...(picks[i]?.selection === undefined ? [] : chosenNames(project, picks[i].selection)),
+      ]),
+    ]);
+    for (const { project, pid } of skipped) {
+      show(project, { event: 'target_skipped', message: `already running (pid ${pid})` }, [], 'session');
+    }
     const inventories = projects.map((project, i) => {
-      const loaded = loadProject(project, env);
-      precheck(streams[i], 'inventory', loaded.error ?? null, `loaded ${inventoryPath(withProject(env, project))}`);
-      return loaded.inventory ?? null;
+      precheck(project, 'inventory', loaded[i].error ?? null, `loaded ${inventoryPath(withProject(env, project))}`);
+      return loaded[i].inventory ?? null;
     });
     const live = projects.map((project, i) => {
-      const session = runningSession(project, env);
-      precheck(streams[i], 'session', session === null ? null : runningText(project, session.pid), 'no session is running');
-      return session !== null;
+      precheck(project, 'session', sessions[i] === null ? null : runningText(project, sessions[i].pid), 'no session is running');
+      return sessions[i] !== null;
     });
     const loadedInventories = inventories.filter((inventory) => inventory !== null);
     const credentials = loadedInventories.flatMap(credentialVariables);
@@ -388,19 +422,19 @@ export async function doctor(plan, env, host) {
       // expired: the CAs were set, so every target is still checked, and the FAIL alone makes doctor give 1.
       const text = lines.join('; ');
       const expired = trusted.error === undefined && trusted.result.certificates.some((certificate) => hasExpired(certificate, at));
-      precheck(proc.stdout, 'extra CAs', trusted.error ?? (expired ? text : null), text);
+      precheck(RUN, 'extra CAs', trusted.error ?? (expired ? text : null), text);
     }
     // What a killed doctor left, before anything opens: its proxies and ssh masters are stopped, its folder removed.
-    for (const line of await reapDoctorFolders(withoutVariables(env, credentials), proc.pid)) precheck(proc.stdout, 'leftovers', null, line);
+    for (const line of await reapDoctorFolders(withoutVariables(env, credentials), proc.pid)) precheck(RUN, 'leftovers', null, line);
     if (listen.length > 0) await checkListener();
     for (const [i, project] of projects.entries()) {
       if (stopping) break;
       if (inventories[i] !== null && !live[i] && trusted.error === undefined) {
-        await checkProject(project, inventories[i], streams[i], credentials, trusted.result, vault);
+        await checkProject(project, inventories[i], picks[i], credentials, trusted.result, vault);
       }
     }
-    if (stopping) report(proc.stdout, false, { target: 'doctor', message: `stopped: ${reason}` }, []);
-    write(proc.stdout, `${counts.ok} of ${counts.total} targets OK\n`);
+    if (stopping) report(RUN, false, { message: `stopped: ${reason}` }, [], 'doctor');
+    write(`${counts.ok} of ${counts.total} targets OK\n`);
     return counts.failed === 0 ? 0 : 1;
   } finally {
     for (const [name, handler] of handlers) proc.off(name, handler);

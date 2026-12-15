@@ -255,13 +255,13 @@ test('a local folder that holds an extra CA file of the inventory or of the flag
   nameCas(w, [inside]);
   const run = launch(w, { local: ['infra'] }, { tlsModule: fakeTls() });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escaped(HOLDS)}\\n`));
+  assert.match(run.proc.stderr.text, new RegExp(`loc {3}infra +SKIPPED +${escaped(HOLDS)}\\n`));
   assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
 
   nameCas(w, undefined);
   const flagged = startCli(['--local', 'infra', `--extra-ca-file=${inside}`], w, { tlsModule: fakeTls() });
   assert.equal(await flagged.done, 1);
-  assert.match(flagged.proc.stderr.text, new RegExp(`loc {2}infra +SKIPPED +${escaped(HOLDS)}\\n`));
+  assert.match(flagged.proc.stderr.text, new RegExp(`loc {3}infra +SKIPPED +${escaped(HOLDS)}\\n`));
 });
 
 // Two projects, shop and ops, each with a local folder infra of its own, in the world given.

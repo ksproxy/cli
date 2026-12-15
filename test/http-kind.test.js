@@ -10,7 +10,7 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, toolDefinitions } from '../src/tools.js';
 import { handleMessage } from '../src/mcp.js';
 import { agentMdText } from '../src/agent-md.js';
-import { formatLogLine } from '../src/audit.js';
+import { logLine } from './log-line.js';
 import { main } from '../src/cli.js';
 import { askCall } from '../src/broker.js';
 import {
@@ -294,14 +294,14 @@ test('the audit keeps the method, the path and whether a body was sent, and the 
   assert.equal(detailText({ method: 'GET', path: '/q', body: false }), 'GET /q');
   assert.equal(detailText({ method: null, path: '/q' }), '(invalid)');
   assert.equal(detailText({ method: 'GET' }), '(invalid)');
-  const line = formatLogLine({
+  const line = logLine({
     ts: '2026-11-21T09:00:00.000Z', event: 'call', tool: 'http_request', kind: 'http', target: 'g1', request: { method: 'POST', path: '/api/ds/query', body: true }, decision: 'refused', short: 'not on allowlist',
   });
   assert.match(line, /http +g1 +DENIED +POST \/api\/ds\/query \+body {2}\[not on allowlist\]/);
-  assert.match(formatLogLine({
+  assert.match(logLine({
     ts: '2026-11-21T09:00:00.000Z', event: 'call', tool: 'http_request', kind: 'http', target: 'g1', request: null, decision: 'refused', short: 'invalid arguments',
   }), /\(invalid\) {2}\[invalid arguments\]/);
-  assert.match(formatLogLine({
+  assert.match(logLine({
     ts: '2026-11-21T09:00:00.000Z', event: 'call', tool: 'ssh_exec', kind: 'ssh', target: 'w', command: { x: 1 }, decision: 'refused', short: 's',
   }), /\(invalid\) {2}\[s\]/);
 });
@@ -311,10 +311,10 @@ test('ksproxy check http takes the method, the path and +body as words', async (
   const check = (...words) => cli(['check', 'http', 'g1', ...words], world.env);
   assert.deepEqual(await check('GET', '/api/search'), { code: 0, stdout: 'ALLOWED by rule: GET /api/search\n', stderr: '' });
   assert.deepEqual(await check('POST', '/api/ds/query', '+body'), { code: 0, stdout: 'ALLOWED by rule: POST /api/ds/query +body\n', stderr: '' });
-  assert.equal((await check('POST', '/api/ds/query')).stdout, `REFUSED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
-  assert.equal((await check('GET', '/x', 'more')).stdout, 'REFUSED: body must be a JSON object or array\n');
-  assert.equal((await check('GET', '//evil')).stdout, 'REFUSED: path may not contain an empty segment: no "//" and no "/" at the end\n');
-  assert.equal((await check('GET')).stdout, 'REFUSED: path must be a string\n');
+  assert.equal((await check('POST', '/api/ds/query')).stdout, `DENIED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
+  assert.equal((await check('GET', '/x', 'more')).stdout, 'DENIED: body must be a JSON object or array\n');
+  assert.equal((await check('GET', '//evil')).stdout, 'DENIED: path may not contain an empty segment: no "//" and no "/" at the end\n');
+  assert.equal((await check('GET')).stdout, 'DENIED: path must be a string\n');
   assert.deepEqual(httpKind.checkInput(['GET', '/x']), { method: 'GET', path: '/x' });
 });
 

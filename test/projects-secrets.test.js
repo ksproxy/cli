@@ -46,7 +46,7 @@ const web1 = { name: 'web1', host: 'web1.example.com', allow: ['uptime'] };
 const local = (name, cwd) => ({ name, cwd, allow: ['cat *', 'cat deploy/ops-agent.yaml'] });
 const kafka = (w) => ({ name: 'events', bootstrap: 'kafka1.example:9093', clientConfig: w.clientFile, allow: ['topics --list'] });
 const skippedLines = (run) => run.proc.stderr.text.split('\n').filter((line) => /SKIPPED/.test(line))
-  .map((line) => line.replace(/^\S+ /, '').replace(/ +/g, ' '));
+  .map((line) => line.replace(/^\S+ +/, '').replace(/ +/g, ' '));
 
 async function check(w, args) {
   const proc = fakeProcess();
@@ -68,7 +68,7 @@ test('a local target never opens on a folder that holds a file another inventory
   assert.ok(!refused.text.includes('OPS-MADE-UP-TOKEN'), refused.text);
   assert.equal(await stopWith(shop), 0);
   const checked = await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'deploy/ops-agent.yaml']);
-  assert.deepEqual(checked, { code: 1, out: `REFUSED: ${HOLDS}\n`, err: '' });
+  assert.deepEqual(checked, { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' });
 
   // The Kafka client file of the default inventory alone keeps the folder closed too.
   writeInventory(w, 'ops', { ssh: [web1] });
@@ -84,7 +84,7 @@ test('a local target never opens on a folder that holds a file another inventory
   await ready(own);
   assert.deepEqual(skippedLines(own), [`loc infra SKIPPED ${HOLDS}`]);
   assert.equal(await stopWith(own), 0);
-  assert.equal((await check(w, ['local', 'infra', 'cat', 'deploy/client.properties'])).out, `REFUSED: ${HOLDS}\n`);
+  assert.equal((await check(w, ['local', 'infra', 'cat', 'deploy/client.properties'])).out, `DENIED: ${HOLDS}\n`);
 });
 
 test('the session of a local target records the files that every inventory file names, so a call can never reach them', async () => {
@@ -120,7 +120,7 @@ test('another inventory file that cannot be read or is not JSON skips every loca
     await ready(shop);
     assert.deepEqual(skippedLines(shop), [`loc infra SKIPPED ${message}`, `loc docs SKIPPED ${message}`], problem);
     assert.equal(await stopWith(shop), 0);
-    assert.deepEqual(await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `REFUSED: ${message}\n`, err: '' });
+    assert.deepEqual(await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `DENIED: ${message}\n`, err: '' });
     // A kind that does not protect files is checked as before.
     assert.equal((await check(w, ['--project', 'shop', 'ssh', 'web1', 'uptime'])).out, 'ALLOWED by rule: uptime\n');
   }
@@ -184,7 +184,7 @@ test('ksproxy check refuses a local folder that holds an extra CA file of this i
   const w = await world();
   const caFile = path.join(w.repo, 'deploy', 'proxy-root.pem');
   fs.writeFileSync(caFile, 'a made-up CA file\n');
-  const refused = { code: 1, out: `REFUSED: ${HOLDS}\n`, err: '' };
+  const refused = { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' };
   const call = ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt'];
   writeInventory(w, 'shop', { local: [local('infra', w.repo)], extraCaFiles: [caFile] });
   assert.deepEqual(await check(w, call), refused);

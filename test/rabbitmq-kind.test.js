@@ -234,9 +234,9 @@ test('ksproxy check rabbitmq runs the fixed refusals before the rules', async ()
   assert.deepEqual(await check('GET', '/api/nodes'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const publish = await check('POST', '/api/exchanges/v/e/publish', '+body');
   assert.equal(publish.code, 1);
-  assert.equal(publish.stdout, 'REFUSED: publishing a message is not allowed here: no rule of this target matches this request and names it\n');
-  assert.equal((await check('GET', '/metrics')).stdout, 'REFUSED: a path that does not start with /api is not allowed here: the rule * /... matches this request and does not name it\n');
-  assert.equal((await check('DELETE', '/api/queues/v/q/contents')).stdout, 'REFUSED: purging a queue is not allowed here: the rule * /... matches this request and does not name it\n');
+  assert.equal(publish.stdout, 'DENIED: publishing a message is not allowed here: no rule of this target matches this request and names it\n');
+  assert.equal((await check('GET', '/metrics')).stdout, 'DENIED: a path that does not start with /api is not allowed here: the rule * /... matches this request and does not name it\n');
+  assert.equal((await check('DELETE', '/api/queues/v/q/contents')).stdout, 'DENIED: purging a queue is not allowed here: the rule * /... matches this request and does not name it\n');
   const usage = await cli(['--help'], {});
   assert.ok(usage.stdout.includes('[--mq a,b]'), usage.stdout);
 });

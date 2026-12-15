@@ -200,10 +200,10 @@ test('a reconnect runs the check again: ok gives UP, a failure SKIPPED with the 
   await stopWith(run);
 });
 
-const LINE = /^(?:\[([a-z0-9_-]+)\] )?\d\d:\d\d:\d\d (\S+) +(\S+) +(OK|FAIL|WARN|SKIPPED) +(.*)$/;
+const LINE = /^\d\d:\d\d:\d\d {2}(\S+) +(\S+) +(OK|FAIL|WARN|SKIPPED) +(.*)$/;
 const brief = (text) => text.split('\n').filter((line) => line !== '').map((line) => {
   const m = LINE.exec(line);
-  return m === null ? line : `${m[2]} ${m[3]} ${m[4]} ${m[5]}`;
+  return m === null ? line : `${m[1]} ${m[2]} ${m[3]} ${m[4]}`;
 });
 
 test('doctor runs the check of init when it opens a target: FAIL with the reason, OK when it passes', LIMIT, async () => {

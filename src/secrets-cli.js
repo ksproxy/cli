@@ -1,21 +1,41 @@
 import { NAME_RE, checkSecretVariable, isObject } from './checks.js';
 import { PROJECT_RE } from './paths.js';
+import { SECRET_MAX_BYTES } from './secret-command.js';
 import { TOKEN_TEXT } from './kinds/mcp/browser-login.js';
 import { LOGIN_LIMITS, withLoginLock } from './kinds/mcp/login.js';
 import {
   NOT_HTTP, UNUSABLE, askJson, loginUrlProblem, resourceOf,
 } from './kinds/mcp/oauth-http.js';
 
-// ksproxy secrets, ksproxy secrets set NAME and ksproxy secrets forget NAME: what the store remembers, for the owner's
-// terminal only. It lists names and dates and never a value. A browser login is listed as login PROJECT/TARGET and is
-// forgotten with that name, after its server is told that it is over. A value is typed hidden and is never a word of the
-// command line, never shown, never in an error text.
+// ksproxy secrets, ksproxy secrets set NAME [VALUE] and ksproxy secrets forget NAME: what the store remembers, for
+// the owner's terminal only. It lists names, dates and a hint of each value (hintOf), never a token of a login and
+// never more of a value than its hint. A browser login is listed as login PROJECT/TARGET and is forgotten with that
+// name, after its server is told that it is over. A value is typed hidden, or it is the one word after the name on the
+// command line, which is then in the shell history and in the list of running programs. Either way only its hint is
+// shown, and no part of it is in an error text, except that a value swapped with the name, which is itself a well
+// formed name, is taken for the name.
 
-export const SECRETS_USAGE = 'usage: ksproxy secrets [set NAME | forget NAME]; the store serves every project, so it takes no --project';
+export const SECRETS_USAGE = 'usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project';
 export const NOTHING_REMEMBERED = 'nothing is remembered';
 export const NOTHING_CHANGED = 'nothing changed';
 export const TOO_LONG = 'the value is longer than 64 KiB; nothing changed';
-export const NEEDS_TERMINAL = 'ksproxy secrets set needs a terminal: the value is typed, hidden';
+export const NEEDS_TERMINAL = 'ksproxy secrets set needs a terminal';
+export const EMPTY_VALUE = 'the value is empty; nothing changed';
+
+// The shortest value whose hint shows characters of it: three of twelve are at most a quarter.
+export const HINT_MIN = 12;
+// A letter, number, punctuation or symbol, but not one that is drawn as nothing (the Hangul fillers, the blank braille sign).
+const VISIBLE_RE = /^(?![\p{Default_Ignorable_Code_Point}\u2800])[\p{L}\p{N}\p{P}\p{S}]$/u;
+
+// The hint of a value, for the owner's terminal: its first two characters, *** and its last one, or *** alone for a
+// value of fewer than HINT_MIN characters (or one that is not a text). *** never tells the length. A character that is
+// not a visible one is a ?, so that the hint cannot change the terminal. Characters are code points.
+export function hintOf(value) {
+  const chars = typeof value === 'string' ? Array.from(value) : [];
+  if (chars.length < HINT_MIN) return '***';
+  const [first, second, last] = [chars[0], chars[1], chars.at(-1)].map((char) => (VISIBLE_RE.test(char) ? char : '?'));
+  return `${first}${second}***${last}`;
+}
 
 // The day of the time written, as toISOString gives it, in the local time of this machine: YYYY-MM-DD.
 function localDay(written) {
@@ -36,9 +56,9 @@ function loginLine(item) {
 }
 
 // The lines of the list: each remembered login with its address, then each remembered secret by name (list sorts by
-// type, then name), with the local day it was written, then the damaged files, which go to stderr and give exit 1. An
-// item of another type is passed over and not counted.
-async function listCommand(ctx, vault) {
+// type, then name), with its hint (only when hints is true: stdout is a terminal) and the local day it was written, then the damaged files, which go to stderr and give
+// exit 1. An item of another type is passed over and not counted.
+async function listCommand(ctx, vault, hints) {
   const got = await vault.list();
   if (got.error) {
     ctx.err(got.error);
@@ -46,18 +66,42 @@ async function listCommand(ctx, vault) {
   }
   const shown = got.items.filter((item) => item.type === 'login' || item.type === 'secret');
   if (shown.length === 0) ctx.out(NOTHING_REMEMBERED);
-  for (const item of shown) ctx.out(item.type === 'login' ? loginLine(item) : `secret ${item.name}, remembered ${localDay(item.written)}`);
+  for (const item of shown) ctx.out(item.type === 'login' ? loginLine(item) : `secret ${item.name}, ${hints ? `${hintOf(item.value)}, ` : ''}remembered ${localDay(item.written)}`);
   for (const file of got.damaged) ctx.err(`a damaged entry: vault/${file}`);
   return got.damaged.length === 0 ? 0 : 1;
 }
 
-// One typed value for name: with no terminal nothing is touched; an existing store is opened first; then the value is
-// asked, hidden, inside the terminal lock, and written after the lock is let go, since the store's own unlock takes the lock.
-async function setCommand(name, ctx, { terminal, vault }) {
+// The write of one value and its two texts: the store's error, or remembered NAME, HINT.
+async function remember(name, value, ctx, vault) {
+  const written = await vault.write('secret', name, value);
+  if (written.error) {
+    ctx.err(written.error);
+    return 1;
+  }
+  ctx.err(`remembered ${name}, ${hintOf(value)}`);
+  return 0;
+}
+
+// The value of the command line as it was given, refused when it is empty or longer than 64 KiB, before the store is touched.
+async function setGiven(name, value, ctx, vault) {
+  const problem = value === '' ? EMPTY_VALUE : Buffer.byteLength(value) > SECRET_MAX_BYTES && TOO_LONG;
+  if (problem) {
+    ctx.err(problem);
+    return 1;
+  }
+  return remember(name, value, ctx, vault);
+}
+
+// One value for name. With no terminal nothing is touched, also when the value is given: the command is for the owner.
+// A value given on the command line is written as it is (setGiven). Else an existing store is opened first, then the
+// value is asked, hidden, inside the terminal lock, and written after the lock is let go, since the store's own unlock
+// takes the lock.
+async function setCommand(name, value, ctx, { terminal, vault }) {
   if (!terminal.canAsk) {
     ctx.err(NEEDS_TERMINAL);
     return 1;
   }
+  if (value !== undefined) return setGiven(name, value, ctx, vault);
   if (vault.exists()) {
     // Open the store first, so that a locked store does not throw away a typed value.
     const opened = await vault.list();
@@ -76,13 +120,7 @@ async function setCommand(name, ctx, { terminal, vault }) {
     ctx.err(NOTHING_CHANGED);
     return 0;
   }
-  const written = await vault.write('secret', name, answer.value);
-  if (written.error) {
-    ctx.err(written.error);
-    return 1;
-  }
-  ctx.err(`remembered ${name}`);
-  return 0;
+  return remember(name, answer.value, ctx, vault);
 }
 
 // The removal of one remembered value. The store is never made for it.
@@ -166,16 +204,17 @@ async function forgetLogin(name, ctx, { vault, fetchImpl, lockLimits }) {
 }
 
 // args are the words after secrets. ctx has out, err and usage(message), which prints the message and the usage text and
-// gives 2. Resolves with the exit code. For set and forget the name is checked first, before the store is touched. The
-// first word of the text of a malformed name is the word NAME, never the name that was given, since a mistyped value
-// or a control sequence could stand there.
+// gives 2. Resolves with the exit code. Set takes a name and at most one word more, its value; forget takes the name
+// alone. The name is checked first, before the store is touched. The first word of the text of a malformed name is the
+// word NAME, never the name that was given, since a mistyped value or a control sequence could stand there; the value
+// is in no text but its hint after a write, except a swapped value that is a well formed name (see the top of the file).
 export async function secretsCommand(args, ctx, {
-  terminal, vault, fetchImpl = fetch, lockLimits = LOGIN_LIMITS,
+  terminal, vault, fetchImpl = fetch, lockLimits = LOGIN_LIMITS, hints = false,
 }) {
   const [word, name, ...more] = args;
-  const form = args.length === 0 ? 'list' : (['set', 'forget'].includes(word) && name !== undefined && more.length === 0 && word);
+  const form = args.length === 0 ? 'list' : (['set', 'forget'].includes(word) && name !== undefined && more.length <= (word === 'set' ? 1 : 0) && word);
   if (!form) return ctx.usage(SECRETS_USAGE);
-  if (form === 'list') return listCommand(ctx, vault);
+  if (form === 'list') return listCommand(ctx, vault, hints);
   // One slash makes the name of a login, PROJECT/TARGET, when both parts follow their rules.
   const [project, target, ...rest] = name.split('/');
   if (form === 'forget' && rest.length === 0 && PROJECT_RE.test(project) && NAME_RE.test(target ?? '')) {
@@ -189,5 +228,5 @@ export async function secretsCommand(args, ctx, {
     return ctx.usage(err.message);
   }
   if (form === 'forget') return forgetCommand(name, ctx, { vault });
-  return setCommand(name, ctx, { terminal, vault });
+  return setCommand(name, more[0], ctx, { terminal, vault });
 }

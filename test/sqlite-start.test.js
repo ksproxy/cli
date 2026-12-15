@@ -137,8 +137,8 @@ test('block: a blocked statement stops in a call here and on a server and in ksp
     // The last warning line: allow[2] is a wide pattern on both targets.
     return [code, proc.stdout.text.trim(), proc.stderr.text.trim().split('\n').at(-1)];
   };
-  assert.deepEqual(await check('here', 'delete from orders'), [1, `REFUSED: ${blockedText(0)}`, 'WARNING: sqlite "here": allow[3]: this rule never allows anything: block[0] blocks every command it matches']);
-  assert.deepEqual(await check('there', "select 'secret'"), [1, `REFUSED: ${blockedText(1)}`, `WARNING: sqlite "there": block[2]: ${CAPITALS_WARNING}`]);
+  assert.deepEqual(await check('here', 'delete from orders'), [1, `DENIED: ${blockedText(0)}`, 'WARNING: sqlite "here": allow[3]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(await check('there', "select 'secret'"), [1, `DENIED: ${blockedText(1)}`, `WARNING: sqlite "there": block[2]: ${CAPITALS_WARNING}`]);
   assert.deepEqual((await check('there', 'select 1')).slice(0, 2), [0, 'ALLOWED by rule: select 1']);
   const run = launch(w, { all: true });
   await ready(run);

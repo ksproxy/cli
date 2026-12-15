@@ -253,11 +253,11 @@ footer li { margin: 0; }
   <h2 id="log">You see everything</h2>
   <p><code>ksproxy start</code> prints one line per call. <code>ksproxy log</code> shows the same lines later, and every call is kept in an audit file.</p>
   <div class="codeblock">
-    <pre tabindex="0"><code>12:18:41 ssh  web1       UP
-12:19:19 ssh  web1       ok       0.1s   uptime
-12:19:20 ssh  web1       DENIED          cat /etc/shadow  [not on allowlist]
-12:19:23 kube lab        DENIED          get secrets -A  [secret resource]
-12:41:01 --   session    CLOSED          3 calls: 1 ok, 0 failed, 2 denied</code></pre>
+    <pre tabindex="0"><code>12:18:41  ssh   web1        UP
+12:19:19  ssh   web1        ok          0.1s  uptime
+12:19:20  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]
+12:19:23  kube  lab         DENIED            get secrets -A  [secret resource]
+12:41:01  --    session     CLOSED            3 calls: 1 ok, 0 failed, 2 denied</code></pre>
   </div>
 </section>
 

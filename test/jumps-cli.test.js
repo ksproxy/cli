@@ -52,11 +52,11 @@ test('check on a target without jumps prints only the rule', async () => {
 test('check refuses a command that matches no rule', async () => {
   const { code, stdout } = await runCli(['reboot']);
   assert.equal(code, 1);
-  assert.equal(stdout, 'REFUSED: not on the allowlist for this target. Allowed: uptime; systemctl status *');
+  assert.equal(stdout, 'DENIED: not on the allowlist for this target. Allowed: uptime; systemctl status *');
 });
 
 test('check refuses a word that starts with "="', async () => {
   const { code, stdout } = await runCli(['systemctl', 'status', '=ls']);
   assert.equal(code, 1);
-  assert.equal(stdout, 'REFUSED: a word may not start with "=" or contain "==" or ":=" on a target with jumps');
+  assert.equal(stdout, 'DENIED: a word may not start with "=" or contain "==" or ":=" on a target with jumps');
 });

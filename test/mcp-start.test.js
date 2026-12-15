@@ -87,7 +87,7 @@ test('a full call through start in each era: the tools exported, the call audite
   const err = run.proc.stderr.text;
   const opening = err.split('\n').find((line) => /mcp +jm +OPENING /.test(line));
   assert.equal(opening.replace(/^.* OPENING +/, ''), `${shownCommand(modern, 120)}, 1 variable`);
-  assert.match(err, /mcp +jm {25}3 tools listed, 2 exported\n.*mcp +jm +UP/s);
+  assert.match(err, /mcp +jm {28}3 tools listed, 2 exported\n.*mcp +jm +UP/s);
   assert.match(err, /mcp +jl +WARN +allow\[1\]: the MCP server does not list the tool missing\n/);
 
   assert.deepEqual(await call(world, 'jm', 'get_issue', { issue_key: 'SHOP-1' }), {
@@ -158,7 +158,7 @@ test('a remote server through start in each era: the token sent in a header only
     const run = start(world);
     await ready(run);
     assert.match(run.proc.stderr.text, /mcp +rm +OPENING +http:\/\/127\.0\.0\.1:\d+\/mcp, token from MCP_TEST_TOKEN\n/);
-    assert.match(run.proc.stderr.text, /mcp +rl {25}3 tools listed, 1 exported\n/);
+    assert.match(run.proc.stderr.text, /mcp +rl {28}3 tools listed, 1 exported\n/);
     for (const name of ['rm', 'rl']) {
       assert.deepEqual(await call(world, name, 'get_issue', { issue_key: 'SHOP-1' }), {
         text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -347,7 +347,7 @@ test('mcp-tools.json with 500 tools: at most 200 a target, the rule order, safe 
     assert.equal(definition.inputSchema.properties.key.description, 'k');
   }
   assert.ok(!file.includes(SECRET));
-  assert.match(run.proc.stderr.text, /mcp +big {24}500 tools listed, 200 exported\n/);
+  assert.match(run.proc.stderr.text, /mcp +big {27}500 tools listed, 200 exported\n/);
   assert.match(run.proc.stderr.text, /mcp +big +WARN +60 more tools that the rules name are not exported: a target exports at most 200\n/);
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
@@ -394,8 +394,8 @@ test('a hostile server never stops start or another target, and its secret reach
     text: 'exit code: 1\n--- stderr ---\nthe MCP server stopped (exit 5)', isError: true,
   });
   await waitFor(() => /mcp +bad +DOWN +the MCP server stopped \(exit 5\)\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
-  assert.match(run.proc.stderr.text, /mcp +bad {24}the MCP server stopped \(exit 5\); the target is down\n/);
-  assert.match(run.proc.stderr.text, /mcp +bad {24}stderr: noise noise .*\n/);
+  assert.match(run.proc.stderr.text, /mcp +bad {27}the MCP server stopped \(exit 5\); the target is down\n/);
+  assert.match(run.proc.stderr.text, /mcp +bad {27}stderr: noise noise .*\n/);
   assert.match(run.proc.stderr.text, /stderr: \[hidden\]\n/);
   assert.deepEqual(await call(world, 'good', 'get_issue', { issue_key: 'A-1' }), fine);
   assert.deepEqual(await call(world, 'bad', 'get_issue', { issue_key: 'A-1' }), {
@@ -461,9 +461,9 @@ test('check: the kind word mcp, a tool and its arguments, from the rules alone',
   });
   const refused = await check(['mcp', 'jira', 'delete_issue']);
   assert.equal(refused.code, 1);
-  assert.match(refused.out, /^REFUSED: no rule allows delete_issue\. Allowed: /);
-  assert.equal((await check(['mcp', 'jira', 'get_issue', 'not', 'json'])).out, 'REFUSED: arguments must be a JSON object\n');
-  assert.equal((await check(['mcp', 'jira', 'get_issue', '{"cloudId":"c2"}'])).out, 'REFUSED: the argument cloudId is fixed to "c1" for this target; leave it out\n');
+  assert.match(refused.out, /^DENIED: no rule allows delete_issue\. Allowed: /);
+  assert.equal((await check(['mcp', 'jira', 'get_issue', 'not', 'json'])).out, 'DENIED: arguments must be a JSON object\n');
+  assert.equal((await check(['mcp', 'jira', 'get_issue', '{"cloudId":"c2"}'])).out, 'DENIED: the argument cloudId is fixed to "c1" for this target; leave it out\n');
   assert.equal((await check(['mcp', 'nope', 'get_issue'])).err, 'unknown mcp target "nope"; known: jira\n');
   const usage = await check(['mcp', 'jira']);
   assert.equal(usage.code, 2);
@@ -483,21 +483,21 @@ test('block through start and check: a blocked call is refused and never sent, a
     return { code, out: proc.stdout.text, err: proc.stderr.text };
   };
   const dead = 'WARNING: mcp "jm": allow[1]: this rule never allows anything: block[0] blocks every call it matches\n';
-  assert.deepEqual(await check(['mcp', 'jm', 'delete_issue']), { code: 1, out: 'REFUSED: blocked for this target by the rule block[0]: delete_issue\n', err: dead });
+  assert.deepEqual(await check(['mcp', 'jm', 'delete_issue']), { code: 1, out: 'DENIED: blocked for this target by the rule block[0]: delete_issue\n', err: dead });
   assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":"SHOP-9"}']), {
-    code: 1, out: 'REFUSED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
+    code: 1, out: 'DENIED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
   });
   assert.equal((await check(['mcp', 'jm', 'get_issue'])).out, 'ALLOWED by rule: get_issue\n');
   // A number that JSON cannot hold, such as 1e999, reaches the session as null, which counts as matching: check judges the
   // arguments after the same JSON round trip, so it says what the session says.
   assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":1e999}']), {
-    code: 1, out: 'REFUSED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
+    code: 1, out: 'DENIED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
   });
 
   const run = start(world);
   await ready(run);
   assert.match(run.proc.stderr.text, /mcp +jm +WARN +allow\[1\]: this rule never allows anything: block\[0\] blocks every call it matches\n/);
-  assert.match(run.proc.stderr.text, /mcp +jm {25}3 tools listed, 2 exported\n/);
+  assert.match(run.proc.stderr.text, /mcp +jm {28}3 tools listed, 2 exported\n/);
   assert.deepEqual(await call(world, 'jm', 'delete_issue', { issue_key: 'SHOP-1' }), {
     text: 'REFUSED (mcp jm): blocked for this target by the rule block[0]: delete_issue', isError: true,
   });
@@ -532,11 +532,11 @@ test('doctor: a local server lists its tools and reports what is exported, never
   const code = await main(['doctor', '--all'], world.env, { process: proc });
   const out = proc.stdout.text;
   assert.equal(code, 1, out);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  jira {23}3 tools listed, 2 exported$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  jira +OK +3 tools listed, 2 exported; the credential is checked only by a call$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  broken {21}the MCP server failed: the MCP server stopped \(exit 3\)$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  broken {21}stderr: bad \[hidden\]$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  broken +FAIL +the MCP server failed; its last lines are in the start terminal$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {26}3 tools listed, 2 exported$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {8}OK {16}3 tools listed, 2 exported; the credential is checked only by a call$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}the MCP server failed: the MCP server stopped \(exit 3\)$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}stderr: bad \[hidden\]$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {6}FAIL {14}the MCP server failed; its last lines are in the start terminal$/m);
   assert.ok(!proc.stdout.text.includes(SECRET));
   assert.deepEqual(received(server.record, 'tools/call'), []);
 });

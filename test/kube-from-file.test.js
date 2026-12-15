@@ -326,12 +326,12 @@ test('ksproxy check --kube decides --from-file as a session does, with and witho
     let r = await check(['kube', name, 'create', 'configmap', 'web-config', `--from-file=${file()}`], checkEnv);
     assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: create configmap ...\n', stderr: '' }, name);
     r = await check(['kube', name, 'create', 'configmap', 'web-config', `--from-file=${path.join(base, 'outside.txt')}`], checkEnv);
-    assert.deepEqual(r, { code: 1, stdout: `REFUSED: ${OUTSIDE.reason}\n`, stderr: '' }, name);
+    assert.deepEqual(r, { code: 1, stdout: `DENIED: ${OUTSIDE.reason}\n`, stderr: '' }, name);
     r = await check(['kube', name, 'get', 'pods', '-n', 'shop'], checkEnv);
     assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: get ...\n', stderr: '' }, name);
   }
   let r = await check(['kube', 'lab-plain', 'create', 'configmap', 'web-config', `--from-file=${file()}`], checkEnv);
-  assert.deepEqual(r, { code: 1, stdout: `REFUSED: ${NO_ROOTS.reason}\n`, stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: `DENIED: ${NO_ROOTS.reason}\n`, stderr: '' });
   r = await check(['kube', 'lab-plain', 'get', 'pods'], checkEnv);
   assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: get ...\n', stderr: '' });
 
@@ -339,11 +339,11 @@ test('ksproxy check --kube decides --from-file as a session does, with and witho
   fs.mkdirSync(path.join(dir, 'cfg', 'projects'));
   fs.writeFileSync(path.join(dir, 'cfg', 'projects', 'ops.json'), '{ not json');
   r = await check(['kube', 'lab', 'create', 'configmap', 'web-config', `--from-file=${file()}`], checkEnv);
-  assert.deepEqual(r, { code: 1, stdout: `REFUSED: ${UNKNOWN.reason}\n`, stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: `DENIED: ${UNKNOWN.reason}\n`, stderr: '' });
   r = await check(['kube', 'lab', 'get', 'pods'], checkEnv);
   assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: get ...\n', stderr: '' });
   r = await check(['kube', 'lab-plain', 'get', 'secrets'], checkEnv);
-  assert.deepEqual(r, { code: 1, stdout: 'REFUSED: a secret resource is not allowed here: no rule of this target names it\n', stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: 'DENIED: a secret resource is not allowed here: no rule of this target names it\n', stderr: '' });
 });
 
 test('a comma or a double quote in a --from-file value is refused before its form, and a relative path or a ".." part after it', () => {
@@ -392,7 +392,7 @@ test('the two inputs of the review are refused at the gate and by ksproxy check,
   });
   for (const [args, expected] of [[commaInput, COMMA], [keyInput, COMMA], [linkInput, NOT_ABSOLUTE]]) {
     const r = await check(['kube', 'lab', ...args], checkEnv);
-    assert.deepEqual(r, { code: 1, stdout: `REFUSED: ${expected.reason}\n`, stderr: '' }, args[3]);
+    assert.deepEqual(r, { code: 1, stdout: `DENIED: ${expected.reason}\n`, stderr: '' }, args[3]);
   }
   const r = await check(['kube', 'lab', 'create', 'configmap', 'x', `--from-file=${path.join(inRoot, 'data')}`], checkEnv);
   assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: any\n', stderr: '' });
@@ -415,5 +415,5 @@ test('ksproxy check kube allows a file under a root named .kube inside another r
     assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: create configmap ...\n', stderr: '' }, name);
   }
   const r = await check(['kube', 'outer-only', 'create', 'configmap', 'x', `--from-file=${path.join(inner, 'conf.txt')}`], checkEnv);
-  assert.deepEqual(r, { code: 1, stdout: 'REFUSED: --from-file is refused: .kube looks like a file that holds secrets\n', stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: 'DENIED: --from-file is refused: .kube looks like a file that holds secrets\n', stderr: '' });
 });

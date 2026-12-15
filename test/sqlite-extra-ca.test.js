@@ -129,8 +129,8 @@ test('check: a file here gets the guard of start, a file on a server none, as st
     return [code, proc.stdout.text.trim()];
   };
   // A file here: the files of the inventory are off limits, as at start; ksproxy check has no --extra-ca-file.
-  for (const name of ['invca', 'invlink', 'certs']) assert.deepEqual(await check(name), [1, `REFUSED: ${OWN_FILES}`], name);
-  assert.deepEqual(await check('gone'), [1, `REFUSED: file cannot be resolved: ${dangling}`]);
+  for (const name of ['invca', 'invlink', 'certs']) assert.deepEqual(await check(name), [1, `DENIED: ${OWN_FILES}`], name);
+  assert.deepEqual(await check('gone'), [1, `DENIED: file cannot be resolved: ${dangling}`]);
   assert.deepEqual(await check('plain'), [0, 'ALLOWED by rule: select 1']);
   // A file on a server: its path names a file of the server, so no guard of this machine applies.
   assert.deepEqual(await check('far-gone'), [0, 'ALLOWED by rule: select 1']);

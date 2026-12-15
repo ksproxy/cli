@@ -284,15 +284,15 @@ test('ksproxy check: the warning for a bare star, the verdict, the fixed refusal
   assert.deepEqual(await check('pg', 'shop', 'select', '*', 'from', 'orders', 'where', 'id', '=', '5'), {
     code: 0, stdout: 'ALLOWED by rule: select \\* from orders where id = *\n', stderr: `WARNING: postgres "shop": allow[1]: ${STAR}\nWARNING: postgres "shop": allow[2]: ${WIDE}\n`,
   });
-  assert.equal((await check('pg', 'shop', 'copy', 't', 'to', 'program', "'id'")).stdout, 'REFUSED: COPY with a file or a program reads or writes files, or runs a program, on the database server\n');
-  assert.equal((await check('pg', 'shop', 'delete', 'from', 't')).stdout, 'REFUSED: "delete" can change data or the schema, and this target is read-only\n');
+  assert.equal((await check('pg', 'shop', 'copy', 't', 'to', 'program', "'id'")).stdout, 'DENIED: COPY with a file or a program reads or writes files, or runs a program, on the database server\n');
+  assert.equal((await check('pg', 'shop', 'delete', 'from', 't')).stdout, 'DENIED: "delete" can change data or the schema, and this target is read-only\n');
   const rev = await check('pg', 'rev', 'select', 'x');
   assert.deepEqual(rev, {
     code: 1,
     stdout: 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n',
     stderr: `WARNING: postgres "rev": allow[0]: ${STAR}\nWARNING: postgres "rev": allow[1]: this pattern can be very slow on some inputs\n`,
   });
-  assert.deepEqual(await check('mysql', 'crm', 'system', 'id'), { code: 1, stdout: 'REFUSED: "system" is a command of the mysql client, not SQL\n', stderr: '' });
+  assert.deepEqual(await check('mysql', 'crm', 'system', 'id'), { code: 1, stdout: 'DENIED: "system" is a command of the mysql client, not SQL\n', stderr: '' });
   assert.equal((await check('mysql', 'crm', 'select', '1')).stdout, 'ALLOWED by rule: select ...\n');
   assert.deepEqual(world.starts(), []);
   assert.equal(reviewer.asked.length, 0);
@@ -313,9 +313,9 @@ test('block: a blocked statement stops in a call of a session and in ksproxy che
   const check = (...words) => cli(['check', ...words], world.env);
   const blockedText = (n) => `blocked for this target by the rule block[${n}]: ${block[n]}`;
   assert.deepEqual(await check('pg', 'shop', 'delete', 'from', 'orders'), {
-    code: 1, stdout: `REFUSED: ${blockedText(0)}\n`, stderr: `WARNING: postgres "shop": allow[0]: ${WIDE}\n`,
+    code: 1, stdout: `DENIED: ${blockedText(0)}\n`, stderr: `WARNING: postgres "shop": allow[0]: ${WIDE}\n`,
   });
-  assert.deepEqual(await check('mysql', 'crm', 'select', 'secret', 'from', 't'), { code: 1, stdout: `REFUSED: ${blockedText(1)}\n`, stderr: 'WARNING: mysql "crm": allow[1]: this rule never allows anything: block[0] blocks every command it matches\n' });
+  assert.deepEqual(await check('mysql', 'crm', 'select', 'secret', 'from', 't'), { code: 1, stdout: `DENIED: ${blockedText(1)}\n`, stderr: 'WARNING: mysql "crm": allow[1]: this rule never allows anything: block[0] blocks every command it matches\n' });
   assert.equal((await check('mysql', 'crm', 'select', '1')).stdout, 'ALLOWED by rule: select ...\n');
 
   const run = launch(world, { pg: ['shop'], mysql: ['crm'] });
@@ -424,6 +424,6 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
   raw.local = [{ name: 'beside', cwd: caDir, description: 'the folder with the CA file', allow: ['ls ...'] }];
   fs.writeFileSync(file, JSON.stringify(raw));
   assert.deepEqual(await cli(['check', 'local', 'beside', 'ls'], world.env), {
-    code: 1, stdout: `REFUSED: ${HOLDS}\n`, stderr: '',
+    code: 1, stdout: `DENIED: ${HOLDS}\n`, stderr: '',
   });
 });

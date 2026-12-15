@@ -39,13 +39,13 @@ async function runCli(args) {
 test('check refuses a protected path', async () => {
   const { code, stdout } = await runCli(['local', 'repo', 'cat', 'secrets/token']);
   assert.equal(code, 1);
-  assert.equal(stdout, 'REFUSED: the argument secrets/token is, lies inside or contains a path this target protects');
+  assert.equal(stdout, 'DENIED: the argument secrets/token is, lies inside or contains a path this target protects');
 });
 
 test('check refuses a secret-looking name', async () => {
   const { code, stdout } = await runCli(['local', 'repo', 'cat', ENV_FILE]);
   assert.equal(code, 1);
-  assert.equal(stdout, `REFUSED: the argument ${ENV_FILE} names a file or folder that usually holds secrets`);
+  assert.equal(stdout, `DENIED: the argument ${ENV_FILE} names a file or folder that usually holds secrets`);
 });
 
 test('check still allows an ordinary file', async () => {

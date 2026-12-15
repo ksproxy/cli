@@ -77,9 +77,9 @@ test('ksproxy start --echo opens it after the other kinds, a call prints the wor
   await ready(run);
 
   const err = run.proc.stderr.text;
-  assert.ok(err.includes('echo x          OPENING         prints the words of x\n'), err);
-  assert.match(err, /echo x +UP\n/);
-  assert.ok(err.indexOf('loc  infra') < err.indexOf('echo x'), err);
+  assert.ok(err.includes('echo  x           OPENING           prints the words of x\n'), err);
+  assert.match(err, /echo {2}x +UP\n/);
+  assert.ok(err.indexOf('loc   infra') < err.indexOf('echo  x'), err);
 
   const session = sessionOf(world);
   assert.deepEqual(session.targets.map((t) => t.kind), ['ssh', 'kubernetes', 'local', 'echo']);
@@ -111,8 +111,8 @@ test('ksproxy start --echo opens it after the other kinds, a call prints the wor
   assert.match(unknown.text, /^unknown echo target "nope". Open targets: x$/);
 
   await waitFor(() => /DENIED/.test(run.proc.stdout.text), 10000, 'the call lines');
-  assert.match(run.proc.stdout.text, /echo x +ok .*say hello/);
-  assert.match(run.proc.stdout.text, /echo x +DENIED +other {2}\[not on allowlist\]/);
+  assert.match(run.proc.stdout.text, /echo {2}x +ok .*say hello/);
+  assert.match(run.proc.stdout.text, /echo {2}x +DENIED +other {2}\[not on allowlist\]/);
 
   const status = runMain(world, ['status']);
   assert.equal(await status.done, 0);
@@ -130,7 +130,7 @@ test('ksproxy check echo says whether a command would be allowed', async () => {
   assert.equal(allowed.proc.stdout.text, 'ALLOWED by rule: say *\n');
   const refused = runMain(world, ['check', 'echo', 'x', 'other']);
   assert.equal(await refused.done, 1);
-  assert.match(refused.proc.stdout.text, /^REFUSED: not on the allowlist for this target/);
+  assert.match(refused.proc.stdout.text, /^DENIED: not on the allowlist for this target/);
   const unknown = runMain(world, ['check', 'echo', 'nope', 'say', 'hi']);
   assert.equal(await unknown.done, 2);
   assert.match(unknown.proc.stderr.text, /^unknown echo target "nope"; known: x\n$/);

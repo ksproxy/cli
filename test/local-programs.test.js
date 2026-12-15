@@ -798,7 +798,7 @@ test('ksproxy check local warns about programs that can act as you, and gives th
   for (const words of [['git', 'log'], ['cat', 'src/b.js'], ['sh', 'x'], ['find', 'docs', '-exec', 'x'], ['cat', '/etc/hosts']]) {
     const call = decideLocal(session, words.join(' '), checkEnv);
     assert.equal(call.allowed, false, words.join(' '));
-    assert.deepEqual(await check(...words), { code: 1, out: `REFUSED: ${call.reason}\n`, err: warning }, words.join(' '));
+    assert.deepEqual(await check(...words), { code: 1, out: `DENIED: ${call.reason}\n`, err: warning }, words.join(' '));
   }
 });
 
@@ -842,10 +842,10 @@ test('ksproxy start warns about programs that can act as you before OPENING, nam
   await ready(run);
   const lines = run.proc.stderr.text.split('\n').filter((line) => line.includes('infra'));
   const at = (pattern) => lines.findIndex((line) => pattern.test(line));
-  const acting = at(new RegExp(`loc {2}infra +WARN +programs that can act as you: python3; ${ACTING}$`));
-  const opening = at(/loc {2}infra +OPENING /);
-  const up = at(/loc {2}infra +UP$/);
-  const reach = at(/loc {2}infra +WARN +programs cat, python3 may run with any arguments inside \.$/);
+  const acting = at(new RegExp(`loc {3}infra +WARN +programs that can act as you: python3; ${ACTING}$`));
+  const opening = at(/loc {3}infra +OPENING /);
+  const up = at(/loc {3}infra +UP$/);
+  const reach = at(/loc {3}infra +WARN +programs cat, python3 may run with any arguments inside \.$/);
   assert.ok(acting !== -1 && acting < opening && opening < up && up < reach, lines.join('\n'));
   const session = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8'));
   assert.deepEqual([session.targets[0].paths, session.targets[0].listedPrograms], [['.'], ['cat', 'python3']]);

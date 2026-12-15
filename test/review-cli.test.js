@@ -59,15 +59,15 @@ test('check says a running session would ask the reviewer', async () => {
 
 test('check is unchanged for a listed command, a plain target, a write verb and a fixed refusal', async () => {
   assert.match((await runCli(['ssh', 'web1', 'uptime'])).stdout, /^ALLOWED by rule: uptime/);
-  assert.match((await runCli(['ssh', 'web2', 'df'])).stdout, /^REFUSED: not on the allowlist/);
-  assert.match((await runCli(['kube', 'lab', 'delete', 'pod', 'x'])).stdout, /^REFUSED: /);
-  assert.match((await runCli(['kube', 'lab', 'get', 'secrets'])).stdout, /^REFUSED: /);
+  assert.match((await runCli(['ssh', 'web2', 'df'])).stdout, /^DENIED: not on the allowlist/);
+  assert.match((await runCli(['kube', 'lab', 'delete', 'pod', 'x'])).stdout, /^DENIED: /);
+  assert.match((await runCli(['kube', 'lab', 'get', 'secrets'])).stdout, /^DENIED: /);
   assert.match((await runCli(['kube', 'lab', 'get', 'pods'])).stdout, /^NOT ON THE ALLOWLIST: a running session asks reviewer "r1"/);
 });
 
 test('check for a local target needs a listed program and plain arguments', async () => {
   assert.match((await runCli(['local', 'loc', 'ls', '-a'])).stdout, /^NOT ON THE ALLOWLIST: a running session asks reviewer "r1"/);
-  assert.match((await runCli(['local', 'loc', 'cat', 'a.txt'])).stdout, /^REFUSED: not on the allowlist/);
+  assert.match((await runCli(['local', 'loc', 'cat', 'a.txt'])).stdout, /^DENIED: not on the allowlist/);
   assert.match((await runCli(['local', 'loc', 'pwd'])).stdout, /^ALLOWED by rule: pwd/);
 });
 
@@ -82,7 +82,7 @@ test('check says why a refused command on a reviewed target would not reach the 
   for (const [args, why] of cases) {
     const { code, stdout } = await runCli(args);
     assert.equal(code, 1);
-    assert.match(stdout, /^REFUSED: /);
+    assert.match(stdout, /^DENIED: /);
     assert.ok(stdout.trim().endsWith(` It was not sent to the reviewer: ${why}.`), stdout);
   }
   assert.doesNotMatch((await runCli(['ssh', 'web2', 'LD_PRELOAD=x', 'uptime'])).stdout, /reviewer/);

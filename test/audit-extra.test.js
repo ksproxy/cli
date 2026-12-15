@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appendAudit, formatLogLine } from '../src/audit.js';
+import { appendAudit } from '../src/audit.js';
+import { logLine } from './log-line.js';
 import { tempDir } from './temp.js';
 
 const TS = '2026-11-20T10:11:12.000Z';
 
 function body(line) {
-  return line.slice('HH:MM:SS '.length);
+  return line.slice('HH:MM:SS  '.length);
 }
 
 test('appendAudit clips long strings in args and keeps non-string arguments as they are', () => {
@@ -28,35 +29,35 @@ test('appendAudit clips long strings in args and keeps non-string arguments as t
 });
 
 test('a refused call with neither a short reason nor a reason shows just the command', () => {
-  const line = formatLogLine({
+  const line = logLine({
     ts: TS, event: 'call', tool: 'ssh_exec', target: 'web1', command: 'rm x', decision: 'refused',
   });
-  assert.match(body(line), /^ssh {2}web1 {7}DENIED {10}rm x$/);
+  assert.match(body(line), /^ssh {3}web1 {8}DENIED {12}rm x$/);
 });
 
 test('a refused call with a reason but no command shows only the bracketed reason', () => {
-  const line = formatLogLine({
+  const line = logLine({
     ts: TS, event: 'call', tool: 'ssh_exec', target: 'web1', decision: 'refused', reason: 'not on the list',
   });
-  assert.match(line, /DENIED {10}\[not on the list\]$/);
+  assert.match(line, /DENIED {12}\[not on the list\]$/);
 });
 
 test('a refused call with both a command and a reason shows both', () => {
-  const line = formatLogLine({
+  const line = logLine({
     ts: TS, event: 'call', tool: 'ssh_exec', target: 'web1', command: 'rm x', decision: 'refused', short: 'nope',
   });
-  assert.match(line, /DENIED {10}rm x {2}\[nope\]$/);
+  assert.match(line, /DENIED {12}rm x {2}\[nope\]$/);
 });
 
 test('a call whose command or args have an unexpected type is shown as (invalid)', () => {
   assert.match(
-    formatLogLine({
+    logLine({
       ts: TS, event: 'call', tool: 'ssh_exec', target: 'a', command: 42, decision: 'allowed', exitCode: 0,
     }),
     /\(invalid\)$/,
   );
   assert.match(
-    formatLogLine({
+    logLine({
       ts: TS, event: 'call', tool: 'kubectl', target: 'a', args: { x: 1 }, decision: 'allowed', exitCode: 0,
     }),
     /\(invalid\)$/,
@@ -67,28 +68,28 @@ test('verbose output without rule or sizes adds nothing; with them it adds a bra
   const entry = {
     ts: TS, event: 'call', tool: 'ssh_exec', target: 'a', command: 'df', decision: 'allowed', exitCode: 0,
   };
-  assert.match(formatLogLine(entry, { verbose: true }), /ok {7}\s*df$/);
+  assert.match(logLine(entry, { verbose: true }), /ok {16}df$/);
   assert.match(
-    formatLogLine({ ...entry, rule: 'df', stdoutBytes: 10, stderrBytes: 2 }, { verbose: true }),
+    logLine({ ...entry, rule: 'df', stdoutBytes: 10, stderrBytes: 2 }, { verbose: true }),
     /df {2}\(rule: df, out 10B, err 2B\)$/,
   );
 });
 
 test('a call without an exit code or a target still produces a line', () => {
-  const line = formatLogLine({ ts: TS, event: 'call', tool: 'ssh_exec', command: 'df', decision: 'allowed' });
+  const line = logLine({ ts: TS, event: 'call', tool: 'ssh_exec', command: 'df', decision: 'allowed' });
   assert.match(line, /exit \?/);
 });
 
 test('lifecycle events without a kind or target use placeholders', () => {
-  const line = formatLogLine({ ts: TS, event: 'target_up' });
-  assert.match(body(line), /^-- {3}\s+UP$/);
-  const kube = formatLogLine({ ts: TS, event: 'target_up', kind: 'kubernetes', target: 'lab' });
-  assert.match(body(kube), /^kube lab\s+UP$/);
+  const line = logLine({ ts: TS, event: 'target_up' });
+  assert.match(body(line), /^-- {16}UP$/);
+  const kube = logLine({ ts: TS, event: 'target_up', kind: 'kubernetes', target: 'lab' });
+  assert.match(body(kube), /^kube {2}lab {9}UP$/);
 });
 
 test('a width that is not a usable integer falls back to the default width', () => {
   const long = 'x'.repeat(400);
-  const line = formatLogLine({
+  const line = logLine({
     ts: TS, event: 'call', tool: 'ssh_exec', target: 'a', command: long, decision: 'allowed', exitCode: 0,
   }, { width: 'wide' });
   assert.equal(line.length, 240);

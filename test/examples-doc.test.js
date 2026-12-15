@@ -201,7 +201,7 @@ for (const { kind, label, json, samples } of EXAMPLES) {
         assert.match(proc.stdout.text, /^ALLOWED by rule: /, said);
       } else {
         assert.equal(code, 1, said);
-        assert.match(proc.stdout.text, /^REFUSED: /, said);
+        assert.match(proc.stdout.text, /^DENIED: /, said);
       }
       assert.equal(proc.stderr.text, '', said);
     }

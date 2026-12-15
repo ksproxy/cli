@@ -10,7 +10,7 @@ import { makeTerminal } from '../src/terminal.js';
 import { vaultAccess } from '../src/vault-access.js';
 import { tempDir } from './temp.js';
 import { fakeProcess } from './start-helpers.js';
-import { secretsCommand } from '../src/secrets-cli.js';
+import { HINT_MIN, hintOf, secretsCommand } from '../src/secrets-cli.js';
 import { loopbackFetch, startAuthStandIn } from './fixtures/mcp-server.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
@@ -76,8 +76,10 @@ async function storeWith(names) {
   return env;
 }
 
-async function cli(args, env, host = {}) {
+// tty says whether stdout is a terminal, as main sees it: the list shows its hints only then.
+async function cli(args, env, host = {}, tty = true) {
   const proc = fakeProcess();
+  proc.stdout.isTTY = tty;
   const code = await main(['secrets', ...args], env, { process: proc, ...host });
   return { code, stdout: proc.stdout.text, stderr: proc.stderr.text };
 }
@@ -90,12 +92,12 @@ test('secrets with no store says so and calls no keychain', async () => {
   assert.deepEqual(filesOf(env), []);
 });
 
-test('secrets lists the names sorted, with the date, and never a value', async () => {
+test('secrets lists the names sorted, with a hint and the date, and never a whole value', async () => {
   const env = await storeWith([JIRA, CF]);
   const vault = makeVault(env, fakeTerminal(['pw']));
   const r = await cli([], env, { vault, terminal: fakeTerminal() });
   assert.equal(r.code, 0);
-  assert.equal(r.stdout, `secret ${CF}, remembered ${DAY}\nsecret ${JIRA}, remembered ${DAY}\n`);
+  assert.equal(r.stdout, `secret ${CF}, va***N, remembered ${DAY}\nsecret ${JIRA}, va***N, remembered ${DAY}\n`);
   assert.equal(r.stderr, '');
   assert.ok(!r.stdout.includes('value-of'));
 });
@@ -106,7 +108,7 @@ test('secrets shows a damaged entry on stderr after the list and ends with 1', a
   const vault = makeVault(env, fakeTerminal(['pw']));
   const r = await cli([], env, { vault });
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, `secret ${CF}, remembered ${DAY}\n`);
+  assert.equal(r.stdout, `secret ${CF}, va***N, remembered ${DAY}\n`);
   assert.match(r.stderr, /^a damaged entry: vault\/[0-9a-f]{64}\.json\n$/);
 });
 
@@ -127,7 +129,7 @@ test('secrets set remembers a typed value, hidden, and makes the store', async (
   const vault = makeVault(env, fakeTerminal(['pw', 'pw']));
   const r = await cli(['set', CF], env, { terminal, vault });
   assert.deepEqual(terminal.asked, [PROMPT(CF)]);
-  assert.deepEqual(r, { code: 0, stdout: '', stderr: `remembered ${CF}\n` });
+  assert.deepEqual(r, { code: 0, stdout: '', stderr: `remembered ${CF}, ***\n` });
   assert.deepEqual(await makeVault(env, fakeTerminal(['pw'])).read('secret', CF).then((x) => x.value), 'new-value');
   const all = Object.values(r).join('') + fs.readdirSync(vaultFolder(env)).join('');
   assert.ok(!all.includes('new-value'));
@@ -141,7 +143,7 @@ test('secrets set replaces an older value, for a name no inventory names', async
   assert.equal(r.code, 0);
   assert.equal((await vault.read('secret', CF)).value, 'newer');
   const other = await cli(['set', 'SHOP_API_KEY'], env, { terminal: fakeTerminal(['k']), vault });
-  assert.equal(other.stderr, 'remembered SHOP_API_KEY\n');
+  assert.equal(other.stderr, 'remembered SHOP_API_KEY, ***\n');
 });
 
 test('secrets set with an empty answer changes nothing and makes no store', async () => {
@@ -163,7 +165,7 @@ test('secrets set without a terminal ends with 1 and makes no store', async () =
   const env = setup();
   const terminal = fakeTerminal([], false);
   const r = await cli(['set', CF], env, { terminal, vault: makeVault(env, terminal) });
-  assert.deepEqual(r, { code: 1, stdout: '', stderr: 'ksproxy secrets set needs a terminal: the value is typed, hidden\n' });
+  assert.deepEqual(r, { code: 1, stdout: '', stderr: 'ksproxy secrets set needs a terminal\n' });
   assert.deepEqual(terminal.asked, []);
   assert.deepEqual(filesOf(env), []);
 });
@@ -247,12 +249,12 @@ test('a store that cannot be opened ends every form with its text and exit 1', a
 });
 
 test('every other form is a usage error of the store without a project', async () => {
-  const forms = [['--project', 'shop'], ['set'], ['set', 'A', 'B'], ['forget'], ['other'], ['forget', 'A', 'B'], ['--project', 'shop', 'set', CF]];
+  const forms = [['--project', 'shop'], ['set'], ['set', 'A', 'B', 'C'], ['forget'], ['other'], ['forget', 'A', 'B'], ['--project', 'shop', 'set', CF]];
   for (const args of forms) {
     const r = await cli(args, setup());
     assert.equal(r.code, 2, args.join(' '));
     assert.equal(r.stdout, '');
-    assert.ok(r.stderr.startsWith('usage: ksproxy secrets [set NAME | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n'), r.stderr);
+    assert.ok(r.stderr.startsWith('usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n'), r.stderr);
   }
 });
 
@@ -328,7 +330,7 @@ test('secrets, set and forget give the keychain program no credential variable o
   // A file that is not a valid inventory names no variable: OPS_TOKEN is only a word in it.
   fs.writeFileSync(path.join(env[CONFIG_KEY], 'projects', 'ops.json'), JSON.stringify({ http: [{ name: 'ops', auth: 'OPS_TOKEN' }] }));
   assert.equal((await cli(['set', 'SHOP_API_KEY'], env, { terminal: fakeTerminal(['typed']) })).code, 0);
-  assert.match((await cli([], env)).stdout, /^secret SHOP_API_KEY, remembered \d{4}-\d\d-\d\d\n$/);
+  assert.match((await cli([], env)).stdout, /^secret SHOP_API_KEY, \*\*\*, remembered \d{4}-\d\d-\d\d\n$/);
   assert.equal((await cli(['forget', 'SHOP_API_KEY'], env)).code, 0);
   const calls = fs.readFileSync(env.FAKE_KEYCHAIN_ENV_LOG, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   // The store is made (save, then load) and opened by the list and by forget.
@@ -373,7 +375,271 @@ test('secrets set with a typed value longer than 64 KiB says so, ends with 1 and
   assert.deepEqual(long, { code: 1, stdout: '', stderr: 'the value is longer than 64 KiB; nothing changed\n' });
   assert.deepEqual(filesOf(env), []);
   const full = await cli(['set', CF], env, { terminal: typingTerminal(CF, ['a'.repeat(65536)]), vault: makeVault(env, fakeTerminal(['pw', 'pw'])) });
-  assert.deepEqual(full, { code: 0, stdout: '', stderr: `remembered ${CF}\n` });
+  assert.deepEqual(full, { code: 0, stdout: '', stderr: `remembered ${CF}, aa***a\n` });
+});
+
+// ---- secrets set NAME VALUE: the value given on the command line ----
+
+const filesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(path.join(dir, e.name)) : [path.join(dir, e.name)])) : []);
+const stateText = (env) => filesUnder(env[STATE_KEY]).map((f) => fs.readFileSync(f).toString('latin1')).join('\n');
+
+test('secrets set with a value remembers it without asking, makes the store, and shows it nowhere', async () => {
+  const env = setup();
+  const terminal = fakeTerminal([]);
+  const vault = makeVault(env, fakeTerminal(['pw', 'pw']));
+  const r = await cli(['set', CF, 'given-value-1'], env, { terminal, vault });
+  assert.deepEqual(r, { code: 0, stdout: '', stderr: `remembered ${CF}, gi***1\n` });
+  assert.deepEqual(terminal.asked, []);
+  assert.deepEqual(terminal.notes, []);
+  assert.equal((await makeVault(env, fakeTerminal(['pw'])).read('secret', CF)).value, 'given-value-1');
+  assert.ok(!stateText(env).includes('given-value-1'));
+});
+
+test('secrets set with a value replaces an older value', async () => {
+  const env = await storeWith([CF]);
+  const vault = makeVault(env, fakeTerminal(['pw']));
+  const r = await cli(['set', CF, 'newer-value'], env, { terminal: fakeTerminal([]), vault });
+  assert.deepEqual(r, { code: 0, stdout: '', stderr: `remembered ${CF}, ***\n` });
+  assert.equal((await vault.read('secret', CF)).value, 'newer-value');
+});
+
+test('secrets set with a value keeps it exactly: dashes, --project, spaces, a line end, edge spaces', async () => {
+  const values = ['-x', '--project', '-', ' a  b\nc\t ', 'with $HOME and "quotes"'];
+  const env = setup();
+  const vault = makeVault(env, fakeTerminal(['pw', 'pw']));
+  for (const value of values) {
+    const r = await cli(['set', CF, value], env, { terminal: fakeTerminal([]), vault });
+    assert.deepEqual(r, { code: 0, stdout: '', stderr: `remembered ${CF}, ${value.length < 12 ? '***' : 'wi***"'}\n` }, JSON.stringify(value));
+    assert.equal((await vault.read('secret', CF)).value, value);
+  }
+});
+
+test('secrets set with an empty value says so, ends with 1 and does not touch the store', async () => {
+  const env = await storeWith([CF]);
+  const calls = [];
+  const vault = new Proxy({}, { get: (_, method) => async () => { calls.push(method); return {}; } });
+  const r = await cli(['set', CF, ''], env, { terminal: fakeTerminal([]), vault });
+  assert.deepEqual(r, { code: 1, stdout: '', stderr: 'the value is empty; nothing changed\n' });
+  assert.deepEqual(calls, []);
+  const fresh = setup();
+  const none = await cli(['set', CF, ''], fresh, { terminal: fakeTerminal([]), vault: makeVault(fresh, fakeTerminal()) });
+  assert.equal(none.code, 1);
+  assert.deepEqual(filesOf(fresh), []);
+});
+
+test('secrets set with a value of 64 KiB is kept and one byte more is refused, counted in bytes', async () => {
+  const env = setup();
+  const vault = makeVault(env, fakeTerminal(['pw', 'pw']));
+  const long = await cli(['set', CF, 'a'.repeat(65537)], env, { terminal: fakeTerminal([]), vault });
+  assert.deepEqual(long, { code: 1, stdout: '', stderr: 'the value is longer than 64 KiB; nothing changed\n' });
+  const wide = await cli(['set', CF, 'é'.repeat(32769)], env, { terminal: fakeTerminal([]), vault });
+  assert.equal(wide.code, 1);
+  assert.equal(wide.stderr, 'the value is longer than 64 KiB; nothing changed\n');
+  assert.deepEqual(filesOf(env), []);
+  const full = await cli(['set', CF, 'a'.repeat(65536)], env, { terminal: fakeTerminal([]), vault });
+  assert.deepEqual(full, { code: 0, stdout: '', stderr: `remembered ${CF}, aa***a\n` });
+  assert.equal((await vault.read('secret', CF)).value.length, 65536);
+});
+
+test('secrets set with a value and a word more is the usage error and stores nothing', async () => {
+  const env = setup();
+  const terminal = fakeTerminal([]);
+  const r = await cli(['set', CF, 'two-part', 'tail-part'], env, { terminal, vault: makeVault(env, terminal) });
+  assert.equal(r.code, 2);
+  assert.ok(r.stderr.startsWith('usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n'));
+  assert.ok(!r.stderr.includes('two-part') && !r.stderr.includes('tail-part'));
+  assert.deepEqual(filesOf(env), []);
+  const forget = await cli(['forget', CF, 'secret-value'], env, {});
+  assert.equal(forget.code, 2);
+  assert.ok(!forget.stderr.includes('secret-value'));
+});
+
+test('secrets set with a value and no terminal ends with 1 and does not touch the store', async () => {
+  const env = await storeWith([CF]);
+  const terminal = fakeTerminal([], false);
+  const calls = [];
+  const vault = new Proxy({}, { get: (_, method) => async () => { calls.push(method); return {}; } });
+  for (const value of ['v-secret', '']) {
+    const r = await cli(['set', CF, value], env, { terminal, vault });
+    assert.deepEqual(r, { code: 1, stdout: '', stderr: 'ksproxy secrets set needs a terminal\n' });
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(terminal.asked, []);
+});
+
+test('secrets set with a value into a locked store shows the store\'s text and stores nothing', async () => {
+  const env = await storeWith([CF]);
+  const before = filesOf(env);
+  const lockedTerminal = fakeTerminal(['x', 'y', 'z']);
+  const locked = await cli(['set', JIRA, 'v-secret'], env, { terminal: fakeTerminal([]), vault: makeVault(env, lockedTerminal) });
+  assert.deepEqual(locked, { code: 1, stdout: '', stderr: 'the store is locked\n' });
+  assert.deepEqual(filesOf(env), before);
+  assert.ok(!stateText(env).includes('v-secret'));
+});
+
+test('secrets set with a value into an existing store remembers it', async () => {
+  const env = await storeWith([CF]);
+  const vault = makeVault(env, fakeTerminal(['pw']));
+  const ok = await cli(['set', JIRA, 'v-secret'], env, { terminal: fakeTerminal([]), vault });
+  assert.equal(ok.code, 0);
+  assert.equal(filesOf(env).length, 3);
+  assert.equal((await vault.read('secret', JIRA)).value, 'v-secret');
+});
+
+test('secrets set with a value gives it to no keychain program, in its arguments, its input or its environment', async () => {
+  const value = 'sk-live-never-given';
+  const env = setup({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' });
+  env.FAKE_KEYCHAIN_ENV_LOG = path.join(path.dirname(env.FAKE_KEYCHAIN_LOG), 'env-log');
+  const r = await cli(['set', CF, value], env, { terminal: fakeTerminal([]) });
+  assert.deepEqual(r, { code: 0, stdout: '', stderr: `remembered ${CF}, sk***n\n` });
+  // The store is made: the key is saved, then loaded.
+  assert.ok(logOf(env).split('\n').filter(Boolean).length >= 2);
+  assert.ok(!logOf(env).includes(value));
+  // macOS adds __CF_USER_TEXT_ENCODING itself, and the test runner adds NODE_V8_COVERAGE when coverage is on.
+  const own = ['__CF_USER_TEXT_ENCODING', 'NODE_V8_COVERAGE'];
+  const names = fs.readFileSync(env.FAKE_KEYCHAIN_ENV_LOG, 'utf8').split('\n').filter(Boolean).flatMap((line) => JSON.parse(line));
+  assert.deepEqual([...new Set(names)].filter((name) => !Object.hasOwn(env, name) && !own.includes(name)), []);
+  assert.ok(!stateText(env).includes(value));
+});
+
+test('secrets set with a value shows the error text of a store that cannot take it', async () => {
+  const env = setup();
+  const vault = { exists: () => false, write: async () => ({ error: 'the file is not a regular file' }) };
+  const r = await cli(['set', CF, 'v-secret'], env, { terminal: fakeTerminal([]), vault });
+  assert.deepEqual(r, { code: 1, stdout: '', stderr: 'the file is not a regular file\n' });
+});
+
+test('secrets set with a value never shows it for a bad name, swapped words when the value is no variable name, or a name such as PATH', async () => {
+  const value = 'sk-live-never-shown';
+  const forms = [['set', 'lower', value], ['set', ['KSPROXY', 'X'].join('_'), value], ['set', 'PATH', value], ['set', value, CF], ['set', value, 'lower'], ['set', 'lower', value, 'more'], ['set', CF, value, value]];
+  for (const args of forms) {
+    const env = setup();
+    const terminal = fakeTerminal([]);
+    const r = await cli(args, env, { terminal, vault: makeVault(env, terminal) });
+    assert.equal(r.code, 2, args.join(' '));
+    assert.ok(!(r.stdout + r.stderr).includes(value), args.join(' '));
+    assert.deepEqual(terminal.asked, []);
+    assert.deepEqual(terminal.notes, []);
+    assert.deepEqual(filesOf(env), []);
+  }
+});
+
+test('secrets set NAME, with and without a value, gives the keychain program no variable of that name, even when no inventory names it', async () => {
+  const dir = tempDir('ksp-home-');
+  const env = setup({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: dir });
+  env.FAKE_KEYCHAIN_ENV_LOG = path.join(path.dirname(env.FAKE_KEYCHAIN_LOG), 'env-log');
+  const lines = () => (fs.existsSync(env.FAKE_KEYCHAIN_ENV_LOG) ? fs.readFileSync(env.FAKE_KEYCHAIN_ENV_LOG, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
+  // Each command has its own variable exported, as a shell does for set NAME "$NAME".
+  const runs = [['SHOP_API_KEY', ['set', 'SHOP_API_KEY', 'given'], []], ['SHOP_API_KEY', ['set', 'SHOP_API_KEY'], ['typed']], ['OTHER_KEY', ['set', 'OTHER_KEY', 'given'], []]];
+  for (const [name, args, answers] of runs) {
+    const seen = lines().length;
+    assert.equal((await cli(args, { ...env, [name]: 'exported-value' }, { terminal: fakeTerminal(answers) })).code, 0);
+    const calls = lines().slice(seen);
+    assert.ok(calls.length >= 1, args.join(' '));
+    for (const call of calls) {
+      assert.ok(!call.includes(name), args.join(' '));
+      assert.ok(call.includes('FAKE_KEYCHAIN_FILE') && call.includes('HOME'));
+    }
+  }
+});
+
+test('secrets set of a name that is no secret name ends with the usage error and makes nothing', async () => {
+  const dir = tempDir('ksp-home-');
+  for (const word of ['HOME', 'PATH', 'lower', ['KSPROXY', 'X'].join('_'), STATE_KEY]) {
+    for (const value of [['x'], []]) {
+      const env = setup({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: dir });
+      const r = await cli(['set', word, ...value], env, { terminal: fakeTerminal(['typed']) });
+      assert.equal(r.code, 2, word);
+      assert.ok(r.stderr.startsWith('NAME: must be the name of an environment variable') || r.stderr.startsWith(`NAME: ${word} is a variable the session needs`), r.stderr);
+      assert.ok(r.stderr.includes('Usage: ksproxy <command>'));
+      assert.ok(!/\n\s+at /.test(r.stderr), r.stderr);
+      assert.deepEqual(filesOf(env), []);
+      assert.equal(fs.existsSync(env[STATE_KEY]), false);
+      assert.equal(logOf(env), '');
+      assert.deepEqual(fs.readdirSync(dir), []);
+    }
+  }
+});
+
+// ---- The hint: the first two characters, ***, and the last one ----
+
+test('hintOf shows two characters and the last one from 12 characters on, and only *** below', () => {
+  assert.equal(HINT_MIN, 12);
+  assert.equal(hintOf('abcdefghijkl'), 'ab***l');
+  assert.equal(hintOf('abcdefghijk'), '***');
+  assert.equal(hintOf(''), '***');
+  assert.equal(hintOf('sk-live-0123456789abcdefghijklmnopqrstuvwxyz'), 'sk***z');
+  assert.equal(hintOf('abXXXXXXXXXXz'), hintOf('abYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYz'));
+  assert.equal(hintOf('abXXXXXXXXXXz'), 'ab***z');
+  assert.equal(hintOf({ not: 'a text' }), '***');
+});
+
+test('hintOf shows a character that is not a visible one as a question mark', () => {
+  assert.equal(hintOf('abcdefghijk\n'), 'ab***?');
+  assert.equal(hintOf('a bcdefghijkl'), 'a?***l');
+  assert.equal(hintOf('\u001bbcdefghijkl'), '?b***l');
+  assert.equal(hintOf('\u202ebcdefghijkl'), '?b***l');
+  assert.equal(hintOf('a\u0301cdefghijkl'), 'a?***l');
+  assert.equal(hintOf('abcdefghijk\u00a0'), 'ab***?');
+});
+
+test('hintOf shows a sign that is drawn as nothing as a question mark', () => {
+  const signs = ['\u115f', '\u1160', '\u3164', '\uffa0', '\u2800', '\ufe0f', '\u200d', '\ud800', '\u{e0041}'];
+  for (const sign of signs) assert.equal(hintOf(`${sign}bcdefghijkl`), '?b***l', sign.codePointAt(0).toString(16));
+});
+
+test('the list shows no hint when stdout is no terminal, and the line of 0.15.0 is kept', async () => {
+  const env = await storeWith([CF]);
+  const plain = await cli([], env, { vault: makeVault(env, fakeTerminal(['pw'])) }, false);
+  assert.deepEqual(plain, { code: 0, stdout: `secret ${CF}, remembered ${DAY}\n`, stderr: '' });
+  const shown = await cli([], env, { vault: makeVault(env, fakeTerminal(['pw'])) }, true);
+  assert.equal(shown.stdout, `secret ${CF}, va***N, remembered ${DAY}\n`);
+  const item = { type: 'secret', name: CF, value: 'abcdefghijklmnop', written: NOW.toISOString() };
+  const list = { list: async () => ({ items: [item], damaged: [] }) };
+  assert.deepEqual((await direct([], list, loopbackFetch, false)).lines, [['out', `secret ${CF}, remembered ${DAY}`]]);
+  assert.deepEqual((await direct([], list)).lines, [['out', `secret ${CF}, ab***p, remembered ${DAY}`]]);
+});
+
+test('hintOf counts code points: an emoji outside the basic plane is one character and is shown whole', () => {
+  assert.equal(hintOf('\u{1F600}\u{1F601}cdefghijkl\u{1F602}'), '\u{1F600}\u{1F601}***\u{1F602}');
+  assert.equal(hintOf('\u{1F600}'.repeat(11)), '***');
+  assert.equal(hintOf('\u{1F600}'.repeat(12)), '\u{1F600}\u{1F600}***\u{1F600}');
+  assert.equal(hintOf('\u{1F600}bcdefghijkl'), '\u{1F600}b***l');
+});
+
+test('secrets lists a long value, a short one, one written by the vault as start does, and one of an older version, each with its hint', async () => {
+  const env = setup();
+  const vault = makeVault(env, fakeTerminal(['pw', 'pw']));
+  await vault.write('secret', 'AAA_LONG', 'sk-live-MIDDLEPART-xyz');
+  await vault.write('secret', 'BBB_SHORT', 'tiny');
+  await vault.write('secret', 'CCC_START', 'tok-0000-MIDDLEPART-9');
+  const r = await cli([], env, { vault: makeVault(env, fakeTerminal(['pw'])) });
+  assert.deepEqual(r, {
+    code: 0,
+    stdout: `secret AAA_LONG, sk***z, remembered ${DAY}\nsecret BBB_SHORT, ***, remembered ${DAY}\nsecret CCC_START, to***9, remembered ${DAY}\n`,
+    stderr: '',
+  });
+  assert.ok(!r.stdout.includes('MIDDLEPART'));
+  await vault.write('secret', 'AAA_LONG', 'zq-replaced-MIDDLEPART-new');
+  assert.match((await cli([], env, { vault: makeVault(env, fakeTerminal(['pw'])) })).stdout, /^secret AAA_LONG, zq\*\*\*w, remembered /);
+  const old = { type: 'secret', name: CF, value: 'abcdefghijklmnop', written: NOW.toISOString() };
+  const direct0 = await direct([], { list: async () => ({ items: [old, { ...old, name: JIRA, value: 7 }], damaged: [] }) });
+  assert.deepEqual(direct0.lines, [['out', `secret ${CF}, ab***p, remembered ${DAY}`], ['out', `secret ${JIRA}, ***, remembered ${DAY}`]]);
+});
+
+test('secrets set, typed and with a value, tells the hint, also for a short value, and keeps the rest of the value out of every output and file', async () => {
+  const env = setup();
+  const vault = makeVault(env, fakeTerminal(['pw', 'pw']));
+  const typed = await cli(['set', CF], env, { terminal: fakeTerminal(['ty-HIDDENMIDDLE-end']), vault });
+  assert.deepEqual(typed, { code: 0, stdout: '', stderr: `remembered ${CF}, ty***d\n` });
+  const given = await cli(['set', JIRA, 'gv-HIDDENMIDDLE-end'], env, { terminal: fakeTerminal([]), vault });
+  assert.deepEqual(given, { code: 0, stdout: '', stderr: `remembered ${JIRA}, gv***d\n` });
+  const short = await cli(['set', 'SHOP_API_KEY', 'short-one'], env, { terminal: fakeTerminal([]), vault });
+  assert.deepEqual(short, { code: 0, stdout: '', stderr: 'remembered SHOP_API_KEY, ***\n' });
+  const listed = await cli([], env, { vault });
+  const all = [typed, given, short, listed].map((r) => r.stdout + r.stderr).join('') + stateText(env) + logOf(env);
+  assert.ok(!all.includes('HIDDENMIDDLE'));
+  assert.ok(!all.includes('short-one'));
 });
 
 // ---- Logins: the list and forget PROJECT/TARGET ----
@@ -397,13 +663,15 @@ const loginValue = (more = {}) => ({
 });
 
 // secretsCommand called directly, since main cannot pass a fetch: its lines, in order, with the code.
-async function direct(args, vault, fetchImpl = loopbackFetch) {
+async function direct(args, vault, fetchImpl = loopbackFetch, hints = true) {
   const lines = [];
   const code = await secretsCommand(args, {
     out: (text) => lines.push(['out', text]),
     err: (text) => lines.push(['err', text]),
     usage: (message) => { lines.push(['usage', message]); return 2; },
-  }, { terminal: fakeTerminal(), vault, fetchImpl });
+  }, {
+    terminal: fakeTerminal(), vault, fetchImpl, hints,
+  });
   return { code, lines };
 }
 
@@ -434,7 +702,7 @@ test('secrets lists a login before the secrets, with its address and day, and no
   const r = await cli([], env, { vault });
   assert.equal(r.code, 0);
   assert.equal(r.stdout, `login default/other, https://other.example.com/mcp, remembered ${DAY}\n`
-    + `login ${NAME}, ${MCP_URL}, remembered ${DAY}\nsecret ${CF}, remembered ${DAY}\n`);
+    + `login ${NAME}, ${MCP_URL}, remembered ${DAY}\nsecret ${CF}, va***N, remembered ${DAY}\n`);
   assert.equal(r.stderr, '');
   for (const word of ['ACCESS1', 'REFRESH1', 'Q1', 'client-1']) assert.ok(!r.stdout.includes(word), word);
 });
@@ -752,7 +1020,7 @@ test('secrets lists a login and a secret and passes over an item of another type
     { type: 'secret', name: CF, value: 'v', written: NOW.toISOString() },
   ];
   const r = await direct([], { list: async () => ({ items, damaged: [] }) });
-  assert.deepEqual(r, { code: 0, lines: [['out', `login ${NAME}, ${MCP_URL}, remembered ${DAY}`], ['out', `secret ${CF}, remembered ${DAY}`]] });
+  assert.deepEqual(r, { code: 0, lines: [['out', `login ${NAME}, ${MCP_URL}, remembered ${DAY}`], ['out', `secret ${CF}, ***, remembered ${DAY}`]] });
   const only = await direct([], { list: async () => ({ items: [items[0]], damaged: [] }) });
   assert.deepEqual(only, { code: 0, lines: [['out', 'nothing is remembered']] });
 });

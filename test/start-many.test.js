@@ -129,8 +129,14 @@ async function listening(run) {
 }
 
 const linesOf = (text) => text.split('\n').filter((line) => line !== '');
-// The lines startMany prints itself: those of no session.
-const ownLines = (text) => linesOf(text).filter((line) => !/^\[(?:default|shop|ops)\] /.test(line));
+// A log line of a session: the time, then two spaces, as the default format writes it. It has no prefix: it names its
+// project in its name column.
+const LOG_LINE = /^\d\d:\d\d:\d\d {2}\S/;
+const logLines = (text) => linesOf(text).filter((line) => LOG_LINE.test(line));
+// A log line of the default format with several projects: the kind, the name column, its status, then the rest.
+const logLine = (kind, name, status, rest = '') => new RegExp(`^\\d\\d:\\d\\d:\\d\\d  ${escaped(kind.padEnd(4))}  ${escaped(name)} +${status}${rest}$`, 'm');
+// The lines startMany prints itself: those of no session, neither with the prefix of a project nor a log line.
+const ownLines = (text) => linesOf(text).filter((line) => !/^\[(?:default|shop|ops)\] /.test(line) && !LOG_LINE.test(line));
 const tokensIn = (text) => [...text.matchAll(/Bearer (ksp_[A-Za-z0-9_-]{43})"/g)].map((m) => m[1]);
 const count = (text, part) => text.split(part).length - 1;
 
@@ -176,7 +182,7 @@ async function portFree(port) {
   await new Promise((resolve) => { server.close(resolve); });
 }
 
-test('LineStream: whole lines with the prefix, a partial line waits, flush ends it, columns less the prefix, errors passed on', () => {
+test('LineStream: whole lines with the prefix, a partial line waits, flush ends it, the columns of the real stream, errors passed on', () => {
   const real = makeStream();
   const stream = new LineStream(real, '[shop] ');
   assert.equal(stream.write('one\ntw'), true);
@@ -191,13 +197,28 @@ test('LineStream: whole lines with the prefix, a partial line waits, flush ends 
   stream.flush();
   assert.equal(real.text.endsWith('[shop] last\n'), true);
 
+  // A log line goes to the real stream whole, in one write, without the prefix; a piece that waits keeps waiting.
+  const writes = [];
+  real.onWrite = (text) => writes.push(text);
+  stream.write('half');
+  assert.equal(stream.writeWhole('19:00:59  ssh   shop/web1   UP\n'), true);
+  assert.deepEqual(writes, ['19:00:59  ssh   shop/web1   UP\n']);
+  stream.write(' and the rest\n');
+  assert.deepEqual(writes, ['19:00:59  ssh   shop/web1   UP\n', '[shop] half and the rest\n']);
+  real.onWrite = () => { throw new Error('closed'); };
+  assert.throws(() => stream.writeWhole('a line\n'), { message: 'closed' });
+  real.onWrite = null;
+
+  // isTTY and columns are those of the real stream, read at each call: only a log line is cut, and it has no prefix.
   assert.equal(stream.isTTY, false);
   assert.equal(stream.columns, undefined);
   real.isTTY = true;
   real.columns = 100;
   assert.equal(stream.isTTY, true);
-  assert.equal(stream.columns, 93);
-  assert.equal(new LineStream(real, '').columns, 100);
+  assert.equal(stream.columns, 100);
+  real.columns = 61;
+  assert.equal(stream.columns, 61);
+  assert.equal(new LineStream(real, '').columns, 61);
 
   // An error with no listener left is dropped; a listener gets it.
   stream.fail(new Error('gone'));
@@ -291,7 +312,36 @@ test('the command line: lists, the listen options and the kind flags of several 
   }
 });
 
-test('the usage names the forms of start with a list of projects, with every project and with the listener', async () => {
+const FIELD_LIST = 'the fields are {time}, {date}, {kind}, {project}, {target}, {name}, {status}, {duration} and {command}';
+
+test('--log-format: without a value, given twice, a pattern it cannot read, or on doctor, each a usage error before anything opens', async () => {
+  const w = await world();
+  const cases = [
+    [['start', '--all', '--log-format'], '--log-format needs a pattern or json'],
+    [['start', '--all', '--log-format='], '--log-format needs a pattern or json'],
+    [['start', '--all', '--log-format', 'json', '--log-format={time}'], '--log-format given twice'],
+    [['start', '--all', '--log-format', '{time}', '--log-format', '{time}'], '--log-format given twice'],
+    [['start', '--project', 'shop,ops', '--all', '--log-format', '{nope}'], `--log-format: unknown field {nope}; ${FIELD_LIST}`],
+    [['start', '--project', 'ops', '--all', '--log-format={time'], '--log-format: the { at character 1 has no }; write {{ for a brace'],
+    [['start', '--all-projects', '--all', '--log-format', 'plain'], `--log-format: the pattern has no field; ${FIELD_LIST}`],
+    [['start', '--project', 'shop,ops', '--all', '--listen', '127.0.0.1:7443', '--log-format', '{time}\u001b[2J'],
+      '--log-format: the pattern holds a sign that a terminal does not show as it is: \\u001b'],
+    [['doctor', '--log-format', 'json'], 'unknown option for doctor: --log-format'],
+    [['doctor', '--project', 'shop,ops', '--log-format={time}'], 'unknown option for doctor: --log-format={time}'],
+    [['doctor', '--log-format'], 'unknown option for doctor: --log-format'],
+  ];
+  for (const [argv, message] of cases) {
+    const proc = fakeProcess();
+    assert.equal(await main(argv, w.env, { process: proc }), 2, argv.join(' '));
+    assert.ok(proc.stderr.text.startsWith(`${message}\nUsage: ksproxy <command>`), proc.stderr.text);
+    assert.equal(proc.stdout.text, '');
+    // Nothing opened: no state folder of any project, no socket and no listener.
+    assert.equal(fs.existsSync(w.root), false, argv.join(' '));
+    assert.equal(listenerTotal(proc), 0);
+  }
+});
+
+test('the usage names the forms of start with a list of projects, with every project, with the listener and with a log format', async () => {
   const proc = fakeProcess();
   assert.equal(await main(['--help'], {}, { process: proc }), 0);
   assert.ok(proc.stdout.text.includes([
@@ -300,6 +350,8 @@ test('the usage names the forms of start with a list of projects, with every pro
     '  start ... --all-projects                  run every project in one start',
     '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]',
     `${' '.repeat(44)}serve its projects over HTTP on the local network`,
+    `  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`,
+    '  doctor ... [NAME...]',
   ].join('\n')), proc.stdout.text);
 });
 
@@ -320,18 +372,169 @@ test('three projects with --all: every line carries its project, each session re
   }
   const local = await callTool('local_exec', { target: 'infra', command: 'cat who.txt' }, withProject(w.env, 'ops'));
   assert.equal(local.text, 'exit code: 0\n--- stdout ---\nops files');
-  await waitFor(() => /^\[ops\] \d\d:\d\d:\d\d loc +infra .*cat who\.txt/m.test(run.proc.stdout.text), 10000, 'the call line of ops');
+  await waitFor(() => logLine('loc', 'ops/infra', 'ok', ' +\\d+\\.\\ds  cat who\\.txt').test(run.proc.stdout.text), 10000, 'the call line of ops');
   assert.deepEqual(ownLines(run.proc.stdout.text), [ADD_EVERY], 'no listener without --listen');
   assert.deepEqual(ownLines(run.proc.stderr.text), []);
 
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   for (const name of ['default', 'shop', 'ops']) {
-    assert.match(run.proc.stderr.text, new RegExp(`^\\[${name}\\] .*CLOSING +Ctrl-C$`, 'm'));
-    assert.match(run.proc.stderr.text, new RegExp(`^\\[${name}\\] .*CLOSED +`, 'm'));
+    assert.match(run.proc.stderr.text, logLine('--', name, 'CLOSING', ' +Ctrl-C'));
+    assert.match(run.proc.stderr.text, logLine('--', name, 'CLOSED', ' +\\d+ calls: .*'));
     assert.equal(fs.existsSync(sessionFileOf(w, name === 'default' ? null : name)), false);
   }
   assert.equal(listenerTotal(run.proc), 0);
+});
+
+test('two projects with names of different lengths: every log line on both streams has its columns in the same places, and no prefix', async () => {
+  const w = await world();
+  writeInventory(w, 'ops', { ...inventoryOf(w, 'ops', false), ssh: [{ name: 'web-prod', host: 'web1.ops.example', allow: ['cat *'] }] });
+  const run = startRun(['--project', 'shop,ops', '--all'], w);
+  await allReady(run, ['shop', 'ops']);
+  assert.equal((await callTool('ssh_exec', { server: 'web-prod', command: 'cat ops' }, withProject(w.env, 'ops'))).isError, false);
+  assert.equal((await callTool('vault_read', { target: 'v1', command: 'read a' }, withProject(w.env, 'shop'))).isError, false);
+  await waitFor(() => logLines(run.proc.stdout.text).length === 4, 10000, 'the two call lines');
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+  const { stdout, stderr } = run.proc;
+  // ops/web-prod is the longest chosen name: the name column is 12 wide on both streams, so every status starts at
+  // character 31 and every duration ends at character 46.
+  const shown = [...logLines(stdout.text), ...logLines(stderr.text)];
+  assert.ok(shown.length >= 4 + 14, shown.join('\n'));
+  for (const line of shown) {
+    assert.match(line.slice(0, 16), /^\d\d:\d\d:\d\d {2}(?:ssh|loc|vlt|--) +$/, line);
+    assert.match(line.slice(16, 28), /^(?:shop|ops)(?:\/(?:web1|infra|v1|web-prod))? *$/, line);
+    assert.match(line.slice(28, 38), /^ {2}[A-Za-z]+ *$/, line);
+    if (line.length > 38) assert.match(line.slice(38, 48), /^ {2}(?: *\d+\.\ds| {6}) {2}$/, line);
+  }
+  assert.match(stdout.text, logLine('--', 'shop', 'READY', ' {13}3 targets, pid \\d+'));
+  assert.match(stdout.text, logLine('--', 'ops', 'READY', ' {13}2 targets, pid \\d+'));
+  assert.match(stdout.text, logLine('ssh', 'ops/web-prod', 'ok', ' +\\d+\\.\\ds  cat ops'));
+  assert.match(stdout.text, logLine('vlt', 'shop/v1', 'ok', ' +\\d+\\.\\ds  read a'));
+  assert.match(stderr.text, logLine('ssh', 'ops/web-prod', 'OPENING', ' {11}web1\\.ops\\.example'));
+  assert.match(stderr.text, logLine('ssh', 'shop/web1', 'OPENING', ' {11}web1\\.shop\\.example'));
+  for (const [kind, name] of [['ssh', 'shop/web1'], ['loc', 'shop/infra'], ['vlt', 'shop/v1'], ['ssh', 'ops/web-prod'], ['loc', 'ops/infra']]) {
+    assert.match(stderr.text, logLine(kind, name, 'UP'));
+  }
+  assert.match(stderr.text, logLine('--', 'shop', 'CLOSING', ' {11}Ctrl-C'));
+  assert.match(stderr.text, logLine('--', 'ops', 'CLOSED', ' {12}1 calls: 1 ok, 0 failed, 0 denied'));
+  // No log line has the prefix of its project; every other line keeps it.
+  for (const line of linesOf(`${stdout.text}${stderr.text}`)) {
+    assert.doesNotMatch(line, /^\[(?:shop|ops)\] \d\d:\d\d:\d\d/);
+    assert.ok(LOG_LINE.test(line) || /^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY, line);
+  }
+  assert.ok(stdout.text.includes('[shop] Session folder: '));
+});
+
+test('each log line is cut at the width of the stream it goes to and coloured as it allows, read again for each line: a terminal that is resized, and a file', async () => {
+  const w = await world();
+  delete w.env.NO_COLOR;
+  w.env.TERM = 'xterm';
+  const proc = fakeProcess();
+  // stderr is a terminal of 60 columns; stdout is a file, so its lines are never coloured and are cut at 240.
+  proc.stderr.isTTY = true;
+  proc.stderr.columns = 60;
+  const run = startRun(['--project', 'shop,ops', '--all'], w, { process: proc });
+  await allReady(run, ['shop', 'ops']);
+  const long = `cat ${'x'.repeat(170)}`;
+  assert.equal((await callTool('ssh_exec', { server: 'web1', command: long }, withProject(w.env, 'ops'))).isError, false);
+  await waitFor(() => proc.stdout.text.includes(long), 10000, 'the call line');
+  const before = logLines(proc.stderr.text);
+  // The terminal is resized to 200 columns: the lines from now on are cut there.
+  proc.stderr.columns = 200;
+  proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+  const plain = (line) => line.replace(/\u001b\[(?:3[123]|0)m/g, '');
+  assert.ok(before.length >= 10, before.join('\n'));
+  for (const line of before) assert.ok([...plain(line)].length <= 60, line);
+  // The name column is 10 wide, shop/infra: the command starts at character 47, so 13 characters of it are left.
+  assert.match(before.join('\n'), /^\d\d:\d\d:\d\d {2}ssh {3}shop\/web1 {3}OPENING {11}web1\.shop\.exa…$/m);
+  assert.ok(before.some((line) => /^\d\d:\d\d:\d\d {2}ssh {3}ops\/web1 {4}\u001b\[32mUP\u001b\[0m$/.test(line)), before.join('\n'));
+  const after = logLines(proc.stderr.text).slice(before.length);
+  assert.match(after.join('\n'), /^\d\d:\d\d:\d\d {2}-- {4}ops {9}CLOSED {12}1 calls: 1 ok, 0 failed, 0 denied$/m);
+  assert.ok(after.every((line) => [...plain(line)].length <= 200 && !line.endsWith('…')), after.join('\n'));
+  // The file: no colour, and the call line whole, 220 characters.
+  assert.ok(!proc.stdout.text.includes('\u001b'), proc.stdout.text);
+  assert.match(proc.stdout.text, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  ssh   ops/web1    ok +\\d+\\.\\ds  ${long}$`, 'm'));
+  assert.match(proc.stdout.text, /^\d\d:\d\d:\d\d {2}-- {4}shop {8}READY {13}3 targets, pid \d+$/m);
+});
+
+test('--log-format json with two projects: each log line is one JSON object, its project first, and every other line keeps its prefix', async () => {
+  const w = await world();
+  const run = startRun(['--project', 'shop,ops', '--all', '--log-format', 'json'], w);
+  await allReady(run, ['shop', 'ops']);
+  assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'cat ops' }, withProject(w.env, 'ops'))).isError, false);
+  await waitFor(() => run.proc.stdout.text.includes('"command":"cat ops"'), 10000, 'the call line');
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+  const objects = {};
+  for (const name of ['stdout', 'stderr']) {
+    objects[name] = [];
+    for (const line of linesOf(run.proc[name].text)) {
+      if (!line.startsWith('{')) {
+        assert.ok(/^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY, line);
+        continue;
+      }
+      const entry = JSON.parse(line);
+      assert.deepEqual(Object.keys(entry).slice(0, 2), ['project', 'ts'], line);
+      objects[name].push(entry);
+    }
+  }
+  const brief = (entry) => [entry.project, entry.event ?? 'call', entry.target ?? ''].join(' ').trim();
+  assert.deepEqual(objects.stdout.map(brief).sort(), ['ops call web1', 'ops session_start', 'shop session_start']);
+  assert.equal(objects.stdout.find((entry) => entry.event === undefined || entry.event === 'call').command, 'cat ops');
+  const lifecycle = objects.stderr.map(brief);
+  for (const [project, targets] of [['shop', ['web1', 'infra', 'v1']], ['ops', ['web1', 'infra']]]) {
+    for (const target of targets) {
+      assert.ok(lifecycle.includes(`${project} target_opening ${target}`), `${project} ${target}`);
+      assert.ok(lifecycle.includes(`${project} target_up ${target}`), `${project} ${target}`);
+    }
+    assert.ok(lifecycle.includes(`${project} session_closing`) && lifecycle.includes(`${project} session_end`), project);
+  }
+});
+
+test('--log-format with a pattern and two projects: every log line in the pattern, the name column as wide as the longest chosen name', async () => {
+  const w = await world();
+  const run = startRun(['--project', 'shop,ops', '--all', '--log-format={name} {status}'], w);
+  await allReady(run, ['shop', 'ops']);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+  const own = linesOf(`${run.proc.stdout.text}${run.proc.stderr.text}`).filter((line) => !/^\[(?:shop|ops)\] /.test(line) && line !== ADD_EVERY);
+  // shop/infra is the longest chosen name: 10 wide, then one space, then the status, the last field, not padded.
+  assert.ok(own.length >= 14, own.join('\n'));
+  for (const line of own) {
+    assert.match(line.slice(0, 10), /^(?:shop|ops)(?:\/(?:web1|infra|v1))? *$/, line);
+    assert.match(line.slice(10), /^ [A-Z]+$/, line);
+  }
+  assert.ok(own.includes('shop/web1  UP') && own.includes('shop/infra UP') && own.includes('ops/infra  OPENING'), own.join('\n'));
+  assert.ok(own.includes('shop       READY') && own.includes('ops        CLOSED'), own.join('\n'));
+});
+
+test('--log-format with one project: the default, a pattern and json, each for every log line, the other lines as before', async () => {
+  const w = await world();
+  const lines = async (format) => {
+    const run = startRun(['--project', 'ops', '--all', ...(format === undefined ? [] : ['--log-format', format])], w);
+    await allReady(run, ['']);
+    run.proc.emit('SIGINT');
+    assert.equal(await run.done, 0);
+    assert.ok(run.proc.stdout.text.startsWith('Session folder: '), run.proc.stdout.text);
+    return { out: run.proc.stdout.text, err: run.proc.stderr.text };
+  };
+  const plain = await lines();
+  assert.match(plain.err, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/m);
+  assert.match(plain.err, /^\d\d:\d\d:\d\d {2}loc {3}infra {7}OPENING {11}\S/m);
+  assert.match(plain.out, /^\d\d:\d\d:\d\d {2}-- {4}session {5}READY {13}2 targets, pid \d+$/m);
+  const pattern = await lines('{time} {kind} {target} {status}');
+  // The target column is 7 wide, as session, the longest name of a line that has no target; infra is the longest chosen one.
+  assert.match(pattern.err, /^\d\d:\d\d:\d\d ssh {2}web1 {4}UP$/m);
+  assert.match(pattern.err, /^\d\d:\d\d:\d\d loc {2}infra {3}OPENING$/m);
+  assert.match(pattern.err, /^\d\d:\d\d:\d\d -- {3}session CLOSING$/m);
+  assert.match(pattern.out, /^\d\d:\d\d:\d\d -- {3}session READY$/m);
+  const json = await lines('json');
+  const objects = linesOf(`${json.out}\n${json.err}`).filter((line) => line.startsWith('{"project"')).map((line) => JSON.parse(line));
+  assert.ok(objects.length >= 7, json.err);
+  assert.ok(objects.every((entry) => entry.project === 'ops'));
+  assert.deepEqual(objects.filter((entry) => entry.event === 'session_start').map((entry) => entry.targets.length), [2]);
 });
 
 test('a session that cannot open stops the others before the listener starts: exit 1', async () => {
@@ -341,7 +544,7 @@ test('a session that cannot open stops the others before the listener starts: ex
   const run = startRun(['--project', 'shop,ops', '--all', '--listen', `127.0.0.1:${port}`], w, { process: ttyProcess() });
   assert.equal(await run.done, 1);
   assert.match(run.proc.stderr.text, /^\[ops\] nothing could be opened$/m);
-  assert.match(run.proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.match(run.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +another project stopped'));
   assert.deepEqual(ownLines(run.proc.stdout.text), []);
   assert.equal(fs.existsSync(listenPath(w.env)), false);
   assert.equal(fs.existsSync(tokenPath(w.env)), false, 'no token is made');
@@ -385,7 +588,7 @@ test('one token serves both projects: the lines, calls through each URL, the eve
   const wrong = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
   assert.equal((await rpc(port, wrong, PING, { target: '/p/ops/mcp' })).status, 401);
   await waitFor(() => proc.stdout.text.includes('[listen] refused 1 wrong token from 127.0.0.1\n'), 5000, 'the refused line');
-  await waitFor(() => /^\[shop\] .*vlt +v1 .*read a/m.test(proc.stdout.text), 10000, 'the brokered call line of shop');
+  await waitFor(() => logLine('vlt', 'shop/v1', 'ok', '.*read a').test(proc.stdout.text), 10000, 'the brokered call line of shop');
 
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
@@ -408,7 +611,7 @@ test('one token serves both projects: the lines, calls through each URL, the eve
   assert.equal((await rpc(port, token, PING, { target: '/p/ops/mcp' })).status, 200);
   later.proc.emit('SIGTERM');
   assert.equal(await later.done, 0);
-  assert.match(later.proc.stderr.text, /^\[ops\] .*CLOSING +terminated$/m);
+  assert.match(later.proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +terminated'));
 
   const renewed = startRun(['--project', 'shop,ops', '--all', '--listen', at, '--new-token'], w, { process: ttyProcess() });
   await listening(renewed);
@@ -426,18 +629,18 @@ test('a session that stops on its own while the listener runs: the listener clos
   const proc = ttyProcess();
   const listenFileAtShopClosing = [];
   proc.stdout.onWrite = (text) => {
-    if (text.startsWith('[ops] ') && text.includes('cat boom')) throw new Error('the terminal is gone');
+    if (logLine('ssh', 'ops/web1', '\\S+', '.*cat boom').test(text)) throw new Error('the terminal is gone');
   };
   proc.stderr.onWrite = (text) => {
-    if (text.startsWith('[shop] ') && text.includes('CLOSING')) listenFileAtShopClosing.push(fs.existsSync(listenPath(w.env)));
+    if (logLine('--', 'shop', 'CLOSING', ' .*').test(text)) listenFileAtShopClosing.push(fs.existsSync(listenPath(w.env)));
   };
   const run = startRun(['--project', 'shop,ops', '--all', '--listen', `127.0.0.1:${port}`], w, { process: proc });
   await listening(run);
   assert.ok(fs.existsSync(listenPath(w.env)));
   await callTool('ssh_exec', { server: 'web1', command: 'cat boom' }, withProject(w.env, 'ops'));
   assert.equal(await run.done, 1);
-  assert.match(proc.stderr.text, /^\[ops\] .*CLOSING +output closed$/m);
-  assert.match(proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.match(proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +output closed'));
+  assert.match(proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +another project stopped'));
   assert.deepEqual(listenFileAtShopClosing, [false]);
   await portFree(port);
 });
@@ -716,8 +919,8 @@ test('a listener that cannot start: its reason, every session stops, exit 1, and
   assert.equal(await run.done, 1);
   assert.match(run.proc.stderr.text, new RegExp(`^\\[listen\\] cannot listen: listen EADDRINUSE: address already in use 127\\.0\\.0\\.1:${port}$`, 'm'));
   assert.ok(!run.proc.stdout.text.includes('cannot listen'), 'the failure is on stderr only');
-  assert.match(run.proc.stderr.text, /^\[shop\] .*CLOSING +the listener could not start$/m);
-  assert.match(run.proc.stderr.text, /^\[ops\] .*CLOSING +the listener could not start$/m);
+  assert.match(run.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +the listener could not start'));
+  assert.match(run.proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +the listener could not start'));
   assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), before);
   assert.equal(listenerTotal(run.proc), 0);
 });
@@ -744,7 +947,7 @@ test('a session whose start rejects: its error with its project, the others stop
   const run = startRun(['--project', 'shop,ops', '--all'], w);
   assert.equal(await run.done, 1);
   assert.match(run.proc.stderr.text, /^\[ops\] ksproxy: ENOTDIR/m);
-  assert.match(run.proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.match(run.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +another project stopped'));
   assert.equal(listenerTotal(run.proc), 0);
 });
 
@@ -815,15 +1018,15 @@ test('an error of the real output reaches every session, and so does a fatal err
   await allReady(run, ['shop', 'ops']);
   run.proc.stdout.emit('error', new Error('EPIPE'));
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /^\[shop\] .*CLOSING +output closed$/m);
-  assert.match(run.proc.stderr.text, /^\[ops\] .*CLOSING +output closed$/m);
+  assert.match(run.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +output closed'));
+  assert.match(run.proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +output closed'));
 
   const fatal = startRun(['--project', 'shop,ops', '--all'], w);
   await allReady(fatal, ['shop', 'ops']);
   fatal.proc.emit('uncaughtException', new Error('boom'));
   assert.equal(await fatal.done, 1);
-  assert.match(fatal.proc.stderr.text, /^\[shop\] .*CLOSING +error: boom$/m);
-  assert.match(fatal.proc.stderr.text, /^\[ops\] .*CLOSING +error: boom$/m);
+  assert.match(fatal.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +error: boom'));
+  assert.match(fatal.proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +error: boom'));
   assert.equal(listenerTotal(fatal.proc), 0);
 });
 
@@ -845,8 +1048,9 @@ test('the real program: two projects and the listener in one process, a call ove
   child.kill('SIGINT');
   assert.equal(await exited, 0);
   children.delete(child);
-  for (const line of linesOf(out.stderr)) assert.match(line, /^\[(?:shop|ops)\] /);
-  assert.match(out.stderr, /^\[shop\] .*CLOSING +Ctrl-C$/m);
+  // Every line of stderr belongs to a project: a log line names it, and every other line has its prefix.
+  for (const line of linesOf(out.stderr)) assert.match(line, /^(?:\[(?:shop|ops)\] |\d\d:\d\d:\d\d {2}\S+ +(?:shop|ops)(?:\/\S+)? )/);
+  assert.match(out.stderr, logLine('--', 'shop', 'CLOSING', ' +Ctrl-C'));
   assert.equal(fs.existsSync(listenPath(w.env)), false);
 });
 
@@ -861,7 +1065,9 @@ const EVERY_RUNNING = 'every project is already running';
 const leftOut = (name) => `[${name}] nothing to open: left out`;
 const skipped = (name) => `[${name}] already running (pid ${process.pid}): skipped`;
 const defaultFile = (w) => path.join(w.env[CONFIG_KEY], 'inventory.json');
-const linesWith = (run, name) => linesOf(run.proc.stderr.text).filter((line) => line.startsWith(tag(name)));
+// The lines of a project on stderr: those with its prefix, and its log lines, whose name column names it.
+const linesWith = (run, name) => linesOf(run.proc.stderr.text)
+  .filter((line) => line.startsWith(tag(name)) || new RegExp(`^\\d\\d:\\d\\d:\\d\\d  \\S+ +${name}(?:/\\S+)? `).test(line));
 
 // A world where the only target of ops is an ssh server that cannot be reached.
 async function worldWithoutOps() {
@@ -906,7 +1112,8 @@ test('--all-projects opens the default and every project by name, whatever proje
   // It comes after the lines of every project.
   const lines = linesOf(run.proc.stdout.text);
   for (const name of ['default', 'shop', 'ops']) {
-    const last = lines.findLastIndex((line) => line.startsWith(tag(name)) && (line.includes('Leave this running') || line.includes(' READY ')));
+    const last = lines.findLastIndex((line) => (line.startsWith(tag(name)) && line.includes('Leave this running'))
+      || logLine('--', name, 'READY', ' .*').test(line));
     assert.ok(last !== -1 && last < lines.indexOf(ADD_EVERY), name);
   }
   // The files of a session name their own project only.
@@ -919,7 +1126,7 @@ test('--all-projects opens the default and every project by name, whatever proje
   assert.equal(listenerTotal(run.proc), 0);
 });
 
-test('--all-projects with one project: its prefix is shown, and no line for one entry', async () => {
+test('--all-projects with one project: its prefix is shown, its name in the log lines, and no line for one entry', async () => {
   const w = await world({ withVault: false });
   fs.rmSync(defaultFile(w));
   fs.rmSync(path.join(w.env[CONFIG_KEY], 'projects', 'ops.json'));
@@ -930,7 +1137,9 @@ test('--all-projects with one project: its prefix is shown, and no line for one 
   await allReady(run, ['shop']);
   run.proc.emit('SIGTERM');
   assert.equal(await run.done, 0);
-  for (const line of linesOf(run.proc.stdout.text + run.proc.stderr.text)) assert.match(line, /^\[shop\] /);
+  const lines = linesOf(run.proc.stdout.text + run.proc.stderr.text);
+  for (const line of lines) assert.match(line, /^(?:\[shop\] |\d\d:\d\d:\d\d {2}\S+ +shop(?:\/\S+)? )/);
+  assert.ok(lines.some((line) => logLine('--', 'shop', 'READY', ' .*').test(line)) && lines.some((line) => line.startsWith('[shop] Leave this running')));
   assert.ok(!run.proc.stdout.text.includes('--all-projects'));
 });
 
@@ -1084,7 +1293,7 @@ test('--all-projects leaves out a project without any target before anything ope
   const list = startRun(['--project', 'shop,ops', '--all'], w);
   assert.equal(await list.done, 1);
   assert.deepEqual(linesWith(list, 'ops'), ['[ops] nothing selected']);
-  assert.match(list.proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.match(list.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +another project stopped'));
   assert.ok(!list.proc.stdout.text.includes('--all-projects'));
 });
 
@@ -1095,8 +1304,8 @@ test('--all-projects leaves out a project whose only target cannot open: the oth
   await listening(run);
   const [token] = tokensIn(run.proc.stdout.text);
   const own = linesWith(run, 'ops');
-  assert.match(own[0], /ssh +web1 +OPENING/);
-  assert.match(own[1], /ssh +web1 +SKIPPED/);
+  assert.match(own[0], logLine('ssh', 'ops/web1', 'OPENING', ' .*'));
+  assert.match(own[1], logLine('ssh', 'ops/web1', 'SKIPPED', ' .*'));
   assert.deepEqual(own.slice(2), ['[ops] nothing could be opened', leftOut('ops')]);
   assertNothingLeft(w, 'ops');
   // The line of the one entry, the listener and the token name the projects that opened.
@@ -1201,15 +1410,15 @@ test('--all-projects: once every project that is left is ready, one that ends st
   const w = await worldWithoutOps();
   const proc = fakeProcess();
   proc.stdout.onWrite = (text) => {
-    if (text.startsWith('[shop] ') && text.includes('cat boom')) throw new Error('the terminal is gone');
+    if (logLine('ssh', 'shop/web1', '\\S+', '.*cat boom').test(text)) throw new Error('the terminal is gone');
   };
   const run = startRun(['--all-projects', '--all'], w, { process: proc });
   await entryLine(run);
   assert.ok(proc.stderr.text.includes(leftOut('ops')));
   await callTool('ssh_exec', { server: 'web1', command: 'cat boom' }, withProject(w.env, 'shop'));
   assert.equal(await run.done, 1);
-  assert.match(proc.stderr.text, /^\[shop\] .*CLOSING +output closed$/m);
-  assert.match(proc.stderr.text, /^\[default\] .*CLOSING +another project stopped$/m);
+  assert.match(proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +output closed'));
+  assert.match(proc.stderr.text, logLine('--', 'default', 'CLOSING', ' +another project stopped'));
 });
 
 test('--all-projects: a project that fails after a target opened and before it is ready stops all, as with a list', async () => {
@@ -1217,12 +1426,12 @@ test('--all-projects: a project that fails after a target opened and before it i
   const proc = fakeProcess();
   // A folder that is not empty where mcp.json goes: the targets open, then the session folder cannot be written.
   proc.stderr.onWrite = (text) => {
-    if (/^\[ops\] .* UP$/m.test(text)) fs.mkdirSync(path.join(stateOf(w, 'ops'), 'session', 'mcp.json', 'x'), { recursive: true });
+    if (/^\d\d:\d\d:\d\d {2}\S+ +ops\/\S+ +UP$/m.test(text)) fs.mkdirSync(path.join(stateOf(w, 'ops'), 'session', 'mcp.json', 'x'), { recursive: true });
   };
   const run = startRun(['--all-projects', '--all'], w, { process: proc });
   assert.equal(await run.done, 1);
-  assert.match(proc.stderr.text, /^\[ops\] .*CLOSING +error: E/m);
-  assert.match(proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.match(proc.stderr.text, logLine('--', 'ops', 'CLOSING', ' +error: E.*'));
+  assert.match(proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +another project stopped'));
   assert.ok(!proc.stderr.text.includes('left out'), proc.stderr.text);
   assert.ok(!proc.stdout.text.includes(ADD_EVERY));
 });
@@ -1325,7 +1534,7 @@ test('--all-projects: Ctrl-C while one project still opens ends every project wi
   run.proc.emit('SIGINT');
   fs.rmSync(wait);
   assert.equal(await run.done, 0);
-  for (const name of ['shop', 'ops']) assert.match(run.proc.stderr.text, new RegExp(`^\\[${name}\\] .*CLOSING +Ctrl-C$`, 'm'));
+  for (const name of ['shop', 'ops']) assert.match(run.proc.stderr.text, logLine('--', name, 'CLOSING', ' +Ctrl-C'));
   assert.ok(!run.proc.stderr.text.includes('left out'), run.proc.stderr.text);
   assert.deepEqual(ownLines(run.proc.stdout.text), [], 'no line for one entry and no listener');
   assert.equal(fs.existsSync(tokenPath(w.env)), false);
@@ -1333,6 +1542,44 @@ test('--all-projects: Ctrl-C while one project still opens ends every project wi
   assertNothingLeft(w, 'ops');
   await waitFor(() => !alive(pid), 10000, 'the ssh of ops to end');
   assert.equal(listenerTotal(run.proc), 0);
+});
+
+test('the name column is as wide as the longest chosen target of the projects that start, not of one that runs, is left out or is not chosen', async () => {
+  const w = await world({ withVault: false });
+  // Each project has a local target with a name of 20 characters beside web1 and infra.
+  const long = 'a-name-of-20-letters';
+  for (const who of ['shop', 'ops']) {
+    const { ssh, local } = inventoryOf(w, who, false);
+    writeInventory(w, who, { ssh, local: [...local, { ...local[0], name: long }] });
+  }
+  // The width that every log line of a run has, from the place of the status: 18 characters stand beside the name.
+  const widthOf = async (args, host) => {
+    const run = startRun(args, w, host);
+    await waitFor(() => / READY /.test(run.proc.stdout.text), 20000, 'the READY line');
+    run.proc.emit('SIGINT');
+    assert.equal(await run.done, 0);
+    const lines = logLines(run.proc.stdout.text + run.proc.stderr.text);
+    assert.ok(lines.length >= 5, lines.join('\n'));
+    const widths = new Set(lines.map((line) => line.search(/ (?:OPENING|UP|WARN|READY|CLOSING|CLOSED)(?: |$)/) + 1 - 18));
+    assert.equal(widths.size, 1, lines.join('\n'));
+    return [...widths][0];
+  };
+  const [port] = await freePorts(1);
+  newToken(w.env);
+  const listen = ['--listen', `127.0.0.1:${port}`];
+  assert.equal(await widthOf(['--project', 'shop,ops', '--all']), `shop/${long}`.length);
+  // One project with --listen: kind flags choose the names, without the project.
+  assert.equal(await widthOf(['--project', 'ops', '--local', long, ...listen]), long.length);
+  assert.equal(await widthOf(['--project', 'ops', '--ssh', 'web1', ...listen]), 10);
+  // One project without it: start sets the names itself.
+  assert.equal(await widthOf(['--project', 'ops', '--local', long]), long.length);
+  assert.equal(await widthOf(['--project', 'ops', '--ssh', 'web1']), 10);
+  // The picker: default/web1 is left out as nothing is picked, and web1 alone is picked of ops and of shop.
+  assert.equal(await widthOf(['--all-projects'], picking([[], [0], [0], [0], [0]])), 10);
+  assert.equal(await widthOf(['--all-projects'], picking([[], [1], [1], [1], [0]])), `ops/${long}`.length);
+  // A project that runs already does not count, with --all: only default/web1 is left.
+  for (const who of ['shop', 'ops']) runningElsewhere(w, who);
+  assert.equal(await widthOf(['--all-projects', '--all']), 'default/web1'.length);
 });
 
 test('a line of startMany itself that cannot be written stops every session: output closed, exit 1', async () => {
@@ -1344,7 +1591,7 @@ test('a line of startMany itself that cannot be written stops every session: out
   };
   const run = startRun(['--project', 'shop,ops', '--all', '--listen', `127.0.0.1:${port}`], w, { process: proc });
   assert.equal(await run.done, 1);
-  for (const name of ['shop', 'ops']) assert.match(proc.stderr.text, new RegExp(`^\\[${name}\\] .*CLOSING +output closed$`, 'm'));
+  for (const name of ['shop', 'ops']) assert.match(proc.stderr.text, logLine('--', name, 'CLOSING', ' +output closed'));
   assert.equal(fs.existsSync(tokenPath(w.env)), false, 'the listener never started');
   assert.equal(listenerTotal(proc), 0);
 });

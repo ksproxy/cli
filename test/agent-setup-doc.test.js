@@ -82,7 +82,7 @@ for (const [heading, key] of Object.entries(EXAMPLES)) {
       if (expected === 'allowed') {
         assert.match(proc.stdout.text, /^ALLOWED by rule: /, said);
       } else {
-        const quoted = [...rest.matchAll(/`(REFUSED: [^`]+)`/g)].map((m) => m[1]);
+        const quoted = [...rest.matchAll(/`(DENIED: [^`]+)`/g)].map((m) => m[1]);
         assert.equal(quoted.length, 1, `a refused line quotes one refusal: ${line}`);
         assert.ok(proc.stdout.text.startsWith(quoted[0]), `the page quotes "${quoted[0]}"\n${said}`);
       }

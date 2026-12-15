@@ -184,8 +184,8 @@ How ssh commands, Kubernetes arguments and local commands arrive is on the page 
 
 ```
 ksproxy check ssh web1 systemctl status nginx     # ALLOWED by rule: systemctl status *   (exit 0)
-ksproxy check ssh web1 rm -rf /                   # REFUSED: ...                            (exit 1)
-ksproxy check kube lab get secrets                # REFUSED: ... no rule of this target names it
+ksproxy check ssh web1 rm -rf /                   # DENIED: ...                             (exit 1)
+ksproxy check kube lab get secrets                # DENIED: ... no rule of this target names it
 ksproxy check local infra git status              # ALLOWED by rule: git status
 ```
 

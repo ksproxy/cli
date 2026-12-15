@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import live, { control, resetControl } from './fixtures/kind-live.js';
 import { checkKind } from './kind-contract.js';
-import { formatSaidLine } from '../src/audit.js';
 import { main } from '../src/cli.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByFlag, kindByKey,
 } from '../src/kinds/index.js';
 import { start, stopSignals } from '../src/start.js';
+import { saidLine } from './log-line.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
@@ -19,8 +19,9 @@ KINDS.push(live);
 after(() => cleanupAll());
 beforeEach(() => resetControl());
 
-// A said line: the time, the kind column, the target column of 10, the empty status and duration columns, then the text.
-const saidLine = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d live ${target} {${27 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
+// A said line in the default format of src/log-format.js: the name column 10 wide here, as no chosen name is
+// longer, two spaces between the columns.
+const startSaid = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d  live  ${target} {${30 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
 
 // The default inventory of makeWorld, ssh web1, with the live targets given.
 async function liveWorld(targets, extraEnv = {}) {
@@ -77,18 +78,18 @@ test('the lookups: no kind without a flag is found by a flag, check finds it by 
   assert.equal(flaggedKinds().length, KINDS.length - 3);
 });
 
-test('formatSaidLine: the columns of a log line, no status, the text cleaned and never clipped', () => {
+test('the said line: the columns of a log line, no status, the text cleaned and never clipped', () => {
   const ts = '2026-11-25T10:00:01.000Z';
   const text = `the server said ${'word '.repeat(60)}\u001b[31mred\u001b[0m\nnext`;
-  const line = formatSaidLine({
+  const line = saidLine({
     ts, kind: 'live', target: 'a-very-long-target-name', text,
   });
   assert.equal(line.split('\n').length, 1);
   assert.ok(line.endsWith(`${'word '.repeat(60)}\\u001b[31mred\\u001b[0m\\u000anext`), line);
-  assert.match(line, /^\d\d:\d\d:\d\d live a-very-lo… {17}the server said /);
+  assert.match(line, /^\d\d:\d\d:\d\d {2}live {2}a-very-lo… {20}the server said /);
   assert.ok(line.length > 300);
-  assert.match(formatSaidLine({ ts, kind: 'loc', target: 't', text: '' }), /^\d\d:\d\d:\d\d loc +t$/);
-  assert.match(formatSaidLine({ ts, kind: 'live', target: 'h1', text: 42 }), saidLine('h1', '42'));
+  assert.match(saidLine({ ts, kind: 'loc', target: 't', text: '' }), /^\d\d:\d\d:\d\d {2}loc {3}t$/);
+  assert.match(saidLine({ ts, kind: 'live', target: 'h1', text: 42 }), startSaid('h1', '42'));
 });
 
 test('stopSignals: fire aborts every signal given so far, and a signal given after it is aborted already', () => {
@@ -159,7 +160,7 @@ test('ksproxy check finds a target of a kind without a flag by the key of the ki
   assert.deepEqual(await check(['live', 'l1', 'read', 'x']), { code: 0, out: 'ALLOWED by rule: read *\n', err: '' });
   const refused = await check(['live', 'l1', 'write', 'x']);
   assert.equal(refused.code, 1);
-  assert.match(refused.out, /^REFUSED: not on the allowlist for this target/);
+  assert.match(refused.out, /^DENIED: not on the allowlist for this target/);
   assert.deepEqual(await check(['live', 'nope', 'ping']), { code: 2, out: '', err: 'unknown live target "nope"; known: l1\n' });
   const byWord = await check(['live_call', 'l1', 'ping']);
   assert.equal(byWord.code, 2);
@@ -210,14 +211,14 @@ test('ctx.signal ends an open that waits when Ctrl-C arrives, and ctx.say writes
   const run = launch(world, { all: true }, { process: proc });
   await waitFor(() => control.holding.includes('h1'), 20000, 'the open to wait');
   const cleaned = `the server says: ${'word '.repeat(30)}\\u001b[31mred\\u001b[0m end`;
-  assert.match(proc.stderr.text, saidLine('h1', cleaned));
+  assert.match(proc.stderr.text, startSaid('h1', cleaned));
   assert.ok(!proc.stderr.text.includes('\u001b'), 'no control character reaches the terminal');
-  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d live h1 +OPENING +a live object$/m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}live {2}h1 +OPENING +a live object$/m);
   for (const line of proc.stderr.text.split('\n').filter((l) => !l.includes('the server says'))) assert.ok(line.length <= 60, line);
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   assert.deepEqual(control.aborted, ['h1']);
-  assert.match(proc.stderr.text, /live h1 +SKIPPED +stopped\n/);
+  assert.match(proc.stderr.text, /live {2}h1 +SKIPPED +stopped\n/);
   assert.match(proc.stderr.text, /CLOSING +Ctrl-C\n/);
   const audit = fs.readFileSync(world.auditLog, 'utf8');
   assert.ok(!audit.includes('the server says'), 'a said line is never in the audit log');
@@ -229,7 +230,7 @@ test('a kind that keeps ctx.say speaks later, from a probe: on stderr, never in 
   const run = launch(world, { all: true });
   await ready(run);
   control.probeSay = 'the live object says later';
-  await waitFor(() => /live l1 {25}the live object says later 1$/m.test(run.proc.stderr.text), 20000, 'a later said line');
+  await waitFor(() => /live {2}l1 {28}the live object says later 1$/m.test(run.proc.stderr.text), 20000, 'a later said line');
   control.probeSay = null;
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);

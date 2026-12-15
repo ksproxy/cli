@@ -585,20 +585,20 @@ test('ksproxy check kafka: the words of a call, a client that is missing, and a 
   assert.deepEqual(await check('topics', '--describe', '--topic', 'orders'), {
     code: 0, stdout: 'ALLOWED by rule: topics --describe --topic *\n', stderr: 'WARNING: kafka "kafka-prod": allow[8]: this rule never allows anything: set "writes": true on the target\n',
   });
-  assert.equal((await check('topics', '--list', '--bootstrap-server', 'x:1')).stdout, 'REFUSED: the option --bootstrap-server is set by ksproxy for this target and cannot be given\n');
-  assert.equal((await check('topics', '--delete', '--topic', 'x')).stdout, 'REFUSED: "--delete" is a write flag and writes are off for this target\n');
-  assert.equal((await check('produce', 'x')).stdout.startsWith('REFUSED: unknown kafka command "produce"'), true);
-  assert.equal((await check('topics', '--list', '--verbose')).stdout, `REFUSED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
+  assert.equal((await check('topics', '--list', '--bootstrap-server', 'x:1')).stdout, 'DENIED: the option --bootstrap-server is set by ksproxy for this target and cannot be given\n');
+  assert.equal((await check('topics', '--delete', '--topic', 'x')).stdout, 'DENIED: "--delete" is a write flag and writes are off for this target\n');
+  assert.equal((await check('produce', 'x')).stdout.startsWith('DENIED: unknown kafka command "produce"'), true);
+  assert.equal((await check('topics', '--list', '--verbose')).stdout, `DENIED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
   const file = world.inventoryFile;
   const inventory = JSON.parse(fs.readFileSync(file, 'utf8'));
   const empty = fs.mkdtempSync(path.join(world.outside, 'empty-'));
   inventory.kafka[0].binDir = empty;
   fs.writeFileSync(file, JSON.stringify(inventory));
-  assert.equal((await check('topics', '--list')).stdout, `REFUSED: none of the Kafka client programs was found in ${empty}\n`);
+  assert.equal((await check('topics', '--list')).stdout, `DENIED: none of the Kafka client programs was found in ${empty}\n`);
   inventory.kafka[0].binDir = world.bin;
   inventory.kafka[0].clientConfig = path.join(world.outside, 'gone.properties');
   fs.writeFileSync(file, JSON.stringify(inventory));
-  assert.equal((await check('topics', '--list')).stdout, `REFUSED: clientConfig ${path.join(world.outside, 'gone.properties')} is not a regular file that exists\n`);
+  assert.equal((await check('topics', '--list')).stdout, `DENIED: clientConfig ${path.join(world.outside, 'gone.properties')} is not a regular file that exists\n`);
 });
 
 test('the client configuration is a secret file: local targets cannot reach it', async () => {
@@ -610,7 +610,7 @@ test('the client configuration is a secret file: local targets cannot reach it',
   raw.local = [{ name: 'beside', cwd: world.outside, description: 'the folder with the client configuration', allow: ['ls ...'] }];
   fs.writeFileSync(file, JSON.stringify(raw));
   const verdict = await cli(['check', 'local', 'beside', 'ls'], world.env);
-  assert.deepEqual(verdict, { code: 1, stdout: `REFUSED: ${HOLDS}\n`, stderr: '' });
+  assert.deepEqual(verdict, { code: 1, stdout: `DENIED: ${HOLDS}\n`, stderr: '' });
 });
 
 test('a session with kafka targets: the exact call, every fixed refusal before any run, limits, review, every audit once, no secret anywhere', async () => {

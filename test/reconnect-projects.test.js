@@ -105,8 +105,8 @@ test('startMany with shop and ops: each has its own control socket, web1 alone i
   assert.equal(now.ops, before.ops, 'web1 of ops was not touched');
   assert.deepEqual(againControl.closed.map((o) => o.nonce), [before.shop], 'only web1 of shop was closed');
   assert.deepEqual([reconnectsIn(shop), reconnectsIn(ops)], [1, 0]);
-  assert.match(proc.stderr.text, /^\[shop\] \d\d:\d\d:\d\d agn +web1 +REOPEN +the owner asked to connect this target again$/m);
-  assert.doesNotMatch(proc.stderr.text, /^\[ops\] .*REOPEN/m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}agn {3}shop\/web1 +REOPEN +the owner asked to connect this target again$/m);
+  assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}agn {3}ops\/web1 +REOPEN/);
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
 });

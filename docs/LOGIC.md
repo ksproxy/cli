@@ -28,6 +28,7 @@ How to read the diagrams:
 - [src/allowlist.js](#srcallowlistjs)
 - [src/block.js](#srcblockjs)
 - [src/audit.js](#srcauditjs)
+- [src/log-format.js](#srclog-formatjs)
 - [src/broker.js](#srcbrokerjs)
 - [src/checks.js](#srcchecksjs)
 - [src/cli.js](#srcclijs)
@@ -221,7 +222,7 @@ sequenceDiagram
 
 ## 2. ksproxy start, from launch to READY
 
-OPENING, UP, SKIPPED, WARN, REVIEW, READY, CLOSING, CLOSED, DOWN and UP in these diagrams are the lifecycle events `target_opening`, `target_up`, `target_skipped`, `target_warn`, `target_review`, `session_start`, `session_closing`, `session_end`, `target_down` and `target_recovered`, recorded in logs/audit.log and printed on stderr (READY on stdout).
+OPENING, UP, SKIPPED, WARN, REVIEW, READY, CLOSING, CLOSED, DOWN and UP in these diagrams are the lifecycle events `target_opening`, `target_up`, `target_skipped`, `target_warn`, `target_review`, `session_start`, `session_closing`, `session_end`, `target_down` and `target_recovered`, recorded in logs/audit.log and printed on stderr (READY on stdout), each in the format of the printer of the run, see "The printer of the log lines" in the section of `src/start.js`.
 
 ### 2a. Inventory, existing session, selection
 
@@ -278,7 +279,7 @@ flowchart TD
     Y2["comes from: 2a.2, the state is clear"] --> A16["chooseTargets: flags, or the picker, see start.js"]
     A16 --> A17{"error?"}
     A17 -->|"yes"| A18["print the error, exit 1"]
-    A17 -->|"no"| A16p["otherInventories, read once, then everySecretFile of the inventory and of them: secretFilesOf, routeKeyFiles, its extra CA files, otherSecretFiles, then host.secretFiles when startMany gives it,<br/>then the path of each of host.extraCaFiles, the files of --extra-ca-file, and usedPorts: the ports of every other inventory file and live session, see src/projects.js"]
+    A17 -->|"no"| A16p["setNames of the printer with chosenNames of the selection, unless startMany gave the names of every project.<br/>otherInventories, read once, then everySecretFile of the inventory and of them: secretFilesOf, routeKeyFiles, its extra CA files, otherSecretFiles, then host.secretFiles when startMany gives it,<br/>then the path of each of host.extraCaFiles, the files of --extra-ca-file, and usedPorts: the ports of every other inventory file and live session, see src/projects.js"]
     A16p --> A19{"no target selected in any kind?"}
     A19 -->|"yes"| A20["print nothing selected, exit 1"]
     A19 -->|"no"| A21["ensureStateDir, then ensureDir of the socket, session and logs folders, each mode 0700:<br/>for a project the root and root/p are made private too, see start.js"]
@@ -1044,7 +1045,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    B1["beginReconnect of a slot"] --> B2["reconnectLine: record target_reconnect, the label of the kind, the name and the owner asked to connect this target again.<br/>formatLogLine shows it with the status REOPEN, with no colour, so it is in the audit log and in the terminal of start"]
+    B1["beginReconnect of a slot"] --> B2["reconnectLine: record target_reconnect, the label of the kind, the name and the owner asked to connect this target again.<br/>the printer of start shows it with the status REOPEN, with no colour, so it is in the audit log and in the terminal of start"]
     B2 --> B3["hold: the opened entry of the slot and its stop signal. calling: the calls entry of the slot, read before it is replaced"]
     B3 --> B4["the slot becomes connecting, the entry of the slot is taken out of reviewed, so the review service answers review not available for it,<br/>and its generation grows by one"]
     B4 --> B5{"hold has an entry?"}
@@ -2200,7 +2201,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, and turns each entry into one log line with `formatLogLine` (also exported as `formatAuditLine`). `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2210,7 +2211,7 @@ This diagram shows how one entry is clipped and appended.
 
 ```mermaid
 flowchart TD
-    W1["appendAudit of file and entry"] --> W2["clipEntry: target 64, command 2000, first 50 args at 500 each,<br/>reason 500, short 120, message 120 characters, using clip"]
+    W1["appendAudit of file and entry"] --> W2["clipEntry, a copy: target 64, command 2000, first 50 args at 500 each,<br/>reason 500, short 120, message 120 characters, using clip"]
     W2 --> W3["ts is now unless the entry has its own, append one JSON line, file mode 0600"]
 ```
 
@@ -2261,64 +2262,79 @@ flowchart TD
     E5 -->|"no"| E7["kept with its raw line"]
 ```
 
-### Audit entry types and formatLogLine
+### Audit entry types and logFields
 
-A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `formatLogLine` shows it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logLines` in the `src/cli.js` section), and `start` never prints it.
+A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `logFields` gives it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logRows` in the `src/cli.js` section), and `start` never prints it.
 
-#### formatLogLine, a call or a list entry
+#### logFields, the fields of a line
+
+This diagram shows how the fields come together: `entryColumns` reads an audit entry, `saidColumns` a line that a target says.
+
+```mermaid
+flowchart TD
+    L1["logFields of entry, project default null, several default false, verbose, said"] --> L2{"said?"}
+    L2 -->|"yes"| L3["saidColumns of ts, kind, target and text: the kind sanitized, the target,<br/>status and duration empty, the text sanitized as the command, the line belongs to a target.<br/>An event field plays no part"]
+    L2 -->|"no"| L4["entryColumns of the entry and verbose"]
+    L4 --> L5{"null, an event that has no line?"}
+    L5 -->|"yes"| L6["OK: null"]
+    L5 -->|"no"| L7
+    L3 --> L7["project: the project, or default for null, sanitized.<br/>target: the target sanitized, then plainAscii of it"]
+    L7 --> L14["plainAscii of text: every sign outside the exclamation mark to the tilde, so the space too,<br/>written as backslash u and 4 hex digits of its UTF-16 unit, one for each unit,<br/>so a wide sign never moves the status and spaces in a name never read as columns;<br/>real target names are plain ASCII"]
+    L14 --> L8{"several?"}
+    L8 -->|"no"| L9["name is the target"]
+    L8 -->|"yes"| L10{"the line belongs to a target, and the target is not empty?"}
+    L10 -->|"yes"| L11["name is PROJECT slash TARGET"]
+    L10 -->|"no: a list or session line, or a call without a target"| L12["name is the project alone"]
+    L9 --> L13["OK: time from clock of ts, date from day of ts, kind, project, target, name,<br/>status, duration and command, every one a cleaned text"]
+    L11 --> L13
+    L12 --> L13
+```
+
+#### entryColumns, a call or a list entry
 
 This diagram shows how the event decides the kind, the target, the status and the detail.
 
 ```mermaid
 flowchart TD
-    F1["formatLogLine of entry, width, color, verbose"] --> F2["event is entry.event, or call when missing"]
+    F1["entryColumns of entry and verbose"] --> F2["event is entry.event, or call when missing"]
     F2 --> F3{"event?"}
     F3 -->|"call or call_start"| C1{"callKind: among the kinds other than the one named by DEFAULT_CALL_KIND, the first in list order whose tool name the entry carries or that namesKind finds by the entry kind field matching its label or key?"}
     C1 -->|"yes"| C2["callKind is that kind, kind column is its label"]
     C1 -->|"no"| C5["callKind is the kind named by DEFAULT_CALL_KIND, ssh, kind column is its label"]
-    C2 --> C6["target, status from callStatus for a call, STARTED for a call_start,<br/>duration from formatDuration for a call that was not refused, none for a call_start, detail from callDetail"]
+    C2 --> C6["target, status from callStatus for a call, STARTED for a call_start,<br/>duration from formatDuration for a call that was not refused, none for a call_start, detail from callDetail,<br/>the line belongs to a target"]
     C5 --> C6
-    F3 -->|"list"| L1["kind two dashes, target agent, status LIST, detail list_targets"]
-    F3 -->|"a lifecycle event"| Z1["continues in: formatLogLine, a lifecycle entry"]
+    F3 -->|"list"| L1["kind two dashes, target agent, status LIST, detail list_targets, the line belongs to no target"]
+    F3 -->|"a lifecycle event"| Z1["continues in: entryColumns, a lifecycle entry"]
     F3 -->|"anything else"| N1["OK: null, nothing is shown"]
-    C6 --> Z2["continues in: formatLogLine, the line layout and color"]
+    C6 --> Z2["continues in: entryColumns, the address of a network call"]
     L1 --> Z2
 ```
 
-#### formatLogLine, a lifecycle entry
+#### entryColumns, a lifecycle entry
 
 This diagram shows how a lifecycle event gets its status, kind, target and detail.
 
 ```mermaid
 flowchart TD
-    Y0["comes from: formatLogLine, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
+    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
     Y1 --> Y2{"event starts with session_?"}
-    Y2 -->|"yes"| Y3["kind two dashes, target session"]
-    Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else two dashes,<br/>target from the entry"]
+    Y2 -->|"yes"| Y3["kind two dashes, target session, the line belongs to no target"]
+    Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else two dashes,<br/>target from the entry, the line belongs to a target"]
     Y3 --> Y5["detail is the message, sanitized"]
     Y4 --> Y5
-    Y5 --> Z2["continues in: formatLogLine, the line layout and color"]
+    Y5 --> Z2["continues in: entryColumns, the address of a network call"]
 ```
 
-#### formatLogLine, the line layout and color
+#### entryColumns, the address of a network call
 
-This diagram shows how the columns are padded, the line is clipped and the status is colored.
+This diagram shows the last step of `entryColumns`.
 
 ```mermaid
 flowchart TD
-    X0["comes from: formatLogLine, a call, call_start, list or lifecycle entry"] --> J0{"the entry has a from that is a string?"}
+    X0["comes from: entryColumns, a call, call_start, list or lifecycle entry"] --> J0{"the entry has a from that is a string?"}
     J0 -->|"yes"| J0a["detail is from, a space, the address sanitized and clipped to 64 characters, then two spaces and the detail when it is not empty"]
-    J0 -->|"no"| J1
-    J0a --> J1["clock of ts, then pad fills each column with spaces: kind to 4, target sanitized and clipped to 10 and padded to 10,<br/>status to 8, duration to 6, then the detail, one space apart"]
-    J1 --> J2{"width an integer of at least 2?"}
-    J2 -->|"yes"| J3["trim the end, clip to width"]
-    J2 -->|"no"| J4["trim the end, clip to 240"]
-    J3 --> J5{"color?"}
-    J4 --> J5
-    J5 -->|"no"| O1["OK: the plain line"]
-    J5 -->|"yes"| J6{"statusColor of the status gives a color, and the status stands intact at column 25?"}
-    J6 -->|"no"| O1
-    J6 -->|"yes"| O2["OK: status wrapped in an ANSI color: green ok OK UP READY REVIEW,<br/>yellow exit N TIMEOUT ERROR WARN SKIPPED, red DENIED DOWN FAIL"]
+    J0 -->|"no"| J0b
+    J0a --> J0b["OK: kind, target, status, duration, the detail as the command, and whether the line belongs to a target"]
 ```
 
 ### callStatus and callDetail
@@ -2375,28 +2391,176 @@ flowchart TD
     K1["clock of ts"] --> K2{"a valid date?"}
     K2 -->|"no"| K3["--:--:--"]
     K2 -->|"yes"| K4["local HH:MM:SS"]
+    D1["day of ts"] --> D2{"a valid date?"}
+    D2 -->|"no"| D3["ten dashes"]
+    D2 -->|"yes"| D4["local YYYY-MM-DD, the year padded with zeros to 4 digits"]
     T1["sanitizeForTerminal of text"] --> T2["control, bidirectional, zero-width, line and paragraph separator characters<br/>and the byte order mark become a backslash, u and four hex digits"]
     U1["formatDuration of ms"] --> U2{"a finite number of at least 0?"}
     U2 -->|"no"| U3["empty"]
     U2 -->|"yes"| U4{"under 60000?"}
     U4 -->|"yes"| U5["seconds with one decimal and s, like 0.4s"]
     U4 -->|"no"| U6["minutes, m, two-digit seconds, s, like 1m05s"]
+    S1["statusColor of status"] --> S2{"starts with exit and a space?"}
+    S2 -->|"yes"| S3["yellow"]
+    S2 -->|"no"| S4{"the status?"}
+    S4 -->|"ok, OK, UP, READY, REVIEW"| S5["green"]
+    S4 -->|"TIMEOUT, ERROR, WARN, SKIPPED"| S6["yellow"]
+    S4 -->|"DENIED, DOWN, FAIL"| S7["red"]
+    S4 -->|"any other status"| S8["no colour: undefined"]
     G1["logOptionsFor of stream and env"] --> G2{"stream is a TTY?"}
     G2 -->|"no"| G3["width 240, no color"]
     G2 -->|"yes"| G4["width: columns when a positive integer, else 120.<br/>color: NO_COLOR unset and TERM not dumb"]
 ```
 
-### formatSaidLine
+## src/log-format.js
 
-This diagram shows the line a kind says about one of its targets through `ctx.say` of its `open`, in `start` and in `ksproxy doctor`. It is never an audit entry.
+The lines of the live log of `ksproxy start` and of `ksproxy log`, and the lines of `ksproxy doctor`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. No name is ever wider than its column: the agent chooses the target of a refused call, and a name that pushed the status out of its place could pass for the status of a call that ran. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there, and `doctor` of `src/doctor.js` makes one per project and one for the lines of the whole run, with `maxName` `Infinity`.
+
+The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 7 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded unless it is the last field of the pattern, and never cut. `said({ ts, kind, target, text })` gives the line that a target says, never cut and never coloured, so a width and a colour given to it are not used.
+
+### parseLogFormat, the checks
 
 ```mermaid
 flowchart TD
-    S1["formatSaidLine of ts, kind label, target name and text"] --> S2["clock of ts, the label padded to 4, the name cleaned by sanitizeForTerminal, clipped and padded to 10"]
-    S2 --> S3["the status column of 8 and the duration column of 6, both empty, so the text stands where a detail stands"]
-    S3 --> S4["the text, any value made a text, cleaned by sanitizeForTerminal: a newline or an escape character becomes a backslash, u and four hex digits, so it stays one line"]
-    S4 --> S5["joined by spaces, the spaces at the end dropped"]
-    S5 --> S6["never clipped to the width of the terminal and never coloured"]
+    P1["parseLogFormat of text"] --> P2{"the word json alone?"}
+    P2 -->|"yes"| P3["OK: format, json true"]
+    P2 -->|"no"| P4{"a sign that sanitizeForTerminal would write out?"}
+    P4 -->|"yes"| P5["error: the pattern holds a sign that a terminal does not show as it is, the first one written out"]
+    P4 -->|"no"| P6["read from the left: continues in parseLogFormat, reading"]
+    P6 --> P7{"an error while reading?"}
+    P7 -->|"yes"| P8["that error"]
+    P7 -->|"no"| P9{"any field among the parts?"}
+    P9 -->|"no"| P10["error: the pattern has no field, then FIELD_LIST, every field in its braces"]
+    P9 -->|"yes"| P11["OK: format, parts"]
+    F1["failed of text"] --> F2["each error is FLAG, --log-format, a colon, a space and the text"]
+```
+
+### parseLogFormat, reading
+
+```mermaid
+flowchart TD
+    R1["at the next character"] --> R2{"two opening or two closing braces?"}
+    R2 -->|"yes"| R3["one such brace added to the text, two characters on"]
+    R2 -->|"no"| R4{"a closing brace?"}
+    R4 -->|"yes"| R5["error: the closing brace at character N has no opening one, write two closing braces for a brace"]
+    R4 -->|"no"| R6{"an opening brace?"}
+    R6 -->|"no"| R7["the character added to the text"]
+    R6 -->|"yes"| R8{"a closing brace follows, before any other opening brace?"}
+    R8 -->|"no"| R9["error: the opening brace at character N has no closing one, write two opening braces for a brace"]
+    R8 -->|"yes"| R10{"the text between them is one of FIELDS, as it is, without spaces?"}
+    R10 -->|"no, also an empty one"| R11["error: unknown field, as written, with its braces, then FIELD_LIST"]
+    R10 -->|"yes"| R12["the text so far becomes a text part when not empty, then the field part, on after the closing brace"]
+    R3 --> R13{"at the end?"}
+    R7 --> R13
+    R12 --> R13
+    R13 -->|"no"| R1
+    R13 -->|"yes"| R14["the text left becomes a text part when not empty"]
+```
+
+### DEFAULT_FORMAT and widthsOf
+
+```mermaid
+flowchart TD
+    D1["DEFAULT_PATTERN: time, kind, name, status, duration and command, each in its braces, two spaces apart"] --> D2["DEFAULT_FORMAT: parseLogFormat of it, frozen with its parts, as every printer shares it"]
+    W1["widthsOf of list, several and maxName"] --> W2["project, target and name start at 0"]
+    W2 --> W3{"each item: a name that is a text?"}
+    W3 -->|"yes"| W4["the name width at least the length of the name, sanitized"]
+    W3 -->|"no"| W5{"a target that is a text and passes NAME_RE, the rule for target names?"}
+    W5 -->|"no"| W6["the item does not count"]
+    W5 -->|"yes"| W7["the project width at least the project, default for null,<br/>the target width at least the target,<br/>the name width at least PROJECT slash TARGET with several projects, the target alone with one"]
+    W4 --> W8["after the last item: the name width at least MIN_NAME 10 and at most maxName, MAX_NAME 40 unless the caller lifts it,<br/>the target width at least MIN_TARGET 7"]
+    W6 --> W8
+    W7 --> W8
+```
+
+### makeLogPrinter and line
+
+```mermaid
+flowchart TD
+    M1["makeLogPrinter of format, project default null, several, verbose, maxName default MAX_NAME 40"] --> M2["owner: the project, or default for null. The widths: widthsOf an empty list, the smallest ones"]
+    M2 --> M3["setNames of list: the widths become widthsOf the list and maxName, each call replaces the one before"]
+    M2 --> M4["line of entry, width, color default false, name"]
+    M4 --> M5{"logFields of the entry with project, several and verbose is null?"}
+    M5 -->|"yes"| M6["OK: null, in every format"]
+    M5 -->|"no"| M7{"format json?"}
+    M7 -->|"yes"| M8["OK: jsonLine of owner and clipEntry of the entry: never cut, never coloured, no given name"]
+    M7 -->|"no"| M9["max: the width when an integer of at least 2, else DEFAULT_WIDTH of src/audit.js, 240"]
+    M9 --> M10["the given name: none when missing or null, else cleaned by sanitizeForTerminal"]
+    M10 --> M11["OK: render of piecesOf the parts, the fields, the widths and the given name, with max and color"]
+    M2 --> M12["said: continues in makeLogPrinter, said and jsonLine"]
+```
+
+### makeLogPrinter, said and jsonLine
+
+```mermaid
+flowchart TD
+    S1["said of ts, kind, target and text"] --> S2{"format json?"}
+    S2 -->|"yes"| S3["OK: jsonLine of owner and ts, event said, kind, target, and the text made a text as message: never cut, never in the file"]
+    S2 -->|"no"| S4["logFields of it with said, project and several"]
+    S4 --> S5{"the pattern has the field command?"}
+    S5 -->|"yes"| S6["its parts"]
+    S5 -->|"no"| S7["the parts of DEFAULT_FORMAT, so that no question to the owner is lost"]
+    S6 --> S8["OK: render of piecesOf with no given name: never cut, never coloured"]
+    S7 --> S8
+    J1["jsonLine of owner and entry"] --> J2["a copy of the entry without its project field"]
+    J2 --> J3["JSON.stringify of the project first, the owner, then the rest: the project once"]
+    J3 --> J4["OK: the finished line cleaned by sanitizeForTerminal, as ksproxy log --json cleans it, so a value reads back as it was"]
+```
+
+### piecesOf
+
+```mermaid
+flowchart TD
+    P1["piecesOf of parts, fields, widths and a given name"] --> P2["last: the place of the last field part"]
+    P2 --> P3{"each part: a text part?"}
+    P3 -->|"yes"| P4["its text as it is"]
+    P3 -->|"no"| P5{"the field name?"}
+    P5 -->|"yes"| P6["the given name, never cut, else fitName of the fields and the name width"]
+    P5 -->|"no"| P14{"the field target?"}
+    P14 -->|"yes"| P15["the target cut to the target width by clip"]
+    P14 -->|"no"| P7["the value of the field from logFields"]
+    P6 --> P8{"the last field?"}
+    P15 --> P8
+    P7 --> P8
+    P8 -->|"yes"| P9["not padded, also when text follows it"]
+    P8 -->|"no"| P10["duration set to the right in 6, any other padded to FIXED: time 8, date 10, kind 4, status 8, command 0,<br/>or to the width of project, target or name from setNames"]
+    P9 --> P11{"the field status?"}
+    P10 --> P11
+    P11 -->|"yes"| P12["the status, marked, then its padding apart"]
+    P11 -->|"no"| P13["the value with its padding"]
+```
+
+### fitName
+
+```mermaid
+flowchart TD
+    F1["fitName of name, project, target and width"] --> F2{"the name no longer than the width?"}
+    F2 -->|"yes"| F3["OK: the name whole"]
+    F2 -->|"no"| F4{"the name is PROJECT slash TARGET, the target passes NAME_RE,<br/>and one sign is left for the project?"}
+    F4 -->|"no"| F5["OK: the whole name cut at its end by clip"]
+    F4 -->|"yes"| F6["OK: the project cut by clip to the width less the target and the slash, then the slash and the target whole"]
+```
+
+### render
+
+`placesOf` of a sign gives 2 when the constant `WIDE` matches it and 1 otherwise. `WIDE` is one regular expression with the flag u: U+1100 to U+115F, U+2300 to U+2BFF, U+2E80 to U+A4CF, U+A960 to U+A97F, U+AC00 to U+D7A3, U+F900 to U+FAFF, U+FE10 to U+FE6F, U+FF00 to U+FF60, U+FFE0 to U+FFE6, and everything from U+10000. It is not "from U+1100 up", which would count Vietnamese letters, the ellipsis and dashes as wide. Some signs in these ranges are narrow on a terminal: the line is then cut a little earlier, which is safe. The line with its ellipsis is never wider than max places.
+
+```mermaid
+flowchart TD
+    R1["render of pieces, max and color"] --> R2["the texts joined, the spaces at the end removed"]
+    R2 --> R3["each code point in turn: places so far plus its places, by placesOf, 2 for a wide sign and 1 for any other.<br/>The first sign that would pass max minus 1 places marks the cut, in UTF-16 units"]
+    R3 --> R4{"more than max places in all?"}
+    R4 -->|"yes"| R5["cut: the text before the marked sign kept, then an ellipsis of one place,<br/>so a sign is never cut in half and the line is never wider than max"]
+    R4 -->|"no"| R6["the whole text kept"]
+    R5 --> R7{"color?"}
+    R6 --> R7
+    R7 -->|"no"| R8["OK: the line"]
+    R7 -->|"yes"| R9["keptUnits: the length of the part kept in UTF-16 units, as the places of the pieces are counted"]
+    R9 --> R10{"each piece: a status that statusColor gives a colour, ending at or before keptUnits?"}
+    R10 -->|"no"| R11["left as it is: a status cut off, or cut by the removal of the spaces, has no colour"]
+    R10 -->|"yes"| R12["wrapped in its ANSI colour and the reset"]
+    R11 --> R13["OK: the line, each status of the pattern coloured in its place, first, in the middle, last or twice"]
+    R12 --> R13
 ```
 
 ## src/broker.js
@@ -2722,7 +2886,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor` and `mcp`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor` and `mcp`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 ### main
 
@@ -2735,7 +2899,7 @@ flowchart TD
     M4 -->|"no"| MT{"token? It takes no --project, so it comes before takeProject"}
     MT -->|"yes"| MU["token with the words after it and withProject of the environment and null, see token"]
     MT -->|"no"| MQ{"secrets? It takes no --project either"}
-    MQ -->|"yes"| MR["secretsCommand with the words after it and the terminal and the store of the host,<br/>else makeTerminal on stdin, stderr and the process, and vaultAccess of withProject of the environment and null<br/>without everyCredential of it, every valid inventory file, see src/secrets-cli.js"]
+    MQ -->|"yes"| MR["secretsCommand with the words after it and the terminal and the store of the host,<br/>else makeTerminal on stdin, stderr and the process, and vaultAccess of withProject of the environment and null<br/>without everyCredential of it, every valid inventory file, and the name after set when it is a secret name, nameOfSet, see src/secrets-cli.js"]
     MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start and doctor with a list and with allProjects, for list and reconnect with named, for mcp with allProjects"]
     P1 --> P2{"error?"}
     P2 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
@@ -2882,7 +3046,7 @@ flowchart TD
 
 ### startUsage
 
-This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, list and log, and `[--project NAME | --all-projects]` after mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, then the three `secrets` lines (`secrets`, `secrets set NAME`, `secrets forget NAME`), and has the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)` after `--version`. After the start lines and their text come three more start lines, `START_MANY_USAGE`, `START_EVERY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, `start ... --all-projects` with the text `run every project in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today the line of `--project` is full, so it has a line of its own, and `start ... --listen` and `doctor ...` take it as part of `start ...`. In the fixed part, the line `reconnect [--project NAME] TARGET`, with the text `connect one target of the running start again` at the description column (`RECONNECT_USAGE_LINE`), comes right after the `list` line.
+This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, list and log, and `[--project NAME | --all-projects]` after mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, then the three `secrets` lines (`secrets`, `secrets set NAME`, `secrets forget NAME`), and has the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)` after `--version`. After the start lines and their text come three more start lines, `START_MANY_USAGE`, `START_EVERY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, `start ... --all-projects` with the text `run every project in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then `LOG_FORMAT_USAGE` stands in the fixed part, right after the two lines of `log [-n N] ...`: `log ... --log-format FORMAT` with the text `the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`. `START_FORMAT_USAGE` comes before `DOCTOR_USAGE`: `start ... --log-format FORMAT` with the text `the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`, a line of its own, as `doctor ...` does not take the flag. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today the line of `--project` is full, so it has a line of its own, and `start ... --listen` and `doctor ...` take it as part of `start ...`. In the fixed part, the line `reconnect [--project NAME] TARGET`, with the text `connect one target of the running start again` at the description column (`RECONNECT_USAGE_LINE`), comes right after the `list` line.
 
 ```mermaid
 flowchart TD
@@ -2905,7 +3069,7 @@ flowchart TD
 
 ### parseStartArgs
 
-`parseStartArgs` takes the arguments left, the number of projects (`projectCount`, more than one for `--all-projects`) and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before; so do the `extraCaFiles` of `--extra-ca-file`. `VALUE_FLAG` matches the four options that take one value, and `VALUE_NEEDS` says what each needs.
+`parseStartArgs` takes the arguments left, the number of projects (`projectCount`, more than one for `--all-projects`) and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before; so do the `extraCaFiles` of `--extra-ca-file`. `VALUE_FLAG` matches the five options that take one value, and `VALUE_NEEDS` says what each needs. `--log-format` gives `options.logFormat` only when it is given, through `setLogFormat`, which `parseLogArgs` uses too: `start` then uses `DEFAULT_FORMAT` of `src/log-format.js`.
 
 #### parseStartArgs, one argument
 
@@ -2917,7 +3081,7 @@ flowchart TD
     P4 -->|"yes"| P5["verbose"]
     P4 -->|"no"| PN{"--new-token?"}
     PN -->|"yes"| PT["newToken"]
-    PN -->|"no"| V1{"--listen, --tls-cert, --tls-key or --extra-ca-file, VALUE_FLAG, alone or with an equals sign and value?"}
+    PN -->|"no"| V1{"--listen, --tls-cert, --tls-key, --extra-ca-file or --log-format, VALUE_FLAG, alone or with an equals sign and value?"}
     V1 -->|"yes"| V2["continues in: parseStartArgs, a value"]
     V1 -->|"no"| P6{"the flag of a kind that has one, flaggedKinds, alone or with an equals sign and value? A kind without a flag gives no option"}
     P6 -->|"no"| PW{"the command is doctor, and the word does not start with a dash?"}
@@ -2933,9 +3097,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    V1["--listen, --tls-cert, --tls-key or --extra-ca-file, VALUE_FLAG"] --> V2["the value: after the equals sign, else the next argument, which is consumed"]
+    V1["--listen, --tls-cert, --tls-key, --extra-ca-file or --log-format, VALUE_FLAG"] --> V0{"--log-format, and the command is doctor?"}
+    V0 -->|"yes"| E6["ERROR: unknown option for doctor: ARG, before any value is read"]
+    V0 -->|"no"| V2["the value: after the equals sign, else the next argument, which is consumed"]
     V2 --> V3{"no value, or an empty one?"}
-    V3 -->|"yes"| E3["ERROR: FLAG needs what VALUE_NEEDS names: --listen needs HOST:PORT,<br/>--tls-cert or --tls-key needs a file, --extra-ca-file needs a path"]
+    V3 -->|"yes"| E3["ERROR: FLAG needs what VALUE_NEEDS names: --listen needs HOST:PORT,<br/>--tls-cert or --tls-key needs a file, --extra-ca-file needs a path, --log-format needs a pattern or json"]
     V3 -->|"no"| V4{"which flag?"}
     V4 -->|"--listen"| V5["append it to the listen values: --listen may be given many times"]
     V4 -->|"--extra-ca-file"| X1["extraCaFile of the value: absolutePath of src/checks.js with where --extra-ca-file, ~/ expanded"]
@@ -2945,6 +3111,11 @@ flowchart TD
     V4 -->|"--tls-cert or --tls-key"| V6{"that TLS file given already?"}
     V6 -->|"yes"| E4["ERROR: --tls-cert given twice, or --tls-key given twice"]
     V6 -->|"no"| V7["keep the file name"]
+    V4 -->|"--log-format"| F1{"setLogFormat: options.logFormat set already?"}
+    F1 -->|"yes"| E7["ERROR: --log-format given twice"]
+    F1 -->|"no"| F2{"parseLogFormat of the value of src/log-format.js gives an error?"}
+    F2 -->|"yes"| E8["ERROR: its text, which starts with --log-format and a colon, see parseLogFormat"]
+    F2 -->|"no"| F3["options.logFormat: the format, json true or the parts of the pattern"]
 ```
 
 The exact text of the refused path ends in `start with "~/"`, as for `caFile` and the inventory's `extraCaFiles`. A path that is absolute or after `~/` is not read here: `start`, `startMany` and `doctor` read it with the files of the inventory, before anything opens.
@@ -2963,7 +3134,7 @@ flowchart TD
     C3 -->|"yes"| E7["ERROR: --FLAG names targets of one project, use it with a single --project"]
     C3 -->|"no"| C4{"more than one project, and a target name given, only doctor takes them?"}
     C4 -->|"yes"| E8["ERROR: NAMES_OF_ONE, target names belong to one project, use them with a single --project"]
-    C4 -->|"no"| P12["OK: options, one list per kind flag that was given and null for the others, all, verbose.<br/>Apart from them: the listen values, newToken, tls, null or the cert and key file names, names, empty for start,<br/>and extraCaFiles, the entries of --extra-ca-file in order, empty when not given"]
+    C4 -->|"no"| P12["OK: options, one list per kind flag that was given and null for the others, all, verbose, and logFormat when given.<br/>Apart from them: the listen values, newToken, tls, null or the cert and key file names, names, empty for start,<br/>and extraCaFiles, the entries of --extra-ca-file in order, empty when not given"]
 ```
 
 The exact texts behind the last two errors: `--ssh names targets of one project; use it with a single --project`, with the flag that was given, and `target names belong to one project; use them with a single --project`. Every error here is a usage error: the message, then the usage on stderr, exit 2. For `start` a plain word is refused as before (`unknown option for start: WORD`); for `doctor` it is a target name, and an unknown option reads `unknown option for doctor: ARG`. A kind without a flag puts nothing into the options and nothing into the pattern of the kind flags, so `--undefined` and `--KEY` of such a kind are unknown options; its targets are chosen with the picker or `--all`, and in `doctor` by their names.
@@ -2978,58 +3149,84 @@ This diagram shows how the arguments of the log command are read.
 flowchart TD
     A1["parseLogArgs: next argument"] --> A2{"which?"}
     A2 -->|"--denied"| A3["denied"]
-    A2 -->|"--json"| A4["json"]
+    A2 -->|"--json"| A4["json: true"]
     A2 -->|"--from"| A8{"a next argument?"}
     A8 -->|"no"| E3["ERROR: --from needs an address"]
     A8 -->|"yes"| A9["from is that argument, as it is"]
     A2 -->|"-n"| A5{"next argument is digits only, from 1 to 5000?"}
     A5 -->|"no"| E1["ERROR: -n needs a number from 1 to 5000"]
     A5 -->|"yes"| A6["count"]
+    A2 -->|"--log-format, alone or with an equals sign"| A10{"a value, not empty?"}
+    A10 -->|"no"| E4["ERROR: --log-format needs a pattern or json"]
+    A10 -->|"yes"| A11{"setLogFormat of the value: given twice, or parseLogFormat gives an error?"}
+    A11 -->|"yes"| E5["ERROR: --log-format given twice, or the text of parseLogFormat"]
+    A11 -->|"no"| A12["logFormat"]
     A2 -->|"anything else"| E2["ERROR: unknown option for log: ARG"]
-    A3 --> A7["defaults: count 50, not denied, not json, no from"]
+    A3 --> A7{"all read: json true from --json and a format too?"}
     A4 --> A7
     A6 --> A7
     A9 --> A7
+    A12 --> A7
+    A7 -->|"yes"| E6["ERROR: --json and --log-format cannot be used together, in either order"]
+    A7 -->|"no"| A13{"the format is json?"}
+    A13 -->|"yes"| A14["OK: json, no format: the same bytes as --json"]
+    A13 -->|"no"| A15["OK: the options, with the defaults count 50, not denied, not json, no from; no format means DEFAULT_FORMAT"]
 ```
 
 #### showLog
 
-This diagram shows how the files of the log are read, newest first, and printed.
+This diagram shows how the files of the log are read, newest first, and printed. The rows are chosen first, a row that gives no line does not count for `-n`; then the widths are set from the rows that are shown; then the lines are built.
 
 ```mermaid
 flowchart TD
     L1["showLog"] --> L2{"logs/audit.log exists, or any rotated file?"}
     L2 -->|"no"| L3["OK: print no log yet, 0"]
-    L2 -->|"yes"| L4["ended: an empty set of callIds, kept across the files: they are read newest first,<br/>so the end of a call is read before its call_start in an older file"]
-    L4 --> L5["logLines of logs/audit.log with ended, next diagram"]
-    L5 --> L15{"fewer lines than count, and a rotated file left?"}
-    L15 -->|"yes"| L16["logLines of the next rotated file, newest first, with the same ended, put before the lines so far"]
+    L2 -->|"yes"| L4["the printer: makeLogPrinter with the format, else DEFAULT_FORMAT, the project of the environment and verbose.<br/>ended: an empty set of callIds, kept across the files: they are read newest first,<br/>so the end of a call is read before its call_start in an older file"]
+    L4 --> L5["logRows of logs/audit.log with ended, next diagram"]
+    L5 --> L15{"fewer rows than count, and a rotated file left?"}
+    L15 -->|"yes"| L16["logRows of the next rotated file, newest first, with the same ended, put before the rows so far"]
     L16 --> L15
-    L15 -->|"no"| L14["OK: print the last count lines, oldest first, 0"]
+    L15 -->|"no"| L17["shown: the last count rows"]
+    L17 --> L18["setNames of the printer: the project and the target of each shown entry, so only the names that pass the rule for target names count"]
+    L18 --> L19["logOptionsFor of stdout: width and colour, read once"]
+    L19 --> L14["OK: print each shown row oldest first, 0: with --json the raw line sanitized, else the line of the printer with that width and colour"]
 ```
 
-#### logLines
+#### logRows
 
-This diagram shows how the lines of one log file are read and filtered. A call that ended shows one line, its `call` entry; a call that has no end in the entries read shows its `call_start` as `STARTED`.
+This diagram shows how the rows of one log file are read and filtered. A call that ended shows one line, its `call` entry; a call that has no end in the entries read shows its `call_start` as `STARTED`.
 
 ```mermaid
 flowchart TD
-    G1["logLines of a file, the options, the format and ended"] --> G2["readAuditEntries of the file"]
+    G1["logRows of a file, the options, the printer and ended"] --> G2["readAuditEntries of the file"]
     G2 --> G3["add to ended the callId of every call entry, event missing or call, whose callId is a string"]
     G3 --> G4{"--denied?"}
     G4 -->|"yes"| G5["isCall keeps only calls, event missing or call, that were refused, so never a call_start"]
     G4 -->|"no"| G6{"--from ADDRESS?"}
     G5 --> G6
     G6 -->|"yes"| G7["keep only the rows whose entry.from is exactly ADDRESS, a call_start row too"]
-    G6 -->|"no"| G8{"--json?"}
+    G6 -->|"no"| G8{"--json, also --log-format json?"}
     G7 --> G8
     G8 -->|"no"| G9["drop every call_start whose callId is in ended: its call has an end, which is shown"]
-    G8 -->|"yes"| G10["each row: the raw line, sanitized, every call_start included"]
-    G9 --> G11["each row: formatLogLine, always verbose, so a call_start left is a STARTED line"]
-    G10 --> G12{"null, or it threw?"}
-    G11 --> G12
-    G12 -->|"yes"| G13["row skipped"]
+    G8 -->|"yes"| G10["every row is kept, a call_start too: its raw line is printed, sanitized"]
+    G9 --> G11["line of the printer for the entry, before setNames: always verbose, so a call_start left is a STARTED line"]
+    G11 --> G12{"null, or it threw?"}
+    G12 -->|"yes"| G13["row skipped: an event with no line, or odd values"]
     G12 -->|"no"| G14["kept"]
+    G10 --> G14
+```
+
+### nameOfSet
+
+The variable that the store's keychain program must not get, besides the credentials that an inventory names: the name after `set`. It may be exported in the shell (`set NAME "$NAME"`) while no inventory names it yet. A word that breaks the rule of secret names is left in the environment: it ends as a usage error before the store is used, and a variable such as `KSPROXY_STATE_DIR` is what the store's folder is found by.
+
+```mermaid
+flowchart TD
+    N1["nameOfSet of the words after secrets"] --> N2{"the first word is set, and a word follows it?"}
+    N2 -->|"no"| N3["none"]
+    N2 -->|"yes"| N4{"the word follows the rule of secret names, by checkSecretVariable with NAME as its place?"}
+    N4 -->|"yes"| N5["that name, to be left out of the environment of the store"]
+    N4 -->|"no"| N3
 ```
 
 ### token
@@ -3268,7 +3465,7 @@ flowchart TD
     C10{"the kind has forCheck, today kubernetes, local, command, kafka and sqlite?"} -->|"no"| C15["the inventory target as it is"]
     C10 -->|"yes"| C13["forCheck of the target, env, everySecretFile of the inventory and of otherInventories, the files and the problem as start has them, and route: tunnelRoute of the target, or null,<br/>for local: the problem first, then localFolderProblem, then the target with protected, review and programs. The kubernetes, command, kafka and sqlite kinds give their own, drawn in their sections"]
     C13 --> C14{"a refusal?"}
-    C14 -->|"yes"| R1["REFUSE: print REFUSED and the refusal: cannot read FILE to protect the files it names, or the folder problem, 1"]
+    C14 -->|"yes"| R1["REFUSE: print DENIED and the refusal: cannot read FILE to protect the files it names, or the folder problem, 1"]
     C14 -->|"no"| C15b["the target forCheck gave"]
     C15 --> C11["decide of the kind: the words as args when its tool takes an array, today kube,<br/>else the words joined by spaces, and when the kind has checkInput, today http, elasticsearch, rabbitmq and mongodb, what checkInput makes of the words"]
     C15b --> C11
@@ -3277,7 +3474,7 @@ flowchart TD
     C16 -->|"no"| C17["reviewRoute of the kind's key, the decision and whether the inventory target has a review,<br/>review not undefined here, where a call passes review true"]
     C17 --> C18{"an argument list to send?"}
     C18 -->|"yes"| R3["REFUSE: print NOT ON THE ALLOWLIST: a running session asks reviewer NAME, 1, no model is called"]
-    C18 -->|"no"| R2["REFUSE: print one line, REFUSED: REASON, and when reviewRoute gave a note a full stop and a space and the note, which reads It was not sent to the reviewer: WHY ending in a full stop, 1"]
+    C18 -->|"no"| R2["REFUSE: print one line, DENIED: REASON, and when reviewRoute gave a note a full stop and a space and the note, which reads It was not sent to the reviewer: WHY ending in a full stop, 1"]
 ```
 
 ## src/control.js
@@ -3447,7 +3644,7 @@ Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s orde
 
 Where the files go: a kind puts its sockets and proxy pid files in the socket folder and the kubernetes kind its log in the session folder, both built on `stateDir`. For each project, `doctor` makes a temporary folder `d-XXXXXX` with an owner record inside the root state folder (`makeDoctorFolder` of `src/doctor-folder.js`) and gives the kinds an env whose `STATE_FOLDER` (see `src/paths.js`) is that folder: the sockets go to `d-XXXXXX/s`, the kube logs to `d-XXXXXX/session`. `rootStateDir` and `configDir` stay the real ones, so the folder checks of the local and command kinds are those of `start`, and every local target refuses a path inside the root state folder, the temporary one included. The folder is removed when the project is done, after a stop too; a doctor killed with SIGKILL leaves it, and the next `doctor` or `start` cleans it up (`reapDoctorFolders`). Inside the root state folder its socket paths are about as long as those of `start`; the system's temporary folder is long on macOS and would push an ssh socket over its 83 bytes.
 
-Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a `formatSaidLine` line among the lines of its project, never clipped, with every value that is hidden in the other lines hidden. With several projects, and always with `--all-projects` (`everyProject` in the plan), each line of a project starts with `[NAME] ` (a `LineStream` of `src/start-many.js`, `nameOf`); the `extra CAs` line and the `leftovers` lines, which go to stdout for the whole run, the lines of `--listen` and the last line have no prefix. The kind column is two dashes for a check that is not a target, and the target column names the check:
+Every line is a line of the log, built by a printer of `src/log-format.js` in its default format (events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. There is one printer for each project of the plan and one for the lines of the whole run, all with the same list of names (`setNames`), so that every line of one report has the same columns; `several` is the rule of the prefix, a list of two or more projects or `--all-projects`. No line has `[NAME] ` in front: the lines go straight to stdout. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a line of `said` of the printer of its project, with the name that the printer builds, `PROJECT/TARGET` with several projects, else the target, never clipped, with every value that is hidden in the other lines hidden. The values of a line are hidden before the printer gets them (`hideSecrets`). The name column holds, with several projects, a target as `PROJECT/TARGET` (`default/...` for the default project), a check of a project (`inventory`, `session`, `targets`, `sockets`) as the project, a space and the check, which keeps it apart from a target of the same name, and a check of the whole run (`extra CAs`, `leftovers`, `listen`, `tls`, `listener`, `token`, `doctor`) as the check alone. With one project the name is the target, or the check alone. The width is the longest of the names of all projects of the run, at least 10 and with no upper width, unlike `start`: every printer is made with `maxName` `Infinity`, because the lines are never cut, so a long name stays whole and two names that start alike stay apart. The names that count are the `session` line of each project that is skipped, the `inventory` line of each project that is not skipped, also when its inventory does not load or its session runs, and each target that is selected (`chosenNames` of `src/start.js`): the checks of the whole run are never longer than 10 characters, and the checks `session`, `targets` and `sockets` of a project never longer than its `inventory` check, so they cannot widen the column. A check gives its name once, to `report` or `precheck`, which hands it to the printer as the name of the line. The kind column is two dashes for a check that is not a target, and the name column names the check:
 
 | Column | OK text | FAIL text |
 | --- | --- | --- |
@@ -3466,8 +3663,8 @@ Every line is in the format of the log (`formatLogLine`, events `doctor_ok` as O
 ```mermaid
 flowchart TD
     D1["doctor of plan, env without a project, host: checkMs is CHECK_MS, 30 s, unless host.limits names it,<br/>now is host.now, else the clock, the time of the token check and of the extra CA lines"] --> D2["add the handlers: SIGINT, SIGTERM, SIGHUP, uncaughtException, unhandledRejection, an error of stdout.<br/>With --all-projects: skip the projects that run, see the next diagram"]
-    D2 --> D3["1: loadProject of each project in order, one inventory line each"]
-    D3 --> D4["2: runningSession of each project in order, one session line each"]
+    D2 --> D3["everything the lines name is read first, nothing is printed: loadProject and runningSession of each project, in order, and selectionOf, see below,<br/>for each project whose inventory loaded and that does not run. setNames of every printer: the names of the lines to come, see above"]
+    D3 --> D4["1: the lines of the projects that are skipped, then one inventory line of each project, in order.<br/>2: one session line of each project, in order"]
     D4 --> D7["credentials: the variables of every loaded inventory, credentialVariables. One store for the run, vaultAccess of env without them<br/>and without everyCredential of env, every valid inventory file, with the terminal of the run on stdin and stderr: it is read for the targets, never made"]
     D7 --> DT["the extra CAs, see below: one line when any extra CA file is named"]
     DT --> D7a["reapDoctorFolders of env without them and the pid of the process, see src/doctor-folder.js:<br/>an OK leftovers line for each line it gives"]
@@ -3500,8 +3697,8 @@ flowchart TD
     E2 -->|"yes"| E4["notRunning of the projects and env, see src/start-many.js: the projects without a live session, in order,<br/>the others kept with the pid of their session"]
     E4 --> E5{"none is left?"}
     E5 -->|"yes"| E6["one line, EVERY_RUNNING and nothing to check: every project is already running: nothing to check, then 0.<br/>Finally every handler is removed"]
-    E5 -->|"no"| E7["for each of the others one line: session SKIPPED already running, with its pid, not counted as a failure"]
-    E7 --> E8["the projects that are left go on as a list, each line with its prefix, also when one is left"]
+    E5 -->|"no"| E7["for each of the others one line, printed after the names are known: session SKIPPED already running, with its pid, not counted as a failure"]
+    E7 --> E8["the projects that are left go on as a list, each line with the name of its project, also when one is left"]
 ```
 
 A project of `--all-projects` whose inventory has no target is `FAIL` with `nothing selected`, as with a list: `start` would leave it out.
@@ -3562,7 +3759,7 @@ This diagram shows one project whose inventory loaded and whose session does not
 
 ```mermaid
 flowchart TD
-    P1["held: the credential variables of this inventory with their values from env, the strings among them are hidden in every line,<br/>with each value that lookup finds later added"] --> P2["selectionOf of the inventory, the options and the target names"]
+    P1["held: the credential variables of this inventory with their values from env, the strings among them are hidden in every line,<br/>with each value that lookup finds later added"] --> P2["the selection, made before the first line: selectionOf of the inventory, the options and the target names"]
     P2 --> P3{"an error?"}
     P3 -->|"yes"| P4["FAIL targets: the error, nothing of this project opens"]
     P3 -->|"no"| P5{"nothing selected?"}
@@ -3588,7 +3785,7 @@ flowchart TD
     P14 --> P16
 ```
 
-`login` is the context of a kind that logs in through the browser: the store and the terminal of the run, the label of the project, `projectOf` of the project's env, `browser` false and no opener, so the `mcp` kind uses a remembered login, renews it when it is about to end (and writes the new one to the store under its lock, as `start` does), and skips a target without one with `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs`, a FAIL line. Its store is the store of the root state folder, never the temporary folder of `openEnv`.
+`login` is the context of a kind that logs in through the browser: the store and the terminal of the run, `projectOf` of the project's env, `browser` false and no opener, so the `mcp` kind uses a remembered login, renews it when it is about to end (and writes the new one to the store under its lock, as `start` does), and skips a target without one with `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs`, a FAIL line. Its store is the store of the root state folder, never the temporary folder of `openEnv`.
 
 The bundle is that of `start` (see `writeBundle` in `src/trust.js`), with the same default CAs, system's CAs and extra CAs, so a `postgres` or `mysql` target that uses it is checked as `start` would open it. It lives in the session folder of the temporary folder, `d-XXXXXX/session`, never in that of `start`, and the `finally` that removes the temporary folder removes it, after a stop too.
 
@@ -3597,7 +3794,7 @@ The bundle is that of `start` (see `writeBundle` in `src/trust.js`), with the sa
 ```mermaid
 flowchart TD
     T1["hide: the held values of the project"] --> T2["openTarget of the kind and the target, see src/start.js, with the lookup of the project about the target name,<br/>the context of start and signal, a signal of stopSignals"]
-    T2 --> TS["say of the context, which the kind may keep: formatSaidLine of the text with every value of hide replaced by hidden in brackets,<br/>on the stream of the project with its other lines, never clipped"]
+    T2 --> TS["say of the context, which the kind may keep: said of the printer of the project, with the text with every value of hide replaced by hidden in brackets,<br/>on stdout with the other lines of the project, never clipped"]
     T2 --> T3["lifecycle: only target_warn and target_skipped are shown, SHOWN, every value of hide replaced by hidden in brackets"]
     T2 --> T4["onSecrets: hide grows by the target's secrets and formsOf them, before the trial of a tunnel. open: the kind's open, awaited"]
     T4 --> T5{"opened, a stop was asked meanwhile, and the kind has close?"}
@@ -4532,7 +4729,7 @@ The field `init` of an ssh target: commands that run on the server before each c
 
 `MAX_INIT` is 10, the most entries. `NOT_AFTER_FIRST` is the list of programs a later entry may not start with: `sudo doas su pkexec runuser sg newgrp chroot unshare nsenter setpriv capsh fakeroot`, `sh bash rbash dash zsh ksh mksh fish csh tcsh ash busybox`, `ssh`, and `env exec command builtin eval nohup nice time timeout setsid script`; it does not hold every such program. `INIT_OK`, `ksproxy-init-ok`, is the answer of the check, and `INIT_CHECK_MS`, 30000, its time limit. `checkInitList` checks the shape of the list, `parseInit` the whole value with the private `initWords` for each entry, and `usableInit` is the one way the other files read `init` of a target, of the inventory and of the session file alike. `initInput` gives the text for standard input. `initCheckArgs` and `checkInitRuns` are the check that `open` of the ssh kind runs once a connection opened, with the private `firstLine` and `answered`.
 
-The error texts read `init: must be a list of 1 to 10 commands, for example ["sudo su"]`, `init[J]: must be a command, for example "sudo su"`, `init[J]: ` and the message of the tokenizer, `init[J]: a word may not start with "=" or contain "==" or ":="` and `init[J]: only the first entry may open a shell or change the user; NAME is not accepted in a later entry`. This file imports `isolationArgs` of `src/kinds/engines/tunnel.js`, `jumpPrefix` and `zshEqualsWord` of `src/kinds/ssh/master.js`, `tokenizeSshCommand` of `src/allowlist.js` and `clip` of `src/text.js`. The text of the server in a reason is not cleaned here, because every place that prints the reason cleans it: the lines of start and doctor through `formatLogLine`, and the lines of `ksproxy reconnect` through `sanitizeForTerminal`.
+The error texts read `init: must be a list of 1 to 10 commands, for example ["sudo su"]`, `init[J]: must be a command, for example "sudo su"`, `init[J]: ` and the message of the tokenizer, `init[J]: a word may not start with "=" or contain "==" or ":="` and `init[J]: only the first entry may open a shell or change the user; NAME is not accepted in a later entry`. This file imports `isolationArgs` of `src/kinds/engines/tunnel.js`, `jumpPrefix` and `zshEqualsWord` of `src/kinds/ssh/master.js`, `tokenizeSshCommand` of `src/allowlist.js` and `clip` of `src/text.js`. The text of the server in a reason is not cleaned here, because every place that prints the reason cleans it: the lines of start and of doctor through `logFields` of `src/audit.js`, which the printer of `src/log-format.js` uses, and the lines of `ksproxy reconnect` through `sanitizeForTerminal`.
 
 ### checkInitList
 
@@ -5141,7 +5338,7 @@ flowchart TD
     F1["forCheck of the inventory target, env, the secret files of every inventory file and secretFilesProblem"] --> F0{"secretFilesProblem is set?"}
     F0 -->|"yes"| F3
     F0 -->|"no"| F2{"localFolderProblem of the folder with the secret files?"}
-    F2 -->|"a problem"| F3["the refusal: ksproxy check prints REFUSED and the problem, 1"]
+    F2 -->|"a problem"| F3["the refusal: ksproxy check prints DENIED and the problem, 1"]
     F2 -->|"none"| F4["the target for decide, without its programs key: protected is the secret files,<br/>listedPrograms the programs list when it has one,<br/>review true and the review programs as programs when the target has a review"]
 ```
 
@@ -8425,13 +8622,13 @@ The errors of the command are given as `{ error }`, not thrown; only a call with
 
 ## src/secrets-cli.js
 
-Runs `ksproxy secrets`, `ksproxy secrets set NAME` and `ksproxy secrets forget NAME` (`secretsCommand`), for the owner's terminal only. It lists names and dates and never a value. A browser login of an `mcp` target (plan of `src/kinds/mcp/login.js`) is listed as `login PROJECT/TARGET, URL, remembered DAY` and is forgotten with that name, after its server is told that the login is over. `set` and `forget` check the name first, so that no given word is ever shown back. A value is typed hidden: it is never a word of the command line, never shown, never in an error text. The command takes no `--project`, since the store serves every project, so `main` of `src/cli.js` calls it before `takeProject`. `main` gives it the terminal and the store of the host when a test gives them, else makes them from the process: the store with the environment without every credential variable of every valid inventory file (`everyCredential` of `src/projects.js`), so that a keychain program never gets one. A text of the store (`{ error }` of a method of `src/vault-access.js`, such as `the store is locked`) is shown on stderr with exit 1, never a stack trace. `SECRETS_USAGE`, `NOTHING_REMEMBERED`, `NOTHING_CHANGED`, `TOO_LONG` and `NEEDS_TERMINAL` are its fixed texts. The host may also give `fetchImpl` (the global `fetch` by default), which `forget` of a login uses for its one request, and `lockLimits` (`LOGIN_LIMITS` of `src/kinds/mcp/login.js` by default), the wait for the login's lock; `main` passes neither, so only a test does.
+Runs `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]` and `ksproxy secrets forget NAME` (`secretsCommand`), for the owner's terminal only. It lists names, dates and, when its output is a terminal (`hints`, which `main` gives from `isTTY` of stdout, false by default), a hint of each value (`hintOf`), never a token of a login and never more of a value than its hint. A browser login of an `mcp` target (plan of `src/kinds/mcp/login.js`) is listed as `login PROJECT/TARGET, URL, remembered DAY` and is forgotten with that name, after its server is told that the login is over. `set` and `forget` check the name first, so that a malformed word is not shown back (only a variable the session needs, such as `PATH`, is). A value is typed hidden, or it is the word after the name (`set NAME VALUE`), which is then in the shell history and in the list of running programs; only its hint is shown, after a write and in the list, and no part of it is in an error text, also not for a malformed name or a word too many. With swapped words, a value that is itself a well formed name is taken for the name and shown. The terminal is needed in both ways. This stops a call without a terminal, but a program of the same user can make a terminal of its own. The command takes no `--project`, since the store serves every project, so `main` of `src/cli.js` calls it before `takeProject`. `main` gives it the terminal and the store of the host when a test gives them, else makes them from the process: the store with the environment without every credential variable of every valid inventory file (`everyCredential` of `src/projects.js`), so that a keychain program never gets one, nor the variable that `set` names when it follows the rule of secret names (`nameOfSet`), since `set NAME "$NAME"` would give it the value. A text of the store (`{ error }` of a method of `src/vault-access.js`, such as `the store is locked`) is shown on stderr with exit 1, never a stack trace. `SECRETS_USAGE`, `NOTHING_REMEMBERED`, `NOTHING_CHANGED`, `TOO_LONG`, `EMPTY_VALUE` and `NEEDS_TERMINAL` are its fixed texts: `the value is empty; nothing changed` and `ksproxy secrets set needs a terminal` are the last two. The host may also give `fetchImpl` (the global `fetch` by default), which `forget` of a login uses for its one request, and `lockLimits` (`LOGIN_LIMITS` of `src/kinds/mcp/login.js` by default), the wait for the login's lock; `main` passes neither, so only a test does.
 
 ### secretsCommand
 
 ```mermaid
 flowchart TD
-    S1["secretsCommand of args, ctx and the host with terminal, vault, fetchImpl and lockLimits"] --> S2{"no words, or set or forget with exactly one word after it?"}
+    S1["secretsCommand of args, ctx and the host with terminal, vault, fetchImpl and lockLimits"] --> S2{"no words, or set with one word after it and at most one more, or forget with exactly one word after it?"}
     S2 -->|"no"| S3["usage error: SECRETS_USAGE and the usage text on stderr, 2"]
     S2 -->|"no words"| S4["listCommand, see below"]
     S2 -->|"set or forget"| SA{"forget, and the word is PROJECT/TARGET: one slash, PROJECT_RE for the first part, NAME_RE for the second?"}
@@ -8440,7 +8637,19 @@ flowchart TD
     SA -->|"no"| S6{"the word is a well formed variable name, by checkSecretVariable with NAME as its place?"}
     S6 -->|"no"| S7["usage error: the text of the rule, which starts with NAME, and the usage text, 2, the store is not touched.<br/>It holds the given word only for a variable the session needs, such as PATH or one that starts with LC_, SSH_, NODE_, NPM_ or XDG_"]
     S6 -->|"yes, forget"| S5["forgetCommand, see below"]
-    S6 -->|"yes, set"| S8["setCommand, see below"]
+    S6 -->|"yes, set"| S8["setCommand of the name and the value, if there is one, see below"]
+```
+
+### hintOf
+
+The hint of a value, for the owner's terminal: its first two characters, `***` and its last character. It is made when the value is shown and is not stored. `HINT_MIN` (12) is the shortest value that shows characters of itself: three of twelve are at most a quarter. Characters are code points, so an emoji is one character. `***` never tells the length. A character that is not a visible one (not a letter, number, punctuation or symbol, such as a space, a line end, a control or bidi sign, a combining mark, a sign that is drawn as nothing, like the Hangul fillers or the blank braille sign, or a lone surrogate) is shown as `?`, so that the hint cannot change the terminal or break the line.
+
+```mermaid
+flowchart TD
+    H1["hintOf of a value"] --> H2{"the value is a text of HINT_MIN code points or more?"}
+    H2 -->|"no, shorter, or not a text"| H3["OK: ***"]
+    H2 -->|"yes"| H4["the first, the second and the last code point, each kept when it is a letter, number, punctuation or symbol that is not drawn as nothing, else ?"]
+    H4 --> H5["OK: first, second, ***, last"]
 ```
 
 ### listCommand
@@ -8453,7 +8662,7 @@ flowchart TD
     L3 -->|"no"| L5["the items in the order of list, which sorts them by type and then name, so logins come before secrets"]
     L5 --> L6{"none?"}
     L6 -->|"yes"| L7["stdout: nothing is remembered, which counts secrets and logins together and no other type"]
-    L6 -->|"no"| L8["stdout: one line for each: login PROJECT/TARGET with loginLine, or secret NAME, then remembered YYYY-MM-DD, never a value.<br/>localDay: the day of written in the local time of the machine, not UTC"]
+    L6 -->|"no"| L8["stdout: one line for each: login PROJECT/TARGET with loginLine, or secret NAME, the hint of the value (hintOf, see above) only when stdout is a terminal, then remembered YYYY-MM-DD, never more of a value.<br/>localDay: the day of written in the local time of the machine, not UTC"]
     L7 --> L9["stderr: one line for each damaged file: a damaged entry: vault/FILE"]
     L8 --> L9
     L9 --> L10{"any damaged file?"}
@@ -8476,9 +8685,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["setCommand of name, ctx, the terminal and the vault"] --> T2{"the terminal can ask?"}
-    T2 -->|"no"| T3["ERROR: stderr ksproxy secrets set needs a terminal: the value is typed, hidden, 1, no store is made"]
-    T2 -->|"yes"| TA{"the store is there, exists of the vault?"}
+    T1["setCommand of name, the value or undefined, ctx, the terminal and the vault"] --> T2{"the terminal can ask?"}
+    T2 -->|"no"| T3["ERROR: stderr ksproxy secrets set needs a terminal, 1, no store is made, also when a value is given"]
+    T2 -->|"yes"| TG{"a value is given on the command line?"}
+    TG -->|"yes"| TH["setGiven of the name and the value, see below"]
+    TG -->|"no"| TA{"the store is there, exists of the vault?"}
     TA -->|"yes"| TB["list of the vault opens it, so a locked store is found before the value is typed"]
     TB --> TC{"error text?"}
     TC -->|"yes"| TD["ERROR: the text on stderr, 1, the value is not asked"]
@@ -8490,10 +8701,30 @@ flowchart TD
     TL -->|"yes"| TM["ERROR: stderr the value is longer than 64 KiB, nothing changed, 1, nothing written, no store made"]
     TL -->|"no"| T7{"empty answer?"}
     T7 -->|"yes"| T8["stderr: nothing changed, exit 0, the store is not touched"]
-    T7 -->|"no"| T9["write of the vault with secret, NAME and the value: it makes the store when there is none and replaces an older value"]
-    T9 --> T10{"error text?"}
-    T10 -->|"yes"| T11["ERROR: the text on stderr, 1"]
-    T10 -->|"no"| T12["OK: stderr remembered NAME, 0, the value is not tested"]
+    T7 -->|"no"| T9["remember of the name and the typed value, see below"]
+```
+
+### setGiven
+
+The value of the command line is stored as it was given: not trimmed, spaces and line ends kept, a value that starts with `-` or is `--project` too. The size is counted in bytes, as `SECRET_MAX_BYTES` of `src/secret-command.js` (65,536) is. The store is not opened before the checks, so a refused value costs no passphrase.
+
+```mermaid
+flowchart TD
+    G1["setGiven of name, value, ctx and the vault"] --> G2{"the value is empty?"}
+    G2 -->|"yes"| G3["ERROR: stderr the value is empty; nothing changed, 1, the store is not touched"]
+    G2 -->|"no"| G4{"more than 64 KiB, by Buffer.byteLength?"}
+    G4 -->|"yes"| G5["ERROR: stderr the value is longer than 64 KiB; nothing changed, 1, the store is not touched"]
+    G4 -->|"no"| G6["remember of the name and the value, see below"]
+```
+
+### remember
+
+```mermaid
+flowchart TD
+    M1["remember of name, value, ctx and the vault"] --> M2["write of the vault with secret, NAME and the value: it opens the store, makes it when there is none and replaces an older value"]
+    M2 --> M3{"error text?"}
+    M3 -->|"yes"| M4["ERROR: the text on stderr, 1"]
+    M3 -->|"no"| M5["OK: stderr remembered NAME, HINT with the hint of the value (hintOf), 0, the value is not tested"]
 ```
 
 ### forgetCommand
@@ -9281,7 +9512,7 @@ flowchart TD
 
 ## src/start.js
 
-Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower`, `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `withoutVariables` and `BIN_PATH`, the path of `bin/ksproxy.js`, are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once. `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
+Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower`, `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `withoutVariables` and `BIN_PATH`, the path of `bin/ksproxy.js`, are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `chosenNames` is exported for `startMany` too: it gives the chosen targets of a selection as the printer of the log lines takes them (see "The printer of the log lines"). `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once. `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
 
 The run walks `KINDS` and names no kind: what is particular to a kind sits in its object (the "The session" diagrams of `src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js` and `src/kinds/local/index.js`). The core keeps the skeleton: the stop checks, the empty-allow warning, the order of the lines, the guard that closes a target opened during a stop, the review service, the files, the follower and the health loop. `closeOne` closes one opened target through `closeTarget`: its kind's `close`, bounded by `limits[closeLimit]` and with the kind's `onCloseTimeout` past it; the time limits keep their names `sshCloseMs` and `kubeCloseMs`. `closeStaleSockets` lives in `src/kinds/ssh/master.js` and is no longer exported from here. Before it reaps its own leftovers, the run calls `reapDoctorFolders` of `src/doctor-folder.js` and prints its lines (diagram 2a.2): it prints nothing when no killed doctor left a folder.
 
@@ -9311,20 +9542,46 @@ flowchart TD
     S5 -->|"a fatal error flow"| S7["1"]
     S6 --> S8["finally: cleanup, a no-op when done, then remove every handler"]
     S7 --> S8
-    W1["write to stdout or stderr"] --> W2{"stream still alive?"}
+    W1["write to stdout or stderr, a log line with whole"] --> W2{"stream still alive?"}
     W2 -->|"no"| W3["dropped"]
-    W2 -->|"yes"| W4{"the write throws?"}
+    W2 -->|"yes"| W4{"the write throws? A log line through writeWhole, see The printer of the log lines"}
     W4 -->|"yes"| W5["stream marked dead, requestStop with output closed"]
     W4 -->|"no"| W6["written"]
     R1["record and show a lifecycle entry"] --> R2["add ts"]
     R2 --> R3{"this run owns the state and the audit file is set?"}
     R3 -->|"yes"| R4["appendAudit, errors ignored"]
-    R3 -->|"no"| R5["formatLogLine with logOptionsFor of the stream and verbose"]
+    R3 -->|"no"| R5["show: line of the printer with logOptionsFor of the stream, read again for each line"]
     R4 --> R5
     R5 --> R6{"a line?"}
-    R6 -->|"yes"| R7["write it: lifecycle lines on stderr, the READY line on stdout"]
+    R6 -->|"yes"| R7["write it with whole: lifecycle lines on stderr, the READY line on stdout"]
     R6 -->|"no"| W3
 ```
+
+### The printer of the log lines
+
+`start` makes its printer (`makeLogPrinter` of `src/log-format.js`) before anything else: a crash while the picker is open prints CLOSING in the handler of the crash, which must never throw, and the printer is there then, with the smallest widths. Every line of the log of a run goes through it: `show` for an entry (a lifecycle line, READY, and the call and list lines of the follower) and `sayAbout` for a line that a target says. Every other line of `start` (`Session folder:`, the MCP config, the claude mcp add line, a question, an error, the remembered lines) is written as before, and in `startMany` gets the prefix of its project.
+
+```mermaid
+flowchart TD
+    P1["start, before the terminal and the handlers: makeLogPrinter"] --> P2["format: options.logFormat, which parseStartArgs of src/cli.js gives for --log-format, else DEFAULT_FORMAT.<br/>project: projectOf of the env, which rejects the run with its error, before any line is printed, for a project that breaks the rule. several: host.several is true, from startMany. verbose"]
+    P2 --> P3{"host.logNames given, by startMany?"}
+    P3 -->|"yes"| P4["setNames of it: the chosen targets of every project of the start, so the lines of every project line up"]
+    P3 -->|"no"| P5["the smallest widths, until chooseTargets, diagram 2a.3, has chosen:<br/>then setNames of chosenNames of the project and the selection"]
+    P4 --> P6["show of an entry: line of the printer with logOptionsFor of the stream it goes to, read for each line:<br/>a terminal gives its columns, else 120, and colour unless NO_COLOR or TERM dumb; anything else 240 and no colour"]
+    P5 --> P6
+    P6 --> P7{"a line, not null?"}
+    P7 -->|"no"| P8["nothing: an event that has no line"]
+    P7 -->|"yes"| P9["write of the line and its newline with whole, one write"]
+    A1["sayAbout of kind and target: said of the printer with now, the label, the name and the text, never cut"] --> P9
+    P9 --> P10{"the stream has writeWhole: a LineStream of startMany?"}
+    P10 -->|"yes"| P11["writeWhole: to the real stream at once, without the prefix of the project, which the line names itself"]
+    P10 -->|"no"| P12["write, as any other line"]
+    P11 --> P13["inside the try of write: a throw marks the stream dead and stops the run with output closed"]
+    P12 --> P13
+    C1["chosenNames of a project and a selection"] --> C2["each kind in list order, each of its targets in the selection: project and the name of the target"]
+```
+
+An open question stays as before: the question is written to the real stderr without a line end, and the next log line, of this project or of another, lands behind it on the same line of the terminal. The filter of the follower (`onEntry`) stays as it is: a lifecycle entry that comes back from the file is not shown twice.
 
 ### The hooks of startMany: stop, ended, secretFiles, the extra CAs and ready
 
@@ -9567,8 +9824,8 @@ flowchart TD
     G1 --> G3["fire: remembers that it fired and aborts every controller kept"]
     G1 --> GD["drop of a signal: its controller is no longer kept, so fire leaves it alone"]
     G3 --> G4["start calls it in requestStop, doctor in its own requestStop, each at the first stop only"]
-    A1["sayAbout of kind and target, given to open as say"] --> A2["say of a text: formatSaidLine of now, the label of the kind, the name of the target and the text"]
-    A2 --> A3["written to stderr with a newline through write, so a dead stream drops it, never recorded in the audit log, never clipped"]
+    A1["sayAbout of kind and target, given to open as say"] --> A2["say of a text: said of the printer, see The printer of the log lines, with now, the label of the kind, the name of the target and the text"]
+    A2 --> A3["written to stderr with a newline through write, as a log line, so a dead stream drops it, never recorded in the audit log, never clipped"]
     A3 --> A4["the kind may keep say and call it later, after open, for this target"]
 ```
 
@@ -9870,7 +10127,7 @@ flowchart TD
 flowchart TD
     L1["reconnectLine of an entry"] --> L2{"quiet is set: the stop no longer waits for the reconnects?"}
     L2 -->|"yes"| L3["nothing: no audit entry and no line"]
-    L2 -->|"no"| L4["lifecycle of the entry: the audit log, and the line in the terminal when formatLogLine gives one"]
+    L2 -->|"no"| L4["lifecycle of the entry: the audit log, and the line in the terminal when the printer of start gives one"]
 ```
 
 ```mermaid
@@ -10035,7 +10292,7 @@ flowchart TD
 
 ## src/start-many.js
 
-Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen` and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line, starts the listener once every session is ready, and stops them together. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself.
+Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen` and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line that is no log line, starts the listener once every session is ready, and stops them together. A log line goes past the prefix, through `writeWhole`, and names its project in its name column: `PROJECT/TARGET`, or the project alone for a line that belongs to no target. Every session gets `several` and `logNames`, the chosen targets of every project that starts, so that the log lines of all projects line up. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself.
 
 A list and `--all-projects` differ in what one project can do to the others. In a list, a project that runs already or that cannot open stops the whole start. With `--all-projects` a project that runs already is skipped, and one with nothing to open is left out, each with one line on stderr: `[shop] already running (pid N): skipped` and `[shop] nothing to open: left out`. Neither changes the exit code. An inventory that does not load stops both, and once every project that is left is ready, one that ends stops all in both.
 
@@ -10122,7 +10379,7 @@ The exact text of check 5: `another ksproxy start is listening (pid N)`. Check 5
 ```mermaid
 flowchart TD
     C1["chooseAll of the entries, options, the real process, pick, label, and leaveOut, null with a list"] --> C2{"--all, or namesByKind of the options gives names for some kind, a kind flag given?"}
-    C2 -->|"yes"| C3["OK: every start gets the options as given, kind flags are resolved by name in start as before"]
+    C2 -->|"yes"| C3["OK: every start gets the options as given, kind flags are resolved by name in start as before.<br/>names: chooseTargets of the inventory and the options, with no picker, then chosenNames of what it chose,<br/>none for an error, an unknown name, which the start of that project says, as before"]
     C2 -->|"no"| C4{"several projects, or --all-projects also with one left, and stdin is not a terminal?"}
     C4 -->|"yes"| X1["ERROR: several projects need --all when not running in a terminal"]
     C4 -->|"no"| C5["next project, in the order given"]
@@ -10130,7 +10387,7 @@ flowchart TD
     C6 --> C7{"an error? Only one project gets here without a terminal"}
     C7 -->|"yes"| X2["ERROR: its text, no targets selected: use FLAGS or --all when not running in a terminal"]
     C7 -->|"no"| C9{"a name in some kind?"}
-    C9 -->|"yes"| C8["the names picked, by kind key, become named in the options of that project, which reaches a kind without a flag too"]
+    C9 -->|"yes"| C8["the names picked, by kind key, become named in the options of that project, which reaches a kind without a flag too.<br/>names: chosenNames of the project and the targets picked"]
     C9 -->|"no"| C12{"a list, or the picker was cancelled?"}
     C12 -->|"yes"| X3["ERROR: PREFIX nothing selected"]
     C12 -->|"no: --all-projects, and nothing was ticked"| C13["leaveOut: PREFIX nothing to open: left out"]
@@ -10148,10 +10405,10 @@ Kind flags with several projects never get here: `parseStartArgs` in `src/cli.js
 
 ```mermaid
 flowchart TD
-    R1["servedEnvs of the projects chosen and of every inventory that loaded, the secret files: the TLS key file as an absolute path, or none, and http or https"] --> R2["wrapProcess of the real process for each project, with its PREFIX"]
+    R1["servedEnvs of the projects chosen and of every inventory that loaded, the secret files: the TLS key file as an absolute path, or none, and http or https.<br/>logNames: the names of every project chosen, in order, so not of one that runs already or was left out before it starts"] --> R2["wrapProcess of the real process for each project, with its PREFIX"]
     R2 --> R2a["allCredentials of every inventory, one makeTerminal on the real stdin and stderr, whose questions no LineStream holds,<br/>and one vaultAccess of env without allCredentials and everyCredential of env, every valid inventory file:<br/>one question at a time and one passphrase for every project"]
     R2a --> R3["add to the real process: a handler for each event of RELAYED, and one for the error of stdout and of stderr"]
-    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, the terminal, the store, terminalLabel PREFIX, allCredentials,<br/>and ended, called by a session that begins to end on its own, see Ending, stopping and relaying"]
+    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, the terminal, the store, terminalLabel PREFIX,<br/>several, true with two or more projects in the list or with --all-projects, else false, logNames, allCredentials,<br/>and ended, called by a session that begins to end on its own, see Ending, stopping and relaying"]
     R4 --> R5{"what comes first?"}
     R5 -->|"checkReady: every session, less those left out, called ready"| R6["opened: the projects that were not left out"]
     R5 -->|"a session ended and was not left out"| R7["stopAll with ANOTHER_STOPPED: stopping is set"]
@@ -10297,12 +10554,12 @@ flowchart TD
     S3 -->|"yes"| S4["one write to the real stream: each line with the prefix in front and its newline"]
     S3 -->|"no"| S5["true"]
     S4 --> S5
+    W1["writeWhole of a text, whole log lines that name their project"] --> W2["one write of the text to the real stream as it is, no prefix, an error thrown to start.<br/>A piece that waits keeps waiting"]
+    W2 --> S5
     F1["flush, when the session is over"] --> F2{"a piece waits?"}
     F2 -->|"yes"| F3["write it with the prefix and a newline"]
     F2 -->|"no"| F4["nothing"]
-    Q1["isTTY and columns"] --> Q2{"the real columns are an integer?"}
-    Q2 -->|"yes"| Q3["isTTY of the real stream, its columns less the width of the prefix"]
-    Q2 -->|"no"| Q4["isTTY of the real stream, its columns as they are"]
+    Q1["isTTY and columns"] --> Q3["those of the real stream, read at each call: only a log line is cut at the width, and it has no prefix"]
     E1["fail of an error"] --> E2{"an error listener on this stream, the one start adds?"}
     E2 -->|"yes"| E3["emit error to it"]
     E2 -->|"no"| F4

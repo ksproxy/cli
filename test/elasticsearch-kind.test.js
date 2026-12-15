@@ -390,9 +390,9 @@ test('ksproxy check elasticsearch runs the fixed refusals before the rules', asy
   assert.deepEqual(await check('GET', '/_cat/indices'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const bulk = await check('POST', '/_bulk');
   assert.equal(bulk.code, 1);
-  assert.equal(bulk.stdout, 'REFUSED: _bulk is not allowed here: the rule * /... matches this request and does not name it\n');
-  assert.equal((await check('DELETE', '/logs')).stdout, 'REFUSED: DELETE on an index is not allowed here: the rule * /... matches this request and does not name it\n');
-  assert.equal((await check('GET', '//evil')).stdout, 'REFUSED: path may not contain an empty segment: no "//" and no "/" at the end\n');
+  assert.equal(bulk.stdout, 'DENIED: _bulk is not allowed here: the rule * /... matches this request and does not name it\n');
+  assert.equal((await check('DELETE', '/logs')).stdout, 'DENIED: DELETE on an index is not allowed here: the rule * /... matches this request and does not name it\n');
+  assert.equal((await check('GET', '//evil')).stdout, 'DENIED: path may not contain an empty segment: no "//" and no "/" at the end\n');
   const usage = await cli(['--help'], {});
   assert.ok(usage.stdout.includes('[--es x,y]'), usage.stdout);
 });

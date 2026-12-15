@@ -113,9 +113,9 @@ When the model was asked and did not approve, the agent only gets `The reviewer 
 A reviewed call in the log shows the model's reason, or why the review failed:
 
 ```
-14:02:11 ssh  web1       ok       0.4s journalctl -u k3s -n 50  (model: read-only log view)
-14:02:40 ssh  web1       DENIED        systemctl restart k3s  [model refused: restarts a service]
-14:03:30 ssh  web1       DENIED        ps aux  [review failed: reviewer timed out]
+14:02:11  ssh   web1        ok          0.4s  journalctl -u k3s -n 50  (model: read-only log view)
+14:02:40  ssh   web1        DENIED            systemctl restart k3s  [model refused: restarts a service]
+14:03:30  ssh   web1        DENIED            ps aux  [review failed: reviewer timed out]
 ```
 
 ## Answers, repeats and the call budget
