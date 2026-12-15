@@ -4,42 +4,62 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
+import { readAuditEntries } from '../src/audit.js';
 import { validateInventory } from '../src/inventory.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { connectors } from '../src/kinds/mcp/index.js';
 import { NO_CERTIFICATE_WHY } from '../src/start.js';
+import { vaultAccess } from '../src/vault-access.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
   loopbackFetch, playUser, startAuthStandIn, startHttpStandIn,
 } from './fixtures/mcp-server.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
+import { caSigned } from './fixtures/self-signed.js';
 import {
-  cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith,
+  cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith, trackDir,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 import { steering, writeWrapper } from './sqlite-helpers.js';
 
 // The screen of ksproxy start in the default format never shows the connection of a target: not its host, its user,
 // its database or its port. Each case below is one real start of one kind, whose targets hold made-up markers in every
-// field that can hold them (the host, the user, the database, the port, the url, the route of a tunnel, the
-// kubeconfig, the command line of an MCP server...), and that opens with every warning that start can show for that
-// kind. The screen, stderr and stdout up to the session lines, must hold no marker. The one exception is the address
-// that the owner opens in a browser to log in to an MCP server. The audit log still keeps the connection.
+// field that can hold them (the host, the user, the database, the port, the url, the route of a tunnel and its key, the
+// kubeconfig, the command line of an MCP server, the files a target names...), and that opens with every warning that
+// start can show for that kind. The screen, stderr and stdout of the whole run, the closing lines included, must hold
+// no marker; so must the WARN, UP and REVIEW entries of the audit log, which keep their texts uncut. The one exception
+// is the address that the owner opens in a browser to log in to an MCP server. The audit log still keeps the
+// connection in its OPENING entries.
+// Out of scope: what the ssh that opens a shared connection writes on its own stderr goes straight to the real
+// terminal (its stdio is inherited), so no test of this process sees it.
 
 const HOST = 'marker-host.example.com';
 const USER = 'marker-user';
 const DB = 'marker-db';
 const PORT = 45454;
-const MARKERS = ['marker-host', 'marker-user', 'marker-db', String(PORT)];
+// The markers in any letter case; the port only as a number of its own, never inside a longer one such as a pid.
+const MARKER = /marker-host|marker-user|marker-db|(?<!\d)45454(?!\d)/i;
 const LOGIN_LINE = 'open this address in a browser to log in:';
+const CUT_SIGN = '…';
 
 const key = (...parts) => ['KSPROXY', ...parts].join('_');
 const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+const SECRET = 'made-up-password-0042';
 
-// The route of a tunnel, with the markers in its first server, its settings and its jump.
+// The stand-ins of this file and the files that the targets name, in a folder whose path holds every marker.
+const closers = [];
+const stand = {};
+const savedConnectors = { ...connectors };
+const savedCas = tls.getCACertificates('default');
+const marked = (name) => path.join(stand.dir, name);
+
+// The route of a tunnel, with the markers in its first server, its settings, its key file and its jump.
 const JUMP = `ssh -p ${PORT} ${USER}@${HOST}`;
-const ROUTE = { host: `${USER}@${HOST}`, jumps: [JUMP], options: [`Port=${PORT}`] };
+const route = () => ({
+  host: `${USER}@${HOST}`, jumps: [JUMP], identityFile: marked('id_route'), options: [`Port=${PORT}`],
+});
 
 // The rules of the kinds on the http engine that give every warning of their rules: a slow pattern, a block rule that
 // looks for +key:, one that never matches, one whose path is always refused, and allow rules that a block rule makes dead.
@@ -54,12 +74,10 @@ const SQL_RULES = {
   allow: ['select ...', 'regex(select .*.*.*.*.*.*.*.*.*.*.*.*y)', 'select * from users', 'delete from x', "regex(select '.*' from t)"],
   block: ['delete ...', 'regex((a+)+)', 'regex(DROP .*)', 'drop table *'],
 };
+const TOOL = (name, more = {}) => ({
+  name, description: `made-up tool ${name}`, inputSchema: { type: 'object', properties: { body: { type: 'string' } } }, ...more,
+});
 
-// The stand-ins of this file: an HTTP service at the end of the tunnels of the http kinds, a Redis server, the line
-// service of the mongosh stand-in, and the MCP servers with the authorization server of a browser login.
-const closers = [];
-const stand = {};
-const savedConnectors = { ...connectors };
 // The MCP servers are reached by their marker host: each address is sent to the stand-in that its host and path
 // name, on 127.0.0.1, as no test reaches the network.
 function routed(address) {
@@ -73,6 +91,16 @@ function routed(address) {
 const routedFetch = (address, init) => loopbackFetch(routed(address), init);
 
 before(async () => {
+  stand.dir = path.join(fs.realpathSync(fs.mkdtempSync('/tmp/ks-nc-')), `${HOST}-${PORT}`, USER, DB);
+  trackDir(path.dirname(path.dirname(path.dirname(stand.dir))));
+  fs.mkdirSync(path.join(stand.dir, 'manifests'), { recursive: true });
+  for (const name of ['id_route', 'id_ssh', 'id_kube']) fs.writeFileSync(marked(name), 'made-up key\n', { mode: 0o600 });
+  // A proxy root CA that signs the certificate of the marker host, for the TLS Redis server, and a CA file of the SQL kinds.
+  const signed = caSigned(HOST);
+  fs.writeFileSync(marked('extra-ca.pem'), signed.caCert);
+  fs.writeFileSync(marked('ca.pem'), signed.caCert);
+  fs.writeFileSync(marked('client.properties'), 'security.protocol=SSL\n');
+
   const server = http.createServer((req, res) => {
     req.resume();
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -86,11 +114,11 @@ before(async () => {
   stand.httpPort = server.address().port;
   stand.redis = await respServer(simpleAnswer);
   closers.push(() => stand.redis.close());
+  stand.redisTls = await respServer(simpleAnswer, { tlsOptions: { cert: signed.cert, key: signed.key } });
+  closers.push(() => stand.redisTls.close());
   stand.line = await startService();
   closers.push(() => stand.line.close());
-  const tools = ['get_issue', 'add_comment', 'drop_all'].map((name) => ({
-    name, description: `made-up tool ${name}`, inputSchema: { type: 'object', properties: { body: { type: 'string' } } },
-  }));
+  const tools = ['get_issue', 'add_comment', 'drop_all'].map((name) => TOOL(name));
   stand.plainMcp = await startHttpStandIn({ tools });
   closers.push(stand.plainMcp.close);
   // The authorization server names every address of its login on the marker host, in plain http.
@@ -118,6 +146,7 @@ before(async () => {
 
 after(async () => {
   Object.assign(connectors, savedConnectors);
+  tls.setDefaultCACertificates(savedCas);
   cleanupAll();
   for (const close of closers) await close();
 });
@@ -131,13 +160,15 @@ function ttyStdin() {
   return input;
 }
 
-// The browser of the owner: it opens the login address on its stand-in and lets the login through.
-function browser() {
+// The browser of the owner: it opens the login address on its stand-in and lets the login through. before(), when
+// given, runs first.
+function browser(first = async () => {}) {
   const opened = [];
   return {
     opened,
-    open(address) {
+    async open(address) {
       opened.push(address);
+      await first();
       return playUser(routed(address));
     },
   };
@@ -149,10 +180,11 @@ const write = (file, text, mode = 0o644) => {
   return file;
 };
 
-// The cases: the kind, its targets (made in the world w), the variables of its start, and what it must show. shows
-// holds the texts that the screen must have besides the warnings of the rules (the notes of an open, the warnings of a
-// route, of a short secret, of a login); up the names of the targets with an UP row (all by default); opening the
-// targets whose OPENING entry in the audit log keeps the connection.
+// The cases: the kind, its targets (made in the world w), more of the inventory (reviewers, extraCaFiles), the
+// variables of its start, and what it must show. shows holds the texts that the screen must have besides the warnings
+// of the rules (the notes of an open, the warnings of a route, of a secret, of a review, of a login); up the names of
+// the targets with an UP row (all by default); opening the targets whose OPENING entry in the audit log keeps the
+// connection.
 const CASES = [
   {
     kind: 'ssh',
@@ -163,13 +195,20 @@ const CASES = [
       jumps: [JUMP],
       allow: ['uptime', 'regex(cat .*.*.*.*.*.*.*.*.*.*.*.*y)', 'echo a$b', 'regex(echo "x")', 'cat \u0001', 'rm *'],
       block: ['rm ...', 'regex((a+)+)', 'regex( ls)'],
+    }, {
+      // A target with a key file and init, which changes the user on the server.
+      name: 'web2',
+      host: HOST,
+      identityFile: marked('id_ssh'),
+      init: [`sudo -u ${USER} -i`, `cd /srv/${DB}`],
+      allow: ['uptime'],
     }],
-    opening: ['web1'],
+    opening: ['web1', 'web2'],
   },
   {
     kind: 'kubernetes',
     targets: async (w) => {
-      const [proxyPort, localPort] = await freePorts(2);
+      const [proxyPort, localPort, proxyPort2, localPort2] = await freePorts(4);
       return [{
         name: 'lab',
         kubeconfig: w.kubeconfig,
@@ -177,6 +216,15 @@ const CASES = [
         tunnel: { host: HOST, localPort, remote: `${HOST}:${PORT}`, options: [`User=${USER}`, `Port=${PORT}`] },
         allow: ['get ...', 'apply -f *', 'config view', 'regex(a(b+)+)', 'delete pods *', 'create configmap * --from-file *'],
         block: ['delete ...', 'regex((a+)+)', 'kubectl delete ...'],
+      }, {
+        name: 'lab2',
+        kubeconfig: w.kubeconfig,
+        proxyPort: proxyPort2,
+        tunnel: {
+          host: `${USER}@${HOST}`, localPort: localPort2, remote: `${HOST}:${PORT}`, identityFile: marked('id_kube'),
+        },
+        manifestRoots: [marked('manifests')],
+        allow: ['apply -f *'],
       }];
     },
   },
@@ -189,6 +237,17 @@ const CASES = [
     }],
     up: [],
     shows: ['token rejected by the cluster'],
+  },
+  {
+    // A cluster that does not answer: the WARN row names the log of the proxy. The third state, "proxy is not
+    // answering", only comes from a health check after the open, which this file does not run.
+    kind: 'kubernetes',
+    env: { [key('FAKE', 'KUBECTL', 'STATUS')]: '500' },
+    targets: async (w) => [{
+      name: 'lab', kubeconfig: w.kubeconfig, proxyPort: (await freePorts(1))[0], allow: ['get ...'],
+    }],
+    up: [],
+    shows: ['cluster did not answer, see kube-lab.log'],
   },
   {
     kind: 'local',
@@ -205,25 +264,57 @@ const CASES = [
         programs: ['grep', 'env'],
       }];
     },
-    shows: ['programs grep, env may run with any arguments inside docs', 'holds .env'],
+    shows: [
+      'programs grep, env may run with any arguments inside docs',
+      'holds .env: list them in "protect" to also refuse commands given the whole folder',
+      'programs that can act as you: env; the agent can use them with your whole account',
+    ],
     opening: ['here'],
   },
   {
+    // Plain http through a route with a short password; a header whose value has a short part once trimmed, with a
+    // review; and a review whose reviewer has no key. The reviewers are on the marker host too.
     kind: 'http',
-    env: { NC_USER: USER, NC_PASSWORD: 'pw' },
+    env: {
+      NC_USER: USER, NC_PASSWORD: 'pw', NC_HEADER: 'ab        ', NC_REVIEW_KEY: `${USER}-review-key-0042`,
+    },
+    more: () => ({
+      reviewers: {
+        checker: { baseUrl: `http://${HOST}:${PORT}/${DB}/v1`, model: 'made-up-model', keyEnv: 'NC_REVIEW_KEY' },
+        keyless: { baseUrl: `https://${HOST}:${PORT}/v1`, model: 'made-up-model', keyEnv: 'NC_MISSING_KEY' },
+      },
+    }),
     targets: () => [{
       name: 'api',
       baseUrl: `http://${HOST}:${PORT}/${DB}/`,
       auth: { basicUserEnv: 'NC_USER', basicPasswordEnv: 'NC_PASSWORD' },
       ...HTTP_RULES,
-      tunnel: ROUTE,
+      tunnel: route(),
+    }, {
+      name: 'api2',
+      baseUrl: `https://${HOST}:${PORT}/${DB}/`,
+      auth: { headerName: 'X-Marker-User', headerEnv: 'NC_HEADER' },
+      allow: ['GET /x'],
+      review: { reviewer: 'checker', policy: 'read only requests' },
+    }, {
+      name: 'api3',
+      baseUrl: `https://${HOST}:${PORT}/${DB}/`,
+      allow: ['GET /x'],
+      review: { reviewer: 'keyless', policy: 'read only requests' },
     }],
-    shows: ['baseUrl: plain http', NO_CERTIFICATE_WHY, 'NC_PASSWORD holds a secret shorter than'],
-    opening: ['api'],
+    shows: [
+      'baseUrl: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it',
+      NO_CERTIFICATE_WHY,
+      'NC_PASSWORD holds a secret shorter than 8 characters: hiding it in output can give it away',
+      'NC_HEADER holds a secret with a part shorter than 8 characters: hiding it in output can give it away',
+      'reviewer checker, accepts sure',
+      'review is off: NC_MISSING_KEY is not set',
+    ],
+    opening: ['api', 'api2'],
   },
   {
     kind: 'command',
-    env: { NC_PASSWORD: 'made-up-password-0042' },
+    env: { NC_PASSWORD: SECRET },
     targets: (w) => {
       const program = path.join(w.base, HOST, 'fake-client.js');
       fs.mkdirSync(path.dirname(program), { recursive: true });
@@ -236,22 +327,26 @@ const CASES = [
         env: { PGPASSWORD: { fromEnv: 'NC_PASSWORD' } },
         allow: ['summary *', 'regex(usage .*.*.*.*.*.*.*.*.*.*.*.*y)', 'drop *'],
         block: ['drop ...', 'regex((a+)+)', 'fake-client.js ...'],
+      }, {
+        name: 'none', program, args: [`--host=${HOST}`], allow: [],
       }];
     },
+    up: ['cmd', 'none'],
+    shows: ['allowlist is empty, every command will be refused'],
     opening: ['cmd'],
   },
   {
     kind: 'elasticsearch',
-    env: { NC_USER: USER, NC_PASSWORD: 'made-up-password-0042' },
+    env: { NC_USER: USER, NC_PASSWORD: SECRET },
     targets: () => [{
-      name: 'es', url: `http://${HOST}:${PORT}/${DB}`, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', ...HTTP_RULES, tunnel: ROUTE,
+      name: 'es', url: `http://${HOST}:${PORT}/${DB}`, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', ...HTTP_RULES, tunnel: route(),
     }],
-    shows: ['url: plain http', NO_CERTIFICATE_WHY],
+    shows: ['url: plain http: any credential', NO_CERTIFICATE_WHY],
     opening: ['es'],
   },
   {
     kind: 'rabbitmq',
-    env: { NC_USER: USER, NC_PASSWORD: 'made-up-password-0042' },
+    env: { NC_USER: USER, NC_PASSWORD: SECRET },
     targets: () => [{
       name: 'mq',
       url: `http://${HOST}:${PORT}/${DB}`,
@@ -259,13 +354,14 @@ const CASES = [
       passwordEnv: 'NC_PASSWORD',
       allow: ['regex(GET /api/(a+)+)', 'GET /api/x', 'GET /api/y'],
       block: ['GET /api/y', 'regex(.*\\+key:a.*)', SLOW_HTTP, 'regex(get /x)', 'GET /api/a;b', 'regex(GET /api/vhosts/%2f)'],
-      tunnel: ROUTE,
+      tunnel: route(),
     }],
-    shows: ['url: plain http', NO_CERTIFICATE_WHY],
+    shows: ['url: plain http: any credential', NO_CERTIFICATE_WHY],
+    opening: ['mq'],
   },
   {
     kind: 'redis',
-    env: { NC_USER: USER, NC_PASSWORD: 'made-up-password-0042' },
+    env: { NC_USER: USER, NC_PASSWORD: SECRET },
     port: () => stand.redis.port,
     targets: () => [{
       name: 'cache',
@@ -276,28 +372,63 @@ const CASES = [
       passwordEnv: 'NC_PASSWORD',
       allow: ['GET *', 'regex(GET (a+)+)', 'KEYS *', 'SET * *'],
       block: ['SET ...', 'regex((a+)+)', 'regex(set .*)'],
-      tunnel: ROUTE,
+      tunnel: route(),
     }],
     shows: [NO_CERTIFICATE_WHY],
     opening: ['cache'],
   },
   {
-    kind: 'postgres',
-    env: { NC_PASSWORD: 'made-up-password-0042', [key('PSQL')]: fixture('fake-psql.js') },
+    // Redis over TLS through a route, whose certificate for the marker host is signed by an extra CA of the inventory,
+    // in a file whose folder holds the markers. The extra CAs can be set once in a process: this is the one case.
+    kind: 'redis',
+    env: { NC_PASSWORD: SECRET },
+    port: () => stand.redisTls.port,
+    more: () => ({ extraCaFiles: [marked('extra-ca.pem')] }),
     targets: () => [{
-      name: 'pg', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: ROUTE,
+      name: 'cache', host: HOST, port: PORT, tls: true, passwordEnv: 'NC_PASSWORD', allow: ['GET *'], tunnel: route(),
+    }],
+    shows: ['[trust] extra CA: Proxy Root CA, until '],
+    opening: ['cache'],
+  },
+  {
+    kind: 'postgres',
+    env: { NC_PASSWORD: SECRET, [key('PSQL')]: fixture('fake-psql.js') },
+    targets: () => [{
+      name: 'pg', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'pgv', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'verify', caFile: marked('ca.pem'), allow: ['select ...'],
+    }, {
+      name: 'pgw', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'require', readOnly: false, allow: ['select ...', 'delete from x'],
     }],
     shows: [NO_CERTIFICATE_WHY],
-    opening: ['pg'],
+    opening: ['pg', 'pgv', 'pgw'],
   },
   {
     kind: 'mysql',
-    env: { NC_PASSWORD: 'made-up-password-0042', [key('MYSQL')]: fixture('fake-mysql.js') },
+    env: { NC_PASSWORD: SECRET, [key('MYSQL')]: fixture('fake-mysql.js') },
     targets: () => [{
-      name: 'my', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: ROUTE,
+      name: 'my', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'myw', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'require', readOnly: false, allow: ['select ...', 'delete from x'],
     }],
     shows: [NO_CERTIFICATE_WHY],
-    opening: ['my'],
+    opening: ['my', 'myw'],
+  },
+  {
+    // The MariaDB client, found as mariadb on PATH, with verify and a CA file whose folder holds the markers.
+    kind: 'mysql',
+    env: { NC_PASSWORD: SECRET },
+    targets: (w) => {
+      const bin = path.join(w.base, 'bin');
+      fs.mkdirSync(bin, { recursive: true });
+      fs.symlinkSync(fixture('fake-mysql.js'), path.join(bin, 'mariadb'));
+      w.env.PATH = `${bin}:${w.env.PATH}`;
+      delete w.env[key('MYSQL')];
+      return [{
+        name: 'maria', client: 'mariadb', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'verify', caFile: marked('ca.pem'), allow: ['select ...'],
+      }];
+    },
+    opening: ['maria'],
   },
   {
     // A file on this machine in a folder named by the markers, and a file on the last server of a route.
@@ -308,16 +439,17 @@ const CASES = [
       w.env[key('FAKE', 'SSH', 'RUN', 'PROGRAM')] = writeWrapper(path.join(w.base, 'server-bin', 'sqlite3'), steering(path.join(w.base, 'server-ctl')).ctl);
       return [
         { name: 'here', file, ...SQL_RULES },
+        { name: 'herew', file, readOnly: false, allow: ['select ...', 'delete from x'] },
         {
-          name: 'there', file: `/srv/${HOST}/${PORT}/${USER}/${DB}.db`, ...SQL_RULES, tunnel: ROUTE,
+          name: 'there', file: `/srv/${HOST}/${PORT}/${USER}/${DB}.db`, ...SQL_RULES, tunnel: route(),
         },
       ];
     },
-    opening: ['here', 'there'],
+    opening: ['here', 'herew', 'there'],
   },
   {
     kind: 'mongodb',
-    env: { NC_URI: `mongodb://${USER}:made-up-password-0042@${HOST}:${PORT}/${DB}` },
+    env: { NC_URI: `mongodb://${USER}:${SECRET}@${HOST}:${PORT}/${DB}` },
     port: () => stand.line.port,
     targets: (w) => {
       const log = path.join(w.base, 'mongosh.log');
@@ -329,14 +461,15 @@ const CASES = [
         database: DB,
         allow: ['find ...', 'insert orders', 'aggregate orders +key:$out', 'regex(count .*.*.*.*.*.*.*.*.*.*.*.*x)', 'count *'],
         block: ['count *', 'regex((a+)+)', 'regex(find \\+key:x)'],
-        tunnel: ROUTE,
+        tunnel: route(),
       }];
     },
     shows: [NO_CERTIFICATE_WHY],
     opening: ['mongo'],
   },
   {
-    // Only kafka-topics is in the folder of the clients: the others are named in a note.
+    // Only kafka-topics is in the folder of the clients: the others are named in a note. A second target writes, with
+    // a client configuration file whose folder holds the markers.
     kind: 'kafka',
     targets: (w) => {
       const binDir = path.join(w.base, `${HOST}-${PORT}`, 'kafka');
@@ -347,18 +480,29 @@ const CASES = [
         binDir,
         allow: ['topics --describe --topic *', 'topics --create --topic *', 'regex(topics .*.*.*.*.*.*.*.*.*.*.*.*y)', 'groups --list'],
         block: ['groups ...', 'regex((a+)+)', 'regex( topics)'],
+      }, {
+        name: 'kfw',
+        bootstrap: `${HOST}:${PORT},${USER}.${HOST}:${PORT}`,
+        binDir,
+        clientConfig: marked('client.properties'),
+        writes: true,
+        allow: ['topics --create --topic *'],
       }];
     },
     shows: ['kafka-consumer-groups was not found: calls that need it are refused'],
-    opening: ['kfk'],
+    opening: ['kfk', 'kfw'],
   },
   {
-    // A local MCP server whose command line and variables hold the markers, and the notes of its tools.
+    // A local MCP server whose command line, variables and fixed arguments hold the markers, and the notes of its tools
+    // and of its block rules.
     kind: 'mcp',
     targets: (w) => {
       const options = write(path.join(w.base, 'mcp.json'), JSON.stringify({
         era: 'legacy',
-        tools: ['get_issue', 'add_comment', 'drop_all'].map((name) => ({ name, description: `made-up tool ${name}`, inputSchema: { type: 'object', properties: { body: { type: 'string' } } } })),
+        tools: [
+          ...['get_issue', 'add_comment', 'drop_all', 'twice', 'twice'].map((name) => TOOL(name)),
+          TOOL('bad', { inputSchema: { type: 'string' } }),
+        ],
       }));
       return [{
         name: 'tools',
@@ -369,17 +513,46 @@ const CASES = [
         env: {
           DB_HOST: HOST, DB_PORT: String(PORT), DB_USER: USER, DB_NAME: DB, DB_PASSWORD: 'made-up-plain-text',
         },
-        allow: ['get_issue', { tool: 'add_comment', arguments: { body: 'regex((a+)+)', nothere: 'x' } }, 'missing_tool', 'drop_all'],
-        block: ['drop_all', { tool: 'x', arguments: { k: 'regex((a+)+)' } }],
+        arguments: { body: DB },
+        allow: ['get_issue', { tool: 'add_comment', arguments: { body: 'regex((a+)+)', nothere: 'x' } }, 'missing_tool', 'drop_all', 'twice', 'bad'],
+        block: ['drop_all', { tool: 'x', arguments: { k: 'regex((a+)+)' } }, { tool: 'get_issue', arguments: { gone: 'x' } }],
       }];
     },
-    shows: ['allow[2]: the MCP server does not list the tool missing_tool', 'allow[1]: the tool add_comment declares no argument nothere'],
+    shows: [
+      'allow[2]: the MCP server does not list the tool missing_tool',
+      'allow[1]: the tool add_comment declares no argument nothere',
+      'tool twice is not exported: the MCP server lists it more than once',
+      'tool bad is not exported: its input schema does not have type "object" at the top',
+      'block[1]: the MCP server does not list the tool x',
+      'block[2]: the tool get_issue declares no argument gone',
+    ],
     opening: ['tools'],
   },
   {
-    // A remote MCP server with basic auth and a query that looks like a secret, in plain http.
+    // A local MCP server with more tools than start reads, more allowed tools than a target exports, and tools whose
+    // schemas take more than the 1 MiB of a session.
     kind: 'mcp',
-    env: { NC_USER: USER, NC_PASSWORD: 'made-up-password-0042' },
+    targets: (w) => {
+      const big = { type: 'object', properties: { body: { type: 'string', description: 'x'.repeat(6000) } } };
+      const tools = Array.from({ length: 2001 }, (_, i) => TOOL(`t${i}`, i < 210 ? { inputSchema: big } : {}));
+      const options = write(path.join(w.base, 'many.json'), JSON.stringify({ era: 'legacy', tools }));
+      return [{
+        name: 'many',
+        command: [process.execPath, fixture('mcp-server.js'), `@${options}`, `--host=${HOST}`],
+        allow: Array.from({ length: 205 }, (_, i) => `t${i}`),
+      }];
+    },
+    shows: [
+      'the MCP server lists more than 2000 tools; only the first 2000 were read',
+      '5 more tools that the rules name are not exported: a target exports at most 200',
+      'more tools are not exported: the tools of a session take at most 1 MiB',
+    ],
+    opening: ['many'],
+  },
+  {
+    // Remote MCP servers in plain http: basic auth with a query that looks like a secret, a token, and no login.
+    kind: 'mcp',
+    env: { NC_USER: USER, NC_PASSWORD: SECRET, NC_TOKEN: `${USER}-token-0042` },
     targets: () => [{
       name: 'remote',
       url: `http://${HOST}:${PORT}/plain/mcp?api_key=1&${DB}=2`,
@@ -387,22 +560,28 @@ const CASES = [
       userEnv: 'NC_USER',
       tokenEnv: 'NC_PASSWORD',
       allow: ['get_issue'],
+    }, {
+      name: 'tokened', url: `http://${HOST}:${PORT}/plain/mcp`, login: 'token', tokenEnv: 'NC_TOKEN', allow: ['get_issue'],
+    }, {
+      name: 'open', url: `http://${HOST}:${PORT}/plain/mcp?${USER}=1`, allow: ['get_issue'],
     }],
-    shows: ['url: plain http', 'url.query[0]: its name looks like a secret'],
-    opening: ['remote'],
+    shows: ['url: plain http: any credential', 'url.query[0]: its name looks like a secret'],
+    opening: ['remote', 'tokened', 'open'],
   },
   {
-    // A remote MCP server with a browser login whose addresses are all on the marker host, in plain http: the address
-    // to open in the browser is the only place where the host may show.
+    // A remote MCP server with a browser login whose addresses are all on the marker host, in plain http, with scopes
+    // and the callback port given: the address to open in the browser is the only place where the host may show. The
+    // place of the login in the store is taken by a folder before the login ends, so it is not remembered.
     kind: 'mcp',
     login: true,
     targets: () => [{
-      name: 'cloud', url: `http://${HOST}:${PORT}/mcp`, login: 'oauth', allow: ['get_issue'],
+      name: 'cloud', url: `http://${HOST}:${PORT}/mcp`, login: 'oauth', scopes: [`${DB}.read`], callbackPort: PORT, allow: ['get_issue'],
     }],
     shows: [
-      'url: plain http',
-      'the browser login: plain http at its issuer, authorization address, token address, registration address and revocation address',
+      'url: plain http: any credential',
+      'the browser login: plain http at its issuer, authorization address, token address, registration address and revocation address: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it',
       LOGIN_LINE,
+      'the login was not remembered: the file is not a regular file',
     ],
     opening: ['cloud'],
   },
@@ -433,20 +612,31 @@ async function worldOf(one) {
     `current-context: ${DB}`, '',
   ].join('\n'));
   const targets = await one.targets(w);
-  const inventory = { [one.kind]: targets };
+  const inventory = { [one.kind]: targets, ...one.more?.() };
   fs.writeFileSync(path.join(w.env[key('CONFIG', 'DIR')], 'inventory.json'), JSON.stringify(inventory));
   return { w, targets: validateInventory(inventory)[one.kind] };
 }
 
-// Whether the screen has a WARN row of the target with the text, which a long row shows cut, with an ellipsis.
-const CUT = 100;
-const shows = (screen, name, text) => screen.split('\n').some((line) => / WARN /.test(line) && line.includes(` ${name} `) && line.includes(text.slice(0, CUT)));
+// A process whose stderr and stdout are terminals far wider than any row, so that no row is cut.
+function wideProcess(extra) {
+  const proc = fakeProcess(extra);
+  for (const stream of [proc.stdout, proc.stderr]) Object.assign(stream, { isTTY: true, columns: 100000 });
+  return proc;
+}
 
-// The screen of a start that is ready: what it wrote on stderr and stdout, up to and with the session lines.
+// Whether the screen has a WARN row of the target that ends with the whole text.
+const shows = (screen, name, text) => screen.split('\n').some((line) => / WARN /.test(line) && line.includes(` ${name} `) && line.endsWith(text));
+
+// The screen of a start: what it wrote on stderr and stdout.
 const screenOf = (run) => `${run.proc.stderr.text}\n${run.proc.stdout.text}`;
 
-// The markers on the screen, after taking out exactly the login addresses that the browser was given, each on the line
-// after the login line. Gives the lines that still hold a marker.
+// The line of start for an extra CA names its file as the inventory writes it, and the folder of that file holds the
+// markers here. It is not the connection of a target, but it does show the markers: it was reported, and is let through
+// as the one other exception until it is decided. Remove this exception if start stops naming the file.
+const isTrustLine = (line) => line.startsWith('[trust] extra CA: Proxy Root CA, until ') && line.includes(`(from ${marked('extra-ca.pem')})`);
+
+// The lines of the screen that hold a marker, after taking out exactly the login addresses that the browser was given,
+// each on the line after the login line, and the line of the extra CA.
 function markersOn(screen, addresses = []) {
   const lines = screen.split('\n');
   for (const address of addresses) {
@@ -455,7 +645,38 @@ function markersOn(screen, addresses = []) {
     assert.ok(lines[at - 1].endsWith(LOGIN_LINE), lines[at - 1]);
     lines.splice(at, 1);
   }
-  return lines.filter((line) => MARKERS.some((marker) => line.includes(marker)));
+  return lines.filter((line) => MARKER.test(line) && !isTrustLine(line));
+}
+
+// The entries of the audit log that start writes for the lines of a target, but OPENING, which keeps the connection:
+// each must hold no marker, in any field.
+const AUDITED = ['target_warn', 'target_up', 'target_review', 'target_skipped'];
+const markedEntries = (file) => readAuditEntries(file).map(({ entry }) => entry)
+  .filter((entry) => AUDITED.includes(entry.event) && MARKER.test(JSON.stringify(entry)));
+
+async function check(one, w, targets, run, login) {
+  const kind = kindByKey(one.kind);
+  await ready(run);
+  const screen = screenOf(run);
+  assert.doesNotMatch(screen, /SKIPPED/, screen);
+  // No row is cut.
+  assert.deepEqual(screen.split('\n').filter((line) => line.endsWith(CUT_SIGN)), []);
+  // Each target is UP (or WARN in place of UP), after each warning of its rules and each other warning of its kind.
+  for (const target of targets) {
+    if ((one.up ?? targets.map((item) => item.name)).includes(target.name)) assert.match(screen, rowRe(kind.label, 'UP', target.name, '.*'), screen);
+    for (const warning of kind.ruleWarnings(target)) assert.ok(shows(screen, target.name, warning), `${warning}\n${screen}`);
+  }
+  for (const text of one.shows ?? []) assert.ok(screen.includes(text), `${text}\n${screen}`);
+  // No marker shows, but in the one address of a browser login.
+  assert.equal(login.opened.length, one.login ? 1 : 0);
+  assert.deepEqual(markersOn(screen, login.opened), []);
+  if (one.login) assert.ok(login.opened[0].startsWith(`http://auth.${HOST}:${PORT}/authorize?`), login.opened[0]);
+  assert.deepEqual(markedEntries(w.auditLog), []);
+  // The audit log keeps the connection in OPENING.
+  for (const name of one.opening ?? []) {
+    const [message] = openingsOf(w.auditLog, name);
+    assert.match(message, MARKER, name);
+  }
 }
 
 test('the screen of start shows no host, user, database or port of any kind; the audit log keeps them', { timeout: 120000 }, async (t) => {
@@ -463,33 +684,27 @@ test('the screen of start shows no host, user, database or port of any kind; the
   assert.deepEqual([...new Set(CASES.map((one) => one.kind))].sort(), KINDS.map((kind) => kind.key).sort());
   for (const [i, one] of CASES.entries()) {
     await t.test(`${one.kind} ${i}`, async () => {
-      const kind = kindByKey(one.kind);
       const { w, targets } = await worldOf(one);
-      const login = browser();
-      const host = { limits: { kubeCloseMs: 1 }, ...(one.login ? { process: fakeProcess({ stdin: ttyStdin() }), openBrowser: login.open } : {}) };
-      const run = launch(w, { all: true }, host);
-      await ready(run);
-      const screen = screenOf(run);
+      // The place of the login in the store, taken by a folder while the browser logs in.
+      const place = async () => {
+        const vault = vaultAccess({ env: w.env, terminal: { canAsk: false, exclusive: (fn) => fn(), note() {} } });
+        fs.mkdirSync((await vault.itemPath('login', 'default/cloud')).path, { recursive: true });
+      };
+      const login = browser(place);
+      const proc = wideProcess(one.login ? { stdin: ttyStdin() } : {});
+      const run = launch(w, { all: true }, { process: proc, limits: { kubeCloseMs: 1 }, ...(one.login ? { openBrowser: login.open } : {}) });
+      let failure = null;
       try {
-        assert.doesNotMatch(screen, /SKIPPED/, screen);
-        // Each target is UP (or WARN in place of UP), after each warning of its rules and each other warning of its kind.
-        for (const target of targets) {
-          if ((one.up ?? targets.map((item) => item.name)).includes(target.name)) assert.match(screen, rowRe(kind.label, 'UP', target.name, '.*'), screen);
-          for (const warning of kind.ruleWarnings(target)) assert.ok(shows(screen, target.name, warning), `${warning}\n${screen}`);
-        }
-        for (const text of one.shows ?? []) assert.ok(screen.includes(text.slice(0, CUT)), `${text}\n${screen}`);
-        // No marker shows, but in the one address of a browser login.
-        assert.equal(login.opened.length, one.login ? 1 : 0);
-        assert.deepEqual(markersOn(screen, login.opened), []);
-        if (one.login) assert.ok(login.opened[0].startsWith(`http://auth.${HOST}:${PORT}/authorize?`), login.opened[0]);
-        // The audit log keeps the connection in OPENING.
-        for (const name of one.opening ?? []) {
-          const [message] = openingsOf(w.auditLog, name);
-          assert.ok(MARKERS.some((marker) => message.includes(marker)), `${name}: ${message}`);
-        }
-      } finally {
-        assert.equal(await stopWith(run), 0);
+        await check(one, w, targets, run, login);
+      } catch (err) {
+        failure = err;
       }
+      const code = await stopWith(run);
+      if (failure !== null) throw failure;
+      assert.equal(code, 0);
+      // The closing lines show no marker either.
+      assert.deepEqual(markersOn(screenOf(run), login.opened), []);
+      assert.deepEqual(markedEntries(w.auditLog), []);
     });
   }
 });
