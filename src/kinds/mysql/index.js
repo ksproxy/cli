@@ -167,6 +167,11 @@ function atLeast(match, least) {
   return at === -1 || version[at] > least[at];
 }
 
+const NOOP = 'TiDB takes SET SESSION TRANSACTION READ ONLY only with tidb_enable_noop_functions on, and then writes all the same: use an account that may only read';
+
+// The advice of the doctor check when TiDB refused SET SESSION TRANSACTION READ ONLY: its answer says "noop implementation".
+const noopAdvice = (target, program, result) => (target.readOnly !== false && result.exitCode !== 0 && /noop implementation/i.test(result.stderr) ? NOOP : null);
+
 // The time limit of the server, a session setting, by the server that the question at open named: MariaDB knows
 // max_statement_time, in seconds, for every statement; MySQL, Percona Server and TiDB know max_execution_time, in
 // milliseconds, which stops only a SELECT. Each refuses the other's name, and a refused setting would stop every call,
@@ -249,6 +254,7 @@ export default sqlServiceKind({
   invocation: mysqlInvocation,
   serverOf: mysqlServer,
   notHolding: ['tidb', 'vitess'],
+  doctorAdvice: noopAdvice,
   printedForms: batchForms,
   clientFamily,
   tunnelProblem: mysqlTunnelProblem,

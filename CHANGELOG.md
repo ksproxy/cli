@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`mysql`: `doctor` explains TiDB's `noop implementation` answer.** It names `tidb_enable_noop_functions` and says that TiDB, with it on, writes all the same, so the account must be one that may only read.
 - **`postgres`: `doctor` advises psql 17 on CrateDB and QuestDB** when the psql of the machine is older: an older psql reads a result through a cursor, which QuestDB refuses and CrateDB reads whole.
 - **A warning for a server that takes the read-only setting and writes all the same.** When a `postgres` or `mysql` target opens, ksproxy now asks the server `select version()` once, for every `tls` mode (before, a `prefer` target did not connect at open, so a server that does not answer can now add up to 5 seconds to the start of each such target). A read-only target on CrateDB, QuestDB, TiDB or Vitess gets the WARN line `this server does not hold read-only: use an account that may only read` at `ksproxy start` and `ksproxy doctor`. The agent never sees it. A question that fails, runs out of time or gets an answer that names no server opens the target as before, without the line.
 
