@@ -434,6 +434,20 @@ test('postgres on CrateDB or QuestDB: doctor advises psql 17 when the psql of th
   }
 });
 
+test('mysql on TiDB: a noop implementation answer names tidb_enable_noop_functions and says TiDB then writes all the same', async () => {
+  const w = world();
+  const NOOP = 'TiDB takes SET SESSION TRANSACTION READ ONLY only with tidb_enable_noop_functions on, and then writes all the same: use an account that may only read';
+  const program = w.script('mysql-noop', `${VERSION_FIRST}echo 'ERROR 8137 (HY000) at line 1: function READ ONLY has only noop implementation in tidb now, use tidb_enable_noop_functions to enable these functions' >&2\nexit 1`);
+  const env = withProgram(w.env, 'MYSQL', program);
+  assert.deepEqual(await mysql.doctor(await sqlOpenedOf(mysql, myTarget(), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS)), { ok: false, detail: `mysql exited with code 1; ${NOOP}` });
+  // A target that may write sends no read-only setting, so the same text is not about it.
+  assert.deepEqual(await mysql.doctor(await sqlOpenedOf(mysql, myTarget({ readOnly: false }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS)), { ok: false, detail: 'mysql exited with code 1' });
+  // Another failure gets no such advice.
+  const other = w.script('mysql-other', `${VERSION_FIRST}echo 'ERROR 1146 (42S02): no such table' >&2\nexit 1`);
+  const otherEnv = withProgram(w.env, 'MYSQL', other);
+  assert.deepEqual(await mysql.doctor(await sqlOpenedOf(mysql, myTarget(), otherEnv, SQL_SECRETS), ctxOf(otherEnv, SQL_SECRETS)), { ok: false, detail: 'mysql exited with code 1' });
+});
+
 // ---------- mongodb ----------
 
 const MONGO_URI = `mongodb://report:${encodeURIComponent('P@ss/word')}-${SECRET}@db1.example.com:27017/?authSource=admin`;

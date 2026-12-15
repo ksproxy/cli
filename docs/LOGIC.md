@@ -15249,7 +15249,7 @@ flowchart TD
     A5 -->|"yes"| A6["use psql 17 or later: an older psql reads a select through a cursor, which this server refuses or reads whole"]
 ```
 
-psql 16 and older read a result with `FETCH_COUNT` through a cursor, which QuestDB refuses and CrateDB reads whole; psql 17 reads in chunks without one. The advice is given whether the check passed or failed, and only by `doctor`; `start` and the agent never see it.
+psql 16 and older read a result with `FETCH_COUNT` through a cursor, which QuestDB refuses and CrateDB reads whole; psql 17 reads in chunks without one. The advice is given whether the check passed or failed, by `doctor`; the agent never sees it, and the trial of a tunnelled target at `start` has no server, so it gives none there.
 
 ### psqlInvocation
 
@@ -15343,6 +15343,10 @@ flowchart TD
 atLeast compares the three numbers of a version with the least one. Servers named none get no time limit on the server, since they may not know its name.
 
 `notHolding` of mysql is `tidb` and `vitess`: both take `SET SESSION TRANSACTION READ ONLY` and write all the same (TiDB only with `tidb_enable_noop_functions` on; without it every call fails). A Vitess whose `mysql-server-version` was set without `-Vitess` reads as `mysql` and gets no warning.
+
+### noopAdvice
+
+`noopAdvice` is the `doctorAdvice` of mysql. When the check failed and the client's error text says `noop implementation`, which is TiDB refusing `SET SESSION TRANSACTION READ ONLY` while `tidb_enable_noop_functions` is off, it gives `TiDB takes SET SESSION TRANSACTION READ ONLY only with tidb_enable_noop_functions on, and then writes all the same: use an account that may only read`. A target with `readOnly: false` sends no such setting and gets none, and so does any other result. `doctor` shows it, and so does the SKIPPED line of a tunnelled target at `ksproxy start`; the agent never sees it.
 
 ### serverLimit
 
