@@ -5,7 +5,7 @@ import path from 'node:path';
 import live, { control, liveKind, resetControl } from './fixtures/kind-live.js';
 import { main } from '../src/cli.js';
 import { KINDS } from '../src/kinds/index.js';
-import { PROJECT_KEY } from '../src/paths.js';
+import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';
@@ -208,6 +208,31 @@ test('a stop while a target opens ends the table without a summary, and nothing 
   assert.match(empty.proc.stderr.text, rowRe('live', 'SKIPPED', 'l2', 'LIVE_MISSING_TOKEN is not set'));
   assert.match(empty.proc.stderr.text, /nothing could be opened/);
   assert.ok(!/ targets?: /.test(empty.proc.stderr.text));
+});
+
+test('a project that fails after the others finished their part ends the table without a summary', { skip: process.getuid?.() === 0 }, async () => {
+  const w = await world({});
+  writeProject(w, 'shop', { live: [{ name: 'l1', description: 'shop live', allow: ['ping'] }] });
+  writeProject(w, 'ops', { slow: [{ name: 's1', description: 'slow box', allow: ['ping'] }] });
+  const opsSession = sessionDir(withProject(w.env, 'ops'));
+  const proc = fakeProcess();
+  // ops ends on its own: once s1 is up, its session folder can no longer be written.
+  proc.stderr.onWrite = (text) => {
+    if (/^slow +UP +ops\/s1/m.test(text)) fs.chmodSync(opsSession, 0o500);
+  };
+  const run = runMain(w, ['start', '--project', 'shop,ops', '--all'], { process: proc, limits: { openingMs: 60000 } });
+  try {
+    // shop has written its session files, so its part of the table is done, before s1 opens.
+    await waitFor(() => fs.existsSync(path.join(sessionDir(withProject(w.env, 'shop')), 'session.json')), 20000, 'shop to finish its part');
+    gate.open = true;
+    assert.equal(await run.done, 1);
+  } finally {
+    fs.chmodSync(opsSession, 0o700);
+  }
+  const err = proc.stderr.text;
+  assert.match(err, rowRe('slow', 'UP', 'ops/s1', 'slow box +1 rule'));
+  assert.match(err, /^\d\d:\d\d:\d\d {2}-- {4}ops +CLOSING +error: EACCES/m);
+  assert.ok(!/ targets?: /.test(err), err);
 });
 
 test('--all-projects with one project that opens: the one hint for every project, and none of its own', async () => {

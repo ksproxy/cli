@@ -488,6 +488,8 @@ test('a failure while writing the session folder is reported, and clean-up still
     assert.equal(await run.done, 1);
     assert.match(proc.stderr.text, /CLOSING +error: EACCES/);
     assert.match(proc.stderr.text, /CLOSED/);
+    // A run that fails gives no summary of the table, though a target was up.
+    assert.doesNotMatch(proc.stderr.text, /\d+ targets?: /);
     assert.deepEqual(fs.readdirSync(world.socketDir), []);
   } finally {
     fs.chmodSync(world.sessionDir, 0o700);

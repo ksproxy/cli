@@ -1132,8 +1132,10 @@ export async function start(options, startEnv = process.env, host = {}) {
   const cleanup = () => {
     if (cleanupPromise) return cleanupPromise;
     requestStop(undefined, true);
-    // A run that ended before its summary: its part of a shared table is done, so that no other project waits for it.
-    finishTable();
+    // A run that ended before its summary: its own table ends without one; its part of a shared table is done, so that
+    // no other project waits for it, and startMany has ended that table when this run failed.
+    if (host.table === undefined) table?.close();
+    else finishTable();
     cleanupPromise = (async () => {
       // Once the stop is asked, the control socket before the other steps: no reconnect request is taken from now on.
       // Then the health round and the call service, as before: no new call is taken, and a call in flight is ended by the

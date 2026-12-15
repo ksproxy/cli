@@ -181,6 +181,8 @@ test('a project that ends on its own tells the others before its own clean-up ta
   }
   assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}ops +CLOSING +error: /m);
   assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +another project stopped$/m);
+  // The run failed: no summary of the table, though shop and g1 were up.
+  assert.doesNotMatch(proc.stderr.text, /\d+ targets?: /);
   assert.deepEqual(heard, [true]);
 });
 

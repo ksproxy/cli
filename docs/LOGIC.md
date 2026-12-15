@@ -9619,7 +9619,7 @@ flowchart TD
     T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer"]
     T6 --> T7["finishTable: finish of the table with the project, its open slots as up and the others as skipped,<br/>and a write of the summary to stderr, whole"]
     T7 --> T8["after the session files are written: ownRowsDone, then lastLines, finishTable raced with the stop.<br/>Only the last lines wait for it, see W14. A stop: they are not printed"]
-    T8 --> T9["the clean-up calls finishTable too, so that no project of startMany waits for one that ended"]
+    T8 --> T9["the clean-up: its own table is closed, no summary, as the run failed or stopped. A table of startMany:<br/>finishTable, so that no project waits for one that ended. stopAll has closed it when the run failed"]
     T9 --> T10["requestStop of a stop, not of a run that ended on its own: close of the table, no summary"]
 ```
 
@@ -10579,8 +10579,8 @@ flowchart TD
 flowchart TD
     S1["stopAll of a reason"] --> S2{"stopping already? Else, was a listener opened?"}
     S2 -->|"stopping already"| S3["nothing"]
-    S2 -->|"not stopping, a listener was opened"| S6["stopping, await closeListener, then settle the host.stop of every session with the reason"]
-    S2 -->|"not stopping, no listener was opened"| S4["stopping, and in the same step, nothing awaited, settle the host.stop of every session with the reason.<br/>The shared terminal is left to the stop of each session: none of them is ready or asks while a listener runs"]
+    S2 -->|"not stopping, a listener was opened"| S6["stopping, close of the table without a summary, await closeListener,<br/>then settle the host.stop of every session with the reason"]
+    S2 -->|"not stopping, no listener was opened"| S4["stopping, close of the table without a summary, and in the same step, nothing awaited,<br/>settle the host.stop of every session with the reason. The shared terminal is left to the stop of each session:<br/>none of them is ready or asks while a listener runs"]
     G1["an event of RELAYED on the real process: SIGINT, SIGTERM, SIGHUP, uncaughtException, unhandledRejection"] --> G2["relay: stopping, then closeListener only when a listener was opened:<br/>else every session hears at once, before a question the same signal ended gives its answer"]
     G2 --> G3["emit the same event with its arguments on every wrapper: each start stops as it does alone,<br/>Ctrl-C, terminated, terminal closed, or error: MESSAGE and exit 1. Then stop of the shared terminal"]
     O1["an error of the real stdout or stderr"] --> O2["fail of that stream of every wrapper: each start stops with output closed"]

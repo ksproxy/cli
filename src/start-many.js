@@ -402,15 +402,17 @@ export async function startMany(plan, env, host) {
     const listener = await listenerStart;
     if (listener !== null) await listener.close();
   };
-  // Stops every session with one close reason; only the first call does anything. When a listener was opened, it is
-  // closed first; else every session is told in the same step, as relay tells them, with nothing awaited before. The
-  // shared terminal is not stopped here: each session stops it when it hears its stop, so a question it ends is never
-  // answered before every session was told. The listener opens only once every session is ready, and a ready session
-  // asks nothing more. A session calls this only after a step of its own run, never while startMany starts it, so
-  // every stopper is there.
+  // Stops every session with one close reason; only the first call does anything. The table ends at once, without a
+  // summary. When a listener was opened, it is closed first; else every session is told in the same step, as relay
+  // tells them, with nothing awaited before. The shared terminal is not stopped here: each session stops it when it
+  // hears its stop, so a question it ends is never answered before every session was told. The listener opens only
+  // once every session is ready, and a ready session asks nothing more. A session calls this only after a step of its
+  // own run, never while startMany starts it, so every stopper is there.
   const stopAll = async (reason) => {
     if (stopping) return;
     stopping = true;
+    // A stop ends the table without a summary, before a project that ended on its own finishes its part.
+    table?.close();
     if (listenerOpened) await closeListener();
     for (const stop of stoppers) stop(reason);
   };
