@@ -13,11 +13,18 @@ if (argv.includes('proxy')) {
   const port = Number(portArg.slice('--port='.length));
   const status = Number(process.env.KSPROXY_FAKE_KUBECTL_STATUS ?? 200);
   const hold = process.env.KSPROXY_FAKE_KUBECTL_HOLD;
+  const holdAll = process.env.KSPROXY_FAKE_KUBECTL_HOLD_ALL;
+  const signals = process.env.KSPROXY_FAKE_KUBECTL_SIGNALS;
   let versions = 0;
   const server = http.createServer((req, res) => {
     // With KSPROXY_FAKE_KUBECTL_HOLD, only the first GET /version is answered, the probe of open: every later one, the
-    // doctor check, is held without an answer, and a line is added to the file it names.
+    // doctor check, is held without an answer, and a line is added to the file it names. With
+    // KSPROXY_FAKE_KUBECTL_HOLD_ALL every GET /version is held so, the probe of open too.
     if (req.url === '/version') versions += 1;
+    if (holdAll && req.url === '/version') {
+      fs.appendFileSync(holdAll, 'held\n');
+      return;
+    }
     if (hold && req.url === '/version' && versions > 1) {
       fs.appendFileSync(hold, 'held\n');
       return;
@@ -26,17 +33,29 @@ if (argv.includes('proxy')) {
     // /version answers as a cluster does, for the doctor check; every other path answers {}.
     res.end(req.url === '/version' ? '{"major":"1","minor":"31","gitVersion":"v1.31.2"}' : '{}');
   });
-  server.listen(port, '127.0.0.1');
+  // With KSPROXY_FAKE_KUBECTL_NO_LISTEN the proxy runs but never listens, as one that is still starting.
+  if (process.env.KSPROXY_FAKE_KUBECTL_NO_LISTEN) setInterval(() => {}, 60000);
+  else server.listen(port, '127.0.0.1');
   // The proxy runs in a process group of its own, which the end of a test run does not reach: it ends by itself after
   // 10 minutes, so that a test that fails can never leave it behind for good.
   setTimeout(() => process.exit(0), 600000).unref();
+  // With KSPROXY_FAKE_KUBECTL_SIGNALS a SIGINT or SIGTERM adds its name as a line to the file it names; a SIGINT then
+  // ends the proxy, as it does without the setting. The line started comes first, once both are heard.
+  if (signals) {
+    process.on('SIGINT', () => {
+      fs.appendFileSync(signals, 'SIGINT\n');
+      process.exit(130);
+    });
+  }
   // With KSPROXY_FAKE_KUBECTL_IGNORE_TERM the proxy is one that is slow to close: it stays up after SIGTERM, so a
   // test that kills it at a close limit kills a running proxy, never one that is writing its coverage file as it exits.
   process.on('SIGTERM', () => {
+    if (signals) fs.appendFileSync(signals, 'SIGTERM\n');
     if (process.env.KSPROXY_FAKE_KUBECTL_IGNORE_TERM) return;
     server.close();
     process.exit(0);
   });
+  if (signals) fs.appendFileSync(signals, 'started\n');
 } else if (argv.includes('--print-env')) {
   process.stdout.write(`ENV=${JSON.stringify(Object.keys(process.env).sort())}\nKUBERC=${process.env.KUBERC ?? 'unset'}\n`);
   process.exit(0);
