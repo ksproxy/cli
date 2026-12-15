@@ -36,16 +36,16 @@ It shows every project of this machine: the default inventory and each file in `
 ## The screens
 
 ```text
- ksproxy                                                      3 projects, 2 running
- PROJECT      STATE                      TARGETS           CALLS   LAST CALL
- billing      running here               3 up                 12   14:01:50
- default      running elsewhere          5 up, 1 down        132   14:02:11
- shop         stopped                    4
+ ksproxy                                                   3 projects, 2 running
+ PROJECT      STATE                       TARGETS           CALLS  LAST CALL
+>default      running elsewhere           5 up, 1 down        132  14:02:11
+ billing      running here                3 up                 12  14:01:50
+ shop         stopped                     4
 
  enter targets   s start   x stop   l log   d doctor   ? help   q quit
 ```
 
-The last line always shows the keys of the screen.
+The `>` marks the chosen row. The last line shows the keys of the screen. The questions of the actions show on the line above it.
 
 | Screen | Shows | Keys of its own |
 | --- | --- | --- |
@@ -71,12 +71,12 @@ Details:
 
 - **The projects list** is read again every 2 seconds, so a project that you add, change or remove shows up while the screen is open.
 - **A project whose inventory cannot be read** stands in the list with the error of `ksproxy list` in place of its targets.
-- **A project with no inventory file at all:** `No inventory file yet. Run ksproxy init to make one.`
-- **The Log screen** keeps the last 2,000 entries of each project. Search with `/`, type the text, then `enter`; it reads the whole printed line, upper and lower case alike, and `esc` leaves the search as it was. `space` holds the lines: new ones wait, and you can scroll back. `end` goes to the end of what is held, and `space` follows again. With `a` the log shows every project; each line then names its project as `ksproxy start` does with several projects.
-- **A line that a session said and did not log** starts with `* ` and is never coloured. Such a line is a login that was not remembered, the last lines of an `mcp` server, or a way out. The screen keeps the last 200 of them for each project, in memory only. `f` (refused only) never hides one.
+- **With no inventory file at all:** `No inventory file yet. Run ksproxy init to make one.`
+- **The Log screen** keeps the last 2,000 entries of each project. Search with `/`, type the text, then `enter`; it reads the whole printed line, upper and lower case alike. While you type, every key is a letter of the text, `q` too. `esc` leaves the search as it was, and `/` then `enter` with no text ends it. `space` holds the lines: new ones wait, and you can scroll back. `end` goes to the end of what is held, and `space` follows again. With `a` the log shows every project; each line then names its project as `ksproxy start` does with several projects.
+- **A line that a session said and did not log** starts with `* ` and is never coloured. Such lines are, for example, a login that was not remembered, the last lines of an `mcp` server, the lines that tell why a start ended, and every other line that a start writes while the screen is full, such as a `[trust]` line. The screen keeps the last 200 of them for each project, in memory only. `f` shows refused calls only, so it hides these lines too.
 - **Targets that only the running session has** (not in the file any more) come after those of the file, with `-` for the number of rules.
 - **When the window is under 60 columns or 10 rows,** the screen only says `The window is too small. Make it at least 60 columns wide and 10 rows high.`
-- **In a narrow window** (60 columns), `CALLS` and `LAST CALL` are left out and `d doctor` leaves the line of keys. The last two keys, `? help` and `q quit`, always stay.
+- **In a narrow window,** `CALLS` and `LAST CALL` are left out when the table does not fit, and `d doctor` leaves the line of keys when that line does not fit. The last two keys, `? help` and `q quit`, always stay.
 
 Other texts you may see:
 
@@ -96,7 +96,8 @@ The screen of one target shows only the fields of the table below with their val
 | `ssh` | `host`, the number of `jumps` |
 | `kubernetes` | `proxyPort`, `manifestRoots`, the host and port of the address |
 | `local` | `cwd`, `paths`, `programs`, `protect` |
-| `postgres`, `mysql` | `host`, `port`, `database`, `user`, `readOnly`, `tls`, `caFile`, `client` |
+| `postgres` | `host`, `port`, `database`, `user`, `readOnly`, `tls`, `caFile` |
+| `mysql` | the same, and `client` |
 | `sqlite` | `file`, `readOnly` |
 | `mongodb` | `database`, `writes`, `joins` |
 | `redis` | `host`, `port`, `db`, `tls` |
@@ -123,13 +124,13 @@ All text is cleaned before it is drawn. A name, a command or a reason that an ag
 | `closing` | After a `CLOSING` line. |
 | `stopped` | No session. |
 
-A start that ended because every target was skipped writes neither `READY` nor `CLOSING`, so the screen shows `stopped` for it. After a `kill -9` the word errs on the safe side (`opening elsewhere` or `closing`). A process id that another program took over reads as `running, takes no requests`, because the screen runs no `ps`.
+A start that ended because every target was skipped writes neither `READY` nor `CLOSING`, so the screen shows `stopped` for it. A word that is still wrong after a `kill -9` errs on the safe side (`opening elsewhere` or `closing`). A process id that another program took over reads as `running, takes no requests`, because the screen runs no `ps`.
 
 The state of a target is read from `session.json` and from the lines `target_down`, `target_recovered`, `target_up`, `target_skipped` and `target_reconnect` of the log, as they come. A failure is found by the session within 30 seconds. `CALLS` counts the calls since the last `session_start`.
 
 ## The actions
 
-Each action exists as a command or as Ctrl-C today. A question is answered with one key: `y` or `Y` is yes, any other key is no. Ctrl-C is yes only at the question of the quit.
+Each action exists as a command or as Ctrl-C today. A question shows on the line above the keys, on the full screen, and is answered with one key: `y` or `Y` is yes, any other key is no. Ctrl-C is yes only at the question of the quit.
 
 | Key | Action | Question |
 | --- | --- | --- |
@@ -144,13 +145,13 @@ Other answers:
 - `s` on a project that runs in the screen: `NAME runs here already.`
 - `x` on a project that is not running: `NAME is not running.`
 - `x` on a project of another terminal: `Stop it with Ctrl-C in its terminal.` Nothing is sent. Look at it, and reconnect its targets, from the screen; stop it in the terminal where it runs.
-- `d` on a project that cannot be checked: `cannot run ksproxy doctor: REASON`. Doctor refuses a project that runs, as it does today.
+- `d` when doctor cannot be started: `cannot run ksproxy doctor: REASON`. Doctor refuses a project that runs, as it does today.
 
 **Start** runs `ksproxy start` for that project inside the screen. You can start more than one project. Each project has its own questions, its own stop, and its own targets and log.
 
 **Doctor** runs as its own program, `ksproxy doctor --project NAME`, on the normal screen. It makes its own terminal and its own store, so it asks the passphrase of the store once more.
 
-**Reconnect** from the screen waits until no start opens and no doctor runs, so that no question joins another. Its login questions and its wait for the passphrase work as in [RECONNECT.md](RECONNECT.md).
+**Reconnect** of a project of this screen waits until no start opens and no doctor runs, so that no question joins another. A reconnect of a project of another terminal does not wait. Its login questions and its wait for the passphrase work as in [RECONNECT.md](RECONNECT.md).
 
 When a project is stopped from the screen, its `CLOSING` line says `stopped on the screen`.
 
@@ -178,7 +179,7 @@ The screen closes first. Then `CLOSING` and `CLOSED` appear on the normal screen
 
 | Code | When |
 | --- | --- |
-| 0 | A normal quit. |
+| 0 | A normal quit, or a stop by `kill` or a closed terminal when every project ends with 0. |
 | 1 | An error of the screen (the text is `ksproxy: MESSAGE`, and each project that runs is closed first, with the reason `error: MESSAGE`). A project that was running at the quit and ended with a code that is not 0. No terminal. |
 | 2 | Anything after `--interactive`. |
 
@@ -186,18 +187,20 @@ A start that failed or ended before the quit does not count.
 
 ## What it never does
 
-- **It changes no rule and no inventory file.** It sets or forgets no secret. It makes or revokes no token.
+- **It changes no rule and no inventory file.** It has no action that sets or forgets a secret, or that makes or revokes a token. A start in it remembers a typed value, as `ksproxy start` does.
 - **It stops no project of another terminal.** Use Ctrl-C there.
 - **It starts no program on its own,** apart from what you ask: a start, a reconnect, doctor, and the opener of the browser for a login. To see whether a session lives, it sends signal 0 and asks the control socket with a probe that does nothing. It runs neither `ps` nor `ssh -O check`, which `ksproxy status` runs.
 - **It leaves nothing running after it closes.** A project that started in the screen stops with it.
 - **It does not listen on the network.** `--listen` is not part of it. A project that should answer over the network is started with `ksproxy start --listen`, and then shows as `running elsewhere`.
-- **It is no tool of `ksproxy mcp`.** An agent cannot use it.
+- **It is no tool of `ksproxy mcp`.** An agent cannot reach it through `ksproxy mcp`.
 
 See [What the interactive mode changes](../SECURITY.md#what-the-interactive-mode-changes).
 
 ## Where it runs
 
 Only in a real terminal: standard input, standard output and standard error must each be a terminal, and `TERM` must not be `dumb`. Anywhere else it says `--interactive needs a terminal` and exits with 1.
+
+The check for a terminal is no wall. A program can make a terminal, so an agent with a shell of your user could open the screen, as it could run any command. See [What the interactive mode changes](../SECURITY.md#what-the-interactive-mode-changes).
 
 ## Known limits
 
