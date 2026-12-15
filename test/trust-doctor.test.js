@@ -54,14 +54,14 @@ async function runDoctor(args, w, host = {}) {
   return { code, out: proc.stdout.text, err: proc.stderr.text };
 }
 
-const LINE = /^(?:\[([a-z0-9_-]+)\] )?\d\d:\d\d:\d\d (\S+) +(\S+(?: \S+)?) +(OK|FAIL|WARN|SKIPPED) +(.*)$/;
+const LINE = /^\d\d:\d\d:\d\d {2}(\S+) +(\S+(?: \S+)?) +(OK|FAIL|WARN|SKIPPED) +(.*)$/;
 
-// Each line of the output as [PROJECT] KIND TARGET STATUS DETAIL, without the time and the padding; another line as it is.
+// Each line of the output as KIND NAME STATUS DETAIL, without the time and the padding; another line as it is.
 function brief(text) {
   return text.split('\n').filter((line) => line !== '').map((line) => {
     const m = LINE.exec(line);
     if (m === null) return line;
-    return `${m[1] === undefined ? '' : `[${m[1]}] `}${m[2]} ${m[3]} ${m[4]} ${m[5]}`;
+    return `${m[1]} ${m[2]} ${m[3]} ${m[4]}`;
   });
 }
 
@@ -81,13 +81,13 @@ test('doctor trusts the files of every project and of the flag once, says so in 
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.err, '');
   assert.deepEqual(brief(r.out), [
-    `[shop] -- inventory OK loaded ${shop}`,
-    `[ops] -- inventory OK loaded ${ops}`,
-    '[shop] -- session OK no session is running',
-    '[ops] -- session OK no session is running',
+    `-- shop inventory OK loaded ${shop}`,
+    `-- ops inventory OK loaded ${ops}`,
+    '-- shop session OK no session is running',
+    '-- ops session OK no session is running',
     `-- extra CAs OK ${[trustText('shared CA', files.shared), trustText('shop CA', files.shop), trustText('flag CA', files.flag)].join('; ')}`,
-    '[shop] loc infra OK folder checks passed',
-    '[ops] loc infra OK folder checks passed',
+    'loc shop/infra OK folder checks passed',
+    'loc ops/infra OK folder checks passed',
     '2 of 2 targets OK',
   ]);
   assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shared, pems.shop, pems.flag]]);

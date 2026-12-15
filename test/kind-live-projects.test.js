@@ -186,8 +186,8 @@ test('a project that ends on its own tells the others before its own clean-up ta
 
 // Each line of doctor as KIND TARGET STATUS DETAIL, a said line as KIND TARGET said DETAIL.
 const brief = (text) => text.split('\n').filter((line) => line !== '').map((line) => line
-  .replace(/^\d\d:\d\d:\d\d (\S+) +(\S+) {2,}(OK|FAIL|WARN|SKIPPED) +/, '$1 $2 $3 ')
-  .replace(/^\d\d:\d\d:\d\d (\S+) +(\S+) {17,}/, '$1 $2 said '));
+  .replace(/^\d\d:\d\d:\d\d {2}(\S+) +(\S+) +(OK|FAIL|WARN|SKIPPED) +/, '$1 $2 $3 ')
+  .replace(/^\d\d:\d\d:\d\d {2}(\S+) +(\S+) {20,}/, '$1 $2 said '));
 
 test('doctor: a target name finds a kind without a flag, --all takes it, and its open gets ctx.say, hidden, and ctx.signal', async () => {
   const said = `the server printed ${TOKEN} and ${'more '.repeat(50)}end`;
@@ -223,5 +223,26 @@ test('doctor: a target name finds a kind without a flag, --all takes it, and its
     'live h1 FAIL stopped',
     '-- doctor FAIL stopped: Ctrl-C',
     '0 of 1 targets OK',
+  ]);
+});
+
+test('doctor with several projects: a line that a target says is named PROJECT/TARGET, lines up with the others, and has its secrets hidden', async () => {
+  const w = await world({
+    shop: { live: [liveTarget('shop', { tokenEnv: TOKEN_VAR, say: `printed ${TOKEN} here` })] },
+    ops: { live: [liveTarget('ops', { say: 'plain words' })] },
+  });
+  const run = runMain(w, ['doctor', '--project', 'shop,ops', '--all']);
+  assert.equal(await run.done, 0, run.proc.stdout.text);
+  const out = run.proc.stdout.text;
+  assert.ok(!out.includes(TOKEN), out);
+  assert.ok(!out.includes('[shop]') && !out.includes('[ops]'), out);
+  const lines = out.split('\n').filter((line) => /^\d\d:\d\d:\d\d {2}/.test(line)).map((line) => line.slice(10));
+  const width = 'shop inventory'.length;
+  const said = (kind, name, text) => [kind.padEnd(4), name.padEnd(width), ''.padEnd(8), ''.padEnd(6), text].join('  ');
+  assert.deepEqual(lines.slice(4), [
+    said('live', 'shop/l1', 'printed [hidden] here'),
+    `live  ${'shop/l1'.padEnd(width)}  ${'OK'.padEnd(8)}  ${''.padEnd(6)}  opened`,
+    said('live', 'ops/l1', 'plain words'),
+    `live  ${'ops/l1'.padEnd(width)}  ${'OK'.padEnd(8)}  ${''.padEnd(6)}  opened`,
   ]);
 });

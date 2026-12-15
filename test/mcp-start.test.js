@@ -532,11 +532,11 @@ test('doctor: a local server lists its tools and reports what is exported, never
   const code = await main(['doctor', '--all'], world.env, { process: proc });
   const out = proc.stdout.text;
   assert.equal(code, 1, out);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  jira {23}3 tools listed, 2 exported$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  jira +OK +3 tools listed, 2 exported; the credential is checked only by a call$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  broken {21}the MCP server failed: the MCP server stopped \(exit 3\)$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  broken {21}stderr: bad \[hidden\]$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d mcp  broken +FAIL +the MCP server failed; its last lines are in the start terminal$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {26}3 tools listed, 2 exported$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {8}OK {16}3 tools listed, 2 exported; the credential is checked only by a call$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}the MCP server failed: the MCP server stopped \(exit 3\)$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}stderr: bad \[hidden\]$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {6}FAIL {14}the MCP server failed; its last lines are in the start terminal$/m);
   assert.ok(!proc.stdout.text.includes(SECRET));
   assert.deepEqual(received(server.record, 'tools/call'), []);
 });

@@ -77,9 +77,9 @@ export function initCheckArgs({
 }
 
 // The first line of text that is not empty, trimmed and cut to 200 characters, or null. The text of the server is not
-// cleaned here, because every place that prints the reason cleans it: the lines of start through logFields of
-// src/audit.js, which its printer of src/log-format.js uses, the lines of doctor through formatLogLine, and the
-// lines of ksproxy reconnect through sanitizeForTerminal.
+// cleaned here, because every place that prints the reason cleans it: the lines of start and of doctor through
+// logFields of src/audit.js, which the printer of src/log-format.js uses, and the lines of ksproxy reconnect through
+// sanitizeForTerminal.
 function firstLine(text) {
   const line = text.split('\n').find((one) => one.trim() !== '');
   return line === undefined ? null : clip(line.trim(), 200);

@@ -48,7 +48,7 @@ const sshCalls = (w) => (fs.existsSync(w.sshLog) ? fs.readFileSync(w.sshLog, 'ut
 // How often the master at socket was closed as a leftover: ssh -S SOCKET -O exit stale.
 const staleExits = (w, socket) => sshCalls(w).filter((argv) => JSON.stringify(argv) === JSON.stringify(['-S', socket, '-O', 'exit', 'stale'])).length;
 
-const LINE = /^\d\d:\d\d:\d\d (\S+) +(\S+) +(OK|FAIL|WARN|SKIPPED) +(.*)$/;
+const LINE = /^\d\d:\d\d:\d\d {2}(\S+) +(\S+) +(OK|FAIL|WARN|SKIPPED) +(.*)$/;
 // Each line of the output as KIND TARGET STATUS DETAIL, without the time and the padding; another line as it is.
 function brief(text) {
   return text.split('\n').filter((line) => line !== '').map((line) => {
