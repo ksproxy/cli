@@ -76,6 +76,8 @@ How to read the diagrams:
 - [src/interactive/screen.js](#srcinteractivescreenjs)
 - [src/interactive/terminals.js](#srcinteractiveterminalsjs)
 - [src/interactive/data.js](#srcinteractivedatajs)
+- [src/interactive/views.js](#srcinteractiveviewsjs)
+- [src/interactive/fields.js](#srcinteractivefieldsjs)
 - [src/text.js](#srctextjs)
 - [src/token.js](#srctokenjs)
 - [src/tools.js](#srctoolsjs)
@@ -2232,7 +2234,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for the screens of `src/interactive/views.js`, where every cell of a row that is not its last goes through it. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -11586,6 +11588,360 @@ flowchart TD
 The first read stops at the size that the current file had: the follower starts at the byte after its last whole line, so no line is given twice and a line that was still being written is read whole by the follower. A log that another process renames while it is followed is read again from the start of the new file; the lines written to the old one in the last half second before the rename can be missing on the screen. They are in the file. The same holds for a rename between the first read and the check of `sameFile`, and a rename between that check and the stat of `startFollower`, a moment, starts the follower in the new file at the byte where the first read ended: the first lines of the new file can then be missing on the screen.
 
 An error that `onEntry` throws is never swallowed: `startFollower` catches what its callback throws, so `followLogs` catches it first and gives it to `onError`, or by default to `throwLater`, which makes it an uncaught error of the process, as the screen needs to stop every project cleanly. The follower goes on with the next line. `stop` sets stopped before it stops the followers, so the lines of their last read are neither kept nor given.
+
+## src/interactive/views.js
+
+The screens of `ksproxy --interactive` as pure functions. `view(state, { columns, rows, color })` gives the lines of the screen, `reduce(state, key)` the next state and at most one action, `putData(state, data)` the state with the new data of the main loop, and `initialState()` the state before any data. No function here reads a file, starts a timer or writes to the terminal: the main loop does, and runs the actions. The comment at the top of the file gives the shape of the state and of the actions. The file imports `clock`, `plainAscii`, `sanitizeForTerminal` and `statusColor` of `src/audit.js`, `isCall` of `src/log-read.js`, `DEFAULT_FORMAT`, `makeLogPrinter` and `placesOf` of `src/log-format.js`, `PROJECT_DEFAULT` of `src/paths.js`, `WORDS` of `src/interactive/data.js` and `src/interactive/fields.js`. None of them imports this file.
+
+Every text of an inventory file, a session or a log is untrusted. A cell of a row that is not its last goes through `ascii`, `plainAscii` of `sanitizeForTerminal`, so that a space, a wide sign or a mark of an agent is written as `\uXXXX` and no column moves. Any other text, the last cell of a row, a value, a rule, a reason or a message, goes through `clean`, `sanitizeForTerminal`, and is cut or wrapped by the places it takes. The lines of the log come from `makeLogPrinter`, as in `ksproxy log`. So no text can move the cursor, colour a cell or write over the next row. The only codes are the reset and the colours of `statusColor` around a state of a target, and the colours of the printer of the log; with `color` false there is no code at all. The selected row is marked by a greater-than sign in its first place, not by a colour, so the codes that `src/interactive/screen.js` lets through stay the same.
+
+| Limit | Value | What |
+| --- | --- | --- |
+| `MIN_COLUMNS`, `MIN_ROWS` | 60, 10 | under either, the screen only says `TOO_SMALL`: `The window is too small. Make it at least 60 columns wide and 10 rows high.` |
+| `MAX_SEARCH` | 200 signs | the longest search |
+| `WHOLE_LINE` | 100,000 places | the width at which a search reads a log line: the whole line |
+| `NAME_WIDTH` | 21 places | the names of the fields and of the keys of help |
+| `ERROR_LINES` | 3 | the lines of the error of an inventory above its targets |
+| columns of projects | `PROJECT` 11 to 32, `STATE` 26, `TARGETS` 16 to 30, `CALLS` 5 to 9, `LAST CALL` 9 | `CALLS` and `LAST CALL` are optional: they go when the row does not fit |
+| columns of targets | `NAME` 10 to 32, `KIND` 4 to 13, `STATE` 10, `ALLOW` 5, `BLOCK` 5, `LEADS TO` | the last one takes the rest of the line |
+
+`OTHER_RULES` is the sentence of a target whose running session has other rules: `The running session has other rules. Stop and start the project to use these.` The actions are `{ type: 'start' | 'stop' | 'doctor', project }`, `{ type: 'reconnect', project, kind, target }` and `{ type: 'quit', key }`, the project as its name, null for the default. `reduce` asks nothing: the main loop asks, on the normal screen. `x` on a project of another terminal gives the stop action too, as `reduce` does not know which starts are of this screen; the main loop, which does, answers `Stop it with Ctrl-C in its terminal.` and puts that line in `message`.
+
+### view, frame, titleLine and footerLine
+
+```mermaid
+flowchart TD
+    V1["view of the state, columns, rows and color"] --> V2{"columns under MIN_COLUMNS or rows under MIN_ROWS?"}
+    V2 -->|"yes"| V3["TOO_SMALL wrapped to the columns, then empty lines: exactly rows lines, none for 0 rows or 0 columns"]
+    V2 -->|"no"| V4["the screen of state.screen: projectsScreen, targetsScreen, targetScreen, logScreen or helpScreen"]
+    V4 --> F1["frame: the title line, then the lines that stay, then the body cut to the rows left"]
+    F1 --> F2["empty lines up to rows minus 2"]
+    F2 --> F3["the message, cleaned and cut, or an empty line"]
+    F3 --> F4["footerLine: the keys of the screen"]
+    T1["titleLine of left and right"] --> T2["a space, ksproxy, two spaces and left, cut to the columns"]
+    T2 --> T3["right at the end of the line, cut to what is left after two spaces"]
+    K1["footerLine of the keys"] --> K2["the last two always, such as help and quit"]
+    K2 --> K3["each other one from the first, kept while the line still fits"]
+    K3 --> K4["joined by three spaces, cut to the columns"]
+```
+
+### placesOfText, cut, wrap, paint, render and padded
+
+```mermaid
+flowchart TD
+    P1["placesOfText: the places of each sign by placesOf of src/log-format.js, a wide sign 2"]
+    C1["cut of a text to a width"] --> C2{"its places fit?"}
+    C2 -->|"yes"| C3["the text as it is"]
+    C2 -->|"no"| C4["the signs that fit in the width minus 1, then an ellipsis. Never half of a wide sign. Empty for a width under 1"]
+    W1["wrap of a text to a width"] --> W2{"the next sign fits on the line?"}
+    W2 -->|"yes"| W3["on the line. A space is kept in mind as the place to break"]
+    W2 -->|"no"| W4{"the sign a space, or a space on the line?"}
+    W4 -->|"yes"| W5["the line ends at that space, which is left out. The rest goes on the next line"]
+    W4 -->|"no: a word longer than a line"| W6["the line ends there, inside the word"]
+    A1["paint: only with color, a code and a text, the colour code, the text and the reset"]
+    R1["render of pieces, each a text and a code"] --> R2["each piece cut to the places left, then paint"]
+    R2 --> R3["the line ends at the first piece that was cut, the spaces at its end removed"]
+    D1["padded of a text to a width"] --> D2["cut, then spaces up to the width: after it, or before it for a column on the right"]
+```
+
+### layout, tableLine, titleCells and around
+
+```mermaid
+flowchart TD
+    L1["layout of the columns of a table, its rows and the columns of the screen"] --> L2["the width of each column: its longest cell that is not the last of its row, as ascii, and its title, within its min and max"]
+    L2 --> L3{"the mark, the widths and the gaps of two places fit the screen?"}
+    L3 -->|"yes"| L4["every column"]
+    L3 -->|"no"| L5["only the columns that are not optional: CALLS and LAST CALL go"]
+    T1["tableLine of a mark, the cells of a row and the layout"] --> T2["the mark: a greater-than sign on the selected row, else a space"]
+    T2 --> T3{"the last cell shown?"}
+    T3 -->|"no"| T4["a safe text of this file as it is, else ascii, then padded to its column"]
+    T3 -->|"yes"| T5["a safe text as it is, else clean. Not padded"]
+    T4 --> T6["render: cut at the columns, a cell coloured only by its code"]
+    T5 --> T6
+    H1["titleCells: the titles of the columns as safe cells"]
+    A1["around of a list, the selected row and the height"] --> A2["the first row shown: the selected one in the middle, within the start and the end of the list"]
+```
+
+### projectsScreen, projectCells, targetCount and wordCell
+
+```mermaid
+flowchart TD
+    S1["projectsScreen"] --> S2["right of the title: N projects, M running. Running: the word running here, running elsewhere or running, takes no requests"]
+    S2 --> S3{"any project?"}
+    S3 -->|"no"| S4["No inventory file yet. Run ksproxy init to make one."]
+    S3 -->|"yes"| S5["the header, then projectCells of each project around the selected one, by tableLine"]
+    S4 --> S6["the message, else the problem of readProjects"]
+    S5 --> S6
+    C1["projectCells of a project"] --> C2["its name, default for null, and wordCell of the word of its session, empty without a View"]
+    C2 --> C3{"an error of its inventory?"}
+    C3 -->|"yes"| C4["the error as the last cell, in place of the targets, as in ksproxy list"]
+    C3 -->|"no"| C5["targetCount, then the calls and clock of the last call, both empty without a call"]
+    N1["targetCount"] --> N2{"its session lists targets?"}
+    N2 -->|"no"| N3["the number of targets of its inventory"]
+    N2 -->|"yes"| N4["N up, N down, N connecting, N skipped, N other for a state of a later version, N more for moreTargets"]
+    W1["wordCell: a word of WORDS is safe, any other text goes through ascii"]
+```
+
+### targetsScreen, targetRows, stateCell, ruleCounts, projectOf and wordOf
+
+```mermaid
+flowchart TD
+    R1["targetRows of the state and the key of a project"] --> R2{"the project in the list?"}
+    R2 -->|"no"| R3["no rows"]
+    R2 -->|"yes"| R4["each target of its inventory, with the TargetView of the same kind and name by rowKey, else none"]
+    R4 --> R5["then the TargetViews of its session that the inventory does not have"]
+    S1["targetsScreen"] --> S2{"the project in the list?"}
+    S2 -->|"no"| S3["The inventory file of this project is no longer there."]
+    S2 -->|"yes, with an error"| S4["the error, wrapped, at most ERROR_LINES lines"]
+    S2 -->|"yes, valid"| S5["no line"]
+    S3 --> S6["the header, then a row of each target around the selected one"]
+    S4 --> S6
+    S5 --> S6
+    S6 --> S7["NAME, a dash for none. KIND. STATE by stateCell. ALLOW and BLOCK by ruleCounts. LEADS TO by leadsTo"]
+    C1["stateCell"] --> C2["empty without a TargetView. up green, down red, connecting and skipped yellow, by statusColor. Another state plain"]
+    U1["ruleCounts"] --> U2["the number of allow and of block rules, any for allow any. Two dashes for a target that only the session has or an entry of a file that is not valid"]
+    P1["projectOf and wordOf: the Project and the word of the session of state.project, for the titles"]
+```
+
+### targetScreen, targetLines, pair, note, indented, helpScreen, helpLines and scrolled
+
+```mermaid
+flowchart TD
+    T1["targetLines: the row of state.target in targetRows"] --> T2{"a row?"}
+    T2 -->|"no"| T3["This target is no longer in the inventory file."]
+    T2 -->|"yes"| T4{"in the inventory?"}
+    T4 -->|"no"| T5["This target runs in the session, and the inventory file no longer has it."]
+    T4 -->|"yes, an entry of a file that is not valid"| T6["The inventory file is not valid: and the error"]
+    T4 -->|"yes, valid"| T7["no line"]
+    T5 --> T8["with a TargetView: state, and its reason after a colon"]
+    T6 --> T8
+    T7 --> T8
+    T8 --> T9{"otherRules?"}
+    T9 -->|"yes"| T10["OTHER_RULES"]
+    T9 -->|"no"| T11{"in the inventory?"}
+    T10 --> T11
+    T11 -->|"yes"| T12["each field of fieldsOf by pair. allow, then block, each rule whole by indented, or none. The lines of warningsOf under warnings of ksproxy check"]
+    T11 -->|"no"| T13["nothing more"]
+    P1["pair of a name and a value"] --> P2["the name cut and padded to NAME_WIDTH, then the value cleaned and wrapped, its next lines under it"]
+    N1["note: a text cleaned and wrapped after one space. indented: each text cleaned and wrapped after three spaces"]
+    S1["targetScreen and helpScreen: the lines of targetLines or helpLines"] --> S2["scrolled: from scroll on, never past the last full screen"]
+    H1["helpLines: the keys of every screen, the keys of each one, and the mark of a said line"]
+```
+
+A section of the screen of one target is apart from the next by an empty line. A long value, rule or warning is wrapped onto the next lines, never cut.
+
+### logScreen, logRows and attempt
+
+```mermaid
+flowchart TD
+    L1["logRows of the state and need"] --> L2["the held entries and said lines, else those of the state"]
+    L2 --> L3["back from the newest, an entry or a said line by its time, until need lines are found"]
+    L3 --> L4{"its project shown: any with all, else the project of the log?"}
+    L4 -->|"no"| L5["left out"]
+    L4 -->|"yes"| L6{"refused only, and not a refused call by isCall of src/log-read.js and decision refused? A said line is no call"}
+    L6 -->|"yes"| L5
+    L6 -->|"no"| L7["the whole line by the printer of its project. attempt: an entry that throws or gives null is left out"]
+    L7 --> L8{"the search in the whole line, upper and lower case alike?"}
+    L8 -->|"no"| L5
+    L8 -->|"yes, an entry"| L9["two spaces and the line of the printer at the columns minus 2, in colour with color"]
+    L8 -->|"yes, a said line"| L10["a star, a space and the said line of the printer, cut, never coloured"]
+    P1["the printer of a project"] --> P2["makeLogPrinter with DEFAULT_FORMAT, the project, several with all, verbose as ksproxy log"]
+    P2 --> P3["setNames: the targets of the inventory of that project, or of every project with all"]
+```
+
+```mermaid
+flowchart TD
+    S1["logScreen"] --> S2["logRows: the lines of the screen and back lines more"]
+    S2 --> S3["the body: the lines that end back lines before the newest, never before the first"]
+    S3 --> S4{"no line?"}
+    S4 -->|"yes, with refused only or a search"| S5["No lines match."]
+    S4 -->|"yes, else"| S6["No log lines yet."]
+    S2 --> S7["title: log of the project, or log of all projects. Right: following or held, refused only, search and its text"]
+    S2 --> S8{"a search typed?"}
+    S8 -->|"yes"| S9["the message line: search and the typed text. Keys: enter search, esc cancel"]
+    S8 -->|"no"| S10["the message. The keys of the log, each one naming what it turns to"]
+```
+
+### initialState, putData, resolve, indexOfKey, projectKeys, targetKeys, keyOf, nameOf and rowKey
+
+```mermaid
+flowchart TD
+    D1["putData of the state and data"] --> D2["a new state: projects, problem, entries, said, message and size when data has them"]
+    D2 --> D3{"sessions given?"}
+    D3 -->|"yes"| D4["a new Map of each View by keyOf its project: they take the place of the old ones"]
+    D3 -->|"no"| D5["the sessions as they were"]
+    D4 --> D6["resolve the selected project in projectKeys, and the selected target in targetKeys"]
+    D5 --> D6
+    R1["resolve of the keys and a selection"] --> R2["indexOfKey: where its key is now"]
+    R2 --> R3{"found?"}
+    R3 -->|"yes"| R4["that place: the same row, wherever it moved"]
+    R3 -->|"no: the row is gone"| R5["its old place, within the list: the row that is there now"]
+    R4 --> R6["the key and the place"]
+    R5 --> R6
+    K1["keyOf: the name of a project, default for null, which is never the name of a project. nameOf: back to null"]
+    K2["rowKey: the kind and the name of a target as one text"]
+    I1["initialState: the projects screen, no data, a size of 80 by 24, nothing selected, a log of every line, following"]
+```
+
+### reduce, typed, logKey and ownKey
+
+```mermaid
+flowchart TD
+    R1["reduce of the state and a key"] --> R2["the message cleared. The same state when there was none and nothing changes"]
+    R2 --> R3{"ctrl-c?"}
+    R3 -->|"yes"| R4["action quit, also while a search is typed"]
+    R3 -->|"no"| R5{"a search typed on the log?"}
+    R5 -->|"yes"| R6["typed"]
+    R5 -->|"no"| R7{"q?"}
+    R7 -->|"yes"| R8["action quit"]
+    R7 -->|"no"| R9{"which key?"}
+    R9 -->|"?"| R10["help, or back from help"]
+    R9 -->|"l"| R11["openLog, nothing on the log"]
+    R9 -->|"esc"| R12["back"]
+    R9 -->|"enter"| R13["enter"]
+    R9 -->|"up, k, down, j, pageup, pagedown, home, end"| R14["move"]
+    R9 -->|"another key, on the log"| R15["logKey"]
+    R9 -->|"another key, elsewhere"| R16["ownKey: an action, or none"]
+```
+
+```mermaid
+flowchart TD
+    T1["typed of a key while a search is typed"] --> T2{"which key?"}
+    T2 -->|"enter"| T3["the typed text is the search, none when empty, back 0"]
+    T2 -->|"esc"| T4["the search stays as it was"]
+    T2 -->|"backspace"| T5["the last sign goes"]
+    T2 -->|"one sign, or space"| T6{"under MAX_SEARCH signs?"}
+    T6 -->|"yes"| T7["added"]
+    T6 -->|"no"| T8["nothing"]
+    T2 -->|"any other key, q too"| T8
+    G1["logKey"] --> G2["f: refused calls only, or every line. A slash: a search is typed. a: every project or one, nothing for the log of no project. space: hold what is shown, or follow again"]
+    O1["ownKey"] --> O2{"the projects screen, s, x or d, and a project?"}
+    O2 -->|"yes"| O3["action start, stop or doctor of the selected project, null for the default"]
+    O2 -->|"no"| O4{"the targets screen, r, and a row with a name?"}
+    O4 -->|"yes"| O5["action reconnect of the project, the kind and the target"]
+    O4 -->|"no"| O6["no action"]
+```
+
+### visit, back, openLog, selectedProject, enter and withLog
+
+```mermaid
+flowchart TD
+    V1["visit of a screen"] --> V2{"the screen in the trail?"}
+    V2 -->|"yes"| V3["the trail cut back to before it: going back and forth never makes it longer"]
+    V2 -->|"no"| V4["the screen of now put on the trail"]
+    B1["back"] --> B2["the last screen of the trail, nothing when it is empty"]
+    O1["openLog"] --> O2{"the screen, or the screen under help, is the log?"}
+    O2 -->|"yes"| O3["back to the log as it was"]
+    O2 -->|"no"| O4["the log of selectedProject on the projects screen, else of state.project. all when there is none. Following, at its end"]
+    E1["enter"] --> E2{"which screen?"}
+    E2 -->|"projects, with a project"| E3["its targets, the first one selected"]
+    E2 -->|"targets, with a row"| E4["the screen of that target, from its top"]
+    E2 -->|"any other"| E5["nothing"]
+    W1["withLog: the state with some fields of the log changed"]
+```
+
+### move, step, select, scrollLog and clamp
+
+```mermaid
+flowchart TD
+    M1["move of a key"] --> M2["step: up and k 1 back, down and j 1 on, pageup and pagedown a page, home and end to the first or the last"]
+    M2 --> M3["a page: rows minus 4 on a list under its header, rows minus 3 on a screen that scrolls, at the size of putData"]
+    M3 --> M4{"which screen?"}
+    M4 -->|"projects or targets"| M5["select: the selected row moved within the list, kept by its key and place"]
+    M4 -->|"log"| M6["scrollLog: back the other way"]
+    M4 -->|"one target or help"| M7["scroll, within the end of its lines at that size"]
+    S1["scrollLog of a number of lines"] --> S2["back within 0 and the lines of logRows minus the height of the body"]
+    S2 --> S3{"following, and a move back?"}
+    S3 -->|"yes"| S4["held: what is shown stays, new lines wait"]
+    S3 -->|"no"| S5["held as it was: end goes to the end of what is held, space follows again"]
+    C1["clamp: a value within a low and a high"]
+```
+
+The page and the end of a scroll are counted at the size that `putData` was last told of, 80 by 24 until then; `view` keeps any scroll within the screen it draws.
+
+## src/interactive/fields.js
+
+The settings of a target as the screen of one target shows them, where a target leads, its rules and the warnings of `ksproxy check`. What this file gives is data, never cleaned: `src/interactive/views.js` cleans every text before it shows it. The file imports `allowWarnings` of `src/allowlist.js`, `DEFAULT_OUTPUT_KIB` and `isObject` of `src/checks.js`, `kindByKey` of `src/kinds/index.js` and `describeRule` of `src/kinds/mcp/rules.js`. None of them imports this file.
+
+Only the fields of the list are shown with their value; `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target. Any other field that is set, also one of a later version, is shown as its name and `SET`, the word `set`. A field that has its default is left out. So the plain values of `env`, the words of a command, the commands under `secrets`, the path and the query of a URL and every credential are never shown: only the names of the variables that hold a credential. The rules are shown whole, as the agent sees them too.
+
+| Kind | Shown with value |
+| --- | --- |
+| every kind | `name`, `description`, `maxOutputKiB`, `fileRoots`, `review.reviewer`, and the tunnel of `readProjects` as `tunnel.host`, its first server, and `tunnel.jumps`, the number of its jumps |
+| `ssh` | `host`, `jumps` as a number |
+| `kubernetes` | `proxyPort`, `manifestRoots`, `tunnel.host` and `tunnel.remote`, the host and port of the address |
+| `local` | `cwd`, `paths`, `programs`, `protect` |
+| `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as protocol, host and port, the names in `auth` that end in `Env` |
+| `command` | `program`, the names of the variables in `env` |
+| `redis` | `host`, `port`, `db`, `tls`, `userEnv`, `passwordEnv` |
+| `postgres` | `host`, `port`, `database`, `user`, `passwordEnv`, `readOnly`, `tls`, `caFile` |
+| `mysql` | as `postgres`, and `client` |
+| `sqlite` | `file`, `readOnly` |
+| `mongodb` | `database`, `writes`, `joins`, `uriEnv` |
+| `kafka` | `bootstrap`, `writes` |
+| `mcp` | `url` as protocol, host and port, `command` as its program, the `fromEnv` name of each variable in `env`, `tokenEnv`, `userEnv` |
+
+The defaults that are left out, beyond none, an empty text, an empty list and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` port 6379, `tls` false, `db` 0; `postgres` port 5432, `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `mysql` as `postgres` with port 3306, and `client` mysql; `sqlite` `readOnly` true; `mongodb` `writes` and `joins` false; `kafka` `writes` false; `mcp` `timeoutSeconds` 60 and `login` none; `review.accept` sure.
+
+### fieldsOf, rawFields and isDefault
+
+```mermaid
+flowchart TD
+    F1["fieldsOf of a Target of readProjects"] --> F2{"target null: an entry of a file that is not valid?"}
+    F2 -->|"yes"| F3["rawFields: each key of raw, the name with its value when it is a text, every other key SET"]
+    F2 -->|"no"| F4["each key of the validated target in its order, but kind, allow and block"]
+    F4 --> F5{"isDefault?"}
+    F5 -->|"yes"| F6["left out"]
+    F5 -->|"no"| F7{"a format for the key, of EVERY or of the kind, by own?"}
+    F7 -->|"no: also a field of a later version"| F8["asSet: the name and SET"]
+    F7 -->|"yes"| F9["its rows by the format"]
+    F8 --> F10["then the tunnel of readProjects: tunnel.host and tunnel.jumps"]
+    F9 --> F10
+    D1["isDefault of a value, the default given and the target"] --> D2{"none, an empty text, list or object?"}
+    D2 -->|"yes"| D3["true"]
+    D2 -->|"no"| D4["JSON equal to the default of DEFAULTS, a function giving the default of the target, as sqlTls does"]
+```
+
+### The formats: isText, own, addressOf, asSet, asText, asList, asCount, asAddress, asProgram, asParts, asServerEnv and asAuth
+
+```mermaid
+flowchart TD
+    A1["asText: a text, number or boolean by isText as it is, else SET"]
+    A2["asList: a list of such values joined by a comma, else SET"]
+    A3["asCount: the number of items of a list, as the jumps of ssh"]
+    A4["asAddress: addressOf a URL"] --> A5{"new URL parses it?"}
+    A5 -->|"no"| A6["SET"]
+    A5 -->|"yes"| A7["protocol, host and port, the port of http or https when none. Never the path, the query or a user and password"]
+    A8["asProgram: the first word of a command, the program, never the others"]
+    A9["asParts of the shown keys and their defaults: each key of an object as NAME.KEY"] --> A10{"an object?"}
+    A10 -->|"no"| A6
+    A10 -->|"yes"| A11["each key not at its default: its format when shown, else SET"]
+    A12["asServerEnv: a variable of an mcp server shows the name of its fromEnv, a plain value is SET"]
+    A13["asAuth: the keys of auth that end in Env, the names of the variables"]
+    O1["own: the value of a key of a table only when the table has it itself, so constructor finds nothing"]
+```
+
+### leadsTo, hostPort, rulesOf, ruleText and warningsOf
+
+```mermaid
+flowchart TD
+    L1["leadsTo of a Target"] --> L2{"target null?"}
+    L2 -->|"yes"| L3["empty"]
+    L2 -->|"no"| L4["LEADS of its kind: a host, hostPort with brackets for IPv6, a folder, a file, a program, addressOf of a URL, database NAME, or for kubernetes port N or the remote through the host. Empty for a kind it does not know"]
+    L4 --> L5{"a tunnel of readProjects?"}
+    L5 -->|"yes"| L6["and through its first server"]
+    R1["rulesOf of a Target"] --> R2{"target null?"}
+    R2 -->|"yes"| R3["null"]
+    R2 -->|"no"| R4["allow and block, each rule whole by ruleText: a text as it is, an mcp rule by describeRule. allow any is the one line any"]
+    W1["warningsOf of a Target"] --> W2{"target null, or a kind that kindByKey does not know?"}
+    W2 -->|"yes"| W3["none"]
+    W2 -->|"no"| W4{"worked out for this target object before?"}
+    W4 -->|"yes"| W5["the same lines, from a WeakMap"]
+    W4 -->|"no"| W6["ruleWarnings of the kind, or allowWarnings of src/allowlist.js of allow for a kind without it"]
+    W6 --> W7["each as ksproxy check prints it: WARNING, the kind, the name in quotes and the warning"]
+```
+
+Names of the plan that differ in the code: `postgres` has no `client`, only `mysql` has; `elasticsearch` and `rabbitmq` take `url` in the file and validate it to `baseUrl`; the address of a `kubernetes` target is `tunnel.remote`, its first server `tunnel.host`; a tunnel of every other kind is the `tunnel` of `readProjects`; the reviewer is `review.reviewer`; the program of a `command` target is `program`, of an `mcp` target the first word of `command`.
 
 ## src/text.js
 

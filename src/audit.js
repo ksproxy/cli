@@ -306,7 +306,7 @@ function saidColumns({ kind, target, text }) {
 // sanitizeForTerminal writes a control sign. The agent chooses the target of a refused call: a wide sign (Chinese, an
 // emoji, U+3000) takes two places on the terminal, and spaces inside the name can pass for the columns that follow, such
 // as a status.
-function plainAscii(text) {
+export function plainAscii(text) {
   return text.replace(/[^!-~]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
