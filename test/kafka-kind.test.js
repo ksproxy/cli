@@ -17,6 +17,7 @@ import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-kafka.js', import.meta.url));
@@ -638,12 +639,13 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   const run = launch(world, { kafka: ['kafka-prod', 'kafka-w', 'part', 'gone', 'none'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /kfk +kafka-prod +OPENING +kafka\.internal:9093, with a client configuration file, writes off\n/);
-  assert.match(err, /kfk +kafka-prod +UP\n/);
-  assert.match(err, /kfk +kafka-w +OPENING +w\.internal:9092, no client configuration, writes on\n/);
-  assert.match(err, /kfk +part +WARN +kafka-consumer-groups was not found: calls that need it are refused\n/);
-  assert.match(err, /kfk +gone +SKIPPED +clientConfig .*gone\.properties is not a regular file that exists\n/);
-  assert.match(err, /kfk +none +SKIPPED +none of the Kafka client programs was found in .*empty-/);
+  assert.deepEqual(openingsOf(world.auditLog, 'kafka-prod'), ['kafka.internal:9093, with a client configuration file, writes off']);
+  assert.match(err, rowRe('kfk', 'UP', 'kafka-prod', 'prod cluster +13 rules'));
+  assert.deepEqual(openingsOf(world.auditLog, 'kafka-w'), ['w.internal:9092, no client configuration, writes on']);
+  assert.match(err, rowRe('kfk', 'UP', 'kafka-w', '2 rules'));
+  assert.match(err, rowRe('kfk', 'WARN', 'part', 'kafka-consumer-groups was not found: calls that need it are refused'));
+  assert.match(err, rowRe('kfk', 'SKIPPED', 'gone', 'clientConfig .*gone\\.properties is not a regular file that exists'));
+  assert.match(err, rowRe('kfk', 'SKIPPED', 'none', 'none of the Kafka client programs was found in .*empty-.*'));
   const replies = [];
   const ask = async (name, command, extra = {}) => {
     const reply = await callTool('kafka_exec', { target: name, command, ...extra }, world.env);

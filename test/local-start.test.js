@@ -8,6 +8,7 @@ import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, escaped, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 after(() => cleanupAll());
 
@@ -19,8 +20,8 @@ test('--local opens a folder, records it in the session with the absolute PATH e
   await ready(run);
 
   const err = run.proc.stderr.text;
-  assert.ok(err.includes(`loc   infra       OPENING           ${world.proj}\n`), err);
-  assert.match(err, /loc {3}infra +UP\n/);
+  assert.deepEqual(openingsOf(world.auditLog, 'infra'), [world.proj]);
+  assert.match(err, rowRe('loc', 'UP', 'infra', 'a repo +2 rules'));
   assert.match(run.proc.stdout.text, /READY +1 targets, pid \d+/);
 
   const session = sessionOf(world);
@@ -168,9 +169,9 @@ test('a missing folder and a file instead of a folder are skipped with their rea
   const run = launch(world, { local: ['gone', 'file', 'good'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /loc {3}gone +SKIPPED +folder not found: \/tmp\/ks-sp-no-such-folder-here\n/);
-  assert.ok(err.includes(`SKIPPED           not a directory: ${file}\n`), err);
-  assert.match(err, /loc {3}good +UP\n/);
+  assert.match(err, rowRe('loc', 'SKIPPED', 'gone', 'a repo +folder not found: /tmp/ks-sp-no-such-folder-here'));
+  assert.match(err, rowRe('loc', 'SKIPPED', 'file', `a repo +not a directory: ${escaped(file)}`));
+  assert.match(err, rowRe('loc', 'UP', 'good', 'a repo +2 rules'));
   assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
   assert.equal(await stopWith(run), 0);
 });
@@ -186,8 +187,8 @@ test('a local folder that contains a kubeconfig of the inventory is skipped with
   fs.writeFileSync(inventoryFile, JSON.stringify(inventory));
   const run = launch(world, { local: ['bad', 'good'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, new RegExp(`loc {3}bad +SKIPPED +${escaped(HOLDS)}\\n`));
-  assert.match(run.proc.stderr.text, /loc {3}good +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'bad', `a repo +${escaped(HOLDS)}`));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'good', 'a repo +2 rules'));
   assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
   assert.equal(await stopWith(run), 0);
 });
@@ -196,7 +197,7 @@ test('when the only local target cannot be opened, nothing could be opened', asy
   const world = await makeWorld({ ssh: [], local: [{ cwd: '/tmp/ks-sp-no-such-folder-here' }] });
   const run = launch(world, { local: ['infra'] });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /SKIPPED +folder not found/);
+  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', 'a repo +folder not found.*'));
   assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
 });
@@ -205,7 +206,8 @@ test('an empty allowlist is warned about before the folder opens', async () => {
   const world = await makeWorld({ ssh: [], local: [{ allow: [] }] });
   const run = launch(world, { local: ['infra'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /loc {3}infra +WARN +allowlist is empty, every command will be refused\n/);
+  assert.match(run.proc.stderr.text, rowRe('loc', 'WARN', 'infra', 'allowlist is empty, every command will be refused'));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'infra', 'a repo +no rules'));
   assert.equal(await stopWith(run), 0);
 });
 
@@ -290,7 +292,7 @@ test('a stop requested while targets are opening skips the local folders still t
   const early = await makeWorld({ local: [{}] });
   let proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/ssh {3}web1 +UP/.test(text)) proc.emit('SIGINT');
+    if (rowRe('ssh', 'UP', 'web1', '.*').test(text)) proc.emit('SIGINT');
   };
   let run = launch(early, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
@@ -301,7 +303,7 @@ test('a stop requested while targets are opening skips the local folders still t
   const between = await makeWorld({ ssh: [], local: [{}, { name: 'second' }] });
   proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/loc {3}infra +UP/.test(text)) proc.emit('SIGINT');
+    if (rowRe('loc', 'UP', 'infra', '.*').test(text)) proc.emit('SIGINT');
   };
   run = launch(between, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
@@ -342,7 +344,7 @@ test('a folder that holds ksproxy\'s folders, or lies inside them, is skipped as
     pointAt(world, pick(world));
     const run = launch(world, { local: ['infra'] });
     assert.equal(await run.done, 1);
-    assert.match(run.proc.stderr.text, /loc {3}infra +SKIPPED +folder overlaps ksproxy's own files\n/);
+    assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', "a repo +folder overlaps ksproxy's own files"));
     assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
     assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
   }
@@ -367,10 +369,10 @@ test('the home directory and the root are skipped as too broad, a link to nowher
     const run = launch(world, { local: ['home', 'root', 'nowhere', 'good'] });
     await ready(run);
     const err = run.proc.stderr.text;
-    assert.ok(err.includes(`SKIPPED           folder is too broad: pick a project folder, not ${home}\n`), err);
-    assert.ok(err.includes('SKIPPED           folder is too broad: pick a project folder, not /\n'), err);
-    assert.ok(err.includes(`SKIPPED           folder not found: ${dangling}\n`), err);
-    assert.match(err, /loc {3}good +UP\n/);
+    assert.match(err, rowRe('loc', 'SKIPPED', 'home', `a repo +folder is too broad: pick a project folder, not ${escaped(home)}`));
+    assert.match(err, rowRe('loc', 'SKIPPED', 'root', 'a repo +folder is too broad: pick a project folder, not /'));
+    assert.match(err, rowRe('loc', 'SKIPPED', 'nowhere', `a repo +folder not found: ${escaped(dangling)}`));
+    assert.match(err, rowRe('loc', 'UP', 'good', 'a repo +2 rules'));
     assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
     assert.equal(await stopWith(run), 0);
   } finally {

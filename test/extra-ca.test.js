@@ -299,7 +299,7 @@ function ways() {
       },
       trusted: {
         result: { ok: true },
-        said: ['3 tools listed, 1 exported'],
+        said: [],
         answer: {
           exitCode: 0, stdout: 'called tool_1 with {"key":"k"}', stderr: '', truncated: false,
         },

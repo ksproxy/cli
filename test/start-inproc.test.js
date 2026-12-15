@@ -11,6 +11,7 @@ import { writeSession } from '../src/session.js';
 import {
   alive, cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 after(() => cleanupAll());
 
@@ -20,19 +21,22 @@ test('a full session: opens ssh, a tunnelled cluster and writes the session fold
   await ready(run);
 
   const out = run.proc.stdout.text;
-  assert.ok(out.startsWith(`Session folder: ${world.sessionDir}\nMCP config (add once to your agent):\n`));
-  assert.ok(out.includes(`Claude Code: claude mcp add ksproxy -- ${process.execPath} --disable-sigusr1 `));
+  assert.ok(out.startsWith(`Session folder: ${world.sessionDir}\nConnect your agent (once): ksproxy mcp-template claude\n\nLeave this running. Ctrl-C closes every connection.\n`), JSON.stringify(out));
+  assert.ok(!out.includes('mcpServers'));
   assert.match(out, /READY +2 targets, pid \d+/);
-  const config = JSON.parse(out.slice(out.indexOf('{'), out.indexOf('\n}\n') + 2));
+  const config = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'mcp.json'), 'utf8'));
   assert.equal(config.mcpServers.ksproxy.command, process.execPath);
   assert.equal(config.mcpServers.ksproxy.args[0], '--disable-sigusr1');
   assert.equal(config.mcpServers.ksproxy.args[2], 'mcp');
 
   const err = run.proc.stderr.text;
-  assert.match(err, /ssh {3}web1 +OPENING +web1\.example\.com/);
-  assert.match(err, /ssh {3}web1 +UP/);
-  assert.match(err, /kube {2}lab +OPENING +port \d+/);
-  assert.match(err, /kube {2}lab +UP/);
+  assert.match(err, rowRe('ssh', 'OPENING', 'web1', 'web box'));
+  assert.match(err, rowRe('ssh', 'UP', 'web1', 'web box +3 rules'));
+  assert.match(err, rowRe('kube', 'OPENING', 'lab', 'lab cluster'));
+  assert.match(err, rowRe('kube', 'UP', 'lab', 'lab cluster +1 rule'));
+  assert.ok(!/web1\.example\.com/.test(err));
+  assert.deepEqual(openingsOf(world.auditLog, 'web1'), ['web1.example.com']);
+  assert.match(openingsOf(world.auditLog, 'lab')[0], /^port \d+$/);
 
   for (const name of ['session.json', 'ssh_config', 'kubeconfig', 'AGENT.md', 'mcp.json']) {
     assert.ok(fs.existsSync(path.join(world.sessionDir, name)), name);
@@ -169,7 +173,7 @@ test('on a terminal the kind and the targets are asked for, and the answers deci
     { key: 'kubernetes', label: 'kubernetes', hint: '1 cluster(s)' },
   ]);
   assert.deepEqual(asked[1].items, [{ label: 'lab', hint: `${world.kubeconfig} — lab cluster` }]);
-  assert.match(proc.stderr.text, /kube {2}lab +UP/);
+  assert.match(proc.stderr.text, rowRe('kube', 'UP', 'lab', 'lab cluster +1 rule'));
   assert.ok(!/ssh {3}web/.test(proc.stderr.text));
   assert.equal(await stopWith(run), 0);
 });
@@ -198,8 +202,8 @@ test('on a terminal the ssh choices show the host, with the description when the
     { label: 'web1', hint: 'web1.example.com — web box' },
     { label: 'web2', hint: 'web2.example.com' },
   ]);
-  assert.match(proc.stderr.text, /ssh {3}web2 +UP/);
-  assert.ok(!/ssh {3}web1 /.test(proc.stderr.text));
+  assert.match(proc.stderr.text, rowRe('ssh', 'UP', 'web2', '1 rule'));
+  assert.ok(!/web1/.test(proc.stderr.text));
   assert.equal(await stopWith(run), 0);
 });
 
@@ -227,7 +231,7 @@ test('with the real selector on a fake terminal, keys pick the target that opens
   stdin.write(' ');
   stdin.write('\r');
   await ready(run);
-  assert.match(proc.stderr.text, /ssh {3}web1 +UP/);
+  assert.match(proc.stderr.text, rowRe('ssh', 'UP', 'web1', 'web box +3 rules'));
   assert.equal(await stopWith(run), 0);
 });
 
@@ -273,7 +277,7 @@ test('when every target fails to open nothing could be opened is reported and st
   const world = await makeWorld({ extraEnv: { KSPROXY_FAKE_SSH_FAIL_HOST: 'web1.example.com' } });
   const run = launch(world, { all: true });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /ssh {3}web1 +SKIPPED +ssh exited with code 255/);
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'SKIPPED', 'web1', 'web box +ssh exited with code 255'));
   assert.match(run.proc.stderr.text, /nothing could be opened/);
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
 });
@@ -283,8 +287,8 @@ test('a cluster that cannot be opened is skipped while the ssh target stays up',
   fs.rmSync(world.kubeconfig);
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /kube {2}lab +SKIPPED +kubeconfig not found/);
-  assert.match(run.proc.stderr.text, /ssh {3}web1 +UP/);
+  assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'lab', 'lab cluster +kubeconfig not found.*'));
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'UP', 'web1', 'web box +3 rules'));
   assert.equal(await stopWith(run), 0);
 });
 
@@ -295,8 +299,8 @@ test('a target with an empty allowlist is announced with a warning before it ope
   });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /ssh {3}web1 +WARN +allowlist is empty, every command will be refused/);
-  assert.match(run.proc.stderr.text, /kube {2}lab +WARN +allowlist is empty, every command will be refused/);
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'allowlist is empty, every command will be refused'));
+  assert.match(run.proc.stderr.text, rowRe('kube', 'WARN', 'lab', 'allowlist is empty, every command will be refused'));
   assert.equal(await stopWith(run), 0);
 });
 
@@ -310,12 +314,12 @@ test('a stop requested right after a target came up skips the targets that were 
   });
   const proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/ssh {3}web1 +UP/.test(text)) proc.emit('SIGINT');
+    if (/ssh +UP +web1/.test(text)) proc.emit('SIGINT');
   };
   const run = launch(world, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
   assert.ok(!/web2/.test(proc.stderr.text));
-  assert.ok(!/OPENING +port/.test(proc.stderr.text));
+  assert.deepEqual(openingsOf(world.auditLog, 'lab'), []);
   assert.match(proc.stderr.text, /CLOSING +Ctrl-C/);
   assert.match(proc.stderr.text, /CLOSED +0 calls/);
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
@@ -330,7 +334,7 @@ test('a stop requested while an ssh target is opening closes that connection aga
   };
   const run = launch(world, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
-  assert.ok(!/ssh {3}web1 +UP/.test(proc.stderr.text));
+  assert.ok(!rowRe('ssh', 'UP', 'web1', '.*').test(proc.stderr.text));
   assert.match(proc.stderr.text, /CLOSING +Ctrl-C/);
   assert.equal(fs.existsSync(path.join(world.socketDir, 'ssh-web1')), false);
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
@@ -342,9 +346,9 @@ test('a stop requested while a cluster is opening closes the proxy again, even w
   proc.stderr.onWrite = (text) => {
     if (/OPENING/.test(text)) proc.emit('SIGINT');
   };
-  const run = launch(world, { all: true }, { process: proc, limits: { kubeCloseMs: 1 } });
+  const run = launch(world, { all: true }, { process: proc, limits: { kubeCloseMs: 1, openingMs: 0 } });
   assert.equal(await run.done, 0);
-  assert.ok(!/kube {2}lab +UP/.test(proc.stderr.text));
+  assert.ok(!rowRe('kube', 'UP', 'lab', '.*').test(proc.stderr.text));
   const pidFile = path.join(world.socketDir, 'kube-lab.pid');
   await waitFor(() => !fs.existsSync(pidFile), 10000, 'the pid file to go');
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
@@ -435,9 +439,9 @@ test('one project: each log line is cut at the width of its stream, read again f
   assert.equal(narrow.length, 50);
   assert.match(narrow, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat…$/);
   assert.match(wide, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat abcdefghij$/);
-  // The READY line came while the stream was 50 wide, and the stderr, which is no terminal, is cut at 240.
+  // The READY line came while the stream was 50 wide, and the stderr, which is no terminal, is cut at 240 (its CLOSED line is whole).
   assert.match(proc.stdout.text, /^\d\d:\d\d:\d\d {2}-- {4}session {5}READY {13}1 t…$/m);
-  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}OPENING {11}web1\.example\.com$/m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSED +2 calls: 2 ok, 0 failed, 0 denied$/m);
 });
 
 test('a fatal error while a target is still opening waits for the open to finish and then exits 1', async () => {
@@ -467,7 +471,7 @@ test('a fatal error while a target is still opening waits for the open to finish
   // signal of the stop ended the check, is there before the run gave its code.
   assert.ok(checkedAtError !== null, 'the open began before the error');
   assert.match(proc.stderr.text, /CLOSED[^\n]*\n[^\n]*ssh +web1 +SKIPPED +the connection did not stay open\n/);
-  assert.doesNotMatch(proc.stderr.text, /web1 +UP/);
+  assert.doesNotMatch(proc.stderr.text, rowRe('ssh', 'UP', 'web1', '.*'));
   assert.match(proc.stderr.text, /CLOSING +error: crashed while opening/);
   assert.match(proc.stderr.text, /CLOSED/);
   assert.equal(fs.existsSync(path.join(world.socketDir, 'ssh-web1')), false);
@@ -477,13 +481,15 @@ test('a failure while writing the session folder is reported, and clean-up still
   const world = await makeWorld();
   const proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/ssh {3}web1 +UP/.test(text)) fs.chmodSync(world.sessionDir, 0o500);
+    if (/ssh +UP +web1/.test(text)) fs.chmodSync(world.sessionDir, 0o500);
   };
   const run = launch(world, { all: true }, { process: proc });
   try {
     assert.equal(await run.done, 1);
     assert.match(proc.stderr.text, /CLOSING +error: EACCES/);
     assert.match(proc.stderr.text, /CLOSED/);
+    // A run that fails gives no summary of the table, though a target was up.
+    assert.doesNotMatch(proc.stderr.text, /\d+ targets?: /);
     assert.deepEqual(fs.readdirSync(world.socketDir), []);
   } finally {
     fs.chmodSync(world.sessionDir, 0o700);
@@ -566,7 +572,7 @@ test('an audit log that cannot be written does not stop the session', async () =
   fs.mkdirSync(world.auditLog, { recursive: true });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /ssh {3}web1 +UP/);
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'UP', 'web1', 'web box +3 rules'));
   assert.ok(fs.existsSync(path.join(world.sessionDir, 'session.json')));
   assert.equal(await stopWith(run), 0);
   assert.match(run.proc.stderr.text, /CLOSED/);

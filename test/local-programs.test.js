@@ -19,6 +19,7 @@ import {
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 const decideLocal = localKind.decide;
@@ -836,17 +837,16 @@ test('a call of a listed program runs the program found on the session PATH, in 
   assert.ok(calls.some((entry) => JSON.stringify(entry).includes('outside paths')), JSON.stringify(calls));
 });
 
-test('ksproxy start warns about programs that can act as you before OPENING, names the programs and paths after UP, and records them', async () => {
+test('ksproxy start warns about programs that can act as you before UP, names the programs and paths after UP, and records them', async () => {
   const world = await makeWorld({ ssh: [], local: [{ allow: ['ls ...'], programs: ['cat', 'python3'], paths: ['.'] }] });
   const run = launch(world, { local: ['infra'] });
   await ready(run);
-  const lines = run.proc.stderr.text.split('\n').filter((line) => line.includes('infra'));
-  const at = (pattern) => lines.findIndex((line) => pattern.test(line));
-  const acting = at(new RegExp(`loc {3}infra +WARN +programs that can act as you: python3; ${ACTING}$`));
-  const opening = at(/loc {3}infra +OPENING /);
-  const up = at(/loc {3}infra +UP$/);
-  const reach = at(/loc {3}infra +WARN +programs cat, python3 may run with any arguments inside \.$/);
-  assert.ok(acting !== -1 && acting < opening && opening < up && up < reach, lines.join('\n'));
+  const err = run.proc.stderr.text;
+  const at = (pattern) => err.search(pattern);
+  const acting = at(rowRe('loc', 'WARN', 'infra', `programs that can act as you: python3; ${ACTING}`));
+  const up = at(rowRe('loc', 'UP', 'infra', 'a repo +1 rule, 2 programs'));
+  const reach = at(rowRe('loc', 'WARN', 'infra', 'programs cat, python3 may run with any arguments inside \\.'));
+  assert.ok(acting !== -1 && up !== -1 && acting < up && up < reach, err);
   const session = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8'));
   assert.deepEqual([session.targets[0].paths, session.targets[0].listedPrograms], [['.'], ['cat', 'python3']]);
   const ok = await callTool('local_exec', { target: 'infra', command: 'cat a.txt' }, world.env);

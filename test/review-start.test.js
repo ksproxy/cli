@@ -8,6 +8,7 @@ import { askReview, startReviewServer } from '../src/review.js';
 import {
   cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 
 const KEY = 'k-123';
 const POLICY = 'read only';
@@ -128,8 +129,8 @@ test('2. the log names the reviewer of web1 and says why review is off on web2',
   const run = launch(world, { ssh: ['web1', 'web2', 'web3'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /ssh\s+web1\s+REVIEW\s+reviewer r1, accepts sure/);
-  assert.match(err, /ssh\s+web2\s+WARN\s+review is off: TEST_MISSING_KEY is not set/);
+  assert.match(err, rowRe('ssh', 'REVIEW', 'web1', 'reviewer r1, accepts sure'));
+  assert.match(err, rowRe('ssh', 'WARN', 'web2', 'review is off: TEST_MISSING_KEY is not set'));
   assert.ok(!/web3\s+(REVIEW|WARN)/.test(err), err);
   assert.equal(await stopWith(run), 0);
 });
@@ -197,7 +198,7 @@ test('6. no socket is created when no opened target has review', async () => {
   });
   const run = launch(world, { ssh: ['web3'], local: ['repo'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /loc\s+repo\s+SKIPPED/);
+  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'repo', 'a repo +folder not found: /tmp/ks-sp-no-such-folder-here'));
   assert.equal(fs.existsSync(world.reviewSocket), false);
   assert.equal(await stopWith(run), 0);
 });
@@ -210,7 +211,7 @@ test('7. a review service that cannot start turns review off with a warning and 
     const world = await reviewWorld();
     const run = launch(world, { ssh: ['web1', 'web3'] }, { startReviewServer: failing });
     await ready(run);
-    assert.match(run.proc.stderr.text, /ssh\s+web1\s+WARN\s+review is off: could not start the review service/);
+    assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'review is off: could not start the review service'));
     assert.ok(!/REVIEW/.test(run.proc.stderr.text));
     assert.match(run.proc.stdout.text, /READY +2 targets/);
     for (const t of sessionOf(world).targets) assert.equal(Object.hasOwn(t, 'review'), false, t.name);
@@ -230,7 +231,7 @@ test('8. no child process of the session gets the key: not ssh, not the cluster 
   const run = launch(world, { ssh: ['web1'], kube: ['lab'] });
   await ready(run);
   assert.deepEqual(sessionOf(world).targets.map((t) => [t.kind, t.name, t.review]), [['ssh', 'web1', true], ['kubernetes', 'lab', true]]);
-  assert.match(run.proc.stderr.text, /kube\s+lab\s+REVIEW\s+reviewer r1, accepts sure/);
+  assert.match(run.proc.stderr.text, rowRe('kube', 'REVIEW', 'lab', 'reviewer r1, accepts sure'));
   const r = await callTool('ssh_exec', { server: 'web1', command: 'env' }, world.env);
   assert.equal(r.isError, false, r.text);
   assert.match(r.text, /ENV=\[/);
@@ -265,7 +266,7 @@ test('9. a reviewed local target records its programs, is reviewed as local, and
   const [t] = sessionOf(world).targets;
   assert.equal(t.review, true);
   assert.deepEqual(t.programs, ['ls', 'env']);
-  assert.match(run.proc.stderr.text, /loc\s+repo\s+REVIEW\s+reviewer r1, accepts sure/);
+  assert.match(run.proc.stderr.text, rowRe('loc', 'REVIEW', 'repo', 'reviewer r1, accepts sure'));
   assertNowhere(filesUnder(world.sessionDir), [KEY, POLICY, world.provider.address]);
 
   const r = await callTool('local_exec', { target: 'repo', command: 'ls -a' }, world.env);
@@ -289,7 +290,7 @@ test('a reviewer without keyEnv is asked without an authorization header', async
   });
   const run = launch(world, { ssh: ['web4'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /ssh\s+web4\s+REVIEW\s+reviewer r3, accepts sure and likely/);
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'REVIEW', 'web4', 'reviewer r3, accepts sure and likely'));
   const r = await callTool('ssh_exec', { server: 'web4', command: 'df -h' }, world.env);
   assert.equal(r.isError, false, r.text);
   assert.equal(world.provider.seen.length, 1);
@@ -301,7 +302,7 @@ test('an empty key variable counts as not set', async () => {
   const world = await reviewWorld({ extraEnv: { TEST_REVIEW_KEY: '' } });
   const run = launch(world, { ssh: ['web1'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /ssh\s+web1\s+WARN\s+review is off: TEST_REVIEW_KEY is not set/);
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'review is off: TEST_REVIEW_KEY is not set'));
   assert.equal(fs.existsSync(world.reviewSocket), false);
   assert.equal(Object.hasOwn(sessionOf(world).targets[0], 'review'), false);
   assert.equal(await stopWith(run), 0);

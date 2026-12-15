@@ -21,9 +21,10 @@ export function ownAddress() {
   return found[0].address;
 }
 
-// Every entry of the audit log, oldest first; a line that is not JSON is skipped.
-export function auditEntries() {
-  const file = path.join(LOG_FOLDER, 'audit.log');
+// Every entry of the audit log of project (null: the default project), oldest first; a line that is not JSON is
+// skipped.
+export function auditEntries(project = null) {
+  const file = path.join(project === null ? LOG_FOLDER : path.join(STATE, 'p', project, 'logs'), 'audit.log');
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((line) => {
     try {

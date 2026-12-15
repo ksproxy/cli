@@ -27,6 +27,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -70,6 +72,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -112,6 +116,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -154,6 +160,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -196,6 +204,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -238,6 +248,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -280,6 +292,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -322,6 +336,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -364,6 +380,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -593,6 +611,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -635,6 +655,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -677,6 +699,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -817,6 +841,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -859,6 +885,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -901,6 +929,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value

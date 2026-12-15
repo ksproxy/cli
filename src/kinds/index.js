@@ -12,6 +12,7 @@ import sqlite from './sqlite/index.js';
 import mongodb from './mongodb/index.js';
 import kafka from './kafka/index.js';
 import mcp from './mcp/index.js';
+import { countRules } from '../allowlist.js';
 
 // The order is the order of opening, of the session file, of the agent notes and of the tools.
 export const KINDS = [ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, mcp];
@@ -33,3 +34,17 @@ export const kindByCliName = (name) => KINDS.find((kind) => cliName(kind) === na
 export const secretFilesOf = (inventory) => KINDS.flatMap(
   (kind) => (kind.secretFiles === undefined ? [] : kind.secretFiles(inventory[kind.key])),
 );
+
+// What a target allows, for its UP line: the count of its kind (count(target, opened), such as the tools of an MCP
+// server), else the count of its rules (countRules). A count of the kind that throws, or gives no text, falls back.
+export function countOf(kind, target, opened) {
+  if (typeof kind.count === 'function') {
+    try {
+      const own = kind.count(target, opened);
+      if (typeof own === 'string' && own !== '') return own;
+    } catch {
+      // the rules then
+    }
+  }
+  return countRules(target.allow);
+}

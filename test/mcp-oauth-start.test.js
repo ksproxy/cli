@@ -15,6 +15,7 @@ import {
   loopbackFetch, playUser, startAuthStandIn, startHttpStandIn,
 } from './fixtures/mcp-server.js';
 import { fakeProcess, registerRun, waitFor } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // The browser login of an oauth target through ksproxy start, startMany and doctor, in this process: the MCP server
@@ -121,6 +122,7 @@ async function world({ targets = ['cloudflare'] } = {}) {
   w.base = base;
   w.configDir = path.join(base, 'cfg');
   w.stateDir = path.join(base, 'st');
+  w.auditLog = path.join(w.stateDir, 'logs', 'audit.log');
   fs.mkdirSync(path.join(base, 'home'));
   w.target = (name, more = {}) => ({
     name, url: w.mcp.url, login: 'oauth', allow: ['get_issue'], ...more,
@@ -162,7 +164,7 @@ function launch(w, opener, { terminal = true, argv, more = {} } = {}) {
   assert.equal(typeof opener.open, 'function', 'every start of an oauth target gives host.openBrowser');
   const proc = fakeProcess(terminal ? { stdin: ttyStdin() } : {});
   const host = {
-    process: proc, openBrowser: opener.open, limits: { followMs: 50 }, ...more,
+    process: proc, openBrowser: opener.open, ...more, limits: { followMs: 50, ...more.limits },
   };
   const run = { proc, done: argv === undefined ? start({ all: true }, w.env, host) : main(argv, w.env, host) };
   registerRun(run);
@@ -198,20 +200,23 @@ async function loggedIn(w) {
 test('the first start logs in through the browser and remembers the login; a second start only uses it', LIMIT, async () => {
   const w = await world();
   const first = player();
-  const run = launch(w, first);
+  // openingMs 0: the OPENING row is shown at once, so that its place before the login lines is checked.
+  const run = launch(w, first, { more: { limits: { openingMs: 0 } } });
   await ready(run);
   const err = lines(run.proc.stderr.text);
   const at = (pattern) => err.findIndex((line) => pattern.test(line));
   const order = [
-    at(/mcp +cloudflare +OPENING +http:\/\/127\.0\.0\.1:\d+\/mcp, browser login$/),
-    at(new RegExp(`mcp +cloudflare +${SAY_OPEN}$`)),
+    at(/^mcp +OPENING +cloudflare$/),
+    at(new RegExp(`^mcp +cloudflare +${SAY_OPEN}$`)),
     err.findIndex(isAddress(w)),
-    at(new RegExp(`mcp +cloudflare +${SAY_WAIT}$`)),
-    at(/mcp +cloudflare +logged in$/),
-    at(/mcp +cloudflare +UP/),
+    at(new RegExp(`^mcp +cloudflare +${SAY_WAIT}`)),
+    at(/^mcp +cloudflare +logged in$/),
+    at(/^mcp +UP +cloudflare +1 of 1 tool$/),
   ];
   assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])), JSON.stringify(order));
-  assert.equal(err.find((line) => line.includes('OPENING')).replace(/^.*OPENING +/, ''), `${w.mcp.url}, browser login`);
+  // The connection is in the audit log, not on the screen.
+  assert.deepEqual(openingsOf(w.auditLog, 'cloudflare'), [`${w.mcp.url}, browser login`]);
+  assert.ok(!run.proc.stderr.text.includes(w.mcp.url.replace(/\/mcp$/, '/mcp, browser')), 'the connection is not on the screen');
   assert.deepEqual(first.opened, [err.find(isAddress(w))]);
   assert.ok(run.proc.stderr.text.includes(PASTE));
   const item = await w.item();
@@ -225,7 +230,8 @@ test('the first start logs in through the browser and remembers the login; a sec
   const again = launch(w, second);
   await ready(again);
   const text = again.proc.stderr.text;
-  assert.match(text, /mcp +cloudflare +OPENING .*\n.*mcp +cloudflare +1 tools listed, 1 exported\n.*mcp +cloudflare +UP/);
+  assert.match(text, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
+  assert.deepEqual(openingsOf(w.auditLog, 'cloudflare'), [`${w.mcp.url}, browser login`, `${w.mcp.url}, browser login`]);
   for (const said of [SAY_OPEN, SAY_WAIT, 'logged in', PASTE]) assert.ok(!text.includes(said), said);
   assert.deepEqual(second.opened, []);
   assert.deepEqual(w.tokens(), ['authorization_code']);
@@ -237,7 +243,7 @@ test('the first start logs in through the browser and remembers the login; a sec
 test('--log-format without {command}: the lines that the login says come in the default format, so that none is lost', LIMIT, async () => {
   const w = await world();
   const first = player();
-  const run = launch(w, first, { argv: ['start', '--all', '--log-format', '{time} {status} {name}'] });
+  const run = launch(w, first, { argv: ['start', '--all', '--log-format', '{time} {status} {name}'], more: { limits: { openingMs: 0 } } });
   await ready(run);
   const err = lines(run.proc.stderr.text);
   // A said line in the default format: the name column 10 wide, cloudflare, then no status and no duration.
@@ -259,7 +265,7 @@ test('without a terminal a target that needs a login is skipped, and nothing is 
   const run = launch(w, opener, { terminal: false });
   assert.equal(await run.done, 1);
   runs.delete(run);
-  assert.match(run.proc.stderr.text, new RegExp(`mcp +cloudflare +SKIPPED +${NOT_LOGGED_IN}\\n`));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', NOT_LOGGED_IN));
   assert.deepEqual(opener.opened, []);
   assert.deepEqual(w.auth.log.filter((entry) => !entry.path.startsWith('/.well-known/')), []);
 });
@@ -387,8 +393,8 @@ test('a login that cannot be remembered is said on the terminal, and the target 
   const run = launch(w, opener);
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /mcp +cloudflare +the login was not remembered: the file is not a regular file\n/);
-  assert.match(err, /mcp +cloudflare +UP\n/);
+  assert.match(err, rowRe('mcp', '', 'cloudflare', 'the login was not remembered: the file is not a regular file'));
+  assert.match(err, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
   assert.ok(!fs.readFileSync(path.join(w.stateDir, 'logs', 'audit.log'), 'utf8').includes('not remembered'));
   assert.equal((await call(w)).isError, false);
   assert.equal(await stop(run), 0);
@@ -593,11 +599,11 @@ test('startMany: one login at a time, each named PROJECT/TARGET, and the opener 
   const loggedAt = writes.map((text, i) => (/logged in\n$/.test(text) ? i : -1)).filter((i) => i >= 0);
   assert.equal(addressAt.length, 2);
   assert.ok(addressAt[1] > loggedAt[0], 'the second address is written after the first login ended');
-  // Each line that a login says is one write, without the prefix of its project, which its name column names: 15 wide,
-  // shop/cloudflare, then no status and no duration.
+  // Each row that a login says is one write, without the prefix of its project, which its name column names: the kind,
+  // an empty status of 7, the name 15 wide (shop/cloudflare), then the text where the description begins.
   for (const name of ['shop/cloudflare', 'ops/cloudflare ']) {
     for (const said of [SAY_OPEN, SAY_WAIT, 'logged in']) {
-      const whole = new RegExp(`^\\d\\d:\\d\\d:\\d\\d  mcp   ${name} {20}${said}\\n$`);
+      const whole = new RegExp(`^mcp {12}${name} {2}${said}\\n$`);
       assert.equal(writes.filter((text) => whole.test(text)).length, 1, `${name} ${said}`);
     }
   }
@@ -648,7 +654,7 @@ test('a remembered login the server refuses at the connect leads to a new login 
   const skipped = launch(w, blind, { terminal: false });
   assert.equal(await skipped.done, 1);
   runs.delete(skipped);
-  assert.match(skipped.proc.stderr.text, new RegExp(`mcp +cloudflare +SKIPPED +${NOT_LOGGED_IN}\\n`));
+  assert.match(skipped.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', NOT_LOGGED_IN));
   assert.deepEqual(blind.opened, []);
 
   const opener = player();
@@ -791,7 +797,7 @@ test('a renewal that fails without a refusal at start skips the target with its 
   limits.renewBeforeMs = 2 * 3600 * 1000;
   w.auth.options.tokenStatus = 503;
   w.refused.add(w.auth.issued()[0]);
-  const skippedLine = new RegExp(`mcp +cloudflare +SKIPPED +${NOT_RENEWED} the token address answered HTTP 503\\n`);
+  const skippedLine = rowRe('mcp', 'SKIPPED', 'cloudflare', `${NOT_RENEWED} the token address answered HTTP 503`);
   for (const terminal of [false, true]) {
     const opener = player();
     const run = launch(w, opener, { terminal });
@@ -812,7 +818,7 @@ test('a renewal that fails without a refusal at start skips the target with its 
   const opener = player();
   const run = launch(w, opener);
   await ready(run);
-  assert.match(run.proc.stderr.text, /mcp +cloudflare +UP/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
   assert.deepEqual(opener.opened, []);
   assert.equal(w.tokens().at(-1), 'refresh_token');
   assert.equal(await stop(run), 0);
@@ -832,7 +838,7 @@ test('a token address out of reach at start: the reason says it could not be rea
   const run = launch(w, opener, { terminal: false });
   assert.equal(await run.done, 1);
   runs.delete(run);
-  assert.match(run.proc.stderr.text, new RegExp(`mcp +cloudflare +SKIPPED +${NOT_RENEWED} a server of the login could not be reached\\n`));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', `${NOT_RENEWED} a server of the login could not be reached`));
   assert.deepEqual(opener.opened, []);
 });
 
@@ -862,7 +868,7 @@ test('a renewal that works and a 401 that stays: without a terminal, not logged 
   const run = launch(w, opener, { terminal: false });
   assert.equal(await run.done, 1);
   runs.delete(run);
-  assert.match(run.proc.stderr.text, new RegExp(`mcp +cloudflare +SKIPPED +${NOT_LOGGED_IN}\\n`));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', NOT_LOGGED_IN));
   assert.ok(w.tokens().includes('refresh_token'));
   assert.deepEqual(opener.opened, []);
 });
@@ -911,7 +917,7 @@ test('a lock of another live process at start: the connect runs out of time, and
   const run = launch(w, opener, { terminal: false });
   assert.equal(await run.done, 1);
   runs.delete(run);
-  assert.match(run.proc.stderr.text, new RegExp(`mcp +cloudflare +SKIPPED +${NOT_RENEWED} the lock of the login cannot be taken\\n`), run.proc.stderr.text);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', `${NOT_RENEWED} the lock of the login cannot be taken`), run.proc.stderr.text);
   assert.ok(!run.proc.stderr.text.includes('did not answer'));
   // The renewal still waiting in the header ends too; nothing with a login reached the MCP server.
   await new Promise((resolve) => { setTimeout(resolve, 2000); });
@@ -941,7 +947,7 @@ test('a renewal that failed, then a refused one: the login ended, so a new login
   assert.equal(await skipped.done, 1);
   runs.delete(skipped);
   assert.equal(renewals, 2);
-  assert.match(skipped.proc.stderr.text, new RegExp(`mcp +cloudflare +SKIPPED +${NOT_LOGGED_IN}\\n`));
+  assert.match(skipped.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', NOT_LOGGED_IN));
   assert.deepEqual(blind.opened, []);
   renewals = 0;
   const opener = player();
@@ -1225,7 +1231,9 @@ test('start: after a browser login is refused nothing is renewed, asked, opened 
   assert.equal(used.length, readsBefore, 'the store was not read or written');
   assert.deepEqual(opener.opened, []);
   assert.ok(!run.proc.stderr.text.includes(PASTE));
-  assert.equal(lines(run.proc.stderr.text).filter((line) => / DOWN | UP$/.test(line) && line.includes('cloudflare')).length, 2, 'its UP, then its one DOWN');
+  // Its UP row of the table, then its one DOWN log line.
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
+  assert.equal(lines(run.proc.stderr.text).filter((line) => / DOWN /.test(line) && line.includes('cloudflare')).length, 1, 'its one DOWN');
   assert.equal(await stop(run), 0);
   assert.deepEqual(w.tokens().slice(tokens), []);
 });

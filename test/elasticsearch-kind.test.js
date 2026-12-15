@@ -11,6 +11,7 @@ import { agentMdText } from '../src/agent-md.js';
 import {
   auditOf, cli, closeServer, everythingOf, serviceWorld, startProvider, startService,
 } from './http-service-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import {
   cleanupAll, launch, ready, stopWith,
 } from './start-helpers.js';
@@ -413,9 +414,12 @@ test('a session: every fixed refusal stays away from the service, every audit on
   });
   const run = launch(world, { ssh: ['web1'], es: ['es1', 'es2', 'es3'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /es +es1 +OPENING +http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from ES_TEST_USER and ES_TEST_PASSWORD\n/);
-  assert.match(run.proc.stderr.text, /es +es2 +OPENING .*API key from ES_TEST_KEY\n/);
-  assert.match(run.proc.stderr.text, /es +es3 +REVIEW +reviewer r1/);
+  assert.match(openingsOf(world.auditLog, 'es1')[0], /^http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from ES_TEST_USER and ES_TEST_PASSWORD$/);
+  assert.match(openingsOf(world.auditLog, 'es2')[0], /API key from ES_TEST_KEY$/);
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'es1', 'basic +6 rules'));
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'es2', '4 rules'));
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'es3', '2 rules'));
+  assert.match(run.proc.stderr.text, rowRe('es', 'REVIEW', 'es3', 'reviewer r1, accepts sure'));
   const agentEnv = { ...world.env };
   for (const name of ['ES_TEST_USER', 'ES_TEST_PASSWORD', 'ES_TEST_KEY']) delete agentEnv[name];
   const replies = [];
@@ -509,11 +513,12 @@ test('a key that could split a header skips the target at open', async () => {
   });
   const run = launch(world, { ssh: ['web1'], es: ['bad', 'far'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /es +bad +SKIPPED +ES_TEST_BAD holds a character that is not allowed\n/);
+  assert.match(run.proc.stderr.text, rowRe('es', 'SKIPPED', 'bad', 'ES_TEST_BAD holds a character that is not allowed'));
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to es.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, new RegExp(`es +far +WARN +${escaped(PLAIN('es.example.com'))}\n[^\n]*es +far +OPENING +http://es\\.example\\.com:9200/, no auth\n`));
-  assert.match(run.proc.stderr.text, /es +far +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('es', 'WARN', 'far', escaped(PLAIN('es.example.com'))));
+  assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://es.example.com:9200/, no auth']);
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');
   assert.equal(await stopWith(run), 0);
 });

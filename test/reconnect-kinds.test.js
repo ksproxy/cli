@@ -18,6 +18,7 @@ import {
   alive, cleanupAll, fakeKubectl, freePorts, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { pidsOf } from './tunnel-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // What two kinds need at a reconnect: a Kubernetes target checks its ports again just before its open, and keeps its
@@ -219,9 +220,9 @@ const ofTarget = (file, name) => {
   return { names: tools.map((t) => t.definition.name), digest: createHash('sha256').update(JSON.stringify(tools)).digest('hex'), tools };
 };
 const same = (a, b) => assert.deepEqual([a.names, a.digest], [b.names, b.digest]);
-// The lines of start that say a list was cut, as [target, count].
+// The lines of start that say a list was cut, as [target, count]: a said row of the table at start, a log line at a reconnect.
 const cutLines = (text) => linesOf(text, /more tools are not exported/).map((line) => {
-  const [, name, count] = line.match(/ mcp +(m[12]) +(\d+) /);
+  const [, name, count] = line.match(/(?:^| )mcp +(m[12]) +(\d+) /);
   assert.ok(line.endsWith(`${count} ${CUT_WORDS}`), line);
   return [name, Number(count)];
 });
@@ -551,7 +552,7 @@ test('kubernetes with fileRoots: an inventory file that could not be read when s
   fs.writeFileSync(bad, 'not json');
   const run = begin(w);
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, new RegExp(`kube +lab +SKIPPED +cannot read ${bad.replace(/[.]/g, '\\.')} to check its ports\\n`));
+  assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'lab', `lab cluster +cannot read ${bad.replace(/[.]/g, '\\.')} to check its ports`));
   assert.equal(recordOf(w, 'lab'), undefined);
 
   // The owner fixes the file and connects lab again: it opens, but the protected files are still the ones of the begin.

@@ -12,6 +12,7 @@ import { selfSigned } from './fixtures/self-signed.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { noChildLeft, tunnelTo as sharedTunnelTo } from './tunnel-helpers.js';
 
 // The redis kind through a tunnel: the stream of a fake ssh in stream mode, joined to a loopback RESP stand-in, is
@@ -241,7 +242,10 @@ test('a real start of a tunnelled redis target: the trial, then calls; nothing o
   try {
     // The trial is the doctor check, through the tunnel: AUTH, SELECT (the target's db), PING.
     assert.deepEqual(s.commands, [['AUTH', PASSWORD], ['SELECT', '2'], ['PING']]);
-    assert.match(run.proc.stderr.text, /rds +cache +OPENING +cache\.internal:6379, database 2, password from REDIS_TUNNEL_PASSWORD, through bastion1, then 1 jump$/m);
+    // The OPENING row (at once, for a route) has no connection; the audit log keeps it.
+    assert.match(run.proc.stderr.text, rowRe('rds', 'OPENING', 'cache'));
+    assert.deepEqual(openingsOf(w.auditLog, 'cache'), ['cache.internal:6379, database 2, password from REDIS_TUNNEL_PASSWORD, through bastion1, then 1 jump']);
+    assert.doesNotMatch(run.proc.stderr.text, /bastion1|REDIS_TUNNEL_PASSWORD/);
     assert.match(run.proc.stderr.text, /WARN/);
     const before = s.commands.length;
     const agentEnv = { ...w.env };

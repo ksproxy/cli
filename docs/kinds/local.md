@@ -213,16 +213,21 @@ The list is a best effort. A program that is not on it can still act as you in w
 
 ### What the owner and the agent are told
 
-When the target opens, `ksproxy start` logs a `WARN` line after its `UP` line that names the programs and the paths in full:
+When the target opens, `ksproxy start` shows a `WARN` row after its `UP` row that names the programs and the paths in full. The `UP` row counts the rules and the programs:
 
 ```text
-14:02:11  loc   docs        WARN              programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png
+KIND  STATUS   NAME  ALLOWED
+loc   UP       docs  2 rules, 3 programs
+loc   WARN     docs  programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png
 ```
 
-When a listed program can act as you, `ksproxy start` also logs a `WARN` line before the `OPENING` line, and `ksproxy check` prints it as `WARNING: local "docs": ...`:
+When a listed program can act as you, `ksproxy start` also shows a `WARN` row before the `UP` row, and `ksproxy check` prints it as `WARNING: local "docs": ...`:
 
 ```text
-14:02:11  loc   docs        WARN              programs that can act as you: python3, ps; the agent can use them with your whole account
+KIND  STATUS   NAME  ALLOWED
+loc   WARN     docs  programs that can act as you: python3, ps; the agent can use them with your whole account
+loc   UP       docs  2 rules, 5 programs
+loc   WARN     docs  programs cat, grep, sed, python3, ps may run with any arguments inside docs, README.md, assets/*.png
 ```
 
 `AGENT.md` and the tool notes tell the agent the listed programs, that they take any flags, that every path must be inside the `paths` shown, to give a path as its own word (a value glued to a short flag is checked whole), the options that are refused unless a command above writes them out, and that the other checks apply as before. `ksproxy check local NAME COMMAND` explains a refusal as it does for every local target, and prints `ALLOWED by rule: programs: cat` for a call that a listed program allows. The log shows the same rule.
@@ -278,10 +283,11 @@ The check judges each part of a path by its name, without regard to letter case 
 
 ### The warning at start
 
-The name check does not look below a folder that you pass. So `ksproxy start` lists the names at the top of each local folder. It logs one `WARN` line for each local target, not one for each name. The line names up to three of the names that look secret and are not an entry of `protect`, then `and N more`:
+The name check does not look below a folder that you pass. So `ksproxy start` lists the names at the top of each local folder. It shows one `WARN` row for each local target, not one for each name. The row names up to three of the names that look secret and are not an entry of `protect`, then `and N more`:
 
 ```text
-14:02:11  loc   infra       WARN              holds .env, server.pem: list them in "protect" to also refuse commands given the whole folder
+KIND  STATUS   NAME   ALLOWED
+loc   WARN     infra  holds .env, server.pem: list them in "protect" to also refuse commands given the whole folder
 ```
 
 A folder that cannot be listed gives no line.

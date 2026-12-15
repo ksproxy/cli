@@ -22,7 +22,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 
 1. `ksproxy init --project shop` writes a sample to `~/.config/ksproxy/projects/shop.json` (folder mode 0700, file mode 0600). The file has the same format as `inventory.json`, with its own `reviewers`. It never overwrites a file.
 2. `ksproxy start --project shop --all` opens the targets of that file only. The picker, `--all` and the kind flags choose among them. The session files and the log are in `~/.ksproxy/p/shop/`. If the file is missing, `start` says `inventory not found: <path>; run: ksproxy init --project shop`. An inventory file, `inventory.json` as well as a project file, must be a regular file of at most 4 MiB: a folder, a pipe or a device is refused at once with `cannot read inventory <path>: is not a regular file`, so `start` never waits for a program to write a pipe, and a larger file with `cannot read inventory <path>: is larger than 4 MiB`.
-3. The MCP config and the Claude Code line that `start` prints end with `mcp --project shop`. Add them to the MCP configuration of the repository of that agent:
+3. `start` ends with the hint `Connect your agent (once): ksproxy mcp-template claude --project shop`. That command prints the line to add to the MCP configuration of the repository of that agent. For an agent other than Claude Code use `ksproxy mcp-template json --project shop`. The line ends with `mcp --project shop`:
 
    ```
    claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp --project shop
@@ -55,7 +55,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
    claude mcp add -s user ksproxy -- ksproxy mcp --all-projects
    ```
 
-   With `-s user` it works in every folder. Without it, Claude Code keeps the entry for the current folder only. When one `ksproxy start` opened more than one project, it prints this command with full paths, after `Claude Code, one entry for every project:`. Use that one if Claude Code does not find `ksproxy`. Do not add the `Claude Code:` lines of the single projects as well.
+   With `-s user` it works in every folder. Without it, Claude Code keeps the entry for the current folder only. `ksproxy mcp-template claude --all-projects` prints this command with full paths. When one `ksproxy start` runs more than one project, or `--all-projects`, it ends with that hint, once, as soon as one project opened, and the projects have no hint of their own. Use the printed line if Claude Code does not find `ksproxy`. Do not add the lines of the single projects as well. `ksproxy mcp-template json --all-projects` prints the JSON below.
 
    For another client, write the same in its JSON configuration:
 

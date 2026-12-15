@@ -337,7 +337,9 @@ test('open: the exact environment and the empty private folder of a local server
   };
   const { result, said, opened } = await openWith(target, { env: startEnv, secrets: { JIRA_TOKEN: SECRET } });
   assert.equal(result.ok, true);
-  assert.deepEqual(said, ['4 tools listed, 1 exported']);
+  // The count goes on the UP line of the core; the open says nothing.
+  assert.deepEqual(said, []);
+  assert.equal(mcp.count(target, opened), '1 of 4 tools');
   assert.deepEqual(result.notes, []);
   const [started] = readRecord(record);
   assert.deepEqual(withoutSystem(started.env), {
@@ -364,7 +366,7 @@ test('open: the exact environment and the empty private folder of a local server
   assert.equal(fs.existsSync(started.cwd), false);
   // A folder that cannot be removed is left to the next start; close never throws.
   await mcp.close({ live: { client: { close: async () => {} }, cwd: 'a\u0000b' } });
-  assert.deepEqual(said, ['4 tools listed, 1 exported'], 'a server that ends at close says nothing');
+  assert.deepEqual(said, [], 'a server that ends at close says nothing');
   assert.equal(mcp.downMessage(target, 'down', opened), 'the MCP server stopped (exit 0)');
 });
 
@@ -452,7 +454,8 @@ test('open: the notes name a rule the server does not match, and more than MAX_T
     'allow[1]: the tool tool_2 declares no argument other',
     'allow[2]: the MCP server does not list the tool missing',
   ]);
-  assert.deepEqual(said, ['2000 tools listed, 2 exported']);
+  assert.deepEqual(said, []);
+  assert.equal(mcp.count(target, opened), '2 of 2000 tools');
   await mcp.close(opened);
 });
 
@@ -619,8 +622,8 @@ test('ruleWarnings: a url query name or a command word that seems to hold a secr
   }
   // A local server has no url, so no such warning.
   assert.ok(!mcp.ruleWarnings(validated({ command: ['server', 'http://web1.example.com/x'] })).some((w) => w.includes('plain http')));
-  const userinfo = (i) => `command[${i}]: holds a URL with a user name and a password; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
-  const option = (i) => `command[${i}]: looks like an option that gives a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
+  const userinfo = (i) => `command[${i}]: holds a URL with a user name and a password; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
+  const option = (i) => `command[${i}]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
   const command = [
     'server', '--jira-url', 'https://u:p@jira.example.com', '--Token', 'abc', '--api-key=xyz', '--APIKEY', '--password=pw1', '--secret',
     'git+https://user:pw2@example.com/r.git', '--jira-token', 'https://jira.example.com:443/x', 'https://user@example.com', '--read-only',
@@ -631,8 +634,8 @@ test('ruleWarnings: a url query name or a command word that seems to hold a secr
   for (const value of ['abc', 'xyz', 'u:p', 'pw1', 'pw2', 'v1']) assert.ok(!warnings.join('\n').includes(value), value);
   assert.deepEqual(mcp.ruleWarnings(validated({ command: ['server', '--read-only'] })), []);
   // A variable set to a value, alone or as the value of an option, and a header that gives a secret.
-  const setting = (i) => `command[${i}]: sets a variable whose name looks like a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
-  const header = (i) => `command[${i}]: looks like a header that gives a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
+  const setting = (i) => `command[${i}]: sets a variable whose name looks like a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
+  const header = (i) => `command[${i}]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
   const words = [
     'my-server', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN=ghp_abc', '-e', 'GITHUB_TOOLSETS=issues', '--env=API_KEY=abc2', '-e', 'GH_TOKEN',
     '--header', 'Authorization: Bearer abc3', '-H', 'X-Api-Key: abc4', '--header=Authorization:Basic abc5',
@@ -666,13 +669,13 @@ test('onEnd: a server that stops makes the target down and says its last lines, 
     timeoutMs: 5000, maxBytes: 100, signal: new AbortController().signal, input: { tool: 'free' }, opened,
   });
   assert.deepEqual(answer, { exitCode: 1, stdout: '', stderr: 'the MCP server stopped (exit 7)' });
-  await waitFor(() => said.length === 3, 5000, 'the said lines of the end');
-  assert.deepEqual(said.slice(1), ['the MCP server stopped (exit 7); the target is down', 'stderr: ready']);
+  await waitFor(() => said.length === 2, 5000, 'the said lines of the end');
+  assert.deepEqual(said, ['the MCP server stopped (exit 7); the target is down', 'stderr: ready']);
   assert.equal(await mcp.probe(target, { opened }), 'down');
   assert.equal(mcp.downMessage(target, 'down', opened), 'the MCP server stopped (exit 7)');
   assert.deepEqual(mcp.doctor(opened), { ok: true, detail: '4 tools listed, 1 exported; the credential is checked only by a call' });
   await mcp.close(opened);
-  assert.equal(said.length, 3);
+  assert.equal(said.length, 2);
 });
 
 test('tailLines: secrets hidden again and each line clipped; the engine already dropped a cut secret from the whole text', () => {
@@ -737,7 +740,8 @@ test('url targets: the connect gets the URL, the token header and the limits; ca
   const target = validated({ url: 'https://api.example.com/mcp?tools=all', login: 'token', tokenEnv: 'GH_TOKEN' });
   const { result, said, opened } = await openWith(target, { secrets: { GH_TOKEN: SECRET } });
   assert.equal(result.ok, true);
-  assert.deepEqual(said, ['4 tools listed, 1 exported']);
+  assert.deepEqual(said, []);
+  assert.equal(mcp.count(target, opened), '1 of 4 tools');
   const { connect } = fake.calls[0];
   // headers is a function, as connectHttp takes it: the engine asks it for each request.
   assert.deepEqual({ ...connect, signal: connect.signal instanceof AbortSignal, headers: connect.headers() }, {

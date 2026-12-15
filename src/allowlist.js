@@ -1248,6 +1248,14 @@ export function checkRawSshCommand(command) {
   return command;
 }
 
+// The count of an allow list for the UP line of a target: everything allowed for "any", else its rules; an MCP rule
+// that is an object counts as one rule.
+export function countRules(allow) {
+  if (allow === 'any') return 'everything allowed';
+  if (allow.length === 0) return 'no rules';
+  return allow.length === 1 ? '1 rule' : `${allow.length} rules`;
+}
+
 export function describeAllow(allow) {
   if (allow === 'any') return 'any command';
   if (allow.length === 0) return 'nothing (empty allowlist)';

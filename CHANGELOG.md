@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ksproxy mcp-template claude` and `ksproxy mcp-template json`.** They print the command that adds ksproxy to Claude Code (one line, with nothing before or after it), or the `mcpServers` JSON for any other agent. Both take `--project NAME` or `--all-projects`, as `ksproxy mcp` does, and need no inventory and no running session. A path with a space or another sign of the shell is quoted in the `claude` line.
+
+### Changed
+
+- **`ksproxy start` shows the targets it opens as a table:** kind, status, name, description, and what each target allows (`6 rules`, `no rules`, `everything allowed`, `10 of 63 tools` for an MCP server). A header comes first, a row for each target as it opens or is skipped, then a line such as `4 targets: 3 up, 1 skipped`. With several projects there is one table, with names as `PROJECT/TARGET`. With `--log-format` there is no table.
+- **The terminal no longer shows the connection of a target** (its host, URL, port or route). The `OPENING` row shows only when a target is still opening after 2 seconds, not counting the time of a question on the terminal, or at once for ssh, a target with a `tunnel` and a Kubernetes target with its own ssh tunnel, with the description in place of the connection. The log file still keeps the connection in its `target_opening` entry.
+- **An `UP` entry of the log keeps the description and the count of its target.** `ksproxy log`, a reconnect and `--log-format` show it as `Jira, 10 of 63 tools`, or the count alone. The line `63 tools listed, 10 exported` of an MCP target is gone: the count says it.
+- **`ksproxy start` no longer prints the MCP config and the `claude mcp add` line.** It ends with `Connect your agent (once): ksproxy mcp-template claude`, with `--project NAME` for a project. When it runs several projects or `--all-projects`, it prints one hint with `--all-projects`, in place of the `Claude Code, one entry for every project:` line, and the projects have no hint of their own. `mcp.json` in the session folder is still written.
+
 ## [0.16.0] - 2026-12-15
 
 ### Added
