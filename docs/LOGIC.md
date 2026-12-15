@@ -9667,7 +9667,7 @@ flowchart TD
     T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer"]
     T6 --> T7["finishTable: finish of the table with the project, its open slots as up and the others as skipped,<br/>and a write of the summary to stderr, whole"]
     T7 --> T8["after the session files are written: ownRowsDone, then lastLines, finishTable raced with the stop.<br/>Only the last lines wait for it, see W14. A stop: they are not printed"]
-    T8 --> T9["the clean-up: its own table is closed, no summary, as the run failed or stopped. A table of startMany:<br/>finishTable, so that no project waits for one that ended. stopAll has closed it when the run failed"]
+    T8 --> T9["the clean-up: its own table is closed, no summary, as the run failed or stopped. A table of startMany:<br/>finishTable, so that no project waits for one that ended; startMany holds it until the left out line of a project left out.<br/>stopAll has closed it when the run failed"]
     T9 --> T10["requestStop of a stop, not of a run that ended on its own: close of the table, no summary"]
 ```
 
@@ -10625,6 +10625,7 @@ flowchart TD
     E9 --> D2
     HP1["holdPart: the table each session gets, the shared one"] --> HP2{"finish of the session, while nothingOpened?"}
     HP2 -->|"no"| HP4["finish of the shared table, as it is"]
+    E9 -.->|"release"| HP3
     HP2 -->|"yes, it is being left out"| HP3["wait for the release after its left out line, then finish of the shared table;<br/>a summary it writes is announced on stderr. So the count line comes after every left out line"]
     D2 --> D3{"as many sessions ready as projects that are not left out?"}
     D3 -->|"yes"| D4["settle everyReady, which only this settles, so a reconnect waits on until a stop when a session ended first.<br/>Then wake the main flow"]

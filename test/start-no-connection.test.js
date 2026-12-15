@@ -180,12 +180,16 @@ const write = (file, text, mode = 0o644) => {
   return file;
 };
 
-// node, through a link whose name holds the markers. The OPENING entry of a local MCP server starts with the name of its
-// program, and the log cuts it at 120 signs: so the markers are in it whatever the length of the path of the checkout.
-const markedNode = (w) => {
-  const link = path.join(w.base, `${HOST}-${PORT}-node`);
-  if (!fs.existsSync(link)) fs.symlinkSync(process.execPath, link);
-  return link;
+// node, through a link, and a copy of the MCP stand-in (it starts only when it is the script that node runs, and it
+// imports only modules of node), each with a short name that holds no marker. The OPENING entry of a local MCP server is
+// its command line, cut at 120 signs in the log: with short words in front, its arguments, which hold the connection,
+// are in it whatever the length of the path of the checkout, and the markers in it come from them.
+const shortCommand = (w) => {
+  const node = path.join(w.base, 'n');
+  const server = path.join(w.base, 's.mjs');
+  if (!fs.existsSync(node)) fs.symlinkSync(process.execPath, node);
+  if (!fs.existsSync(server)) fs.copyFileSync(fixture('mcp-server.js'), server);
+  return [node, server];
 };
 
 // The cases: the kind, its targets (made in the world w), more of the inventory (reviewers, extraCaFiles), the
@@ -515,7 +519,7 @@ const CASES = [
       return [{
         name: 'tools',
         command: [
-          markedNode(w), fixture('mcp-server.js'), `@${options}`, `--db-url=postgres://${USER}:pw@${HOST}:${PORT}/${DB}`,
+          ...shortCommand(w), `@${options}`, `--db-url=postgres://${USER}:pw@${HOST}:${PORT}/${DB}`,
           '--api-token=made-up', 'Authorization: Bearer made-up', 'API_TOKEN=made-up', `--host=${HOST}`, `--port=${PORT}`,
         ],
         env: {
@@ -546,7 +550,7 @@ const CASES = [
       const options = write(path.join(w.base, 'many.json'), JSON.stringify({ era: 'legacy', tools }));
       return [{
         name: 'many',
-        command: [markedNode(w), fixture('mcp-server.js'), `@${options}`, `--host=${HOST}`],
+        command: [...shortCommand(w), `@${options}`, `--host=${HOST}`],
         allow: Array.from({ length: 205 }, (_, i) => `t${i}`),
       }];
     },

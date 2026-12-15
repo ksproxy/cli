@@ -70,7 +70,28 @@ test('--all-projects: the count line comes after the left out line of a project 
   assert.equal(await run.done, 0);
 });
 
-test('--all-projects: a Ctrl-C while the project that is left out cleans up ends the table without a count line', async () => {
+test('--all-projects: a Ctrl-C after the left out line, while the part of that project is held, ends the table without a count line', async () => {
+  const w = await world();
+  const run = begin(w);
+  await waitFor(() => /live +UP +shop\/l1/.test(run.proc.stderr.text), 20000, 'the UP row of shop');
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  // The Ctrl-C comes as ops is said to be left out: its part of the table is held, and the stop closes the table first.
+  let sent = false;
+  run.proc.stderr.onWrite = (text) => {
+    if (!sent && text.includes(LEFT_OPS)) {
+      sent = true;
+      run.proc.emit('SIGINT');
+    }
+  };
+  gate.open = true;
+  assert.equal(await run.done, 0);
+  assert.ok(sent);
+  const err = run.proc.stderr.text;
+  assert.ok(err.includes(`[ops] nothing could be opened\n${LEFT_OPS}\n`), err);
+  assert.ok(!err.includes(' targets: '), err);
+});
+
+test('--all-projects: a Ctrl-C before the project that opened nothing ends on its own ends the table without a count line', async () => {
   const w = await world();
   const run = begin(w);
   await waitFor(() => /live +UP +shop\/l1/.test(run.proc.stderr.text), 20000, 'the UP row of shop');
