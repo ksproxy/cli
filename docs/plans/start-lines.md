@@ -16,13 +16,13 @@ http  SKIPPED  grafana     Dashboards                SHOP_GRAFANA_TOKEN is not s
 
 | Step | What | State |
 | --- | --- | --- |
-| 1 | The count of a target: an optional `count` of its kind, else the common one from `allow` | |
-| 2 | `target_up` gets `description` and `count`; outside the table its `{command}` is `Jira, 10 of 63 tools`; no `tools listed` line | |
-| 3 | `OPENING` on the screen only after 2 seconds of the kind's open, at once where an ssh may ask; never in a question | |
-| 4 | The table of one project: header, rows, summary, said lines | |
-| 5 | One table for several projects | |
-| 6 | `ksproxy mcp-template claude` and `json`; the end of `start` names it | |
-| 7 | Documents, review, the whole suite, before and after | |
+| 1 | The count of a target: an optional `count` of its kind, else the common one from `allow` | done |
+| 2 | `target_up` gets `description` and `count`; outside the table its `{command}` is `Jira, 10 of 63 tools`; no `tools listed` line | done |
+| 3 | `OPENING` on the screen only after 2 seconds of the kind's open, at once where an ssh may ask; never in a question | done |
+| 4 | The table of one project: header, rows, summary, said lines | done |
+| 5 | One table for several projects | done |
+| 6 | `ksproxy mcp-template claude` and `json`; the end of `start` names it | done |
+| 7 | Documents, review, the whole suite, before and after | under way |
 
 ## Rules
 
@@ -39,3 +39,5 @@ http  SKIPPED  grafana     Dashboards                SHOP_GRAFANA_TOKEN is not s
   route comes at once when its own open begins, after that.
 - With several projects, a project whose targets are open waits with its last lines (`Session folder`, `READY`) until
   every project has opened its targets, so that the summary comes before them. Its calls already work then.
+- With `--all-projects`, a project that opens nothing is left out. When only one project is left, `start` still
+  prints the one hint `ksproxy mcp-template claude --all-projects` (before this branch it printed none then).
