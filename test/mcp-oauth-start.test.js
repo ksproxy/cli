@@ -724,6 +724,21 @@ test('a line the kind says never holds the texts of the login: a server that nam
   for (const line of said) assert.ok(!line.includes(oldAccess), line);
 });
 
+test('a line the kind says hides the texts of the login: a store whose write names the old token gets [hidden]', LIMIT, async () => {
+  const w = await world();
+  await loggedIn(w);
+  const [oldAccess] = w.auth.issued();
+  // The server refuses the remembered short token, so the kind renews it and remembers the renewed login. The store
+  // refuses that write with a text that holds the old token: the line that says so hides it.
+  w.accepting = (token) => token !== oldAccess;
+  const real = w.vault();
+  const vault = { ...real, write: async () => ({ error: `the store near ${oldAccess} is full` }) };
+  const { result, said } = await openKind(w, { login: { vault } });
+  assert.equal(result.ok, true);
+  assert.ok(said.includes('the renewed login was not remembered: the store near [hidden] is full; the next start logs in again'), said.join('\n'));
+  for (const line of said) assert.ok(!line.includes(oldAccess), line);
+});
+
 test('the open of the kind: a server out of reach, a refused connect, a failed list and a second refusal skip the target', LIMIT, async () => {
   const w = await world();
   // The authorization server cannot be reached: the reason goes to the terminal, the SKIPPED text is fixed. The fetch

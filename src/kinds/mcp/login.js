@@ -46,6 +46,7 @@ export function plainLoginWarning(addresses, localHosts) {
   const named = plain.length === 1 ? plain[0] : `${plain.slice(0, -1).join(', ')} and ${plain.at(-1)}`;
   return `the browser login: plain http at its ${named}: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it`;
 }
+
 const failed = (result) => ({ ...result, error: `the browser login failed: ${result.error}` });
 
 // The name of a login in the store: the project, default for none, and the target's name.
@@ -404,7 +405,7 @@ function makeLogin(target, found, state, {
 }
 
 // Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open, and the plain
-// http addresses of the login whose host is not this machine are said in one line. A remembered login of this url, issuer and scopes is
+// http addresses of the login off this machine are said in a line. A remembered login of this url, issuer and scopes is
 // used, renewed first when its short token is about to end; one whose renewal is refused, one that is about to end
 // without a refresh token, a damaged one, or none (also with ignoreRemembered) needs a login in the browser, which runs
 // only with browser and either showAddress (a reconnect: ksproxy reconnect shows the address) or a terminal that can
