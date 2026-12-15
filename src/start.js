@@ -1802,9 +1802,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           '',
         ].join('\n'));
         show(ready, 'stdout');
-        for (const { refusal } of open) {
-          if (refusal.reason !== null) showRefused(refusal);
-        }
+        for (const down of keptDowns) show(down);
       });
 
       follower = follow(auditFile, onEntry, followFrom, limits.followMs, limits.logBytes);
@@ -1812,6 +1810,12 @@ export async function start(options, startEnv = process.env, host = {}) {
       sessionLive = true;
       // A record made down after the first write is written now.
       if (stale) writeSessionFiles({ kinds: [] });
+      // The refusals kept from the open, taken as the session goes live: each is written to the log now, so that a stop
+      // during the wait above does not lose it, and its DOWN line is shown after the last lines. A refusal that comes
+      // later shows its own DOWN line at once (onRefused).
+      const keptDowns = open.filter(({ refusal }) => refusal.reason !== null).map(({ refusal }) => record({
+        event: 'target_down', kind: refusal.kind, target: refusal.name, message: refusal.reason,
+      }));
 
       // A reconnect: the handle of the control socket, for one request of the owner. A name is one target of the session
       // (the inventory allows a name once), so byName gives its one slot.
