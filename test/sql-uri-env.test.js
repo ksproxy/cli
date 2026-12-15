@@ -761,6 +761,32 @@ test('start: a reconnect reads the string again, and the new server is used from
   notIn(ownTexts(world, run), [...PIECES, other, 'other_7f3a', 'pw-other-7f3a', 'failed-7f3a', 'pw-plain-long-enough-7f3a']);
 });
 
+test('start: a mysql target whose string names another server at a reconnect gets the line once', LIMIT, async () => {
+  const valueFile = path.join(tempDir('ks-urienv-my-again-'), 'value');
+  trackDir(path.dirname(valueFile));
+  fs.writeFileSync(valueFile, MY_URI);
+  const world = await sqlWorld({
+    mysql: [{ name: 'crm', uriEnv: 'CRM_DB_URI', allow: ['regex(.*)'] }],
+    secrets: { CRM_DB_URI: { command: [process.execPath, fakeSecretCmd] } },
+  }, { FAKE_SECRET_OUT_FILE: valueFile });
+  const run = launch(world, { mysql: ['crm'] }, { limits: { followMs: 50 } });
+  runs.add(run);
+  await ready(run);
+  await waitFor(() => fs.existsSync(world.controlSocket), 20000, 'the control socket');
+  const other = 'my-other-7f3a.example.test';
+  fs.writeFileSync(valueFile, `mysql://other_7f3a:pw-other-7f3a@${other}/${DB}`);
+  const messages = [];
+  assert.deepEqual(await askControl(world.controlSocket, 'crm', (message) => messages.push(message)), { end: 0 }, JSON.stringify(messages));
+  assert.deepEqual(messages.filter((message) => JSON.stringify(message).includes(MOVED)), [{ error: `my crm WARN ${MOVED} (CRM_DB_URI changed)` }]);
+  assert.equal(await stopWith(run), 0);
+  assert.equal(movedLines(run.proc.stderr.text).length, 1, run.proc.stderr.text);
+  assert.match(movedLines(run.proc.stderr.text)[0], /my +crm +WARN +now connects to another server \(CRM_DB_URI changed\)$/);
+  assert.deepEqual(auditMoved(world).map(({ event, target, message }) => ({ event, target, message })), [{
+    event: 'target_warn', target: 'crm', message: `${MOVED} (CRM_DB_URI changed)`,
+  }]);
+  notIn(ownTexts(world, run), [...PIECES, other, 'other_7f3a', 'pw-other-7f3a']);
+});
+
 test('ksproxy doctor: a target with a string passes, and nothing of the string is on the screen', async () => {
   const world = await sqlWorld({ postgres: [{ name: 'orders', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'] }] }, { SHOP_DB_URI: `${URI}?schema=public` });
   const proc = fakeProcess();
@@ -851,6 +877,11 @@ test('start: a target with a string behind a tunnel: the tunnel goes to the host
   } finally {
     await stopWith(run);
   }
+  assert.equal(movedLines(run.proc.stderr.text).length, 1, run.proc.stderr.text);
+  assert.match(movedLines(run.proc.stderr.text)[0], /pg +moving +WARN +now connects to another server \(MOVING_DB_URI changed\)$/);
+  assert.deepEqual(auditMoved(world).map(({ event, target, message }) => ({ event, target, message })), [{
+    event: 'target_warn', target: 'moving', message: `${MOVED} (MOVING_DB_URI changed)`,
+  }]);
   notIn(ownTexts(world, run), [...PIECES, ...REFUSED_PIECES, 'other-7f3a', 'other_7f3a', 'pw-other-7f3a', '6544', 'u_moving', 'pw-moving-7f3a']);
   await noChildLeft(world.env[key('FAKE_SSH_PID_LOG')], 'every ssh to end');
 });

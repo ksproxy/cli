@@ -1095,14 +1095,14 @@ flowchart TD
     P10 -->|"no"| P12["the server of a string compared, diagram below, then openedAgain of the slot, the WARN of the open and the texts of its<br/>short-secret warnings with the line of another server, if any, and give what it gives"]
 ```
 
-A target whose connection comes from a string (`uriEnv`) may get another server at a reconnect, as the command or the store gives the string again. The kind never sees the old string, so `start` keeps the server on the slot, `slot.server`, only in memory: the address that `addressOf` gives (the host and port from `tunnelTo` of the kind, with the secrets of the open). It is set when the open loop opens the slot and at each reconnect that leaves the target open; a failed reconnect, or one whose credential was refused, does not change it. So a later reconnect compares with the server that was last used, and a target skipped at `start` has none to compare with. The line names the variable, never a server, and is written once: on the screen of `start` and in the audit log as `target_warn`, and to the command as a WARN before its result. It is not counted (`add(text, false)`), so the result stays `UP` when nothing else warns. See src/server-change.js.
+A `postgres`, `mysql` or `redis` target whose connection comes from a string (`uriEnv`) may get another server at a reconnect, as the command or the store gives the string again. The kind never sees the old string, so `start` keeps the server on the slot, `slot.server`, only in memory: the address that `addressOf` gives (the host and port from `tunnelTo` of the kind, with the secrets of the open), lower-cased. `mongodb` has `uriEnv` too but gets no line: its `tunnelTo` refuses strings it opens without a tunnel (srv, several hosts), and it is not called for this. It is set when the open loop opens the slot and at each reconnect that leaves the target open; a failed reconnect, or one whose credential was refused, does not change it. So a later reconnect compares with the server that was last used, and a target skipped at `start` has none to compare with. The line names the variable, never a server, and is written once: on the screen of `start` and in the audit log as `target_warn`, and to the command as a WARN before its result. It is not counted (`add(text, false)`), so the result stays `UP` when nothing else warns. See src/server-change.js.
 
 ```mermaid
 flowchart TD
-    S1["the open loop opens a slot"] --> S2["slot.server: serverOf of the target, null without uriEnv"]
-    M1["openAgain: the new entry, no refusal during the open"] --> M2["server: serverOf of the target and the new secrets"]
+    S1["the open loop opens a slot"] --> S2["slot.server: serverOf of the kind and the target, null without uriEnv or for another kind than postgres, mysql or redis"]
+    M1["openAgain: the new entry, no refusal during the open"] --> M2["server: serverOf of the kind, the target and the new secrets"]
     M2 --> M3{"serverMoved of slot.server and server: two known servers that differ?"}
-    M3 -->|"yes"| M4["reconnectLine: target_warn now connects to another server (VARIABLE changed),<br/>and the text joins the short-secret warnings that openedAgain writes, not counted"]
+    M3 -->|"yes"| M4["now connects to another server (VARIABLE changed): it joins the short-secret texts in slot.earlier,<br/>not counted; written once by reconnectLine, as target_warn"]
     M3 -->|"no"| M5["no line"]
     M4 --> M6["slot.server is server"]
     M5 --> M6
@@ -18232,9 +18232,9 @@ The server of a target whose connection comes from a string (`uriEnv`), for the 
 
 ```mermaid
 flowchart TD
-    O1["serverOf of a target and address, a function"] --> O2{"the target has uriEnv?"}
-    O2 -->|"no"| O3["null, address is not called"]
-    O2 -->|"yes"| O4["address of address(): addressOf of start, the host and port from tunnelTo of the kind,<br/>or null for a refusal of the kind, which a target that opened does not give"]
+    O1["serverOf of a kind, a target and address, a function"] --> O2{"the target has uriEnv, and the kind is postgres, mysql or redis?"}
+    O2 -->|"no: also mongodb, whose tunnelTo refuses srv and several hosts"| O3["null, address is not called"]
+    O2 -->|"yes"| O4["address of address(): addressOf of start, the host and port from tunnelTo of the kind, lower-cased,<br/>or null for a refusal of the kind, which a target that opened does not give"]
     M1["serverMoved of a target, before and now"] --> M2{"before and now are both texts, and differ?"}
     M2 -->|"yes"| M3["now connects to another server (VARIABLE changed), VARIABLE the uriEnv of the target"]
     M2 -->|"no: no server before, none now, or the same"| M4["null: no line"]
