@@ -28,7 +28,8 @@ import {
 //   chosen    { project, target }, each { key, at }: the selected row of the list of projects and of targets, by
 //             its key, and its place for when that key is gone
 //   project   the key of the project of the screens of targets and of one target
-//   target    { kind, name } of the screen of one target; scroll, the first line shown there and in help
+//   target    { kind, name, key } of the screen of one target, key the key of its row; scroll, the first line shown
+//             there, and helpScroll the first line shown in help
 //   log       { project, all, refused, search, typing, held, back }: the project of the log (a key, null for every
 //             project), all projects, refused calls only, the search, the search being typed (null when not), the
 //             entries and said lines held (null when following), and the lines scrolled back from the end
@@ -123,7 +124,10 @@ const nameOf = (key) => (key === PROJECT_DEFAULT ? null : key);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const clean = (value) => sanitizeForTerminal(String(value));
 const ascii = (value) => plainAscii(clean(value));
+// The kind and the name of a target as one text: the key of a row of a valid file or of a session. An entry of a file
+// that is not valid adds its place, as such entries can share a name or have none.
 const rowKey = ({ kind, name }) => JSON.stringify([kind, name]);
+const rawKey = ({ kind, name }, at) => JSON.stringify([kind, name, at]);
 
 function placesOfText(text) {
   let places = 0;
@@ -264,8 +268,8 @@ const indented = (texts, columns) => texts.flatMap((text) => wrap(clean(text), c
 const projectKeys = (state) => state.projects.map((project) => keyOf(project.name));
 
 // The rows of the targets of a project: each target of its inventory file with the TargetView of its session, then
-// the targets that only the session has. { kind, name, item, live }, item a Target of readProjects or null. A project
-// that is no longer in the list has no rows.
+// the targets that only the session has. { key, kind, name, item, live }, item a Target of readProjects or null. A
+// project that is no longer in the list has no rows.
 function targetRows(state, key) {
   const project = state.projects.find((p) => keyOf(p.name) === key);
   if (project === undefined) return [];
@@ -273,17 +277,17 @@ function targetRows(state, key) {
   for (const target of state.sessions.get(key)?.targets ?? []) {
     if (!live.has(rowKey(target))) live.set(rowKey(target), target);
   }
-  const rows = project.targets.map((item) => ({
-    kind: item.kind, name: item.name, item, live: live.get(rowKey(item)) ?? null,
+  const rows = project.targets.map((item, at) => ({
+    key: item.target === null ? rawKey(item, at) : rowKey(item), kind: item.kind, name: item.name, item, live: live.get(rowKey(item)) ?? null,
   }));
   const inFile = new Set(rows.map(rowKey));
   const extra = [...live.values()].filter((target) => !inFile.has(rowKey(target))).map((target) => ({
-    kind: target.kind, name: target.name, item: null, live: target,
+    key: rowKey(target), kind: target.kind, name: target.name, item: null, live: target,
   }));
   return [...rows, ...extra];
 }
 
-const targetKeys = (state) => targetRows(state, state.project).map(rowKey);
+const targetKeys = (state) => targetRows(state, state.project).map((row) => row.key);
 
 // The place of a selection in a list of keys: where its key is, else its old place, within the list.
 function indexOfKey(keys, chosen) {
@@ -311,6 +315,7 @@ export function initialState() {
     project: null,
     target: null,
     scroll: 0,
+    helpScroll: 0,
     log: {
       project: null, all: false, refused: false, search: '', typing: null, held: null, back: 0,
     },
@@ -387,16 +392,24 @@ function ruleCounts(row) {
 const projectOf = (state) => state.projects.find((project) => keyOf(project.name) === state.project);
 const wordOf = (state) => clean(state.sessions.get(state.project)?.word ?? '');
 
+// The lines above the targets: the error of the inventory, or that the project is gone, at most ERROR_LINES of them;
+// an error that is longer ends with an ellipsis.
+function errorLines(state, columns) {
+  const project = projectOf(state);
+  const error = project === undefined ? GONE_PROJECT : project.error;
+  if (error === null) return [];
+  const lines = note(error, columns);
+  if (lines.length <= ERROR_LINES) return lines;
+  return [...lines.slice(0, ERROR_LINES - 1), cut(`${lines[ERROR_LINES - 1]}${ELLIPSIS}`, columns)];
+}
+
 function targetsScreen(state, size, color) {
   const rows = targetRows(state, state.project);
   const cells = rows.map((row) => [{ text: row.name ?? '-' }, { text: row.kind }, stateCell(row.live), ...ruleCounts(row),
     { text: row.item === null ? '' : leadsTo(row.item) }]);
   const shape = layout(TARGET_COLUMNS, cells, size.columns);
-  const project = projectOf(state);
-  const error = project === undefined ? GONE_PROJECT : project.error;
-  const fixed = [...(error === null ? [] : note(error, size.columns).slice(0, ERROR_LINES)),
-    tableLine(' ', titleCells(TARGET_COLUMNS), shape, TARGET_COLUMNS, size.columns, color)];
-  const selected = indexOfKey(rows.map(rowKey), state.chosen.target);
+  const fixed = [...errorLines(state, size.columns), tableLine(' ', titleCells(TARGET_COLUMNS), shape, TARGET_COLUMNS, size.columns, color)];
+  const selected = indexOfKey(rows.map((row) => row.key), state.chosen.target);
   const { top, items } = around(cells, selected, size.rows - 3 - fixed.length);
   return frame(size, {
     left: ascii(state.project),
@@ -409,9 +422,12 @@ function targetsScreen(state, size, color) {
 }
 
 // The lines of the screen of one target, in sections apart by an empty line: what it is when it is no target of a
-// valid file, its state, the sentence of other rules, its fields, its rules whole and the warnings of check.
+// valid file, its state, the sentence of other rules, its fields, its rules whole and the warnings of check. The row is
+// found by its key, else by its kind and name, as when the file became valid or not valid while it was shown.
 function targetLines(state, columns) {
-  const row = targetRows(state, state.project).find((r) => r.kind === state.target.kind && r.name === state.target.name);
+  const rows = targetRows(state, state.project);
+  const { key, kind, name } = state.target;
+  const row = rows.find((r) => r.key === key) ?? rows.find((r) => r.kind === kind && r.name === name);
   if (row === undefined) return note(GONE, columns);
   const sections = [];
   if (row.item === null) sections.push(note(ONLY_SESSION, columns));
@@ -449,7 +465,7 @@ function targetScreen(state, size) {
 
 function helpScreen(state, size) {
   return frame(size, {
-    left: 'keys', body: scrolled(helpLines(size.columns), state.scroll, size.rows - 3), message: state.message, footer: FOOTERS.help,
+    left: 'keys', body: scrolled(helpLines(size.columns), state.helpScroll, size.rows - 3), message: state.message, footer: FOOTERS.help,
   });
 }
 
@@ -542,12 +558,15 @@ export function view(state, { columns, rows, color }) {
   return SCREENS[state.screen](state, { columns, rows }, color === true);
 }
 
-// To a screen: a screen in the trail is gone back to, so the trail never grows, any other is put on it.
+// To a screen: the screen of now is put on the trail. Help is left, never kept in the trail, when another screen is
+// opened from it, and opening the screen under help goes back to it. Any other screen opens only one after it in the
+// order projects, targets, one target, log, or help: so a screen is in the trail at most once, and it holds at most
+// four.
 function visit(state, screen, changes = {}) {
-  const at = state.trail.indexOf(screen);
-  const trail = at === -1 ? [...state.trail, state.screen] : state.trail.slice(0, at);
+  const from = state.screen === 'help' && screen !== 'help' ? back(state) : state;
+  if (from.screen === screen) return { ...from, ...changes };
   return {
-    ...state, ...changes, screen, trail,
+    ...from, ...changes, screen, trail: [...from.trail, from.screen],
   };
 }
 
@@ -579,13 +598,18 @@ function enter(state) {
   if (state.screen === 'projects') {
     const project = selectedProject(state);
     if (project === null) return state;
-    return visit(state, 'targets', { project, chosen: { ...state.chosen, target: { key: null, at: 0 } } });
+    const target = resolve(targetRows(state, project).map((row) => row.key), { key: null, at: 0 });
+    return visit(state, 'targets', { project, chosen: { ...state.chosen, target } });
   }
-  if (state.screen !== 'targets') return state;
+  const row = state.screen === 'targets' ? selectedRow(state) : undefined;
+  if (row === undefined) return state;
+  return visit(state, 'target', { target: { kind: row.kind, name: row.name, key: row.key }, scroll: 0 });
+}
+
+// The selected row of the targets of the project, undefined when it has none.
+function selectedRow(state) {
   const rows = targetRows(state, state.project);
-  if (rows.length === 0) return state;
-  const { kind, name } = rows[indexOfKey(rows.map(rowKey), state.chosen.target)];
-  return visit(state, 'target', { target: { kind, name }, scroll: 0 });
+  return rows[indexOfKey(rows.map((row) => row.key), state.chosen.target)];
 }
 
 const MOVES = new Set(['up', 'k', 'down', 'j', 'pageup', 'pagedown', 'home', 'end']);
@@ -599,31 +623,45 @@ function step(key, page) {
   return key === 'home' ? -Infinity : Infinity;
 }
 
+// The selection moved by delta rows within the list; the same state when it does not move.
 function select(state, which, keys, delta) {
-  if (keys.length === 0) return state;
-  const at = clamp(indexOfKey(keys, state.chosen[which]) + delta, 0, keys.length - 1);
+  const now = indexOfKey(keys, state.chosen[which]);
+  const at = clamp(now + delta, 0, Math.max(0, keys.length - 1));
+  if (at === now) return state;
   return { ...state, chosen: { ...state.chosen, [which]: { key: keys[at], at } } };
 }
 
-// Back in the log by delta lines, within its lines: the first move back holds what is shown.
-function scrollLog(state, delta) {
+// The lines that a screen that scrolls shows at the size of putData: never fewer than one.
+const bodyHeight = (state) => Math.max(1, state.size.rows - 3);
+
+// A page: the rows of a list under its header, and on the targets under the lines of the error too, or the lines of a
+// screen that scrolls. Never less than one.
+function pageOf(state) {
   const { columns, rows } = state.size;
-  const total = logRows(state, Infinity, { columns, color: false }).length;
-  return withLog(state, {
-    back: clamp(state.log.back + delta, 0, Math.max(0, total - (rows - 3))),
-    held: state.log.held ?? (delta > 0 ? { entries: state.entries, said: state.said } : null),
-  });
+  if (state.screen === 'projects') return Math.max(1, rows - 4);
+  if (state.screen === 'targets') return Math.max(1, rows - 4 - errorLines(state, columns).length);
+  return bodyHeight(state);
+}
+
+// Back in the log by delta lines, within its lines; the same state when that does not move it. A move back while it
+// follows holds what is shown.
+function scrollLog(state, delta) {
+  const total = logRows(state, Infinity, { columns: state.size.columns, color: false }).length;
+  const back = clamp(state.log.back + delta, 0, Math.max(0, total - bodyHeight(state)));
+  if (back === state.log.back) return state;
+  return withLog(state, { back, held: state.log.held ?? { entries: state.entries, said: state.said } });
 }
 
 function move(state, key) {
-  const { columns, rows } = state.size;
-  // A page: the rows of a list under its header, or the lines of a screen that scrolls.
-  const delta = step(key, ['projects', 'targets'].includes(state.screen) ? rows - 4 : rows - 3);
+  const delta = step(key, pageOf(state));
   if (state.screen === 'projects') return select(state, 'project', projectKeys(state), delta);
   if (state.screen === 'targets') return select(state, 'target', targetKeys(state), delta);
   if (state.screen === 'log') return scrollLog(state, -delta);
-  const total = (state.screen === 'help' ? helpLines(columns) : targetLines(state, columns)).length;
-  return { ...state, scroll: clamp(state.scroll + delta, 0, Math.max(0, total - (rows - 3))) };
+  // Help and the screen of one target scroll each on its own, so a target is where it was after help.
+  const field = state.screen === 'help' ? 'helpScroll' : 'scroll';
+  const lines = state.screen === 'help' ? helpLines(state.size.columns) : targetLines(state, state.size.columns);
+  const scroll = clamp(state[field] + delta, 0, Math.max(0, lines.length - bodyHeight(state)));
+  return scroll === state[field] ? state : { ...state, [field]: scroll };
 }
 
 // A key while the search is typed: a sign or a space is added, backspace takes the last sign, enter searches, esc
@@ -632,7 +670,7 @@ function typed(state, key) {
   const { typing } = state.log;
   if (key === 'enter') return withLog(state, { search: typing, typing: null, back: 0 });
   if (key === 'esc') return withLog(state, { typing: null });
-  if (key === 'backspace') return withLog(state, { typing: [...typing].slice(0, -1).join('') });
+  if (key === 'backspace') return typing === '' ? state : withLog(state, { typing: [...typing].slice(0, -1).join('') });
   const sign = key === 'space' ? ' ' : key;
   if ([...sign].length !== 1 || [...typing].length >= MAX_SEARCH) return state;
   return withLog(state, { typing: typing + sign });
@@ -645,8 +683,7 @@ function ownKey(state, key) {
     return project === null ? null : { type: ACTIONS[key], project: nameOf(project) };
   }
   if (state.screen === 'targets' && key === 'r') {
-    const rows = targetRows(state, state.project);
-    const row = rows[indexOfKey(rows.map(rowKey), state.chosen.target)];
+    const row = selectedRow(state);
     if (row === undefined || row.name === null) return null;
     return {
       type: 'reconnect', project: nameOf(state.project), kind: row.kind, target: row.name,
@@ -672,7 +709,7 @@ export function reduce(state, key) {
   if (key === 'ctrl-c') return { state: s, action: { type: 'quit', key } };
   if (s.screen === 'log' && s.log.typing !== null) return none(typed(s, key));
   if (key === 'q') return { state: s, action: { type: 'quit', key } };
-  if (key === '?') return none(s.screen === 'help' ? back(s) : visit(s, 'help', { scroll: 0 }));
+  if (key === '?') return none(s.screen === 'help' ? back(s) : visit(s, 'help', { helpScroll: 0 }));
   if (key === 'l') return none(s.screen === 'log' ? s : openLog(s));
   if (key === 'esc') return none(back(s));
   if (key === 'enter') return none(enter(s));

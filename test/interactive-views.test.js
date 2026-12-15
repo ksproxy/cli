@@ -323,7 +323,7 @@ test('the screen of one target: its settings from the list of fields, its rules 
   full.forEach((item, i) => {
     const s = go(base, 'enter', ...Array(i).fill('j'), 'enter');
     assert.equal(s.screen, 'target');
-    assert.deepEqual(s.target, { kind: item.kind, name: item.name });
+    assert.deepEqual({ kind: s.target.kind, name: s.target.name }, { kind: item.kind, name: item.name });
     for (const [columns, rows] of [...SIZES, [160, 80]]) {
       for (const color of [false, true]) {
         const lines = view(s, { columns, rows, color });
@@ -352,7 +352,8 @@ test('the screen of one target: its settings from the list of fields, its rules 
   assert.ok(ssh.includes(' block'));
   assert.ok(ssh.includes('   rm *'));
   assert.equal(ssh.at(-1), ' l log   esc back   ? help   q quit');
-  const pg = view(go(base, 'enter', ...Array(8).fill('j'), 'enter'), { columns: 80, rows: 40, color: false });
+  const pgAt = full.findIndex((item) => item.kind === 'postgres');
+  const pg = view(go(base, 'enter', ...Array(pgAt).fill('j'), 'enter'), { columns: 80, rows: 40, color: false });
   assert.ok(pg.includes(' warnings of ksproxy check'));
   assert.ok(pg.some((line) => line.startsWith('   WARNING: postgres "pg": allow[0]: "*" matches one value here')));
 });
@@ -643,7 +644,7 @@ test('reduce on the targets screen: r reconnects the selected target, esc goes b
   assert.equal(go(s, '?', 'esc').screen, 'targets');
   assert.equal(go(s, '?', '?').screen, 'targets');
   assert.equal(go(s, 'enter').screen, 'target');
-  assert.deepEqual(go(s, 'enter').target, { kind: 'redis', name: 'cache' });
+  assert.deepEqual({ kind: go(s, 'enter').target.kind, name: go(s, 'enter').target.name }, { kind: 'redis', name: 'cache' });
   assert.deepEqual(reduce(s, 'q').action, { type: 'quit', key: 'q' });
   // A row without a name cannot be reconnected; a project without targets has nothing to go into.
   const raw = projectOf('broken', [{
@@ -676,6 +677,13 @@ test('reduce on the screen of one target, the log and help: moves, esc and l, an
   const forth = go(log, '?', 'l', '?', 'l', '?', 'l');
   assert.equal(forth.screen, 'log');
   assert.equal(go(forth, 'esc').screen, 'target');
+  // Help over the log goes back to the log, also when the log was opened from help over the projects.
+  const helpOverLog = go(world(), 'j', '?', 'l', '?');
+  assert.equal(helpOverLog.screen, 'help');
+  assert.equal(go(helpOverLog, 'esc').screen, 'log');
+  assert.equal(go(helpOverLog, 'esc', 'esc').screen, 'projects');
+  assert.equal(go(helpOverLog, 'l', 'esc').screen, 'projects');
+  assert.ok(go(log, '?', 'l', '?', 'l', '?').trail.length <= 4);
   // The log of the project under help.
   assert.equal(go(world(), 'j', '?', 'l').log.project, 'billing');
   assert.equal(go(world(), 'j', 'enter', '?', 'l').log.project, 'billing');
@@ -684,6 +692,102 @@ test('reduce on the screen of one target, the log and help: moves, esc and l, an
   assert.equal(reduce(go(log, '/'), 'q').action, null);
   const help = go(world(), '?');
   for (const key of ['s', 'x', 'enter', 'r', 'f', 'space']) assert.equal(reduce(help, key).state, help, key);
+});
+
+test('raw entries that share a name, or have none, are rows of their own: each can be selected and opened', () => {
+  const raws = [
+    { name: 'web1', host: `${MARK}-70` }, { name: 'web1', user: `${MARK}-71` }, { name: 'web2', port: 22 }, { host: 1 }, { jumps: 2 },
+  ];
+  const items = raws.map((raw) => ({
+    kind: 'ssh', name: typeof raw.name === 'string' ? raw.name : null, target: null, raw, tunnel: null,
+  }));
+  const s = go(putData(initialState(), { projects: [projectOf('broken', items, 'ssh: "web1" is used twice')], sessions: [] }), 'enter');
+  const size = { columns: 80, rows: 14, color: false };
+  const marked = (state) => view(state, size).filter((line) => line.startsWith('>'));
+  const opened = (state) => view(go(state, 'enter'), size).filter((line) => /^ [a-z]+ +set$/.test(line)).map((line) => line.trim().split(/ +/)[0]);
+  const expected = [['name', 'host'], ['name', 'user'], ['name', 'port'], ['host'], ['jumps']];
+  const first = view(s, size).findIndex((line) => line.startsWith(' NAME')) + 1;
+  for (let i = 0; i < raws.length; i += 1) {
+    const at = go(s, ...Array(i).fill('j'));
+    assert.equal(marked(at).length, 1);
+    assert.equal(view(at, size).indexOf(marked(at)[0]), first + i, `row ${i}`);
+    assert.deepEqual(opened(at).filter((name) => name !== 'name'), expected[i].filter((name) => name !== 'name'), `row ${i}`);
+    assert.ok(!view(go(at, 'enter'), size).join('\n').includes(MARK));
+  }
+  // Five moves down stay on the last row, and up comes back through each.
+  const last = go(s, ...Array(5).fill('j'));
+  assert.equal(view(last, size).indexOf(marked(last)[0]), first + 4);
+  assert.equal(view(go(last, 'k', 'k'), size).indexOf(marked(go(last, 'k', 'k'))[0]), first + 2);
+  // The second web1 stays open when the file becomes valid: its target is found by kind and name.
+  const second = go(s, 'j', 'enter');
+  const [valid] = targetsOf({ ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }] });
+  const fixed = putData(second, { projects: [projectOf('broken', [valid])] });
+  assert.ok(view(fixed, size).includes(' host                   web1.example.com'));
+});
+
+test('a key that changes nothing gives the same state', () => {
+  const same = (state, ...keys) => {
+    for (const key of keys) assert.equal(reduce(state, key).state, state, `${state.screen}: ${key}`);
+  };
+  const projects = world();
+  same(projects, 'up', 'k', 'home', 'pageup');
+  same(go(projects, 'end'), 'down', 'j', 'end', 'pagedown');
+  const targets = go(projects, 'j', 'enter');
+  same(targets, 'up', 'home');
+  same(go(targets, 'end'), 'down', 'end');
+  const target = go(targets, 'enter');
+  same(target, 'up', 'k', 'home', 'pageup', 'down', 'j', 'end', 'pagedown');
+  const help = go(projects, '?');
+  same(help, 'up', 'home');
+  same(go(help, 'end'), 'down', 'end');
+  // A log that follows: down and end change nothing; a log shorter than the screen does not scroll, nor hold.
+  const log = shopLog();
+  same(log, 'down', 'j', 'end', 'pagedown', 'up', 'k', 'home', 'pageup');
+  assert.equal(go(log, 'up').log.held, null);
+  same(go(log, '/'), 'backspace', 'tab', 'up');
+});
+
+test('a page is never less than one row, and on the targets it is the rows under the error and the header', () => {
+  const many = Array.from({ length: 30 }, (_, i) => projectOf(`p${String(i).padStart(2, '0')}`, []));
+  const tiny = putData(initialState(), { projects: many, sessions: [], size: { columns: 80, rows: 3 } });
+  assert.equal(go(tiny, 'pagedown').chosen.project.key, 'p01');
+  assert.equal(go(tiny, 'pagedown', 'pagedown', 'pageup').chosen.project.key, 'p01');
+  const raws = Array.from({ length: 20 }, (_, i) => ({
+    kind: 'ssh', name: `t${String(i).padStart(2, '0')}`, target: null, raw: { name: `t${i}` }, tunnel: null,
+  }));
+  const error = `inventory is not valid: ${'a very long reason '.repeat(5)}`;
+  const s = go(putData(initialState(), { projects: [projectOf('broken', raws, error)], sessions: [], size: { columns: 80, rows: 12 } }), 'enter');
+  const lines = view(s, { columns: 80, rows: 12, color: false });
+  const header = lines.findIndex((line) => line.startsWith(' NAME'));
+  const height = 12 - 2 - header - 1;
+  assert.equal(go(s, 'pagedown').chosen.target.at, height);
+  const paged = view(go(s, 'pagedown'), { columns: 80, rows: 12, color: false });
+  assert.ok(paged.some((line) => line.startsWith(`>t${String(height).padStart(2, '0')}`)));
+});
+
+test('an error above the targets that is longer than its lines ends with a mark', () => {
+  const error = `inventory is not valid: ${'a very long reason '.repeat(20)}END`;
+  const s = go(putData(initialState(), { projects: [projectOf('broken', [], error)], sessions: [] }), 'enter');
+  const lines = view(s, { columns: 80, rows: 12, color: false });
+  checkLines(lines, { columns: 80, rows: 12, color: false });
+  assert.ok(lines[3].endsWith('\u2026'), lines[3]);
+  assert.ok(!lines.join('').includes('END'));
+  assert.ok(lines[4].startsWith(' NAME'));
+  // A short error has no mark.
+  const short = go(putData(initialState(), { projects: [projectOf('broken', [], 'not valid')], sessions: [] }), 'enter');
+  assert.equal(view(short, { columns: 80, rows: 12, color: false })[1], ' not valid');
+});
+
+test('help scrolls on its own: the screen of a target is where it was after help', () => {
+  const full = targetsOf(FULL);
+  const base = putData(initialState(), { projects: [projectOf('shop', full)], sessions: [], size: { columns: 80, rows: 10 } });
+  const target = go(base, 'enter', 'enter', 'j', 'j', 'j');
+  const size = { columns: 80, rows: 10, color: false };
+  const before = view(target, size);
+  const after = go(target, '?', 'j', 'j', 'esc');
+  assert.deepEqual(view(after, size), before);
+  assert.notDeepEqual(view(go(target, '?', 'j', 'j'), size), view(go(target, '?'), size));
+  assert.deepEqual(view(go(target, '?'), size), view(go(base, '?'), size));
 });
 
 test('a key clears the message of the main loop; putData keeps what it is not given', () => {

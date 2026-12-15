@@ -1,4 +1,5 @@
-import { tunnelRoute, validateInventory } from '../src/inventory.js';
+import { tunnelOf } from '../src/interactive/data.js';
+import { validateInventory } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 
 // Made-up inventories for the tests of the screens of the interactive mode. Every value that a screen must never show
@@ -6,11 +7,15 @@ import { KINDS } from '../src/kinds/index.js';
 
 export const MARK = 'SECRET-MARK';
 const M = (n) => `${MARK}-${n}`;
+// A review of a target, its policy a mark.
+const review = (n) => ({ reviewer: 'rev1', policy: M(n), accept: ['sure', 'likely'] });
 
-// One target of each kind with every field set; the fields that are shown with their value hold made-up values, every
-// other value a mark.
+// One target of each kind with every field of its key list set (two of elasticsearch, whose two kinds of auth exclude
+// each other, and three of mcp); the fields that are shown with their value hold made-up values, every other value a
+// mark, the commands of the secrets too.
 export const FULL = {
   reviewers: { rev1: { baseUrl: 'https://web1.example.com/v1', model: 'model1', keyEnv: 'REVIEW_KEY' } },
+  secrets: { PG_PASS: { command: ['/usr/local/bin/getpw', '--name', M(60)] }, REVIEW_KEY: { command: ['getkey', M(61)] } },
   ssh: [{
     name: 'web1',
     host: 'web1.example.com',
@@ -35,11 +40,15 @@ export const FULL = {
     },
     description: 'lab cluster',
     allow: ['get pods'],
+    block: ['delete pods'],
+    review: review(41),
   }],
   local: [{
     name: 'infra',
     cwd: '/srv/infra',
+    description: 'infra folder',
     allow: ['ls ...', 'cat ...'],
+    block: ['cat secret.txt'],
     protect: ['secret.txt'],
     paths: ['docs/**', 'notes'],
     programs: ['cat'],
@@ -48,21 +57,58 @@ export const FULL = {
   http: [{
     name: 'api',
     baseUrl: `https://web1.example.com:8443/${M(10)}`,
+    description: 'status api',
     auth: { headerName: `X-${M(12)}`, headerEnv: 'API_KEY' },
     allow: ['GET /status'],
-    tunnel: { host: 'bastion1', jumps: [`ssh ${M(13)}@bastion2`] },
+    block: ['GET /status/secret'],
+    review: review(42),
+    tunnel: {
+      host: 'bastion1', jumps: [`ssh ${M(13)}@bastion2`], identityFile: `/home/someone/${M(43)}`, options: [`User=${M(44)}`],
+    },
   }],
   command: [{
-    name: 'report', program: '/usr/local/bin/report', args: ['--x', M(14)], env: { CHILD_TOKEN: { fromEnv: 'REPORT_TOKEN' } }, allow: ['usage *'],
+    name: 'report',
+    program: '/usr/local/bin/report',
+    description: 'reports',
+    args: ['--x', M(14)],
+    env: { CHILD_TOKEN: { fromEnv: 'REPORT_TOKEN' } },
+    allow: ['usage *'],
+    block: ['usage --all'],
+    review: review(45),
   }],
   elasticsearch: [{
-    name: 'es1', url: `https://192.0.2.20:9200/${M(15)}`, apiKeyEnv: 'ES_KEY', allow: ['GET /_cat/indices'],
+    name: 'es1',
+    url: `https://192.0.2.20:9200/${M(15)}`,
+    description: 'search',
+    apiKeyEnv: 'ES_KEY',
+    allow: ['GET /_cat/indices'],
+    block: ['GET /_cat/indices/secret'],
+    review: review(46),
+  }, {
+    name: 'es2', url: 'https://192.0.2.27:9200', userEnv: 'ES_USER', passwordEnv: 'ES_PASS', allow: ['GET /_cat/indices'],
   }],
   rabbitmq: [{
-    name: 'mq1', url: `http://192.0.2.21:15672/${M(16)}`, userEnv: 'MQ_USER', passwordEnv: 'MQ_PASS', allow: ['GET /api/queues'],
+    name: 'mq1',
+    url: `http://192.0.2.21:15672/${M(16)}`,
+    description: 'queues',
+    userEnv: 'MQ_USER',
+    passwordEnv: 'MQ_PASS',
+    allow: ['GET /api/queues'],
+    block: ['GET /api/queues/secret'],
+    review: review(47),
   }],
   redis: [{
-    name: 'cache', host: '192.0.2.22', port: 6380, tls: true, db: 2, userEnv: 'R_USER', passwordEnv: 'R_PASS', allow: ['GET *'],
+    name: 'cache',
+    host: '192.0.2.22',
+    port: 6380,
+    tls: true,
+    db: 2,
+    userEnv: 'R_USER',
+    passwordEnv: 'R_PASS',
+    description: 'cache',
+    allow: ['GET *'],
+    block: ['GET secret*'],
+    review: review(48),
   }],
   postgres: [{
     name: 'pg',
@@ -74,7 +120,10 @@ export const FULL = {
     readOnly: false,
     tls: 'verify',
     caFile: '/etc/ssl/shop-ca.pem',
+    description: 'shop db',
     allow: ['select *'],
+    block: ['select * from secrets'],
+    review: review(49),
   }],
   mysql: [{
     name: 'my',
@@ -86,20 +135,46 @@ export const FULL = {
     readOnly: false,
     tls: 'require',
     client: 'mariadb',
+    description: 'billing db',
     allow: ['select *'],
+    block: ['select * from secrets'],
+    review: review(50),
   }],
   sqlite: [{
-    name: 'lite', file: '/srv/data/app.db', readOnly: false, allow: ['select *'],
+    name: 'lite',
+    file: '/srv/data/app.db',
+    readOnly: false,
+    description: 'app db',
+    allow: ['select *'],
+    block: ['select * from secrets'],
+    review: review(51),
   }],
   mongodb: [{
-    name: 'mongo', uriEnv: 'MONGO_URI', database: 'shop', writes: true, joins: true, allow: ['find orders'],
+    name: 'mongo',
+    uriEnv: 'MONGO_URI',
+    database: 'shop',
+    writes: true,
+    joins: true,
+    description: 'docs',
+    allow: ['find orders'],
+    block: ['find secrets'],
+    review: review(52),
   }],
   kafka: [{
-    name: 'events', bootstrap: '192.0.2.25:9092', clientConfig: `/home/someone/${M(17)}`, binDir: `/opt/${M(18)}/bin`, writes: true, allow: ['topics --list'],
+    name: 'events',
+    bootstrap: '192.0.2.25:9092',
+    clientConfig: `/home/someone/${M(17)}`,
+    binDir: `/opt/${M(18)}/bin`,
+    writes: true,
+    description: 'events',
+    allow: ['topics --list'],
+    block: ['topics --describe'],
+    review: review(53),
   }],
   mcp: [
     {
       name: 'jira',
+      description: 'tickets',
       command: ['/usr/local/bin/jira-mcp', '--token', M(19)],
       env: { JIRA_URL: `https://${M(20)}`, JIRA_TOKEN: { fromEnv: 'JIRA_TOKEN' } },
       allow: ['jira_get_issue', { tool: 'jira_add_comment', arguments: { issue_key: 'regex(SHOP-[0-9]+)' } }],
@@ -138,15 +213,12 @@ export const MINIMAL = {
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],
 };
 
-// The Targets of a valid inventory as readProjects of src/interactive/data.js gives them.
+// The Targets of a valid inventory as readProjects of src/interactive/data.js gives them, its tunnelOf too.
 export function targetsOf(raw) {
   const inventory = validateInventory(raw);
-  return KINDS.flatMap((kind) => inventory[kind.key].map((target) => {
-    const route = tunnelRoute(inventory, kind.key, target.name);
-    return {
-      kind: kind.key, name: target.name, target, raw: null, tunnel: route === null ? null : { host: route.host, jumps: route.jumps.length },
-    };
-  }));
+  return KINDS.flatMap((kind) => inventory[kind.key].map((target) => ({
+    kind: kind.key, name: target.name, target, raw: null, tunnel: tunnelOf(inventory, kind, target),
+  })));
 }
 
 // A Project as readProjects gives it.

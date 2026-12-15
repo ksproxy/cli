@@ -37,7 +37,8 @@ import { readLimitedFile } from '../trust.js';
 //       target    the target as validateInventory gave it, or null when the file is not valid
 //       raw       null, or the entry as the file has it when the file is JSON but not a valid inventory (at most
 //                 MAX_TARGETS of them; error then says why the file is not valid)
-//       tunnel    null, or { host, jumps }: the first server of its tunnel and the number of jumps
+//       tunnel    null, or { host, jumps, identityFile, options }: the first server of its tunnel, the number of jumps,
+//                 and the other fields of the route when they are given
 //   With last, the result of the call before, a file whose stamp did not change keeps its Project object, and when
 //   nothing changed last itself is given: the caller compares with ===.
 //
@@ -132,10 +133,11 @@ function rawTargets(file) {
   }))).slice(0, MAX_TARGETS);
 }
 
-// The first server of a target's tunnel and the number of its jumps, never the jumps themselves, or null.
-function tunnelOf(inventory, kind, target) {
+// The tunnel of a target, or null: the route of tunnelRoute with the number of its jumps in place of the jumps, never
+// the jumps themselves; its other fields, such as identityFile and options, as they are. The screen shows them as set.
+export function tunnelOf(inventory, kind, target) {
   const route = tunnelRoute(inventory, kind.key, target.name);
-  return route === null ? null : { host: route.host, jumps: route.jumps.length };
+  return route === null ? null : { ...route, jumps: route.jumps.length };
 }
 
 // One Project: previous, the Project of the same name of the last result, when the stamp of its file is the same.

@@ -11268,6 +11268,8 @@ flowchart TD
     R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null and tunnelOf"]
 ```
 
+`tunnelOf` is exported, so that the tests of the screens build their Targets as this file does. The screen of a target shows the first server and the number of jumps with their value, and each other field of the route that is set as `set` (`src/interactive/fields.js`).
+
 A file that cannot be read, is not JSON or is not a valid inventory stands in the list with its error, as in `ksproxy list`. A file that is JSON but not valid also gives its entries as they are (`raw`), so that a screen can name them; they are never validated, and `target` is null.
 
 ### rawTargets and tunnelOf
@@ -11284,7 +11286,7 @@ flowchart TD
     T1["tunnelOf of an inventory, a kind and a target"] --> T2["tunnelRoute of src/inventory.js"]
     T2 --> T3{"a route?"}
     T3 -->|"no"| T4["null"]
-    T3 -->|"yes"| T5["host, the first server, and jumps, the number of jumps: never the ssh commands of the jumps"]
+    T3 -->|"yes"| T5["the route with jumps as the number of jumps: never the ssh commands of the jumps.<br/>host, the first server, and the other fields when given, such as identityFile and options"]
 ```
 
 ### readLines, readBack, sameFile, statOf and stampOf
@@ -11605,6 +11607,8 @@ Every text of an inventory file, a session or a log is untrusted. A cell of a ro
 | columns of projects | `PROJECT` 11 to 32, `STATE` 26, `TARGETS` 16 to 30, `CALLS` 5 to 9, `LAST CALL` 9 | `CALLS` and `LAST CALL` are optional: they go when the row does not fit |
 | columns of targets | `NAME` 10 to 32, `KIND` 4 to 13, `STATE` 10, `ALLOW` 5, `BLOCK` 5, `LEADS TO` | the last one takes the rest of the line |
 
+A row of the targets is kept by its key, `rowKey`: the kind and the name of a target of a valid file or of a session. An entry of a file that is not valid adds its place (`rawKey`), as such entries can share a name or have none; so each row can be selected and opened. `state.target` holds the key of the row of the screen of one target. A key that changes nothing, such as up on the first row, gives the same state object.
+
 `OTHER_RULES` is the sentence of a target whose running session has other rules: `The running session has other rules. Stop and start the project to use these.` The actions are `{ type: 'start' | 'stop' | 'doctor', project }`, `{ type: 'reconnect', project, kind, target }` and `{ type: 'quit', key }`, the project as its name, null for the default. `reduce` asks nothing: the main loop asks, on the normal screen. `x` on a project of another terminal gives the stop action too, as `reduce` does not know which starts are of this screen; the main loop, which does, answers `Stop it with Ctrl-C in its terminal.` and puts that line in `message`.
 
 ### view, frame, titleLine and footerLine
@@ -11688,13 +11692,13 @@ flowchart TD
 flowchart TD
     R1["targetRows of the state and the key of a project"] --> R2{"the project in the list?"}
     R2 -->|"no"| R3["no rows"]
-    R2 -->|"yes"| R4["each target of its inventory, with the TargetView of the same kind and name by rowKey, else none"]
-    R4 --> R5["then the TargetViews of its session that the inventory does not have"]
-    S1["targetsScreen"] --> S2{"the project in the list?"}
+    R2 -->|"yes"| R4["each target of its inventory, with the TargetView of the same kind and name by rowKey, else none.<br/>Its key: rowKey, or rawKey with its place for an entry of a file that is not valid"]
+    R4 --> R5["then the TargetViews of its session that the inventory does not have, each kind and name once"]
+    S1["targetsScreen"] --> S2{"errorLines: the project in the list?"}
     S2 -->|"no"| S3["The inventory file of this project is no longer there."]
-    S2 -->|"yes, with an error"| S4["the error, wrapped, at most ERROR_LINES lines"]
+    S2 -->|"yes, with an error"| S4["the error, wrapped. Longer than ERROR_LINES lines: the first of them, the last ending with an ellipsis"]
     S2 -->|"yes, valid"| S5["no line"]
-    S3 --> S6["the header, then a row of each target around the selected one"]
+    S3 --> S6["the header, then a row of each target around the selected one, by its key"]
     S4 --> S6
     S5 --> S6
     S6 --> S7["NAME, a dash for none. KIND. STATE by stateCell. ALLOW and BLOCK by ruleCounts. LEADS TO by leadsTo"]
@@ -11707,7 +11711,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["targetLines: the row of state.target in targetRows"] --> T2{"a row?"}
+    T1["targetLines: the row of the key of state.target in targetRows, else the first of its kind and name"] --> T2{"a row?"}
     T2 -->|"no"| T3["This target is no longer in the inventory file."]
     T2 -->|"yes"| T4{"in the inventory?"}
     T4 -->|"no"| T5["This target runs in the session, and the inventory file no longer has it."]
@@ -11724,7 +11728,7 @@ flowchart TD
     T11 -->|"no"| T13["nothing more"]
     P1["pair of a name and a value"] --> P2["the name cut and padded to NAME_WIDTH, then the value cleaned and wrapped, its next lines under it"]
     N1["note: a text cleaned and wrapped after one space. indented: each text cleaned and wrapped after three spaces"]
-    S1["targetScreen and helpScreen: the lines of targetLines or helpLines"] --> S2["scrolled: from scroll on, never past the last full screen"]
+    S1["targetScreen and helpScreen: the lines of targetLines or helpLines"] --> S2["scrolled: from scroll, or helpScroll, on, never past the last full screen"]
     H1["helpLines: the keys of every screen, the keys of each one, and the mark of a said line"]
 ```
 
@@ -11762,7 +11766,7 @@ flowchart TD
     S8 -->|"no"| S10["the message. The keys of the log, each one naming what it turns to"]
 ```
 
-### initialState, putData, resolve, indexOfKey, projectKeys, targetKeys, keyOf, nameOf and rowKey
+### initialState, putData, resolve, indexOfKey, projectKeys, targetKeys, keyOf, nameOf, rowKey and rawKey
 
 ```mermaid
 flowchart TD
@@ -11780,6 +11784,7 @@ flowchart TD
     R5 --> R6
     K1["keyOf: the name of a project, default for null, which is never the name of a project. nameOf: back to null"]
     K2["rowKey: the kind and the name of a target as one text"]
+    K3["rawKey: kind, name and the place of an entry of a file that is not valid"]
     I1["initialState: the projects screen, no data, a size of 80 by 24, nothing selected, a log of every line, following"]
 ```
 
@@ -11809,7 +11814,7 @@ flowchart TD
     T1["typed of a key while a search is typed"] --> T2{"which key?"}
     T2 -->|"enter"| T3["the typed text is the search, none when empty, back 0"]
     T2 -->|"esc"| T4["the search stays as it was"]
-    T2 -->|"backspace"| T5["the last sign goes"]
+    T2 -->|"backspace"| T5["the last sign goes, nothing when there is none"]
     T2 -->|"one sign, or space"| T6{"under MAX_SEARCH signs?"}
     T6 -->|"yes"| T7["added"]
     T6 -->|"no"| T8["nothing"]
@@ -11817,42 +11822,52 @@ flowchart TD
     G1["logKey"] --> G2["f: refused calls only, or every line. A slash: a search is typed. a: every project or one, nothing for the log of no project. space: hold what is shown, or follow again"]
     O1["ownKey"] --> O2{"the projects screen, s, x or d, and a project?"}
     O2 -->|"yes"| O3["action start, stop or doctor of the selected project, null for the default"]
-    O2 -->|"no"| O4{"the targets screen, r, and a row with a name?"}
+    O2 -->|"no"| O4{"the targets screen, r, and selectedRow with a name?"}
     O4 -->|"yes"| O5["action reconnect of the project, the kind and the target"]
     O4 -->|"no"| O6["no action"]
 ```
 
-### visit, back, openLog, selectedProject, enter and withLog
+### visit, back, openLog, selectedProject, enter, selectedRow and withLog
 
 ```mermaid
 flowchart TD
-    V1["visit of a screen"] --> V2{"the screen in the trail?"}
-    V2 -->|"yes"| V3["the trail cut back to before it: going back and forth never makes it longer"]
-    V2 -->|"no"| V4["the screen of now put on the trail"]
+    V1["visit of a screen"] --> V5{"from help to another screen?"}
+    V5 -->|"yes"| V6["back from help first: help is never kept in the trail"]
+    V5 -->|"no"| V2{"the screen of now the one asked?"}
+    V6 --> V2
+    V2 -->|"yes: the screen under help"| V3["that screen, as it was"]
+    V2 -->|"no"| V4["the screen of now put on the trail. A screen opens only one after it, projects, targets, one target, log, or help: at most four in the trail"]
     B1["back"] --> B2["the last screen of the trail, nothing when it is empty"]
     O1["openLog"] --> O2{"the screen, or the screen under help, is the log?"}
     O2 -->|"yes"| O3["back to the log as it was"]
     O2 -->|"no"| O4["the log of selectedProject on the projects screen, else of state.project. all when there is none. Following, at its end"]
     E1["enter"] --> E2{"which screen?"}
     E2 -->|"projects, with a project"| E3["its targets, the first one selected"]
-    E2 -->|"targets, with a row"| E4["the screen of that target, from its top"]
+    E2 -->|"targets, with selectedRow"| E4["the screen of that target: its kind, name and key, from its top"]
     E2 -->|"any other"| E5["nothing"]
     W1["withLog: the state with some fields of the log changed"]
 ```
 
-### move, step, select, scrollLog and clamp
+### move, step, pageOf, bodyHeight, select, scrollLog and clamp
 
 ```mermaid
 flowchart TD
     M1["move of a key"] --> M2["step: up and k 1 back, down and j 1 on, pageup and pagedown a page, home and end to the first or the last"]
-    M2 --> M3["a page: rows minus 4 on a list under its header, rows minus 3 on a screen that scrolls, at the size of putData"]
+    M2 --> M3["pageOf, at the size of putData, never less than 1: rows minus 4 on the projects, minus the errorLines too on the targets, bodyHeight, rows minus 3, on a screen that scrolls"]
     M3 --> M4{"which screen?"}
     M4 -->|"projects or targets"| M5["select: the selected row moved within the list, kept by its key and place"]
     M4 -->|"log"| M6["scrollLog: back the other way"]
-    M4 -->|"one target or help"| M7["scroll, within the end of its lines at that size"]
-    S1["scrollLog of a number of lines"] --> S2["back within 0 and the lines of logRows minus the height of the body"]
-    S2 --> S3{"following, and a move back?"}
-    S3 -->|"yes"| S4["held: what is shown stays, new lines wait"]
+    M4 -->|"one target"| M7["scroll, within the end of its lines at that size"]
+    M4 -->|"help"| M8["helpScroll, its own: the target is where it was after help"]
+    M5 --> M9{"the row, back or scroll moved?"}
+    M6 --> M9
+    M7 --> M9
+    M8 --> M9
+    M9 -->|"no"| M10["the same state"]
+    M9 -->|"yes"| M11["a new state"]
+    S1["scrollLog of a number of lines"] --> S2["back within 0 and the lines of logRows minus bodyHeight"]
+    S2 --> S3{"back changed while it follows?"}
+    S3 -->|"yes: back grew"| S4["held: what is shown stays, new lines wait"]
     S3 -->|"no"| S5["held as it was: end goes to the end of what is held, space follows again"]
     C1["clamp: a value within a low and a high"]
 ```
@@ -11867,7 +11882,7 @@ Only the fields of the list are shown with their value; `EVERY_KIND` names the f
 
 | Kind | Shown with value |
 | --- | --- |
-| every kind | `name`, `description`, `maxOutputKiB`, `fileRoots`, `review.reviewer`, and the tunnel of `readProjects` as `tunnel.host`, its first server, and `tunnel.jumps`, the number of its jumps |
+| every kind | `name`, `description`, `maxOutputKiB`, `fileRoots`, `review.reviewer`, and the tunnel of `readProjects` as `tunnel.host`, its first server, and `tunnel.jumps`, the number of its jumps; its `identityFile` and `options` as `set` |
 | `ssh` | `host`, `jumps` as a number |
 | `kubernetes` | `proxyPort`, `manifestRoots`, `tunnel.host` and `tunnel.remote`, the host and port of the address |
 | `local` | `cwd`, `paths`, `programs`, `protect` |
@@ -11921,7 +11936,7 @@ flowchart TD
     O1["own: the value of a key of a table only when the table has it itself, so constructor finds nothing"]
 ```
 
-### leadsTo, hostPort, rulesOf, ruleText and warningsOf
+### leadsTo, hostPort, rulesOf, ruleText, warningsOf and warningLines
 
 ```mermaid
 flowchart TD
@@ -11937,7 +11952,7 @@ flowchart TD
     W2 -->|"yes"| W3["none"]
     W2 -->|"no"| W4{"worked out for this target object before?"}
     W4 -->|"yes"| W5["the same lines, from a WeakMap"]
-    W4 -->|"no"| W6["ruleWarnings of the kind, or allowWarnings of src/allowlist.js of allow for a kind without it"]
+    W4 -->|"no"| W6["warningLines of the kind and the target: ruleWarnings of the kind, or allowWarnings of src/allowlist.js of allow for a kind without it"]
     W6 --> W7["each as ksproxy check prints it: WARNING, the kind, the name in quotes and the warning"]
 ```
 

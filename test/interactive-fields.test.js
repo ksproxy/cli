@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { main } from '../src/cli.js';
 import {
-  EVERY_KIND, SET, SHOWN, fieldsOf, leadsTo, rulesOf, warningsOf,
+  EVERY_KIND, SET, SHOWN, fieldsOf, leadsTo, rulesOf, warningLines, warningsOf,
 } from '../src/interactive/fields.js';
 import { KINDS, cliName } from '../src/kinds/index.js';
 import {
@@ -25,34 +25,58 @@ const FULL_ROWS = {
   'kubernetes kube1': [
     'name=kube1', 'kubeconfig=set', 'proxyPort=18001', 'tunnel.host=bastion1', 'tunnel.localPort=set',
     'tunnel.remote=192.0.2.10:6443', 'tunnel.identityFile=set', 'tunnel.options=set', 'manifestRoots=/srv/manifests',
-    'description=lab cluster',
+    'description=lab cluster', 'review.reviewer=rev1', 'review.policy=set', 'review.accept=set',
   ],
   'local infra': [
-    'name=infra', 'cwd=/srv/infra', 'review.reviewer=rev1', 'review.policy=set', 'review.programs=set', 'protect=secret.txt',
-    'paths=docs/**, notes', 'programs=cat',
+    'name=infra', 'cwd=/srv/infra', 'description=infra folder', 'review.reviewer=rev1', 'review.policy=set', 'review.programs=set',
+    'protect=secret.txt', 'paths=docs/**, notes', 'programs=cat',
   ],
+  // The tunnel of readProjects: its first server and the number of jumps with their value, any other field as set.
   'http api': [
-    'name=api', 'baseUrl=https://web1.example.com:8443', 'auth.headerName=set', 'auth.headerEnv=API_KEY', 'tunnel.host=bastion1',
-    'tunnel.jumps=1',
+    'name=api', 'baseUrl=https://web1.example.com:8443', 'auth.headerName=set', 'auth.headerEnv=API_KEY', 'description=status api',
+    'review.reviewer=rev1', 'review.policy=set', 'review.accept=set', 'tunnel.host=bastion1', 'tunnel.jumps=1',
+    'tunnel.identityFile=set', 'tunnel.options=set',
   ],
-  'command report': ['name=report', 'program=/usr/local/bin/report', 'args=set', 'env.CHILD_TOKEN=REPORT_TOKEN'],
-  'elasticsearch es1': ['name=es1', 'baseUrl=https://192.0.2.20:9200', 'auth.apiKeyEnv=ES_KEY'],
-  'rabbitmq mq1': ['name=mq1', 'baseUrl=http://192.0.2.21:15672', 'auth.basicUserEnv=MQ_USER', 'auth.basicPasswordEnv=MQ_PASS'],
-  'redis cache': ['name=cache', 'host=192.0.2.22', 'port=6380', 'tls=true', 'db=2', 'userEnv=R_USER', 'passwordEnv=R_PASS'],
+  'command report': [
+    'name=report', 'program=/usr/local/bin/report', 'args=set', 'env.CHILD_TOKEN=REPORT_TOKEN', 'description=reports',
+    'review.reviewer=rev1', 'review.policy=set', 'review.accept=set',
+  ],
+  'elasticsearch es1': [
+    'name=es1', 'baseUrl=https://192.0.2.20:9200', 'auth.apiKeyEnv=ES_KEY', 'description=search', 'review.reviewer=rev1',
+    'review.policy=set', 'review.accept=set',
+  ],
+  'elasticsearch es2': ['name=es2', 'baseUrl=https://192.0.2.27:9200', 'auth.basicUserEnv=ES_USER', 'auth.basicPasswordEnv=ES_PASS'],
+  'rabbitmq mq1': [
+    'name=mq1', 'baseUrl=http://192.0.2.21:15672', 'auth.basicUserEnv=MQ_USER', 'auth.basicPasswordEnv=MQ_PASS', 'description=queues',
+    'review.reviewer=rev1', 'review.policy=set', 'review.accept=set',
+  ],
+  'redis cache': [
+    'name=cache', 'host=192.0.2.22', 'port=6380', 'tls=true', 'db=2', 'userEnv=R_USER', 'passwordEnv=R_PASS', 'description=cache',
+    'review.reviewer=rev1', 'review.policy=set', 'review.accept=set',
+  ],
   // tls verify is the default of a target with a caFile.
   'postgres pg': [
     'name=pg', 'host=192.0.2.23', 'port=5433', 'database=shop', 'user=reader', 'passwordEnv=PG_PASS', 'readOnly=false',
-    'caFile=/etc/ssl/shop-ca.pem',
+    'caFile=/etc/ssl/shop-ca.pem', 'description=shop db', 'review.reviewer=rev1', 'review.policy=set', 'review.accept=set',
   ],
   'mysql my': [
     'name=my', 'host=192.0.2.24', 'port=3307', 'database=billing', 'user=reader', 'passwordEnv=MY_PASS', 'readOnly=false',
-    'tls=require', 'client=mariadb',
+    'tls=require', 'client=mariadb', 'description=billing db', 'review.reviewer=rev1', 'review.policy=set', 'review.accept=set',
   ],
-  'sqlite lite': ['name=lite', 'file=/srv/data/app.db', 'readOnly=false'],
-  'mongodb mongo': ['name=mongo', 'uriEnv=MONGO_URI', 'database=shop', 'writes=true', 'joins=true'],
-  'kafka events': ['name=events', 'bootstrap=192.0.2.25:9092', 'clientConfig=set', 'binDir=set', 'writes=true'],
+  'sqlite lite': [
+    'name=lite', 'file=/srv/data/app.db', 'readOnly=false', 'description=app db', 'review.reviewer=rev1', 'review.policy=set',
+    'review.accept=set',
+  ],
+  'mongodb mongo': [
+    'name=mongo', 'uriEnv=MONGO_URI', 'database=shop', 'writes=true', 'joins=true', 'description=docs', 'review.reviewer=rev1',
+    'review.policy=set', 'review.accept=set',
+  ],
+  'kafka events': [
+    'name=events', 'bootstrap=192.0.2.25:9092', 'clientConfig=set', 'binDir=set', 'writes=true', 'description=events',
+    'review.reviewer=rev1', 'review.policy=set', 'review.accept=set',
+  ],
   'mcp jira': [
-    'name=jira', 'arguments=set', 'timeoutSeconds=set', 'command=/usr/local/bin/jira-mcp', 'env.JIRA_URL=set',
+    'name=jira', 'description=tickets', 'arguments=set', 'timeoutSeconds=set', 'command=/usr/local/bin/jira-mcp', 'env.JIRA_URL=set',
     'env.JIRA_TOKEN=JIRA_TOKEN',
   ],
   'mcp remote': ['name=remote', 'url=https://web1.example.com:9443', 'login=set', 'tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER'],
@@ -190,6 +214,7 @@ test('where each target leads: host, folder, program or address, never a path or
     'http api': 'https://web1.example.com:8443 through bastion1',
     'command report': '/usr/local/bin/report',
     'elasticsearch es1': 'https://192.0.2.20:9200',
+    'elasticsearch es2': 'https://192.0.2.27:9200',
     'rabbitmq mq1': 'http://192.0.2.21:15672',
     'redis cache': '192.0.2.22:6380',
     'postgres pg': '192.0.2.23:5433',
@@ -245,14 +270,9 @@ test('the warnings of a target are the lines of ksproxy check', async () => {
   const item = byName(items, 'ssh', 'web1');
   assert.equal(warningsOf(item), warningsOf({ ...item }));
   assert.equal(SET, 'set');
-  // A kind without ruleWarnings of its own has those of its allow rules, as in check.
-  const ssh = KINDS.find((kind) => kind.key === 'ssh');
-  const own = Object.getOwnPropertyDescriptor(ssh, 'ruleWarnings');
-  delete ssh.ruleWarnings;
-  try {
-    const [fresh] = targetsOf({ ssh: raw.ssh });
-    assert.deepEqual(warningsOf(fresh), ['WARNING: ssh "web1": allow[1]: this pattern can be very slow on some inputs']);
-  } finally {
-    Object.defineProperty(ssh, 'ruleWarnings', own);
-  }
+  // A kind without ruleWarnings of its own has those of its allow rules, as in check: a copy of the kind without it.
+  const { ruleWarnings, ...ssh } = KINDS.find((kind) => kind.key === 'ssh');
+  assert.equal(typeof ruleWarnings, 'function');
+  assert.deepEqual(warningLines(ssh, item.target), ['WARNING: ssh "web1": allow[1]: this pattern can be very slow on some inputs']);
+  assert.deepEqual(warningLines(KINDS.find((kind) => kind.key === 'ssh'), item.target), warningsOf(item));
 });
