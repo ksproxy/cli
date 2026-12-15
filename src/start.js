@@ -1811,8 +1811,9 @@ export async function start(options, startEnv = process.env, host = {}) {
       // A record made down after the first write is written now.
       if (stale) writeSessionFiles({ kinds: [] });
       // The refusals kept from the open, taken as the session goes live: each is written to the log now, so that a stop
-      // during the wait above does not lose it, and its DOWN line is shown after the last lines. A refusal that comes
-      // later shows its own DOWN line at once (onRefused).
+      // during the wait above does not lose it, and its DOWN line is shown after the last lines, which a reconnect waits
+      // for too. A refusal that comes later shows its own DOWN line at once (onRefused). lastLines reads keptDowns in a
+      // later microtask, so it is set by then.
       const keptDowns = open.filter(({ refusal }) => refusal.reason !== null).map(({ refusal }) => record({
         event: 'target_down', kind: refusal.kind, target: refusal.name, message: refusal.reason,
       }));
