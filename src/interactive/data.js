@@ -6,7 +6,7 @@ import { NAME_RE, isObject } from '../checks.js';
 import { loadInventory, tunnelRoute } from '../inventory.js';
 import { KINDS, kindByKey } from '../kinds/index.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../kinds/shared.js';
-import { isCall, selectionOf } from '../log-read.js';
+import { isCall, lineSubjects } from '../log-read.js';
 import {
   auditLogPath, controlSocketPath, initCommand, inventoryPath, sessionDir, withProject,
 } from '../paths.js';
@@ -53,16 +53,20 @@ import { readLimitedFile } from '../trust.js';
 //               more the file has:
 //       { kind, name, state, reason, otherRules }
 //       state     up, down, connecting or skipped; reason, the text of a down or skipped state, or null
-//       otherRules  true when the running session has other allow or block rules than the valid file has
+//       otherRules  true when the running session has other allow or block rules than the file: also when the file
+//                   no longer has that target or is not valid; false for a skipped target, which runs no rules
 //     calls     the calls since the last session_start of the log, each once; lastCall, the ts of the last, or null
 //
-// followLogs(projects, onEntry, { intervalMs }) reads the log of each Project once, then follows it every 0.5
+// followLogs(projects, onEntry, { intervalMs, onError }) reads the log of each Project once, then follows it every 0.5
 // seconds. It gives { of(name), all(), add(project), stop() }:
 //   of        a copy of the Items kept for one project, its last KEPT_ENTRIES
 //   all       the Items of every project, by time
-//   add       follows one more Project; stop ends every follower, and nothing is followed after it
+//   add       follows one more Project; stop ends every follower, and nothing is followed, kept or given after it
 //   Item: { project, entry, time }: the project's name, the entry as the log has it, and its time in ms (the time of
-//   the Item before it when the entry has none). onEntry gets each Item that comes after the first read.
+//   the Item before it when the entry has none). onEntry gets each Item that comes after the first read. An error that
+//   onEntry throws goes to onError; without one it is thrown again outside the follower, as an uncaught error.
+//
+// Of a log file at most the last MAX_READ_BYTES are read at a time; the lines before them are left out.
 
 // The most targets kept of one session file, and of one inventory file that is not valid.
 export const MAX_TARGETS = 1000;
@@ -71,6 +75,8 @@ export const KEPT_ENTRIES = 2000;
 // How long the control socket may take to answer, and how often a log is read again, in ms.
 export const CONTROL_WAIT_MS = 1000;
 export const FOLLOW_MS = 500;
+// The most bytes read of one log file at a time: rotation keeps a log at 5 MiB.
+export const MAX_READ_BYTES = 8 * 1024 * 1024;
 // The words of a session.
 export const WORDS = Object.freeze({
   here: 'running here',
@@ -164,8 +170,10 @@ export function readProjects(env, last = null) {
 }
 
 // The entries of the lines of a file that end in a newline, from the byte from up to the size that fstat gives:
-// { dev, ino, size, end, entries }, end the byte after the last whole line. An entry is a line that is a JSON object.
-// null when the file cannot be opened or is no regular file; it is opened without waiting, so a pipe never blocks.
+// { dev, ino, size, end, cut, entries }, end the byte after the last whole line. An entry is a line that is a JSON
+// object. At most the last MAX_READ_BYTES are read: cut says that bytes after from were left out, and the line that
+// the cut falls in is left out too. null when the file cannot be opened, is no regular file or cannot be read; it is
+// opened without waiting, so a pipe never blocks.
 function readLines(file, from) {
   let fd;
   try {
@@ -176,11 +184,14 @@ function readLines(file, from) {
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) return null;
-    const buffer = Buffer.alloc(Math.max(0, st.size - from));
-    const read = fs.readSync(fd, buffer, 0, buffer.length, from);
-    const whole = buffer.subarray(0, read).lastIndexOf(10) + 1;
+    const start = Math.max(from, st.size - MAX_READ_BYTES);
+    const buffer = Buffer.alloc(Math.max(0, st.size - start));
+    const read = buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, start));
+    const cut = start > from;
+    const first = cut ? read.indexOf(10) + 1 : 0;
+    const whole = read.lastIndexOf(10) + 1;
     const entries = [];
-    for (const line of buffer.subarray(0, whole).toString('utf8').split('\n')) {
+    for (const line of read.subarray(first, whole).toString('utf8').split('\n')) {
       try {
         const entry = JSON.parse(line);
         if (isObject(entry)) entries.push(entry);
@@ -189,20 +200,27 @@ function readLines(file, from) {
       }
     }
     return {
-      dev: st.dev, ino: st.ino, size: st.size, end: from + whole, entries,
+      dev: st.dev, ino: st.ino, size: st.size, end: start + whole, cut, entries,
     };
+  } catch {
+    // an error of the system while the file is read: as a file that cannot be opened
   } finally {
     fs.closeSync(fd);
   }
+  return null;
 }
+
+// Whether two reads, or a read and a stat, are of the same file: the same device and inode.
+const sameFile = (a, b) => a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
 
 // The time of an entry in ms: its ts when that is a text, else NaN, as for a ts that is no time.
 const timeOf = (entry) => (typeof entry.ts === 'string' ? Date.parse(entry.ts) : Number.NaN);
 
-// What the log says since its last session_start: marker, the last of OPENING, READY, CLOSING and CLOSED; the calls
-// and the ts of the last; and for each target, by KIND LABEL:NAME, what its lines say (see targetLine).
+// What the log says since its last session_start: marker, the last of OPENING, READY, CLOSING and CLOSED; pid, the
+// pid of that session_start, null after CLOSED; the calls and the ts of the last; for each target, by KIND LABEL:NAME,
+// what its lines say (see targetLine); and attempt, the targets of the last run of OPENING lines (see attemptLine).
 const freshTally = () => ({
-  marker: null, calls: 0, lastCall: null, targets: new Map(),
+  marker: null, pid: null, calls: 0, lastCall: null, targets: new Map(), attempt: new Map(),
 });
 
 // The lines of a target: last, the state and reason of its last line; reconnectAt, the time of its last
@@ -220,30 +238,53 @@ function targetLine(tally, entry, state) {
   tally.targets.set(key, { last: seen, reconnectAt, after: reconnectAt === null ? null : seen });
 }
 
+// The targets of a start that opens, by KIND LABEL:NAME: true once its last line since its OPENING is SKIPPED. A start
+// writes the OPENING of each target, then its SKIPPED, or UP or the WARN that replaced UP; an OPENING after a READY,
+// CLOSING or CLOSED, or after none, begins a new attempt.
+function attemptLine(tally, entry, key) {
+  if (entry.event === 'target_opening') {
+    if (tally.marker !== 'target_opening') tally.attempt = new Map();
+    tally.attempt.set(key, false);
+  } else if (tally.attempt.has(key)) {
+    tally.attempt.set(key, entry.event === 'target_skipped');
+  }
+}
+
+// Whether the start of the last OPENING lines ended without READY: every target it opened was SKIPPED. start then says
+// nothing could be opened, and writes no CLOSING and no CLOSED.
+const attemptEnded = (tally) => tally.attempt.size > 0 && [...tally.attempt.values()].every(Boolean);
+
 // One entry of the log into the tally: a session_start begins it again.
 function feed(tally, entry) {
   const { event } = entry;
-  if (event === 'session_start') Object.assign(tally, freshTally());
+  if (event === 'session_start') Object.assign(tally, freshTally(), { pid: entry.pid });
+  const about = typeof entry.kind === 'string' && typeof entry.target === 'string';
+  if (about) attemptLine(tally, entry, `${entry.kind}:${entry.target}`);
   if (MARKERS.has(event)) tally.marker = event;
+  if (event === 'session_end') tally.pid = null;
   if (isCall(entry)) {
     tally.calls += 1;
     tally.lastCall = typeof entry.ts === 'string' ? clip(entry.ts, MAX_NAME) : null;
   }
   const state = LINE_STATES.get(event);
-  const about = typeof entry.kind === 'string' && typeof entry.target === 'string';
   if (state !== undefined && about) targetLine(tally, entry, state);
 }
 
 // The entries of the current log file, then those of each older file, newest first, put before them while enough
-// gives false for the entries so far: { current, entries }, current what readLines gave for the current file.
+// gives false for the entries so far: { current, entries }, current what readLines gave for the current file. A file
+// that was cut ends it, as the lines before it are not all there; an older file that is the current one under its new
+// name, renamed after the current file was read, is not read twice.
 function readBack(file, enough) {
   const current = readLines(file, 0);
   const dir = path.dirname(file);
   let entries = current === null ? [] : current.entries;
+  let cut = current !== null && current.cut;
   for (const name of rotatedLogs(dir)) {
-    if (enough(entries)) break;
+    if (cut || enough(entries)) break;
     const older = readLines(path.join(dir, name), 0);
-    entries = [...(older === null ? [] : older.entries), ...entries];
+    if (older === null || sameFile(older, current)) continue;
+    entries = [...older.entries, ...entries];
+    ({ cut } = older);
   }
   return { current, entries };
 }
@@ -273,7 +314,9 @@ function scanLog(file, previous) {
   const more = readLines(file, previous.offset);
   if (more === null && previous.ino === null) return previous;
   if (more !== null && more.dev === previous.dev && more.ino === previous.ino && more.size >= previous.offset) {
-    const tally = { ...previous.tally, targets: new Map(previous.tally.targets) };
+    const tally = {
+      ...previous.tally, targets: new Map(previous.tally.targets), attempt: new Map(previous.tally.attempt),
+    };
     for (const entry of more.entries) feed(tally, entry);
     return {
       dev: more.dev, ino: more.ino, offset: more.end, tally,
@@ -300,14 +343,14 @@ const goodRecord = (record) => isObject(record) && kindByKey(record.kind) !== un
 // What the file says of one target: key, by the label of its kind as the log names it; its state and reason; rules,
 // the text of rulesOf, or null for a selected target without a record, which is skipped.
 function subjectOf(item) {
-  const { kind, name } = item.record ?? item.skipped;
+  const { kind, name } = item.target ?? item.skipped;
   const key = `${kindByKey(kind).label}:${name}`;
-  if (item.record === undefined) {
+  if (item.target === undefined) {
     return {
       key, kind, name, state: 'skipped', reason: null, rules: null,
     };
   }
-  const { record } = item;
+  const { target: record } = item;
   return {
     key,
     kind,
@@ -318,22 +361,11 @@ function subjectOf(item) {
   };
 }
 
-// The targets of a session file, as status orders them (lineSubjects of src/log-read.js), from values that are never
-// trusted: the records that goodRecord keeps, the first of a kind and name; with a valid selection its order first,
-// a selected target without a record as skipped, then the records it does not name. At most MAX_TARGETS, and more,
-// the number of the others.
+// The targets of a session file in the order of status: lineSubjects of src/log-read.js, given only the records that
+// goodRecord keeps, as values of the file are never trusted. At most MAX_TARGETS, and more, the number of the others.
 function subjectsOf(session) {
-  const records = new Map();
-  for (const record of Array.isArray(session.targets) ? session.targets : []) {
-    const key = goodRecord(record) ? `${record.kind}:${record.name}` : null;
-    if (key !== null && !records.has(key)) records.set(key, record);
-  }
-  const named = (selectionOf(session) ?? []).map((entry) => {
-    const record = records.get(`${entry.kind}:${entry.name}`);
-    return record === undefined ? { skipped: entry } : { record };
-  });
-  const used = new Set(named.map((item) => item.record));
-  const all = [...named, ...[...records.values()].filter((record) => !used.has(record)).map((record) => ({ record }))];
+  const targets = Array.isArray(session.targets) ? session.targets.filter(goodRecord) : [];
+  const all = lineSubjects({ selected: session.selected, targets });
   return { list: all.slice(0, MAX_TARGETS).map(subjectOf), more: Math.max(0, all.length - MAX_TARGETS) };
 }
 
@@ -370,7 +402,8 @@ function stateOf(subject, tally, fileTime) {
 }
 
 // The TargetViews of a session file, each with otherRules against the target of the same kind and name of the valid
-// inventory file.
+// inventory file: a record that such a file does not have, or any record when the file is not valid, runs with other
+// rules than the file has.
 function targetsOf(file, tally, project) {
   const valid = project.targets.filter((t) => t.target !== null);
   const inFile = new Map(valid.map((t) => [`${t.kind}:${t.name}`, t.target]));
@@ -380,7 +413,7 @@ function targetsOf(file, tally, project) {
       kind: subject.kind,
       name: subject.name,
       ...stateOf(subject, tally, file.mtimeMs),
-      otherRules: subject.rules !== null && target !== undefined && rulesOf(target) !== subject.rules,
+      otherRules: subject.rules !== null && (target === undefined || rulesOf(target) !== subject.rules),
     };
   });
 }
@@ -412,19 +445,22 @@ function controlAnswers(own, waitMs) {
 
 // The word of a session: running here for a project of this screen; for a session that runs, closing after a CLOSING
 // line, else running elsewhere when its control socket answers, else running, takes no requests. A session file that
-// does not run is stopped. Without a session file the log tells: opening elsewhere after an OPENING line, closing
-// after a CLOSING line, else stopped.
+// does not run is stopped. Without a session file the log tells: opening elsewhere after an OPENING line, unless every
+// target of that start was SKIPPED; closing after a CLOSING line, unless the pid of its READY is no process; else
+// stopped.
 async function wordOf(project, {
-  here, runs, file, marker, own, waitMs,
+  here, runs, file, tally, own, waitMs,
 }) {
+  const { marker } = tally;
   if (here.has(project.name)) return WORDS.here;
   if (runs) {
     if (marker === 'session_closing') return WORDS.closing;
     return (await controlAnswers(own, waitMs)) ? WORDS.elsewhere : WORDS.noRequests;
   }
   if (file !== null) return WORDS.stopped;
-  if (marker === 'target_opening') return WORDS.opening;
-  return marker === 'session_closing' ? WORDS.closing : WORDS.stopped;
+  if (marker === 'target_opening') return attemptEnded(tally) ? WORDS.stopped : WORDS.opening;
+  if (marker !== 'session_closing') return WORDS.stopped;
+  return tally.pid === null || pidAlive(tally.pid) ? WORDS.closing : WORDS.stopped;
 }
 
 export async function sessionView(env, project, { here = new Set(), last = null, waitMs = CONTROL_WAIT_MS } = {}) {
@@ -436,7 +472,7 @@ export async function sessionView(env, project, { here = new Set(), last = null,
   // after its file is removed, so such a file is left over, and its pid may be that of another process now.
   const runs = file !== null && pidAlive(file.pid) && log.tally.marker !== 'session_end';
   const word = await wordOf(project, {
-    here, runs, file, marker: log.tally.marker, own, waitMs,
+    here, runs, file, tally: log.tally, own, waitMs,
   });
   const shown = runs ? {
     pid: file.pid,
@@ -455,13 +491,14 @@ export async function sessionView(env, project, { here = new Set(), last = null,
 
 // The first read of a log: the current file up to the last whole line of the size that it had, then older files,
 // newest first, while fewer than KEPT_ENTRIES were read. A call_start whose end was read is left out, as ksproxy log
-// leaves it out. { entries, end }: the last KEPT_ENTRIES, and where the follower starts.
+// leaves it out. { entries, end }: the last KEPT_ENTRIES, and where the follower starts: 0 when the file at the path
+// is no longer the one that was read, as when it was renamed since.
 function firstRead(file) {
   const { current, entries } = readBack(file, (read) => read.length >= KEPT_ENTRIES);
   const ends = entries.filter((entry) => isCall(entry) && typeof entry.callId === 'string');
   const ended = new Set(ends.map((entry) => entry.callId));
   const rows = entries.filter((entry) => entry.event !== 'call_start' || !ended.has(entry.callId));
-  return { entries: rows.slice(-KEPT_ENTRIES), end: current === null ? 0 : current.end };
+  return { entries: rows.slice(-KEPT_ENTRIES), end: sameFile(current, statOf(file)) ? current.end : 0 };
 }
 
 // Keeps one entry at the end of the list of its project, as an Item, and gives it: the call_start of a call whose end
@@ -481,7 +518,13 @@ function keep(list, project, entry) {
   return item;
 }
 
-export function followLogs(projects, onEntry, { intervalMs = FOLLOW_MS } = {}) {
+// What followLogs does by default with an error of onEntry: it throws it again outside the follower, which would
+// swallow it, so that the process sees it as any error of the screen.
+const throwLater = (err) => queueMicrotask(() => {
+  throw err;
+});
+
+export function followLogs(projects, onEntry, { intervalMs = FOLLOW_MS, onError = throwLater } = {}) {
   const lists = new Map();
   const followers = [];
   let stopped = false;
@@ -491,9 +534,16 @@ export function followLogs(projects, onEntry, { intervalMs = FOLLOW_MS } = {}) {
     lists.set(project.name, list);
     const first = firstRead(project.logFile);
     for (const entry of first.entries) keep(list, project.name, entry);
-    // The follower starts where the first read ended, so no line is given twice. It gives what each line parses to.
+    // The follower starts where the first read ended, so no line is given twice. It gives what each line parses to, and
+    // also during its stop, when it reads a last time: what comes once stop was asked is dropped.
     followers.push(startFollower(project.logFile, (entry) => {
-      if (isObject(entry)) onEntry(keep(list, project.name, entry));
+      if (stopped || !isObject(entry)) return;
+      const item = keep(list, project.name, entry);
+      try {
+        onEntry(item);
+      } catch (err) {
+        onError(err);
+      }
     }, first.end, intervalMs));
   };
   for (const project of projects) add(project);
