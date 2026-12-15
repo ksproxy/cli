@@ -12,17 +12,28 @@ function serverArgs(binPath, project, everyProject) {
   return [...NODE_FLAGS, binPath, 'mcp', ...(everyProject ? ['--all-projects'] : one)];
 }
 
-export function mcpConfig(nodePath, binPath, project = null) {
-  return { mcpServers: { 'ksproxy': { command: nodePath, args: serverArgs(binPath, project, false) } } };
+export function mcpConfig(nodePath, binPath, project = null, everyProject = false) {
+  return { mcpServers: { 'ksproxy': { command: nodePath, args: serverArgs(binPath, project, everyProject) } } };
 }
 
-// The line of start that adds the MCP server to Claude Code: of its project, with the words of mcpConfig, or with
-// everyProject the one entry for every project. That one is added at user scope, so that it serves in any folder.
-export function claudeCodeLine(nodePath, binPath, { project = null, everyProject = false } = {}) {
-  const words = [nodePath, ...serverArgs(binPath, project, everyProject)].join(' ');
-  return everyProject
-    ? `Claude Code, one entry for every project: claude mcp add -s user ksproxy -- ${words}`
-    : `Claude Code: claude mcp add ksproxy -- ${words}`;
+// A word for the shell: as it is when it has only safe signs, else in single quotes, a single quote inside written as '\''.
+export function shellWord(word) {
+  return /^[A-Za-z0-9_\-./:@%+=,]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+// The command that adds the MCP server to Claude Code: of one project, with the words of mcpConfig, or with everyProject
+// the one entry for every project. That one is added at user scope, so that it serves in any folder. Each word is
+// quoted for the shell. This is the one line of ksproxy mcp-template claude.
+export function claudeCommand(nodePath, binPath, { project = null, everyProject = false } = {}) {
+  const words = [nodePath, ...serverArgs(binPath, project, everyProject)].map(shellWord).join(' ');
+  return `claude mcp add ${everyProject ? '-s user ' : ''}ksproxy -- ${words}`;
+}
+
+// The hint at the end of start: the command that prints the line for the agent, for one project (null is the default
+// one) or, with everyProject, for every project.
+export function connectHint({ project = null, everyProject = false } = {}) {
+  const flag = everyProject ? ' --all-projects' : project === null ? '' : ` --project ${project}`;
+  return `Connect your agent (once): ksproxy mcp-template claude${flag}`;
 }
 
 // One line under the section of a target whose output limit is not the default, else none.

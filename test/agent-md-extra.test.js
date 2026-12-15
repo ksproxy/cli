@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentMdText, claudeCodeLine, mcpConfig } from '../src/agent-md.js';
+import { agentMdText, claudeCommand, connectHint, mcpConfig, shellWord } from '../src/agent-md.js';
 
 test('mcpConfig names the node binary, the flag that turns the inspector signal off, and the bin script', () => {
   assert.deepEqual(mcpConfig('/usr/bin/node', '/x/bin/ksproxy.js'), {
@@ -8,18 +8,34 @@ test('mcpConfig names the node binary, the flag that turns the inspector signal 
   });
 });
 
-test('claudeCodeLine gives the line for the default, for a project and for every project, with the words of mcpConfig', () => {
+test('claudeCommand gives the line for the default, for a project and for every project, with the words of mcpConfig', () => {
   const [node, bin] = ['/usr/bin/node', '/x/bin/ksproxy.js'];
-  assert.equal(claudeCodeLine(node, bin), `Claude Code: claude mcp add ksproxy -- ${node} --disable-sigusr1 ${bin} mcp`);
-  assert.equal(claudeCodeLine(node, bin, { project: 'shop' }), `Claude Code: claude mcp add ksproxy -- ${node} --disable-sigusr1 ${bin} mcp --project shop`);
+  assert.equal(claudeCommand(node, bin), `claude mcp add ksproxy -- ${node} --disable-sigusr1 ${bin} mcp`);
+  assert.equal(claudeCommand(node, bin, { project: 'shop' }), `claude mcp add ksproxy -- ${node} --disable-sigusr1 ${bin} mcp --project shop`);
   assert.equal(
-    claudeCodeLine(node, bin, { everyProject: true }),
-    `Claude Code, one entry for every project: claude mcp add -s user ksproxy -- ${node} --disable-sigusr1 ${bin} mcp --all-projects`,
+    claudeCommand(node, bin, { everyProject: true }),
+    `claude mcp add -s user ksproxy -- ${node} --disable-sigusr1 ${bin} mcp --all-projects`,
   );
   for (const project of [null, 'shop']) {
     const { command, args } = mcpConfig(node, bin, project).mcpServers.ksproxy;
-    assert.ok(claudeCodeLine(node, bin, { project }).endsWith(` -- ${[command, ...args].join(' ')}`));
+    assert.ok(claudeCommand(node, bin, { project }).endsWith(` -- ${[command, ...args].join(' ')}`));
   }
+  assert.deepEqual(mcpConfig(node, bin, null, true).mcpServers.ksproxy.args, ['--disable-sigusr1', bin, 'mcp', '--all-projects']);
+});
+
+test('shellWord leaves safe words and quotes the others with single quotes', () => {
+  for (const word of ['/usr/bin/node', 'a_b-c.d/e:f@g%h+i=j,k', '--project']) assert.equal(shellWord(word), word);
+  assert.equal(shellWord('/my dir/node'), "'/my dir/node'");
+  assert.equal(shellWord("/it's here/node"), "'/it'\\''s here/node'");
+  assert.equal(shellWord('a$b'), "'a$b'");
+  assert.equal(shellWord(''), "''");
+  assert.equal(claudeCommand('/my dir/node', '/x/bin/ksproxy.js'), "claude mcp add ksproxy -- '/my dir/node' --disable-sigusr1 /x/bin/ksproxy.js mcp");
+});
+
+test('connectHint names the command for the default project, a project and every project', () => {
+  assert.equal(connectHint(), 'Connect your agent (once): ksproxy mcp-template claude');
+  assert.equal(connectHint({ project: 'shop' }), 'Connect your agent (once): ksproxy mcp-template claude --project shop');
+  assert.equal(connectHint({ everyProject: true }), 'Connect your agent (once): ksproxy mcp-template claude --all-projects');
 });
 
 test('targets without a description get a plain heading', () => {
