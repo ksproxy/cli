@@ -593,6 +593,14 @@ test('startMany: one login at a time, each named PROJECT/TARGET, and the opener 
   const loggedAt = writes.map((text, i) => (/logged in\n$/.test(text) ? i : -1)).filter((i) => i >= 0);
   assert.equal(addressAt.length, 2);
   assert.ok(addressAt[1] > loggedAt[0], 'the second address is written after the first login ended');
+  // Each line that a login says is one write, without the prefix of its project, which its name column names: 15 wide,
+  // shop/cloudflare, then no status and no duration.
+  for (const name of ['shop/cloudflare', 'ops/cloudflare ']) {
+    for (const said of [SAY_OPEN, SAY_WAIT, 'logged in']) {
+      const whole = new RegExp(`^\\d\\d:\\d\\d:\\d\\d  mcp   ${name} {20}${said}\\n$`);
+      assert.equal(writes.filter((text) => whole.test(text)).length, 1, `${name} ${said}`);
+    }
+  }
   assert.equal((await w.item('shop/cloudflare')).url, w.mcp.url);
   assert.equal((await w.item('ops/cloudflare')).url, w.mcp.url);
   assert.equal(await w.item('default/cloudflare'), undefined);

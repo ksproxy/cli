@@ -1544,6 +1544,43 @@ test('--all-projects: Ctrl-C while one project still opens ends every project wi
   assert.equal(listenerTotal(run.proc), 0);
 });
 
+test('the name column is as wide as the longest chosen target of the projects that start, not of one that runs, is left out or is not chosen', async () => {
+  const w = await world({ withVault: false });
+  // Each project has a local target with a name of 20 characters beside web1 and infra.
+  const long = 'a-name-of-20-letters';
+  for (const who of ['shop', 'ops']) {
+    const { ssh, local } = inventoryOf(w, who, false);
+    writeInventory(w, who, { ssh, local: [...local, { ...local[0], name: long }] });
+  }
+  // The width that every log line of a run has, from the place of the status: 18 characters stand beside the name.
+  const widthOf = async (args, host) => {
+    const run = startRun(args, w, host);
+    await waitFor(() => / READY /.test(run.proc.stdout.text), 20000, 'the READY line');
+    run.proc.emit('SIGINT');
+    assert.equal(await run.done, 0);
+    const lines = logLines(run.proc.stdout.text + run.proc.stderr.text);
+    assert.ok(lines.length >= 5, lines.join('\n'));
+    const widths = new Set(lines.map((line) => line.search(/ (?:OPENING|UP|WARN|READY|CLOSING|CLOSED)(?: |$)/) + 1 - 18));
+    assert.equal(widths.size, 1, lines.join('\n'));
+    return [...widths][0];
+  };
+  const [port] = await freePorts(1);
+  newToken(w.env);
+  const listen = ['--listen', `127.0.0.1:${port}`];
+  assert.equal(await widthOf(['--project', 'shop,ops', '--all']), `shop/${long}`.length);
+  // One project with --listen: kind flags choose the names, without the project.
+  assert.equal(await widthOf(['--project', 'ops', '--local', long, ...listen]), long.length);
+  assert.equal(await widthOf(['--project', 'ops', '--ssh', 'web1', ...listen]), 10);
+  // One project without it: start sets the names itself.
+  assert.equal(await widthOf(['--project', 'ops', '--local', long]), long.length);
+  assert.equal(await widthOf(['--project', 'ops', '--ssh', 'web1']), 10);
+  // The picker: default/web1 is left out as nothing is picked, and web1 alone is picked of ops and of shop.
+  assert.equal(await widthOf(['--all-projects'], picking([[], [0], [0], [0], [0]])), 10);
+  // A project that runs already does not count, with --all: only default/web1 is left.
+  for (const who of ['shop', 'ops']) runningElsewhere(w, who);
+  assert.equal(await widthOf(['--all-projects', '--all']), 'default/web1'.length);
+});
+
 test('a line of startMany itself that cannot be written stops every session: output closed, exit 1', async () => {
   const w = await world({ withVault: false });
   const [port] = await freePorts(1);
