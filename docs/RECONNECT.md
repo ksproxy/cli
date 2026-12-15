@@ -33,6 +33,8 @@ mcp cloudflare UP
 
 A target whose server was down needs only `ksproxy reconnect`, once the server is back. See [Where the credential comes from](#where-the-credential-comes-from).
 
+The command works for a port for yourself too (a `portforward` entry with a `localPort`): `ksproxy reconnect web1-ui` closes the port, opens its route again and then the port.
+
 The command takes one target name, of any kind, and `--project NAME` as the other commands do (`default` is the default inventory). The name is a target name as the inventory rule allows it: lower case letters, digits and `-`, 1 to 31 characters, the first one a letter or a digit. Any other line of arguments (no name, two names, a word that starts with `-`) is a usage error: the text `usage: ksproxy reconnect [--project NAME] TARGET`, then the usage of ksproxy, and exit code 2. A list of projects such as `--project a,b` is refused, as for every command but `start` and `doctor`.
 
 ## The same name in more than one place

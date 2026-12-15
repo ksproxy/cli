@@ -20,6 +20,7 @@ import {
 } from './start-many.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import { clusterForwards, placesThrough, routeMasters } from './kinds/kubernetes/routes.js';
+import { FORWARD_KEY } from './portforward.js';
 import {
   checkRouteSockets, chooseTargets, chosenNames, closeTarget, namesByKind, openFirstServers, openTarget,
   prepareTargets, routesOf, stopSignals, trustCas, withoutVariables,
@@ -77,7 +78,10 @@ async function selectionOf(inventory, options, names, proc) {
   }
   const merged = { ...options, named };
   const given = options.all || KINDS.some((kind) => named[kind.key]);
-  return chooseTargets(inventory, given ? merged : { ...merged, all: true }, proc, null);
+  const chosen = await chooseTargets(inventory, given ? merged : { ...merged, all: true }, proc, null);
+  // The ports of the owner are no target of doctor: nothing of them is opened or checked.
+  if (chosen.error !== undefined) return chosen;
+  return { selection: { ...chosen.selection, [FORWARD_KEY]: [] } };
 }
 
 // The forms of a target's secrets that its kind hides, as start finds the short ones: none for a kind without

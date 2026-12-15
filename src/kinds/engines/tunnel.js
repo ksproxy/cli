@@ -314,7 +314,7 @@ export function openStream(args, env = process.env) {
 // Joins an accepted socket and a stream, both ways, each end passed on (half close). When the socket closes, the
 // stream is destroyed (its child killed); when the stream closes, the socket is ended and then destroyed.
 // Gives a promise that is fulfilled once both are closed.
-function join(socket, stream) {
+export function join(socket, stream) {
   const closed = (s) => new Promise((resolve) => {
     s.once('close', resolve);
   });

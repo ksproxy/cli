@@ -14,9 +14,10 @@ const WAITING = 'waiting for the passphrase of the store in the terminal of star
 const SHOW_LOGIN = 'open this address in a browser to log in:';
 const WAIT_LOGIN = 'waiting for the login in the browser';
 
-// Whether the session file lists a selected target with this name. A session file without a list of the selection
-// holds none.
-const selects = (session, name) => Array.isArray(session.selected) && session.selected.some((entry) => entry?.name === name);
+// Whether the session file lists a selected target, or a port of the owner (forwards), with this name. A session file
+// without a list of the selection holds none.
+const listsName = (list, name) => Array.isArray(list) && list.some((entry) => entry?.name === name);
+const selects = (session, name) => Array.isArray(session.selected) && (listsName(session.selected, name) || listsName(session.forwards, name));
 
 // The one live session that the request goes to, as { live }, or the text to print, as { problem }. named is whether
 // --project was given: then only that project is looked at, else every live session is. It never guesses: more than

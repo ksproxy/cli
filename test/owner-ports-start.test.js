@@ -1,0 +1,186 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { reconnectCommand } from '../src/reconnect-cli.js';
+import { callTool } from '../src/tools.js';
+import { ownerWarning, sharedWarning } from '../src/owner-ports.js';
+import { startService } from './fixtures/kind-tunnelled.js';
+import {
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir,
+} from './start-helpers.js';
+import { tempDir } from './temp.js';
+import { noChildLeft } from './tunnel-helpers.js';
+
+// A real start with ports of the owner: portforward entries with localPort, through ssh with the fake ssh in stream
+// mode. Each port opens on 127.0.0.1 without any call, says its warning at every start, and its connections are in
+// the log by size only; the agent's texts never name it; a port through jumps takes 2 connections.
+
+const fakePsql = fileURLToPath(new URL('./fixtures/fake-psql.js', import.meta.url));
+const key = (name) => ['KSPROXY', name].join('_');
+const SECRET = 'own-S3CR3T-51c0de-unmistakable';
+const VAR = 'OWN_START_PG_PASSWORD';
+const service = await startService();
+after(async () => {
+  cleanupAll();
+  await service.close();
+});
+
+const freePort = () => new Promise((resolve) => {
+  const s = net.createServer();
+  s.listen(0, '127.0.0.1', () => {
+    const { port } = s.address();
+    s.close(() => resolve(port));
+  });
+});
+const connectTo = (port) => new Promise((resolve, reject) => {
+  const socket = net.connect(port, '127.0.0.1', () => resolve(socket));
+  socket.on('error', reject);
+});
+const closedOf = (socket) => new Promise((resolve) => {
+  if (socket.destroyed) resolve();
+  else socket.once('close', resolve);
+});
+const answerOf = (socket, line) => new Promise((resolve) => {
+  socket.once('data', (chunk) => resolve(String(chunk)));
+  socket.write(`${line}\n`);
+});
+
+async function world(inventory) {
+  const home = fs.realpathSync(tempDir('ks-own-'));
+  trackDir(home);
+  const w = await makeWorld({
+    ssh: [],
+    extraEnv: {
+      [VAR]: SECRET, HOME: home, KSPROXY_PSQL: fakePsql, [key('FAKE_SSH_STREAM_PORT')]: String(service.port), [key('HEALTH_MS')]: '600000', NO_COLOR: '1',
+    },
+  });
+  w.env[key('FAKE_SSH_LOG')] = path.join(w.base, 'calls.log');
+  w.env[key('FAKE_SSH_PID_LOG')] = path.join(w.base, 'pids');
+  fs.writeFileSync(path.join(w.env.KSPROXY_CONFIG_DIR, 'inventory.json'), JSON.stringify(inventory));
+  w.agentEnv = { ...w.env };
+  delete w.agentEnv[VAR];
+  return w;
+}
+const auditOf = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const reconnect = async (w, name) => {
+  const proc = fakeProcess();
+  const ctx = { proc, out: (text) => proc.stdout.write(`${text}\n`), err: (text) => proc.stderr.write(`${text}\n`) };
+  const code = await reconnectCommand({ project: null, named: false, rest: [name] }, w.env, ctx);
+  return { code, out: proc.stdout.text, err: proc.stderr.text };
+};
+
+test('--all opens the ports of the owner below the targets, with their warnings; the port works without a call; the agent never sees it', async () => {
+  const [adminPort, jumpPort] = [await freePort(), await freePort()];
+  const w = await world({
+    portforward: [
+      {
+        name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: adminPort, description: 'the admin page',
+      },
+      {
+        name: 'jump-ui', to: 'db1.example.com:5434', tunnel: { host: 'bastion1', jumps: ['ssh -i .ssh/app_key opsuser@192.0.2.10'] }, localPort: jumpPort,
+      },
+    ],
+    postgres: [{
+      name: 'billing-db', portforward: 'admin-ui', database: 'billing', user: 'agent_ro', passwordEnv: VAR, allow: ['select ...'],
+    }],
+  });
+  const run = launch(w, { all: true });
+  await ready(run);
+  try {
+    const err = run.proc.stderr.text;
+    assert.equal(/SKIPPED/.test(err), false, err);
+    const lines = err.split('\n');
+    const up = (name) => lines.findIndex((line) => new RegExp(`^\\S+ +fwd +${name} +UP `).test(line));
+    assert.ok(up('admin-ui') > lines.findIndex((line) => / pg +billing-db +UP/.test(line)), 'the ports come below the targets');
+    assert.match(err, /fwd +admin-ui +OPENING +the admin page$/m);
+    assert.match(err, new RegExp(`fwd +admin-ui +UP +on 127\\.0\\.0\\.1:${adminPort}$`, 'm'));
+    assert.ok(lines.some((line) => / fwd +admin-ui +WARN +/.test(line) && line.endsWith(ownerWarning(adminPort))), err);
+    assert.match(err, new RegExp(`fwd +jump-ui +WARN +port ${jumpPort} is open to every program on this machine, also to an agent with a shell\\. No rule and no log of what is sent\\.$`, 'm'));
+    assert.match(err, new RegExp(`pg +billing-db +WARN +${sharedWarning('admin-ui')}$`, 'm'));
+    // No line of a port shows its route or its address.
+    for (const line of lines.filter((l) => / fwd /.test(l))) {
+      for (const part of ['bastion1', 'db1', 'app_key', 'opsuser', '192.0.2.10']) assert.ok(!line.includes(part), line);
+    }
+
+    // The port works without any call: the service answers.
+    const calls = auditOf(w).filter((e) => e.event === 'call').length;
+    const socket = await connectTo(adminPort);
+    assert.equal(await answerOf(socket, 'PING'), 'PONG\n');
+    socket.end();
+    await closedOf(socket);
+    assert.equal(auditOf(w).filter((e) => e.event === 'call').length, calls);
+
+    // Through jumps two connections at once; a third is closed at once.
+    const first = await connectTo(jumpPort);
+    const second = await connectTo(jumpPort);
+    assert.equal(await answerOf(first, 'PING'), 'PONG\n');
+    assert.equal(await answerOf(second, 'PING'), 'PONG\n');
+    const third = await connectTo(jumpPort);
+    await closedOf(third);
+    first.destroy();
+    second.destroy();
+
+    // The log: the size of each connection, never what was sent.
+    const sized = auditOf(w).filter((e) => e.event === 'forward_connection');
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const entries = auditOf(w).filter((e) => e.event === 'forward_connection');
+    assert.ok(entries.length >= sized.length && entries.length >= 1);
+    const admin = entries.find((e) => e.target === 'admin-ui');
+    assert.deepEqual(Object.keys(admin).sort(), ['bytesIn', 'bytesOut', 'event', 'kind', 'ms', 'target', 'ts']);
+    assert.equal(admin.bytesIn, 5);
+    assert.equal(admin.bytesOut, 5);
+    assert.ok(!JSON.stringify(auditOf(w)).includes('PING'));
+
+    // session.json lists the ports by name and state, for ksproxy reconnect; AGENT.md and list_targets do not.
+    const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
+    assert.deepEqual(session.forwards, [{ name: 'admin-ui', state: 'up' }, { name: 'jump-ui', state: 'up' }]);
+    const listed = await callTool('list_targets', {}, w.agentEnv);
+    for (const text of [listed.text, fs.readFileSync(path.join(w.sessionDir, 'AGENT.md'), 'utf8')]) {
+      for (const part of ['admin-ui', 'jump-ui', String(adminPort), String(jumpPort)]) assert.ok(!text.includes(part), `${part} in ${text}`);
+    }
+
+    // ksproxy reconnect of a port: closed and opened again.
+    const again = await reconnect(w, 'admin-ui');
+    assert.equal(again.code, 0, again.err);
+    assert.equal(again.out, `fwd admin-ui UP on 127.0.0.1:${adminPort}\n`);
+    const later = await connectTo(adminPort);
+    assert.equal(await answerOf(later, 'PING'), 'PONG\n');
+    later.destroy();
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+  await assert.rejects(connectTo(adminPort), { code: 'ECONNREFUSED' });
+  await noChildLeft(w.env[key('FAKE_SSH_PID_LOG')]);
+});
+
+test('a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened', async () => {
+  const port = await freePort();
+  const w = await world({ portforward: [{ name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: port }] });
+  const run = launch(w, { named: { portforward: ['admin-ui'] } });
+  await ready(run);
+  try {
+    assert.match(run.proc.stderr.text, /fwd +admin-ui +OPENING$/m);
+    const socket = await connectTo(port);
+    assert.equal(await answerOf(socket, 'PING'), 'PONG\n');
+    socket.destroy();
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+
+  const busy = net.createServer();
+  await new Promise((resolve) => { busy.listen(port, '127.0.0.1', resolve); });
+  try {
+    const taken = launch(w, { all: true });
+    assert.equal(await taken.done, 1);
+    assert.match(taken.proc.stderr.text, new RegExp(`fwd +admin-ui +SKIPPED +port ${port} could not be opened: EADDRINUSE$`, 'm'));
+    assert.match(taken.proc.stderr.text, /nothing could be opened/);
+  } finally {
+    await new Promise((resolve) => { busy.close(resolve); });
+  }
+  const none = launch(w, { named: { portforward: [] } });
+  assert.equal(await none.done, 1);
+  assert.match(none.proc.stderr.text, /nothing selected/);
+});

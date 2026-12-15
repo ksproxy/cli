@@ -59,6 +59,7 @@ How to read the diagrams:
 - [src/mcp-all.js](#srcmcp-alljs)
 - [src/paths.js](#srcpathsjs)
 - [src/portforward.js](#srcportforwardjs)
+- [src/owner-ports.js](#srcowner-portsjs)
 - [src/projects.js](#srcprojectsjs)
 - [src/reconnect-cli.js](#srcreconnect-clijs)
 - [src/review.js](#srcreviewjs)
@@ -284,7 +285,7 @@ flowchart TD
     A16 --> A17{"error?"}
     A17 -->|"yes"| A18["print the error, exit 1"]
     A17 -->|"no"| A16p["setNames of the printer with chosenNames of the selection, unless startMany gave the names of every project.<br/>otherInventories, read once, then everySecretFile of the inventory and of them: secretFilesOf, routeKeyFiles, its extra CA files, otherSecretFiles, then host.secretFiles when startMany gives it,<br/>then the path of each of host.extraCaFiles, the files of --extra-ca-file, and usedPorts: the ports of every other inventory file and live session, see src/projects.js"]
-    A16p --> A19{"no target selected in any kind?"}
+    A16p --> A19{"no target selected in any kind, and no port of the owner?"}
     A19 -->|"yes"| A20["print nothing selected, exit 1"]
     A19 -->|"no"| A21["ensureStateDir, then ensureDir of the socket, session and logs folders, each mode 0700:<br/>for a project the root and root/p are made private too, see start.js"]
     A21 --> A22["adoptOldLogs: for audit.log.1, then audit.log, in the session folder (files only):<br/>audit.log is renamed to logs/audit.log when that does not exist, any other one is moved to logs/audit-YYYYMMDD-HHMMSS.log named after its modification time,<br/>failures ignored, then only the newest 5 rotated files stay"]
@@ -372,7 +373,7 @@ For a target with a route, between `readSecrets` and `open`: the first server's 
 flowchart TD
     L30["every kind walked"] --> C1{"stop requested?"}
     C1 -->|"yes"| C2["CLOSING, cleanup, CLOSED, return the exit code, diagram 3"]
-    C1 -->|"no"| C3{"no slot is open?"}
+    C1 -->|"no"| C3{"no slot is open, and no port of the owner open?"}
     C3 -->|"yes"| C4["print nothing could be opened, exit 1"]
     C3 -->|"no"| C5["write the session folder, diagram 2d"]
 ```
@@ -427,7 +428,7 @@ flowchart TD
     W6b --> WL
     WL -->|"yes"| WM["the record with maxOutputKiB added, the same for every kind, no line printed for it"]
     WL -->|"no"| WN["the record as the kind gave it, unchanged"]
-    WM --> WS["the session object: version 1, project NAME for a project only, pid, startedAt, callGo true,<br/>targets, the records of the open slots, and selected, the kind key and name of every slot, in selection order"]
+    WM --> WS["the session object: version 1, project NAME for a project only, pid, startedAt, callGo true,<br/>targets, the records of the open slots, and selected, the kind key and name of every slot, in selection order,<br/>and forwards, name and state of each port of the owner, only when one is selected"]
     WN --> WS
     WS --> WP{"processStartTime of own pid known?"}
     WP -->|"yes"| WQ["add processStartedAt"]
@@ -547,7 +548,7 @@ flowchart TD
     K5 -->|"yes"| K6["follower stop: one last read of the audit log with no size limit, then the renamed files still held are read once more and closed"]
     K5 -->|"no"| K6a["review service: wait for its start, then close it, at most 2 s, whenever its start was begun"]
     K6 --> K6a
-    K6a --> K7["in parallel, closeOne for each open slot whose kind has close or whose entry has a tunnel, each bounded by its kind's limit:<br/>closeMaster for each ssh target, at most 15 s each,<br/>closeCluster for each cluster, at most 20 s then SIGKILL of its proxy,<br/>nothing for local targets, the local kind has no close, then the tunnel of the target, at most 5 s"]
+    K6a --> K7["first owners.closeAll, the ports of the owner, then the forwards of the clusters, then in parallel, closeOne for each open slot whose kind has close or whose entry has a tunnel, each bounded by its kind's limit:<br/>closeMaster for each ssh target, at most 15 s each,<br/>closeCluster for each cluster, at most 20 s then SIGKILL of its proxy,<br/>nothing for local targets, the local kind has no close, then the tunnel of the target, at most 5 s"]
     K7 --> K7a["closeAll of the shared connections of the service tunnels, one at a time, each after its open ended"]
     K7a --> K8{"this run owns the state?"}
     K8 -->|"no"| K10["CLOSED: N calls, ok, failed and denied counts, once and only after CLOSING"]
@@ -631,7 +632,7 @@ flowchart TD
     H5 --> H6["timer tick, the timer does not keep the process alive"]
     H6 --> H7{"previous check still running, or stopping?"}
     H7 -->|"yes"| H6
-    H7 -->|"no"| H8["checkOnce: the slots walked again on each round, in selection order, diagram 5a.1"]
+    H7 -->|"no"| H8["checkOnce: the slots walked again on each round, in selection order, diagram 5a.1,<br/>then owners.check for the ports of the owner, see the src/owner-ports.js section"]
     H8 --> H6
 ```
 
@@ -1013,7 +1014,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     R1["reconnect of NAME and send, through reconnectRequest, the handle of the control server, diagram 9.4"] --> R0{"host.everyReady given, by startMany?"}
-    R0 -->|"no: a start without startMany"| R2["requestedSlot of NAME and send"]
+    R0 -->|"no: a start without startMany"| R2["requestedSlot of NAME and send,<br/>but first a name of a port of the owner, owners.has, goes to owners.reconnect: session files, the line fwd NAME UP or SKIPPED, end 0 or 1"]
     R0 -->|"yes"| RW["await everyReady or a stop, whatever comes first: nothing is touched or sent while it waits"]
     RW -->|"a stop was asked"| R3
     RW -->|"every session is ready, or was left out"| R2
@@ -2205,7 +2206,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2323,7 +2324,7 @@ flowchart TD
     Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
     Y1 --> Y2{"event starts with session_?"}
     Y2 -->|"yes"| Y3["kind two dashes, target session, the line belongs to no target"]
-    Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else two dashes,<br/>target from the entry, the line belongs to a target"]
+    Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else fwd when the kind field is PORT_KIND, else two dashes,<br/>target from the entry, the line belongs to a target"]
     Y3 --> Y5["detail is the message, sanitized"]
     Y4 --> Y5
     Y5 --> Z2["continues in: entryColumns, the address of a network call"]
@@ -3836,7 +3837,7 @@ flowchart TD
     S2 -->|"yes"| S3["ERROR: unknown target NAME, known targets: every name once, or none"]
     S2 -->|"no"| S4["the name joins named under the key of the kind that holds it, a kind without a flag too: one kind at most, as a name is used once in a file"]
     S4 --> S2
-    S2 -->|"no name left"| S5["chooseTargets with the options and named, and with all when neither --all nor any name was given, never the picker"]
+    S2 -->|"no name left"| S5["chooseTargets with the options and named, and with all when neither --all nor any name was given, never the picker;<br/>the ports of the owner of a selection are dropped: doctor opens and checks nothing of them"]
     F1["formsOf of kind, target, secrets"] --> F2["hiddenForms of the kind, none without it or when it throws"]
     B1["bindOnce of address and text"] --> B2["listen, then close: null, or cannot listen on TEXT: MESSAGE.<br/>A connection that arrives meanwhile is destroyed at once, so the close never waits for it"]
 ```
@@ -4131,7 +4132,7 @@ flowchart TD
     S3 -->|"yes"| S5{"the same fields as those kept?"}
     S5 -->|"yes"| S6["OK"]
     S5 -->|"no"| E1["ERROR: KIND NAME: tunnel: every target behind HOST must give the same identityFile and options, or none, as they share one connection"]
-    F1["frozenRoute of a route"] --> F2["OK: a frozen object of host, a frozen copy of jumps,<br/>and identityFile and a frozen copy of options only when they are given;<br/>for a portforward entry forward and expect, and through a cluster kubernetes, namespace, service, pod and port"]
+    F1["frozenRoute of a route"] --> F2["OK: a frozen object of host, a frozen copy of jumps,<br/>and identityFile and a frozen copy of options only when they are given;<br/>for a portforward entry, also through a cluster, forward and expect, and through a cluster kubernetes, namespace, service, pod and port"]
 ```
 
 ### routeKeyFiles
@@ -8270,7 +8271,7 @@ flowchart TD
     P10 -->|"yes"| P11["OK: name, description, to, localPort or null, the cluster or null,<br/>and the route: the ssh route, or clusterHost of the cluster with no jumps and the place"]
 ```
 
-An entry through ssh then goes through `checkSharedRoute`, as a target does, and its route is kept as `portforward:NAME`, so that `routeKeyFiles` gives its key and known hosts files whether a target uses it or not.
+An entry through ssh then goes through `checkSharedRoute`, as a target does, and its route is kept as `portforward:NAME`, so that `routeKeyFiles` gives its key and known hosts files whether a target uses it or not. The route of every entry, also one through a cluster, is kept as `portforward:NAME`, with `forward` and `expect`, for the ports of the owner (see the `src/owner-ports.js` section).
 
 ### clusterTo
 
@@ -8321,6 +8322,67 @@ flowchart TD
 ```
 
 `keepForwards` keeps the entries and the targets that use them beside the inventory at the end of `validateInventory`. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARNING: ` and the text. `usedPorts` of `src/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` their key and known hosts files.
+
+## src/owner-ports.js
+
+The ports for the owner. A `portforward` entry with a `localPort` gets a listener on `127.0.0.1` at that port while `ksproxy start` runs, so that a browser or a database program of the owner reaches the service. It has no gate: no rule, no review and no record of what is sent. Any program on this machine can use the port, an agent with a shell too. It is no kind and no target: no record, no tool, no AGENT.md and no `list_targets` names it. Only `session.json` lists it, as `forwards`, for `ksproxy reconnect`. The route is the one of the entry, kept as `portforward:NAME` by `src/inventory.js`, also through a cluster.
+
+`OWNER_LABEL` is the kind column of its lines, `fwd` (`PORT_KIND` of `src/audit.js`). `OWNER_JUMP_CONNECTIONS`, 2, is the most connections at once of a port whose route has ssh jumps; any other port takes `MAX_LISTENER_CONNECTIONS`, 16, of `src/kinds/engines/tunnel.js`. `ownerWarning` is the text of the WARN of an open port, with its number, and `sharedWarning` the text of the WARN that a target gets while the entry it uses has a `localPort`. `ownerForwards` gives the entries that have a `localPort`, in the order of the section, each with its frozen route. `listenOwner` opens one port and `ownerPorts` runs all the ports of one start. The inner names are `goneText`, the DOWN text, `BACK`, the UP text, and `STOPPED`, the reason of a port that a stop cut short. `GUARDS` holds `::1`: `listenOwner` holds the same port there too and closes every connection to it at once, so that no other program can listen at `localhost` on IPv6 and get what a browser sends there, which may try `::1` first. `ABSENT` holds the errors of an address that the machine does not have (`EAFNOSUPPORT`, `EADDRNOTAVAIL`): such a guard is passed over. `bound` listens with one server at a host and port, exclusive, and `shutOf` closes one server.
+
+### listenOwner
+
+```mermaid
+flowchart TD
+    L1["listenOwner of port, max, connect, ended and guards"] --> L2["bound: a net server with allowHalfOpen on 127.0.0.1 only, at port, exclusive"]
+    L2 --> L3{"the port and the port of each guard the machine has could be opened?"}
+    L3 -->|"no"| L4["FAIL: every server is closed, the promise is rejected with the error code such as EADDRINUSE"]
+    L3 -->|"yes"| L5["OK: the promise gives close; a guard closes each of its connections at once"]
+    L5 --> L6["a connection arrives"]
+    L6 --> L7{"max connections are open already?"}
+    L7 -->|"yes"| L8["the socket is destroyed"]
+    L7 -->|"no"| L9["connect gives a stream to the service"]
+    L9 --> L10{"connect threw?"}
+    L10 -->|"yes"| L8
+    L10 -->|"no"| L11["join of the socket and the stream, see src/kinds/engines/tunnel.js"]
+    L11 --> L12["when both are closed: ended with ms, bytesIn and bytesOut, never content"]
+    L5 --> L13["close: closes the server and the guards, destroys every socket and stream, fulfilled when all are gone, once"]
+```
+
+### ownerPorts
+
+`ownerPorts` of the forwards, `masters`, `lifecycle`, `record` and `listen` keeps one state per port: `up`, `down` or `skipped`. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`.
+
+```mermaid
+flowchart TD
+    O1["openAll of stopped"] --> O2{"stopped, or closeAll was called?"}
+    O2 -->|"yes"| O3["no more ports are opened"]
+    O2 -->|"no"| O4["next port: fwd NAME OPENING, with its description when it has one"]
+    O4 --> O5["openOne: masters.open of the route, then masters.connector, then listen of localPort"]
+    O5 --> O6{"the route failed, or the port is taken?"}
+    O6 -->|"yes"| O7["said: fwd NAME SKIPPED, with the reason of the route or port PORT could not be opened: EADDRINUSE"]
+    O6 -->|"no"| O8{"a stop was asked, or closeAll came, while it opened?"}
+    O8 -->|"yes"| O9["the port is closed again, SKIPPED stopped"]
+    O8 -->|"no"| O10["said: fwd NAME UP on 127.0.0.1:PORT, then WARN: ownerWarning"]
+    C1["check, at the end of each health round"] --> C2["each port that is not skipped and not busy: masters.check of the host of its route"]
+    C2 --> C3{"the answer differs from the state kept?"}
+    C3 -->|"no, or the port was skipped meanwhile"| C4["nothing is said"]
+    C3 -->|"yes, down"| C5["fwd NAME DOWN, goneText: the cluster down text, else its route does not answer"]
+    C3 -->|"yes, up"| C6["fwd NAME UP: its route answers again"]
+```
+
+```mermaid
+flowchart TD
+    R1["reconnect of NAME and signal"] --> R2{"busy already?"}
+    R2 -->|"yes"| R3["the error NAME is being connected again already, end 1"]
+    R2 -->|"no"| R4["again: fwd NAME REOPEN, then closeOne: the port is closed, its connections with it"]
+    R4 --> R5{"a stop was asked?"}
+    R5 -->|"yes"| R6["SKIPPED stopped"]
+    R5 -->|"no"| R7["masters.openAgain of the route, then openOne and said"]
+    R7 --> R8["the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
+    X1["closeAll"] --> X2["shut is set, then closeOne of every port"]
+```
+
+Each connection that ends is logged by `record` as one `forward_connection` entry: kind `fwd`, the name of the entry as the target, `ms`, `bytesIn` and `bytesOut`, and never a word of the content. `start` calls `openAll` after the open loop and then prints `sharedWarning` for each open target whose entry has a port that is open. A target that uses the entry does not use that port: it has its own gated port or none. A start with ports of the owner but no open target does not end with `nothing could be opened` while a port is open (`count`).
 
 ## src/projects.js
 
@@ -8525,7 +8587,7 @@ flowchart TD
     F14 -->|"no"| F16["PROBLEM: no running session has a target named NAME"]
 ```
 
-`selects` of a session and a name is true when `selected` is a list that holds an entry whose `name` is that name. A session file without `selected`, a `selected` that is not a list, and an entry that is not an object give false, so such a session holds nothing. The kind in an entry is not read.
+`selects` of a session and a name is true when `selected` is a list that holds an entry whose `name` is that name, or `forwards`, the list of the ports of the owner (name and state), does. `listsName` is that look at one list. A session file without `selected`, a `selected` that is not a list, and an entry that is not an object give false, so such a session holds nothing. The kind in an entry is not read.
 
 ### reconnectCommand
 
@@ -9522,6 +9584,8 @@ flowchart TD
 
 ### openListener and join
 
+`join` is exported, so that `src/owner-ports.js` joins each connection of a port of the owner to its stream the same way.
+
 This diagram shows the loopback port of a kind whose client is a program. The port stays bound while the target is open, so it is never free for another process while a client may still send a password to it. It is not written to any file.
 
 ```mermaid
@@ -10000,15 +10064,15 @@ flowchart TD
 ```mermaid
 flowchart TD
     C1["chooseTargets of inventory, options"] --> C2{"--all?"}
-    C2 -->|"yes"| C3["OK: every target of every kind, under each kind's key"]
+    C2 -->|"yes"| C3["OK: every target of every kind, under each kind's key, and the ports of the owner under FORWARD_KEY"]
     C2 -->|"no"| C4{"namesByKind of the options gives names for some kind: a kind flag, or named from startMany or doctor?"}
-    C4 -->|"yes"| C5["pickByName for each kind in list order, with its cliName as the label: its flag, or the key of a kind without one"]
+    C4 -->|"yes"| C5["pickByName for each kind in list order, with its cliName as the label: its flag, or the key of a kind without one,<br/>then for the ports of the owner, named under FORWARD_KEY, from startMany only: no flag names them"]
     C5 --> C6{"a name not in the inventory for that kind?"}
     C6 -->|"yes"| C7["ERROR: unknown LABEL target NAME, with the known LABEL targets or none, the first such kind wins"]
     C6 -->|"no"| C8["OK: the named targets, in inventory order"]
     C4 -->|"no"| C9{"stdin is a terminal?"}
     C9 -->|"no"| C10["ERROR: no targets selected: use FLAGS or --all when not running in a terminal, FLAGS the flag of each kind of flaggedKinds<br/>in list order that is not brokered or has a target in the inventory, joined by commas, a kind without a flag named by none"]
-    C9 -->|"yes"| C11["kinds that have at least one target, in list order,<br/>each item: the key as key and label, the hint N and the kind's countNoun"]
+    C9 -->|"yes"| C11["kinds that have at least one target, in list order, then the group portforward when an entry has a localPort,<br/>each item: the key as key and label, the hint N and the kind's countNoun"]
     C11 --> C12{"how many such kinds?"}
     C12 -->|"none"| C20
     C12 -->|"more than one"| C13["picker: Which kinds of proxy?"]
@@ -10016,7 +10080,7 @@ flowchart TD
     C14 -->|"yes"| C15["NOTHING: OK, an empty selection of every kind"]
     C14 -->|"no"| C16["next chosen kind"]
     C12 -->|"one, chosen without asking"| C16
-    C16 --> C17["picker: Which KEY targets? Each item is the name with the hint of the kind:<br/>the host, kubeconfig or folder, then a dash and the description when there is one"]
+    C16 --> C17["picker: Which KEY targets? or, for the group portforward, Which ports for yourself? Each item is the name with the hint of the kind:<br/>the host, kubeconfig or folder, then a dash and the description when there is one"]
     C17 --> C18{"cancelled?"}
     C18 -->|"yes"| C15
     C18 -->|"no"| C19{"more kinds?"}
@@ -10124,7 +10188,7 @@ A service target with a route (`tunnel` in the inventory, kept beside the target
 
 ```mermaid
 flowchart TD
-    R1["routesOf of the inventory and the selection"] --> R2["for each kind in list order, each selected target: tunnelRoute, kept when not null"]
+    R1["routesOf of the inventory and the selection"] --> R2["for each kind in list order, each selected target: tunnelRoute, kept when not null,<br/>then each selected port of the owner, under portforward:NAME"]
     K1["checkRouteSockets of the routes and masters"] --> K2["socketFor of each first server: throws the error of socketPath, or of two hosts on one socket"]
     F1["the loop of start or doctor reaches a target"] --> F2{"it has a route, and the first servers were not opened yet?"}
     F2 -->|"yes"| F3["openFirstServers of all the routes, masters and stopped"]
@@ -10609,7 +10673,7 @@ flowchart TD
     C6 --> C7{"an error? Only one project gets here without a terminal"}
     C7 -->|"yes"| X2["ERROR: its text, no targets selected: use FLAGS or --all when not running in a terminal"]
     C7 -->|"no"| C9{"a name in some kind?"}
-    C9 -->|"yes"| C8["the names picked, by kind key, become named in the options of that project, which reaches a kind without a flag too.<br/>names: chosenNames of the project and the targets picked"]
+    C9 -->|"yes"| C8["the names picked, by kind key and by FORWARD_KEY for the ports of the owner, become named in the options of that project, which reaches a kind without a flag too.<br/>names: chosenNames of the project and the targets picked"]
     C9 -->|"no"| C12{"a list, or the picker was cancelled?"}
     C12 -->|"yes"| X3["ERROR: PREFIX nothing selected"]
     C12 -->|"no: --all-projects, and nothing was ticked"| C13["leaveOut: PREFIX nothing to open: left out"]

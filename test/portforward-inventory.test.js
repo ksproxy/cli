@@ -225,7 +225,19 @@ test('"to" through a cluster: a service or a pod by the name it has in the clust
   assert.deepEqual({ ...forwardsOf(inventory)[0] }, {
     name: 'billing-k8s', description: 'billing database', localPort: null, through: 'kubernetes', usedBy: [],
   });
-  assert.equal(tunnelRoute(inventory, 'portforward', 'billing-k8s'), null);
+  // The route of the entry itself, for a port of the owner: the place in the cluster, never an ssh host.
+  const own = tunnelRoute(inventory, 'portforward', 'billing-k8s');
+  assert.deepEqual({ ...own, jumps: [...own.jumps] }, {
+    host: 'kubernetes:k8s-dev',
+    jumps: [],
+    forward: 'billing-k8s',
+    expect: 'postgres.billing.svc:5432',
+    kubernetes: 'k8s-dev',
+    namespace: 'billing',
+    service: 'postgres',
+    port: 5432,
+  });
+  assert.deepEqual(routeKeyFiles(inventory), []);
 });
 
 test('entries and targets behind one first server share its connection: the same identityFile and options, or none', () => {
@@ -248,7 +260,12 @@ test('the key files of every entry, also one that no target uses, are kept from 
   });
   assert.deepEqual(routeKeyFiles(inventory), ['/home/me/.ssh/fwd_key', '/home/me/.ssh/fwd_hosts']);
   assert.deepEqual({ ...tunnelRoute(inventory, 'portforward', 'f') }, {
-    host: 'bastion1', jumps: [], identityFile: '/home/me/.ssh/fwd_key', options: ['UserKnownHostsFile=/home/me/.ssh/fwd_hosts'],
+    host: 'bastion1',
+    jumps: [],
+    identityFile: '/home/me/.ssh/fwd_key',
+    options: ['UserKnownHostsFile=/home/me/.ssh/fwd_hosts'],
+    forward: 'f',
+    expect: 'db1.example.com:5432',
   });
 });
 

@@ -1,0 +1,394 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { PassThrough } from 'node:stream';
+import { validateInventory } from '../src/inventory.js';
+import {
+  OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, sharedWarning,
+} from '../src/owner-ports.js';
+import { chooseTargets, chosenNames, routesOf } from '../src/start.js';
+import { MAX_LISTENER_CONNECTIONS } from '../src/kinds/engines/tunnel.js';
+
+// The ports of the owner: the entries with localPort, their listener on 127.0.0.1, and what start says of them, with
+// stand-ins for the routes (masters) and the listener.
+
+const ADMIN = {
+  name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: 15433, description: 'the admin page',
+};
+const JUMPED = {
+  name: 'jump-ui', to: 'db1.example.com:5434', tunnel: { host: 'bastion1', jumps: ['ssh ops@192.0.2.10'] }, localPort: 15434,
+};
+const PLAIN = { name: 'billing-pg', to: 'db1.example.com:5432', tunnel: { host: 'bastion1' } };
+const PG = {
+  name: 'billing-db', portforward: 'admin-ui', database: 'billing', user: 'agent_ro', passwordEnv: 'PG_PW', allow: ['select ...'],
+};
+const inventory = validateInventory({ portforward: [ADMIN, PLAIN, JUMPED], postgres: [PG] });
+
+const freePort = () => new Promise((resolve) => {
+  const s = net.createServer();
+  s.listen(0, '127.0.0.1', () => {
+    const { port } = s.address();
+    s.close(() => resolve(port));
+  });
+});
+const connectTo = (port) => new Promise((resolve, reject) => {
+  const socket = net.connect(port, '127.0.0.1', () => resolve(socket));
+  socket.on('error', reject);
+});
+const closedOf = (socket) => new Promise((resolve) => {
+  if (socket.destroyed) resolve();
+  else socket.once('close', resolve);
+});
+// An echo stream: what is written is read back.
+const echo = () => new PassThrough();
+
+test('ownerForwards gives the entries with localPort, with their route, never the others', () => {
+  const owners = ownerForwards(inventory);
+  assert.deepEqual(owners.map((f) => [f.name, f.localPort, f.description]), [
+    ['admin-ui', 15433, 'the admin page'], ['jump-ui', 15434, ''],
+  ]);
+  assert.equal(owners[0].route.host, 'bastion1');
+  assert.equal(owners[0].route.expect, 'db1.example.com:5433');
+  assert.equal(owners[0].route.forward, 'admin-ui');
+  assert.deepEqual(owners[1].route.jumps, ['ssh ops@192.0.2.10']);
+  assert.ok(Object.isFrozen(owners[0]));
+  assert.equal(ownerWarning(3000), 'port 3000 is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.');
+  assert.equal(sharedWarning('grafana-ui'), 'while grafana-ui has a localPort, these rules bind no agent with a shell');
+});
+
+test('the selection: --all takes the ports of the owner, the flags none, startMany names them, the picker has a group of them', async () => {
+  const all = await chooseTargets(inventory, { all: true }, {}, null);
+  assert.deepEqual(all.selection.portforward.map((f) => f.name), ['admin-ui', 'jump-ui']);
+  assert.deepEqual(chosenNames(null, all.selection).map((n) => n.target), ['billing-db', 'admin-ui', 'jump-ui']);
+  const routes = routesOf(inventory, all.selection);
+  assert.deepEqual([...routes.keys()], ['postgres:billing-db', 'portforward:admin-ui', 'portforward:jump-ui']);
+
+  const flags = await chooseTargets(inventory, { pg: ['billing-db'] }, {}, null);
+  assert.deepEqual(flags.selection.portforward, []);
+  const named = await chooseTargets(inventory, { named: { portforward: ['jump-ui'] } }, {}, null);
+  assert.deepEqual(named.selection.portforward.map((f) => f.name), ['jump-ui']);
+  assert.deepEqual(named.selection.postgres, []);
+  const unknown = await chooseTargets(inventory, { named: { portforward: ['billing-pg'] } }, {}, null);
+  assert.equal(unknown.error, 'unknown portforward target "billing-pg"; known portforward targets: admin-ui, jump-ui');
+
+  const asked = [];
+  const answers = [[0, 1], [0], [1]];
+  const pick = async (request) => {
+    asked.push([request.title, request.items.map((i) => `${i.label} ${i.hint}`)]);
+    return answers.shift();
+  };
+  const picked = await chooseTargets(inventory, {}, { stdin: { isTTY: true } }, pick);
+  assert.deepEqual(asked, [
+    ['Which kinds of proxy?', ['postgres 1 postgres target(s)', 'portforward 2 port(s)']],
+    ['Which postgres targets?', [asked[1][1][0]]],
+    ['Which ports for yourself?', ['admin-ui the admin page', 'jump-ui ']],
+  ]);
+  assert.ok(!asked[2][1].some((text) => /db1|bastion1|15433/.test(text)), 'the picker never shows the address of a port');
+  assert.deepEqual(picked.selection.portforward.map((f) => f.name), ['jump-ui']);
+  assert.deepEqual(picked.selection.postgres.map((t) => t.name), ['billing-db']);
+
+  const cancelled = await chooseTargets(inventory, {}, { stdin: { isTTY: true } }, async () => null);
+  assert.deepEqual(cancelled.selection.portforward, []);
+  const onlyPorts = validateInventory({ portforward: [ADMIN] });
+  const one = await chooseTargets(onlyPorts, {}, { stdin: { isTTY: true } }, async (request) => {
+    assert.equal(request.title, 'Which ports for yourself?');
+    return [0];
+  });
+  assert.deepEqual(one.selection.portforward.map((f) => f.name), ['admin-ui']);
+});
+
+test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect that throws closes the connection, each end is told', async () => {
+  const port = await freePort();
+  const ended = [];
+  let fail = false;
+  const listener = await listenOwner(port, 2, () => {
+    if (fail) throw new Error('no route');
+    return echo();
+  }, (sizes) => ended.push(sizes));
+  await assert.rejects(listenOwner(port, 2, echo, () => {}), { code: 'EADDRINUSE' });
+  const a = await connectTo(port);
+  const b = await connectTo(port);
+  a.write('PING\n');
+  await new Promise((resolve) => { a.once('data', resolve); });
+  b.write('x');
+  await new Promise((resolve) => { b.once('data', resolve); });
+  const third = await connectTo(port);
+  await closedOf(third);
+  a.end();
+  await closedOf(a);
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].bytesIn, 5);
+  assert.equal(ended[0].bytesOut, 5);
+  assert.equal(typeof ended[0].ms, 'number');
+  fail = true;
+  const refused = await connectTo(port);
+  await closedOf(refused);
+  const closing = listener.close();
+  assert.equal(listener.close(), closing);
+  await closing;
+  await closedOf(b);
+  await assert.rejects(connectTo(port), { code: 'ECONNREFUSED' });
+});
+
+test('listenOwner holds the port of each guard address the machine has, closes each connection to it, and passes over one it has not', async () => {
+  const port = await freePort();
+  const listener = await listenOwner(port, 2, echo, () => {}, ['127.0.0.2', '192.0.2.1']);
+  const guarded = await connectTo(port).then(() => null, (err) => err);
+  assert.equal(guarded, null);
+  const atGuard = await new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.2', () => resolve(socket));
+    socket.on('error', reject);
+  });
+  await closedOf(atGuard);
+  await listener.close();
+  await assert.rejects(new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.2', () => resolve(socket));
+    socket.on('error', reject);
+  }), { code: 'ECONNREFUSED' });
+
+  // A guard address whose port another program holds: refused, and nothing stays open.
+  const other = await freePort();
+  const squatter = net.createServer();
+  await new Promise((resolve) => { squatter.listen(other, '127.0.0.2', resolve); });
+  await assert.rejects(listenOwner(other, 2, echo, () => {}, ['127.0.0.2']), { code: 'EADDRINUSE' });
+  await assert.rejects(connectTo(other), { code: 'ECONNREFUSED' });
+  await new Promise((resolve) => { squatter.close(resolve); });
+});
+
+// Stand-ins for the routes of start: open, openAgain and check give what the test sets; connector gives connect.
+function fakeMasters(state = {}) {
+  const calls = [];
+  return {
+    calls,
+    state,
+    open: async (host, route) => {
+      calls.push(['open', host, route.forward]);
+      return state.open ?? { ok: true };
+    },
+    openAgain: async (host, route, signal) => {
+      calls.push(['openAgain', host, route.forward, signal.aborted]);
+      return state.openAgain ?? { ok: true };
+    },
+    check: async (host) => {
+      calls.push(['check', host]);
+      if (state.during !== undefined) await state.during();
+      return state.check ?? true;
+    },
+    connector: (route, to) => {
+      calls.push(['connector', route.forward, to]);
+      if (state.connector !== undefined) throw new Error(state.connector);
+      return echo;
+    },
+  };
+}
+const fakeListen = (state) => async (port, max, connect, ended) => {
+  state.listened.push([port, max]);
+  if (state.listenFails) {
+    const err = new Error('busy');
+    if (state.withCode !== false) err.code = 'EADDRINUSE';
+    throw err;
+  }
+  if (state.during !== undefined) await state.during();
+  state.connect = connect;
+  state.ended = ended;
+  return { close: async () => { state.closed += 1; } };
+};
+function ports(forwards, masterState = {}, listenState = {}) {
+  const lines = [];
+  const records = [];
+  const masters = fakeMasters(masterState);
+  const listen = { listened: [], closed: 0, ...listenState };
+  const made = ownerPorts(forwards, {
+    masters, lifecycle: (entry) => lines.push(entry), record: (entry) => records.push(entry), listen: fakeListen(listen),
+  });
+  return {
+    made, lines, records, masters, listen,
+  };
+}
+const result = (text, end) => [{ line: `fwd admin-ui ${text}` }, { end }];
+const texts = (lines) => lines.map((l) => `${l.kind} ${l.target} ${l.event} ${l.message ?? ''}`.trim());
+
+test('ownerPorts: openAll says OPENING, UP and the warning of an open port; at most 2 connections with jumps, 16 without', async () => {
+  const owners = ownerForwards(inventory);
+  const p = ports(owners);
+  await p.made.openAll(() => false);
+  assert.deepEqual(texts(p.lines), [
+    'fwd admin-ui target_opening the admin page',
+    'fwd admin-ui target_up on 127.0.0.1:15433',
+    `fwd admin-ui target_warn ${ownerWarning(15433)}`,
+    'fwd jump-ui target_opening',
+    'fwd jump-ui target_up on 127.0.0.1:15434',
+    `fwd jump-ui target_warn ${ownerWarning(15434)}`,
+  ]);
+  assert.equal(OWNER_LABEL, 'fwd');
+  assert.deepEqual(p.listen.listened, [[15433, MAX_LISTENER_CONNECTIONS], [15434, OWNER_JUMP_CONNECTIONS]]);
+  assert.deepEqual(p.masters.calls.filter((c) => c[0] === 'connector'), [
+    ['connector', 'admin-ui', 'db1.example.com:5433'], ['connector', 'jump-ui', 'db1.example.com:5434'],
+  ]);
+  // A connection that ended is logged with its sizes only.
+  p.listen.ended({ ms: 12, bytesIn: 5, bytesOut: 7 });
+  assert.deepEqual(p.records, [{
+    event: 'forward_connection', kind: 'fwd', target: 'jump-ui', ms: 12, bytesIn: 5, bytesOut: 7,
+  }]);
+  assert.equal(p.made.has('admin-ui'), true);
+  assert.equal(p.made.has('billing-pg'), false);
+  assert.equal(p.made.opened('admin-ui'), true);
+  assert.equal(p.made.opened(undefined), false);
+  assert.equal(p.made.count(), 2);
+  assert.deepEqual(p.made.list(), [{ name: 'admin-ui', state: 'up' }, { name: 'jump-ui', state: 'up' }]);
+  await p.made.closeAll();
+  assert.equal(p.listen.closed, 2);
+  // Nothing opens after closeAll.
+  await p.made.openAll(() => false);
+  assert.equal(p.listen.listened.length, 2);
+});
+
+test('ownerPorts: a route that fails, a connector that throws, a port that is taken and a stop skip the port', async () => {
+  const [admin] = ownerForwards(inventory);
+  const route = ports([admin], { open: { ok: false, error: 'the shared connection could not be opened' } });
+  await route.made.openAll(() => false);
+  assert.deepEqual(texts(route.lines).slice(1), ['fwd admin-ui target_skipped the shared connection could not be opened']);
+  assert.equal(route.made.count(), 0);
+  assert.deepEqual(route.made.list(), [{ name: 'admin-ui', state: 'skipped' }]);
+
+  const thrown = ports([admin], { connector: 'its address is not the one of portforward admin-ui' });
+  await thrown.made.openAll(() => false);
+  assert.deepEqual(texts(thrown.lines).slice(1), ['fwd admin-ui target_skipped its address is not the one of portforward admin-ui']);
+
+  const taken = ports([admin], {}, { listenFails: true });
+  await taken.made.openAll(() => false);
+  assert.deepEqual(texts(taken.lines).slice(1), ['fwd admin-ui target_skipped port 15433 could not be opened: EADDRINUSE']);
+  const odd = ports([admin], {}, { listenFails: true, withCode: false });
+  await odd.made.openAll(() => false);
+  assert.deepEqual(texts(odd.lines).slice(1), ['fwd admin-ui target_skipped port 15433 could not be opened: busy']);
+
+  const stopped = ports([admin]);
+  await stopped.made.openAll(() => true);
+  assert.deepEqual(stopped.lines, []);
+
+  // A stop asked while the port opens: it is closed again, and says stopped.
+  const asked = ports([admin]);
+  let calls = 0;
+  await asked.made.openAll(() => {
+    calls += 1;
+    return calls > 1;
+  });
+  assert.deepEqual(texts(asked.lines).slice(1), ['fwd admin-ui target_skipped stopped']);
+  assert.equal(asked.listen.closed, 1);
+  // closeAll while the port opens: the same.
+  const late = ports([admin]);
+  late.listen.during = () => late.made.closeAll();
+  await late.made.openAll(() => false);
+  assert.deepEqual(texts(late.lines).slice(1), ['fwd admin-ui target_skipped stopped']);
+  assert.equal(late.listen.closed, 1);
+});
+
+test('ownerPorts: the health round says DOWN and UP when the route changes, and passes over a skipped or busy port', async () => {
+  const owners = ownerForwards(inventory);
+  const p = ports(owners);
+  await p.made.openAll(() => false);
+  p.lines.length = 0;
+  await p.made.check();
+  assert.deepEqual(p.lines, []);
+  p.masters.state.check = false;
+  await p.made.check();
+  assert.deepEqual(texts(p.lines), [
+    'fwd admin-ui target_down its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again',
+    'fwd jump-ui target_down its route does not answer: if it stays down, run ksproxy reconnect jump-ui or ksproxy start again',
+  ]);
+  assert.deepEqual(p.made.list().map((one) => one.state), ['down', 'down']);
+  p.lines.length = 0;
+  p.masters.state.check = true;
+  await p.made.check();
+  assert.deepEqual(texts(p.lines), ['fwd admin-ui target_recovered its route answers again', 'fwd jump-ui target_recovered its route answers again']);
+  // A stop during a check: no line.
+  p.lines.length = 0;
+  p.masters.state.check = false;
+  p.masters.state.during = () => { p.made.closeAll(); };
+  await p.made.check();
+  assert.deepEqual(p.lines, []);
+  await p.made.check();
+  assert.deepEqual(p.lines, []);
+
+  // A cluster's port: the text of its cluster; a skipped port is never asked.
+  const cluster = validateInventory({
+    kubernetes: [{
+      name: 'k8s-dev', kubeconfig: '/home/me/.kube/dev.yaml', proxyPort: 8011, allow: ['get pods'],
+    }],
+    portforward: [{
+      name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: 16379,
+    }, { ...ADMIN, localPort: 15435 }],
+  });
+  const c = ports(ownerForwards(cluster), {}, {});
+  await c.made.openAll(() => false);
+  c.masters.state.open = { ok: false, error: 'no' };
+  c.lines.length = 0;
+  c.masters.state.check = false;
+  await c.made.check();
+  assert.deepEqual(texts(c.lines), [
+    'fwd cache-ui target_down its cluster k8s-dev is down: run ksproxy reconnect k8s-dev',
+    'fwd admin-ui target_down its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again',
+  ]);
+  // A reconnect that fails while a check waits: the check says nothing of the port it skipped.
+  const raced = ports([owners[0]]);
+  await raced.made.openAll(() => false);
+  raced.masters.state.openAgain = { ok: false, error: 'no' };
+  raced.masters.state.check = false;
+  raced.masters.state.during = async () => {
+    delete raced.masters.state.during;
+    await raced.made.reconnect('admin-ui', new AbortController().signal);
+  };
+  raced.lines.length = 0;
+  await raced.made.check();
+  assert.deepEqual(texts(raced.lines).map((t) => t.split(' ')[2]), ['target_reconnect', 'target_skipped']);
+  assert.equal(raced.made.opened('admin-ui'), false);
+  const skipped = ports([owners[0]], { open: { ok: false, error: 'no' } });
+  await skipped.made.openAll(() => false);
+  await skipped.made.check();
+  assert.equal(skipped.masters.calls.some((call) => call[0] === 'check'), false);
+});
+
+test('ownerPorts: a reconnect closes the port, opens its route again and the port; one at a time; a stop says stopped', async () => {
+  const [admin] = ownerForwards(inventory);
+  const p = ports([admin]);
+  await p.made.openAll(() => false);
+  p.lines.length = 0;
+  const signal = new AbortController().signal;
+  assert.deepEqual(await p.made.reconnect('admin-ui', signal), result('UP on 127.0.0.1:15433', 0));
+  assert.deepEqual(texts(p.lines), [
+    'fwd admin-ui target_reconnect the owner asked to connect this port again',
+    'fwd admin-ui target_up on 127.0.0.1:15433',
+    `fwd admin-ui target_warn ${ownerWarning(15433)}`,
+  ]);
+  assert.equal(p.listen.closed, 1);
+  assert.deepEqual(p.masters.calls.find((c) => c[0] === 'openAgain'), ['openAgain', 'bastion1', 'admin-ui', false]);
+
+  // A reconnect while one runs: null; a check passes over the busy port.
+  let release;
+  p.listen.during = () => new Promise((resolve) => { release = resolve; });
+  const first = p.made.reconnect('admin-ui', signal);
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(await p.made.reconnect('admin-ui', signal), [{ error: 'admin-ui is being connected again already' }, { end: 1 }]);
+  p.masters.state.check = false;
+  const checks = p.masters.calls.filter((c) => c[0] === 'check').length;
+  await p.made.check();
+  assert.equal(p.masters.calls.filter((c) => c[0] === 'check').length, checks);
+  release();
+  assert.deepEqual(await first, result('UP on 127.0.0.1:15433', 0));
+  delete p.listen.during;
+
+  // A route that does not open again: SKIPPED with its reason, and the port stays closed.
+  p.masters.state.openAgain = { ok: false, error: 'the shared connection could not be opened' };
+  assert.deepEqual(await p.made.reconnect('admin-ui', signal), result('SKIPPED the shared connection could not be opened', 1));
+  assert.equal(p.made.opened('admin-ui'), false);
+  // A reconnect of a port that is not open closes nothing.
+  const closed = p.listen.closed;
+  delete p.masters.state.openAgain;
+  const stop = new AbortController();
+  stop.abort();
+  assert.deepEqual(await p.made.reconnect('admin-ui', stop.signal), result('SKIPPED stopped', 1));
+  assert.equal(p.listen.closed, closed);
+  await p.made.closeAll();
+  assert.deepEqual(await p.made.reconnect('admin-ui', signal), result('SKIPPED stopped', 1));
+});
