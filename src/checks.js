@@ -41,11 +41,12 @@ export function checkServiceUrl(value, at) {
 }
 
 // The warning of start and check for a URL that a kind has checked, in a list: one when it is plain http to a host
-// that is not this machine, none for https and for the loopback names. field names the field of the inventory.
+// that is not this machine, none for https and for the loopback names. field names the field of the inventory; the
+// host is never named, as start shows no connection.
 export function plainHttpWarnings(value, field) {
   const url = new URL(value);
   if (url.protocol !== 'http:' || LOCAL_HOSTS.includes(url.hostname)) return [];
-  return [`${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to ${url.hostname} can read them; use https when the server has it`];
+  return [`${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it`];
 }
 
 // The name of an environment variable that holds a secret. start reads it and removes it from the environment of

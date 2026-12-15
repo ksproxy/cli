@@ -25,7 +25,7 @@ const EXAMPLE = ['GET /_cluster/health', 'GET /_cat/...', 'GET /logs-*/_search',
 const WIDE = ['* /...', '* /... +body', 'regex(.*)'];
 const TOOL = 'elasticsearch_request';
 const SLOW = 'this pattern can be very slow on some inputs';
-const PLAIN = (host) => `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
+const PLAIN = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 let service;
@@ -321,8 +321,8 @@ test('the session pieces: hint, opening line, secrets, open, record, messages an
   assert.deepEqual(elasticsearch.checkInput(['GET', '/x']), { method: 'GET', path: '/x' });
   // The warnings of start and check: those of the rules, then plain http to a host that is not this machine.
   const slow = ['GET /_cat/...', 'regex(GET /(a+)+)'];
-  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://es.example.com:9200/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('es.example.com')]);
-  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://192.0.2.10:9200/' })), [PLAIN('192.0.2.10')]);
+  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://es.example.com:9200/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN]);
+  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://192.0.2.10:9200/' })), [PLAIN]);
   assert.deepEqual(elasticsearch.ruleWarnings(make(null, { allow: slow })), [`allow[1]: ${SLOW}`]);
   for (const baseUrl of ['https://es.example.com:9200/', 'http://localhost:9200/', 'http://127.0.0.1:9200/', 'http://[::1]:9200/']) {
     assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl })), [], baseUrl);
@@ -386,7 +386,7 @@ test('ksproxy check elasticsearch runs the fixed refusals before the rules', asy
   });
   const check = (...words) => cli(['check', 'es', 'es1', ...words], world.env);
   assert.deepEqual(await cli(['check', 'es', 'far', 'GET', '/_cat/indices'], world.env), {
-    code: 0, stdout: 'ALLOWED by rule: GET /_cat/...\n', stderr: `WARNING: elasticsearch "far": allow[1]: ${SLOW}\nWARNING: elasticsearch "far": ${PLAIN('es.example.com')}\n`,
+    code: 0, stdout: 'ALLOWED by rule: GET /_cat/...\n', stderr: `WARNING: elasticsearch "far": allow[1]: ${SLOW}\nWARNING: elasticsearch "far": ${PLAIN}\n`,
   });
   assert.deepEqual(await check('GET', '/_cat/indices'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const bulk = await check('POST', '/_bulk');
@@ -516,7 +516,7 @@ test('a key that could split a header skips the target at open', async () => {
   assert.match(run.proc.stderr.text, rowRe('es', 'SKIPPED', 'bad', 'ES_TEST_BAD holds a character that is not allowed'));
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to es.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, rowRe('es', 'WARN', 'far', escaped(PLAIN('es.example.com'))));
+  assert.match(run.proc.stderr.text, rowRe('es', 'WARN', 'far', escaped(PLAIN)));
   assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://es.example.com:9200/, no auth']);
   assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');

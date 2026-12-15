@@ -705,12 +705,12 @@ async function openKind(w, { login = {}, signal = new AbortController().signal, 
   };
 }
 
-test('a line the kind says hides the texts of the login: a server that names an old token as a host gets [hidden]', LIMIT, async () => {
+test('a line the kind says never holds the texts of the login: a server that names an old token as a host is not named', LIMIT, async () => {
   const w = await world();
   await loggedIn(w);
   const [oldAccess] = w.auth.issued();
   // The server refuses every token. Once it is asked with one, the authorization server names a token address on a
-  // plain http host that is the first access token, so the new login says the warning of plain http with that host.
+  // plain http host that is the first access token, so the new login says the warning of plain http, without that host.
   w.accepting = () => {
     w.auth.options.metadata = { token_endpoint: `http://${oldAccess}/token` };
     return false;
@@ -718,7 +718,9 @@ test('a line the kind says hides the texts of the login: a server that names an 
   const { result, said } = await openKind(w);
   assert.equal(result.ok, false);
   const warning = said.filter((line) => line.startsWith('the browser login: plain http'));
-  assert.deepEqual(warning, ['the browser login: plain http: its tokens travel without TLS, and anyone on the way to [hidden] can read them; use https when the server has it']);
+  assert.deepEqual(warning, [
+    'the browser login: plain http at its token address: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it',
+  ]);
   for (const line of said) assert.ok(!line.includes(oldAccess), line);
 });
 

@@ -2754,12 +2754,12 @@ This diagram shows the warning of `ksproxy start` and `ksproxy check` for a URL 
 flowchart TD
     P1["plainHttpWarnings of a value and a field"] --> P2{"the scheme is http, and the host is not localhost, 127.0.0.1 or the IPv6 loopback?"}
     P2 -->|"no, https or a host of this machine"| P3["a list with no warning"]
-    P2 -->|"yes"| P4["a list with one warning, the text of the table below, with the name of the field and the host of the URL"]
+    P2 -->|"yes"| P4["a list with one warning, the text of the table below, with the name of the field;<br/>never the host, as ksproxy start shows no connection"]
 ```
 
 | Text | Where |
 | --- | --- |
-| `FIELD: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | the one warning of `plainHttpWarnings` |
+| `FIELD: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it` | the one warning of `plainHttpWarnings` |
 
 ### checkCommon and checkAllow
 
@@ -16601,7 +16601,7 @@ flowchart TD
 | `command[N]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N is such an option, with or without `=VALUE` |
 | `command[N]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is a header line whose name holds a secret word (`Authorization: Bearer ...`, `X-Api-Key: ...`) |
 | `command[N]: sets a variable whose name looks like a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is `NAME=VALUE` with a value and a name that holds one of the five words (`-e GH_TOKEN=...`; `-e GH_TOKEN` alone passes the variable on and is fine) |
-| `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | a remote target whose url is http and whose host is not localhost, 127.0.0.1 or the IPv6 loopback |
+| `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it` | a remote target whose url is http and whose host is not localhost, 127.0.0.1 or the IPv6 loopback |
 | `allow[N].arguments.NAME: this pattern can be very slow on some inputs` | a regex value of a rule that `ruleWarning` finds slow |
 | `block[N].arguments.NAME: this pattern can be very slow on some inputs` | the same, for a block rule |
 | `allow[N]: this rule never allows anything: block[M] blocks every call it matches` | the block rule M covers the allow rule N, see `covers` |
@@ -17802,11 +17802,11 @@ flowchart TD
 
 ## src/kinds/mcp/login.js
 
-The login object of a browser login. `openLogin(target, { env, vault, terminal, label, project, browser, openBrowser, fetchImpl, signal, say, now, limits, localHosts, ignoreRemembered })` gives `{ login }` or `{ error }`. It runs `discover` at every open, uses a remembered login, renews it, or logs in through the browser with `browserLogin`, and keeps the login in the store under `loginName(project, target.name)`, `PROJECT/TARGET` with `default` for no project. `LOGIN_LIMITS` are the limits of the kind: renew 60 seconds before the short token ends (`renewBeforeMs`), wait at most 30 seconds for the lock of a renewal (`lockWaitMs`), take over a lock older than 120 seconds (`lockStaleMs`), and wait at most 5 minutes for the browser (`loginWaitMs`). `localHosts` is for tests only: it goes to `plainLoginHosts`.
+The login object of a browser login. `openLogin(target, { env, vault, terminal, label, project, browser, openBrowser, fetchImpl, signal, say, now, limits, localHosts, ignoreRemembered })` gives `{ login }` or `{ error }`. It runs `discover` at every open, uses a remembered login, renews it, or logs in through the browser with `browserLogin`, and keeps the login in the store under `loginName(project, target.name)`, `PROJECT/TARGET` with `default` for no project. `LOGIN_LIMITS` are the limits of the kind: renew 60 seconds before the short token ends (`renewBeforeMs`), wait at most 30 seconds for the lock of a renewal (`lockWaitMs`), take over a lock older than 120 seconds (`lockStaleMs`), and wait at most 5 minutes for the browser (`loginWaitMs`). `localHosts` is for tests only: it goes to `plainLoginWarning`.
 
 The `login` object: `header()` gives `{ authorization }`, `Bearer` and the access token, and never rejects; `renew(sent)` gives `true` when the login has a newer token than the header `sent`, else `false`; `remember()` writes a login made in the browser by this open to the store; `hidden` is one array, never replaced, of every token the login holds or held, as it is and in the forms of `jsonBodyForms`; `ended` is `null`, or `LOGIN_ENDED` once the token address refused the long token or there is none; `onEnded(fn)` calls `fn` once, at the end; `fresh` is `true` for a login made in the browser by this open; `closed` is set by the `close` of the entry (`src/kinds/mcp/index.js`), at a reconnect and at a stop: from then on `renew` gives `false` and sends nothing, and a renewal under way gives `false`, takes nothing of its answer into the login and says nothing: it writes the new tokens of its answer to the store only when it was a renewal under the lock and the item still holds exactly the long token it sent (`closedAnswer`). A renewal that began before the close and waited for the lock can still take, as `underLock` does, a login that another process wrote; nothing is written or said then, and the closed login is not used again; `renewalError` is `null` while no renewal was tried or the last one worked, else the REASON (a text of the table below, never a token) why the last renewal gave `false` without ending the login. `openOauth` of `src/kinds/mcp/index.js` reads it to tell a server that refuses the login from a renewal that could not be done now.
 
-The value kept in the store (type `login`): `version` 1, `url`, `issuer`, `clientId`, `scopes` (the names asked at the browser login; a renewal keeps them), `accessToken`, `refreshToken` (or `null`), `expiresAt` (an ISO text, or `null`), `revocationAddress` (of this open's discovery, or `null`). The token address is never taken from it: a renewal uses the one of this open's discovery. The access token goes only to the MCP server of the target's `url` (the kind sends it), the refresh token only to the token address of this open's discovery, and nothing of a remembered login that is not used goes anywhere. No token is said, written in the clear or put in an error text. The small helpers: `isToken` is a text of `TOKEN_TEXT` of `browser-login.js`, `pause` waits so many milliseconds, `plainWarning` is the text of L20 for a host, `failed` puts `the browser login failed: ` before the error of a result and keeps its `reason`, and `endsWithin` tells whether an `expiresAt` ends within so many milliseconds after `now`, never for `null`.
+The value kept in the store (type `login`): `version` 1, `url`, `issuer`, `clientId`, `scopes` (the names asked at the browser login; a renewal keeps them), `accessToken`, `refreshToken` (or `null`), `expiresAt` (an ISO text, or `null`), `revocationAddress` (of this open's discovery, or `null`). The token address is never taken from it: a renewal uses the one of this open's discovery. The access token goes only to the MCP server of the target's `url` (the kind sends it), the refresh token only to the token address of this open's discovery, and nothing of a remembered login that is not used goes anywhere. No token is said, written in the clear or put in an error text. The small helpers: `isToken` is a text of `TOKEN_TEXT` of `browser-login.js`, `pause` waits so many milliseconds, `plainLoginWarning(addresses, localHosts)` gives the one warning of plain http of a login, or `null` (below), `failed` puts `the browser login failed: ` before the error of a result and keeps its `reason`, and `endsWithin` tells whether an `expiresAt` ends within so many milliseconds after `now`, never for `null`.
 
 Inside the login object, `storedAccess` is the access token the login last read from the store or wrote to it (`null` for one never read or written), so that an item of the store is told apart: its own, or one written by another process. `got` is the time the login got its tokens from a token answer, `null` for tokens read from the store, whose lifetime is not known. A login whose item is gone, or is another login, is detached: from then on it is not remembered, takes no lock and writes nothing. A lock that cannot be made because its folder is not there (`ENOENT`: the folder of the store was removed while the login was open) means the item is gone too: the login is detached and renewed in memory with its own long token.
 
@@ -17815,7 +17815,7 @@ Inside the login object, `storedAccess` is the access token the login last read 
 | `the login ended: log in again` | `LOGIN_ENDED`: the value of `ended` once a renewal was refused, or a renewal is no longer possible |
 | `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs` | `NOT_LOGGED_IN`: no usable remembered login, and no browser login is allowed here |
 | `the browser login failed: REASON` | a reason of `discover` or `browserLogin`, with the `reason` of `askJson` kept beside it |
-| `the browser login: plain http: its tokens travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | said once for each plain http host of the login that is not this machine; nothing is refused |
+| `the browser login: plain http at its ADDRESSES: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it` | said once, in one line, when an address of the login is plain http to a host that is not this machine. ADDRESSES names those addresses, such as `issuer and token address`, never their host; nothing is refused |
 | `the login was not remembered: REASON` | said when `remember` could not write; REASON the error of `vault.write` |
 | `the renewed login was not remembered: REASON; the next start logs in again` | said when the write of a renewal failed; the new token is used still |
 | `the lock of the login cannot be taken` | `withLoginLock`: the lock cannot be made for another reason than a missing folder, or is not free in time; or the lock was no longer this process's just before the request (`held`). The renewal gives `false`, and this is its `renewalError` |
@@ -17824,6 +17824,16 @@ Inside the login object, `storedAccess` is the access token the login last read 
 | the store's own error text | `renewalError`: `vault.itemPath` failed, or the item could not be read under the lock |
 | `the renewal failed` | `renewalError`: anything thrown during the renewal, such as a read error of the lock file |
 | `the start of the MCP server was stopped` | `STOPPED` of the engine `src/kinds/engines/mcp-client.js`: the stop signal fired; also the `renewalError` of a renewal whose wait for the lock was stopped |
+
+### plainLoginWarning
+
+```mermaid
+flowchart TD
+    W1["plainLoginWarning of the issuer, the authorization, token, registration and revocation addresses"] --> W2["each address in order: is it plain http to a host that is not in localHosts?<br/>plainLoginHosts of that address alone; a missing address is not"]
+    W2 --> W3{"any?"}
+    W3 -->|"no"| W4["null: nothing is said"]
+    W3 -->|"yes"| W5["one line that names those addresses, such as issuer and token address,<br/>and says the login server in place of their host"]
+```
 
 ### openLogin
 
@@ -17834,7 +17844,7 @@ flowchart TD
     O3 -->|"yes"| E1["error: STOPPED"]
     O3 -->|"no"| O4{"an error of discover?"}
     O4 -->|"yes"| E2["failed: the browser login failed: REASON, its reason kept"]
-    O4 -->|"no"| O5["say plainWarning for each host of plainLoginHosts of the issuer and the four addresses,<br/>with localHosts: before any other line of the login"]
+    O4 -->|"no"| O5["say plainLoginWarning of the issuer and the four addresses, with localHosts,<br/>when it is not null: before any other line of the login"]
     O5 --> O6{"ignoreRemembered?"}
     O6 -->|"yes"| B1["the browser login, below"]
     O6 -->|"no"| O7["vault.read of login and loginName"]

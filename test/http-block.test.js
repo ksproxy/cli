@@ -248,7 +248,7 @@ test('ruleWarnings: the slow block rules, the dead allow rules, and every block 
   }
   // The plain http warning comes after them.
   assert.deepEqual(httpKind.ruleWarnings(one('http', { baseUrl: 'http://web1.example.com', allow: ['GET /x'], block: ['GET /x'] })), [
-    DEAD(0, 0), 'baseUrl: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to web1.example.com can read them; use https when the server has it',
+    DEAD(0, 0), 'baseUrl: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it',
   ]);
   assert.deepEqual(rabbitmq.ruleWarnings(one('rabbitmq', { url: 'http://web1.example.com:15672', allow: ['GET /api/queues/%2f/x'], block: ['GET /api/queues/%2F/x'] })).length, 2);
 });

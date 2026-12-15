@@ -87,7 +87,7 @@ test('a full call through start in each era: the tools exported, the call audite
   await ready(run);
   const err = run.proc.stderr.text;
   // The connection is not on the screen any more: the audit log keeps it, and the OPENING row is not shown for a fast open.
-  // The log cuts a message at 120 signs, so a long path of the checkout cuts the count of variables off too.
+  // The log cuts a message at 120 signs, so a long path of the checkout may cut the count of variables off too.
   assert.deepEqual(openingsOf(world.auditLog, 'jm'), [clip(`${shownCommand(modern, 120)}, 1 variable`, 120)]);
   assert.doesNotMatch(err, /mcp +jm +OPENING/);
   assert.match(err, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
@@ -212,7 +212,7 @@ test('a remote server over plain http to another host: start says a WARN line be
       { name: 'far', url, allow: ['get_issue', { tool: 'add_comment', arguments: { body: 'regex((a+)+)' } }] },
       { name: 'near', url: server.url, allow: ['get_issue'] },
     ]);
-    const plain = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to [::ffff:7f00:1] can read them; use https when the server has it';
+    const plain = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
     const slow = 'allow[1].arguments.body: this pattern can be very slow on some inputs';
     const run = start(world);
     await ready(run);
