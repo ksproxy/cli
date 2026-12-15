@@ -347,8 +347,9 @@ flowchart TD
     B5a -->|"done, next target"| B1
     B5a -->|"leave the loop"| B30
     B5a -->|"it throws"| B5t["SKIPPED: an error stopped the open of this kind, KIND_FAILED_WHY, a fixed text, for this target and each later one of its kind;<br/>a target that opened before the throw, onOpened gave its slot the entry, keeps its UP or WARN row and gets none.<br/>Recorded and shown as lifecycle entries; the error is thrown on: CLOSING error: MESSAGE, see the fatal path"]
-    B1 -->|"no slot left"| C0["diagram 2c"]
-    B30 --> C0
+    B1 -->|"no slot left"| B31["owners.openAll, the ports of the owner, below the targets, none opened once a stop is asked;<br/>then WARN for each open slot whose entry has its port open: sharedWarning of the entry, before the stop check"]
+    B30 --> B31
+    B31 --> C0["diagram 2c"]
 ```
 
 The pattern warning is advice: the rule still works. WHERE is `project NAME`, or `the default inventory`, and the real text has a semicolon before `give each project its own port`.
@@ -664,7 +665,8 @@ Each round walks the slots, not a list made once, and reads the item of each slo
 flowchart TD
     C1["checkOnce: next slot, in selection order"] --> C2{"stopping?"}
     C2 -->|"yes"| C20["check ends"]
-    C1 -->|"no more slots"| C20
+    C1 -->|"no more slots"| C21["owners.check: each open port of the owner asks its route, DOWN or UP when that changed"]
+    C21 --> C20
     C2 -->|"no"| CO{"the slot is open?"}
     CO -->|"no"| C1
     CO -->|"yes"| C3{"its item is refused?"}
@@ -1048,7 +1050,7 @@ flowchart TD
     R8 --> R9{"a stop was asked by now?"}
     R9 -->|"yes"| R10["nothing is opened: the slot becomes skipped, said: SKIPPED stopped"]
     R9 -->|"no"| R11["said: await openAgain of the slot, hold and send, diagram 9.3"]
-    R11 --> R12["forwarded and the slot open: await masters.openAgain of the host of the cluster;<br/>then writeSessionFiles with the kind of the target:<br/>the files of that kind, AGENT.md and session.json, in selection order"]
+    R11 --> R12["forwarded and the slot open: await masters.openAgain of the host of the cluster, then forwardsAgain:<br/>when the forwards do not reopen, said becomes WARN with the reason, and a WARN it had goes on to slot.earlier;<br/>then writeSessionFiles with the kind of the target:<br/>the files of that kind, AGENT.md and session.json, in selection order"]
     R5 -->|"a step inside the try threw or rejected"| R13["said: await failedInside of the slot, hold and calling when endCalls had not ended its calls yet, diagram 9.3b"]
     R10 --> R16{"the slot is open?"}
     R12 --> R16
@@ -3535,11 +3537,15 @@ flowchart TD
     C8 -->|"yes"| W1["ruleWarnings of the kind for the target when the kind has it, else allowWarnings of its allow list"]
     W1 --> W2{"a rule at index N has a warning?"}
     W2 -->|"yes"| W3["print on stderr, one line per such rule: WARNING: KEY 'NAME': allow[N]: the warning, as in start"]
-    W2 -->|"no"| C10["see check, the verdict"]
-    W3 --> C10
+    W2 -->|"no"| W4
+    W3 --> W4["forwardWarnings of the inventory, one line each on stderr: WARNING: and the text"]
+    W4 --> W5{"movedWarning of the route of the target gives a text, and tunnelChecksCertificate of the kind for the target is not true?"}
+    W5 -->|"yes"| W6["print on stderr: WARNING: KEY 'NAME': the text of movedWarning"]
+    W5 -->|"no"| C10["see check, the verdict"]
+    W6 --> C10
 ```
 
-KEY is the kind's key, for example `ssh`, `kubernetes`, `local` or `http`, and the name is in double quotes, as in inventory errors. The warnings come before any verdict line. The exact text of the placement error is `--project must come before the kind: ksproxy check --project NAME <kind> <name> <command...>`; it covers both `--project shop` and `--project=shop` written after the kind.
+KEY is the kind's key, for example `ssh`, `kubernetes`, `local` or `http`, and the name is in double quotes, as in inventory errors. The warnings come before any verdict line, and the quotes in the diagram stand for double quotes. The exact text of the placement error is `--project must come before the kind: ksproxy check --project NAME <kind> <name> <command...>`; it covers both `--project shop` and `--project=shop` written after the kind.
 
 ### check, the verdict
 
@@ -3855,7 +3861,7 @@ flowchart TD
     P8 --> P7a["routes: routesOf the selection, before anything is made"]
     P7a --> P9{"prepareTargets of the selection with bare, the paths start would use, throws?"}
     P9 -->|"yes"| P10["FAIL sockets: its message, and go on"]
-    P9 -->|"no"| P9a{"checkRouteSockets of the routes of the selection with sharedMasters of bare, which opens nothing, throws?"}
+    P9 -->|"no"| P9a{"checkRouteSockets of the routes of the selection with routeMasters of sharedMasters of bare and clusterForwards, which opens nothing, throws?"}
     P10 --> P9a
     P9a -->|"yes"| P10a["FAIL sockets: its message, the path in the state folder of start, and go on"]
     P9a -->|"no"| P11["makeDoctorFolder of env and the pid of the process: the folder d-XXXXXX in the root state folder, with its owner record"]
@@ -4107,8 +4113,8 @@ flowchart TD
     N2 -->|"no"| E1["ERROR: KIND NAME: maxOutputKiB: must be an integer from 256 to 4096"]
     N2 -->|"yes"| N3["checkFileRoots of fileRoots at KIND NAME, in the src/checks.js section"]
     N3 -->|"refused"| E2["ERROR: KIND NAME: fileRoots: must be an array, or a path error of one entry"]
-    N3 -->|"OK: undefined when absent, else the list"| N4["takeTunnel, see the tunnel diagram below"]
-    N4 --> N5["the validate of that kind on the entry without maxOutputKiB, fileRoots and tunnel,<br/>each review checked against the reviewers, ports checked across the whole file"]
+    N3 -->|"OK: undefined when absent, else the list"| N4["takeForward, then takeTunnel, see the tunnel diagram below"]
+    N4 --> N5["validateForwarded: the validate of that kind on the entry without maxOutputKiB, fileRoots and tunnel,<br/>each review checked against the reviewers, ports checked across the whole file,<br/>then checkForwardAddress for a target with a portforward"]
     N5 --> N6["maxOutputKiB added to the target when it was given, then fileRoots when the entry has the key,<br/>no kind sees either key in validate"]
     N6 --> N7["then the route kept, see the tunnel diagram below"]
 ```
@@ -4236,7 +4242,7 @@ flowchart TD
     R1["tunnelRoute of inventory, kind key and name"] --> R2{"an inventory that validateInventory gave, the same object?"}
     R2 -->|"no, a copy included"| E1["THROWS: tunnelRoute: not an inventory that validateInventory gave, so a lost route never looks like none"]
     R2 -->|"yes"| R3{"a route kept under KIND:NAME?"}
-    R3 -->|"yes"| R4["OK: the frozen host and jumps, with identityFile and options when given"]
+    R3 -->|"yes"| R4["OK: the frozen host and jumps, with identityFile and options when given;<br/>a route of a portforward also has forward and expect and, through a cluster, the place fields"]
     R3 -->|"no"| R5["OK: null, the target has no tunnel"]
 ```
 
@@ -6078,9 +6084,13 @@ With `ownTunnel`, for `ksproxy doctor`, which keeps no cluster open, the ssh tun
 
 ```mermaid
 flowchart TD
-    A["openForwardProxy of the cluster target and its places"] --> B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs; write the pid file"]
+    A["openForwardProxy of the cluster target and its places"] --> T{"ownTunnel, and the cluster has an ssh tunnel?"}
+    T -->|"no"| B
+    T -->|"yes"| T2["ownTunnel: openMaster of the ssh tunnel of the cluster first, kept in handle.tunnel"]
+    T2 -->|"it failed"| R0["closeForwardProxy; FAIL: ssh tunnel: the error"]
+    T2 -->|"opened"| B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs; write the pid file"]
     B --> C{"socketAnswers within startMs, 10 s, while the process lives?"}
-    C -->|"no"| R1["closeForwardProxy; FAIL: the proxy of the forwards did not start, see its log"]
+    C -->|"no"| R1["closeForwardProxy; FAIL: the kubectl proxy of the forwards did not start; see fwd-NAME.log"]
     C -->|"yes"| D["placeProblem of the first place"]
     D --> E{"the proxy does not answer?"}
     E -->|"yes"| R1
@@ -6093,7 +6103,7 @@ flowchart TD
     B -->|"yes"| C["SIGTERM to the group; wait up to FORWARD_CLOSE_MS, 5 s, less one second"]
     C --> D{"still alive?"}
     D -->|"yes"| E["SIGKILL to the group; wait up to one second"]
-    B -->|"no"| F["remove the socket file, which kubectl leaves, and the pid file"]
+    B -->|"no"| F["remove the socket file, which kubectl leaves, and the pid file, then closeMaster of handle.tunnel when there is one"]
     D -->|"no"| F
     E --> F
     G["forwardHealth of the handle and a place"] --> H{"the process lives?"}
@@ -6105,7 +6115,7 @@ flowchart TD
 
 The routes through a cluster. A target whose `portforward` entry names a `kubernetes` target reaches its service over pod streams (`podStream` of `src/kinds/engines/pod-stream.js`), through the proxy of the forwards of that cluster (`openForwardProxy` of `src/kinds/kubernetes/forward.js`). `clusterForwards` keeps that proxy, one per cluster, with the calls that `sharedMasters` of `src/kinds/engines/tunnel.js` has for the ssh connections, and `routeMasters` puts both behind one set of calls by the host of a route: `isCluster` tells a host of `clusterHost`, `kubernetes:NAME`, and `nameOf` gives its cluster. `notPicked`, `notOpen` and `clusterDown` are the texts of a cluster that is not in the selection, not open, or down; `clusterGoneText` gives the last for the host of a cluster and null for an ssh host, and `clusterRouteText` what the OPENING line says. `placesThrough` gives the places of the routes through one cluster, for its `--accept-paths`.
 
-`movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address.
+`movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, allow `any`, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address.
 
 ### clusterForwards
 
@@ -6123,7 +6133,9 @@ flowchart TD
     F -->|"no"| OK["ok: connect gives a pod stream for the place of the route"]
     G["openAgain"] --> H{"a proxy that forwardHealth finds well?"}
     H -->|"yes"| OK
-    H -->|"no"| I["ended: the proxy is closed, its streams with it"] --> E
+    H -->|"no"| I["ended: the proxy is closed, its streams with it"] --> I2{"closeAll was called, or the signal aborted?"}
+    I2 -->|"yes"| R1
+    I2 -->|"no"| E
     J["closeCluster, at a reconnect of the cluster"] --> K["ended; open gives its cluster NAME is down until openAgain"]
     L["check"] --> M["forwardHealth; the answer is kept unless an open came meanwhile, by the round"]
 ```
@@ -8448,7 +8460,7 @@ flowchart TD
     F2 -->|"forwardWarnings"| F5["OK: for each entry without localPort that no target uses:<br/>portforward NAME: no target uses it and it has no localPort, so it does nothing"]
 ```
 
-`keepForwards` keeps the entries and the targets that use them beside the inventory at the end of `validateInventory`. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARNING: ` and the text. `usedPorts` of `src/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` their key and known hosts files.
+`keepForwards` keeps the entries and the targets that use them beside the inventory at the end of `validateInventory`. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARNING: ` and the text; in the real text NAME is in double quotes. `usedPorts` of `src/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` their key and known hosts files.
 
 ## src/owner-ports.js
 
@@ -8485,8 +8497,8 @@ flowchart TD
     O2 -->|"yes"| O3["no more ports are opened"]
     O2 -->|"no"| O4["next port: fwd NAME OPENING, with its description when it has one"]
     O4 --> O5["openOne: masters.open of the route, then masters.connector, then listen of localPort"]
-    O5 --> O6{"the route failed, or the port is taken?"}
-    O6 -->|"yes"| O7["said: fwd NAME SKIPPED, with the reason of the route or port PORT could not be opened: EADDRINUSE"]
+    O5 --> O6{"the route failed, the connector threw, or the port is taken?"}
+    O6 -->|"yes"| O7["said: fwd NAME SKIPPED, with the reason of the route, the message of the connector (its address is not the one of the entry) or port PORT could not be opened: EADDRINUSE"]
     O6 -->|"no"| O8{"a stop was asked, or closeAll came, while it opened?"}
     O8 -->|"yes"| O9["the port is closed again, SKIPPED stopped"]
     O8 -->|"no"| O10["said: fwd NAME UP on 127.0.0.1:PORT, then WARN: ownerWarning"]
@@ -8504,7 +8516,7 @@ flowchart TD
     R2 -->|"no"| R4["again: fwd NAME REOPEN, then closeOne: the port is closed, its connections with it"]
     R4 --> R5{"a stop was asked?"}
     R5 -->|"yes"| R6["SKIPPED stopped"]
-    R5 -->|"no"| R7["masters.openAgain of the route, then openOne and said"]
+    R5 -->|"no"| R7["masters.openAgain of the route, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
     R7 --> R8["the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
     X1["closeAll"] --> X2["shut is set, then closeOne of every port"]
 ```
@@ -8632,7 +8644,8 @@ flowchart TD
     U8 --> U6
     U6 -->|"no port left"| U9{"more kinds?"}
     U9 -->|"yes"| U3
-    U9 -->|"no"| U10["OK: used, and unreadable and reason of the inventories"]
+    U9 -->|"no"| U11["then each other file in order: the localPort of each entry of its portforward section,<br/>kept when an integer that used does not hold yet: used maps it to the where of that file"]
+    U11 --> U10["OK: used, and unreadable and reason of the inventories"]
     E1["entriesOf of a value read and a key"] --> E2{"the value is an object and its key holds a list?"}
     E2 -->|"yes"| E3["the objects in that list"]
     E2 -->|"no"| E4["none"]
@@ -8646,7 +8659,7 @@ So the first place that names a port is the one a message names: the default fil
 flowchart TD
     S1["otherSecretFiles of the other inventories"] --> S2["for each kind in list order that has secretFiles, and each other file in order"]
     S2 --> S3["secretFiles of the kind for entriesOf of that file and the key of the kind"]
-    S3 --> S10["then for each kind in list order and each other file: tunnelKeyOf of each of its entries,<br/>the identityFile of its tunnel when the tunnel is an object, whatever it is, and knownHostsFiles of its options"]
+    S3 --> S10["then for each kind in list order and each other file: tunnelKeyOf of each of its entries,<br/>the identityFile of its tunnel when the tunnel is an object, whatever it is, and knownHostsFiles of its options,<br/>then the same tunnelKeyOf of each entry of the portforward section of each other file"]
     S10 --> S9["then extraCaFilesOf of each other file in order, see the next diagram"]
     S9 --> S4{"each value a text?"}
     S4 -->|"no, such as a missing field"| S5["dropped"]
@@ -8690,7 +8703,7 @@ The real text is `port N is also used by project NAME; give each project its own
 
 ## src/reconnect-cli.js
 
-Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts. The interactive screen runs it too, through `runReconnect` of `src/interactive/actions.js`, with `live`, a check of signal 0 alone, so that the screen, which runs sessions inside it, never stands still for `ps`, and with `signal`, which a Ctrl-C aborts, so that no connection of the screen stays open to a start that waits; and with `quietLogin` true for a project that runs in the screen: that start says the address of its login on the same terminal, before its paste question, so the three lines of the login would only come twice, the second time in the middle of that question.
+Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` and `forwards` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts. The interactive screen runs it too, through `runReconnect` of `src/interactive/actions.js`, with `live`, a check of signal 0 alone, so that the screen, which runs sessions inside it, never stands still for `ps`, and with `signal`, which a Ctrl-C aborts, so that no connection of the screen stays open to a start that waits; and with `quietLogin` true for a project that runs in the screen: that start says the address of its login on the same terminal, before its paste question, so the three lines of the login would only come twice, the second time in the middle of that question.
 
 ### selects and findSession
 
@@ -9772,7 +9785,7 @@ flowchart TD
     O0 -->|"no"| O2{"socketFor throws?"}
     O2 -->|"yes"| O3["FAIL: ok false and its message"]
     O2 -->|"no"| O4["openMaster once, with the identityFile and options of this first call, the inventory gives every target behind one host the same,<br/>kept as opening: the same promise on every later call, or the one of a later masters.openAgain, ok is kept,<br/>the pid it gave, or null, is kept for closeAll and left out of the result: ok, or ok false and the error"]
-    N1["connector of host, jumps and to"] --> N2["the entry of the host, which throws for a path too long or a socket of another host, then streamArgs now, which may throw"]
+    N1["connector of host, jumps, expect, forward and to"] --> N2["the entry of the host, which throws for a path too long or a socket of another host, then streamArgs now, which may throw,<br/>then, with expect given, THROWS its address is not the one of portforward FORWARD when to is not expect in any letter case"]
     N2 --> N3["connect"]
     N3 --> N4{"the connection is open, and closeAll was not called, for any host?"}
     N4 -->|"no"| E2["ERROR: the shared connection is not open"]
@@ -9874,7 +9887,7 @@ flowchart TD
     I -->|"no"| R4["FAIL: the service has no ready pod"]
     I -->|"yes"| J["the target port of the service: a number, a name found in the first pod, or the port itself"]
     J --> K{"a port from 1 to 65535?"}
-    K -->|"no"| R5["FAIL: the pod has no port of that name"]
+    K -->|"no"| R5["FAIL: the pod has no port of the name the service gives"]
     K -->|"yes"| OK2["OK: the first pod, that port"]
 ```
 
@@ -9892,8 +9905,9 @@ flowchart TD
     D -->|"no"| E{"a continuation?"}
     E -->|"yes, no start before, or the pieces over MAX_MESSAGE"| R
     E -->|"yes"| F["add the piece; on the last, give the message whole"]
-    E -->|"no"| G{"the last piece?"}
-    G -->|"yes"| O2["give it; a new message while one in pieces is open breaks the protocol"]
+    E -->|"no, and a message in pieces is open: the frame is a new message, last piece or not"| R
+    E -->|"no, none open"| G{"the last piece?"}
+    G -->|"yes"| O2["give it"]
     G -->|"no"| H["keep it as the start of a message"]
     O1 --> B
     O2 --> B
@@ -9940,7 +9954,7 @@ flowchart TD
     N5 --> N6["sessionFiles when the kind has it, through writeSessionFiles"]
     N7["reapStale when the kind has it, in reverse list order"] --> N1
     N6 --> N8["health: state, downMessage and backMessage of the kind"]
-    N8 --> N9["cleanup: closeOne for every open slot whose kind has close or whose entry has a tunnel, all at once, then the shared connections"]
+    N8 --> N9["cleanup: owners.closeAll, then masters.closeForwards, then closeOne for every open slot whose kind has close or whose entry has a tunnel, all at once, then the shared connections"]
 ```
 
 ### start: the frame around the run
@@ -10262,7 +10276,7 @@ flowchart TD
 
 ### openTarget
 
-This diagram shows how one selected target is opened, for `start` and for `ksproxy doctor`, up to the `open` of its kind. The caller gives `lookup`, which gives the value of a name or why there is none, the used `ports`, the `context` of `open` without the secrets, `lifecycle` that prints one entry, `open`, `onOpened`, optionally `onSecrets`, `tunnel` for a target with a route: `{ route, masters, stepMs }`, `opening`, the OPENING line on the screen: `{ show, ms, exclusive }` from `start`, none from `doctor` (see noticeOf), and optionally `countEntries`, which gives for the opened entry the opened entries of its kind in the session for the count of the `UP` line, from `start`; without it, as for `doctor`, the count gets none.
+This diagram shows how one selected target is opened, for `start` and for `ksproxy doctor`, up to the `open` of its kind. The caller gives `lookup`, which gives the value of a name or why there is none, the used `ports`, the `context` of `open` without the secrets, `lifecycle` that prints one entry, `open`, `onOpened`, optionally `onSecrets`, `tunnel` for a target with a route: `{ route, masters, stepMs, moved }`, `opening`, the OPENING line on the screen: `{ show, ms, exclusive }` from `start`, none from `doctor` (see noticeOf), and optionally `countEntries`, which gives for the opened entry the opened entries of its kind in the session for the count of the `UP` line, from `start`; without it, as for `doctor`, the count gets none.
 
 ```mermaid
 flowchart TD
@@ -10386,7 +10400,7 @@ This diagram shows the tunnel of one target, before its kind's `open`: a service
 ```mermaid
 flowchart TD
     U1["openTunnel of kind, target, secrets, route, masters, env, signal, stepMs, listen, extraCaBundle, null when not given"] --> U2{"masters.open of the first server, with the route for its identityFile and options: ok?"}
-    U2 -->|"no"| U3["skipped: its error, firstServer: the host"]
+    U2 -->|"no"| U3["skipped: its error, and firstServer: the host only for an ssh route, none for a route through a cluster"]
     U2 -->|"yes"| U4["the control: host, down and closed false, check through masters.check of the host"]
     U4 --> U5{"tunnelRuns of the kind is true?"}
     U5 -->|"yes"| U6["runTunnel of masters.runner of the route, and watch, below"]
@@ -10441,7 +10455,7 @@ flowchart TD
     U16 -->|"no, passed"| U18["gives the tunnel"]
     U16 -->|"no, failed"| U19a["routeFailure"]
     U19a --> U19d{"no reason, the signal has not fired, and answers of the masters<br/>for the first server, run once, is false?"}
-    U19d -->|"yes"| U19e["the reason: the shared connection to HOST does not answer"]
+    U19d -->|"yes"| U19e["the reason: clusterGoneText of the host for a route through a cluster, else the shared connection to HOST does not answer"]
     U19d -->|"no"| U19f["close"]
     U19e --> U19f
     U19f --> U19b{"the signal fired meanwhile?"}
@@ -10510,7 +10524,7 @@ flowchart TD
     H4 --> H8["downText: tunnelGoneText of the first server and the name of the target for TUNNEL_GONE, else downMessage of the kind"]
 ```
 
-`cleanup` runs `closeOne` at once for every opened entry whose kind has `close` or that has a tunnel, then `closeAll` of the shared connections, one at a time after each open ended, then empties the socket folder. While the check of a shared connection fails, no connection of a stream kind can be made over it. A target is UP again only when a later check of the shared connection passes and the kind's own state is up: while the kind's state is down, the target stays DOWN and no new line is written. `tunnelChecked` sets `down` of the control from the check and gives it; once the control was closed (a stop, a late close) it stays down whatever a later check says. Nothing opens a shared connection again by itself, so one that really dropped fails every later check, and its targets stay down. The owner's reconnect of a target behind it opens it again (`masters.openAgain`), and then the other targets behind it come back at their own health check; else they stay down until `start` is run again.
+`cleanup` first runs `owners.closeAll`, then `masters.closeForwards`, so that no stream outlives the cluster it goes through; then it runs `closeOne` at once for every opened entry whose kind has `close` or that has a tunnel, then `closeAll` of the shared connections, one at a time after each open ended, then empties the socket folder. While the check of a shared connection fails, no connection of a stream kind can be made over it. A target is UP again only when a later check of the shared connection passes and the kind's own state is up: while the kind's state is down, the target stays DOWN and no new line is written. `tunnelChecked` sets `down` of the control from the check and gives it; once the control was closed (a stop, a late close) it stays down whatever a later check says. Nothing opens a shared connection again by itself, so one that really dropped fails every later check, and its targets stay down. The owner's reconnect of a target behind it opens it again (`masters.openAgain`), and then the other targets behind it come back at their own health check; else they stay down until `start` is run again.
 
 ### The slots, openOptions and writeSessionFiles
 
@@ -10540,7 +10554,7 @@ flowchart TD
 flowchart TD
     W1["writeSessionFiles of kinds"] --> W2{"a stop was asked?"}
     W2 -->|"yes"| W3["nothing is written: cleanup removes session.json, and a later write would leave a stale file"]
-    W2 -->|"no"| W4["session.targets becomes the record of each slot that has one, in selection order: an open slot,<br/>and a connecting slot that was open before its reconnect, its record copied with the state connecting"]
+    W2 -->|"no"| W4["session.forwards is refreshed from owners.list() when the session has it, then session.targets becomes the record of each slot that has one, in selection order: an open slot,<br/>and a connecting slot that was open before its reconnect, its record copied with the state connecting"]
     W4 --> W5["for each kind in kinds, in the order given, that has sessionFiles:<br/>sessionFiles of the opened entries of its open slots, also none, with env"]
     W5 --> W5a["each file the kind gave at its last write and does not give now is removed, kindFiles keeps the names given now,<br/>then each file given is written atomically"]
     W5a --> W6["AGENT.md from agentMdText of the session object, atomically"]
