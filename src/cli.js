@@ -47,9 +47,9 @@ const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDEN
 const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
 const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]';
 // The line of the format of the live log lines, which start takes and doctor does not.
-const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {name} {command}', or json`;
+const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`;
 // The line of the format of the lines of ksproxy log, as --json for a program.
-const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)`;
+const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`;
 // The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
 // The commands that take the arguments of start, a list of projects and --all-projects among them.

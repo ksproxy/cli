@@ -947,9 +947,9 @@ test('golden: the log line for every kind of entry, verbose and not, in the defa
     return [how, printer];
   });
   for (const [label, entry] of logEntries()) {
-    for (const [how, printer] of printers) lines.push(`${label} | new, ${how} | ${printer.line(entry, { color: false })}`);
+    for (const [how, printer] of printers) lines.push(`${label} | ${how} | ${printer.line(entry, { color: false })}`);
   }
-  lines.push(`new, narrow | ${printers[0][1].line(logEntries()[0][1], { width: 30 })}`);
+  lines.push(`narrow | ${printers[0][1].line(logEntries()[0][1], { width: 30 })}`);
   golden('log-lines.txt', `${lines.join('\n')}\n`);
 });
 

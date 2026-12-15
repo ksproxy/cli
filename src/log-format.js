@@ -5,8 +5,8 @@ import { NAME_RE } from './checks.js';
 import { PROJECT_DEFAULT } from './paths.js';
 import { clip } from './text.js';
 
-// The lines of the live log of ksproxy start and of ksproxy log: the format, read once from the owner's --log-format,
-// and a printer that builds each line with it. A format is { json: true } or { parts }, a list of { text } and
+// The lines of the live log of ksproxy start and of ksproxy log, and of ksproxy doctor: the format, read once from the
+// owner's --log-format, and a printer that builds each line with it. A format is { json: true } or { parts }, a list of { text } and
 // { field }. Every value comes from logFields of src/audit.js, cleaned there; the pattern is read once, at the start,
 // so a value that holds a brace is never read as a field.
 
@@ -159,12 +159,12 @@ function jsonLine(owner, entry) {
 
 // A printer of log lines for one project (null for the default), of a run with several projects or one. setNames gives
 // the widths of project, target and name; before it is called they are the smallest ones. maxName is the widest that
-// the name column gets, which a caller can lift. line builds the line of an
-// entry, or null for an event that has no line, cut at width and with the status coloured when color is true; name,
-// when given, is the text of the name column instead of the one built from the entry. said builds the line that a
-// target says, never cut and never coloured, in the default format when the pattern has no command. With json each
-// line is one JSON object, never cut and never coloured: the entry as the file holds it, cut by clipEntry, or
-// { ts, event said, kind, target, message } for a said line.
+// the name column gets, which a caller can lift. line builds the line of an entry, or null for an event that has no
+// line, cut at width and with the status coloured when color is true; name, when given, is the text of the name column
+// instead of the one built from the entry. said builds the line that a target says, never cut and never coloured, in
+// the default format when the pattern has no command. With json each line is one JSON object, never cut and never
+// coloured: the entry as the file holds it, cut by clipEntry, or { ts, event said, kind, target, message } for a said
+// line.
 export function makeLogPrinter({
   format, project = null, several = false, verbose = false, maxName = MAX_NAME,
 }) {

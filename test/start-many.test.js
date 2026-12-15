@@ -350,7 +350,7 @@ test('the usage names the forms of start with a list of projects, with every pro
     '  start ... --all-projects                  run every project in one start',
     '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]',
     `${' '.repeat(44)}serve its projects over HTTP on the local network`,
-    `  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json`,
+    `  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`,
     '  doctor ... [NAME...]',
   ].join('\n')), proc.stdout.text);
 });

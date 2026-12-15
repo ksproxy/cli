@@ -14,14 +14,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -57,14 +57,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -99,14 +99,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -141,14 +141,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -183,14 +183,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -225,14 +225,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -267,14 +267,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -309,14 +309,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -351,14 +351,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -580,14 +580,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -622,14 +622,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -664,14 +664,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -804,14 +804,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -846,14 +846,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -888,14 +888,14 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
-  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>

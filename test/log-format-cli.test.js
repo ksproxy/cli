@@ -200,7 +200,7 @@ test('log cuts the lines at the width of a terminal and colours the status, read
   assert.ok(line.includes('\u001b[32mok\u001b[0m'), JSON.stringify(line));
 });
 
-test('log at 80 columns: a chosen target with a fake status inside keeps the real status at its place', async () => {
+test('log at 80 columns: a made-up target with a fake status inside keeps the real status at its place', async () => {
   const { env, logs } = world();
   const fake = 'web1        ok          0.1s  uptime  (rule: uptime)';
   put(logs, 'audit.log', [call(fake, 'reboot', { decision: 'refused', short: 'not on allowlist' })]);
