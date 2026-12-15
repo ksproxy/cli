@@ -17,6 +17,9 @@ export const notPicked = (name) => `its cluster ${name} is not picked`;
 export const notOpen = (name) => `its cluster ${name} is not open`;
 export const clusterDown = (name) => `its cluster ${name} is down: run ksproxy reconnect ${name}`;
 const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
+// How long one health answer of a proxy serves every target and port through its cluster: one GET for a whole round,
+// not one for each of them.
+export const ASK_REUSE_MS = 2000;
 
 // The proxies of the forwards of one start (or one doctor run), one per cluster:
 //   cluster(name): null when the kubernetes target is not in the selection, else { target, open }: open is true while
@@ -24,17 +27,19 @@ const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
 //   places(name): the places of the routes through it, for its --accept-paths.
 //   ownTunnel: for ksproxy doctor, the proxy opens the ssh tunnel of its cluster itself (openForwardProxy).
 //   io: the open, close, health and stream of src/kinds/kubernetes/forward.js and pod-stream.js; a test gives its own.
+//   now: the clock of the reuse of a health answer (ASK_REUSE_MS); a test gives its own.
 // open(name) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to every
 // later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the error.
 // A cluster that is not picked or not open is said at each call, and nothing is kept for it.
 // openAgain(name, signal) keeps a proxy that answers well, else closes it and opens a new one; two calls at once share
 // one. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
 // whether there was one to open again; its targets are down until an openAgain. check(name) asks the proxy (forwardHealth) and keeps the answer: connect throws while
-// it failed; answers(name) only asks. closeAll() closes them all and opens nothing more.
+// it failed; answers(name) only asks. An answer, or a question still waiting, serves every check and answers of the
+// same proxy for ASK_REUSE_MS, while no open or close came between. closeAll() closes them all and opens nothing more.
 export function clusterForwards({
   env, sessionDir, cluster, places, ownTunnel = false, io = {
     open: openForwardProxy, close: (handle) => closeForwardProxy(handle, {}, env), health: forwardHealth, stream: podStream,
-  },
+  }, now = Date.now,
 }) {
   const proxies = new Map();
   let shut = false;
@@ -42,7 +47,7 @@ export function clusterForwards({
   const entryOf = (name) => {
     if (!proxies.has(name)) {
       proxies.set(name, {
-        opening: null, busy: false, handle: null, ok: false, round: 0,
+        opening: null, busy: false, handle: null, ok: false, round: 0, last: null,
       });
     }
     return proxies.get(name);
@@ -90,13 +95,17 @@ export function clusterForwards({
     return proxy.opening;
   };
 
-  // The answer of the proxy of name, or false when it has none; and its entry, its handle and its round before it.
+  // The answer of the proxy of name, or false when it has none; and its entry and its round before it. The last
+  // question of the same round, asked less than ASK_REUSE_MS ago, gives its answer again.
   const asked = async (name) => {
     const proxy = proxies.get(name);
     if (shut || proxy === undefined || proxy.handle === null) return { proxy: null, ok: false };
-    const { round } = proxy;
-    const ok = (await io.health(proxy.handle, places(name)[0])) === null;
-    return { proxy, round, ok };
+    const { round, last } = proxy;
+    if (last === null || last.round !== round || now() - last.at >= ASK_REUSE_MS) {
+      const answer = io.health(proxy.handle, places(name)[0]).then((problem) => problem === null);
+      proxy.last = { round, at: now(), answer };
+    }
+    return { proxy, round, ok: await proxy.last.answer };
   };
 
   return {

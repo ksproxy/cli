@@ -75,7 +75,9 @@ export function apiGet(socket, path, ms = STREAM_OPEN_MS, signal = undefined) {
       res.on('data', (chunk) => {
         size += chunk.length;
         if (size > MAX_MESSAGE) {
-          req.destroy(failure(REASONS.answer));
+          // Said first, so that the close that follows cannot give another reason.
+          reject(failure(REASONS.answer));
+          req.destroy();
           return;
         }
         parts.push(chunk);

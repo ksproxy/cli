@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  clusterDown, clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, notOpen, notPicked,
+  ASK_REUSE_MS, clusterDown, clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, notOpen, notPicked,
   placesThrough, routeMasters,
 } from '../src/kinds/kubernetes/routes.js';
 import { clusterHost } from '../src/portforward.js';
@@ -22,8 +22,10 @@ const ROUTE = Object.freeze({
 });
 const TARGET = { name: 'k8s-dev', kubeconfig: '/k.yaml' };
 
-// A stand-in io: open gives what next gives (a handle by default), health what healthy says, stream a record.
-function world({ picked = true, open = true } = {}) {
+// A stand-in io: open gives what next gives (a handle by default), health what healthy says, stream a record. The
+// clock moves ASK_REUSE_MS at each reading unless clock is given, so that each check asks again.
+function world({ picked = true, open = true, clock } = {}) {
+  let moving = 0;
   const log = [];
   const state = {
     picked, open, healthy: null, next: null, wait: null, healthWait: null,
@@ -56,6 +58,10 @@ function world({ picked = true, open = true } = {}) {
     cluster: (name) => (state.picked ? { target: { ...TARGET, name }, open: state.open } : null),
     places: () => [ROUTE],
     io,
+    now: clock ?? (() => {
+      moving += ASK_REUSE_MS;
+      return moving;
+    }),
   });
   return { clusters, state, log };
 }
@@ -259,4 +265,27 @@ test('openAgain that keeps a proxy that answers wins over a check that began bef
   late('the kubectl proxy of the forwards does not answer');
   assert.equal(await checking, true);
   assert.equal(w.clusters.connector(ROUTE, ROUTE.expect)().socket, '/s/kfw-1');
+});
+
+test('one health answer serves every check of a proxy for ASK_REUSE_MS of the same round, also one still waiting', async () => {
+  let time = 0;
+  const w = world({ clock: () => time });
+  await w.clusters.open('k8s-dev');
+  let release;
+  w.state.healthWait = new Promise((resolve) => { release = resolve; });
+  const both = Promise.all([w.clusters.check('k8s-dev'), w.clusters.answers('k8s-dev')]);
+  release();
+  assert.deepEqual(await both, [true, true]);
+  w.state.healthWait = null;
+  time = ASK_REUSE_MS - 1;
+  w.state.healthy = 'the kubectl proxy of the forwards does not answer';
+  assert.equal(await w.clusters.check('k8s-dev'), true);
+  assert.equal(w.log.filter((entry) => entry[0] === 'health').length, 1);
+  // Later, or after an open of the proxy, it asks again.
+  time = ASK_REUSE_MS;
+  assert.equal(await w.clusters.check('k8s-dev'), false);
+  w.state.healthy = null;
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: true });
+  assert.equal(await w.clusters.check('k8s-dev'), true);
+  assert.equal(w.log.filter((entry) => entry[0] === 'health').length, 4);
 });
