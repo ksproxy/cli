@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`--log-format FORMAT` on `ksproxy start` and `ksproxy log`.** `FORMAT` is a pattern such as `'{time} {status} {name} {duration} {command}'`, or the word `json`. The other fields are `{date}`, `{kind}`, `{project}` and `{target}`; `{{` and `}}` print a brace. A wrong pattern is a usage error (exit code 2) before anything opens. On `start`, `json` prints each log line as one JSON object with `"project"` first, but the other lines stay text. A program should read `ksproxy log --log-format json`, which is the same as `ksproxy log --json`.
+- **`ksproxy --interactive`: one screen for your projects.** It shows every project with its state, its targets and their settings, and the access log as it grows, and it can start, stop and reconnect and run `ksproxy doctor` from it. Stop and reconnect ask first. A project of another terminal can be looked at and reconnected, not stopped. It needs a real terminal and takes nothing after it. It changes no rule, inventory or secret, and it is no tool of `ksproxy mcp`. In the screen, extra CA files of a later project are trusted by the whole process. See [docs/INTERACTIVE.md](docs/INTERACTIVE.md).
 
 ### Changed
 

@@ -75,6 +75,7 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
 | `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events. |
+| `ksproxy --interactive` | One full-screen view of the projects, their targets and the access log. Start, stop, reconnect and doctor from it. A flag, not a command: nothing may follow it. See [docs/INTERACTIVE.md](docs/INTERACTIVE.md). |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME`, `ksproxy secrets forget NAME` | List, set (typed hidden) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
