@@ -258,7 +258,7 @@ test('the client is called with fixed options, the statement as one argument and
     fixedArgs: [
       '--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', '--set', 'FETCH_COUNT=1000', '--pset', 'footer=off', '--single-transaction',
       '--host', 'db.internal', '--port', '5433', '--dbname', 'shop', '--username', 'agent_ro', '--no-password',
-      '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = 30000',
+      '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = 29000',
       '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
     ],
     words: [statement],
@@ -271,8 +271,13 @@ test('the client is called with fixed options, the statement as one argument and
   const writable = psqlInvocation({ ...target, readOnly: false }, 's', { password: 'pw', timeoutMs: 5000 });
   assert.equal(writable.childEnv.PGOPTIONS, '-c standard_conforming_strings=on', 'PgBouncer refuses statement_timeout as a startup option');
   assert.deepEqual(writable.fixedArgs.slice(-6), [
-    '--no-password', '--command', 'SET LOCAL statement_timeout = 5000', '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
+    '--no-password', '--command', 'SET LOCAL statement_timeout = 4000', '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
   ]);
+  // The server's limit is 1 s below ours, so the server stops first and says why; it is never 0, which means no limit.
+  const serverLimitOf = (timeoutMs) => psqlInvocation(target, 's', { password: 'pw', timeoutMs }).fixedArgs.find((arg) => arg.startsWith('SET LOCAL statement_timeout'));
+  for (const [ours, server] of [[600000, 599000], [2000, 1000], [1500, 500], [1001, 1], [1000, 1], [999, 1], [1, 1]]) {
+    assert.equal(serverLimitOf(ours), `SET LOCAL statement_timeout = ${server}`, String(ours));
+  }
   // The agent's statement is the one word after the last --command: no fixed --command follows it.
   for (const invocation of [writable, psqlInvocation(target, 's', { password: 'pw', timeoutMs: 5000 })]) {
     const argv = [...invocation.fixedArgs, ...invocation.words];
@@ -757,7 +762,7 @@ test('the check at open runs select version() with the settings of a call, and t
   // psql 16 reads a select through a cursor with FETCH_COUNT, which QuestDB refuses: the question at open has none.
   assert.ok(!pg.includes('FETCH_COUNT=1000'), pg.join(' '));
   // The time limit of the question is set inside its transaction: PGOPTIONS no longer holds it.
-  assert.ok(pg.includes('SET LOCAL statement_timeout = 5000'), pg.join(' '));
+  assert.ok(pg.includes('SET LOCAL statement_timeout = 4000'), pg.join(' '));
   const version = "if [ \"$1\" = --version ]; then echo 'mysql  Ver 15.1 Distrib 10.11.19-MariaDB, for debian-linux-gnu (x86_64)'; exit 0; fi";
   const myEcho = w.script('mysql-echo', `${version}\nprintf '%s\\n' "$@" > '${log}'`);
   assert.deepEqual(await mysql.open(oneMy({ caFile: w.ca }), w.ctx({ KSPROXY_MYSQL: myEcho })), { ok: true, extras: { program: myEcho, family: 'mariadb' } });

@@ -112,7 +112,8 @@ export function postgresServer(value) {
 // environment. The settings ride on the startup options and are set again inside the one transaction that wraps
 // every --command, because a connection pooler may drop the startup options without an error. The time limit is set
 // only inside it (SET LOCAL statement_timeout), on every path, since PgBouncer refuses statement_timeout as a startup
-// option and then refuses every call. TLS is set in the
+// option and then refuses every call. It is 1 s below ours, so that the server usually stops the statement first and says why,
+// and never 0, which means no limit. TLS is set in the
 // environment too: PGSSLMODE, and for verify PGSSLROOTCERT, the CA file, else the bundle of the extra CAs (caBundle),
 // which holds the default CAs of the process, the system's CAs and the extra ones, else system for the CAs of this
 // system. The question at open (probe) has no FETCH_COUNT: psql 16 reads a select through a cursor with it, which
@@ -128,7 +129,7 @@ export function psqlInvocation(target, statement, {
   ];
   const settings = [
     ...(readOnly ? ['SET TRANSACTION READ ONLY'] : []),
-    `SET LOCAL statement_timeout = ${timeoutMs}`,
+    `SET LOCAL statement_timeout = ${Math.max(1, timeoutMs - 1000)}`,
     'SET LOCAL standard_conforming_strings = on',
   ];
   return {

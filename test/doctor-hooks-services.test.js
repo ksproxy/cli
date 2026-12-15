@@ -399,7 +399,7 @@ test('postgres and mysql: the check is the same whether the target is read only 
     const args = fs.readFileSync(w.log, 'utf8').trim().split('\n');
     assert.equal(args.at(-2), 'select 1');
     // The time limit is set inside the transaction, never as a startup option, which PgBouncer refuses.
-    assert.ok(args.includes('SET LOCAL statement_timeout = 8000'), args.join(' | '));
+    assert.ok(args.includes('SET LOCAL statement_timeout = 7000'), args.join(' | '));
     assert.ok(!args.at(-1).includes('statement_timeout'), args.at(-1));
   }
 });

@@ -21,10 +21,10 @@ const PG_VAR = 'SQL_TEST_PG_PASSWORD';
 const MY_VAR = 'SQL_TEST_MY_PASSWORD';
 const STAR = '"*" matches one value here (a number or a quoted string); write \\* for the SQL star';
 const WIDE = 'this pattern can match more than one word: a part that can match a quote, or a space and other characters (".", "\\S", "\\W", "[\\s\\S]", "[a-z ]" or a group holding one), repeated with no upper bound ("*", "+", "{n,}"), and a "[^...]" class that does not leave out \', also match spaces and quotes, so \'.*\' can match a string and the SQL after it; write \'[^\']*\' for one quoted string';
-const PSQL_FIXED = (port, database, timeoutMs, readOnly = true) => [
+const PSQL_FIXED = (port, database, serverMs, readOnly = true) => [
   '--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', '--set', 'FETCH_COUNT=1000', '--pset', 'footer=off', '--single-transaction',
   '--host', 'db.internal', '--port', String(port), '--dbname', database, '--username', 'agent_ro', '--no-password',
-  ...(readOnly ? ['--command', 'SET TRANSACTION READ ONLY'] : []), '--command', `SET LOCAL statement_timeout = ${timeoutMs}`,
+  ...(readOnly ? ['--command', 'SET TRANSACTION READ ONLY'] : []), '--command', `SET LOCAL statement_timeout = ${serverMs}`,
   '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
 ];
 
@@ -146,7 +146,7 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
   assert.equal(shop.isError, false, shop.text);
   const pgReport = reportOf(shop);
   assert.equal(pgReport.client, 'psql');
-  assert.deepEqual(pgReport.argv, [...PSQL_FIXED(5433, 'shop', 60000), statement]);
+  assert.deepEqual(pgReport.argv, [...PSQL_FIXED(5433, 'shop', 59000), statement]);
   const pgKeys = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'PGPASSWORD', 'PGCONNECT_TIMEOUT', 'PGAPPNAME', 'PGOPTIONS', 'PGSSLMODE', 'PGSSLROOTCERT'];
   // macOS adds __CF_USER_TEXT_ENCODING to the environment of every process it starts, and the coverage run of node
   // adds NODE_V8_COVERAGE to every node process; neither comes from ksproxy.
@@ -160,7 +160,7 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
   const rw = reportOf(await ask('postgres_query', { target: 'rw', query: 'delete from t', timeout_seconds: 7 }));
   assert.equal(rw.env.PGOPTIONS, '-c standard_conforming_strings=on');
   assert.deepEqual([rw.env.PGSSLMODE, rw.env.PGSSLROOTCERT], ['verify-full', 'system']);
-  assert.deepEqual(rw.argv, [...PSQL_FIXED(5433, 'shop2', 7000, false), 'delete from t']);
+  assert.deepEqual(rw.argv, [...PSQL_FIXED(5433, 'shop2', 6000, false), 'delete from t']);
 
   const crm = reportOf(await ask('mysql_query', { target: 'crm', query: "select `Name` from people where note = 'a -- b'" }));
   assert.equal(crm.client, 'mysql');
