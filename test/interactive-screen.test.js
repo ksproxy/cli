@@ -37,6 +37,16 @@ const count = (text, part) => text.split(part).length - 1;
 // What a terminal sends for a paste of text: with the marks around it while bracketed paste is on, else the text alone.
 const pasted = (t, text) => (t.output.paste ? `\u001b[200~${text}\u001b[201~` : text);
 
+// The next write of exactly this text throws once, as a terminal whose write failed.
+function failOnce(t, text, err) {
+  const { write } = t.output;
+  t.output.write = (chunk) => {
+    if (String(chunk) !== text) return write(chunk);
+    t.output.write = write;
+    throw err;
+  };
+}
+
 // Writes each chunk and waits until the screen has read it.
 async function feed(t, chunks) {
   for (const chunk of chunks) {
@@ -523,6 +533,55 @@ test('a paste that starts in the chunk of the Enter at the wait is no key on the
   t.input.write('j');
   await until(() => t.told.keys.length === 2, 'a key after the second paste');
   assert.deepEqual(t.told.keys, ['k', 'j']);
+  t.screen.close();
+  cameBack(t);
+});
+
+test('paste mode of the wait goes off at the close when its write failed at an aside that joins the wait or at a question', async () => {
+  const err = new Error('write failed');
+  const t = setup();
+  t.screen.open(t.handlers);
+  await t.screen.aside(() => {});
+  assert.equal(t.output.paste, true);
+  failOnce(t, '\u001b[?2004l', err);
+  assert.equal(await t.screen.aside(() => 'ran'), 'ran');
+  assert.equal(t.screen.state, 'closed');
+  assert.deepEqual(t.told.ends, [err]);
+  cameBack(t);
+
+  const s = setup();
+  const terminal = makeTerminal({ input: s.input, output: s.output, signals: s.proc });
+  terminal.lendInput(s.screen.reader);
+  s.screen.open(s.handlers);
+  await s.screen.aside(() => {});
+  failOnce(s, '\u001b[?2004l', err);
+  const answer = terminal.exclusive(() => terminal.ask('Name: '));
+  await until(() => s.output.normalText().includes('Name:'), 'the question');
+  assert.equal(s.screen.state, 'closed');
+  assert.deepEqual(s.told.ends, [err]);
+  assert.equal(s.output.paste, false, 'paste mode off while the question asks');
+  s.input.write(pasted(s, 'shop'));
+  s.input.write('\r');
+  assert.deepEqual(await answer, { value: 'shop' });
+  cameBack(s);
+});
+
+test('a lone esc at the end of the chunk of the Enter at the wait is dropped: the next key counts', async () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  await t.screen.aside(() => {});
+  await feed(t, ['\r\u001b']);
+  assert.equal(t.screen.state, 'full');
+  assert.equal(t.clock.pending, 0);
+  t.input.write('q');
+  await until(() => t.told.keys.length === 1, 'q');
+  assert.deepEqual(t.told.keys, ['q']);
+  // Inside a paste the esc is kept: it may be the start of the end mark.
+  await t.screen.aside(() => {});
+  await feed(t, ['\r\u001b[200~q\u001b', '[201~']);
+  t.input.write('k');
+  await until(() => t.told.keys.length === 2, 'k after the paste');
+  assert.deepEqual(t.told.keys, ['q', 'k']);
   t.screen.close();
   cameBack(t);
 });

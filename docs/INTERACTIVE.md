@@ -161,7 +161,7 @@ For everything that asks or talks, the screen steps aside: the normal screen and
 
 - **A start that is opening** keeps the normal screen until it is ready, or has failed.
 - **A question of a session** (a passphrase, a login at a reconnect) makes the screen step aside when the session takes the terminal. The address of a login is printed before it.
-- **The wait for Enter** holds up nobody. The start or the reconnect goes on at once, and a question that arrives meanwhile takes the input first. An Enter that you type early ends the wait at once. Text that you paste there does not end the wait, and none of it counts as a key.
+- **The wait for Enter** holds up nobody. The start or the reconnect goes on at once, and a question that arrives meanwhile takes the input first. An Enter that you type early ends the wait at once. Text that you paste there does not end the wait, and none of it counts as a key, apart from the two cases under [Known limits](#known-limits).
 - **While the screen is aside for one project,** only the lines of that project show. The lines of the others wait: they are in the log file, and the lines a session said are on the Log screen. They are not shown later on the normal screen.
 - **Ctrl-C while the screen is aside** goes only to what runs there: the project that starts, the reconnect, or doctor. It never means Quit. A Ctrl-C at a question goes to the project that asked, and no other project is touched. Where nothing runs aside, it does nothing.
 
@@ -209,7 +209,8 @@ The check for a terminal is no wall. A program can make a terminal, so an agent 
 - During a reconnect, `ssh` itself may write to the error output (a host key warning, a banner). That text can show on the full screen, on rows that do not change, until the window is resized or the screen comes back from stepping aside.
 - A reconnect from the screen finds the session with signal 0 only. A process id that another program took over counts as live; the request then finds no control socket and says so.
 - A Ctrl-C during a reconnect ends the wait of the screen with 1. The start goes on with the reconnect, as when `ksproxy reconnect` is killed.
-- A Ctrl-C that you type while a long paste still streams in lets the rest of the paste be read as keys.
+- A Ctrl-C that you type while a long paste still streams in lets the rest of the paste be read as keys. This holds at the wait for Enter too.
+- A paste that still streams in at the moment the screen steps aside, or a question starts, may be read in part as keys.
 - One store for the whole screen: its question goes through the terminal of the project that asks. If that project stops or gives up, a project that waited for the same unlock asks its own question. A key that one project unlocked serves every project.
 
 ## Trust and extra CA files
