@@ -9,7 +9,7 @@ import { callTool } from '../src/tools.js';
 import { ownerWarning, sharedWarning } from '../src/owner-ports.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { noChildLeft } from './tunnel-helpers.js';
@@ -35,18 +35,34 @@ const freePort = () => new Promise((resolve) => {
     s.close(() => resolve(port));
   });
 });
-const connectTo = (port) => new Promise((resolve, reject) => {
-  const socket = net.connect(port, '127.0.0.1', () => resolve(socket));
-  socket.on('error', reject);
+// Every wait of a socket has its own limit, and every socket is destroyed at the end of the file, so that one check
+// that fails never hangs the suite.
+const LIMIT_MS = 5000;
+const sockets = new Set();
+after(() => {
+  for (const socket of sockets) socket.destroy();
 });
-const closedOf = (socket) => new Promise((resolve) => {
+const within = (promise, what) => {
+  let timer;
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}: no answer within ${LIMIT_MS} ms`)), LIMIT_MS);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
+const connectTo = (port) => within(new Promise((resolve, reject) => {
+  const socket = net.connect(port, '127.0.0.1');
+  sockets.add(socket);
+  socket.once('connect', () => resolve(socket));
+  socket.once('error', reject);
+}), `a connection to port ${port}`);
+const closedOf = (socket) => within(new Promise((resolve) => {
   if (socket.destroyed) resolve();
   else socket.once('close', resolve);
-});
-const answerOf = (socket, line) => new Promise((resolve) => {
+}), 'the close of a connection');
+const answerOf = (socket, line) => within(new Promise((resolve) => {
   socket.once('data', (chunk) => resolve(String(chunk)));
   socket.write(`${line}\n`);
-});
+}), `the answer to ${line}`);
 
 async function world(inventory) {
   const home = fs.realpathSync(tempDir('ks-own-'));
@@ -124,11 +140,9 @@ test('--all opens the ports of the owner below the targets, with their warnings;
     second.destroy();
 
     // The log: the size of each connection, never what was sent.
-    const sized = auditOf(w).filter((e) => e.event === 'forward_connection');
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-    const entries = auditOf(w).filter((e) => e.event === 'forward_connection');
-    assert.ok(entries.length >= sized.length && entries.length >= 1);
-    const admin = entries.find((e) => e.target === 'admin-ui');
+    const connections = () => auditOf(w).filter((e) => e.event === 'forward_connection');
+    await waitFor(() => connections().some((e) => e.target === 'admin-ui'), LIMIT_MS, 'the log entry of the connection');
+    const admin = connections().find((e) => e.target === 'admin-ui');
     assert.deepEqual(Object.keys(admin).sort(), ['bytesIn', 'bytesOut', 'event', 'kind', 'ms', 'target', 'ts']);
     assert.equal(admin.bytesIn, 5);
     assert.equal(admin.bytesOut, 5);
