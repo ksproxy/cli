@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mysqlEngine } from './mysql-wire.js';
 import { LOGIN_MS, Wire, WireError } from './wire.js';
 
 // The helper process of the built-in clients. ksproxy runs this file as a child of its own Node for each call, as it
@@ -10,7 +11,7 @@ import { LOGIN_MS, Wire, WireError } from './wire.js';
 
 export const BUILTIN_SCRIPT = fileURLToPath(import.meta.url);
 // The protocols the helper speaks, by kind.
-const ENGINES = {};
+const ENGINES = { mysql: mysqlEngine };
 const MAX_INPUT = 64 * 1024 * 1024;
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 const MAX_HOST = 253;

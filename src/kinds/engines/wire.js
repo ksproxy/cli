@@ -232,8 +232,19 @@ export class Wire {
     this.stage = LOST;
   }
 
-  // Ends the connection; a read that waits is told that it was closed.
+  // Ends the connection; a read that waits is told that it was closed. After a failure the socket is already
+  // destroyed; else what was written goes out first (the last word of the protocol), and the socket no longer keeps
+  // the helper alive, so a server that never closes its side cannot hold it.
   close() {
-    this.fail(new WireError(CLOSED));
+    if (this.failure !== null) return;
+    this.failure = new WireError(CLOSED);
+    clearTimeout(this.timer);
+    this.socket.end();
+    this.socket.unref?.();
+    // A write that the server never takes would still keep the helper alive; a second later the socket goes.
+    setTimeout(() => this.socket.destroy(), 1000).unref();
+    const { waiting } = this;
+    this.waiting = null;
+    waiting?.reject(this.failure);
   }
 }

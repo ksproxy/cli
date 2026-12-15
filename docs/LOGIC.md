@@ -98,6 +98,7 @@ How to read the diagrams:
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
 - [src/kinds/engines/builtin-client.js](#srckindsenginesbuiltin-clientjs)
 - [src/kinds/engines/wire.js](#srckindsengineswirejs)
+- [src/kinds/engines/mysql-wire.js](#srckindsenginesmysql-wirejs)
 - [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
 - [src/kinds/engines/mcp-client.js](#srckindsenginesmcp-clientjs)
 - [src/kinds/mcp/index.js](#srckindsmcpindexjs)
@@ -15380,7 +15381,7 @@ flowchart TD
 
 ## src/kinds/engines/builtin-client.js
 
-The helper process of the built-in clients. ksproxy runs this file as a child of its own Node for each call, through `runClient`, as it runs `psql` or `mysql`, so the time limit, the output limit, Ctrl-C and the rows printed before a limit work as for a program. A hostile server can break one call only, never `ksproxy start`, and the child knows the password of one target only. `BUILTIN_SCRIPT` is the path of this file. `builtinInvocation` gives what `runClient` needs; `readRequest` checks the request; `answer` runs it; `guard` and `main` make the script; `readInput` reads standard input. The protocols are in `ENGINES`, by kind; each has `greet`, `login` and `run`.
+The helper process of the built-in clients. ksproxy runs this file as a child of its own Node for each call, through `runClient`, as it runs `psql` or `mysql`, so the time limit, the output limit, Ctrl-C and the rows printed before a limit work as for a program. A hostile server can break one call only, never `ksproxy start`, and the child knows the password of one target only. `BUILTIN_SCRIPT` is the path of this file. `builtinInvocation` gives what `runClient` needs; `readRequest` checks the request; `answer` runs it; `guard` and `main` make the script; `readInput` reads standard input. The protocols are in `ENGINES`, by kind: `mysql`, which `mysqlEngine` of `src/kinds/engines/mysql-wire.js` speaks; each has `greet`, `login` and `run`.
 
 ### builtinInvocation
 
@@ -15488,7 +15489,7 @@ flowchart TD
     R5 -->|"no"| R7["resume the socket, wait; received serves the read when the bytes are there"]
 ```
 
-`received` keeps each chunk and pauses the socket when more than the high water mark, 4 MiB, waits unread and no read waits for more; a read that needs more resumes it. A buffer is made only when its bytes have arrived, so no length a server wrote allocates anything. `serve` gives a waiting read its bytes. A second read while one waits is a mistake of the engine (one read at a time). `fail` keeps the first failure, destroys the socket and tells what waits; `until` waits for an event of the socket or that failure, never while a read waits; `unlimit` ends the limit after the login; `close` ends the connection; `write` sends nothing after a failure.
+`received` keeps each chunk and pauses the socket when more than the high water mark, 4 MiB, waits unread and no read waits for more; a read that needs more resumes it. A buffer is made only when its bytes have arrived, so no length a server wrote allocates anything. `serve` gives a waiting read its bytes. A second read while one waits is a mistake of the engine (one read at a time). `fail` keeps the first failure, destroys the socket and tells what waits; `until` waits for an event of the socket or that failure, never while a read waits; `unlimit` ends the limit after the login; `close` ends the connection after what was written, and destroys the socket a second later if a server never takes it; `write` sends nothing after a failure.
 
 ### Wire.startTls
 
@@ -15508,6 +15509,99 @@ flowchart TD
 ```
 
 The error listener of the plain socket stays, so an error under TLS still ends the call.
+
+## src/kinds/engines/mysql-wire.js
+
+The MySQL protocol, which MariaDB speaks too, for the built-in client: `mysqlEngine` gives `greet`, `login` and `run` to the helper (see `src/kinds/engines/builtin-client.js`). Every byte the server sends is hostile. `Cursor` reads the fields of one payload, each after checking that its bytes are there; `readPacket` and `writePacket` are the packets; `readGreeting`, `handshakeResponse` (with `responseHead`), `nativePassword` and `cachingSha2Password` are the login; `readError`, `printValue`, `printRow` and `printNames` are the answer. `MAX_MESSAGE` is 64 MiB, `ROW_LIMIT` 1000. `CAPS` names the flags of the client. A message that is not expected at its place ends the call with `refuse`: the answer of the server could not be read, and what was wrong.
+
+### Cursor and readPacket
+
+```mermaid
+flowchart TD
+    C1["each read of Cursor: u8, u16, u32, bytes, nulText, lenInt, lenBytes, rest"] --> C2{"its bytes all in the payload?"}
+    C2 -->|"no"| C0["REFUSE: a message is shorter than its fields"]
+    C2 -->|"yes"| C3["the field"]
+    L1["lenInt"] --> L2{"first byte"}
+    L2 -->|"below 0xfb"| L3["that number"]
+    L2 -->|"0xfb, nullable"| L4["NULL"]
+    L2 -->|"0xfc, 0xfd"| L5["2 or 3 bytes"]
+    L2 -->|"0xfe"| L6{"8 bytes, at most 2 to the 53?"}
+    L6 -->|"no"| L7["REFUSE: a number is too large"]
+    L2 -->|"0xfb not nullable, 0xff"| L8["REFUSE: a number is not valid"]
+    P1["readPacket of wire, state, max"] --> P2["4 bytes: length and sequence number"]
+    P2 --> P3{"the sequence number expected?"}
+    P3 -->|"no"| P0["REFUSE: a packet is out of order"]
+    P3 -->|"yes"| P4{"all parts together over max, 64 MiB?"}
+    P4 -->|"yes"| P5["REFUSE before reading the part: a message is larger than max bytes"]
+    P4 -->|"no"| P6["read the part; a part of 0xffffff bytes goes on in the next packet"]
+```
+
+`nulText` refuses a text without its NUL (a text does not end), but the method name at the end of the greeting may end with the payload. `end` refuses bytes left over (a message holds more than its fields).
+
+### greet: the greeting and TLS
+
+```mermaid
+flowchart TD
+    G1["greet"] --> G2["readGreeting of the first packet"]
+    G2 --> G3{"first byte"}
+    G3 -->|"0xff"| G4["loginError: a fixed text by the number"]
+    G3 -->|"not 10"| G5["WireError: the server does not speak the protocol of MySQL 5.5 or later; use the program"]
+    G3 -->|"10"| G6{"PROTOCOL_41, SECURE_CONNECTION, PLUGIN_AUTH and CONNECT_WITH_DB offered?"}
+    G6 -->|"no"| G5
+    G6 -->|"yes"| G7["the capabilities, the scramble of 20 bytes, the method"]
+    G7 --> G8["useTls of the request and the SSL flag"]
+    G8 -->|"TLS"| G9["the request for TLS: the 32 bytes of the head, then wire.startTls"]
+    G8 -->|"plain, prefer only"| G10["the session: sequence state, greeting, flags, secure"]
+    G9 --> G10
+```
+
+The flags are those of `WANTED` that the server offers: `LONG_PASSWORD`, `LONG_FLAG`, `CONNECT_WITH_DB`, `PROTOCOL_41`, `TRANSACTIONS`, `SECURE_CONNECTION`, `PLUGIN_AUTH` and `MULTI_RESULTS`, and `SSL` for TLS. Never `MULTI_STATEMENTS`, `LOCAL_FILES`, compression, `DEPRECATE_EOF`, `SESSION_TRACK`, `QUERY_ATTRIBUTES`, optional metadata, connection attributes or a MariaDB extension. The collation is 45, `utf8mb4_general_ci`; the largest packet 16 MiB.
+
+### login
+
+```mermaid
+flowchart TD
+    A1["login"] --> A2["the answer of the greeting's method; for one it does not speak an empty answer under that name,<br/>so the server changes to the user's method and gets no hash it did not ask for"]
+    A2 --> A3["next packet"]
+    A3 -->|"OK, read by okStatus"| A4["logged in"]
+    A3 -->|"ERR"| A5["loginError"]
+    A3 -->|"0xfe, the first change"| A6{"a method in METHODS?"}
+    A6 -->|"no"| A7["methodError: mysql_clear_password never answered, another named when its name looks like one"]
+    A6 -->|"yes, scramble of 20 bytes"| A8["its answer"] --> A3
+    A3 -->|"0xfe again"| A9["WireError: the server asked to change the login method twice"]
+    A3 -->|"0x01 3, caching_sha2_password, the first"| A3
+    A3 -->|"0x01 4, the first"| A10{"over TLS?"}
+    A10 -->|"no"| A11["WireError: the server asked for the password itself ... sends only over TLS; set tls to verify"]
+    A10 -->|"yes"| A12["the password and a NUL"] --> A3
+    A3 -->|"anything else"| A13["REFUSE: a message of the login was not expected"]
+```
+
+Over TLS with `require` or `prefer` the certificate is not checked, so a false server in the middle can ask for the long form and get the password, as with the `mysql` program; only `verify` protects. A real server gets at most two hashes: the answer of the greeting's method and, after a change, that of the user's method, as with the program.
+
+The messages of the login, the settings and their OKs, and each column definition are read with a limit of 4096 bytes (`SMALL`), so 4096 columns stay within 16 MiB; a row or an error may be up to `MAX_MESSAGE`.
+
+`nativePassword` is `sha1(password) XOR sha1(scramble + sha1(sha1(password)))`, `cachingSha2Password` is `sha256(password) XOR sha256(sha256(sha256(password)) + scramble)`; both are empty for an empty password; `hash` is one digest of node:crypto and `xor` joins two of them byte by byte. `loginError` gives a fixed text by the number of the error, never what the server wrote: 1045 the server refused the user or the password, 1049 the server does not know the database, 1040 and 1203 the server has too many connections, any other the login failed. `readError` reads the number, the SQLSTATE (HY000 without one, refused when it is not five capitals or digits) and the message.
+
+### run: the settings, the statement and its results
+
+```mermaid
+flowchart TD
+    R1["run"] --> R2["setting: SET NAMES utf8mb4, then SET SESSION sql_select_limit=1000,<br/>then SET SESSION TRANSACTION READ ONLY on a read-only target"]
+    R2 -->|"not OK"| R3["WireError: the server did not take the setting; the statement was not sent"]
+    R2 -->|"each OK"| R4["query: the statement as it is, COM_QUERY; 16 MiB or more is not sent"]
+    R4 --> R5["next packet"]
+    R5 -->|"OK"| R6{"more results?"}
+    R6 -->|"yes"| R5
+    R6 -->|"no"| R7["COM_QUIT, exit code 0, or 1 after an error"]
+    R5 -->|"ERR"| R8["stderr: ERROR number, SQLSTATE at line 1: message. Exit code 1"] --> R7
+    R5 -->|"0xfb, a file of this machine"| R9["WireError: the server asked for a file of this machine; the built-in client sends none"]
+    R5 -->|"0xfe"| R10["REFUSE: a result was expected"]
+    R5 -->|"a number of columns"| R11["printResult"]
+    R11 -->|"its status"| R6
+    R11 -->|"an error among the rows"| R8
+```
+
+`printResult`: the number of columns, at most 4096; each definition read to its end by `columnName`; the EOF after them (`eofStatus`: exactly 5 bytes); the line of names (`printNames`, the names as they are); then each row (`rowValues`, read to its end) printed by `printRow`, until an EOF, whose status says whether more results come, or an ERR, which is printed after the rows. `okStatus` reads the status of an OK. `printValue` writes a backslash, a tab, a newline and a NUL out as `\\`, `\t`, `\n` and `\0`, and NULL as `NULL`, as `mysql --batch` does, so a password in a row is in one of the forms that `batchForms` gives. `line` joins fields with tabs; `errorLine` is the error as the program writes it; `emit` waits for `drain` when stdout is full, so a fast server cannot fill memory.
 
 ## src/kinds/sqlite/index.js
 
