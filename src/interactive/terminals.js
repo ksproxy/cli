@@ -1,8 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { makeTerminal } from '../terminal.js';
-
-// The text of a block that a stop ended, as makeTerminal of src/terminal.js gives it.
-const STOPPED = 'the questions were stopped';
+import { makeTerminal, QUESTIONS_STOPPED } from '../terminal.js';
 
 // The signals of the real terminal. readHidden of src/terminal.js listens to SIGTERM and SIGHUP of the process of the
 // screen, and the SIGINT of a Ctrl-C at a question goes to the signals of the start that asked: the owner of the call,
@@ -51,7 +48,7 @@ export function terminalFor(shared, { signals }) {
   async function untilStopped(fn) {
     let onStop;
     const stoppedHere = new Promise((resolve, reject) => {
-      onStop = () => reject(new Error(STOPPED));
+      onStop = () => reject(new Error(QUESTIONS_STOPPED));
     });
     own.signal.addEventListener('abort', onStop, { once: true });
     try {
@@ -68,7 +65,7 @@ export function terminalFor(shared, { signals }) {
     exclusive(fn, { hidden = false } = {}) {
       return asOwner(() => real.exclusive(() => {
         if (stopped()) {
-          if (hidden) throw new Error(STOPPED);
+          if (hidden) throw new Error(QUESTIONS_STOPPED);
           return fn();
         }
         return aside(() => (hidden ? untilStopped(fn) : fn()));

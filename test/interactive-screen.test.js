@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeTerminal } from '../src/terminal.js';
+import { statusColor } from '../src/audit.js';
 import { makeScreen, GO_BACK, DRAW_PACE_MS } from '../src/interactive/screen.js';
 import {
-  makeGrid, fakeInput, fakeProcess, fakeClock, listeners, until,
+  makeGrid, fakeInput, fakeProcess, fakeClock, listeners, until, cameBack,
 } from './screen-grid.js';
 
 // A screen on the model terminal, what its caller was told, and the listeners before it was made.
@@ -29,20 +30,6 @@ function setup({
   return {
     output, input, proc, screen, clock, told, handlers, before,
   };
-}
-
-// The terminal came back: the normal screen, the cursor, the wrapping, no paste mode, the normal input; no listener
-// and no timer of the screen is left, and nothing was written that the model does not know.
-function cameBack(t) {
-  assert.equal(t.output.alternate, false, 'the normal screen');
-  assert.equal(t.output.cursorShown, true, 'the cursor');
-  assert.equal(t.output.wrap, true, 'the wrapping');
-  assert.equal(t.output.paste, false, 'paste mode off');
-  assert.equal(t.input.isRaw, false, 'the normal input');
-  assert.deepEqual(listeners(t.input, t.output, t.proc), t.before, 'no listener left');
-  assert.equal(t.clock.pending, 0, 'no timer left');
-  assert.deepEqual(t.output.unknown, [], 'only known codes');
-  assert.deepEqual(t.output.overflows, [], 'nothing past the edge of a row');
 }
 
 const count = (text, part) => text.split(part).length - 1;
@@ -199,22 +186,51 @@ for (const unsure of [1, 2]) {
   });
 }
 
-test('untrusted text cannot move the cursor, clear the screen or write over the next row; colours stay', () => {
+test('untrusted text cannot move the cursor, clear the screen or write over the next row', () => {
   const t = setup({ columns: 60, rows: 4 });
   t.screen.open(t.handlers);
   t.screen.draw([
     'a\u001b[2Jb\nc\rd\u001b[1;1He\u0007',
     'next',
-    '\u001b[31mred\u001b[0m plain \u001b[1;32mgreen\u001b[m',
-    '\u009b2J\u202eabc\u001b]0;title\u0007',
+    '\u001b[31mred\u001b[0m plain',
+    '\u009b2J\u202eabc\u001b]0;title\u0007\u001b[12',
   ]);
   assert.deepEqual(t.output.screenRows(), [
-    'a\\u001b[2Jb\\u000ac\\u000dd\\u001b[1;1He\\u0007',
+    'ab\\u000ac\\u000dde\\u0007',
     'next',
-    'red plain green',
-    '\\u009b2J\\u202eabc\\u001b]0;title\\u0007',
+    'red plain',
+    '\\u009b2J\\u202eabc\\u001b]0;title\\u0007\\u001b[12',
   ]);
-  assert.match(t.output.text, /\u001b\[31mred\u001b\[0m plain \u001b\[1;32mgreen\u001b\[m/);
+  assert.doesNotMatch(t.output.text, /\u001b\[2J/);
+  assert.equal(count(t.output.text, '\u001b[1;1H'), 1, 'only the screen places row 1');
+  t.screen.close();
+  cameBack(t);
+});
+
+test('only the colours of the log lines pass: any other colour code is dropped whole', () => {
+  const t = setup({ columns: 60, rows: 4 });
+  t.screen.open(t.handlers);
+  t.screen.draw([
+    'shop\u001b[8m DENIED',
+    '\u001b[38;2;0;0;0;48;2;0;0;0mblack',
+    '\u001b[5;7mblink\u001b[1;32mbold\u001b[m',
+    '\u001b[31mDENIED\u001b[0m \u001b[32mOK\u001b[0m \u001b[33mWARN\u001b[0m',
+  ]);
+  assert.deepEqual(t.output.screenRows(), ['shop DENIED', 'black', 'blinkbold', 'DENIED OK WARN']);
+  const codes = t.output.text.match(/\u001b\[[0-9;]*m/g);
+  assert.deepEqual([...new Set(codes)].sort(), ['\u001b[0m', '\u001b[31m', '\u001b[32m', '\u001b[33m']);
+  t.screen.close();
+  cameBack(t);
+});
+
+test('every colour that statusColor gives a status passes', () => {
+  const statuses = ['ok', 'OK', 'UP', 'READY', 'REVIEW', 'TIMEOUT', 'ERROR', 'WARN', 'SKIPPED', 'DENIED', 'DOWN', 'FAIL', 'exit 2'];
+  const t = setup({ columns: 60, rows: statuses.length });
+  t.screen.open(t.handlers);
+  const lines = statuses.map((status) => `\u001b[${statusColor(status)}m${status}\u001b[0m`);
+  t.screen.draw(lines);
+  assert.deepEqual(t.output.screenRows(), statuses);
+  for (const line of lines) assert.ok(t.output.text.includes(line), line);
   t.screen.close();
   cameBack(t);
 });
@@ -262,6 +278,20 @@ test('keys: from the bytes, an arrow in two pieces, a lone esc after ESC_WAIT_MS
   t.screen.close();
   cameBack(t);
   assert.equal(t.told.keys.length, 8);
+});
+
+test('keys: a paste without its end mark ends at a Ctrl-C typed alone', async () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  t.input.write('\u001b[200~qx');
+  await until(() => t.input.readableLength === 0, 'the paste read');
+  t.input.write('\u0003');
+  await until(() => t.told.keys.length === 1, 'ctrl-c');
+  t.input.write('q');
+  await until(() => t.told.keys.length === 2, 'q');
+  assert.deepEqual(t.told.keys, ['ctrl-c', 'q']);
+  t.screen.close();
+  cameBack(t);
 });
 
 test('keys: a key that closes the screen or steps aside ends the keys of its chunk; an esc that waits is dropped then', async () => {
@@ -318,6 +348,7 @@ test('aside: the normal screen and input, the result at once, then Enter goes ba
   assert.equal(t.screen.state, 'aside');
   assert.equal(t.output.normalText(), `working\n${GO_BACK}`);
   assert.equal(t.input.isPaused(), false);
+  assert.equal(t.input.isRaw, true);
   // A draw now is kept for the way back, and the keys typed now are none.
   t.output.since();
   t.screen.draw(['changed']);
@@ -395,6 +426,68 @@ test('an aside during the wait for Enter stops the wait, and the wait starts aga
   cameBack(t);
 });
 
+test('the wait for Enter reads in raw mode: Ctrl-D and other bytes do nothing, a Ctrl-C reaches onSignal', async () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  await t.screen.aside(() => {});
+  assert.equal(t.input.isRaw, true);
+  t.input.write('\u0004');
+  await until(() => t.input.readableLength === 0, 'Ctrl-D read');
+  t.input.write('q\u001b[A\u0004');
+  await until(() => t.input.readableLength === 0, 'more bytes read');
+  assert.equal(t.screen.state, 'aside');
+  assert.deepEqual(t.told.ends, []);
+  t.input.write('\u0003');
+  await until(() => t.told.signals.length === 1, 'the Ctrl-C');
+  assert.deepEqual(t.told.signals, ['SIGINT']);
+  assert.equal(t.screen.state, 'aside');
+  t.input.write('\n');
+  await until(() => t.screen.state === 'full', 'the full screen again');
+  assert.deepEqual(t.told.keys, []);
+  t.screen.close();
+  cameBack(t);
+});
+
+test('a Ctrl-C at the wait whose onSignal steps aside: the rest of its chunk is no Enter', async () => {
+  const t = setup();
+  let away = null;
+  t.screen.open({
+    ...t.handlers,
+    onSignal: (name) => {
+      t.told.signals.push(name);
+      away = t.screen.aside(() => 'stopped');
+    },
+  });
+  await t.screen.aside(() => {});
+  t.input.write('\u0003\r');
+  await until(() => away !== null, 'the aside');
+  assert.equal(await away, 'stopped');
+  assert.equal(t.screen.state, 'aside');
+  assert.equal(count(t.output.normalText(), GO_BACK), 2);
+  t.input.write('\r');
+  await until(() => t.screen.state === 'full', 'the full screen again');
+  t.screen.close();
+  cameBack(t);
+});
+
+test('raw mode that cannot come back after a question at the wait ends the screen', async () => {
+  const t = setup();
+  const terminal = makeTerminal({ input: t.input, output: t.output, signals: t.proc });
+  terminal.lendInput(t.screen.reader);
+  t.screen.open(t.handlers);
+  await t.screen.aside(() => {});
+  const answer = terminal.exclusive(() => terminal.ask('Name: '));
+  await until(() => t.output.normalText().includes('Name:'), 'the question');
+  const err = new Error('no terminal');
+  t.input.rawFail = err;
+  t.input.rawFailWhen = true;
+  t.input.write('abc\r');
+  assert.deepEqual(await answer, { value: 'abc' });
+  assert.deepEqual(t.told.ends, [err]);
+  delete t.input.rawFail;
+  cameBack(t);
+});
+
 test('a question that comes during the wait for Enter takes the input first, and the wait goes on after it', async () => {
   const t = setup();
   const terminal = makeTerminal({ input: t.input, output: t.output, signals: t.proc });
@@ -407,6 +500,7 @@ test('a question that comes during the wait for Enter takes the input first, and
   assert.deepEqual(await answer, { value: 'abc' });
   assert.equal(t.screen.state, 'aside');
   assert.equal(t.input.isPaused(), false);
+  assert.equal(t.input.isRaw, true);
   // A second question in one block, and an aside that joins while the block holds the input.
   const block = terminal.exclusive(async () => {
     const first = await terminal.ask('One: ');
