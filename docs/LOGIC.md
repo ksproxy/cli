@@ -9615,7 +9615,7 @@ flowchart TD
     T1["the table: host.table, else one made after the choice from chosenNames, for the project alone. None with --log-format"] --> T2["before the first target opens: header of the table, written once for every project"]
     T2 --> T3["show of an entry: tableRows, the table runs and this project has not opened its targets yet: a line of TABLE_EVENTS,<br/>a target opening, up, skipped, warn or review, is a row of the table with the project and logOptionsFor. Else a log line"]
     T3 --> T4["lifecycle: record, then show, but for target_opening, which goes to the log file only"]
-    T4 --> T5["openingOf, the opening of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal. At a reconnect: nothing once quiet"]
+    T4 --> T5["opening, of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal. The stop signal of each open ends its notice, at the begin and at a reconnect"]
     T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer"]
     T6 --> T7["finishTable: finish of the table with the project, its open slots as up and the others as skipped,<br/>and a write of the summary to stderr, whole"]
     T7 --> T8["after the session files are written: ownRowsDone, then lastLines, finishTable raced with the stop.<br/>Only the last lines wait for it, see W14. A stop: they are not printed"]
@@ -9931,9 +9931,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    N1["noticeOf of kind, target and opening"] --> N2{"opening given?"}
+    N1["noticeOf of kind, target, opening and the stop signal of the open"] --> N2{"opening given?"}
     N2 -->|"no, doctor"| N3["a notice that does nothing"]
-    N2 -->|"yes"| N4["openingNotice of src/opening-line.js with ms and exclusive of opening"]
+    N2 -->|"yes"| N4["openingNotice of src/opening-line.js with ms and exclusive of opening, and the signal:<br/>a stop ends the notice, so no OPENING line comes after it, also at a reconnect"]
     N4 --> N5["its line: show of opening with target_opening, the label, the name,<br/>and the description of the target as message, empty without one, never the connection"]
     U1["upFields of kind, target and the opened entry"] --> U2["description: the one of the target when it is a text that is not empty, else no field"]
     U2 --> U3["count: countOf of src/kinds/index.js"]
@@ -10354,7 +10354,7 @@ flowchart TD
 
 ## src/opening-line.js
 
-The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `openingNotice` is used by `noticeOf` of `src/start.js`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it. The time of a question does not count: a timer that fired while a question was open starts again once it ended.
+The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `openingNotice` is used by `noticeOf` of `src/start.js`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it. The time of a question does not count: a timer that fired while a question was open starts again once it ended. `signal`, the stop signal of the open, ends the notice: no line comes after a stop.
 
 ```mermaid
 stateDiagram-v2
@@ -10363,9 +10363,9 @@ stateDiagram-v2
     idle --> waiting: now, awaited
     waiting --> waiting: the timer fired during a question, started again after it
     waiting --> shown: the timer fired or now, and exclusive runs the show while still waiting
-    waiting --> ended: end, the timer cleared
+    waiting --> ended: end or the signal of the stop, the timer cleared
     shown --> ended: end
-    idle --> ended: end
+    idle --> ended: end, or a signal that fired already
     ended --> [*]
 ```
 

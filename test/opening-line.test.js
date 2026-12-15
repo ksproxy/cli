@@ -124,6 +124,27 @@ test('a timer that fires while a question is open starts again once it ends: the
   assert.deepEqual(shown, ['line', 'marker']);
 });
 
+test('the signal of the open: a stop ends the notice, so that no line comes after it', async () => {
+  const shown = [];
+  const controller = new AbortController();
+  const stopped = openingNotice({ show: () => shown.push('stopped'), ms: 1, signal: controller.signal });
+  stopped.start();
+  controller.abort();
+  // A timer of the same ms made after it fires after it: once this one showed, the other one would have fired.
+  const free = new AbortController();
+  const marker = openingNotice({ show: () => shown.push('marker'), ms: 1, signal: free.signal });
+  marker.start();
+  await waitFor(() => shown.includes('marker'), 5000, 'the marker');
+  marker.end();
+  free.abort();
+  assert.deepEqual(shown, ['marker']);
+  // A signal that fired before the notice was made: nothing, also at once.
+  const late = openingNotice({ show: () => shown.push('late'), signal: controller.signal });
+  await late.now();
+  late.start();
+  assert.deepEqual(shown, ['marker']);
+});
+
 test('now: the line at once, after a question that is open, and never twice', async () => {
   const exclusive = queue();
   const shown = [];

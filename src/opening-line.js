@@ -9,10 +9,22 @@ export const OPENING_MS = 2000;
 // (terminal.exclusive), so that the line never lands in a question. now() shows the line at once, after a question
 // that is open; start() starts the timer of ms; end() clears it, and from then on nothing is shown, also by a timer
 // that already fired and waits for a question. The time of a question does not count: a timer that fires while a
-// question is open starts again once it ended. The line is shown once at most. A failed exclusive drops the line.
-export function openingNotice({ show, ms = OPENING_MS, exclusive = (fn) => Promise.resolve().then(fn) }) {
+// question is open starts again once it ended. signal, the stop signal of the open, ends the notice when it fires, or
+// at once when it has fired already: no line comes after a stop. The line is shown once at most. A failed exclusive
+// drops the line.
+export function openingNotice({
+  show, ms = OPENING_MS, exclusive = (fn) => Promise.resolve().then(fn), signal,
+}) {
   let state = 'idle';
   let timer = null;
+  const end = () => {
+    clearTimeout(timer);
+    timer = null;
+    state = 'ended';
+    signal?.removeEventListener('abort', end);
+  };
+  signal?.addEventListener('abort', end);
+  if (signal?.aborted) end();
   const showIfWaiting = () => {
     if (state !== 'waiting') return;
     state = 'shown';
@@ -42,10 +54,6 @@ export function openingNotice({ show, ms = OPENING_MS, exclusive = (fn) => Promi
       state = 'waiting';
       timer = setTimeout(fired, ms);
     },
-    end() {
-      clearTimeout(timer);
-      timer = null;
-      state = 'ended';
-    },
+    end,
   };
 }

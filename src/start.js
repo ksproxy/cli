@@ -748,8 +748,9 @@ export function stopSignals() {
 
 // The OPENING line of a target on the screen, for openTarget: opening is { show(entry), ms, exclusive } of the caller,
 // or undefined for a caller that shows none (doctor). The line shows the description of the target, never the
-// connection, which only the OPENING entry of the log file holds.
-function noticeOf(kind, t, opening) {
+// connection, which only the OPENING entry of the log file holds. signal is the stop signal of the open: no line after
+// a stop.
+function noticeOf(kind, t, opening, signal) {
   if (opening === undefined) return { now: async () => {}, start() {}, end() {} };
   const description = typeof t.description === 'string' ? t.description : '';
   return openingNotice({
@@ -758,6 +759,7 @@ function noticeOf(kind, t, opening) {
     }),
     ms: opening.ms,
     exclusive: opening.exclusive,
+    signal,
   });
 }
 
@@ -792,7 +794,7 @@ export async function openTarget(kind, t, {
   }
   const connection = kind.openingMessage(t, context);
   line('target_opening', route === undefined ? connection : `${connection}, ${routeText(route.route)}`);
-  const notice = noticeOf(kind, t, opening);
+  const notice = noticeOf(kind, t, opening, context.signal);
   // An open that may start an ssh that can ask its own question: the line at once, before that ssh starts.
   if (route !== undefined || kind.sshMayAsk?.(t) === true) await notice.now();
   // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
@@ -1079,15 +1081,13 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (entry.event !== 'target_opening') show(full, stream);
   };
   // opening of openTarget: the OPENING line of a target on the screen, as a row of the table or a log line, its time
-  // the time it is shown, never in the log file; exclusive keeps it out of a question of the terminal. quietOnce, for a
-  // reconnect: nothing once the stop no longer waits for the reconnect.
-  const openingOf = (quietOnce) => ({
-    show: (entry) => {
-      if (!(quietOnce && quiet)) show({ ts: new Date().toISOString(), ...entry });
-    },
+  // the time it is shown, never in the log file; exclusive keeps it out of a question of the terminal. The stop signal
+  // of the open ends its notice: no OPENING line after a stop, also at a reconnect.
+  const opening = {
+    show: (entry) => show({ ts: new Date().toISOString(), ...entry }),
     ms: limits.openingMs,
     exclusive: (fn) => terminal.exclusive(fn),
-  });
+  };
   // This project's part of the table is done: up and skipped are its open and its skipped targets. The project of
   // startMany that finishes last writes the summary. Gives the wait until every project finished, or the table ended.
   const finishTable = () => {
@@ -1576,7 +1576,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           ...(reconnecting ? { reconnect: true } : {}),
         },
         lifecycle: reconnecting ? reconnectLine : lifecycle,
-        opening: openingOf(reconnecting),
+        opening,
         // At a reconnect, an open that failed once its stop signal fired ended at the stop, whatever its text: it is late,
         // as one that opened during the stop, so the result is SKIPPED stopped for every kind, and no line or audit entry
         // of it comes after CLOSING. In the open loop a failed open is SKIPPED with its own text, also at a stop.
