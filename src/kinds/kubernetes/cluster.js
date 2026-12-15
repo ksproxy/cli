@@ -1305,8 +1305,10 @@ export async function reapStaleProxies(socketDir, {
 }
 
 // signal and batch, only at a reconnect, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
-// ask a question.
-export async function openCluster(target, { sessionDir, signal, batch }, env = process.env) {
+// ask a question. stop, the stop signal of the run, ends the proxy while open waits for its port or its probe.
+export async function openCluster(target, {
+  sessionDir, signal, batch, stop,
+}, env = process.env) {
   if (!fs.existsSync(target.kubeconfig)) {
     return { ok: false, error: `kubeconfig not found: ${target.kubeconfig}` };
   }
@@ -1332,6 +1334,8 @@ export async function openCluster(target, { sessionDir, signal, batch }, env = p
 
   let child;
   let pidFile = null;
+  const onStop = () => signalProxy(child, 'SIGINT');
+  const forget = () => stop?.removeEventListener('abort', onStop);
   try {
     const logName = `kube-${target.name}.log`;
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
@@ -1346,9 +1350,21 @@ export async function openCluster(target, { sessionDir, signal, batch }, env = p
     } finally {
       fs.closeSync(logFd);
     }
+    // A stop of the run from now on, while open waits for the port or the probe, sends SIGINT to the group of the
+    // proxy at once: what a Ctrl-C at the terminal gave it when it ran in the group of ksproxy. The open then ends as it
+    // did: the proxy did not start, or the probe fails. A stop that came before the spawn does nothing here, as before.
+    // The listener goes (forget) when the proxy exits or fails to start, since its pid may be another's by then, and
+    // when open gives a proxy that runs: from then on closeCluster ends it.
+    stop?.addEventListener('abort', onStop);
     let exited = false;
-    child.on('error', () => { exited = true; });
-    child.on('exit', () => { exited = true; });
+    child.on('error', () => {
+      exited = true;
+      forget();
+    });
+    child.on('exit', () => {
+      exited = true;
+      forget();
+    });
     if (Number.isInteger(child.pid)) {
       const dir = socketDirOf(env);
       ensureDir(dir);
@@ -1372,6 +1388,7 @@ export async function openCluster(target, { sessionDir, signal, batch }, env = p
     }
 
     const state = await probeVersion(target.proxyPort);
+    forget();
     return { ok: true, state, child, tunnel, pidFile };
   } catch (err) {
     await closeCluster({ child, tunnel, pidFile }, env);

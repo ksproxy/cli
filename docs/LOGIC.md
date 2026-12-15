@@ -4979,7 +4979,7 @@ flowchart TD
     P3 -->|"yes"| P4["thrown: start prints the error, exit 1"]
     P3 -->|"no"| P5["OK: nothing prepared"]
     M1["openingMessage of a target"] --> M2["port PORT"]
-    O1["open of a target, the session folder and env"] --> O2["openCluster, see src/kinds/kubernetes/cluster.js,<br/>with the signal of the open and batch only when ctx.reconnect is true"]
+    O1["open of a target, the session folder and env"] --> O2["openCluster, see src/kinds/kubernetes/cluster.js, with the signal of the open as stop,<br/>and as signal with batch, for the tunnel, only when ctx.reconnect is true"]
     O2 --> O3{"ok?"}
     O3 -->|"no"| O4["not ok, with the error"]
     O3 -->|"yes"| O5{"state from probeVersion up?"}
@@ -5806,7 +5806,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["openCluster of target, sessionDir, and signal and batch, only at a reconnect"] --> O2{"kubeconfig file exists?"}
+    O1["openCluster of target, sessionDir, stop, the stop signal of the run, and signal and batch, only at a reconnect"] --> O2{"kubeconfig file exists?"}
     O2 -->|"no"| X1["FAIL: kubeconfig not found: PATH"]
     O2 -->|"yes"| O3{"portListening on the proxy port already?"}
     O3 -->|"yes"| X2["FAIL: port PORT is already in use"]
@@ -5817,7 +5817,8 @@ flowchart TD
     O6 -->|"yes"| O6a["the tunnel is the host, the socket and the pid that openMaster gave, or null, never the identityFile or the options"]
     O6a --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target,<br/>in a process group of its own, output appended to kube-NAME.log in the session folder"]
     O4 -->|"no"| O7
-    O7 --> O8{"the child has a pid?"}
+    O7 --> O7a["a stop of the run sends SIGINT to the group of the proxy at once, signalProxy: the poll sees it exit, or the probe fails.<br/>Until the proxy exits or fails to start, or openCluster gives one that runs. A stop that came before the spawn does nothing"]
+    O7a --> O8{"the child has a pid?"}
     O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin"]
     O8 -->|"no"| O10["poll portListening every 250 ms for up to 10 s,<br/>stop early when the child exits or errors"]
     O9 --> O10
@@ -5865,6 +5866,8 @@ flowchart TD
 ```
 
 The proxy runs in a process group of its own (`detached`), as a tunnel and an `mcp` server do: a Ctrl-C at the terminal goes to the group of ksproxy and never reaches it. The interactive screen runs several starts in its one process, and a Ctrl-C meant for one of them, or for the screen, must not end the cluster of another. `closeCluster` ends it with what it started, at the stop of its start, at a start that fails after it opened, at a reconnect and at an open that fails after the spawn; a close that takes longer than its limit kills the proxy itself (`onCloseTimeout` in `src/kinds/kubernetes/index.js`). A ksproxy that is killed leaves it running, as before; the next start finds it by its pid file and stops it (`reapStaleProxies` below). The pid in the record is also the id of its group, but only that pid is signalled there.
+
+A stop of the run while `openCluster` waits for the port or for `probeVersion` (Ctrl-C, SIGTERM, any stop that `start` gives the open of a target as its signal, `stop` here) sends SIGINT to the group of the proxy at once. In the group of ksproxy, the proxy got a Ctrl-C at the terminal itself, so the open ended at once, and so it still does, with the same lines: when the proxy ends before its port listens, the open fails with `kubectl proxy did not start; see kube-NAME.log`, a SKIPPED line; when it ends while it is probed, the open gives its result after the stop and `start` closes it with no line. The listener goes (`forget`) when the proxy exits or fails to start, since its pid may be another's by then, and when `openCluster` gives a proxy that runs: from then on `closeCluster` ends it. The ssh of a tunnel gets no stop at a normal open, as before: only `signal`, which comes only at a reconnect, goes to it.
 
 ### versionCheck and versionAnswer
 

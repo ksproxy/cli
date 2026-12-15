@@ -15,6 +15,7 @@ import {
 // own. No test signals the group of this process.
 
 const screen = fileURLToPath(new URL('./fixtures/screen-start.js', import.meta.url));
+const bin = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const groupOf = (pid) => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim();
 
 const groups = new Set();
@@ -151,4 +152,73 @@ test('closeCluster ends the whole group of the proxy, so that a program the prox
   await closeCluster({ child }, process.env, { graceMs: 5000 });
   assert.equal(await exited, 'SIGTERM');
   await waitFor(() => !alive(plugin), 10000, 'the program of the proxy to be gone');
+});
+
+// ksproxy start --all as a terminal starts it, in a process group of its own, with the env of the world and the
+// settings given: what it writes, and its exit.
+function openStart(world, settings) {
+  const child = spawn(process.execPath, [bin, 'start', '--all'], {
+    env: { ...world.env, ...settings }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  groups.add(child.pid);
+  const run = { child, out: '', err: '', end: null };
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (text) => { run.out += text; });
+  child.stderr.on('data', (text) => { run.err += text; });
+  child.once('close', (code, signal) => { run.end = { code, signal }; });
+  return run;
+}
+
+// The lines of a start without their times.
+const untimed = (text) => text.split('\n').filter((line) => line !== '').map((line) => line.replace(/^\d\d:\d\d:\d\d {2}/, ''));
+const CLOSED_LINES = ['--    session     CLOSING           Ctrl-C', '--    session     CLOSED            0 calls: 0 ok, 0 failed, 0 denied'];
+
+test('a Ctrl-C at the terminal while the proxy starts ends it at once, with the lines of before: SKIPPED, it did not start', async () => {
+  const world = await makeWorld({ ssh: [], kubernetes: [{}] });
+  const port = world.kube[0].proxyPort;
+  const signals = path.join(world.base, 'signals');
+  const run = openStart(world, { KSPROXY_FAKE_KUBECTL_NO_LISTEN: '1', KSPROXY_FAKE_KUBECTL_SIGNALS: signals });
+  // The proxy runs and does not listen yet: open waits for its port.
+  await waitFor(() => fs.existsSync(signals) && fs.existsSync(pidFile(world)), 20000, `the proxy to start: ${run.err}`);
+  const pid = JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid;
+  const asked = Date.now();
+  process.kill(-run.child.pid, 'SIGINT');
+  await waitFor(() => run.end !== null, 20000, 'start to end');
+  // At once: the wait for the port would have lasted 10 seconds.
+  assert.ok(Date.now() - asked < 8000, `${Date.now() - asked} ms`);
+  // The proxy got the Ctrl-C, as when it was in the group of the terminal, and nothing more was needed.
+  assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
+  assert.deepEqual(run.end, { code: 0, signal: null });
+  assert.equal(run.out, '');
+  assert.deepEqual(untimed(run.err), [
+    `kube  lab         OPENING           port ${port}`,
+    'kube  lab         SKIPPED           kubectl proxy did not start; see kube-lab.log',
+    ...CLOSED_LINES,
+  ]);
+  await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
+  assert.equal(fs.existsSync(pidFile(world)), false);
+});
+
+test('a Ctrl-C at the terminal while the proxy is probed ends it at once, with the lines of before', async () => {
+  const world = await makeWorld({ ssh: [], kubernetes: [{}] });
+  const port = world.kube[0].proxyPort;
+  const signals = path.join(world.base, 'signals');
+  const held = path.join(world.base, 'held');
+  const run = openStart(world, { KSPROXY_FAKE_KUBECTL_HOLD_ALL: held, KSPROXY_FAKE_KUBECTL_SIGNALS: signals });
+  // The proxy listens, and holds the GET /version of the probe of open without an answer.
+  await waitFor(() => fs.existsSync(held), 20000, `the probe: ${run.err}`);
+  const pid = JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid;
+  const asked = Date.now();
+  process.kill(-run.child.pid, 'SIGINT');
+  await waitFor(() => run.end !== null, 20000, 'start to end');
+  // At once: the probe would have waited 4 seconds for its answer.
+  assert.ok(Date.now() - asked < 3500, `${Date.now() - asked} ms`);
+  assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
+  assert.deepEqual(run.end, { code: 0, signal: null });
+  assert.equal(run.out, '');
+  assert.deepEqual(untimed(run.err), [`kube  lab         OPENING           port ${port}`, ...CLOSED_LINES]);
+  await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
+  assert.equal(fs.existsSync(pidFile(world)), false);
+  assert.equal(await portListening(port), false);
 });

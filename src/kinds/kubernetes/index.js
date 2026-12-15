@@ -206,8 +206,8 @@ export default {
     sessionDir, env, signal, reconnect, secretFilesProblem,
   }) {
     // At a reconnect the stop signal of the open goes to the ssh of its tunnel, which cannot ask a question, as for an
-    // ssh target.
-    const r = await openCluster(t, { sessionDir, ...(reconnect === true ? { signal, batch: true } : {}) }, env);
+    // ssh target. At every open it ends the proxy while open waits for it (stop).
+    const r = await openCluster(t, { sessionDir, stop: signal, ...(reconnect === true ? { signal, batch: true } : {}) }, env);
     if (!r.ok) return r;
     const extras = secretFilesProblem ? { handle: r, secretFilesProblem: true } : { handle: r };
     return { ok: true, extras, ...(r.state === 'up' ? {} : { warn: downMessage(t, r.state) }) };
