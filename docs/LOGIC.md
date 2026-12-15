@@ -57,6 +57,7 @@ How to read the diagrams:
 - [src/mcp.js](#srcmcpjs)
 - [src/mcp-all.js](#srcmcp-alljs)
 - [src/paths.js](#srcpathsjs)
+- [src/portforward.js](#srcportforwardjs)
 - [src/projects.js](#srcprojectsjs)
 - [src/reconnect-cli.js](#srcreconnect-clijs)
 - [src/review.js](#srcreviewjs)
@@ -4084,12 +4085,12 @@ flowchart TD
     L3 -->|"yes"| V1["validateInventory"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
-    V2 -->|"yes"| V3{"only the key of each kind in the list (all fourteen), reviewers, extraCaFiles and secrets?"}
+    V2 -->|"yes"| V3{"only the key of each kind in the list (all fourteen), reviewers, extraCaFiles, secrets and portforward?"}
     V3 -->|"no"| E5["ERROR: unknown key"]
     V3 -->|"yes"| V4{"the key of each kind in the list absent or an array?"}
     V4 -->|"no"| E6["ERROR: KIND must be an array"]
-    V4 -->|"yes"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below"]
-    V7 --> V5["one seenNames map for the whole file, then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below"]
+    V4 -->|"yes"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below,<br/>then one seenNames map for the whole file, shared by the portforward entries and the targets,<br/>then checkForwards, see the src/portforward.js section"]
+    V7 --> V5["then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below"]
     V5 --> V11["checkSecrets of the secrets value and credentialVariables of the targets and reviewers just checked, see the diagrams below"]
     V11 --> V6["OK: one list per kind in list order, the reviewers, extraCaFiles and secrets, the routes kept beside this inventory"]
 ```
@@ -4176,6 +4177,7 @@ The real texts write the position in square brackets, `extraCaFiles[1]`, and the
 
 ```mermaid
 flowchart TD
+    T0["takeForward first: a target with portforward, see the src/portforward.js section"] --> T1
     T1["takeTunnel of the kind, the entry without maxOutputKiB and fileRoots, and where"] --> T2{"the kind is brokered?"}
     T2 -->|"no: ssh and local refuse tunnel as an unknown key, kubernetes checks its own"| T3["the entry goes to the kind as it is, no route"]
     T2 -->|"yes"| T4["tunnel taken off the entry"]
@@ -4197,7 +4199,7 @@ flowchart TD
 
 ### checkSharedRoute and frozenRoute
 
-This diagram shows the same-server rule of the service tunnels. The targets behind one first server share one connection (`sharedMasters` in `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded) and the same `options` (the same settings in the same order), or leave both out. An ssh target and a Kubernetes tunnel have a connection of their own and are not counted here.
+`clusterNames` gives the names of the `kubernetes` targets of the raw file, which a `portforward` entry may name, since the entries are checked before the kinds. This diagram shows the same-server rule of the service tunnels. The targets behind one first server share one connection (`sharedMasters` in `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded) and the same `options` (the same settings in the same order), or leave both out. An ssh target and a Kubernetes tunnel have a connection of their own and are not counted here.
 
 ```mermaid
 flowchart TD
@@ -8302,6 +8304,87 @@ flowchart TD
 ```
 
 A reader sees the old text or the new one, never a part of it. `revokeToken` in `src/token.js` is the only caller that gives `keep`: it reads `token.json` again just before the rename.
+
+## src/portforward.js
+
+The `portforward` section of an inventory: each entry is one way to one service, through ssh (a tunnel as a target's `tunnel`) or through a `kubernetes` target of the same file. A target names an entry with its field `portforward`; `FORWARD_KEY` is that word, the key of the section. `validateInventory` checks the entries before the kinds, so that a target can name one, and keeps them beside the inventory, as it keeps the routes: no spread, JSON or listing of the inventory holds one. Today a target may use only an entry through ssh; an entry through a cluster is checked, and a target that names one is refused.
+
+### checkForwards: one entry
+
+```mermaid
+flowchart TD
+    P1["checkForwards of the section"] --> P2{"absent?"}
+    P2 -->|"yes"| P3["OK: no entry"]
+    P2 -->|"no"| P4{"an array?"}
+    P4 -->|"no"| E1["ERROR: inventory: portforward: must be an array"]
+    P4 -->|"yes"| P5["each entry: checkCommon with the names of the targets of the file,<br/>then checkEntry: only name, to, tunnel, localPort and description"]
+    P5 --> P6{"tunnel an object?"}
+    P6 -->|"no"| E2["ERROR: portforward NAME: tunnel: needed"]
+    P6 -->|"yes, with kubernetes"| P7{"kubernetes alone, and the name of a kubernetes target of this file?"}
+    P7 -->|"no"| E3["ERROR: stands alone, or: there is no kubernetes target NAME in this file"]
+    P7 -->|"yes"| P8{"clusterTo of to, see below?"}
+    P8 -->|"no"| E4["ERROR: portforward NAME: to: through a cluster it must be ..."]
+    P6 -->|"yes, without kubernetes"| P9["checkTunnel, as a target's tunnel, then checkTo of to, as the -W address"]
+    P9 -->|"refused"| E5["ERROR: portforward NAME: the reason"]
+    P8 -->|"yes"| P10{"localPort absent, or checkPort: 1024 to 65535 and not used elsewhere in the file?"}
+    P9 -->|"OK"| P10
+    P10 -->|"no"| E6["ERROR: portforward NAME: localPort: the reason"]
+    P10 -->|"yes"| P11["OK: name, description, to, localPort or null, the cluster or the ssh route"]
+```
+
+An entry through ssh then goes through `checkSharedRoute`, as a target does, and its route is kept as `portforward:NAME`, so that `routeKeyFiles` gives its key and known hosts files whether a target uses it or not.
+
+### clusterTo
+
+```mermaid
+flowchart TD
+    C1["clusterTo of to"] --> C2{"a text that ends in a colon and a port from 1 to 65535 without a leading 0?"}
+    C2 -->|"no"| E1["THROWS BAD_CLUSTER_TO: through a cluster it must be SERVICE.NAMESPACE.svc:PORT or POD.SERVICE.NAMESPACE.svc:PORT"]
+    C2 -->|"yes"| C3["the name split at each dot; cluster.local at the end taken off"]
+    C3 --> C4{"svc at the end, then 2 or 3 parts, each small letters, digits and inner dashes, at most 63?"}
+    C4 -->|"no"| E1
+    C4 -->|"2 parts"| C5["OK: the service, its namespace and the port"]
+    C4 -->|"3 parts"| C6["OK: the pod, its service, its namespace and the port"]
+```
+
+### A target with portforward
+
+```mermaid
+flowchart TD
+    T1["takeForward of the kind, the entry, where and the entries"] --> T2{"portforward given?"}
+    T2 -->|"no"| T3["the entry as it is, no entry: takeTunnel as before"]
+    T2 -->|"yes"| T4{"a brokered kind with tunnelTo?"}
+    T4 -->|"no: sqlite, kafka, command, mcp, ssh, local, kubernetes"| E1["ERROR: KIND NAME: this kind cannot use a portforward"]
+    T4 -->|"yes"| T5{"no tunnel beside it, and the name of an entry of this file?"}
+    T5 -->|"no"| E2["ERROR: cannot be used together, or: there is no portforward NAME in this file"]
+    T5 -->|"yes"| T6{"the entry goes through a cluster?"}
+    T6 -->|"yes"| E3["ERROR: goes through a cluster, which a target cannot use yet"]
+    T6 -->|"no"| T7{"postgres, mysql or redis?"}
+    T7 -->|"yes"| T8{"host and port left out?"}
+    T8 -->|"no"| E4["ERROR: host and port come from portforward NAME; leave them out"]
+    T8 -->|"yes"| T9["host and port taken from to by addressOf, an IPv6 address without its brackets"]
+    T7 -->|"no"| T10["the entry keeps its own address"]
+    T9 --> T11["validateForwarded: the validate of the kind; a refusal of host or port names the entry and its to"]
+    T10 --> T11
+    T11 --> T12{"checkForwardAddress: a kind that keeps its address, and tunnelTo gives it without a secret?"}
+    T12 -->|"yes, not the one of to in any letter case"| E5["ERROR: KIND NAME: its address is not the one of portforward NAME"]
+    T12 -->|"otherwise"| T13["the route of the entry, with forward and expect, kept for the target;<br/>tunnelProblem and checkSharedRoute as for a tunnel"]
+```
+
+For a kind whose address is in a secret (`mongodb`), the connector of `sharedMasters` compares it with `expect` when the connection is made, and refuses it with the same text.
+
+### forwardsOf, forwardOfTarget and forwardWarnings
+
+```mermaid
+flowchart TD
+    F1["forwardsOf, forwardOfTarget or forwardWarnings of an inventory"] --> F2{"an inventory that validateInventory gave?"}
+    F2 -->|"no, a copy included"| E1["THROWS: not an inventory that validateInventory gave"]
+    F2 -->|"forwardsOf"| F3["OK: each entry, frozen: name, description, localPort or null, through ssh or kubernetes,<br/>and the targets that use it; never to or the route"]
+    F2 -->|"forwardOfTarget"| F4["OK: the name of the entry that KIND:NAME uses, or null"]
+    F2 -->|"forwardWarnings"| F5["OK: for each entry without localPort that no target uses:<br/>portforward NAME: no target uses it and it has no localPort, so it does nothing"]
+```
+
+`keepForwards` keeps the entries and the targets that use them beside the inventory at the end of `validateInventory`. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARNING: ` and the text. `usedPorts` of `src/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` their key and known hosts files.
 
 ## src/projects.js
 

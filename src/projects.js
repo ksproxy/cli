@@ -6,6 +6,7 @@ import {
 } from './inventory.js';
 import { KINDS, secretFilesOf } from './kinds/index.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
+import { FORWARD_KEY } from './portforward.js';
 import {
   PROJECT_DEFAULT, PROJECT_RE, expandHome, inventoryPath, projectOf, projectsDir, rootStateDir, sessionDir as sessionDirOf,
   withProject,
@@ -169,6 +170,12 @@ export function usedPorts(env, inventories = otherInventories(env)) {
       }
     }
   }
+  // The localPort of each portforward entry of the other files.
+  for (const { where, raw } of inventories.others) {
+    for (const { localPort } of entriesOf(raw, FORWARD_KEY)) {
+      if (Number.isInteger(localPort) && !used.has(localPort)) used.set(localPort, where);
+    }
+  }
   return { used, unreadable: inventories.unreadable, reason: inventories.reason };
 }
 
@@ -183,7 +190,8 @@ const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
   ? [entry.tunnel.identityFile, ...knownHostsFiles(entry.tunnel.options)] : []);
 
 // The files that local targets may never reach in the other inventory files: what secretFiles of each kind gives for
-// its entries there, then tunnelKeyOf of the entries of every kind, then the extra CA files of each file, each
+// its entries there, then tunnelKeyOf of the entries of every kind and of the portforward entries, then the extra CA
+// files of each file, each
 // kept when it is a text that is an absolute path once a leading ~ is expanded, normalised, and kept once. A CA file is
 // kept from them since a local target that could replace it could read the traffic of every TLS target.
 export function otherSecretFiles(inventories) {
@@ -191,6 +199,7 @@ export function otherSecretFiles(inventories) {
     ...KINDS.flatMap((kind) => (kind.secretFiles === undefined ? []
       : inventories.others.flatMap(({ raw }) => kind.secretFiles(entriesOf(raw, kind.key))))),
     ...KINDS.flatMap((kind) => inventories.others.flatMap(({ raw }) => entriesOf(raw, kind.key).flatMap(tunnelKeyOf))),
+    ...inventories.others.flatMap(({ raw }) => entriesOf(raw, FORWARD_KEY).flatMap(tunnelKeyOf)),
     ...inventories.others.flatMap(({ raw }) => extraCaFilesOf(raw)),
   ].filter((file) => typeof file === 'string').map(expandHome).filter((file) => path.isAbsolute(file))
     .map((file) => path.resolve(file)))];

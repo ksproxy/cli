@@ -7,6 +7,9 @@ import { jsonErrorPlace } from './json-place.js';
 import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
+import {
+  FORWARD_KEY, checkForwardAddress, checkForwards, keepForwards, takeForward, validateForwarded,
+} from './portforward.js';
 import { readLimitedFile } from './trust.js';
 
 export { InventoryError };
@@ -160,19 +163,28 @@ function checkSharedRoute(route, where, seen) {
   }
 }
 
-// The frozen route that tunnelRoute gives: host and jumps, and identityFile and options only when they are given.
-function frozenRoute(route) {
+// The frozen route that tunnelRoute gives: host and jumps, and identityFile and options only when they are given. For
+// a target that uses a portforward entry, forward, the name of the entry, and expect, its "to", which the connector
+// compares with the address of the target.
+function frozenRoute(route, forward = null) {
   return Object.freeze({
     host: route.host,
     jumps: Object.freeze([...route.jumps]),
     ...(route.identityFile === undefined ? {} : { identityFile: route.identityFile }),
     ...(route.options === undefined ? {} : { options: Object.freeze([...route.options]) }),
+    ...(forward === null ? {} : { forward: forward.name, expect: forward.to }),
   });
+}
+
+// The names of the kubernetes targets of a raw inventory, that a portforward entry may name: before they are checked,
+// since the entries come first.
+function clusterNames(raw) {
+  return Array.isArray(raw.kubernetes) ? raw.kubernetes.filter(isObject).map((entry) => entry.name) : [];
 }
 
 export function validateInventory(raw) {
   if (!isObject(raw)) throw new InventoryError('inventory: top level must be an object');
-  checkKeys(raw, [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles', 'secrets'], 'inventory');
+  checkKeys(raw, [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles', 'secrets', FORWARD_KEY], 'inventory');
   for (const { key } of KINDS) {
     if (raw[key] !== undefined && !Array.isArray(raw[key])) {
       throw new InventoryError(`inventory: ${key}: must be an array`);
@@ -186,6 +198,15 @@ export function validateInventory(raw) {
   const shared = new Map();
   // One map for the whole file: a name is used once, whatever the kind. It gives the key of the kind that holds a name.
   const seenNames = new Map();
+  // The portforward entries come first, so that a target can name one; the route of an entry through ssh is kept as
+  // "portforward:NAME", for its key files and the same-server rule.
+  const forwards = checkForwards(raw[FORWARD_KEY], { seenNames, seenPorts: ctx.seenPorts, clusters: clusterNames(raw) });
+  for (const forward of forwards.values()) {
+    if (forward.route === null) continue;
+    checkSharedRoute(forward.route, `${FORWARD_KEY} "${forward.name}"`, shared);
+    routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route));
+  }
+  const uses = new Map();
   for (const kind of KINDS) {
     validated[kind.key] = (raw[kind.key] ?? []).map((entry, i) => {
       const where = checkCommon(kind.key, entry, i, seenNames);
@@ -194,16 +215,22 @@ export function validateInventory(raw) {
       const { maxOutputKiB, fileRoots, ...rest } = entry;
       const limit = checkInteger(maxOutputKiB, undefined, DEFAULT_OUTPUT_KIB, MAX_OUTPUT_KIB, `${where}: maxOutputKiB`);
       const roots = checkFileRoots(fileRoots, where);
-      const { own, route } = takeTunnel(kind, rest, where);
-      const checked = kind.validate(own, where, ctx);
+      const { own: unforwarded, forward } = takeForward(kind, rest, where, forwards);
+      const { own, route: written } = takeTunnel(kind, unforwarded, where);
+      const route = forward === null ? written : forward.route;
+      const checked = validateForwarded(kind, own, where, ctx, forward);
       const limited = limit === undefined ? checked : { ...checked, maxOutputKiB: limit };
       const target = roots === undefined ? limited : { ...limited, fileRoots: roots };
+      if (forward !== null) {
+        checkForwardAddress(kind, target, where, forward);
+        uses.set(`${kind.key}:${target.name}`, forward.name);
+      }
       if (route !== null) {
         // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
         const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
         if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
         checkSharedRoute(route, where, shared);
-        routes.set(`${kind.key}:${target.name}`, frozenRoute(route));
+        routes.set(`${kind.key}:${target.name}`, frozenRoute(route, forward));
       }
       return target;
     });
@@ -211,6 +238,7 @@ export function validateInventory(raw) {
   const secrets = checkSecrets(raw.secrets, credentialVariables({ ...validated, reviewers: ctx.reviewers }));
   const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles, secrets };
   ROUTES.set(inventory, routes);
+  keepForwards(inventory, forwards, uses);
   return inventory;
 }
 

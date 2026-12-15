@@ -11,6 +11,7 @@ import { NOTHING_AFTER, interactive } from './interactive/index.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
 } from './inventory.js';
+import { forwardWarnings } from './portforward.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
 } from './kinds/index.js';
@@ -546,6 +547,7 @@ function check(args, env, ctx) {
   }
   const warnings = kindOfArg.ruleWarnings === undefined ? allowWarnings(target.allow) : kindOfArg.ruleWarnings(target);
   for (const warning of warnings) err(`WARNING: ${kindOfArg.key} "${target.name}": ${warning}`);
+  for (const warning of forwardWarnings(inventory)) err(`WARNING: ${warning}`);
   // The files of every inventory file, as start protects them, and the route of a target with a tunnel.
   const secret = kindOfArg.forCheck === undefined ? null : everySecretFile(inventory, otherInventories(env));
   const prepared = secret === null
