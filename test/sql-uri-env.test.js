@@ -133,7 +133,9 @@ test('the menu and the opening line name the variable of the string, never a par
   assert.equal(postgres.hint(onePg({ description: 'shop db' })), 'connection string from SHOP_DB_URI - shop db');
   assert.equal(mysql.hint(oneMy()), 'connection string from CRM_DB_URI');
   assert.equal(postgres.openingMessage(onePg({ tls: 'verify' })), 'connection string from SHOP_DB_URI, read-only, TLS verify');
-  assert.equal(mysql.openingMessage(oneMy({ readOnly: false, userEnv: 'CRM_DB_USER', passwordEnv: 'CRM_DB_PASSWORD' })), 'connection string from CRM_DB_URI, read-write, TLS prefer');
+  // With userEnv too, both variables are named.
+  assert.equal(mysql.openingMessage(oneMy({ readOnly: false, userEnv: 'CRM_DB_USER', passwordEnv: 'CRM_DB_PASSWORD' })), 'connection string from CRM_DB_URI, user from CRM_DB_USER, read-write, TLS prefer');
+  assert.equal(postgres.hint(onePg({ userEnv: 'SHOP_DB_USER', passwordEnv: 'SHOP_DB_PASSWORD' })), 'connection string from SHOP_DB_URI, user from SHOP_DB_USER');
 });
 
 // ---------- connectionOf ----------
@@ -225,8 +227,9 @@ const REFUSED = [
   ['an IPv6 address', `postgres://u-7f3a:p4ss-7f3a@[2001:db8::7f3a]/${DB}`, `: ${HOST_TEXT}`],
   ['a user with a space', `postgres://u%207f3a:p4ss-7f3a@${HOST}/${DB}`, `: user: ${NAME_TEXT}`],
   ['the option host', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?host=evil-7f3a.example.test`, optionRefused('host')],
-  ['a TLS option without tls on the target', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=require`, STRING_TEXTS.tlsUnknown],
-  ['a TLS option that asks for nothing', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=disable`, STRING_TEXTS.tlsUnknown],
+  ['TLS asked for, without tls on the target', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=require`, ' asks for TLS; set "tls": "require" on the target, or name "tls" yourself to accept less'],
+  ['a TLS value that cannot be read', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=bogus-7f3a`, STRING_TEXTS.tlsUnknown],
+  ['a client certificate', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslcert=%2Fhome%2Fc-7f3a.pem`, STRING_TEXTS.tlsUnknown],
   ['a channel binding that is not known', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?channel_binding=sometimes-7f3a`, ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable'],
   ['no password', `postgres://u-7f3a@${HOST}/${DB}`, STRING_TEXTS.noPassword],
   ['an empty password', `postgres://u-7f3a:@${HOST}/${DB}`, STRING_TEXTS.noPassword],
@@ -239,6 +242,90 @@ test('connectionOf: each refused string gives its text, which holds no piece of 
     assert.deepEqual(made, { error: `SHOP_DB_URI${text}` }, why);
     for (const piece of REFUSED_PIECES) assert.ok(!made.error.includes(piece), `${why}: ${piece}`);
   }
+});
+
+// The texts of section 3, after the name of the variable.
+const ASKS = {
+  require: ' asks for TLS; set "tls": "require" on the target, or name "tls" yourself to accept less',
+  verify: ' asks for TLS with a checked certificate; set "tls": "verify" on the target, or name "tls" yourself to accept less',
+  caFile: ' asks for TLS with a certificate checked against a CA file; set "tls": "verify" and "caFile" on the target, or name "tls" yourself to accept less',
+  myRequire: ' asks for TLS; set "tls": "require" (the MariaDB client needs "verify")',
+  myRequireTunnel: ' asks for TLS; set "tls": "require", or "prefer" with the MariaDB client',
+  myVerifyTunnel: ' asks for TLS; a checked certificate is not possible through a tunnel; name "tls": "require" or "prefer" to accept less',
+  unknown: STRING_TEXTS.tlsUnknown,
+};
+
+// [kind, the entry, the string, through a tunnel, what it gives: OK, or a key of ASKS].
+const PG_STRING = `postgres://u:p@${HOST}/${DB}`;
+const MY_STRING = `mysql://u:p@${HOST}/${DB}`;
+const CA = { caFile: '/etc/ssl/ca-7f3a.pem' };
+const TLS_ROWS = [
+  ['postgres', {}, `${PG_STRING}?sslmode=disable`, false, 'OK'],
+  ['postgres', {}, `${PG_STRING}?sslmode=prefer&ssl=false`, false, 'OK'],
+  ['postgres', {}, `${PG_STRING}?sslmode=allow`, true, 'OK'],
+  ['postgres', {}, `${PG_STRING}?sslmode=require`, false, 'require'],
+  ['postgres', {}, `${PG_STRING}?ssl=true`, false, 'require'],
+  ['postgres', {}, `${PG_STRING}?sslmode=require`, true, 'require'],
+  ['postgres', {}, `${PG_STRING}?sslmode=verify-ca`, false, 'verify'],
+  ['postgres', {}, `${PG_STRING}?sslmode=VERIFY_FULL`, true, 'verify'],
+  ['postgres', {}, `${PG_STRING}?sslrootcert=system`, false, 'verify'],
+  ['postgres', {}, `jdbc:postgresql://${HOST}/${DB}?user=u&password=p&ssl=true`, false, 'verify'],
+  ['postgres', {}, `${PG_STRING}?sslrootcert=%2Fca.pem`, false, 'caFile'],
+  ['postgres', {}, `${PG_STRING}?sslrootcert=%2Fca.pem`, true, 'caFile'],
+  ['postgres', {}, `${PG_STRING}?sslmode=bogus`, false, 'unknown'],
+  ['postgres', {}, `${PG_STRING}?sslcert=%2Fc.pem&sslkey=%2Fk.pem`, false, 'unknown'],
+  ['postgres', {}, `jdbc:postgresql://${HOST}/${DB}?user=u&password=p&sslfactory=x.Factory`, false, 'unknown'],
+  // caFile without tls is verify already: a string asks no more.
+  ['postgres', CA, `${PG_STRING}?sslmode=require`, false, 'OK'],
+  ['postgres', CA, `${PG_STRING}?sslmode=verify-full&sslrootcert=%2Fca.pem`, true, 'OK'],
+  ['postgres', CA, `${PG_STRING}?sslcert=%2Fc.pem`, false, 'unknown'],
+  ['mysql', {}, `${MY_STRING}?ssl-mode=DISABLED`, false, 'OK'],
+  ['mysql', {}, `${MY_STRING}?ssl-mode=PREFERRED`, true, 'OK'],
+  ['mysql', {}, `${MY_STRING}?ssl-mode=REQUIRED`, false, 'myRequire'],
+  ['mysql', {}, `${MY_STRING}?ssl-mode=REQUIRED`, true, 'myRequireTunnel'],
+  ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&useSSL=true`, false, 'myRequire'],
+  ['mysql', {}, `jdbc:mariadb://${HOST}/${DB}?user=u&password=p&trustServerCertificate=true`, true, 'myRequireTunnel'],
+  ['mysql', {}, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY`, false, 'verify'],
+  ['mysql', {}, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY`, true, 'myVerifyTunnel'],
+  ['mysql', {}, `jdbc:mariadb://${HOST}/${DB}?user=u&password=p&ssl=true`, false, 'verify'],
+  ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&verifyServerCertificate=true&useSSL=true`, true, 'myVerifyTunnel'],
+  ['mysql', {}, `${MY_STRING}?ssl_ca=%2Fca.pem`, false, 'caFile'],
+  ['mysql', {}, `${MY_STRING}?ssl_ca=%2Fca.pem`, true, 'myVerifyTunnel'],
+  ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&trustCertificateKeyStoreUrl=file:%2Ft.jks`, false, 'unknown'],
+  ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&clientCertificateKeyStoreUrl=file:%2Fk.p12`, true, 'unknown'],
+  ['mysql', CA, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY&ssl_ca=%2Fca.pem`, false, 'OK'],
+];
+
+test('TLS: what the string asks for against the tls of an entry that does not name it, with and without a tunnel', () => {
+  for (const [kind, extra, uri, tunnel, want] of TLS_ROWS) {
+    const target = kind === 'postgres' ? onePg(extra) : oneMy(extra);
+    const made = connectionOf(target, { [target.uriEnv]: uri }, { tunnel });
+    const at = `${kind} ${JSON.stringify(extra)} ${uri} tunnel ${tunnel}`;
+    if (want === 'OK') {
+      assert.equal(made.error, undefined, at);
+      // The TLS options were read and met, so the note does not name them.
+      assert.equal('notes' in made, false, at);
+      assert.equal(made.target.tls, target.tls, at);
+    } else {
+      assert.deepEqual(made, { error: `${target.uriEnv}${ASKS[want]}` }, at);
+    }
+  }
+  // Without the context the text is the one without a tunnel.
+  assert.deepEqual(connectionOf(oneMy(), M(`${MY_STRING}?ssl-mode=REQUIRED`)), { error: `CRM_DB_URI${ASKS.myRequire}` });
+});
+
+test('TLS: an entry that names tls wins, also a weaker one; every TLS option is then named as not used', () => {
+  for (const [kind, , uri] of TLS_ROWS) {
+    for (const tls of ['prefer', 'require', 'verify']) {
+      const target = kind === 'postgres' ? onePg({ tls }) : oneMy({ tls });
+      const made = connectionOf(target, { [target.uriEnv]: uri }, { tunnel: false });
+      assert.equal(made.error, undefined, `${uri} ${tls}`);
+      assert.equal(made.target.tls, tls);
+      assert.match(made.notes[0], new RegExp(`^${target.uriEnv}: not used: `), `${uri} ${tls}`);
+    }
+  }
+  const named = connectionOf(onePg({ tls: 'prefer' }), S(`${URI}?sslmode=verify-full&sslcert=%2Fc.pem&sslkey=%2Fk.pem`));
+  assert.deepEqual(named.notes, ['SHOP_DB_URI: not used: sslmode, sslcert and sslkey']);
 });
 
 test('connectionOf: options that are not used give a note; TLS options are not used when the entry names tls', () => {
@@ -369,6 +456,32 @@ test('open: a refused string skips the target before any client runs; a good one
   });
   assert.match(w.said.at(-1), /and the host in SHOP_DB_URI;/);
   assert.ok(!w.said.join('\n').includes(HOST));
+});
+
+test('open: TLS of the string with both mysql clients, with and without a tunnel; the text of tunnelTo names the tunnel', async () => {
+  const w = kindWorld();
+  fs.symlinkSync(fakeMysql, path.join(w.env.PATH.split(':')[0], 'mariadb'));
+  const required = M(`${MY_STRING}?ssl-mode=REQUIRED`);
+  for (const client of ['mysql', 'mariadb']) {
+    assert.deepEqual(await mysql.open(oneMy({ client }), w.ctx(required)), { ok: false, error: `CRM_DB_URI${ASKS.myRequire}` }, client);
+    const tunnelled = { ...w.ctx(required), tunnel: { host: '127.0.0.1', port: 40001 } };
+    assert.deepEqual(await mysql.open(oneMy({ client }), tunnelled), { ok: false, error: `CRM_DB_URI${ASKS.myRequireTunnel}` }, client);
+  }
+  assert.equal(w.starts(), 0, 'no client ran');
+  assert.deepEqual(mysql.tunnelTo(oneMy(), M(`${MY_STRING}?ssl-mode=VERIFY_IDENTITY`)), { error: `CRM_DB_URI${ASKS.myVerifyTunnel}` });
+  assert.deepEqual(postgres.tunnelTo(onePg(), S(`${PG_STRING}?sslmode=verify-full`)), { error: `SHOP_DB_URI${ASKS.verify}` });
+  // tls named: the MySQL client requires TLS, and the string's option is named as not used.
+  const opened = await mysql.open(oneMy({ tls: 'require' }), w.ctx(required));
+  assert.deepEqual([opened.ok, opened.extras.family, opened.notes], [true, 'mysql', ['CRM_DB_URI: not used: sslmode']]);
+  // The MariaDB client cannot require TLS without a check: its own refusal, as for a written entry.
+  assert.deepEqual(await mysql.open(oneMy({ client: 'mariadb', tls: 'require' }), w.ctx(required)), { ok: false, error: 'the MariaDB client cannot require TLS without a check' });
+  const verified = await mysql.open(oneMy({ client: 'mariadb', tls: 'verify' }), w.ctx(M(`${MY_STRING}?ssl-mode=VERIFY_IDENTITY`)));
+  assert.deepEqual([verified.ok, verified.extras.family], [true, 'mariadb']);
+  // A string that asks for nothing opens a target of today's defaults without a note.
+  assert.deepEqual(await postgres.open(onePg(), w.ctx(S(`${URI}?sslmode=disable`))), { ok: true, extras: { program: fakePsql } });
+  // The doctor check of an entry with a tunnel gives the tunnel's text.
+  const trial = Object.defineProperty({ kind: 'mysql', target: oneMy() }, 'tunnel', { value: { host: '127.0.0.1', port: 40001 }, enumerable: false });
+  assert.deepEqual(await mysql.doctor(trial, w.ctx(required)), { ok: false, detail: `CRM_DB_URI${ASKS.myRequireTunnel}` });
 });
 
 test('open: the note of unused options comes after the notes of the kind, and a failed open has none', async () => {
@@ -518,8 +631,50 @@ test('start: the string from a variable and from a command reaches the client; n
   notIn(replies.map((reply) => reply.text), [PASSWORD, ENCODED]);
 });
 
+const NEON_SECRET = 'npgS3cr3tNeon7f3a';
+const NEON_PASSWORD = `endpoint=ep-quiet-7f3a;${NEON_SECRET}`;
+const JDBC_PASSWORD = 'jdbcS3cr3t+7f3a';
+const SHORT = 'q7z';
+const MORE_STATEMENTS = [`select '${NEON_PASSWORD}', '${NEON_SECRET}'`, `select '${JDBC_PASSWORD}', '${encodeURIComponent(JDBC_PASSWORD)}'`, `select '${SHORT}'`];
+
+test('start: the Neon form, a jdbc password option and a short password: hidden in every answer and in no record; the short one is warned of', LIMIT, async () => {
+  const world = await sqlWorld({
+    postgres: [
+      { name: 'neon', uriEnv: 'NEON_DB_URI', tls: 'require', allow: ['regex(.*)'] },
+      { name: 'jdbc', uriEnv: 'JDBC_DB_URI', allow: ['regex(.*)'] },
+      { name: 'short', uriEnv: 'SHORT_DB_URI', allow: ['regex(.*)'] },
+    ],
+  }, {
+    NEON_DB_URI: `postgresql://neon_7f3a:${NEON_PASSWORD}@ep-quiet-7f3a.example.test/neondb?sslmode=require&channel_binding=require`,
+    JDBC_DB_URI: `jdbc:postgresql://jdbc-7f3a.example.test:6543/jdbcdb?user=jdbc_7f3a&password=${encodeURIComponent(JDBC_PASSWORD)}`,
+    SHORT_DB_URI: `postgres://short_7f3a:${SHORT}@short-7f3a.example.test/shortdb`,
+  });
+  const run = launch(world, { pg: ['neon', 'jdbc', 'short'] });
+  runs.add(run);
+  await ready(run);
+  const err = run.proc.stderr.text;
+  assert.match(err, /pg +neon +WARN +NEON_DB_URI: not used: sslmode\n/);
+  assert.match(err, /pg +short +WARN +SHORT_DB_URI holds a secret with a part shorter than 8 characters: hiding it in output can give it away\n/);
+  assert.ok(!/pg +(neon|jdbc) +WARN +[A-Z_]+ holds a secret/.test(err), err);
+  const replies = [];
+  for (const [target, statement] of [['neon', MORE_STATEMENTS[0]], ['jdbc', MORE_STATEMENTS[1]], ['short', MORE_STATEMENTS[2]]]) {
+    const reply = await callTool('postgres_query', { target, query: statement }, world.agentEnv);
+    assert.equal(reply.isError, false, reply.text);
+    replies.push(reply);
+  }
+  const neon = reportOf(replies[0]);
+  assert.deepEqual([neon.argv[neon.argv.indexOf('--username') + 1], neon.env.PGPASSWORD, neon.env.PGCHANNELBINDING, neon.env.PGSSLMODE], ['neon_7f3a', '[hidden]', 'require', 'require']);
+  const jdbc = reportOf(replies[1]);
+  assert.deepEqual([jdbc.argv[jdbc.argv.indexOf('--username') + 1], jdbc.argv[jdbc.argv.indexOf('--port') + 1], jdbc.env.PGPASSWORD], ['jdbc_7f3a', '6543', '[hidden]']);
+  assert.equal(await stopWith(run), 0);
+  const secrets = [NEON_PASSWORD, NEON_SECRET, JDBC_PASSWORD, encodeURIComponent(JDBC_PASSWORD)];
+  notIn(replies.map((reply) => reply.text), [...secrets, SHORT]);
+  const own = ownTexts(world, run).map((text) => MORE_STATEMENTS.reduce((rest, statement) => rest.split(statement).join(''), text));
+  notIn(own, [...secrets, `:${SHORT}@`, 'ep-quiet-7f3a', 'neon_7f3a', 'jdbc-7f3a', 'jdbc_7f3a', 'short-7f3a', 'short_7f3a', 'neondb', 'jdbcdb', 'shortdb']);
+});
+
 test('start: each refused string skips its target with its text, and no piece of it is in any text', LIMIT, async () => {
-  const pick = REFUSED.filter(([why]) => ['two lines', 'a key=value string', 'a database that is a key=value string', 'several servers', 'no password', 'an empty password', 'the option host', 'a TLS option without tls on the target'].includes(why));
+  const pick = REFUSED.filter(([why]) => ['two lines', 'a key=value string', 'a database that is a key=value string', 'several servers', 'no password', 'an empty password', 'the option host', 'TLS asked for, without tls on the target', 'a client certificate'].includes(why));
   const variable = (i) => `BAD_${i}_URI`;
   const world = await sqlWorld({
     postgres: pick.map((_, i) => ({ name: `bad${i}`, uriEnv: variable(i), allow: ['regex(.*)'] })),
@@ -580,47 +735,76 @@ after(async () => {
   await service.close();
 });
 
+// A call of the target, then a connection to the listener of its tunnel while a slow call holds it, until ssh was asked
+// for address; gives the report of the first call.
+async function streamTo(world, target, address) {
+  const report = reportOf(await callTool('postgres_query', { target, query: 'select 1' }, world.agentEnv));
+  const port = Number(report.argv[report.argv.indexOf('--port') + 1]);
+  assert.ok(port > 0, JSON.stringify(report.argv));
+  const slow = callTool('postgres_query', { target, query: 'select slow', timeout_seconds: 2 }, world.agentEnv);
+  const sshLog = world.env[key('FAKE_SSH_LOG')];
+  let socket;
+  await waitFor(() => {
+    socket?.destroy();
+    socket = net.connect({ host: '127.0.0.1', port });
+    socket.on('error', () => {});
+    return fs.readFileSync(sshLog, 'utf8').includes(`"-W","${address}"`);
+  }, 20000, `the stream to ${address}`);
+  socket.destroy();
+  await slow;
+  return report;
+}
+
 test('start: a target with a string behind a tunnel: the tunnel goes to the host and port of the string, and the client gets the tunnel', LIMIT, async () => {
+  const movingFile = path.join(tempDir('ks-urienv-moving-'), 'value');
+  trackDir(path.dirname(movingFile));
+  fs.writeFileSync(movingFile, `postgres://u_moving:pw-moving-7f3a@${HOST}/${DB}`);
   const world = await sqlWorld({
     postgres: [
       { name: 'far', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } },
       { name: 'broken', uriEnv: 'BROKEN_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } },
+      {
+        name: 'moving', uriEnv: 'MOVING_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' },
+      },
     ],
+    mysql: [{ name: 'strict', uriEnv: 'STRICT_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } }],
+    secrets: { MOVING_DB_URI: { command: [process.execPath, fakeSecretCmd] } },
   }, {
     SHOP_DB_URI: URI,
     BROKEN_DB_URI: `postgres://u-7f3a:p4ss-7f3a@${HOST},evil-7f3a.example.test/${DB}`,
+    STRICT_DB_URI: `mysql://u-7f3a:p4ss-7f3a@${HOST}/${DB}?ssl-mode=VERIFY_IDENTITY`,
+    FAKE_SECRET_OUT_FILE: movingFile,
     [key('FAKE_SSH_STREAM_PORT')]: String(service.port),
     [key('HEALTH_MS')]: '600000',
   });
   world.env[key('FAKE_SSH_LOG')] = path.join(world.base, 'ssh.log');
   world.env[key('FAKE_SSH_PID_LOG')] = path.join(world.base, 'pids');
-  const run = launch(world, { pg: ['far', 'broken'] });
+  const run = launch(world, { pg: ['far', 'broken', 'moving'], mysql: ['strict'] });
   runs.add(run);
   await ready(run);
+  await waitFor(() => fs.existsSync(world.controlSocket), 20000, 'the control socket');
   try {
     const err = run.proc.stderr.text;
     assert.match(err, /pg +far +OPENING +connection string from SHOP_DB_URI, read-only, TLS prefer, through bastion1\n/);
     assert.match(err, new RegExp(`pg +broken +SKIPPED +BROKEN_DB_URI${STRING_TEXTS.severalServers}\\n`));
+    assert.ok(err.includes(`STRICT_DB_URI${ASKS.myVerifyTunnel}\n`), err);
+    assert.match(err, /my +strict +SKIPPED +STRICT_DB_URI asks for TLS/);
     const pg = reportOf(await callTool('postgres_query', { target: 'far', query: 'select 1' }, world.agentEnv));
     assert.equal(pg.argv[pg.argv.indexOf('--host') + 1], HOST);
     const port = Number(pg.argv[pg.argv.indexOf('--port') + 1]);
     assert.notEqual(port, PORT);
     assert.equal(pg.env.PGHOSTADDR, '127.0.0.1');
-    // A connection to the listener of the tunnel while a call holds it: ssh is asked for the server of the string.
-    const slow = callTool('postgres_query', { target: 'far', query: 'select slow', timeout_seconds: 2 }, world.agentEnv);
-    const sshLog = world.env[key('FAKE_SSH_LOG')];
-    let socket;
-    await waitFor(() => {
-      socket?.destroy();
-      socket = net.connect({ host: '127.0.0.1', port });
-      socket.on('error', () => {});
-      return fs.readFileSync(sshLog, 'utf8').includes(`"-W","${HOST}:${PORT}"`);
-    }, 20000, 'the stream to the server of the string');
-    socket.destroy();
-    await slow;
+    await streamTo(world, 'far', `${HOST}:${PORT}`);
+    // A reconnect after the command gives a string with another server: the tunnel goes there from then on.
+    await streamTo(world, 'moving', `${HOST}:5432`);
+    fs.writeFileSync(movingFile, `postgres://other_7f3a:pw-other-7f3a@other-7f3a.example.test:6544/${DB}`);
+    const messages = [];
+    assert.deepEqual(await askControl(world.controlSocket, 'moving', (message) => messages.push(message)), { end: 0 }, JSON.stringify(messages));
+    const moved = await streamTo(world, 'moving', 'other-7f3a.example.test:6544');
+    assert.equal(moved.argv[moved.argv.indexOf('--host') + 1], 'other-7f3a.example.test');
   } finally {
     await stopWith(run);
   }
-  notIn(ownTexts(world, run), [...PIECES, ...REFUSED_PIECES]);
+  notIn(ownTexts(world, run), [...PIECES, ...REFUSED_PIECES, 'other-7f3a', 'other_7f3a', 'pw-other-7f3a', '6544', 'u_moving', 'pw-moving-7f3a']);
   await noChildLeft(world.env[key('FAKE_SSH_PID_LOG')], 'every ssh to end');
 });

@@ -14480,7 +14480,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["tlsAsked of a read string: verify for rediss, else nothing, to start with"] --> T3["each option for which isTlsOption holds: its key holds ssl or tls, or verifyServerCertificate"]
+    T1["tlsAsked of a read string: verify for rediss, else nothing, to start with"] --> T3["each option for which isTlsOption holds: its key holds ssl, tls, cert, keystore or truststore, or it is in STORE_OPTIONS"]
     T3 --> T4["optionAsks"]
     T4 --> A1{"a CA file option such as sslrootcert or ssl_ca?"}
     A1 -->|"empty"| N1["nothing"]
@@ -14489,7 +14489,10 @@ flowchart TD
     A1 -->|"no"| A2{"a client certificate option such as sslcert or sslkey?"}
     A2 -->|"set"| U1["unknown, clientCertificate"]
     A2 -->|"empty"| N1
-    A2 -->|"no"| A3{"the value by optionKey: disable, allow, prefer, false, 0, no, off or empty?"}
+    A2 -->|"no"| A7{"STORE_OPTIONS: a key store, a trust store or the TLS library of a jdbc driver?"}
+    A7 -->|"set"| U2
+    A7 -->|"empty"| N1
+    A7 -->|"no"| A3{"the value by optionKey: disable, allow, prefer, false, 0, no, off or empty?"}
     A3 -->|"yes"| N1
     A3 -->|"no"| A4{"ssl with a yes value in a jdbc: string of postgresql or mariadb, or a yes value of a name that holds verify or check?"}
     A4 -->|"yes"| V1
@@ -14498,13 +14501,9 @@ flowchart TD
     A5 -->|"no"| A6{"verify-ca, verify-full, verify_identity or strict?"}
     A6 -->|"yes"| V1
     A6 -->|"no"| U2["unknown"]
-    N1 --> T5["stronger: the strongest of nothing, require, verify, unknown, and caFile or clientCertificate when any option has it"]
-    V1 --> T5
-    V2 --> T5
-    U1 --> T5
-    Q1 --> T5
-    U2 --> T5
 ```
+
+`stronger` then takes the strongest level of all the options, in the order nothing, require, verify, unknown, and `caFile` or `clientCertificate` when any option has it. `isTlsOption` errs on the safe side: `trustServerCertificate`, `verifyServerCertificate`, `trustCertificateKeyStoreUrl`, `clientCertificateKeyStoreUrl` and the other names of Connector/J, MariaDB Connector/J and PgJDBC count as TLS options, and one that cannot be read is refused unless the entry names `tls`.
 
 ### channelBinding, unusedOptions and unusedNote
 
@@ -15339,7 +15338,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["connectionOf of a target and its secrets"] --> C2["each function of PARTS in order on the target filled so far: uriPart, then userPart"]
+    C1["connectionOf of a target, its secrets and the context: whether there is a tunnel"] --> C2["each function of PARTS in order on the target filled so far: uriPart, then userPart"]
     C2 --> R1{"uriPart: uriEnv?"}
     R1 -->|"no"| R0["no part"]
     R1 -->|"yes"| R2{"readConnectionString of the value with the schemes of the kind and the checks of the written fields:<br/>checkDbHost, the port, checkDbName for user and database, also for a part the entry names?"}
@@ -15366,18 +15365,40 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["stringOptions of the read string, the target and the variable"] --> O2{"a TLS option, isTlsOption, and the entry does not name tls?"}
-    O2 -->|"yes"| E1["VARIABLE sets a TLS option that ksproxy cannot read; name tls on the target"]
-    O2 -->|"no"| O3{"postgres: channelBinding of the string?"}
-    O3 -->|"unknown"| E2["CHANNEL_BINDING_UNKNOWN: VARIABLE sets the option channel_binding to a value that ksproxy does not know;<br/>use require, prefer or disable"]
-    O3 -->|"require"| O4["channelBinding: the filled target gets it"]
-    O3 -->|"nothing, or mysql"| O5["no channelBinding"]
-    O4 --> O6["unusedNote of unusedOptions: the TLS options never used here, channel_binding used only when it is require"]
-    O5 --> O6
-    O6 --> O7["the note VARIABLE: not used: schema, connection_limit and 1 more, or none"]
+    O1["stringOptions of the read string, the target, the variable and whether there is a tunnel"] --> O2{"the entry names tls?"}
+    O2 -->|"yes"| O3["no TLS check: the entry wins, also a weaker one"]
+    O2 -->|"no"| O4{"tlsRefusal of tlsAsked: a text?"}
+    O4 -->|"yes"| E1["the error: VARIABLE and the text"]
+    O4 -->|"no"| O3
+    O3 --> O5{"postgres: channelBinding of the string?"}
+    O5 -->|"unknown"| E2["CHANNEL_BINDING_UNKNOWN: VARIABLE sets the option channel_binding to a value that ksproxy does not know;<br/>use require, prefer or disable"]
+    O5 -->|"require"| O6["channelBinding: the filled target gets it"]
+    O5 -->|"nothing, or mysql"| O7["no channelBinding"]
+    O6 --> O8["unusedNote of unusedOptions: the TLS options are used when the entry does not name tls, and named when it does;<br/>channel_binding is used only when it is require"]
+    O7 --> O8
+    O8 --> O9["the note VARIABLE: not used: sslmode, schema and 1 more, or none"]
 ```
 
-While the entry names `tls`, the TLS options of a string are not used and the note names them; a string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret.
+### tlsRefusal
+
+```mermaid
+flowchart TD
+    R1["tlsRefusal of what the string asks, the target, and whether there is a tunnel"] --> R2{"unknown: a value that cannot be read, a client certificate, a store option?"}
+    R2 -->|"yes"| E1["tlsUnknown: sets a TLS option that ksproxy cannot read; name tls on the target"]
+    R2 -->|"no"| R3{"asks no more than the tls of the entry gives: prefer nothing, require require, verify verify;<br/>and a CA file only when the entry has caFile, which without tls is verify already?"}
+    R3 -->|"yes"| P1["null: the target opens with the tls of the entry"]
+    R3 -->|"no"| R4{"asks for verify?"}
+    R4 -->|"yes, mysql through a tunnel"| T1["TLS_ASKED.mysqlVerifyTunnel: asks for TLS; a checked certificate is not possible through a tunnel;<br/>name tls require or prefer to accept less"]
+    R4 -->|"yes, a CA file the entry lacks"| T2["TLS_ASKED.caFile: asks for TLS with a certificate checked against a CA file; set tls verify and caFile"]
+    R4 -->|"yes"| T3["TLS_ASKED.verify: asks for TLS with a checked certificate; set tls verify on the target, or name tls yourself to accept less"]
+    R4 -->|"no, require"| R5{"the kind?"}
+    R5 -->|"postgres"| T4["TLS_ASKED.require: asks for TLS; set tls require on the target, or name tls yourself to accept less"]
+    R5 -->|"mysql"| R6{"a tunnel?"}
+    R6 -->|"no"| T5["TLS_ASKED.mysqlRequire: set tls require, the MariaDB client needs verify"]
+    R6 -->|"yes"| T6["TLS_ASKED.mysqlRequireTunnel: set tls require, or prefer with the MariaDB client"]
+```
+
+The client of `mysql` is not known when the string is read, so its texts are fixed by the kind and the tunnel. `postgres` checks the certificate against the real host through a tunnel too, so its texts do not change there. The tunnel comes from the caller: `tunnelTo` always has one, `open` has `ctx.tunnel`, the doctor check the tunnel of the entry; `perform` gives none, since its error is the fixed `NO_CONNECTION`. A string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret: it only refuses a target whose entry gives less than it asks.
 
 ### innerOf, hiddenEntries and namedAddress
 
@@ -15389,7 +15410,7 @@ flowchart TD
     I4 -->|"yes"| I5["the target and the secrets as they are, and the notes"]
     I4 -->|"no"| I6["the filled target, and the secrets with hiddenEntries and the password under its passwordEnv, and the notes"]
     I6 --> I7["hiddenEntries: each text of hiddenParts of the string under a name that is no variable, so that the doctor check of the kind, which hides every value of its secrets, hides them too"]
-    N1{"namedAddress: uriEnv?"} -->|"yes"| N2["connection string from VARIABLE"]
+    N1{"namedAddress: uriEnv?"} -->|"yes"| N2["connection string from VARIABLE, then user from VARIABLE when there is userEnv too"]
     N1 -->|"no"| N3{"userEnv?"}
     N3 -->|"yes"| N4["user from VARIABLE at HOST colon PORT slash DATABASE"]
     N3 -->|"no"| N5["null: address writes USER at HOST as before"]

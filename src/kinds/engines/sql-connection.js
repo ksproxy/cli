@@ -1,6 +1,6 @@
 import { InventoryError, checkInteger, checkSecretVariable } from '../../checks.js';
 import {
-  MYSQL_STRINGS, POSTGRES_STRINGS, STRING_TEXTS, channelBinding, describe, hiddenParts, isTlsOption, readConnectionString,
+  MYSQL_STRINGS, POSTGRES_STRINGS, STRING_TEXTS, channelBinding, describe, hiddenParts, readConnectionString, tlsAsked,
   unusedNote, unusedOptions,
 } from './connection-string.js';
 import { checkDbHost, checkDbName } from './sql-service.js';
@@ -37,6 +37,23 @@ const STRING_CHECKS = {
 // The text, after the name of the variable, of a channel_binding that is neither require, prefer nor disable.
 export const CHANNEL_BINDING_UNKNOWN = ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable';
 
+// The texts, after the name of the variable, of a string that asks for more TLS than an entry gives that does not name
+// tls. The client of mysql is not known when the string is read, so its texts are fixed by the kind and the tunnel:
+// the MariaDB client cannot require TLS without a check, and through a tunnel neither client can check a certificate.
+const ASKS = ' asks for TLS';
+const ACCEPT_LESS = 'or name "tls" yourself to accept less';
+export const TLS_ASKED = Object.freeze({
+  require: `${ASKS}; set "tls": "require" on the target, ${ACCEPT_LESS}`,
+  verify: `${ASKS} with a checked certificate; set "tls": "verify" on the target, ${ACCEPT_LESS}`,
+  caFile: `${ASKS} with a certificate checked against a CA file; set "tls": "verify" and "caFile" on the target, ${ACCEPT_LESS}`,
+  mysqlRequire: `${ASKS}; set "tls": "require" (the MariaDB client needs "verify")`,
+  mysqlRequireTunnel: `${ASKS}; set "tls": "require", or "prefer" with the MariaDB client`,
+  mysqlVerifyTunnel: `${ASKS}; a checked certificate is not possible through a tunnel; name "tls": "require" or "prefer" to accept less`,
+});
+// What the tls of an entry gives, as the levels of tlsAsked.
+const TLS_LEVELS = { prefer: 'nothing', require: 'require', verify: 'verify' };
+const RANKS = ['nothing', 'require', 'verify'];
+
 // What perform throws when the secrets of a target no longer make its connection, after an open that checked them.
 export const NO_CONNECTION = 'the secrets of this target no longer give a connection that ksproxy can use';
 
@@ -72,14 +89,32 @@ function checkUriEnv(entry, where) {
   return { uriEnv, tlsNamed: entry.tls !== undefined };
 }
 
-// The parts of a string that connectionOf takes, or an error: the options. A TLS option is refused while the entry
-// does not name tls (step 4 of the plan reads them); with tls named they are not used. channel_binding=require is kept
-// on postgres; prefer and disable are not used, any other value is refused. -> { channelBinding, notes } or { error }.
-function stringOptions(read, target, name) {
-  if (!target.tlsNamed && read.options.some((option) => isTlsOption(option.key))) return { error: describe(name, STRING_TEXTS.tlsUnknown) };
+// The text of a string whose TLS options ask for more than the tls of an entry that does not name it, or null. caFile
+// without tls is verify already (validate). A TLS option that cannot be read, or a client certificate, gives tlsUnknown.
+// Asking for nothing, or no more than the entry gives, passes: the entry's tls is used, as it is.
+function tlsRefusal(asked, target, tunnel) {
+  if (asked.level === 'unknown') return STRING_TEXTS.tlsUnknown;
+  const needsCa = asked.caFile && target.caFile === null;
+  if (RANKS.indexOf(asked.level) <= RANKS.indexOf(TLS_LEVELS[target.tls]) && !needsCa) return null;
+  const mysql = target.kind === 'mysql';
+  if (asked.level === 'verify') {
+    if (mysql && tunnel) return TLS_ASKED.mysqlVerifyTunnel;
+    return needsCa ? TLS_ASKED.caFile : TLS_ASKED.verify;
+  }
+  if (!mysql) return TLS_ASKED.require;
+  return tunnel ? TLS_ASKED.mysqlRequireTunnel : TLS_ASKED.mysqlRequire;
+}
+
+// The parts of a string that connectionOf takes, or an error: the options. An entry that names tls wins, also a weaker
+// one, and the TLS options are then not used; else they are compared with its tls (tlsRefusal). channel_binding=require
+// is kept on postgres; prefer and disable are not used, any other value is refused. tunnel: the target has a tunnel,
+// for the texts of mysql. -> { channelBinding, notes } or { error }.
+function stringOptions(read, target, name, tunnel) {
+  const refused = target.tlsNamed ? null : tlsRefusal(tlsAsked(read), target, tunnel);
+  if (refused !== null) return { error: describe(name, refused) };
   const binding = KIND_STRINGS[target.kind].channelBinding ? channelBinding(read) : 'nothing';
   if (binding === 'unknown') return { error: describe(name, CHANNEL_BINDING_UNKNOWN) };
-  const note = unusedNote(unusedOptions(read, { tls: false, channelBinding: binding === 'require' }));
+  const note = unusedNote(unusedOptions(read, { tls: !target.tlsNamed, channelBinding: binding === 'require' }));
   return { channelBinding: binding === 'require', notes: note === null ? [] : [describe(name, note)] };
 }
 
@@ -88,13 +123,13 @@ function stringOptions(read, target, name) {
 // of passwordEnv); the string's own part is checked all the same. A part that neither gives is an error; an empty
 // password counts as none, so that the client never looks for a stored one. Without passwordEnv the filled target
 // names uriEnv as its passwordEnv, and innerOf puts the password there.
-function uriPart(target, secrets) {
+function uriPart(target, secrets, { tunnel = false }) {
   if (target.uriEnv === undefined) return { parts: {} };
   const name = target.uriEnv;
   const own = KIND_STRINGS[target.kind];
   const read = readConnectionString(secrets[name], { ...own.strings, check: STRING_CHECKS });
   if (read.error !== undefined) return { error: describe(name, read) };
-  const options = stringOptions(read, target, name);
+  const options = stringOptions(read, target, name, tunnel);
   if (options.error !== undefined) return options;
   const userNamed = target.user !== null || target.userEnv !== undefined;
   if (!userNamed && read.user === '') return { error: describe(name, STRING_TEXTS.noUser) };
@@ -132,13 +167,14 @@ const PARTS = [uriPart, userPart];
 
 // The target that a connection uses, with the parts filled from the secrets, and the password: { target, password },
 // with notes (texts for the owner, such as the options of a string that are not used) when there are some, or
-// { error }. A target with nothing from the secrets is the same object. Nothing of it is kept.
-export function connectionOf(target, secrets) {
+// { error }. context.tunnel: the target has a tunnel, which changes only a text. A target with nothing from the secrets
+// is the same object. Nothing of it is kept.
+export function connectionOf(target, secrets, context = {}) {
   let filled = target;
   let password;
   const notes = [];
   for (const part of PARTS) {
-    const got = part(filled, secrets);
+    const got = part(filled, secrets, context);
     if (got.error !== undefined) return { error: got.error };
     if (Object.keys(got.parts).length > 0) filled = { ...filled, ...got.parts };
     password = got.password ?? password;
@@ -156,9 +192,9 @@ function hiddenEntries(target, secrets, printedForms) {
 
 // What the inner kind gets: the filled target, and the secrets with the hidden parts of the string and the password
 // under the passwordEnv of that target; a target with nothing from the secrets gets its own target and secrets.
-// { target, secrets, notes } or { error }.
-function innerOf(target, secrets, printedForms) {
-  const made = connectionOf(target, secrets);
+// context as connectionOf takes it. { target, secrets, notes } or { error }.
+function innerOf(target, secrets, printedForms, context) {
+  const made = connectionOf(target, secrets, context);
   if (made.error !== undefined) return made;
   const notes = made.notes ?? [];
   if (made.target === target) return { target, secrets, notes };
@@ -190,7 +226,9 @@ function withTarget(opened, target) {
 // The text of the address of a target whose string or user comes from a variable, which names the variable and no
 // part of the string; null for any other.
 export function namedAddress(target) {
-  if (target.uriEnv !== undefined) return `connection string from ${target.uriEnv}`;
+  if (target.uriEnv !== undefined) {
+    return target.userEnv === undefined ? `connection string from ${target.uriEnv}` : `connection string from ${target.uriEnv}, user from ${target.userEnv}`;
+  }
   if (target.userEnv === undefined) return null;
   return `user from ${target.userEnv} at ${target.host}:${target.port}/${target.database}`;
 }
@@ -249,23 +287,23 @@ export function withConnection(kind, spec) {
     // gives its text, so the target is skipped before any tunnel is made.
     tunnelTo(target, secrets) {
       if (target.uriEnv === undefined) return kind.tunnelTo(target);
-      const made = connectionOf(target, secrets);
+      const made = connectionOf(target, secrets, { tunnel: true });
       return made.error === undefined ? kind.tunnelTo(made.target) : { error: made.error };
     },
     // The connection is made first, so that a target whose secrets do not make one is skipped and never remembered.
     // Its notes go after those of the kind.
     async open(target, ctx) {
-      const inner = innerOf(target, ctx.secrets, spec.printedForms);
+      const inner = innerOf(target, ctx.secrets, spec.printedForms, { tunnel: ctx.tunnel !== undefined });
       if (inner.error !== undefined) return { ok: false, error: inner.error };
       return withNotes(await kind.open(inner.target, { ...ctx, secrets: inner.secrets }), inner.notes);
     },
     perform(target, decision, ctx) {
-      const inner = innerOf(target, ctx.secrets, spec.printedForms);
+      const inner = innerOf(target, ctx.secrets, spec.printedForms, {});
       if (inner.error !== undefined) throw new Error(NO_CONNECTION);
       return kind.perform(inner.target, decision, { ...ctx, secrets: inner.secrets });
     },
     async doctor(opened, ctx) {
-      const inner = innerOf(opened.target, ctx.secrets, spec.printedForms);
+      const inner = innerOf(opened.target, ctx.secrets, spec.printedForms, { tunnel: opened.tunnel !== undefined });
       if (inner.error !== undefined) return { ok: false, detail: inner.error };
       return kind.doctor(withTarget(opened, inner.target), { ...ctx, secrets: inner.secrets });
     },
