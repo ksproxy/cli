@@ -29,7 +29,7 @@ const SERVER_COMMANDS = [
 const TRANSACTION_WORDS = [
   'begin', 'commit', 'rollback', 'savepoint', 'release', 'lock', 'unlock', 'prepare', 'execute', 'deallocate', 'xa',
 ];
-// CONFIG and BINDING of TiDB change the cluster; ROLE changes the roles of the account (SET DEFAULT ROLE is kept).
+// CONFIG and BINDING of TiDB change the cluster; ROLE changes the roles of the account (SET DEFAULT ROLE too).
 // The time limit of the server too, so that the agent cannot lift it for its statement (SET STATEMENT ... FOR).
 const SETTING_WORDS = [
   'global', 'persist', 'persist_only', 'password', 'transaction', 'transaction_read_only', 'tx_read_only', 'config', 'binding', 'role',
