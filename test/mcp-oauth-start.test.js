@@ -1300,6 +1300,14 @@ test('an own app: its secret is trimmed and checked as a token is', LIMIT, async
   assert.equal(text, 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"[hidden]"}');
   assert.equal(await stop(run), 0);
   // What a token may not hold skips the target before any request: a line end, a tab, a letter that is not ASCII.
+  // A value of spaces only would be sent empty: it is refused as one that is not set.
+  const spaces = await ownWorld();
+  spaces.env.SHOP_CLIENT_SECRET = '   ';
+  const empty = launch(spaces, player(), { terminal: false });
+  assert.equal(await empty.done, 1);
+  runs.delete(empty);
+  assert.match(empty.proc.stderr.text, /mcp +cloudflare +SKIPPED +SHOP_CLIENT_SECRET holds only spaces\n/);
+  assert.deepEqual([spaces.auth.log, spaces.mcp.requests()], [[], []]);
   for (const bad of [`${OWN_SECRET}\n`, 'SHOP-CLIENT\tS3CRET', 'SHOP-CLIENT-S3CRÉT']) {
     const other = await ownWorld();
     other.env.SHOP_CLIENT_SECRET = bad;

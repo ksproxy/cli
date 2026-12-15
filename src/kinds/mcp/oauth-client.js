@@ -19,6 +19,13 @@ export const CLIENT_ID_RE = /^[\x20-\x7e]{1,1024}$/;
 export const CLIENT_ERRORS = Object.freeze(['invalid_client', 'incorrect_client_credentials']);
 export const CLIENT_REFUSED = 'the authorization server refused the client id or its secret';
 
+// Whether an answer of the token address refuses the client itself: an error of CLIENT_ERRORS with the status 400 or
+// 401, or with 200 and no access token, as GitHub answers. An answer with an access token is never a refusal.
+export function refusesClient({ status, body }) {
+  const refusing = status === 400 || status === 401 || (status === 200 && body?.access_token === undefined);
+  return refusing && CLIENT_ERRORS.includes(body?.error);
+}
+
 // What a request to the token address says of the client: its id, and the secret of the owner's own app when it has one.
 export function clientForm(clientId, clientSecret) {
   return clientSecret === undefined ? { client_id: clientId } : { client_id: clientId, client_secret: clientSecret };

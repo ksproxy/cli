@@ -29,6 +29,7 @@ const VERSION = 1;
 const LOCK_NOT_TAKEN = 'the lock of the login cannot be taken';
 const RENEWAL_FAILED = 'the renewal failed';
 const OTHER_SERVER = 'the server uses another authorization server than "issuer" names';
+const PLAIN_TOKEN_ADDRESS = 'the token address is not https, so the client secret is not sent';
 // The answers of the token address that refuse the long token or the client: the login ended. GitHub answers them with
 // the status 200.
 const REFUSALS = ['invalid_grant', 'unauthorized_client', 'bad_refresh_token', ...CLIENT_ERRORS];
@@ -48,6 +49,10 @@ const LOCK_READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
 
 const plainWarning = (host, clientSecret) => `the browser login: plain http: its tokens${clientSecret === undefined ? '' : ' and the client secret'} travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
 const failed = (result) => ({ ...result, error: `the browser login failed: ${result.error}` });
+
+// Whether the token address is plain http while the issuer is https: its metadata would move the client secret of an
+// own app off TLS, which the owner did not choose. An issuer in plain http is the owner's choice, and is only warned of.
+const plainUnder = (found) => new URL(found.issuer).protocol === 'https:' && new URL(found.endpoints.token).protocol !== 'https:';
 
 // The name of a login in the store: the project, default for none, and the target's name.
 export function loginName(project, targetName) {
@@ -422,7 +427,8 @@ function makeLogin(target, found, state, {
 
 // Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open. The authorization
 // server found must be the issuer of an own app, before anything of a login is read or sent; else the login fails with
-// OTHER_SERVER, which names no address, as start shows none. clientSecret is the secret of the own app, or undefined.
+// OTHER_SERVER, which names no address, as start shows none. clientSecret is the secret of the own app, or undefined;
+// with one, a token address in plain http under an https issuer fails the login with PLAIN_TOKEN_ADDRESS.
 // Each plain http host of the login that is not this machine is said once. A remembered login of this url, issuer, app
 // and scopes is used, renewed first when its short token is about to end; one whose renewal is refused, one that is
 // about to end without a refresh token, a damaged one, or none (also with ignoreRemembered) needs a login in the
@@ -437,6 +443,7 @@ export async function openLogin(target, {
   if (signal?.aborted) return { error: STOPPED };
   if (found.error !== undefined) return failed(found);
   if (target.issuer !== undefined && !sameIssuer(target.issuer, found.issuer)) return failed({ error: OTHER_SERVER });
+  if (clientSecret !== undefined && plainUnder(found)) return failed({ error: PLAIN_TOKEN_ADDRESS });
   const { endpoints } = found;
   const addresses = [found.issuer, endpoints.authorization, endpoints.token, endpoints.registration, endpoints.revocation];
   for (const host of plainLoginHosts(addresses, localHosts)) say(plainWarning(host, clientSecret));

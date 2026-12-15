@@ -16504,7 +16504,9 @@ An `oauth` target logs in through `openLogin` of `src/kinds/mcp/login.js` with `
 flowchart TD
     O1["openOauth of the target and ctx"] --> O14{"authProblem of secretAuth: a client secret with a character that a token may not hold?"}
     O14 -->|"yes"| O15["OK false: NAME holds a character that is not allowed, before any request"]
-    O14 -->|"no, or no client secret"| O2["say: ctx.say of each line with the client secret and the texts of the login hidden, no token before the login exists"]
+    O14 -->|"no"| O16{"the client secret without the spaces at its ends is empty?"}
+    O16 -->|"yes"| O17["OK false: NAME holds only spaces, before any request"]
+    O16 -->|"no, or no client secret"| O2["say: ctx.say of each line with the client secret and the texts of the login hidden, no token before the login exists"]
     O2 --> O3["openLogin with ctx.login, env ctx.env, fetchImpl connectors.fetch, ctx.signal, that say, limits,<br/>and clientSecret: sentValue of the client secret, undefined without one"]
     O3 -->|"error"| O4["OK false: its text, the browser login failed: REASON, not logged in, a text of the store or the stopped text.<br/>With a reason, a fixed text of reachReason: say ERROR: REASON, the terminal only"]
     O3 -->|"a login"| O5["the hidden texts: the list of the login, login.hidden"]
@@ -16549,6 +16551,7 @@ flowchart TD
 | Line or SKIPPED text | When |
 |---|---|
 | `NAME holds a character that is not allowed` | SKIPPED: the client secret of an own app holds what a token may not hold either, such as a line end or a letter that is not ASCII |
+| `NAME holds only spaces` | SKIPPED: the client secret of an own app would be sent empty |
 | `the browser login failed: REASON` | SKIPPED: `openLogin` gave a reason of the login, such as `the authorization server does not offer S256` |
 | `the browser login failed: a server of the login could not be reached: REASON` | said on the terminal only, when the server of the login could not be reached and the error has a reason, such as `the connection was refused` |
 | `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs` | SKIPPED (a FAIL line of `doctor`): no remembered login that can be used, and no browser login: `doctor`, a `start` without a terminal |
@@ -17411,7 +17414,7 @@ flowchart TD
 
 Step 3 of the browser login, `clientIdFor({ issuer, redirectUri, registration }, { env, fetchImpl, signal })`: the client id of ksproxy at one authorization server. It is registered once, as a public client, and kept in `vault/clients.json` (`CLIENTS_FILE`), a plain JSON file `{ "version": 1, "clients": [{ issuer, redirectUri, clientId }] }` that holds no secret, in the `vault` folder of the root state folder (mode `0o700`, the file `0o600`). At most `MAX_CLIENTS` (100) entries are kept, the newest. The redirect address holds the port, so a login on a free port registers again, and a login on a `callbackPort` reuses its client. A client secret in a registration answer is never read, kept, returned or sent. The result is `{ clientId }` or `{ error }`; the errors are the fixed texts below, or the error of `askJson` as it is. `CLIENT_ID_RE` is the rule of a client id, 1 to 1,024 characters of printable ASCII and the space; `login.js` checks a remembered client id with it too, and `index.js` the `clientId` of a target.
 
-With an own app of the owner (`clientId` on the target) nothing here is registered, read or kept. Three names serve the requests to the token address: `clientForm(clientId, clientSecret)` is what such a request says of the client, `client_id` and, for an own app that has one, `client_secret`; `CLIENT_ERRORS` are the two errors that refuse the client itself, `invalid_client` and GitHub's `incorrect_client_credentials`; and `CLIENT_REFUSED` is the text `the authorization server refused the client id or its secret`.
+With an own app of the owner (`clientId` on the target) nothing here is registered, read or kept. Three names serve the requests to the token address: `clientForm(clientId, clientSecret)` is what such a request says of the client, `client_id` and, for an own app that has one, `client_secret`; `CLIENT_ERRORS` are the two errors that refuse the client itself, `invalid_client` and GitHub's `incorrect_client_credentials`; `CLIENT_REFUSED` is the text `the authorization server refused the client id or its secret`; and `refusesClient(answer)` tells whether an answer of the token address refuses the client: an error of `CLIENT_ERRORS` with the status 400 or 401, or 200 without an access token. An answer with an access token is never a refusal.
 
 | Text | When |
 |---|---|
@@ -17474,7 +17477,7 @@ The code, the PKCE verifier and the tokens are never shown, written or put in an
 | `the browser answered with an error` | the same, when the `error` has none of those characters, or is empty |
 | `the answer of the browser names another issuer` | an `iss` that is not the issuer, or none when the server says it sends one |
 | `the token address refused the code (HTTP N)` | the token address answered with a status that is not 2xx |
-| `the authorization server refused the client id or its secret` | `CLIENT_REFUSED`: for an own app, the token address answered with an error of `CLIENT_ERRORS` and no access token, with any status |
+| `the authorization server refused the client id or its secret` | `CLIENT_REFUSED`: for an own app, `refusesClient` of the answer: an error of `CLIENT_ERRORS` with the status 400 or 401, or 200 and no access token |
 | `a server of the login gave an answer that cannot be used` | `readTokens` refused the token answer |
 | `the start of the MCP server was stopped` | `signal` fired |
 | `the login address could not be given to ksproxy reconnect` | at a reconnect, `showAddress` gave false: the control socket could not send the `login` message (longer than its line limit, or the command or the socket is gone) |
@@ -17521,7 +17524,7 @@ flowchart TD
     T3 -->|"yes"| E1["error: STOPPED"]
     T3 -->|"no"| T4{"an error of askJson?"}
     T4 -->|"yes"| E2["that error, a redirect or a server out of reach"]
-    T4 -->|"no"| T9{"an own app, no access token in the body, and an error of CLIENT_ERRORS?"}
+    T4 -->|"no"| T9{"an own app, and refusesClient: 400, 401, or 200 without an access token, with an error of CLIENT_ERRORS?"}
     T9 -->|"yes"| E5["error: CLIENT_REFUSED, the authorization server refused the client id or its secret"]
     T9 -->|"no"| T5{"a status of 200 to 299?"}
     T5 -->|"no"| E3["error: the token address refused the code (HTTP N)"]
@@ -17677,7 +17680,7 @@ Inside the login object, `storedAccess` is the access token the login last read 
 |---|---|
 | `the login ended: log in again` | `LOGIN_ENDED`: the value of `ended` once a renewal was refused, or a renewal is no longer possible |
 | `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs` | `NOT_LOGGED_IN`: no usable remembered login, and no browser login is allowed here |
-| `the browser login failed: REASON` | a reason of `discover` or `browserLogin`, with the `reason` of `askJson` kept beside it, or `the server uses another authorization server than "issuer" names` (`OTHER_SERVER`): the issuer found is not the `issuer` of the target. No line names the server found, as `start` shows no address of a target |
+| `the browser login failed: REASON` | a reason of `discover` or `browserLogin`, with the `reason` of `askJson` kept beside it, or `the server uses another authorization server than "issuer" names` (`OTHER_SERVER`): the issuer found is not the `issuer` of the target. No line names the server found, as `start` shows no address of a target. Or `the token address is not https, so the client secret is not sent` (`PLAIN_TOKEN_ADDRESS`): an own app with a secret, an https issuer, and a token address in plain http in its metadata (`plainUnder`). An issuer in plain http is the owner's choice: it is only warned of |
 | `the browser login: plain http: its tokens travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | said once for each plain http host of the login that is not this machine, with `its tokens and the client secret travel` for an own app that has one; nothing is refused |
 | `the login was not remembered: REASON` | said when `remember` could not write; REASON the error of `vault.write` |
 | `the renewed login was not remembered: REASON; the next start logs in again` | said when the write of a renewal failed; the new token is used still |
@@ -17700,7 +17703,9 @@ flowchart TD
     O4 -->|"yes"| E2["failed: the browser login failed: REASON, its reason kept"]
     O4 -->|"no"| O15{"an own app, and sameIssuer of its issuer and the one found is false?"}
     O15 -->|"yes"| E4["failed of OTHER_SERVER. Nothing of a login is read or sent"]
-    O15 -->|"no"| O5["say plainWarning for each host of plainLoginHosts of the issuer and the four addresses,<br/>with localHosts: before any other line of the login"]
+    O15 -->|"no"| O16{"a client secret, an https issuer and a token address in plain http: plainUnder?"}
+    O16 -->|"yes"| E5["failed of PLAIN_TOKEN_ADDRESS: the client secret is not sent off TLS. Nothing of a login is read or sent"]
+    O16 -->|"no"| O5["say plainWarning for each host of plainLoginHosts of the issuer and the four addresses,<br/>with localHosts: before any other line of the login"]
     O5 --> O6{"ignoreRemembered?"}
     O6 -->|"yes"| B1["the browser login, below"]
     O6 -->|"no"| O7["vault.read of login and loginName"]

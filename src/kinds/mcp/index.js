@@ -516,6 +516,8 @@ async function openOauth(target, ctx) {
   if (problem !== null) return { ok: false, error: problem };
   const holder = { live: null };
   const clientSecret = target.clientSecretEnv === undefined ? undefined : sentValue(ctx.secrets[target.clientSecretEnv]);
+  // A value of spaces only would be sent empty.
+  if (clientSecret === '') return { ok: false, error: `${target.clientSecretEnv} holds only spaces` };
   let hidden = hiddenOf(target, ctx.secrets);
   const say = (text) => ctx.say(hideSecrets(text, hidden));
   const options = {

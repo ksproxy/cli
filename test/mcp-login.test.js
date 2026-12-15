@@ -1425,6 +1425,29 @@ test('a wrong client secret is named: it fails a first login, and a renewal with
   }
 });
 
+test('an own app with a secret: a token address in plain http under an https issuer gets no secret', async () => {
+  // The issuer is https, but its metadata names a token address in plain http: the secret would travel without TLS.
+  const w = await ownWorld();
+  const issuer = 'https://auth.example.com';
+  w.mcp.options.oauth.resourceMetadata = { authorization_servers: [issuer] };
+  w.auth.options.metadata = { issuer, token_endpoint: `${w.auth.base}/token` };
+  const inner = w.fetch;
+  w.fetch = (url, init) => inner(String(url).startsWith(`${issuer}/`) ? `${w.auth.base}${String(url).slice(issuer.length)}` : url, init);
+  w.remember({ clientId: OWN.clientId, issuer, ownClient: true });
+  const { got } = await w.open({ target: ownTarget(w, { issuer }), clientSecret: OWN.clientSecret });
+  assert.deepEqual(got, { error: 'the browser login failed: the token address is not https, so the client secret is not sent' });
+  assert.deepEqual(w.tokenRequests(), []);
+  // Without a secret nothing is sent that needs TLS more than a token does: the remembered login is used.
+  const plain = await w.open({ target: ownTarget(w, { issuer }) });
+  assert.equal(plain.got.error, undefined);
+});
+
+test('the trade of the code: invalid_client with a status that refuses nothing is no refusal of the client', async () => {
+  const w = await ownWorld({ clientError: { status: 500, error: 'invalid_client' } });
+  const { got } = await w.open({ target: ownTarget(w), clientSecret: 'wrong' });
+  assert.deepEqual(got, { error: 'the browser login failed: the token address refused the code (HTTP 500)' });
+});
+
 test('a renewal refused with the status 200, as GitHub does, ends the login; an answer with a token is never a refusal', async () => {
   for (const error of ['bad_refresh_token', 'invalid_grant', 'incorrect_client_credentials']) {
     const w = await world();

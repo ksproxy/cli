@@ -4,7 +4,7 @@ import http from 'node:http';
 import { STOPPED } from '../engines/mcp-client.js';
 import { MAX_SCOPES, scopesFor } from './discover.js';
 import {
-  CLIENT_ERRORS, CLIENT_REFUSED, clientForm, clientIdFor,
+  CLIENT_REFUSED, clientForm, clientIdFor, refusesClient,
 } from './oauth-client.js';
 import {
   askJson, loginUrlProblem, SCOPE_RE, UNUSABLE,
@@ -326,9 +326,7 @@ export async function browserLogin(target, found, {
     });
     if (signal?.aborted) return stopped;
     if (traded.error !== undefined) return traded;
-    // An answer with an access token is never a refusal, as at a renewal.
-    const refused = traded.body?.access_token === undefined && CLIENT_ERRORS.includes(traded.body?.error);
-    if (refused && target.clientId !== undefined) return { error: CLIENT_REFUSED };
+    if (target.clientId !== undefined && refusesClient(traded)) return { error: CLIENT_REFUSED };
     if (traded.status < 200 || traded.status > 299) return { error: `the token address refused the code (HTTP ${traded.status})` };
     const read = readTokens(traded.body, now());
     if (read.error !== undefined) return read;
