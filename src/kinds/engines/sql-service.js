@@ -11,6 +11,7 @@ import { REVIEWED } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
 import { runClient } from './command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf } from './doctor.js';
+import { namedAddress, withConnection } from './sql-connection.js';
 import {
   judgeFindings, matchStatementRule, namedStatementWords, readStatement, ruleStatement, splitRule, sqlBlockRuleWarnings,
   sqlRuleWarnings, statementTokens,
@@ -292,6 +293,8 @@ export function statementFieldWarnings(target, { findings, writing, dialect }) {
 const firstWriting = (words) => (writesData(words) ? words[0] : undefined);
 
 function address(target) {
+  const named = namedAddress(target);
+  if (named !== null) return named;
   return `${target.user}@${target.host}:${target.port}/${target.database}`;
 }
 
@@ -309,7 +312,7 @@ export function sqlServiceKind(spec) {
   const { key, dialect } = spec;
   const findings = (words) => spec.findings(words);
   const runOf = spec.runOf ?? (() => ({}));
-  return {
+  return withConnection({
     key,
     flag: spec.flag,
     label: spec.label,
@@ -516,5 +519,5 @@ export function sqlServiceKind(spec) {
         },
       },
     },
-  };
+  });
 }
