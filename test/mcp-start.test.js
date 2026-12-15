@@ -13,6 +13,7 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const SECRET = 'S3cr3t-mcp-start-value-0077';
@@ -85,10 +86,12 @@ test('a full call through start in each era: the tools exported, the call audite
   const run = start(world);
   await ready(run);
   const err = run.proc.stderr.text;
-  const opening = err.split('\n').find((line) => /mcp +jm +OPENING /.test(line));
-  assert.equal(opening.replace(/^.* OPENING +/, ''), `${shownCommand(modern, 120)}, 1 variable`);
-  assert.match(err, /mcp +jm {28}3 tools listed, 2 exported\n.*mcp +jm +UP/s);
-  assert.match(err, /mcp +jl +WARN +allow\[1\]: the MCP server does not list the tool missing\n/);
+  // The connection is not on the screen any more: the audit log keeps it, and the OPENING row is not shown for a fast open.
+  assert.deepEqual(openingsOf(world.auditLog, 'jm'), [`${shownCommand(modern, 120)}, 1 variable`]);
+  assert.doesNotMatch(err, /mcp +jm +OPENING/);
+  assert.match(err, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
+  assert.match(err, rowRe('mcp', 'WARN', 'jl', ' *allow\\[1\\]: the MCP server does not list the tool missing'));
+  assert.match(err, rowRe('mcp', 'UP', 'jl', 'jl server +1 of 3 tools'));
 
   assert.deepEqual(await call(world, 'jm', 'get_issue', { issue_key: 'SHOP-1' }), {
     text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -157,8 +160,10 @@ test('a remote server through start in each era: the token sent in a header only
     const world = await mcpWorld([remote('rm', modern), remote('rl', legacy)]);
     const run = start(world);
     await ready(run);
-    assert.match(run.proc.stderr.text, /mcp +rm +OPENING +http:\/\/127\.0\.0\.1:\d+\/mcp, token from MCP_TEST_TOKEN\n/);
-    assert.match(run.proc.stderr.text, /mcp +rl {28}3 tools listed, 1 exported\n/);
+    assert.deepEqual(openingsOf(world.auditLog, 'rm'), [`${modern.url}, token from MCP_TEST_TOKEN`]);
+    assert.doesNotMatch(run.proc.stderr.text, /mcp +rm +OPENING/);
+    assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'rm', '1 of 3 tools'));
+    assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'rl', '1 of 3 tools'));
     for (const name of ['rm', 'rl']) {
       assert.deepEqual(await call(world, name, 'get_issue', { issue_key: 'SHOP-1' }), {
         text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -212,13 +217,15 @@ test('a remote server over plain http to another host: start says a WARN line be
     await ready(run);
     const lines = run.proc.stderr.text.split('\n');
     const at = (pattern) => lines.findIndex((line) => pattern.test(line));
-    const warned = lines.findIndex((line) => / far +WARN +/.test(line) && line.endsWith(plain));
+    const warned = lines.findIndex((line) => /^mcp +WARN +far +/.test(line) && line.endsWith(plain));
     assert.ok(warned >= 0, run.proc.stderr.text);
-    const ruled = at(new RegExp(`mcp +far +WARN +${slow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    const ruled = at(new RegExp(`^mcp +WARN +far +${slow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
     assert.ok(ruled >= 0 && ruled < warned, 'the warnings of the rules come first');
-    assert.equal(at(/mcp +far +OPENING +http:\/\/\[::ffff:7f00:1\]:\d+\/mcp, no login$/), warned + 1, 'the warning comes just before the target opens');
-    assert.ok(at(/mcp +far +UP$/) > warned, 'far opens');
-    assert.ok(at(/mcp +near +UP$/) >= 0);
+    const opened = openingsOf(world.auditLog, 'far');
+    assert.equal(opened.length, 1);
+    assert.match(opened[0], /^http:\/\/\[::ffff:7f00:1\]:\d+\/mcp, no login$/);
+    assert.equal(at(/^mcp +UP +far +2 of 3 tools$/), warned + 1, 'the warning comes just before the target opens');
+    assert.ok(at(/^mcp +UP +near +1 of 3 tools$/) > warned);
     assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'plain http to this machine has no warning');
     assert.deepEqual(await call(world, 'far', 'get_issue', { issue_key: 'SHOP-1' }), {
       text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -347,8 +354,8 @@ test('mcp-tools.json with 500 tools: at most 200 a target, the rule order, safe 
     assert.equal(definition.inputSchema.properties.key.description, 'k');
   }
   assert.ok(!file.includes(SECRET));
-  assert.match(run.proc.stderr.text, /mcp +big {27}500 tools listed, 200 exported\n/);
-  assert.match(run.proc.stderr.text, /mcp +big +WARN +60 more tools that the rules name are not exported: a target exports at most 200\n/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'big', 'big server +200 of 500 tools'));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'WARN', 'big', '60 more tools that the rules name are not exported: a target exports at most 200'));
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
 });
@@ -496,8 +503,8 @@ test('block through start and check: a blocked call is refused and never sent, a
 
   const run = start(world);
   await ready(run);
-  assert.match(run.proc.stderr.text, /mcp +jm +WARN +allow\[1\]: this rule never allows anything: block\[0\] blocks every call it matches\n/);
-  assert.match(run.proc.stderr.text, /mcp +jm {28}3 tools listed, 2 exported\n/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'WARN', 'jm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] blocks every call it matches'));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
   assert.deepEqual(await call(world, 'jm', 'delete_issue', { issue_key: 'SHOP-1' }), {
     text: 'REFUSED (mcp jm): blocked for this target by the rule block[0]: delete_issue', isError: true,
   });
@@ -532,7 +539,7 @@ test('doctor: a local server lists its tools and reports what is exported, never
   const code = await main(['doctor', '--all'], world.env, { process: proc });
   const out = proc.stdout.text;
   assert.equal(code, 1, out);
-  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {26}3 tools listed, 2 exported$/m);
+  assert.doesNotMatch(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {26}3 tools listed, 2 exported$/m, 'the count is in the OK line only');
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {8}OK {16}3 tools listed, 2 exported; the credential is checked only by a call$/m);
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}the MCP server failed: the MCP server stopped \(exit 3\)$/m);
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}stderr: bad \[hidden\]$/m);

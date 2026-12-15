@@ -17,6 +17,7 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
 import { TLS_TEXT } from './sql-fixed.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // The bundle of the extra CAs for psql and mysql: start and doctor write it before the targets open, only a "verify"
@@ -420,12 +421,15 @@ test('start writes the bundle before the targets open, mode 0600, uses it only f
   for (const [label, name, tls] of [
     ['pg', 'bundled', 'TLS verify with the extra CAs'], ['pg', 'oldpq', 'TLS verify with the extra CAs'], ['pg', 'req', 'TLS require'],
     ['pg', 'pref', 'TLS prefer'], ['pg', 'own', 'TLS verify with caFile'],
-  ]) assert.match(err, new RegExp(`${label} +${name} +OPENING +agent_ro@[a-z.-]+:5433/shop, read-only, ${tls}\\n`), err);
+  ]) {
+    assert.equal(label, 'pg');
+    assert.match(openingsOf(w.auditLog, name)[0], new RegExp(`^agent_ro@[a-z.-]+:5433/shop, read-only, ${tls}$`), err);
+  }
   for (const [name, tls] of [['myver', 'TLS verify with the extra CAs'], ['myreq', 'TLS require'], ['myown', 'TLS verify with caFile']]) {
-    assert.match(err, new RegExp(`my +${name} +OPENING +agent_ro@db\\.internal:3306/crm, read-only, ${tls}\\n`), err);
+    assert.deepEqual(openingsOf(w.auditLog, name), [`agent_ro@db.internal:3306/crm, read-only, ${tls}`], err);
   }
   // A libpq older than 16 is enough with the bundle: the target opens.
-  assert.match(err, /pg +oldpq +UP\n/);
+  assert.match(err, rowRe('pg', 'UP', 'oldpq', '1 rule'));
   assert.equal(/SKIPPED/.test(err), false, err);
 
   const calls = await callsOf(w);
@@ -450,9 +454,9 @@ test('start writes the bundle before the targets open, mode 0600, uses it only f
   w.write(undefined);
   const plain = track(launch(w, options, { tlsModule: fakeTls() }));
   await ready(plain);
-  assert.match(plain.proc.stderr.text, /pg +bundled +OPENING +agent_ro@db\.internal:5433\/shop, read-only, TLS verify\n/);
-  assert.match(plain.proc.stderr.text, /my +myver +OPENING +agent_ro@db\.internal:3306\/crm, read-only, TLS verify\n/);
-  assert.match(plain.proc.stderr.text, new RegExp(`pg +oldpq +SKIPPED +${escaped(TLS_TEXT.OLD_PSQL)}\\n`));
+  assert.equal(openingsOf(w.auditLog, 'bundled').at(-1), 'agent_ro@db.internal:5433/shop, read-only, TLS verify');
+  assert.equal(openingsOf(w.auditLog, 'myver').at(-1), 'agent_ro@db.internal:3306/crm, read-only, TLS verify');
+  assert.match(plain.proc.stderr.text, rowRe('pg', 'SKIPPED', 'oldpq', escaped(TLS_TEXT.OLD_PSQL)));
   assert.equal(fs.existsSync(w.bundle), false);
   const before = await callsOf(w);
   assertCallsWorked(before, ['oldpq']);
@@ -469,8 +473,8 @@ test('a start that ends before READY removes the bundle too; a certificate that 
   const run = track(launch(w, { pg: ['badcert'] }, { tlsModule: fakeTls() }));
   assert.equal(await run.done, 1);
   const err = run.proc.stderr.text;
-  assert.match(err, new RegExp(`pg +badcert +${escaped(TLS_TEXT.BUNDLE_WAY(BAD))}\\n`), err);
-  assert.match(err, new RegExp(`pg +badcert +SKIPPED +${escaped(TLS_TEXT.CERT)}\\n`), err);
+  assert.match(err, rowRe('pg', '', 'badcert', escaped(TLS_TEXT.BUNDLE_WAY(BAD))), err);
+  assert.match(err, rowRe('pg', 'SKIPPED', 'badcert', escaped(TLS_TEXT.CERT)), err);
   assert.match(err, /nothing could be opened\n/);
   assert.deepEqual(w.seen().map((line) => line.file), [w.bundle]);
   assert.equal(w.seen()[0].seen.mode, 0o600);

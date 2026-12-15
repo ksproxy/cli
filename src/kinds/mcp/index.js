@@ -48,7 +48,7 @@ const SECRET_OPTION = /^-[^=]*(?:token|passw(?:or)?d|secret|api[-_]?key)/i;
 const SETTING = /^([A-Za-z_][A-Za-z0-9_]*)=./;
 const HEADER = /^([A-Za-z0-9-]+)\s*:\s*\S/;
 const SECRET_HEADER = /auth|token|secret|key|passw(?:or)?d/i;
-const WHOLE_COMMAND = 'the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}';
+const WHOLE_COMMAND = 'the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}';
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_WORDS = 50;
 const MAX_WORD_BYTES = 1024;
@@ -333,7 +333,6 @@ async function finishOpen(target, client, {
     say(`${endText(info)}; the target is down`);
     sayTail(say, client.stderrTail, hidden);
   });
-  say(`${live.listedCount} tools listed, ${exported.length} exported`);
   return { ok: true, extras: { live }, notes };
 }
 
@@ -616,6 +615,11 @@ export default {
       ...plain.map(([name]) => `env.${name}: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it`),
       ...commandWarnings(target.command),
     ];
+  },
+  // The UP line counts the tools that the target exports of the tools its server listed.
+  count(target, opened) {
+    const { exported, listedCount } = opened.live;
+    return `${exported.length} of ${listedCount} ${listedCount === 1 ? 'tool' : 'tools'}`;
   },
   openingMessage(target) {
     if (target.url !== undefined) {

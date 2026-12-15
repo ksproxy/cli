@@ -21,6 +21,7 @@ import { main } from '../src/cli.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-mongosh.js', import.meta.url));
 const PASSWORD = 'Pa55%2Fw0rd-UNMISTAKABLE-7f3e';
@@ -812,7 +813,7 @@ test('FerretDB: doctor and start show the note as a WARN line of the target, nev
   await ready(run);
   try {
     const err = run.proc.stderr.text;
-    assert.match(err, new RegExp(`mgo +ferret +WARN +${FERRET_NOTE}\\n`));
+    assert.match(err, rowRe('mgo', 'WARN', 'ferret', FERRET_NOTE));
     assert.ok(!err.includes(URI) && !err.includes('127.0.0.1'), 'the note names no connection');
     const listed = await callTool('list_targets', {}, world.env);
     const found = await callTool('mongodb_command', { target: 'ferret', command: { find: 'orders' } }, world.env);
@@ -881,10 +882,12 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   const run = launch(world, { mongo: ['orders', 'loose', 'badurl', 'unset'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, new RegExp(`mgo +orders +OPENING +database shop, connection string from ${URI_VAR}, read only\\n`));
-  assert.match(err, /mgo +orders +UP\n/);
-  assert.match(err, new RegExp(`mgo +badurl +SKIPPED +${BAD_VAR} does not hold a connection string that starts with mongodb:// or mongodb\\+srv://\\n`));
-  assert.match(err, /mgo +unset +SKIPPED +MGO_TEST_NOT_SET is not set\n/);
+  // The connection is in the audit log; this open is fast, so the screen has no OPENING row.
+  assert.deepEqual(openingsOf(world.auditLog, 'orders'), [`database shop, connection string from ${URI_VAR}, read only`]);
+  assert.doesNotMatch(err, /OPENING/);
+  assert.match(err, rowRe('mgo', 'UP', 'orders', 'orders stand-in +10 rules'));
+  assert.match(err, rowRe('mgo', 'SKIPPED', 'badurl', `${BAD_VAR} does not hold a connection string that starts with mongodb:// or mongodb\\+srv://`));
+  assert.match(err, rowRe('mgo', 'SKIPPED', 'unset', 'MGO_TEST_NOT_SET is not set'));
   const agentEnv = { ...world.env };
   delete agentEnv[URI_VAR];
   delete agentEnv[BAD_VAR];

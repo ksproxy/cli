@@ -14,6 +14,7 @@ import { testCertificate } from './fixtures/self-signed.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 import { noChildLeft } from './tunnel-helpers.js';
 import { TLS_TEXT } from './sql-fixed.js';
@@ -416,9 +417,15 @@ test('a real start: postgres and mysql targets behind a tunnel open (trial, then
   await ready(run);
   try {
     const err = run.proc.stderr.text;
-    for (const name of ['shop', 'sec', 'ver']) assert.match(err, new RegExp(`pg +${name} +UP|pg +${name} +OPENING`));
-    assert.match(err, /pg +shop +OPENING +agent_ro@db\.internal:5433\/shop, read-only, TLS prefer, through bastion1, then 1 jump\n/);
-    assert.match(err, /my +crm +OPENING +agent_ro@db\.internal:3306\/crm, read-only, TLS prefer, through bastion1\n/);
+    // A target with a route shows its OPENING row at once, with no description here and never the connection; the
+    // connection and the route are in the audit log.
+    for (const name of ['shop', 'sec', 'ver']) {
+      assert.match(err, rowRe('pg', 'OPENING', name));
+      assert.match(err, rowRe('pg', 'UP', name, '1 rule'));
+    }
+    assert.deepEqual(openingsOf(w.auditLog, 'shop'), ['agent_ro@db.internal:5433/shop, read-only, TLS prefer, through bastion1, then 1 jump']);
+    assert.deepEqual(openingsOf(w.auditLog, 'crm'), ['agent_ro@db.internal:3306/crm, read-only, TLS prefer, through bastion1']);
+    assert.doesNotMatch(err, /bastion1|db\.internal/);
     assert.equal(/SKIPPED/.test(err), false, err);
     // The trial runs one select 1 for each target, and open asks each server its version once, which is the TLS check
     // of require and verify; mysql reads the version of its client for each of the two runs, also on prefer, which
@@ -535,8 +542,9 @@ test('the extra CAs through a tunnel: the trial, the TLS check of open and a cal
     // The stand-in psql fails as a libpq older than 16 only with PGSSLROOTCERT=system: the trial through the tunnel
     // and the TLS check of open both ran, and both got the bundle.
     const err = run.proc.stderr.text;
-    assert.match(err, /pg +oldver +OPENING +agent_ro@old-libpq\.example\.com:5433\/shop, read-only, TLS verify with the extra CAs, through bastion1, then 1 jump\n/);
-    assert.match(err, /pg +oldver +UP\n/);
+    assert.deepEqual(openingsOf(w.auditLog, 'oldver'), ['agent_ro@old-libpq.example.com:5433/shop, read-only, TLS verify with the extra CAs, through bastion1, then 1 jump']);
+    assert.match(err, rowRe('pg', 'OPENING', 'oldver'));
+    assert.match(err, rowRe('pg', 'UP', 'oldver', '1 rule'));
     assert.equal(w.starts(), 2);
     const pg = reportOf(await callTool('postgres_query', { target: 'oldver', query: 'select 1' }, w.agentEnv));
     // The bundle in the session folder, which an answer shows as <ksproxy>/session.

@@ -16,6 +16,7 @@ import { askCall } from '../src/broker.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 const TOKEN = 'grafana-S3CR3T-71c0e5-unmistakable';
 const TOKEN_VAR = 'GRAFANA_TEST_TOKEN';
@@ -414,8 +415,9 @@ test('a session with an http target: rules on the wire, refusals before the serv
   });
   const run = launch(world, { ssh: ['web1'], http: ['g1', 'g2', 'g3'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /http +g1 +OPENING +http:\/\/127\.0\.0\.1:\d+\/prefix\/, bearer token from GRAFANA_TEST_TOKEN\n/);
-  assert.match(run.proc.stderr.text, /http +g3 +UP\n/);
+  assert.match(openingsOf(world.auditLog, 'g1')[0], /^http:\/\/127\.0\.0\.1:\d+\/prefix\/, bearer token from GRAFANA_TEST_TOKEN$/);
+  assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'g1', 'grafana stand-in +9 rules'));
+  assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'g3', '1 rule'));
   const agentEnv = { ...world.env };
   for (const name of [TOKEN_VAR, 'HTTP_TEST_USER', 'HTTP_TEST_PASSWORD', 'HTTP_TEST_KEY']) delete agentEnv[name];
   const replies = [];
@@ -530,11 +532,12 @@ test('a secret that could split a header skips the target at open, and an unlist
   await ready(run);
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to grafana.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, new RegExp(`http +far +WARN +${escaped(PLAIN('baseUrl', 'grafana.example.com'))}\n[^\n]*http +far +OPENING +http://grafana\\.example\\.com/base/, no auth\n`));
-  assert.match(run.proc.stderr.text, /http +far +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('http', 'WARN', 'far', escaped(PLAIN('baseUrl', 'grafana.example.com'))));
+  assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://grafana.example.com/base/, no auth']);
+  assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');
-  assert.match(run.proc.stderr.text, /http +bad +SKIPPED +HTTP_TEST_BAD holds a character that is not allowed\n/);
-  assert.match(run.proc.stderr.text, /http +rev +REVIEW +reviewer r1, accepts sure/);
+  assert.match(run.proc.stderr.text, rowRe('http', 'SKIPPED', 'bad', 'HTTP_TEST_BAD holds a character that is not allowed'));
+  assert.match(run.proc.stderr.text, rowRe('http', 'REVIEW', 'rev', 'reviewer r1, accepts sure'));
   const before = seen.length;
   const reviewed = await callTool('http_request', { target: 'rev', method: 'GET', path: '/api/health' }, world.env);
   assert.equal(reviewed.isError, false, reviewed.text);

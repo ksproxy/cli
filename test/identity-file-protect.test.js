@@ -11,6 +11,7 @@ import { everySecretFile, otherInventories, otherSecretFiles } from '../src/proj
 import kubeKind from '../src/kinds/kubernetes/index.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
+import { rowRe } from './start-rows.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
@@ -129,8 +130,8 @@ test('UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local ta
   const run = launch({ env: withProject(w.env, 'shop') }, { all: true });
   await ready(run);
   try {
-    assert.match(run.proc.stderr.text, /ssh +web1 +UP/);
-    assert.match(run.proc.stderr.text, /loc +infra +UP/);
+    assert.match(run.proc.stderr.text, rowRe('ssh', 'UP', 'web1', '1 rule'));
+    assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'infra', '1 rule'));
   } finally {
     assert.equal(await stopWith(run), 0);
   }
@@ -175,8 +176,8 @@ test('start skips and doctor fails a local target whose folder holds the key, wi
   const run = launch({ env }, { all: true });
   await ready(run);
   try {
-    assert.match(run.proc.stderr.text, new RegExp(`loc +infra +SKIPPED +${HOLDS.replace(/[()]/g, '\\$&')}$`, 'm'));
-    assert.match(run.proc.stderr.text, /ssh +web1 +UP/);
+    assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', HOLDS.replace(/[()]/g, '\\$&')));
+    assert.match(run.proc.stderr.text, rowRe('ssh', 'UP', 'web1', '1 rule'));
   } finally {
     assert.equal(await stopWith(run), 0);
   }

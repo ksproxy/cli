@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { callTool } from '../src/tools.js';
+import { rowRe } from './start-rows.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
@@ -12,7 +13,7 @@ after(() => cleanupAll());
 const ENV_FILE = ['.', 'env'].join('');
 
 const sessionOf = (world) => JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8'));
-const warnLine = (run) => run.proc.stderr.text.split('\n').find((line) => /loc\s+repo\s+WARN/.test(line));
+const warnLine = (run) => run.proc.stderr.text.split('\n').find((line) => /loc\s+WARN\s+repo/.test(line));
 
 async function world(files, extra = {}) {
   const w = await makeWorld({ ssh: [], local: [{ name: 'repo', allow: ['ls ...', 'cat *'], ...extra }] });
@@ -56,7 +57,7 @@ test('secret-looking names at the top of the folder are named in a WARN line', a
   await ready(run);
   assert.match(
     run.proc.stderr.text,
-    /loc\s+repo\s+WARN\s+holds \.env, server\.pem: list them in "protect" to also refuse commands given the whole folder/,
+    rowRe('loc', 'WARN', 'repo', 'holds \\.env, server\\.pem: list them in "protect" to also refuse commands given the whole folder'),
   );
   assert.equal(await stopWith(run), 0);
 });
@@ -67,7 +68,7 @@ test('more than three names are cut to three and counted', async () => {
   await ready(run);
   assert.match(
     run.proc.stderr.text,
-    /loc\s+repo\s+WARN\s+holds \.env, a\.key, b\.key and 2 more: list them in "protect" to also refuse commands given the whole folder/,
+    rowRe('loc', 'WARN', 'repo', 'holds \\.env, a\\.key, b\\.key and 2 more: list them in "protect" to also refuse commands given the whole folder'),
   );
   assert.equal(await stopWith(run), 0);
 });
@@ -98,7 +99,7 @@ test('a name with an escape character and a newline is shown only in escaped for
   const run = launch(w, { local: ['repo'] });
   await ready(run);
   const text = run.proc.stderr.text;
-  assert.match(text, /loc\s+repo\s+WARN/);
+  assert.match(text, /loc +WARN +repo +holds /);
   assert.equal(text.includes('bad\u001b'), false);
   assert.equal(text.includes('bad\u001b[31m\nFAKE.pem'), false);
   assert.equal(text.includes('\nFAKE.pem'), false);
@@ -112,7 +113,7 @@ test('a folder the session cannot list opens without a warning', { skip: process
     const run = launch(w, { local: ['repo'] });
     await ready(run);
     assert.equal(warnLine(run), undefined, run.proc.stderr.text);
-    assert.match(run.proc.stderr.text, /loc\s+repo\s+UP/);
+    assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'repo', 'a repo +2 rules'));
     assert.equal(await stopWith(run), 0);
   } finally {
     fs.chmodSync(w.proj, 0o755);

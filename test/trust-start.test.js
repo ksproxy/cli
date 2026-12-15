@@ -10,6 +10,7 @@ import { caOf, fakeTls } from './trust-helpers.js';
 import {
   cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // The extra CA files in ksproxy start and ksproxy start --all: trusted once by the process, before anything opens,
@@ -119,7 +120,8 @@ test('start trusts the extra CA files of the inventory once, says so before anyt
   const err = run.proc.stderr.text;
   const first = `${trustLine('Proxy Root CA', root)}\n${trustLine('Home Root CA', '~/certs/start-root.pem')}\n`;
   assert.ok(err.startsWith(first), err);
-  assert.ok(err.indexOf('OPENING') > first.length, err);
+  assert.ok(err.indexOf('KIND  STATUS') === first.length, err);
+  assert.ok(err.search(rowRe('loc', 'UP', 'infra', '.*')) > first.length, err);
   assert.deepEqual(fake.sets, [['DEFAULT CA', pems.root, pems.home]]);
   assert.equal(fake.gets, 1);
   // The system's CAs are read once, for the bundle of psql and mysql, and never set: the default list holds only
@@ -255,13 +257,13 @@ test('a local folder that holds an extra CA file of the inventory or of the flag
   nameCas(w, [inside]);
   const run = launch(w, { local: ['infra'] }, { tlsModule: fakeTls() });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, new RegExp(`loc {3}infra +SKIPPED +${escaped(HOLDS)}\\n`));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', `a repo +${escaped(HOLDS)}`));
   assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
 
   nameCas(w, undefined);
   const flagged = startCli(['--local', 'infra', `--extra-ca-file=${inside}`], w, { tlsModule: fakeTls() });
   assert.equal(await flagged.done, 1);
-  assert.match(flagged.proc.stderr.text, new RegExp(`loc {3}infra +SKIPPED +${escaped(HOLDS)}\\n`));
+  assert.match(flagged.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', `a repo +${escaped(HOLDS)}`));
 });
 
 // Two projects, shop and ops, each with a local folder infra of its own, in the world given.

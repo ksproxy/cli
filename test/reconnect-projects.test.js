@@ -119,10 +119,13 @@ test('--all-projects: a reconnect that waits for every project goes on once the 
   const run = { proc, done: main(['start', '--all-projects', '--all'], w.env, { process: proc, limits: { followMs: 50 } }) };
   runs.add(run);
   const shop = w.of('shop');
-  await waitFor(() => proc.stdout.text.includes('[shop] Leave this running') && fs.existsSync(controlSocketPath(shop)), 20000, 'shop to be ready');
+  // shop has opened its target and its control socket; its last lines wait for the summary of the table, which comes
+  // once ops is done.
+  await waitFor(() => fs.existsSync(controlSocketPath(shop)), 20000, 'the control socket of shop');
   const messages = [];
   const going = askControl(controlSocketPath(shop), 's1', (message) => messages.push(message));
-  assert.ok(!proc.stdout.text.includes('one entry for every project'), 'ops still opens');
+  assert.ok(!proc.stdout.text.includes('Leave this running'), 'ops still opens');
+  assert.ok(!proc.stdout.text.includes('mcp-template claude --all-projects'), 'ops still opens');
   againControl.letOpen();
   assert.deepEqual(await going, { end: 0 });
   assert.deepEqual(messages, [{ line: 'agn s1 UP' }]);
@@ -130,7 +133,8 @@ test('--all-projects: a reconnect that waits for every project goes on once the 
   assert.doesNotMatch(proc.stderr.text, /CLOSING/);
   // ops never ran: its control socket is gone, and shop is the one project of this start.
   assert.equal(fs.existsSync(controlSocketPath(w.of('ops'))), false);
-  assert.ok(!proc.stdout.text.includes('one entry for every project'));
+  assert.ok(proc.stdout.text.includes('[shop] Leave this running'));
+  assert.equal(proc.stdout.text.split('Connect your agent (once): ksproxy mcp-template claude --all-projects\n').length, 2);
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
 });

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
-import { claudeCodeLine } from './agent-md.js';
+import { connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
@@ -13,8 +13,9 @@ import {
 import { checkbox } from './select.js';
 import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
+import { makeStartTable } from './start-table.js';
 import {
-  BIN_PATH, chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
+  chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
 import {
@@ -352,6 +353,11 @@ export async function startMany(plan, env, host) {
   // The chosen targets of every project that starts, for the widths of the log lines of each one: a project that runs
   // already, or that was left out before it starts, is not among them.
   const logNames = picked.chosen.flatMap(({ names }) => names);
+  // One table of the opening part for the whole run, in the default format: every project writes its rows into it, and
+  // the project that finishes last writes the summary. None with --log-format.
+  const table = options.logFormat === undefined
+    ? makeStartTable({ targets: logNames, projects: picked.chosen.map(({ project }) => project), several })
+    : null;
   const inventories = checked.loaded.map(({ inventory }) => inventory);
   const served = servedEnvs(projects, inventories, env);
   const secretFiles = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
@@ -396,15 +402,17 @@ export async function startMany(plan, env, host) {
     const listener = await listenerStart;
     if (listener !== null) await listener.close();
   };
-  // Stops every session with one close reason; only the first call does anything. When a listener was opened, it is
-  // closed first; else every session is told in the same step, as relay tells them, with nothing awaited before. The
-  // shared terminal is not stopped here: each session stops it when it hears its stop, so a question it ends is never
-  // answered before every session was told. The listener opens only once every session is ready, and a ready session
-  // asks nothing more. A session calls this only after a step of its own run, never while startMany starts it, so
-  // every stopper is there.
+  // Stops every session with one close reason; only the first call does anything. The table ends at once, without a
+  // summary. When a listener was opened, it is closed first; else every session is told in the same step, as relay
+  // tells them, with nothing awaited before. The shared terminal is not stopped here: each session stops it when it
+  // hears its stop, so a question it ends is never answered before every session was told. The listener opens only
+  // once every session is ready, and a ready session asks nothing more. A session calls this only after a step of its
+  // own run, never while startMany starts it, so every stopper is there.
   const stopAll = async (reason) => {
     if (stopping) return;
     stopping = true;
+    // A stop ends the table without a summary, before a project that ended on its own finishes its part.
+    table?.close();
     if (listenerOpened) await closeListener();
     for (const stop of stoppers) stop(reason);
   };
@@ -564,6 +572,7 @@ export async function startMany(plan, env, host) {
         terminalLabel: label(project),
         several,
         logNames,
+        ...(table === null ? {} : { table }),
         allCredentials,
         // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
         // one with no target open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
@@ -594,8 +603,10 @@ export async function startMany(plan, env, host) {
       failed = true;
       announce(proc.stderr, NOTHING_ANYWHERE);
     }
-    if (!stopping && opened.length > 1) {
-      announce(proc.stdout, claudeCodeLine(proc.execPath, BIN_PATH, { everyProject: true }));
+    // With several projects no project gives a hint of its own (host.several): the one hint for every project comes
+    // here, once at least one project opened.
+    if (!stopping && several && opened.length > 0) {
+      announce(proc.stdout, connectHint({ everyProject: true }));
     }
     if (!stopping && opened.length > 0 && listen.length > 0) {
       listenerOpened = true;

@@ -197,6 +197,11 @@ export default {
     }
     return new Map();
   },
+  // The open of a target with a tunnel starts an ssh that can ask its own question on the terminal: start shows the
+  // OPENING line of the target at once, before it.
+  sshMayAsk(t) {
+    return t.tunnel !== null && t.tunnel !== undefined;
+  },
   openingMessage(t) {
     return `port ${t.proxyPort}`;
   },

@@ -1,0 +1,154 @@
+import { logFields, sanitizeForTerminal } from './audit.js';
+import { fitName, placesOf, render } from './log-format.js';
+import { PROJECT_DEFAULT } from './paths.js';
+
+// The table of the opening part of ksproxy start, in the default format: a header, one row for each line of a target
+// while the targets open, and a summary. The look of these lines is all here; the log lines before and after it are
+// those of src/log-format.js.
+
+const HEADER = {
+  kind: 'KIND', status: 'STATUS', name: 'NAME', description: 'DESCRIPTION', last: 'ALLOWED',
+};
+// Every status that a row can have, for the width of its column: it is known before the first target opens.
+const STATUSES = ['OPENING', 'UP', 'WARN', 'SKIPPED', 'REVIEW'];
+const MAX_NAME = 40;
+const MAX_DESCRIPTION = 40;
+const GAP = '  ';
+// The rows that show the description of their target; WARN and REVIEW give their text in the last column only.
+const WITH_DESCRIPTION = new Set(['target_opening', 'target_up', 'target_skipped']);
+
+// The places of a text on a terminal: a wide sign counts 2.
+function placesIn(text) {
+  let places = 0;
+  for (const sign of text) places += placesOf(sign);
+  return places;
+}
+
+// The text cut to max places with an ellipsis at its end, which takes one place; a text that fits stays whole.
+function cutPlaces(text, max) {
+  if (placesIn(text) <= max) return text;
+  let kept = '';
+  let places = 0;
+  for (const sign of text) {
+    if (places + placesOf(sign) > max - 1) break;
+    kept += sign;
+    places += placesOf(sign);
+  }
+  return `${kept}…`;
+}
+
+// The text with spaces after it up to width places.
+function padPlaces(text, width) {
+  return text + ' '.repeat(Math.max(0, width - placesIn(text)));
+}
+
+// The text of the name column of a target: PROJECT/TARGET with several projects, the target alone with one.
+const nameOf = (project, target, several) => (several ? `${project ?? PROJECT_DEFAULT}/${target}` : target);
+
+// The cleaned description of a target, cut to MAX_DESCRIPTION places; '' without one.
+const descriptionOf = (item) => (typeof item.description === 'string' ? cutPlaces(sanitizeForTerminal(item.description), MAX_DESCRIPTION) : '');
+
+// The widths of the columns: each at least its header, the kind and the name and the description as long as the
+// longest of the chosen targets, the name and the description at most 40. withDescription is false when no target
+// has a description: the column is then left out.
+function widthsOf(targets, several) {
+  const descriptions = targets.map(descriptionOf);
+  const longest = (texts) => texts.reduce((most, text) => Math.max(most, placesIn(text)), 0);
+  return {
+    kind: Math.max(HEADER.kind.length, longest(targets.map((item) => sanitizeForTerminal(item.kind)))),
+    status: Math.max(HEADER.status.length, longest(STATUSES)),
+    name: Math.min(Math.max(HEADER.name.length, longest(targets.map((item) => nameOf(item.project, item.target, several)))), MAX_NAME),
+    description: Math.max(HEADER.description.length, longest(descriptions)),
+    withDescription: descriptions.some((text) => text !== ''),
+  };
+}
+
+// The pieces of a line of the table, as render of src/log-format.js takes them: each column padded and followed by the
+// gap, the status marked so that it can be coloured, the last column never padded.
+function piecesOf(widths, {
+  kind, status, name, description, last,
+}) {
+  const pieces = [
+    { text: padPlaces(kind, widths.kind) + GAP },
+    { text: status, status: true },
+    { text: ' '.repeat(widths.status - status.length) + GAP },
+    { text: padPlaces(name, widths.name) + GAP },
+  ];
+  if (widths.withDescription) pieces.push({ text: padPlaces(description, widths.description) + GAP });
+  pieces.push({ text: last });
+  return pieces;
+}
+
+// The table of one run: targets are the chosen targets of every project, { project, target, kind, description }, kind
+// the label of the kind and project null for the default; projects are the projects that each finish once; several
+// says that the run has several projects.
+// header({ width }) gives the header the first time, else null, and null once the table was closed. row(entry, { project,
+// width, color }) gives the row of a lifecycle entry of a target, cut at width and coloured as a log line. said({ kind,
+// target, text }, { project }) gives a line that a target says: an empty status, the text where the description begins,
+// never cut. finish(project, { up, skipped }, write) waits until every project finished, or the table was closed: the
+// project that finishes last writes the summary through write when anything is up, an empty line before and after it.
+// close() ends the table without a summary and frees every wait. running is true from the header until the end.
+export function makeStartTable({ targets, projects, several = false }) {
+  const widths = widthsOf(targets, several);
+  const descriptions = new Map(targets.map((item) => [nameOf(item.project, item.target, several), descriptionOf(item)]));
+  const left = new Set(projects);
+  const counts = { up: 0, skipped: 0 };
+  let started = false;
+  let ended = false;
+  let release;
+  const done = new Promise((resolve) => { release = resolve; });
+  const end = () => {
+    ended = true;
+    release();
+  };
+  const fields = (entry, project) => logFields(entry, { project, several });
+  return {
+    get running() {
+      return started && !ended;
+    },
+    header({ width } = {}) {
+      if (started || ended) return null;
+      started = true;
+      return render(piecesOf(widths, { ...HEADER, last: HEADER.last }), width ?? Infinity, false);
+    },
+    row(entry, { project = null, width, color = false } = {}) {
+      const got = fields(entry, project);
+      const name = fitName(got, widths.name);
+      const description = WITH_DESCRIPTION.has(entry.event) ? descriptions.get(got.name) ?? '' : '';
+      let last = got.command;
+      if (entry.event === 'target_up') last = sanitizeForTerminal(entry.count ?? '');
+      if (entry.event === 'target_opening') last = '';
+      return render(piecesOf(widths, {
+        kind: got.kind, status: got.status, name, description, last,
+      }), width ?? Infinity, color);
+    },
+    said({ kind, target, text }, { project = null } = {}) {
+      const got = logFields({ kind, target, text }, { project, several, said: true });
+      return render(piecesOf({ ...widths, description: 0, withDescription: false }, {
+        kind: got.kind, status: '', name: fitName(got, widths.name), last: got.command,
+      }), Infinity, false);
+    },
+    async finish(project, { up, skipped }, write) {
+      if (!ended && left.delete(project)) {
+        counts.up += up;
+        counts.skipped += skipped;
+        if (left.size === 0) {
+          if (counts.up > 0) write(`\n${summaryText(counts)}\n\n`);
+          end();
+        }
+      }
+      await done;
+    },
+    close() {
+      if (!ended) end();
+    },
+  };
+}
+
+// The summary of the table: N targets: U up, and S skipped when any was.
+function summaryText({ up, skipped }) {
+  const total = up + skipped;
+  const parts = [`${up} up`];
+  if (skipped > 0) parts.push(`${skipped} skipped`);
+  return `${total} ${total === 1 ? 'target' : 'targets'}: ${parts.join(', ')}`;
+}

@@ -58,9 +58,9 @@ npm install -g @ksproxy/cli
 
 1. **`ksproxy init`** writes a sample inventory to `~/.config/ksproxy/inventory.json` (mode 0600). It never overwrites a file.
 2. **Add your targets,** each with an `allow` list. [docs/EXAMPLES.md](docs/EXAMPLES.md) links to a read-only and a read-and-write target for every kind, on the page of each kind. Test a rule without opening anything: `ksproxy check ssh web1 df -h`. An agent can propose an entry for you to read: see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md).
-3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal. A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store: [docs/SECRETS.md](docs/SECRETS.md).
+3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then shows a table of the targets with their kind, status, name, description and what they allow, stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal. A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store: [docs/SECRETS.md](docs/SECRETS.md).
 4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format`. It checks every target and shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)).
-5. **Connect your agent once** with the line `start` prints. For Claude Code: `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`.
+5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code run `ksproxy mcp-template claude`: it prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, that you can copy or pipe to your shell. For every other agent run `ksproxy mcp-template json`: it prints the `mcpServers` JSON. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
 One session runs at a time per project: `start` refuses while one is live. To connect one target again while `start` runs, for example after its server was restarted, run `ksproxy reconnect TARGET` in another terminal ([docs/RECONNECT.md](docs/RECONNECT.md)).
@@ -78,8 +78,9 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
+| `ksproxy mcp-template claude`, `ksproxy mcp-template json` | Print the line that adds ksproxy to Claude Code, or the `mcpServers` JSON for another agent. `--project NAME` or `--all-projects`. |
 
-Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor` and `mcp` also take `--all-projects`, in place of `--project`.
+Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
 
 `start` and `ksproxy log` print log lines in columns: time, kind, name, status, duration and command. When `start` runs several projects, the name is `PROJECT/TARGET`:
 

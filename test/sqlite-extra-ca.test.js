@@ -12,6 +12,7 @@ import { testCertificate } from './fixtures/self-signed.js';
 import {
   cleanupAll, fakeProcess, makeWorld, ready, stopWith,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import {
   SQLITE3_KEY, CONFIG_KEY, steering, writeWrapper,
 } from './sqlite-helpers.js';
@@ -70,7 +71,7 @@ const targets = (w) => [
   { name: 'certs', file: w.certs, allow: ALLOW },
 ];
 
-const skippedLine = (name) => new RegExp(`sqlt +${name} +SKIPPED +ksproxy's own files are off limits$`, 'm');
+const skippedLine = (name) => rowRe('sqlt', 'SKIPPED', name, "ksproxy's own files are off limits");
 
 test('start: a sqlite file that is, links to or holds an extra CA file of the inventory or of --extra-ca-file is refused; a later swap too', async () => {
   const w = await world();
@@ -84,8 +85,8 @@ test('start: a sqlite file that is, links to or holds an extra CA file of the in
   try {
     const lines = proc.stderr.text;
     for (const name of ['invca', 'invlink', 'flagca', 'flaglink', 'certs']) assert.match(lines, skippedLine(name), name);
-    assert.match(lines, /sqlt +plain +UP/);
-    assert.match(lines, /sqlt +later +UP/);
+    assert.match(lines, rowRe('sqlt', 'UP', 'plain', '1 rule'));
+    assert.match(lines, rowRe('sqlt', 'UP', 'later', '1 rule'));
     fs.unlinkSync(w.later);
     fs.symlinkSync(w.flagCa, w.later);
     const refused = await callTool('sqlite_query', { target: 'later', query: 'select 1' }, w.env);

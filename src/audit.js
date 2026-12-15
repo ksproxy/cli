@@ -17,6 +17,7 @@ export function clipEntry(entry) {
   if (typeof out.reason === 'string') out.reason = clip(out.reason, 500);
   if (typeof out.short === 'string') out.short = clip(out.short, 120);
   if (typeof out.message === 'string') out.message = clip(out.message, 120);
+  if (typeof out.description === 'string') out.description = clip(out.description, 200);
   return out;
 }
 
@@ -239,6 +240,12 @@ function lifecycleKind(entry) {
 
 const MAX_FROM = 64;
 
+// The text of an UP entry that has its count, in a log line: the description of the target and the count, such as
+// "Jira, 10 of 63 tools", or the count alone for a target without a description. Not cleaned yet.
+export function upText({ description, count }) {
+  return typeof description === 'string' && description !== '' ? `${description}, ${count}` : count;
+}
+
 // The columns of an audit entry other than the time and the name: kind, target, status, duration and command, and
 // whether the line belongs to a target. null for an event that has no line.
 function entryColumns(entry, verbose) {
@@ -273,7 +280,7 @@ function entryColumns(entry, verbose) {
       kind = lifecycleKind(entry);
       target = entry.target ?? '';
     }
-    detail = sanitizeForTerminal(entry.message ?? '');
+    detail = sanitizeForTerminal(event === 'target_up' && typeof entry.count === 'string' ? upText(entry) : entry.message ?? '');
   } else {
     return null;
   }

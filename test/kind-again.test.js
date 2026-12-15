@@ -12,6 +12,7 @@ import { callTool } from '../src/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 
 const kind = againKind('agn');
 KINDS.push(kind);
@@ -85,7 +86,7 @@ test('needs: a token other than control.good is refused, and good can be changed
   const world = await againWorld([{ tokenEnv: TOKEN_VAR, needs: true }], { [TOKEN_VAR]: 'bad-value' });
   const proc = fakeProcess();
   const run = launch(world, { all: true }, { process: proc });
-  await waitFor(() => /agn +a1 +SKIPPED +the token was refused/.test(proc.stderr.text), 20000, 'the refusal');
+  await waitFor(() => rowRe('agn', 'SKIPPED', 'a1', 'an again box +the token was refused').test(proc.stderr.text), 20000, 'the refusal');
   assert.deepEqual(againControl.opened, []);
   run.proc.emit('SIGINT');
   await run.done;
@@ -101,7 +102,9 @@ test('slow: the next open of a name waits for letOpen, once; the signal ends it 
   againControl.slow.add('a1');
   const proc = fakeProcess();
   const run = launch(world, { all: true }, { process: proc });
-  await waitFor(() => /agn +a1 +OPENING/.test(proc.stderr.text) && againControl.slow.size === 0, 20000, 'the open to begin');
+  // The open begins when the kind takes the name out of slow; this kind shows no OPENING row for a quick open.
+  await waitFor(() => againControl.slow.size === 0, 20000, 'the open to begin');
+  assert.doesNotMatch(proc.stderr.text, /OPENING +a1/);
   assert.deepEqual(againControl.opened, []);
   againControl.letOpen();
   await ready(run);

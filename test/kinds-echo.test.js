@@ -13,6 +13,7 @@ import {
   cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 KINDS.push(echo);
 
@@ -77,9 +78,11 @@ test('ksproxy start --echo opens it after the other kinds, a call prints the wor
   await ready(run);
 
   const err = run.proc.stderr.text;
-  assert.ok(err.includes('echo  x           OPENING           prints the words of x\n'), err);
-  assert.match(err, /echo {2}x +UP\n/);
-  assert.ok(err.indexOf('loc   infra') < err.indexOf('echo  x'), err);
+  // The open is quick: no OPENING row, and the connection is in the audit log only.
+  assert.doesNotMatch(err, /OPENING +x/);
+  assert.deepEqual(openingsOf(world.auditLog, 'x'), ['prints the words of x']);
+  assert.match(err, rowRe('echo', 'UP', 'x', 'prints words +2 rules'));
+  assert.ok(err.search(rowRe('loc', 'UP', 'infra', 'a repo +2 rules')) < err.search(rowRe('echo', 'UP', 'x', '.*')), err);
 
   const session = sessionOf(world);
   assert.deepEqual(session.targets.map((t) => t.kind), ['ssh', 'kubernetes', 'local', 'echo']);
