@@ -14471,6 +14471,8 @@ flowchart TD
 
 ### tlsAsked and optionAsks
 
+`tlsAsked` returns an object, `{ level, caFile, clientCertificate }`, not a plain string: `level` is `nothing`, `require`, `verify` or `unknown`; `caFile` says that an option names a CA file, so the entry needs `caFile`; `clientCertificate` says that `sslcert`, `sslkey` or the like is set.
+
 ```mermaid
 flowchart TD
     T1["tlsAsked of a read string: verify for rediss, else nothing, to start with"] --> T3["each option for which isTlsOption holds: its key holds ssl or tls, or verifyServerCertificate"]
@@ -14514,13 +14516,15 @@ flowchart TD
 flowchart TD
     H1["hiddenParts of the text and printedForms, jsonForms when none is given"] --> H2{"a string, not empty?"}
     H2 -->|"no"| H3["none"]
-    H2 -->|"yes"| H4["the password of cut"]
-    H4 --> H5["loginGuesses: after the first colon up to each raw @, 3 characters or more"]
-    H5 --> H6["optionSecrets: the value of each name=value piece, cut at ? and ; and the like, whose name decoded and by optionKey holds pass, pwd, secret or token, pass%77ord too"]
-    H6 --> H7["for each with a semicolon, Neon, also the part after it"]
-    H7 --> H8["for each with a raw @, slash, ? or hash sign, also its pieces between them of 3 characters or more"]
-    H8 --> H9["each as written and as looseDecoded decodes it, escape by escape where the whole does not decode"]
-    H9 --> H10["the whole text, then printedForms of each, no empty text, each once"]
+    H2 -->|"yes"| H11{"more than MAX_STRING_BYTES?"}
+    H11 -->|"yes"| H12["the text and its printed forms only, so a long value stays cheap"]
+    H11 -->|"no"| H4["sure: the password of cut, and in a jdbc: string jdbcPasswords, the password options as the reader reads them"]
+    H4 --> H5["loginGuesses: after the first colon up to the first raw @ after it, and up to the last raw @"]
+    H5 --> H6["optionSecrets: at most 16 values of the name=value pieces whose name decoded and by optionKey holds pass, pwd, secret or token, pass%77ord too; each up to the next ? and ; and the like, and up to the next and-sign name= or the end"]
+    H6 --> H9["both: each as written and as looseDecoded decodes it, escape by escape where the whole does not decode"]
+    H9 --> H7["afterSemicolon: for each with a semicolon, Neon, also the part after it, also after decoding"]
+    H7 --> H8["brokenPieces: for each raw one with a raw @, slash, ? or hash sign, also its pieces between them"]
+    H8 --> H10["the sure values at any length, guesses and parts of 3 characters or more, the whole text, then printedForms of each, no empty text, each once"]
 ```
 
 ## src/kinds/engines/sql.js
