@@ -131,7 +131,7 @@ function piecesOf(parts, fields, widths, name) {
 // as wide.
 const WIDE = /[\u1100-\u115f\u2300-\u2bff\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{10000}-\u{10ffff}]/u;
 
-function placesOf(sign) {
+export function placesOf(sign) {
   return WIDE.test(sign) ? 2 : 1;
 }
 

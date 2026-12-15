@@ -70,6 +70,9 @@ How to read the diagrams:
 - [src/start.js](#srcstartjs)
 - [src/start-many.js](#srcstart-manyjs)
 - [src/terminal.js](#srcterminaljs)
+- [src/interactive/keys.js](#srcinteractivekeysjs)
+- [src/interactive/screen.js](#srcinteractivescreenjs)
+- [src/interactive/terminals.js](#srcinteractiveterminalsjs)
 - [src/text.js](#srctextjs)
 - [src/token.js](#srctokenjs)
 - [src/tools.js](#srctoolsjs)
@@ -2547,7 +2550,7 @@ flowchart TD
 
 ### render
 
-`placesOf` of a sign gives 2 when the constant `WIDE` matches it and 1 otherwise. `WIDE` is one regular expression with the flag u: U+1100 to U+115F, U+2300 to U+2BFF, U+2E80 to U+A4CF, U+A960 to U+A97F, U+AC00 to U+D7A3, U+F900 to U+FAFF, U+FE10 to U+FE6F, U+FF00 to U+FF60, U+FFE0 to U+FFE6, and everything from U+10000. It is not "from U+1100 up", which would count Vietnamese letters, the ellipsis and dashes as wide. Some signs in these ranges are narrow on a terminal: the line is then cut a little earlier, which is safe. The line with its ellipsis is never wider than max places.
+`placesOf` of a sign gives 2 when the constant `WIDE` matches it and 1 otherwise. It is exported: `fitRow` of `src/interactive/screen.js` counts the places of a row of the full screen with it. `WIDE` is one regular expression with the flag u: U+1100 to U+115F, U+2300 to U+2BFF, U+2E80 to U+A4CF, U+A960 to U+A97F, U+AC00 to U+D7A3, U+F900 to U+FAFF, U+FE10 to U+FE6F, U+FF00 to U+FF60, U+FFE0 to U+FFE6, and everything from U+10000. It is not "from U+1100 up", which would count Vietnamese letters, the ellipsis and dashes as wide. Some signs in these ranges are narrow on a terminal: the line is then cut a little earlier, which is safe. The line with its ellipsis is never wider than max places.
 
 ```mermaid
 flowchart TD
@@ -10692,6 +10695,285 @@ flowchart TD
     I8 --> I9["when it ends, and the block is not done: the listeners of the block again,<br/>data into typed and the end of input as ended"]
     I9 --> I10["OK: the answer of readHidden, or THROW its error"]
 ```
+
+## src/interactive/keys.js
+
+The keys of the full screen of `ksproxy --interactive`, read from what the terminal sends in raw mode. `readKeys(text, state)` is pure: it never changes the state that it is given, and gives a new one, which the caller keeps for the next chunk. A key is the name of a key, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `delete`, `enter`, `esc`, `tab`, `backspace`, `space` or `ctrl-c`, or a typed sign itself, one code point, so that a line of search can be typed: a name of a key is always longer than one code point. Raw mode turns Ctrl-C into a byte, so it is the key `ctrl-c`, and the caller says what it means. `KEYS_START` is the state before the first chunk: `pending` empty, `paste` false. A lone esc and the first sign of an arrow are the same byte, so `pending` keeps the start of a sequence for the next chunk, and when `ESC_WAIT_MS`, 50 ms, pass without one the caller calls `flushKeys`: the timer is the caller's, `makeScreen` of `src/interactive/screen.js`. The file imports nothing.
+
+### readKeys
+
+```mermaid
+flowchart TD
+    K1["readKeys of text and state, KEYS_START by default"] --> K2["all: pending of the state, then text. paste: paste of the state"]
+    K2 --> K3{"the next sign of all?"}
+    K3 -->|"none left"| K4["OK: the keys and a new state, pending and paste"]
+    K3 -->|"not ESC"| K5["keyOf the sign: a key, or null for a control sign"]
+    K5 --> K6{"a key, and no paste open?"}
+    K6 -->|"yes"| K7["the key is added"]
+    K6 -->|"no"| K3
+    K7 --> K3
+    K3 -->|"ESC"| K8["sequenceAt, below"]
+    K8 --> K9{"its end has not come yet?"}
+    K9 -->|"yes"| K10{"at most MAX_SEQUENCE, 32 signs, from the ESC to the end of all?"}
+    K10 -->|"yes"| K11["pending: those signs, they wait for the next chunk"]
+    K10 -->|"no"| K12["dropped whole, pending empty: no sequence swallows the input for ever"]
+    K11 --> K4
+    K12 --> K4
+    K9 -->|"no"| K13{"a mark of a bracketed paste?"}
+    K13 -->|"ESC left bracket 200 tilde"| K14["paste open: from here on nothing is a key"]
+    K13 -->|"ESC left bracket 201 tilde"| K15["paste closed"]
+    K13 -->|"no"| K16["its key, unless it has none or a paste is open"]
+    K14 --> K3
+    K15 --> K3
+    K16 --> K3
+```
+
+So pasted text does nothing, also when a mark of the paste comes in two chunks. A second start mark inside a paste changes nothing, and an end mark outside a paste is dropped. A paste ends only at its end mark: a terminal sends it at the end of each paste.
+
+### sequenceAt and keyOf
+
+```mermaid
+flowchart TD
+    S1["sequenceAt of all and the place of an ESC"] --> S2{"the sign after it?"}
+    S2 -->|"none yet"| S3["waits"]
+    S2 -->|"left bracket"| S4["skip the signs from space to question mark, inSequence"]
+    S4 --> S5{"what ends them?"}
+    S5 -->|"the end of all"| S3
+    S5 -->|"a final sign from at sign to tilde, isFinal"| S6["its key by the table below, or dropped"]
+    S5 -->|"any other sign"| S7["the sequence is dropped, and that sign is read anew: a Ctrl-C or Enter in it counts"]
+    S2 -->|"capital O"| S8{"the sign after it?"}
+    S8 -->|"none yet"| S3
+    S8 -->|"printable ASCII, isPrintableAscii"| S9["A, B, C, D, H and F give up, down, right, left, home and end. Any other is dropped"]
+    S8 -->|"any other sign"| S7
+    S2 -->|"a second ESC"| S10["esc, and the second ESC is read anew"]
+    S2 -->|"other printable ASCII: Alt and a sign"| S11["dropped whole, both signs"]
+    S2 -->|"a control sign or a sign past ASCII"| S12["esc, and that sign is read anew"]
+    C1["keyOf of a sign that is not ESC"] --> C2{"in NAMED?"}
+    C2 -->|"yes"| C3["carriage return and line feed enter, tab, Delete and Ctrl-H backspace, Ctrl-C ctrl-c, the space bar space"]
+    C2 -->|"no"| C4{"another control sign: below U+0020, or U+007F to U+009F?"}
+    C4 -->|"yes"| C5["null: no key"]
+    C4 -->|"no"| C6["the sign itself"]
+```
+
+| ESC, left bracket, then | Key |
+| --- | --- |
+| `A`, `B`, `C`, `D` alone | `up`, `down`, `right`, `left` |
+| `H`, `F` alone | `home`, `end` |
+| `1~` or `7~`, `4~` or `8~` | `home`, `end` |
+| `3~`, `5~`, `6~` | `delete`, `pageup`, `pagedown` |
+| `200~`, `201~` | no key: the start and the end of a paste |
+| anything else: a key with Shift, Alt or Ctrl, a function key, Insert, a report of the terminal | dropped whole |
+
+### flushKeys
+
+```mermaid
+flowchart TD
+    F1["flushKeys of state, when ESC_WAIT_MS passed without a next chunk"] --> F2{"pending is one ESC alone, and no paste is open?"}
+    F2 -->|"yes"| F3["OK: the key esc"]
+    F2 -->|"no"| F4["OK: no key, any other start of a sequence is dropped"]
+    F3 --> F5["the new state: pending empty, paste as it was"]
+    F4 --> F5
+```
+
+## src/interactive/screen.js
+
+The full screen of `ksproxy --interactive` on one terminal. `makeScreen({ input, output, process, clock })` gives `open`, `draw`, `aside`, `close`, `reader`, `state` and `size`. `clock` is `{ now, setTimeout, clearTimeout }`, `realClock` of the machine by default; a test gives a clock of its own, so that no test waits a fixed time. `state` is `new`, `full`, `aside` or `closed`, and `size` is `{ columns, rows }` of the output, 80 and 24 when it has none (`sizeOr`). The screen reads the keys with `readKeys` of `src/interactive/keys.js`, cuts each row with `fitRow`, below, and imports `sanitizeForTerminal` of `src/audit.js` and `placesOf` of `src/log-format.js`.
+
+The caller gives its callbacks to `open`; each one it leaves out is `noop`:
+
+| Callback | When |
+| --- | --- |
+| `onKey(key)` | a key, only while the screen is full |
+| `onResize({ columns, rows })` | a new size of the output, also one too small: the views say that it is too small |
+| `onSignal('SIGINT')` | a SIGINT of the process, full or aside: the screen stays as it is, and the caller decides. While it stands aside the input is normal, so a Ctrl-C there is a real SIGINT: the caller gives it to what runs aside |
+| `onEnd(reason)` | the screen ended on its own and is closed already: `SIGTERM`, `SIGHUP`, `input ended`, or an error: a write that failed, an error of either stream, or a throw of a callback. `onEnd` must not throw |
+
+After the screen is closed it listens to nothing: the caller listens to the signals of the process itself while it stops what runs, and prints an error then, on the normal screen.
+
+### open
+
+```mermaid
+flowchart TD
+    O1["open of the callbacks onKey, onResize, onSignal and onEnd, noop each when not given"] --> O2{"state new?"}
+    O2 -->|"no, also after close"| O3["ERROR: the screen was opened before"]
+    O2 -->|"yes"| O4["state full. Listen to data, end and error of the input, resize and error of the output,<br/>SIGINT, SIGTERM, SIGHUP, exit and uncaughtExceptionMonitor of the process"]
+    O4 --> O5["write ENTER_FULL: the alternate screen, the cursor hidden, wrapping off, bracketed paste on"]
+    O5 --> O6["raw mode on, the input resumed"]
+    O6 --> O7{"a step threw?"}
+    O7 -->|"yes"| O8["close, below: the terminal comes back. Then THROW that error"]
+    O7 -->|"no"| O9["OK: the caller draws"]
+```
+
+### What comes while the screen is open
+
+```mermaid
+flowchart TD
+    E1["an event while the screen is open"] --> E2{"which?"}
+    E2 -->|"data of the input"| E3{"where?"}
+    E3 -->|"a question holds the input: lent"| E4["nothing: the bytes are the question's"]
+    E3 -->|"the full screen"| E5["readKeys of the bytes, a sign cut between two chunks kept whole.<br/>Each key to onKey, while the state stays full: the rest of a chunk after an aside or close is dropped"]
+    E5 --> E6["a start of a sequence left: a timer of ESC_WAIT_MS, then flushKeys and its keys.<br/>The next chunk clears that timer"]
+    E3 -->|"aside, the wait for Enter on"| E7{"a carriage return or line feed in the chunk?"}
+    E7 -->|"yes"| E8["back to the full screen, see the wait for Enter"]
+    E7 -->|"no"| E4
+    E2 -->|"resize of the output"| E9["forget what was drawn, onResize of the new size, then draw of the latest lines again"]
+    E2 -->|"SIGINT"| E10["onSignal of SIGINT"]
+    E2 -->|"SIGTERM or SIGHUP, the end of the input, an error of either stream"| E11["end: close, then onEnd of the signal, input ended, or the error"]
+    E2 -->|"exit or uncaughtExceptionMonitor of the process"| E12["close, final: raw mode off and the input paused, also aside. No onEnd:<br/>the text of a crash comes after it, on the normal screen"]
+    E2 -->|"a callback threw"| E13["end with its error, also when it had closed the screen: no error is lost"]
+```
+
+### draw and fitRow
+
+```mermaid
+flowchart TD
+    D1["draw of lines"] --> D2["latest: lines"]
+    D2 --> D3{"state full, and no paint waits?"}
+    D3 -->|"no"| D4["nothing now: kept for the way back, or for the paint that waits"]
+    D3 -->|"yes"| D5{"less than DRAW_PACE_MS, 100 ms, since the last paint?"}
+    D5 -->|"yes"| D6["a timer for the rest of that time, then paint: at most ten paints a second, of the latest lines"]
+    D5 -->|"no"| D7["paint at once"]
+    D6 --> P1["paint: each row of the size, fitRow of its line, an empty line past the last one.<br/>Lines past the last row are not drawn"]
+    D7 --> P1
+    P1 --> P2{"the same text as drawn in that row?"}
+    P2 -->|"yes"| P3["not written"]
+    P2 -->|"no"| P4["the row placed by its number, colours reset, cleared to its end, then its text"]
+    P4 --> P5["one write of every changed row and a colour reset, none when no row changed"]
+    P5 --> P6{"the write threw?"}
+    P6 -->|"yes"| P7["end with that error"]
+    R1["fitRow of a line and columns"] --> R2["split at the colour codes: ESC, left bracket, digits and semicolons, m"]
+    R2 --> R3{"the next part?"}
+    R3 -->|"a colour code"| R4["kept, no place"]
+    R3 -->|"text"| R5["sanitizeForTerminal: any other control sign or code is written out as a backslash, u and four digits"]
+    R5 --> R6{"each sign: places so far plus placesOf, more than columns?"}
+    R6 -->|"yes"| R7["OK: the row before that sign, never half a wide sign, no colour code after it"]
+    R6 -->|"no"| R3
+    R4 --> R3
+    R3 -->|"none left"| R8["OK: the whole row"]
+```
+
+A row is cleared before its text is written, so a text that fills the last place is never cleared again, and wrapping is off: no text can reach the next row, and no text can move the cursor or colour a cell but by the colours of the views. `placesOf` counts a wide sign 2 and the variation selector U+FE0F 1 more, so a sign of unsure width, such as an emoji with that selector, which a terminal draws in one cell or in two, is never counted as fewer cells than the terminal gives it. A new size forgets what was drawn: the next paint writes every row.
+
+### aside
+
+```mermaid
+flowchart TD
+    A1["aside of fn"] --> A2{"state?"}
+    A2 -->|"full"| A3["step aside: the timers dropped, the keys from KEYS_START, write LEAVE_FULL:<br/>colours reset, paste off, wrapping on, the cursor shown, the normal screen. Raw mode off, the input paused"]
+    A2 -->|"aside, the wait for Enter on"| A4["the wait stops: the input is paused, unless a question holds it"]
+    A2 -->|"aside, another aside runs"| A5["it joins that one"]
+    A2 -->|"new or closed"| A6
+    A3 --> A6{"state aside now?"}
+    A4 --> A6
+    A5 --> A6
+    A6 -->|"no: new, closed, or a step threw and ended the screen"| A7["OK: the result of fn, run as on a normal terminal"]
+    A6 -->|"yes"| A8["one more aside runs: fn"]
+    A8 --> A9["one less. None left, and still aside: the wait for Enter, below"]
+    A9 --> A10["OK: the result of fn, or THROW its error, at once: the caller does not wait for the Enter"]
+```
+
+So an aside inside an aside, or one that comes while another runs, joins it and has no Enter of its own: the wait for Enter comes once no aside runs any more. A draw while the screen stands aside is kept, and drawn whole on the way back.
+
+### The wait for Enter
+
+```mermaid
+flowchart TD
+    W1["the wait for Enter, once no aside runs"] --> W2["write GO_BACK, Press Enter to go back, and a new line"]
+    W2 --> W3{"a question holds the input?"}
+    W3 -->|"yes"| W4["the input stays the question's: again of reader resumes it"]
+    W3 -->|"no"| W5["the input resumed, in normal input: the terminal shows what is typed"]
+    W4 --> W6{"what comes?"}
+    W5 --> W6
+    W6 -->|"a chunk with Enter"| W7["back: write ENTER_FULL, raw mode on, the keys from KEYS_START, a new decoder.<br/>Every row painted at once with the latest lines. The rest of the chunk is dropped"]
+    W6 -->|"an aside"| W8["the wait stops, and starts again when no aside runs: GO_BACK once more"]
+    W6 -->|"a question of the terminal, stop of reader"| W9["lent: the screen reads nothing until again of reader"]
+    W6 -->|"close or end"| W10["the wait ends with the screen"]
+    W2 --> W11{"a write threw?"}
+    W7 --> W11
+    W11 -->|"yes"| W12["end with that error"]
+```
+
+The wait holds up nobody: `aside` gave the result of `fn` before it, and a question that comes meanwhile takes the input first, by an aside of its own terminal (`src/interactive/terminals.js`) or by `lendInput` of `src/terminal.js`, whose lender is `reader`.
+
+### close and reader
+
+```mermaid
+flowchart TD
+    C1["close, also a second time"] --> C2{"state closed already?"}
+    C2 -->|"yes"| C3["nothing"]
+    C2 -->|"no"| C4["state closed, the wait ends, every timer cleared, every listener removed"]
+    C4 --> C5{"the codes of the full screen still on?"}
+    C5 -->|"yes"| C6["write LEAVE_FULL, in its own try: a terminal that is gone throws"]
+    C5 -->|"no: aside, the normal screen is there already"| C7
+    C6 --> C7{"raw mode on from this screen, or final?"}
+    C7 -->|"yes"| C8["raw mode off, in its own try"]
+    C7 -->|"no: aside, a question may hold raw mode, it turns it off itself"| C9
+    C8 --> C9{"the input resumed by this screen, or final?"}
+    C9 -->|"yes"| C10["the input paused, in its own try"]
+    C9 -->|"no"| C11["OK: close never throws"]
+    C10 --> C11
+    N1["end of a reason"] --> N2["close, then onEnd of the reason"]
+    L1["stop of reader, from lendInput: a question takes the input"] --> L2["lent: the screen reads nothing"]
+    L3["again of reader: the question gave the input back"] --> L4["not lent. The wait for Enter on: the input resumed, which the question paused"]
+```
+
+The normal screen puts the cursor back where it was when the full screen opened, so `LEAVE_FULL` is written only while the codes of the full screen are on, never twice: the lines printed aside are never written over.
+
+## src/interactive/terminals.js
+
+The terminals of the starts that run inside the screen. Each start gets a thin terminal of its own, `terminalFor`, around one real terminal, `makeShared`: the same queue of questions, so one question at a time over all starts, but its own `stop` and `stopped`. A session that stops ends the questions of its terminal for good (the stop of `start`, `src/start.js`), and with one shared terminal no other project could ask anything after that. The real terminal is stopped only when the screen closes: the caller calls `shared.terminal.stop()` then.
+
+`shared`, of `makeShared({ screen, input, output, process })`, holds `terminal`, the real terminal: `makeTerminal` of `src/terminal.js` on the real input and output, with `routedSignals` as its signals and `screen.reader` as the lender of its input; `aside`, the aside of the screen; and `owners`, an `AsyncLocalStorage` of the start that a call belongs to. Only `terminalFor` reads it. `terminalFor(shared, { signals })` takes `signals`, the stand-in process of one start: the SIGINT of a Ctrl-C at a question of that start goes there, as `start` listens to it, and to no other start and not to the process of the screen. The thin terminal has what `start` uses: `canAsk`, `exclusive`, `ask`, `ctrlCCancels`, `stop`, `stopped` (a getter, since a copy would keep the old value) and `note`. It has no `lendInput`: the screen lends the input of the real terminal.
+
+### makeShared and routedSignals
+
+```mermaid
+flowchart TD
+    M1["makeShared of screen, input, output and process"] --> M2["owners: an AsyncLocalStorage, the start that a call of the terminal belongs to"]
+    M2 --> M3["terminal: makeTerminal of the input, the output and routedSignals"]
+    M3 --> M4["lendInput of screen.reader: a question takes the input from the wait for Enter"]
+    M4 --> M5["OK: shared, with terminal, the aside of the screen and owners"]
+    R1["routedSignals: what readHidden and a block of questions call"] --> R2{"which?"}
+    R2 -->|"once or off of SIGTERM or SIGHUP"| R3["on the process of the screen: a question ends at those signals"]
+    R2 -->|"emit of SIGINT, a Ctrl-C at a question"| R4{"owners knows the start of this call?"}
+    R4 -->|"yes"| R5["emit on the signals of that start, its stand-in process: that start stops, no other"]
+    R4 -->|"no: a question of the real terminal itself"| R6["emit on the process of the screen: onSignal of the screen"]
+```
+
+### terminalFor
+
+```mermaid
+flowchart TD
+    T1["terminalFor of shared and the signals of one start"] --> T2["its own stop, an AbortController, and owner: those signals"]
+    T2 --> T3["stopped: its own stop or the stop of the real terminal"]
+    T2 --> T4["each call of the real terminal runs with owners set to owner, so its Ctrl-C goes there.<br/>canAsk and ctrlCCancels are those of the real terminal"]
+    X1["exclusive of fn and hidden, false by default"] --> X2["exclusive of the real terminal: its turn in the one queue of all starts"]
+    X2 --> X3{"stopped at its turn?"}
+    X3 -->|"yes, hidden"| X4["THROW the questions were stopped: the store gives the store is locked"]
+    X3 -->|"yes, not hidden"| X5["fn runs, the screen does not step aside: its questions are cancelled, its notes write nothing"]
+    X3 -->|"no"| X6["aside of the screen: it steps aside when the start takes the terminal, not at the question"]
+    X6 --> X7{"hidden?"}
+    X7 -->|"no"| X8["OK: the result of fn"]
+    X7 -->|"yes"| X9{"untilStopped: fn ends first, or the own stop?"}
+    X9 -->|"fn"| X8
+    X9 -->|"the own stop"| X10["THROW the questions were stopped at once, as the real stop ends a block: fn may go on"]
+    Q1["ask of prompt and an optional stop"] --> Q2{"stopped?"}
+    Q2 -->|"yes"| Q3["OK: cancelled at once, nothing steps aside"]
+    Q2 -->|"no"| Q4["aside, then ask of the real terminal, ended by the own stop or the stop of the caller"]
+    N1["note of text"] --> N2{"stopped?"}
+    N2 -->|"yes"| N3["nothing is written"]
+    N2 -->|"no"| N4["aside, then note of the real terminal. A write that fails throws at once"]
+```
+
+So a stop of one start ends its open question and its block of hidden questions, and nothing of it makes the screen step aside again; a question of another start that waits in the queue is asked after it, and a start of the same project again gets a new thin terminal. The stop of the real terminal ends the questions of all.
+
+| Where the Ctrl-C is typed | What it does |
+| --- | --- |
+| at a question of a start, in raw mode | `readHidden` reads it: SIGINT on the stand-in process of that start, by `routedSignals` |
+| in a block of hidden questions | the same, once the block ended and raw mode is off |
+| at a question inside `ctrlCCancels` | only that question ends, as today |
+| aside, at no question: normal input | the terminal sends SIGINT to the process: `onSignal` of the screen, and the caller gives it to what runs aside |
+| on the full screen, in raw mode | the key `ctrl-c` of `readKeys` |
 
 ## src/text.js
 
