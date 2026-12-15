@@ -18,7 +18,7 @@ const REDIS_KEYS = ['name', 'host', 'port', 'tls', 'db', 'userEnv', 'passwordEnv
 const CASE_WARNING = 'this pattern writes the command name or the subcommand in small letters, but a regex rule sees them in capitals, so it never matches';
 const HOSTNAME_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 
-function checkHostName(value, where) {
+export function checkHostName(value, where) {
   if (typeof value === 'string' && (net.isIP(value) !== 0 || HOSTNAME_RE.test(value))) return value;
   throw new InventoryError(`${where}: host: must be a host name or an IP address`);
 }
