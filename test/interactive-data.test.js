@@ -24,7 +24,12 @@ const db1 = {
 };
 const app1 = { name: 'app1', host: '192.0.2.11', allow: ['uptime'] };
 const api = {
-  name: 'api', baseUrl: 'https://web1.example.com/', allow: ['GET /status'], tunnel: { host: 'bastion1', jumps: ['ssh bastion2'] },
+  name: 'api',
+  baseUrl: 'https://web1.example.com/',
+  allow: ['GET /status'],
+  tunnel: {
+    host: 'bastion1', jumps: ['ssh bastion2'], identityFile: '/home/someone/.ssh/id_bastion', options: ['ServerAliveInterval=30'],
+  },
 };
 
 // A config folder and a state folder of their own, with an inventory file for each project given: default is
@@ -185,7 +190,12 @@ test('readProjects: every inventory file, with its targets and the first server 
       kind: 'ssh', name: 'web1', raw: null, tunnel: null,
     },
     {
-      kind: 'http', name: 'api', raw: null, tunnel: { host: 'bastion1', jumps: 1 },
+      kind: 'http',
+      name: 'api',
+      raw: null,
+      tunnel: {
+        host: 'bastion1', jumps: 1, identityFile: '/home/someone/.ssh/id_bastion', options: ['ServerAliveInterval=30'],
+      },
     },
   ]);
   // The target as validateInventory gives it, which the screens of a target read.

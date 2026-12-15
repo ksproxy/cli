@@ -183,14 +183,18 @@ export function rulesOf(item) {
 // The warnings of each target object, worked out once.
 const WARNINGS = new WeakMap();
 
-// The WARNING lines that ksproxy check prints for a Target: the ruleWarnings of its kind, or allowWarnings of its allow
-// rules. None for an entry of a file that is not valid or a kind that this version does not know.
+// The WARNING lines that ksproxy check prints for a validated target of a kind: the ruleWarnings of the kind, or
+// allowWarnings of its allow rules for a kind without them.
+export function warningLines(kind, target) {
+  const warnings = kind.ruleWarnings === undefined ? allowWarnings(target.allow) : kind.ruleWarnings(target);
+  return warnings.map((warning) => `WARNING: ${kind.key} "${target.name}": ${warning}`);
+}
+
+// The warningLines of a Target, worked out once for each target object. None for an entry of a file that is not valid
+// or a kind that this version does not know.
 export function warningsOf(item) {
   const kind = kindByKey(item.kind);
   if (item.target === null || kind === undefined) return [];
-  if (!WARNINGS.has(item.target)) {
-    const warnings = kind.ruleWarnings === undefined ? allowWarnings(item.target.allow) : kind.ruleWarnings(item.target);
-    WARNINGS.set(item.target, warnings.map((warning) => `WARNING: ${kind.key} "${item.target.name}": ${warning}`));
-  }
+  if (!WARNINGS.has(item.target)) WARNINGS.set(item.target, warningLines(kind, item.target));
   return WARNINGS.get(item.target);
 }
