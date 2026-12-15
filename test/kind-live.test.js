@@ -19,7 +19,7 @@ KINDS.push(live);
 after(() => cleanupAll());
 beforeEach(() => resetControl());
 
-// A said line of formatSaidLine, as doctor prints it: the time, the kind column, the target column of 10, the empty
+// A said line of formatSaidLine, the line of version 0.15.0, which no command prints any more: the time, the kind column, the target column of 10, the empty
 // status and duration columns, then the text.
 const saidLine = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d live ${target} {${27 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
 // A said line of start, in the default format of src/log-format.js: the name column 10 wide here, as no chosen name is

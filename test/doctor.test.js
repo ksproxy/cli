@@ -233,7 +233,7 @@ test('the state folder of a run can be moved: what is built on it follows, the r
   assert.equal(child.stdout.includes('doctor-x'), false, 'a child process never gets it');
 });
 
-test('the log format shows OK in green and FAIL in red, with two dashes for a check that is not a target', () => {
+test('formatLogLine, the line of version 0.15.0, shows OK in green and FAIL in red, with two dashes for a check that is not a target', () => {
   const ts = '2026-11-24T10:00:01.000Z';
   const at = clock(ts);
   assert.equal(formatLogLine({
@@ -400,7 +400,7 @@ test('--all-projects checks the default and every project by name, each line wit
   assertNothingWritten(w, 'shop');
 });
 
-test('--all-projects: a running project is SKIPPED, no failure, and nothing of it is loaded; one project left keeps its prefix', async () => {
+test('--all-projects: a running project is SKIPPED, no failure, and nothing of it is loaded; one project left still names each line PROJECT/TARGET', async () => {
   const w = await world({ vaults: [] });
   // The inventory of a project that runs is not loaded: one that is JSON but not valid changes nothing.
   writeInventory(w, 'ops', { ssh: [{ name: 'web1' }] });
@@ -436,7 +436,7 @@ test('--all-projects: a running project is SKIPPED, no failure, and nothing of i
   assert.equal(brief(wrong.out).at(-1), '2 of 2 targets OK');
 });
 
-test('--all-projects with one project file only: each line of it still has its prefix', async () => {
+test('--all-projects with one project file only: each line of it still names its project', async () => {
   const w = await world({ vaults: [] });
   fs.rmSync(path.join(w.env[CONFIG_KEY], 'inventory.json'));
   fs.rmSync(projectFile(w, 'shop'));
@@ -766,27 +766,73 @@ function columns(text) {
 
 test('with several projects every line of doctor has the columns of the log, as wide as the longest name of all projects, and no [NAME]', async () => {
   const w = await world();
-  const r = await runDoctor(['--project', 'shop,ops', '--all'], w);
+  // A target whose name is longer than every check of a project, and the lines of the whole run: the targets and the
+  // lines of the run count for the one width, in the lines of every printer.
+  const shop = inventoryOf(w, 'shop', ['v1']);
+  shop.ssh.push({ name: 'warehouse-eu', host: 'warehouse-eu.shop.example', allow: ['uptime'] });
+  writeInventory(w, 'shop', shop);
+  const [port] = await freePorts(1);
+  const at = `127.0.0.1:${port}`;
+  const r = await runDoctor(['--project', 'shop,ops', '--all', '--listen', at], w, { process: ttyProcess() });
   assert.equal(r.code, 0, r.out);
   assert.equal(r.err, '');
   assert.ok(!r.out.includes('[shop]') && !r.out.includes('[ops]'), r.out);
-  const width = 'shop inventory'.length;
+  const width = 'shop/warehouse-eu'.length;
   const lines = columns(r.out);
   assert.deepEqual(lines, [
     row('--', 'shop inventory', 'OK', `loaded ${projectFile(w, 'shop')}`, width),
     row('--', 'ops inventory', 'OK', `loaded ${projectFile(w, 'ops')}`, width),
     row('--', 'shop session', 'OK', 'no session is running', width),
     row('--', 'ops session', 'OK', 'no session is running', width),
+    row('--', 'listen', 'OK', at, width),
+    row('--', 'listener', 'OK', 'no other listener is running', width),
+    row('--', 'token', 'OK', 'start would make a new token', width),
     row('ssh', 'shop/web1', 'OK', 'connected', width),
+    row('ssh', 'shop/warehouse-eu', 'OK', 'connected', width),
     row('loc', 'shop/infra', 'OK', 'folder checks passed', width),
     row('vlt', 'shop/v1', 'OK', 'read 1 secret', width),
     row('ssh', 'ops/web1', 'OK', 'connected', width),
     row('loc', 'ops/infra', 'OK', 'folder checks passed', width),
-    '5 of 5 targets OK',
+    '6 of 6 targets OK',
   ]);
-  // Two lines spelled out: the check of a project is the project, a space and the check; a target is PROJECT/TARGET.
-  assert.equal(lines[0], `--    shop inventory  OK                loaded ${projectFile(w, 'shop')}`);
-  assert.equal(lines[6], 'vlt   shop/v1         OK                read 1 secret');
+  // Three lines spelled out: the check of a project is the project, a space and the check; a target is PROJECT/TARGET; a
+  // check of the whole run is the check alone.
+  assert.equal(lines[0], `--    shop inventory     OK                loaded ${projectFile(w, 'shop')}`);
+  assert.equal(lines[4], `--    listen             OK                ${at}`);
+  assert.equal(lines[10], 'vlt   shop/v1            OK                read 1 secret');
+});
+
+test('names have no upper width: two projects that start alike, each with a long target, stay whole in one column', async () => {
+  const w = await world({ vaults: [] });
+  const first = 'warehouse-eu-w1';
+  const second = 'warehouse-eu-w2';
+  const target = `long-target-${'x'.repeat(16)}`;
+  for (const project of [first, second]) {
+    const inventory = inventoryOf(w, project, []);
+    inventory.ssh = [{ name: target, host: `${target}.example`, allow: ['uptime'] }];
+    writeInventory(w, project, inventory);
+  }
+  const [port] = await freePorts(1);
+  const at = `127.0.0.1:${port}`;
+  const r = await runDoctor(['--project', `${first},${second}`, '--all', '--listen', at], w, { process: ttyProcess() });
+  assert.equal(r.code, 0, r.out + r.err);
+  const width = `${first}/${target}`.length;
+  assert.ok(width > 40, 'longer than the width that start gives its names');
+  const lines = columns(r.out);
+  assert.deepEqual(lines, [
+    row('--', `${first} inventory`, 'OK', `loaded ${projectFile(w, first)}`, width),
+    row('--', `${second} inventory`, 'OK', `loaded ${projectFile(w, second)}`, width),
+    row('--', `${first} session`, 'OK', 'no session is running', width),
+    row('--', `${second} session`, 'OK', 'no session is running', width),
+    row('--', 'listen', 'OK', at, width),
+    row('--', 'listener', 'OK', 'no other listener is running', width),
+    row('--', 'token', 'OK', 'start would make a new token', width),
+    row('ssh', `${first}/${target}`, 'OK', 'connected', width),
+    row('loc', `${first}/infra`, 'OK', 'folder checks passed', width),
+    row('ssh', `${second}/${target}`, 'OK', 'connected', width),
+    row('loc', `${second}/infra`, 'OK', 'folder checks passed', width),
+    '4 of 4 targets OK',
+  ]);
 });
 
 test('a project that runs is SKIPPED first and its name counts for the width', async () => {
