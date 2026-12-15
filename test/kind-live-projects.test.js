@@ -163,7 +163,7 @@ test('a project that ends on its own tells the others before its own clean-up ta
   const proc = fakeProcess();
   // ops ends on its own: once g1 is up, its session folder can no longer be written.
   proc.stderr.onWrite = (text) => {
-    if (/^\d\d:\d\d:\d\d {2}late {2}ops\/g1 +UP/m.test(text)) fs.chmodSync(opsSession, 0o500);
+    if (/^late +UP +ops\/g1/m.test(text)) fs.chmodSync(opsSession, 0o500);
   };
   // The first step of the clean-up of ops closes its call service; the step after it sees whether shop heard its stop.
   const heard = [];

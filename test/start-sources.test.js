@@ -17,6 +17,7 @@ import {
 import {
   alive, cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 // start, start of several projects and doctor with the four sources of a secret: a variable, a command of the
 // inventory, the store and one hidden question. The terminal is a fake one, the keychain programs are the stand-ins,
@@ -175,6 +176,8 @@ async function readyThenStop(run, marker = 'Leave this running') {
 }
 
 const line = (status, target, text) => new RegExp(`gate +${target} +${status} +${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`);
+// A row of the table of start.
+const row = (status, target, text) => rowRe('gate', status, target, text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 
 test('a typed value is remembered only after its target opened', async () => {
   const w = await world({ gate: [gateTarget('c1', CF)] }, { bus: true });
@@ -183,7 +186,7 @@ test('a typed value is remembered only after its target opened', async () => {
   const firstAsked = answering(first.proc, ['bad-value']);
   assert.equal(await first.done, 1);
   assert.deepEqual(asked(firstAsked), [ask(CF, 'c1')]);
-  assert.match(first.proc.stderr.text, line('SKIPPED', 'c1', 'the token was refused'));
+  assert.match(first.proc.stderr.text, row('SKIPPED', 'c1', 'the token was refused'));
   assert.doesNotMatch(first.proc.stderr.text, /remembered/);
   assert.deepEqual(storedItems(w), []);
   assert.deepEqual(first.proc.stdin.raw, [true, false]);
@@ -193,7 +196,7 @@ test('a typed value is remembered only after its target opened', async () => {
   const secondAsked = answering(second.proc, [GOOD]);
   assert.equal(await readyThenStop(second), 0);
   assert.deepEqual(asked(secondAsked), [ask(CF, 'c1')]);
-  assert.match(second.proc.stderr.text, /gate +c1 +UP\n(.*\n)?remembered CLOUDFLARE_API_TOKEN\n/);
+  assert.match(second.proc.stderr.text, new RegExp(`${rowRe('gate', 'UP', 'c1', '1 rule').source}(.*\\n)?remembered CLOUDFLARE_API_TOKEN\\n`));
   assert.equal(storedItems(w).length, 1);
 
   // A third start asks nothing and opens with the remembered value.
@@ -201,7 +204,7 @@ test('a typed value is remembered only after its target opened', async () => {
   const thirdAsked = answering(third.proc, []);
   assert.equal(await readyThenStop(third), 0);
   assert.deepEqual(thirdAsked, []);
-  assert.match(third.proc.stderr.text, /gate +c1 +UP\n/);
+  assert.match(third.proc.stderr.text, rowRe('gate', 'UP', 'c1', '1 rule'));
   assert.doesNotMatch(third.proc.stderr.text, /remembered/);
   assert.deepEqual(opens, ['c1', 'c1', 'c1']);
 });
@@ -214,7 +217,7 @@ test('a WARN in place of UP still remembers, and a target that is not selected i
   assert.equal(await readyThenStop(run), 0);
   assert.deepEqual(asked(events), [ask(CF, 'warn1'), 'new passphrase for the ksproxy store (hidden): ', 'the same passphrase again (hidden): ']);
   // The store is made after the WARN, with the new passphrase typed twice, then the value is remembered.
-  assert.match(run.proc.stderr.text, /gate +warn1 +WARN +the service answered slowly\n(.*\(hidden\): \n){2}remembered CLOUDFLARE_API_TOKEN\n/);
+  assert.match(run.proc.stderr.text, new RegExp(`${rowRe('gate', 'WARN', 'warn1', 'the service answered slowly').source}(.*\\(hidden\\): \\n){2}remembered CLOUDFLARE_API_TOKEN\\n`));
   assert.equal(storedItems(w).length, 1);
   assert.deepEqual(opens, ['warn1']);
 });
@@ -226,7 +229,7 @@ test('a command in secrets gives the value; a failing one skips the target with 
   const events = answering(run.proc, []);
   assert.equal(await readyThenStop(run), 0);
   assert.deepEqual(events, []);
-  assert.match(run.proc.stderr.text, /gate +c1 +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('gate', 'UP', 'c1', '1 rule'));
   assert.doesNotMatch(run.proc.stderr.text, /remembered/);
   assert.deepEqual(storedItems(w), []);
 
@@ -236,7 +239,7 @@ test('a command in secrets gives the value; a failing one skips the target with 
   const none = answering(failed.proc, []);
   assert.equal(await failed.done, 1);
   assert.deepEqual(none, []);
-  assert.match(failed.proc.stderr.text, line('SKIPPED', 'c1', `${CF}: the command failed (exit code 3)`));
+  assert.match(failed.proc.stderr.text, row('SKIPPED', 'c1', `${CF}: the command failed (exit code 3)`));
   assert.ok(!fs.existsSync(vaultOf(w)), 'the store is not touched');
 });
 
@@ -273,18 +276,18 @@ test('a locked store skips only the targets that need it', async () => {
   const events = answering(run.proc, ['wrong-1', 'wrong-2', 'wrong-3']);
   assert.equal(await readyThenStop(run), 0);
   assert.deepEqual(asked(events), [ASK_PASSPHRASE, ASK_PASSPHRASE, ASK_PASSPHRASE]);
-  assert.match(run.proc.stderr.text, line('SKIPPED', 's1', LOCKED));
-  assert.match(run.proc.stderr.text, /gate +v1 +UP\n/);
-  assert.match(run.proc.stderr.text, /gate +k1 +UP\n/);
+  assert.match(run.proc.stderr.text, row('SKIPPED', 's1', LOCKED));
+  assert.match(run.proc.stderr.text, rowRe('gate', 'UP', 'v1', '1 rule'));
+  assert.match(run.proc.stderr.text, rowRe('gate', 'UP', 'k1', '1 rule'));
   assert.deepEqual(opens, ['v1', 'k1']);
 
   // No terminal: nothing is written as a question.
   const quiet = launch(w, { process: fakeProcess() });
   assert.equal(await readyThenStop(quiet), 0);
-  assert.match(quiet.proc.stderr.text, line('SKIPPED', 's1', LOCKED_NO_TERMINAL));
+  assert.match(quiet.proc.stderr.text, row('SKIPPED', 's1', LOCKED_NO_TERMINAL));
   assert.doesNotMatch(quiet.proc.stderr.text, /hidden/);
-  assert.match(quiet.proc.stderr.text, /gate +v1 +UP\n/);
-  assert.match(quiet.proc.stderr.text, /gate +k1 +UP\n/);
+  assert.match(quiet.proc.stderr.text, rowRe('gate', 'UP', 'v1', '1 rule'));
+  assert.match(quiet.proc.stderr.text, rowRe('gate', 'UP', 'k1', '1 rule'));
 });
 
 test('a store whose keychain cannot be reached skips only the targets that need it', async () => {
@@ -297,8 +300,8 @@ test('a store whose keychain cannot be reached skips only the targets that need 
   });
   assert.equal(await readyThenStop(run), 0);
   assert.deepEqual(events, []);
-  assert.match(run.proc.stderr.text, line('SKIPPED', 's1', LOCKED_UNREACHABLE));
-  assert.match(run.proc.stderr.text, /gate +v1 +UP\n/);
+  assert.match(run.proc.stderr.text, row('SKIPPED', 's1', LOCKED_UNREACHABLE));
+  assert.match(run.proc.stderr.text, rowRe('gate', 'UP', 'v1', '1 rule'));
 });
 
 // An ssh target reviewed by r1, whose key is JIRA_TOKEN; the review service is a stand-in that records what it got
@@ -324,12 +327,12 @@ test('the reviewer key: from a command, a failing command, typed and remembered 
   const one = launch(fromCommand, { startReviewServer: reviewStub(fromCommand, seen) });
   assert.equal(await readyThenStop(one), 0);
   assert.deepEqual(seen, [{ keys: ['jira-from-cmd'], stored: 0 }]);
-  assert.match(one.proc.stderr.text, /ssh +web1 +REVIEW +reviewer r1/);
+  assert.match(one.proc.stderr.text, rowRe('ssh', 'REVIEW', 'web1', 'reviewer r1.*'));
 
   fromCommand.env.FAKE_SECRET_EXIT = '3';
   const two = launch(fromCommand, { startReviewServer: reviewStub(fromCommand, seen) });
   assert.equal(await readyThenStop(two), 0);
-  assert.match(two.proc.stderr.text, /ssh +web1 +WARN +review is off: JIRA_TOKEN: the command failed \(exit code 3\)\n/);
+  assert.match(two.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'review is off: JIRA_TOKEN: the command failed \\(exit code 3\\)'));
   assert.equal(seen.length, 1);
 
   const typed = await reviewWorld();
@@ -343,7 +346,7 @@ test('the reviewer key: from a command, a failing command, typed and remembered 
   const unset = await reviewWorld();
   const four = launch(unset, { process: fakeProcess(), startReviewServer: reviewStub(unset, seen) });
   assert.equal(await readyThenStop(four), 0);
-  assert.match(four.proc.stderr.text, /ssh +web1 +WARN +review is off: JIRA_TOKEN is not set\n/);
+  assert.match(four.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'review is off: JIRA_TOKEN is not set'));
   assert.equal(seen.length, 2);
 });
 
@@ -398,7 +401,7 @@ test('no value in output, log or session', async () => {
   assert.equal(await run.done, 0);
   check();
   assert.match(proc.stderr.text, /remembered TYPED_TOKEN\n/);
-  for (const name of ['t1', 't2', 't3']) assert.match(proc.stderr.text, new RegExp(`gate +${name} +UP\\n`));
+  for (const name of ['t1', 't2', 't3']) assert.match(proc.stderr.text, rowRe('gate', 'UP', name, '1 rule'));
   assert.ok(!fs.readFileSync(w.auditLog, 'utf8').includes('remembered'), 'remembered is never in the audit log');
 });
 
@@ -519,7 +522,7 @@ for (const [when, shopTargets, opsTarget] of [
     }
     proc.stdin.emit('data', 'good-shop\r');
     await waitFor(() => proc.stdout.text.includes('[shop] Leave this running'), 10000, `shop to be ready: ${proc.stderr.text}`);
-    assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}gate {2}shop\/s1 +UP$/m);
+    assert.match(proc.stderr.text, rowRe('gate', 'UP', 'shop/s1', '1 rule'));
     assert.doesNotMatch(proc.stderr.text, /CLOSING/);
     proc.emit('SIGINT');
     assert.equal(await run.done, 0);
@@ -604,7 +607,7 @@ for (const how of ['no store', 'a keychain store', 'a store already unlocked']) 
     slow.release();
     assert.equal(await run.done, 0);
     assert.deepEqual(asked(events), [...(unlocked ? [ASK_PASSPHRASE] : []), ask(CF, 'slow1')]);
-    assert.match(proc.stderr.text, /gate +slow1 +UP\n/);
+    assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}gate {2}slow1 +UP +1 rule$/m);
     assert.match(proc.stderr.text, /CLOSING +Ctrl-C\n/);
     assert.doesNotMatch(proc.stderr.text, /remembered/);
     assert.equal(keychainCalls(w), calls, 'no keychain program after the stop');
@@ -715,16 +718,18 @@ test('a start of one project gives its command none of the credential variables 
 });
 
 test('a target whose secrets were looked up while the stop came is not opened', async () => {
-  const w = await world({ gate: [gateTarget('v1', JIRA)] }, { extraEnv: { [JIRA]: 'good-jira' } });
+  // The value comes from a command that waits: the stop arrives while it runs, before its value is given back. (The
+  // OPENING row of this kind shows only after its secrets, so it is no sign of this moment.)
+  const w = await world({ gate: [gateTarget('v1', JIRA)], secrets: { [JIRA]: command() } }, { extraEnv: { FAKE_SECRET_OUT: b64('good-jira'), FAKE_SECRET_SLEEP_MS: '60000' } });
+  w.env.FAKE_SECRET_PID_FILE = path.join(w.base, 'cmd.pid');
   const proc = fakeProcess({ stdin: ttyStdin() });
-  // The stop arrives with the OPENING line, before the value of the variable is given back.
-  proc.stderr.onWrite = (text) => {
-    if (/gate +v1 +OPENING/.test(text)) proc.emit('SIGINT');
-  };
   const run = launch(w, { process: proc });
+  await waitFor(() => fs.existsSync(w.env.FAKE_SECRET_PID_FILE), 20000, 'the command to run');
+  assert.deepEqual(openingsOf(w.auditLog, 'v1'), ['a live object']);
+  proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   assert.match(proc.stderr.text, /CLOSING +Ctrl-C\n/);
-  assert.doesNotMatch(proc.stderr.text, /gate +v1 +(UP|SKIPPED|WARN)/);
+  assert.doesNotMatch(proc.stderr.text, /gate +(UP|SKIPPED|WARN) +v1/);
   assert.deepEqual(opens, []);
 });
 
@@ -742,7 +747,7 @@ test('a stop while the keychain program runs to make the store makes no store an
   });
   const run = launch(w, { process: proc, terminal, vault });
   assert.equal(await run.done, 0);
-  assert.match(proc.stderr.text, /gate +c1 +UP\n/);
+  assert.match(proc.stderr.text, rowRe('gate', 'UP', 'c1', '1 rule'));
   assert.match(proc.stderr.text, /CLOSING +Ctrl-C\n/);
   assert.doesNotMatch(proc.stderr.text, /remembered/, 'no line: the only reason was the stop');
   assert.ok(!fs.existsSync(path.join(vaultOf(w), 'key.json')), 'no store is made');
@@ -765,8 +770,8 @@ test('several projects: a project that ends on its own stops the others before a
   const run = runMany(w, proc);
   assert.equal(await run.done, 1);
   assert.deepEqual(prompts, [ask(CF, 's1', '[shop] ')]);
-  assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}gate {2}shop\/s1 +(UP|SKIPPED)/);
-  assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}gate {2}shop\/s2 /);
+  assert.doesNotMatch(proc.stderr.text, /gate +(UP|SKIPPED) +shop\/s1/);
+  assert.doesNotMatch(proc.stderr.text, /gate +\w+ +shop\/s2/);
   assert.doesNotMatch(proc.stderr.text, /\[shop\] nothing could be opened/);
   assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +another project stopped\n/);
   assert.deepEqual(opens, ['slowj']);
@@ -782,7 +787,7 @@ test('several projects: Ctrl-C typed at a question opens nothing more in any pro
   const run = runMany(w, proc);
   assert.equal(await run.done, 0);
   assert.equal(asked(events).length, 1, 'one question, then nothing is asked');
-  assert.doesNotMatch(proc.stderr.text, /UP|SKIPPED|gate {2}shop\/s2 /);
+  assert.doesNotMatch(proc.stderr.text, /UP|SKIPPED|gate +\w+ +shop\/s2/);
   assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +Ctrl-C\n/);
   assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}jira +CLOSING +Ctrl-C\n/);
   assert.deepEqual(opens, []);
@@ -811,7 +816,7 @@ test('several projects: a project that begins to end on its own stops the others
       prompted = true;
       type();
     }
-    if (/\d\d:\d\d:\d\d {2}lag {3}jira\/j1 +UP/.test(text)) fs.chmodSync(jiraSession, 0o500);
+    if (/lag +UP +jira\/j1/.test(text)) fs.chmodSync(jiraSession, 0o500);
     if (/\d\d:\d\d:\d\d {2}-- {4}jira +CLOSING /.test(text)) {
       closing = true;
       type();
@@ -826,7 +831,7 @@ test('several projects: a project that begins to end on its own stops the others
   }
   assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}jira +CLOSING +error: /);
   assert.deepEqual(prompts, [ask(CF, 's1', '[shop] ')], 'nothing is asked after the question');
-  assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}gate {2}shop\/s(1|2) +(UP|SKIPPED|WARN)/);
+  assert.doesNotMatch(proc.stderr.text, /gate +(UP|SKIPPED|WARN) +shop\/s(1|2)/);
   assert.doesNotMatch(proc.stderr.text, /remembered/);
   assert.ok(!fs.existsSync(path.join(vaultOf(w), 'key.json')), 'no store is made');
   assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +another project stopped\n/);

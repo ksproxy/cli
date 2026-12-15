@@ -9,6 +9,7 @@ import { callTool } from '../src/tools.js';
 import { portListening, reapStaleProxies } from '../src/kinds/kubernetes/cluster.js';
 import { processStartTime } from '../src/session.js';
 import { tempDir } from './temp.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 const bin = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));
@@ -170,7 +171,7 @@ test('start --all opens the targets, serves the session and shuts down cleanly',
     assert.ok(run.out.stdout.includes('Session folder:'));
     assert.ok(run.out.stdout.includes('Connect your agent (once): ksproxy mcp-template claude\n'));
     assert.ok(!run.out.stdout.includes('mcpServers'));
-    assert.match(run.out.stderr, /^ssh +UP +web1 +web box +3 rules$/m);
+    assert.match(run.out.stderr, /^ssh +UP +web1 +web box +1 rule$/m);
     assert.match(run.out.stderr, /^kube +UP +lab +lab cluster +1 rule$/m);
 
     const session = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
@@ -317,7 +318,7 @@ test('start --ssh web1 exits 1 when nothing could be opened', async () => {
     const result = await finished(run);
     assert.equal(result.code, 1);
     assert.ok(run.out.stderr.includes('nothing could be opened'));
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}SKIPPED {11}ssh exited with code 255$/m);
+    assert.match(run.out.stderr, rowRe('ssh', 'SKIPPED', 'web1', 'web box +ssh exited with code 255'));
     assert.ok(!fs.existsSync(path.join(s.sessionDir, 'session.json')));
   } finally {
     await stop(run);
@@ -507,14 +508,18 @@ test('one session prints the standard lines, reports DOWN and UP, and closes wit
     assert.ok(run.out.stdout.indexOf('Leave this running') < run.out.stdout.search(ready));
 
     const opening = [
-      /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}OPENING {11}web1.example.com$/m,
-      /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/m,
-      /^\d\d:\d\d:\d\d {2}kube {2}lab {9}OPENING {11}port \d+$/m,
-      /^\d\d:\d\d:\d\d {2}kube {2}lab {9}UP$/m,
+      rowRe('ssh', 'OPENING', 'web1', 'web box'),
+      rowRe('ssh', 'UP', 'web1', 'web box +1 rule'),
+      rowRe('kube', 'OPENING', 'lab', 'lab cluster'),
+      rowRe('kube', 'UP', 'lab', 'lab cluster +1 rule'),
     ].map((re) => run.out.stderr.search(re));
     assert.ok(opening.every((i) => i >= 0), JSON.stringify(opening));
     assert.deepEqual([...opening].sort((a, b) => a - b), opening);
     assert.ok(!run.out.stdout.includes('OPENING'));
+    // The connection is no longer on the screen; the log file has it.
+    assert.ok(!/web1\.example\.com/.test(run.out.stderr));
+    assert.deepEqual(openingsOf(s.auditLog, 'web1'), ['web1.example.com']);
+    assert.match(openingsOf(s.auditLog, 'lab')[0], /^port \d+/);
 
     const ok = await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, s.env);
     assert.equal(ok.isError, false);
@@ -631,8 +636,8 @@ test('a timed-out call prints TIMEOUT and an unreachable program prints ERROR, b
 
 test('kube states that are not up are reported as WARN lines, an empty allowlist too', async () => {
   const expected = [
-    ['401', /^\d\d:\d\d:\d\d {2}kube {2}lab {9}WARN {14}token rejected by the cluster$/m],
-    ['500', /^\d\d:\d\d:\d\d {2}kube {2}lab {9}WARN {14}cluster did not answer, see kube-lab\.log$/m],
+    ['401', rowRe('kube', 'WARN', 'lab', 'token rejected by the cluster')],
+    ['500', rowRe('kube', 'WARN', 'lab', 'cluster did not answer, see kube-lab\\.log')],
   ];
   for (const [status, pattern] of expected) {
     const s = await setup({ KSPROXY_FAKE_KUBECTL_STATUS: status });
@@ -641,8 +646,8 @@ test('kube states that are not up are reported as WARN lines, an empty allowlist
     try {
       await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
       assert.match(run.out.stderr, pattern);
-      assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}kube {2}lab {9}WARN {14}allowlist is empty, every command will be refused$/m);
-      assert.ok(!/kube {2}lab {9}UP$/m.test(run.out.stderr));
+      assert.match(run.out.stderr, rowRe('kube', 'WARN', 'lab', 'allowlist is empty, every command will be refused'));
+      assert.ok(!rowRe('kube', 'UP', 'lab', '.*').test(run.out.stderr));
       assert.equal(auditEntries(s.auditLog).find((e) => e.event === 'session_start').targets[0].state, status === '401' ? 'auth' : 'fail');
       run.child.kill('SIGINT');
       assert.equal((await finished(run, 10000)).code, 0);
@@ -658,8 +663,8 @@ test('an ssh target with an empty allowlist warns before it opens', async () => 
   const run = launch(['--ssh', 'web1'], s.env);
   try {
     await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
-    const warn = run.out.stderr.search(/^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}WARN {14}allowlist is empty, every command will be refused$/m);
-    const opening = run.out.stderr.search(/OPENING/);
+    const warn = run.out.stderr.search(rowRe('ssh', 'WARN', 'web1', 'allowlist is empty, every command will be refused'));
+    const opening = run.out.stderr.search(rowRe('ssh', 'OPENING', 'web1', 'web box'));
     assert.ok(warn >= 0 && warn < opening);
     run.child.kill('SIGINT');
     assert.equal((await finished(run, 10000)).code, 0);

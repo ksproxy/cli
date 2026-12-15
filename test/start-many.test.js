@@ -29,6 +29,7 @@ import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   alive, cleanupAll, escaped, fakeProcess, freePorts, listenerTotal, makeStream, makeWorld, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 KINDS.push(vault);
 
@@ -136,7 +137,12 @@ const logLines = (text) => linesOf(text).filter((line) => LOG_LINE.test(line));
 // A log line of the default format with several projects: the kind, the name column, its status, then the rest.
 const logLine = (kind, name, status, rest = '') => new RegExp(`^\\d\\d:\\d\\d:\\d\\d  ${escaped(kind.padEnd(4))}  ${escaped(name)} +${status}${rest}$`, 'm');
 // The lines startMany prints itself: those of no session, neither with the prefix of a project nor a log line.
-const ownLines = (text) => linesOf(text).filter((line) => !/^\[(?:default|shop|ops)\] /.test(line) && !LOG_LINE.test(line));
+// The opening part of start is one table on stderr, with no time and no prefix: a line of it is its header, a row
+// (kind, status, name) or its summary.
+const TABLE_LINE = /^(?:KIND {2}STATUS |\d+ targets?: |\w+ +(?:OPENING|UP|SKIPPED|WARN|REVIEW) +\S)/;
+const ownLines = (text) => linesOf(text).filter((line) => !/^\[(?:default|shop|ops)\] /.test(line) && !LOG_LINE.test(line) && !TABLE_LINE.test(line));
+// The audit log of a project: it keeps the connection of each target, which the screen does not show.
+const auditOf = (w, project) => path.join(stateOf(w, project), 'logs', 'audit.log');
 const tokensIn = (text) => [...text.matchAll(/Bearer (ksp_[A-Za-z0-9_-]{43})"/g)].map((m) => m[1]);
 const count = (text, part) => text.split(part).length - 1;
 
@@ -400,7 +406,7 @@ test('two projects with names of different lengths: every log line on both strea
   // ops/web-prod is the longest chosen name: the name column is 12 wide on both streams, so every status starts at
   // character 31 and every duration ends at character 46.
   const shown = [...logLines(stdout.text), ...logLines(stderr.text)];
-  assert.ok(shown.length >= 4 + 14, shown.join('\n'));
+  assert.ok(shown.length >= 8, shown.join('\n'));
   for (const line of shown) {
     assert.match(line.slice(0, 16), /^\d\d:\d\d:\d\d {2}(?:ssh|loc|vlt|--) +$/, line);
     assert.match(line.slice(16, 28), /^(?:shop|ops)(?:\/(?:web1|infra|v1|web-prod))? *$/, line);
@@ -411,17 +417,25 @@ test('two projects with names of different lengths: every log line on both strea
   assert.match(stdout.text, logLine('--', 'ops', 'READY', ' {13}2 targets, pid \\d+'));
   assert.match(stdout.text, logLine('ssh', 'ops/web-prod', 'ok', ' +\\d+\\.\\ds  cat ops'));
   assert.match(stdout.text, logLine('vlt', 'shop/v1', 'ok', ' +\\d+\\.\\ds  read a'));
-  assert.match(stderr.text, logLine('ssh', 'ops/web-prod', 'OPENING', ' {11}web1\\.ops\\.example'));
-  assert.match(stderr.text, logLine('ssh', 'shop/web1', 'OPENING', ' {11}web1\\.shop\\.example'));
-  for (const [kind, name] of [['ssh', 'shop/web1'], ['loc', 'shop/infra'], ['vlt', 'shop/v1'], ['ssh', 'ops/web-prod'], ['loc', 'ops/infra']]) {
-    assert.match(stderr.text, logLine(kind, name, 'UP'));
+  // The opening part is one table: the same name column in each row, the descriptions and the counts, no connection.
+  assert.match(stderr.text, rowRe('ssh', 'OPENING', 'ops/web-prod'));
+  assert.match(stderr.text, rowRe('ssh', 'OPENING', 'shop/web1', 'shop web box'));
+  assert.deepEqual(openingsOf(auditOf(w, 'ops'), 'web-prod'), ['web1.ops.example']);
+  assert.deepEqual(openingsOf(auditOf(w, 'shop'), 'web1'), ['web1.shop.example']);
+  assert.ok(!/web1\.(?:shop|ops)\.example/.test(stderr.text));
+  for (const [kind, name, rest] of [
+    ['ssh', 'shop/web1', 'shop web box +2 rules'], ['loc', 'shop/infra', 'shop repo +1 rule'], ['vlt', 'shop/v1', 'shop vault +1 rule'],
+    ['ssh', 'ops/web-prod', '1 rule'], ['loc', 'ops/infra', 'ops repo +1 rule'],
+  ]) {
+    assert.match(stderr.text, rowRe(kind, 'UP', name, rest));
   }
+  assert.match(stderr.text, /(?:^|\n)5 targets: 5 up\n/);
   assert.match(stderr.text, logLine('--', 'shop', 'CLOSING', ' {11}Ctrl-C'));
   assert.match(stderr.text, logLine('--', 'ops', 'CLOSED', ' {12}1 calls: 1 ok, 0 failed, 0 denied'));
   // No log line has the prefix of its project; every other line keeps it.
   for (const line of linesOf(`${stdout.text}${stderr.text}`)) {
     assert.doesNotMatch(line, /^\[(?:shop|ops)\] \d\d:\d\d:\d\d/);
-    assert.ok(LOG_LINE.test(line) || /^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY, line);
+    assert.ok(LOG_LINE.test(line) || TABLE_LINE.test(line) || /^\[(?:shop|ops)\] /.test(line) || line === ADD_EVERY, line);
   }
   assert.ok(stdout.text.includes('[shop] Session folder: '));
 });
@@ -439,20 +453,26 @@ test('each log line is cut at the width of the stream it goes to and coloured as
   const long = `cat ${'x'.repeat(170)}`;
   assert.equal((await callTool('ssh_exec', { server: 'web1', command: long }, withProject(w.env, 'ops'))).isError, false);
   await waitFor(() => proc.stdout.text.includes(long), 10000, 'the call line');
-  const before = logLines(proc.stderr.text);
-  // The terminal is resized to 200 columns: the lines from now on are cut there.
-  proc.stderr.columns = 200;
+  // The terminal is resized to 200 columns once the first CLOSED line is written: the lines from then on are cut there.
+  proc.stderr.onWrite = (text) => {
+    if (/ CLOSED /.test(text)) proc.stderr.columns = 200;
+  };
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   const plain = (line) => line.replace(/\u001b\[(?:3[123]|0)m/g, '');
-  assert.ok(before.length >= 10, before.join('\n'));
-  for (const line of before) assert.ok([...plain(line)].length <= 60, line);
-  // The name column is 10 wide, shop/infra: the command starts at character 47, so 13 characters of it are left.
-  assert.match(before.join('\n'), /^\d\d:\d\d:\d\d {2}ssh {3}shop\/web1 {3}OPENING {11}web1\.shop\.exa…$/m);
-  assert.ok(before.some((line) => /^\d\d:\d\d:\d\d {2}ssh {3}ops\/web1 {4}\u001b\[32mUP\u001b\[0m$/.test(line)), before.join('\n'));
-  const after = logLines(proc.stderr.text).slice(before.length);
-  assert.match(after.join('\n'), /^\d\d:\d\d:\d\d {2}-- {4}ops {9}CLOSED {12}1 calls: 1 ok, 0 failed, 0 denied$/m);
-  assert.ok(after.every((line) => [...plain(line)].length <= 200 && !line.endsWith('…')), after.join('\n'));
+  // The table is cut at 60 too, and its status is coloured.
+  const table = linesOf(proc.stderr.text).filter((line) => TABLE_LINE.test(plain(line)));
+  assert.ok(table.length >= 8, table.join('\n'));
+  for (const line of table) assert.ok([...plain(line)].length <= 60, line);
+  assert.ok(table.some((line) => /^ssh {3}\u001b\[32mUP\u001b\[0m {7}ops\/web1 /.test(line)), table.join('\n'));
+  // The name column is 10 wide, shop/infra: the numbers of the CLOSED line start at character 47, so 14 characters are left.
+  const logs = logLines(proc.stderr.text);
+  const closed = logs.filter((line) => line.includes('CLOSED'));
+  assert.equal(closed.length, 2, logs.join('\n'));
+  // Either project closes first: its line is cut at 60, the other is whole.
+  assert.match(closed[0], /^\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d calls: \d ok…$/);
+  assert.ok([...plain(closed[0])].length <= 60, closed[0]);
+  assert.match(closed[1], /^\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d calls: \d ok, 0 failed, 0 denied$/);
   // The file: no colour, and the call line whole, 220 characters.
   assert.ok(!proc.stdout.text.includes('\u001b'), proc.stdout.text);
   assert.match(proc.stdout.text, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  ssh   ops/web1    ok +\\d+\\.\\ds  ${long}$`, 'm'));
@@ -486,7 +506,8 @@ test('--log-format json with two projects: each log line is one JSON object, its
   const lifecycle = objects.stderr.map(brief);
   for (const [project, targets] of [['shop', ['web1', 'infra', 'v1']], ['ops', ['web1', 'infra']]]) {
     for (const target of targets) {
-      assert.ok(lifecycle.includes(`${project} target_opening ${target}`), `${project} ${target}`);
+      // Only an ssh target shows its OPENING at once; the others only when their open is slow.
+      assert.equal(lifecycle.includes(`${project} target_opening ${target}`), target === 'web1', `${project} ${target}`);
       assert.ok(lifecycle.includes(`${project} target_up ${target}`), `${project} ${target}`);
     }
     assert.ok(lifecycle.includes(`${project} session_closing`) && lifecycle.includes(`${project} session_end`), project);
@@ -501,12 +522,14 @@ test('--log-format with a pattern and two projects: every log line in the patter
   assert.equal(await run.done, 0);
   const own = linesOf(`${run.proc.stdout.text}${run.proc.stderr.text}`).filter((line) => !/^\[(?:shop|ops)\] /.test(line) && line !== ADD_EVERY);
   // shop/infra is the longest chosen name: 10 wide, then one space, then the status, the last field, not padded.
-  assert.ok(own.length >= 14, own.join('\n'));
+  assert.ok(own.length >= 13, own.join('\n'));
   for (const line of own) {
     assert.match(line.slice(0, 10), /^(?:shop|ops)(?:\/(?:web1|infra|v1))? *$/, line);
     assert.match(line.slice(10), /^ [A-Z]+$/, line);
   }
-  assert.ok(own.includes('shop/web1  UP') && own.includes('shop/infra UP') && own.includes('ops/infra  OPENING'), own.join('\n'));
+  assert.ok(own.includes('shop/web1  UP') && own.includes('shop/infra UP') && own.includes('ops/web1   OPENING'), own.join('\n'));
+  // A local target shows no OPENING: its open is not slow.
+  assert.ok(!own.includes('ops/infra  OPENING'), own.join('\n'));
   assert.ok(own.includes('shop       READY') && own.includes('ops        CLOSED'), own.join('\n'));
 });
 
@@ -521,18 +544,21 @@ test('--log-format with one project: the default, a pattern and json, each for e
     return { out: run.proc.stdout.text, err: run.proc.stderr.text };
   };
   const plain = await lines();
-  assert.match(plain.err, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/m);
-  assert.match(plain.err, /^\d\d:\d\d:\d\d {2}loc {3}infra {7}OPENING {11}\S/m);
+  assert.match(plain.err, rowRe('ssh', 'UP', 'web1', 'ops web box +2 rules'));
+  assert.match(plain.err, rowRe('loc', 'UP', 'infra', 'ops repo +1 rule'));
+  assert.ok(!/infra +\S*\s*OPENING|OPENING +infra/.test(plain.err), 'a local target shows no OPENING');
   assert.match(plain.out, /^\d\d:\d\d:\d\d {2}-- {4}session {5}READY {13}2 targets, pid \d+$/m);
   const pattern = await lines('{time} {kind} {target} {status}');
   // The target column is 7 wide, as session, the longest name of a line that has no target; infra is the longest chosen one.
   assert.match(pattern.err, /^\d\d:\d\d:\d\d ssh {2}web1 {4}UP$/m);
-  assert.match(pattern.err, /^\d\d:\d\d:\d\d loc {2}infra {3}OPENING$/m);
+  assert.match(pattern.err, /^\d\d:\d\d:\d\d ssh {2}web1 {4}OPENING$/m);
+  assert.match(pattern.err, /^\d\d:\d\d:\d\d loc {2}infra {3}UP$/m);
+  assert.ok(!/loc {2}infra {3}OPENING/.test(pattern.err), 'a local target shows no OPENING');
   assert.match(pattern.err, /^\d\d:\d\d:\d\d -- {3}session CLOSING$/m);
   assert.match(pattern.out, /^\d\d:\d\d:\d\d -- {3}session READY$/m);
   const json = await lines('json');
   const objects = linesOf(`${json.out}\n${json.err}`).filter((line) => line.startsWith('{"project"')).map((line) => JSON.parse(line));
-  assert.ok(objects.length >= 7, json.err);
+  assert.ok(objects.length >= 6, json.err);
   assert.ok(objects.every((entry) => entry.project === 'ops'));
   assert.deepEqual(objects.filter((entry) => entry.event === 'session_start').map((entry) => entry.targets.length), [2]);
 });
@@ -898,7 +924,7 @@ test('TLS: https lines and calls, an unreadable token replaced with --new-token,
     '[listen] a new token was made; it is shown only now',
     `claude mcp add --transport http ksproxy-shop https://127.0.0.1:${port}/p/shop/mcp --header "Authorization: Bearer ${token}"`,
   ]);
-  assert.match(run.proc.stderr.text, new RegExp(`loc +infra +SKIPPED +${escaped(HOLDS)}$`, 'm'));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', `shop repo +${escaped(HOLDS)}`));
   const tls = { ca: cert, servername: 'localhost' };
   assert.equal(await callText(port, token, 'shop', 'ssh_exec', { server: 'web1', command: 'uptime' }, tls), 'exit code: 0\n--- stdout ---\nran web1 uptime');
   const recorded = JSON.parse(fs.readFileSync(sessionFileOf(w, 'shop'), 'utf8'));
@@ -1049,7 +1075,8 @@ test('the real program: two projects and the listener in one process, a call ove
   assert.equal(await exited, 0);
   children.delete(child);
   // Every line of stderr belongs to a project: a log line names it, and every other line has its prefix.
-  for (const line of linesOf(out.stderr)) assert.match(line, /^(?:\[(?:shop|ops)\] |\d\d:\d\d:\d\d {2}\S+ +(?:shop|ops)(?:\/\S+)? )/);
+  // The table of the opening part has no time and no prefix: its rows name the project in the name column.
+  for (const line of linesOf(out.stderr)) assert.match(line, /^(?:\[(?:shop|ops)\] |\d\d:\d\d:\d\d {2}\S+ +(?:shop|ops)(?:\/\S+)? |KIND {2}STATUS |\d+ targets?: |\w+ +(?:OPENING|UP|SKIPPED|WARN|REVIEW) +(?:shop|ops)\/\S+)/);
   assert.match(out.stderr, logLine('--', 'shop', 'CLOSING', ' +Ctrl-C'));
   assert.equal(fs.existsSync(listenPath(w.env)), false);
 });
@@ -1128,7 +1155,7 @@ test('--all-projects opens the default and every project by name, whatever proje
   assert.equal(listenerTotal(run.proc), 0);
 });
 
-test('--all-projects with one project: its prefix is shown, its name in the log lines, and no line for one entry', async () => {
+test('--all-projects with one project: its prefix is shown, its name in the log lines, and the hint for every project is said once', async () => {
   const w = await world({ withVault: false });
   fs.rmSync(defaultFile(w));
   fs.rmSync(path.join(w.env[CONFIG_KEY], 'projects', 'ops.json'));
@@ -1140,9 +1167,10 @@ test('--all-projects with one project: its prefix is shown, its name in the log 
   run.proc.emit('SIGTERM');
   assert.equal(await run.done, 0);
   const lines = linesOf(run.proc.stdout.text + run.proc.stderr.text);
-  for (const line of lines) assert.match(line, /^(?:\[shop\] |\d\d:\d\d:\d\d {2}\S+ +shop(?:\/\S+)? )/);
+  for (const line of lines) assert.match(line, /^(?:\[shop\] |\d\d:\d\d:\d\d {2}\S+ +shop(?:\/\S+)? |Connect your agent \(once\): |KIND {2}STATUS |\d+ targets?: |\w+ +(?:OPENING|UP|SKIPPED|WARN|REVIEW) +shop\/\S+)/);
   assert.ok(lines.some((line) => logLine('--', 'shop', 'READY', ' .*').test(line)) && lines.some((line) => line.startsWith('[shop] Leave this running')));
-  assert.ok(!run.proc.stdout.text.includes('--all-projects'));
+  // The hint of --all-projects is given also when only one project opened (the others may come back).
+  assert.equal(run.proc.stdout.text.split('--all-projects').length, 2);
 });
 
 test('a list of projects says the one entry too, once, and one project does not', async () => {
@@ -1306,9 +1334,10 @@ test('--all-projects leaves out a project whose only target cannot open: the oth
   await listening(run);
   const [token] = tokensIn(run.proc.stdout.text);
   const own = linesWith(run, 'ops');
-  assert.match(own[0], logLine('ssh', 'ops/web1', 'OPENING', ' .*'));
-  assert.match(own[1], logLine('ssh', 'ops/web1', 'SKIPPED', ' .*'));
-  assert.deepEqual(own.slice(2), ['[ops] nothing could be opened', leftOut('ops')]);
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'OPENING', 'ops/web1'));
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'SKIPPED', 'ops/web1', 'ssh exited with code 255'));
+  assert.deepEqual(openingsOf(auditOf(w, 'ops'), 'web1'), ['web1.ops.example']);
+  assert.deepEqual(own, ['[ops] nothing could be opened', leftOut('ops')]);
   assertNothingLeft(w, 'ops');
   // The line of the one entry, the listener and the token name the projects that opened.
   assert.deepEqual(ownLines(run.proc.stdout.text), [
@@ -1428,7 +1457,7 @@ test('--all-projects: a project that fails after a target opened and before it i
   const proc = fakeProcess();
   // A folder that is not empty where mcp.json goes: the targets open, then the session folder cannot be written.
   proc.stderr.onWrite = (text) => {
-    if (/^\d\d:\d\d:\d\d {2}\S+ +ops\/\S+ +UP$/m.test(text)) fs.mkdirSync(path.join(stateOf(w, 'ops'), 'session', 'mcp.json', 'x'), { recursive: true });
+    if (/^\w+ +UP +ops\/\S+/m.test(text)) fs.mkdirSync(path.join(stateOf(w, 'ops'), 'session', 'mcp.json', 'x'), { recursive: true });
   };
   const run = startRun(['--all-projects', '--all'], w, { process: proc });
   assert.equal(await run.done, 1);
@@ -1480,7 +1509,8 @@ test('--all-projects: the picker once per project, one with nothing picked is le
   assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
-  assert.ok(!run.proc.stdout.text.includes('--all-projects'), 'one project opened');
+  // The hint for every project is said once a project opened, also when it is the only one left.
+  assert.equal(run.proc.stdout.text.split('--all-projects').length, 2, 'one project opened');
 
   const none = startRun(['--all-projects'], w, picking([[], [], []]));
   assert.equal(await none.done, 1);
@@ -1529,7 +1559,8 @@ test('--all-projects: Ctrl-C while one project still opens ends every project wi
   writeInventory(w, 'ops', { ssh: [{ name: 'web1', host: 'web1.ops.example', allow: ['uptime'] }] });
   const [port] = await freePorts(1);
   const run = startRun(['--all-projects', '--all', '--listen', `127.0.0.1:${port}`], w, { process: ttyProcess() });
-  await allReady(run, ['shop']);
+  // shop opened its target and has its session; its last lines wait until ops has opened too.
+  await waitFor(() => fs.existsSync(sessionFileOf(w, 'shop')), 20000, 'the session of shop');
   await waitFor(() => fs.existsSync(w.env[SSH_PID_KEY]), 10000, 'the ssh of ops to wait');
   const [pid] = linesOf(fs.readFileSync(w.env[SSH_PID_KEY], 'utf8')).map(Number);
   assert.ok(alive(pid), 'ops is still opening');
@@ -1561,10 +1592,18 @@ test('the name column is as wide as the longest chosen target of the projects th
     run.proc.emit('SIGINT');
     assert.equal(await run.done, 0);
     const lines = logLines(run.proc.stdout.text + run.proc.stderr.text);
-    assert.ok(lines.length >= 5, lines.join('\n'));
+    assert.ok(lines.length >= 3, lines.join('\n'));
     const widths = new Set(lines.map((line) => line.search(/ (?:OPENING|UP|WARN|READY|CLOSING|CLOSED)(?: |$)/) + 1 - 18));
-    assert.equal(widths.size, 1, lines.join('\n'));
-    return [...widths][0];
+    // The NAME column of the table of the opening part is as wide.
+    const header = run.proc.stderr.text.match(/^KIND {2}STATUS {3}(NAME +)(?:DESCRIPTION|ALLOWED)/m);
+    assert.ok(header !== null, run.proc.stderr.text);
+    const tableWidth = header[1].length - 2;
+    assert.equal(widths.size, 1, `${[...widths]}\n${lines.join('\n')}`);
+    const [width] = widths;
+    // A log line has at least 10 characters for the name; the table is as wide as its longest name, and never wider.
+    if (width > 10) assert.equal(tableWidth, width, run.proc.stderr.text);
+    else assert.ok(tableWidth <= 10, run.proc.stderr.text);
+    return width;
   };
   const [port] = await freePorts(1);
   newToken(w.env);
