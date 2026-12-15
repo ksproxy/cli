@@ -703,15 +703,25 @@ test('start: each refused string skips its target with its text, and no piece of
   notIn(ownTexts(world, run), REFUSED_PIECES);
 });
 
-test('start: a reconnect reads the string again, and the new server is used from then on', LIMIT, async () => {
+const MOVED = 'now connects to another server';
+const movedLines = (text) => text.split('\n').filter((line) => line.includes(MOVED));
+const auditMoved = (world) => fs.readFileSync(world.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  .filter((entry) => entry.message?.includes(MOVED));
+
+test('start: a reconnect reads the string again, and the new server is used from then on; another server is said once, compared with the last one used', LIMIT, async () => {
   const valueFile = path.join(tempDir('ks-urienv-again-'), 'value');
   trackDir(path.dirname(valueFile));
   fs.writeFileSync(valueFile, URI);
   const world = await sqlWorld({
-    postgres: [{ name: 'orders', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'] }],
+    postgres: [
+      { name: 'orders', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'] },
+      {
+        name: 'plain', host: 'db1.example.test', database: 'shop', user: 'agent_ro', passwordEnv: 'PLAIN_DB_PASSWORD', allow: ['regex(.*)'],
+      },
+    ],
     secrets: { SHOP_DB_URI: { command: [process.execPath, fakeSecretCmd] } },
-  }, { FAKE_SECRET_OUT_FILE: valueFile });
-  const run = launch(world, { pg: ['orders'] }, { limits: { followMs: 50 } });
+  }, { FAKE_SECRET_OUT_FILE: valueFile, PLAIN_DB_PASSWORD: 'pw-plain-long-enough-7f3a' });
+  const run = launch(world, { pg: ['orders', 'plain'] }, { limits: { followMs: 50 } });
   runs.add(run);
   await ready(run);
   await waitFor(() => fs.existsSync(world.controlSocket), 20000, 'the control socket');
@@ -719,15 +729,36 @@ test('start: a reconnect reads the string again, and the new server is used from
     const pg = reportOf(await callTool('postgres_query', { target: 'orders', query: 'select 1' }, world.agentEnv));
     return [pg.argv[pg.argv.indexOf('--host') + 1], pg.argv[pg.argv.indexOf('--username') + 1]];
   };
+  const again = async (name, end) => {
+    const messages = [];
+    assert.deepEqual(await askControl(world.controlSocket, name, (message) => messages.push(message)), { end }, JSON.stringify(messages));
+    return messages;
+  };
   assert.deepEqual(await hostOf(), [HOST, USER]);
+  // The same string again: no line.
+  assert.ok(!JSON.stringify(await again('orders', 0)).includes(MOVED));
+  // A reconnect that fails with another server in its string, then one with the first string again: the server last
+  // used is the first one, so no line.
+  fs.writeFileSync(valueFile, 'postgres://other_7f3a:pw-other-7f3a@failed-7f3a.example.test/');
+  await again('orders', 1);
+  fs.writeFileSync(valueFile, URI);
+  assert.ok(!JSON.stringify(await again('orders', 0)).includes(MOVED));
+  assert.deepEqual(movedLines(run.proc.stderr.text), []);
+  // Another server: the line, once, to the command, on the screen of start and in the audit log.
   const other = 'other-7f3a.example.test';
   fs.writeFileSync(valueFile, `postgres://other_7f3a:pw-other-7f3a@${other}/${DB}`);
-  const messages = [];
-  const result = await askControl(world.controlSocket, 'orders', (message) => messages.push(message));
-  assert.deepEqual(result, { end: 0 }, JSON.stringify(messages));
+  const messages = await again('orders', 0);
+  assert.deepEqual(messages.filter((message) => JSON.stringify(message).includes(MOVED)), [{ error: `pg orders WARN ${MOVED} (SHOP_DB_URI changed)` }]);
   assert.deepEqual(await hostOf(), [other, 'other_7f3a']);
+  // A target without uriEnv: no line.
+  assert.ok(!JSON.stringify(await again('plain', 0)).includes(MOVED));
   assert.equal(await stopWith(run), 0);
-  notIn(ownTexts(world, run), [...PIECES, other, 'other_7f3a', 'pw-other-7f3a']);
+  assert.equal(movedLines(run.proc.stderr.text).length, 1, run.proc.stderr.text);
+  assert.match(movedLines(run.proc.stderr.text)[0], /pg +orders +WARN +now connects to another server \(SHOP_DB_URI changed\)$/);
+  assert.deepEqual(auditMoved(world).map(({ event, target, message }) => ({ event, target, message })), [{
+    event: 'target_warn', target: 'orders', message: `${MOVED} (SHOP_DB_URI changed)`,
+  }]);
+  notIn(ownTexts(world, run), [...PIECES, other, 'other_7f3a', 'pw-other-7f3a', 'failed-7f3a', 'pw-plain-long-enough-7f3a']);
 });
 
 test('ksproxy doctor: a target with a string passes, and nothing of the string is on the screen', async () => {
@@ -814,6 +845,7 @@ test('start: a target with a string behind a tunnel: the tunnel goes to the host
     fs.writeFileSync(movingFile, `postgres://other_7f3a:pw-other-7f3a@other-7f3a.example.test:6544/${DB}`);
     const messages = [];
     assert.deepEqual(await askControl(world.controlSocket, 'moving', (message) => messages.push(message)), { end: 0 }, JSON.stringify(messages));
+    assert.ok(JSON.stringify(messages).includes(`pg moving WARN ${MOVED} (MOVING_DB_URI changed)`), JSON.stringify(messages));
     const moved = await streamTo(world, 'moving', 'other-7f3a.example.test:6544');
     assert.equal(moved.argv[moved.argv.indexOf('--host') + 1], 'other-7f3a.example.test');
   } finally {

@@ -42,6 +42,7 @@ import {
   TrustError, applyExtraCas, removeBundle, writeBundle,
 } from './trust.js';
 import { LOCKED_NO_TERMINAL, vaultAccess } from './vault-access.js';
+import { serverMoved, serverOf } from './server-change.js';
 
 export const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const FOLLOW_INTERVAL_MS = 500;
@@ -959,7 +960,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   // reconnect adds one, so that a health check that began before it can tell. warnings: the texts of the WARN lines that
   // can be the result of the last reconnect that opened the slot, in order (see openedAgain). earlier: the texts of the
   // WARN lines of that reconnect that the command gets before its result, in the order written: the counted ones but
-  // the result, and the warnings of short secrets.
+  // the result, and the warnings of short secrets. server: for a target with uriEnv, the server of its last open left
+  // open (serverOf, src/server-change.js), only in memory; null for any other target.
   const slots = [];
   // The reconnects that run, each one's promise, so that a stop waits for them; quiet is set once the stop no longer
   // waits for them, and from then on a reconnect writes no line and no audit entry.
@@ -1529,6 +1531,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (result.late) break;
         if (result.opened === undefined) continue;
         slot.state = 'open';
+        slot.server = serverOf(t, () => addressOf(kind, t, slot.secrets));
         // A typed value is remembered only now that its target opened, with UP or a WARN.
         if (kind.secrets !== undefined) await sources.remember(kind.secrets(t).env);
       }
@@ -1965,7 +1968,16 @@ export async function start(options, startEnv = process.env, host = {}) {
         hold.entry = result.opened;
         const { reason } = slot.refusal;
         if (reason !== null) return refusedDuringOpen(slot, hold, reason);
-        return openedAgain(slot, result.warn, result.short);
+        // The server of a string is compared with the one of the last open left open (serverMoved), and kept.
+        const server = serverOf(t, () => addressOf(kind, t, slot.secrets));
+        const moved = serverMoved(t, slot.server, server);
+        slot.server = server;
+        if (moved !== null) {
+          reconnectLine({
+            event: 'target_warn', kind: kind.label, target: t.name, message: moved,
+          });
+        }
+        return openedAgain(slot, result.warn, moved === null ? result.short : [...result.short, moved]);
       };
       // A step failed in a way that is not a failed open: the calls in flight on the old entry, when the step failed before
       // endCalls ended them (calling is then the old calls entry, else undefined), are ended or cut by endCalls first, as
