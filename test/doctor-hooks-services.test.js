@@ -54,6 +54,13 @@ function openedOf(kind, target, env, secrets) {
   return { kind: kind.key, target, ...result.extras };
 }
 
+// openedOf for a kind whose open is async, as start awaits it.
+async function openedAwait(kind, target, env, secrets) {
+  const result = await kind.open(target, { env, secrets });
+  assert.equal(result.ok, true, result.error);
+  return { kind: kind.key, target, ...result.extras };
+}
+
 // ---------- the http kinds ----------
 
 async function httpService(handler) {
@@ -429,9 +436,10 @@ test('mongodb: the ping command through the fixed script, the connection string 
   const log = path.join(w.base, 'mongosh.log');
   const client = w.script('mongosh', `export FAKE_MONGOSH_LOG='${log}'\nexec '${node}' '${fakeMongosh}' "$@"`);
   const env = withProgram(w.env, 'MONGOSH', client);
-  const answer = await mongodb.doctor(openedOf(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
+  const answer = await mongodb.doctor(await openedAwait(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
   assert.deepEqual(answer, { ok: true, detail: 'ping answered' });
-  const line = JSON.parse(fs.readFileSync(log, 'utf8').trim());
+  const [asked, line] = fs.readFileSync(log, 'utf8').trim().split('\n').map((text) => JSON.parse(text));
+  assert.equal(asked.doc, '{"buildInfo":1}', 'the question of open');
   assert.equal(line.doc, '{"ping":1}');
   assert.equal(line.db, 'shop');
   assert.equal(line.uri, MONGO_URI);
@@ -450,7 +458,7 @@ test('mongodb: a refused login, a refused connection, another exit code and an u
   ];
   for (const [body, detail] of cases) {
     const env = withProgram(w.env, 'MONGOSH', w.script('mongosh-fail', body));
-    const answer = await mongodb.doctor(openedOf(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
+    const answer = await mongodb.doctor(await openedAwait(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
     assert.deepEqual(answer, { ok: false, detail });
     mongoNoLeak(answer);
   }
@@ -462,7 +470,7 @@ test('mongodb: a client that cannot be started, a time-out and Ctrl-C fail', asy
   assert.deepEqual(await mongodb.doctor(opened, ctxOf(w.env, MGO_SECRETS)), { ok: false, detail: 'mongosh could not be started' });
   const started = path.join(w.base, 'started');
   const env = withProgram(w.env, 'MONGOSH', w.script('mongosh-slow', `echo up > '${started}'\nexec sleep 60`));
-  const slowOpened = openedOf(mongodb, mgTarget(), env, MGO_SECRETS);
+  const slowOpened = await openedAwait(mongodb, mgTarget(), env, MGO_SECRETS);
   assert.deepEqual(await mongodb.doctor(slowOpened, ctxOf(env, MGO_SECRETS, { timeoutMs: 400 })), { ok: false, detail: 'timed out' });
   fs.rmSync(started, { force: true });
   const { controller, ctx } = stoppedCtx();

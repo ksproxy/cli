@@ -71,6 +71,9 @@ if (mode === 'ok') {
     });
     socket.write(name === 'ping' ? 'PING\n' : `GET ${name}\n`);
   }
+} else if (mode.startsWith('reply ')) {
+  // reply TEXT: TEXT on stdout as it is, as a server's reply to the command.
+  process.stdout.write(`${mode.slice('reply '.length)}\n`);
 } else if (mode === 'sleep') {
   setTimeout(() => {}, 60000);
 } else if (mode === 'flood') {

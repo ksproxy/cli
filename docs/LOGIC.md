@@ -14268,12 +14268,30 @@ flowchart TD
     U2 -->|"yes"| O2["resolveProgram of mongoshBin, with the PATH of start"]
     O2 --> O3{"an error?"}
     O3 -->|"yes"| E2["FAIL: the error, for example program mongosh was not found on PATH"]
-    O3 -->|"no"| O4["OK: the absolute program as an extra"]
+    O3 -->|"no"| O5["ferretNotes of the target, the program and the context of open"]
+    O5 --> O4["OK: the absolute program as an extra, and the notes when there are any"]
     R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, database, uriEnv, writes, joins, program, state up, review true when reviewed"]
     H1["hint"] --> H2{"a description?"}
     H2 -->|"yes"| H3["database NAME, a dash and the description"]
     H2 -->|"no"| H4["database NAME"]
     D1["downMessage and backMessage"] --> D2["the call service is not answering, the call service is back"]
+```
+
+### ferretNotes and isFerret
+
+FerretDB takes a read-only user and writes all the same: it does not enforce roles. `open` asks a read-only target once whether its server is FerretDB, and tells the owner. The note is a WARN line of the target in `start` and `doctor`; it is never in the session file, the agent notes or an answer.
+
+```mermaid
+flowchart TD
+    F1["ferretNotes of the target, the program and the context: env, secrets, tunnel, signal"] --> F2{"writes?"}
+    F2 -->|"yes"| F3["none: the note is for a read-only target, and nothing is asked"]
+    F2 -->|"no"| F4["runClient with the fixed script and MGO_DOC buildInfo, through the tunnel when there is one,<br/>within ASK_MS, 5 seconds, and the signal"]
+    F4 --> F5{"exit code 0 and isFerret of stdout?"}
+    F5 -->|"yes"| F6["FERRET_NOTE: this server is FerretDB, which does not enforce the roles of its users..."]
+    F5 -->|"no, a failure, a time-out or a throw"| F7["none: the target opens as before"]
+    I1["isFerret of the text"] --> I2{"JSON that is an object, with a top-level key that starts with ferretdb in any letter case?"}
+    I2 -->|"yes"| I3["true: ferretdb of FerretDB 2, ferretdbVersion of FerretDB 1"]
+    I2 -->|"no, or not JSON"| I4["false"]
 ```
 
 ### decide: decideMongo and notReviewedWhy
