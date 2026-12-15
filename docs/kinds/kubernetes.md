@@ -9,6 +9,8 @@ A `kubernetes` target is a cluster that `ksproxy start` reaches through `kubectl
 - [The Kubernetes command gate](#the-kubernetes-command-gate)
 - [What you take on](#what-you-take-on)
 - [Block rules](#block-rules)
+- [The second proxy for port-forwards](#the-second-proxy-for-port-forwards)
+- [The role that the forwards need](#the-role-that-the-forwards-need)
 - [At a reconnect](#at-a-reconnect)
 - [Examples](#examples)
 
@@ -171,6 +173,61 @@ A block list is a list of words, so it is only as strong as `allow` is narrow. W
 
 To refuse a word wherever it stands, write `regex(.*WORD.*)`, for example `regex(.*kube-system.*)`.
 
+## The second proxy for port-forwards
+
+A service target can reach a service inside this cluster through a `portforward` entry whose `tunnel` is `{ "kubernetes": "k8s-dev" }` (see [The portforward section](../TUNNELS.md#the-portforward-section)). For that, `ksproxy start` runs a second `kubectl proxy` for the cluster. It does so only for a cluster that a selected target goes through.
+
+- **It is not the proxy of the agent.** The agent's own `kubectl proxy`, its `proxyPort` and its rules are unchanged. The agent never reaches the second proxy, and `port-forward` stays refused for the agent.
+- **It listens on a socket file, not on a port.** The file is in the private socket folder of the session. Its log is `fwd-k8s-dev.log` in the session folder, and its pid file is `fwd-k8s-dev.pid`. A proxy left by a `start` that was killed is stopped at the next start.
+- **It lets through only what a route needs,** with `--accept-paths`. For a service entry: a GET of that service, the list of the pods of its namespace, and the port-forward of any pod in that namespace. For a pod entry: that pod, and its port-forward. The methods `POST`, `PUT`, `PATCH` and `DELETE` are refused.
+- **It runs with `KUBERC` off,** and with the same kubeconfig as the cluster.
+- **Each connection opens one stream** to a port of a pod. The service is asked anew each time, the first ready pod by name is taken, and a named target port is looked up in the pod.
+- **The tunnel of the cluster is the route.** When the kubernetes target has a `tunnel`, the second proxy goes through it too.
+
+**The lines at start.** The cluster must be picked and open. It opens before the service targets. See [The order at start](../TUNNELS.md#through-a-cluster) for each line, such as `SKIPPED its cluster k8s-dev is not picked` and `SKIPPED the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log`.
+
+**The warning about a moved service.** A target through a cluster that does not check the certificate of its service gets a `WARN` line when the rules of the cluster let an agent do more than read, or when the cluster has a reviewer:
+
+```text
+the rules of k8s-dev let an agent move the service of portforward billing-route to a pod of its own, which then gets the password
+```
+
+The rules let an agent do more than read when one rule has a verb that is not one of `get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`, or when any rule is a `regex(...)` rule, or the rules are `"allow": "any"`. An agent that may change a service can point it at a pod of its own, and that pod then gets what the client sends, the password too. There are two ways out. Check the certificate of the service (`"tls": "verify"` for postgres, an `https` URL, and so on), or give the cluster only read rules. The usual `NO_CERTIFICATE` warning is given as well, since the traffic passes the API server and the kubelet. `ksproxy check` of the target gives the warning too, as a `WARNING:` line. Read rules help only while the agent has no shell: an agent with a shell can send any call, a change of the service too, through the kubectl proxy of the cluster target, so then only the certificate check protects the password.
+
+**Health.** Every health round asks the second proxy of a cluster with one GET, of the first route through that cluster, not one for each entry. When it is gone, or the login has ended, the targets through it are `DOWN` with `its cluster k8s-dev is down: run ksproxy reconnect k8s-dev`.
+
+## The role that the forwards need
+
+The login of the kubeconfig must be allowed, in the namespaces of the entries, at least these:
+
+| Resource | Verbs |
+|---|---|
+| `services` | `get` |
+| `pods` | `get`, `list` |
+| `pods/portforward` | `get`, `create` |
+
+A Role with exactly these rules, for the namespace `billing`:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ksproxy-forward
+  namespace: billing
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["get", "create"]
+```
+
+Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule for `services` or `pods`, the first GET fails at start, and the target is `SKIPPED` with `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. Without the rule for `pods/portforward`, the stream fails, and the target is `SKIPPED` with `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. The same login also serves the proxy of the agent, so its other rights stay what you gave it.
+
 ## At a reconnect
 
 `ksproxy reconnect NAME` (see [RECONNECT.md](../RECONNECT.md)) closes the cluster and opens it again while `start` keeps running:
@@ -178,6 +235,8 @@ To refuse a word wherever it stands, write `regex(.*WORD.*)`, for example `regex
 1. It stops the `kubectl proxy` of the cluster (`SIGTERM`, then `SIGKILL` when it has not ended within 2 seconds), and closes the ssh tunnel of the cluster when it has one.
 2. Just before the cluster opens again, its ports are checked again, as `start` checks them when it begins: against every other inventory file and the live sessions of the other projects. A port that is named there now skips the cluster, for example `kube lab SKIPPED port 8001 is also used by project ops; give each project its own port`, and so does an inventory file that cannot be read (`cannot read FILE to check its ports`).
 3. It starts a new `kubectl proxy` with the same kubeconfig, at the same `proxyPort` and `tunnel.localPort`. The `kubeconfig` of the session and the record in `session.json` stay the same. A port that a program still listens on gives `port N is already in use`, as at the start.
+
+With targets that go through the cluster by a `portforward` (see [The second proxy for port-forwards](#the-second-proxy-for-port-forwards)), the reconnect ends the second proxy first, so its streams end. It then reconnects the cluster as above and opens the second proxy again. Each target through it comes back `UP` at its next health check. See [RECONNECT.md](../RECONNECT.md#a-target-through-a-cluster).
 
 When the cluster is skipped, it leaves `session.json` and the `kubeconfig` of the session, and `ksproxy reconnect` prints the `SKIPPED` line and exits with code 1. Give the port back (stop the other project, or change its inventory file) and run `ksproxy reconnect` again.
 

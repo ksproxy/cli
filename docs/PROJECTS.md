@@ -174,6 +174,7 @@ Kubernetes ports are checked across files:
 - A `proxyPort` or `tunnel.localPort` may be named in one inventory file only, because the port is what ties a cluster to its proxy.
 - When another inventory file, or a live session of another project or of the default, names the same port, `start` skips that cluster with `port 8001 is also used by project ops; give each project its own port`. So a call through one project never reaches the cluster of another.
 - When another inventory file cannot be read or is not valid JSON, `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for.
+- The `localPort` of a `portforward` entry is compared only with the other inventory files, not with live sessions (see [TUNNELS.md](TUNNELS.md#the-portforward-section)). The `identityFile` and the known hosts files of the `tunnel` of a `portforward` entry in another inventory file are kept from local targets, as those of the `tunnel` of a target are.
 - `ksproxy init`, with or without `--project`, writes a sample whose ports no other inventory file and no live session uses.
 
 ## From another machine over ssh

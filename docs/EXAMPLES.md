@@ -28,3 +28,59 @@ How to read the examples:
 | [mongodb](kinds/mongodb.md#examples) | read orders | also update orders and add notes |
 | [kafka](kinds/kafka.md#examples) | describe topics and groups | also create one topic and reset one group |
 | [mcp](kinds/mcp.md#examples) | read Jira issues | also comment on issues of one project |
+
+## A service behind a server and a service in a cluster
+
+The `portforward` section of an inventory names a route once. A target then uses it with `"portforward": "NAME"` and writes no `host`, `port` or `tunnel`. This inventory has one route through the server `bastion1` and one through the cluster `k8s-dev` (see [The portforward section](TUNNELS.md#the-portforward-section)):
+
+```json
+{
+  "kubernetes": [
+    {
+      "name": "k8s-dev",
+      "kubeconfig": "~/.kube/dev-viewer.yaml",
+      "proxyPort": 8001,
+      "allow": ["get ...", "logs ..."]
+    }
+  ],
+  "portforward": [
+    {
+      "name": "orders-route",
+      "to": "192.0.2.20:5432",
+      "tunnel": { "host": "bastion1" },
+      "description": "orders database, seen from bastion1"
+    },
+    {
+      "name": "billing-route",
+      "to": "billing-db.billing.svc:5432",
+      "tunnel": { "kubernetes": "k8s-dev" },
+      "description": "billing database inside the cluster"
+    }
+  ],
+  "postgres": [
+    {
+      "name": "orders-db",
+      "portforward": "orders-route",
+      "database": "orders",
+      "user": "agent_ro",
+      "passwordEnv": "ORDERS_DB_PASSWORD",
+      "tls": "verify",
+      "caFile": "~/certs/orders-ca.pem",
+      "allow": ["select count(\\*) from orders"]
+    },
+    {
+      "name": "billing-db",
+      "portforward": "billing-route",
+      "database": "billing",
+      "user": "agent_ro",
+      "passwordEnv": "BILLING_DB_PASSWORD",
+      "tls": "verify",
+      "caFile": "~/certs/billing-ca.pem",
+      "allow": ["select count(\\*) from invoices"]
+    }
+  ]
+}
+```
+
+- **The cluster must be picked and open.** `billing-db` goes through `k8s-dev`, so `k8s-dev` opens first. Its login needs the role in [kubernetes.md](kinds/kubernetes.md#the-role-that-the-forwards-need).
+- **Both targets check the certificate.** With `"tls": "verify"` no server on the route can read the traffic, and no `NO_CERTIFICATE` warning is given.

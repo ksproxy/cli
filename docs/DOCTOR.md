@@ -11,6 +11,7 @@ When `ksproxy start` fails, run the same line again with `doctor` in place of `s
 - [Arguments](#arguments)
 - [The pre-checks of `start`](#the-pre-checks-of-start)
 - [Each target](#each-target)
+- [A target through a cluster](#a-target-through-a-cluster)
 - [Output](#output)
 - [A project with a running session](#a-project-with-a-running-session)
 - [What it writes, and what it contacts](#what-it-writes-and-what-it-contacts)
@@ -70,6 +71,18 @@ The check is fixed by ksproxy. It is never taken from your `allow` rules, and it
 - **An `elasticsearch` or `rabbitmq` service that is not reached** is `could not connect`, followed by the reason when it is known: `the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`, `... has expired or is not valid yet`, `... is for another host name`, `the connection was refused`, `the host name was not found`, `the connection timed out` or `the connection was closed by the other side`. The reason is chosen by the code of the error, never by its message.
 - **Time limits.** Each target has its open time limit and then 30 seconds for the check, so a dead host does not hang the run.
 - **Ctrl-C** stops the run, closes what is open and exits 1.
+
+## A target through a cluster
+
+A target that uses a `portforward` entry whose `tunnel` is `{ "kubernetes": "k8s-dev" }` is reached through the cluster (see [The portforward section](TUNNELS.md#the-portforward-section)). For it, doctor opens only two things: the ssh tunnel of the cluster, when the kubernetes target has one, and the second `kubectl proxy` for port-forwards. It does not open the proxy of the agent. It runs the one fixed check of the kind through them, then closes them.
+
+When a first part of the route fails, the line names the layer. For example:
+
+```text
+the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh/id_k8s
+```
+
+The reasons of a failed trial are the fixed texts of [Through a cluster](TUNNELS.md#through-a-cluster). A `portforward` entry through ssh is checked as a target with that `tunnel` is.
 
 ## Output
 
