@@ -10,7 +10,7 @@ of another terminal as it grows.
 
 ## Working rules
 
-**State.** Nothing is built yet. Work on the branch `interactive-mode`, one commit or more for each task, in the order of the table under [Tasks](#tasks). Push after each task, so that no work is lost. After each task, set its line in the table to `done` with the commit.
+**State.** The table under [Tasks](#tasks) says which tasks are done. Work on the branch `interactive-mode`, one commit or more for each task, in the order of the table under [Tasks](#tasks). Push after each task, so that no work is lost. After each task, set its line in the table to `done` with the commit.
 
 - **Where to push:** only to the branch that you work on. Never to `main`, no tag, no release, no change of the version, no force push, no merge.
 - **Commits:** the author and the committer are those of the last commit of `main` (`git log -1 --format='%an <%ae>' origin/main`). No `Co-Authored-By` line, no "Generated with" line, no name of a tool or model, in commits and in pull requests.
@@ -168,7 +168,7 @@ Every other command keeps each output, file and exit code byte for byte, but for
 
 | # | Task | Files | Model | After | State |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Move the reading helpers of the log and the sessions out of `cli.js` (`logRows`, `sessionEntries`, `lastCallSummary`, `selectionOf`, `lineSubjects`), nothing else | new `src/log-read.js`, `src/cli.js`, tests | Sonnet | - | open |
+| 1 | Move the reading helpers of the log and the sessions out of `cli.js` (`logRows`, `sessionEntries`, `lastCallSummary`, `selectionOf`, `lineSubjects`), nothing else | new `src/log-read.js`, `src/cli.js`, tests | Sonnet | - | done, 4c9f7c2 |
 | 2 | Kubernetes proxies in their own process group; extra CA files in more than one step | `src/kinds/kubernetes/cluster.js`, `src/trust.js`, tests | Opus (ends of programs, trust) | - | open |
 | 3 | The terminal: keys, full screen, stepping aside, coming back, a terminal for each start | new `src/interactive/keys.js`, `screen.js`, `terminals.js`, tests | Opus (a mistake leaves the terminal broken) | - | open |
 | 4 | The data | new `src/interactive/data.js`, tests | Opus (a wrong state misleads the user) | 1 | open |

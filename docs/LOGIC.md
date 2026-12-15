@@ -3304,7 +3304,7 @@ flowchart TD
     L1["showLog"] --> L2{"logs/audit.log exists, or any rotated file?"}
     L2 -->|"no"| L3["OK: print no log yet, 0"]
     L2 -->|"yes"| L4["the printer: makeLogPrinter with the format, else DEFAULT_FORMAT, the project of the environment and verbose.<br/>ended: an empty set of callIds, kept across the files: they are read newest first,<br/>so the end of a call is read before its call_start in an older file"]
-    L4 --> L5["logRows of logs/audit.log with ended, next diagram"]
+    L4 --> L5["logRows of logs/audit.log with ended, see the src/log-read.js section"]
     L5 --> L15{"fewer rows than count, and a rotated file left?"}
     L15 -->|"yes"| L16["logRows of the next rotated file, newest first, with the same ended, put before the rows so far"]
     L16 --> L15
@@ -3412,7 +3412,6 @@ flowchart TD
 | a longer state and one space | `connecting `, `skipped ` |
 
 The lines are then `  connecting ssh   web1` and `  skipped mcp   cloudflare`.
-
 
 `REFUSED_REASONS` is the list of two texts that the `mcp` kind exports: `the server refused the token` and `the login ended: log in again`. Any other reason in the file, such as another text, a number or an object, is not shown.
 
