@@ -96,6 +96,8 @@ How to read the diagrams:
 - [src/kinds/engines/sql-service.js](#srckindsenginessql-servicejs)
 - [src/kinds/postgres/index.js](#srckindspostgresindexjs)
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
+- [src/kinds/engines/builtin-client.js](#srckindsenginesbuiltin-clientjs)
+- [src/kinds/engines/wire.js](#srckindsengineswirejs)
 - [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
 - [src/kinds/engines/mcp-client.js](#srckindsenginesmcp-clientjs)
 - [src/kinds/mcp/index.js](#srckindsmcpindexjs)
@@ -15375,6 +15377,137 @@ flowchart TD
 | `server object` | CREATE, ALTER, DROP or RENAME of a server object |
 | `server function` | a call of `load_file`, `sys_exec`, `sys_eval`, `sys_get` or `sys_set` |
 | `waiting function` | a call of one of `WAIT_FUNCTIONS` |
+
+## src/kinds/engines/builtin-client.js
+
+The helper process of the built-in clients. ksproxy runs this file as a child of its own Node for each call, through `runClient`, as it runs `psql` or `mysql`, so the time limit, the output limit, Ctrl-C and the rows printed before a limit work as for a program. A hostile server can break one call only, never `ksproxy start`, and the child knows the password of one target only. `BUILTIN_SCRIPT` is the path of this file. `builtinInvocation` gives what `runClient` needs; `readRequest` checks the request; `answer` runs it; `guard` and `main` make the script; `readInput` reads standard input. The protocols are in `ENGINES`, by kind; each has `greet`, `login` and `run`.
+
+### builtinInvocation
+
+```mermaid
+flowchart TD
+    I1["builtinInvocation of target, statement, password, tunnel, caBundle"] --> I2["program: process.execPath. fixedArgs: --disable-sigusr1 and BUILTIN_SCRIPT.<br/>No word, no childEnv, no folderPaths: nothing of the target is an argument"]
+    I2 --> I3["input: one JSON request"]
+    I3 --> I4["host and port: those of the tunnel when there is one, else the target's. name: always the target's host"]
+    I4 --> I5{"tls verify?"}
+    I5 -->|"yes"| I6["caFile: the target's caFile, else caBundle, else null for the CAs of Node and of the system"]
+    I5 -->|"no"| I7["caFile null"]
+    I6 --> I8{"statement null?"}
+    I7 --> I8
+    I8 -->|"yes"| I9["the TLS check of open: password null"]
+    I8 -->|"no"| I10["a call: the password and the statement as the agent wrote it. readOnly true unless the target says false"]
+```
+
+The password is only in the text for standard input: not in the arguments, not in the environment, not in a file. The child gets the small environment of `runClient`, so `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` never reach it; the extra CAs reach a verify target through the bundle in `caFile`. Like a target's host, `host` and `name` take no IPv6 address.
+
+### readRequest
+
+```mermaid
+flowchart TD
+    R1["readRequest of text and engines"] --> R2{"JSON, an object, not an array?"}
+    R2 -->|"no"| R0["THROW WireError: the request to the built-in client is not valid"]
+    R2 -->|"yes"| R3{"exactly the keys kind, host, port, name, user, password, database,<br/>tls, caFile, readOnly, statement, each passing its check in FIELDS?"}
+    R3 -->|"no"| R0
+    R3 -->|"yes"| R4{"statement and password both null or both strings?"}
+    R4 -->|"no"| R0
+    R4 -->|"yes"| R5["OK: the request"]
+```
+
+`FIELDS`: `kind` an own key of the engines; `host` and `name` a host of letters, digits, `.` and `-`, at most 253 characters, by `isHost`; `port` 1 to 65535 (`isPort`); `user` and `database` 1 to 256 characters without NUL (`isName`); `password` null or a string without NUL; `tls` `verify`, `require` or `prefer`; `caFile` null or an absolute path; `readOnly` true or false; `statement` null or a string. The text never repeats anything of the request.
+
+### answer
+
+```mermaid
+flowchart TD
+    A1["answer of text, stdout, stderr"] --> A2["readRequest"]
+    A2 --> A3["Wire.open of host and port, with the limit to log in, LOGIN_MS"]
+    A3 --> A4["engine.greet: the greeting, and TLS when useTls says so"]
+    A4 --> A5{"statement null, the TLS check?"}
+    A5 -->|"yes"| A6["stdout: result ok, exit 0"]
+    A5 -->|"no"| A7["engine.login, then unlimit: the time limit of the call goes on alone"]
+    A7 --> A8["engine.run: its exit code"]
+    A2 & A3 & A4 & A7 & A8 -.->|"throws"| E1{"TLS check and an error with tls noTls or certificate?"}
+    E1 -->|"yes"| E2["stdout: result noTls or certificate, exit 0"]
+    E1 -->|"no"| E3{"a WireError?"}
+    E3 -->|"yes"| E4["stderr: its fixed text, its exit code"]
+    E3 -->|"no"| E5["stderr: the built-in client failed unexpectedly, exit 1. Never the message or a stack"]
+```
+
+The wire is closed in every case once it was opened. The answer of the TLS check is one JSON line, so that open never reads an error text.
+
+### guard, main and the script
+
+```mermaid
+flowchart TD
+    G1["guard of the process"] --> G2["uncaughtException and unhandledRejection: stderr the built-in client failed unexpectedly, exit 1"]
+    G1 --> G3["SIGTERM, the time limit of runClient: exit 143 once what stdout holds is written,<br/>so the rows before the limit reach ksproxy"]
+    M1["main of stdin, stdout, stderr"] --> M2["readInput: every chunk of stdin, null past MAX_INPUT, 64 MiB"]
+    M2 --> M3["answer of the text; null is not an object, so it is not valid"]
+    S1["the file run as the script: argv 1 is BUILTIN_SCRIPT"] --> S2["guard, then main, and its result is the exit code"]
+```
+
+## src/kinds/engines/wire.js
+
+The connection that the built-in clients share: one TCP socket to the server, read as exact counts of bytes, a change to TLS in the middle, one time limit to connect and log in, and fixed texts for every failure. It knows no protocol. Every byte the server sends is hostile. `LOGIN_MS` is 10 seconds, as both programs have it; `MAX_READ`, the most one read takes, is 16 MiB. A `WireError` is a failure with a fixed text, an `exitCode` (1 unless given) and, for the two answers of the TLS check, `tls`: `noTls` or `certificate`. `useTls` and `tlsOptions` (with `readCa` and `defaultConnect`) say how TLS goes; `Wire` is the connection.
+
+### useTls and tlsOptions
+
+```mermaid
+flowchart TD
+    U1["useTls of request and whether the server offers TLS"] --> U2{"offered?"}
+    U2 -->|"yes"| U3["true"]
+    U2 -->|"no"| U4{"tls prefer?"}
+    U4 -->|"yes"| U5["false: plain text"]
+    U4 -->|"no"| U6["THROW WireError: the server does not offer TLS, tls noTls"]
+    O1["tlsOptions of request"] --> O2["host: always name, the real host. servername: name, only when it is not an address.<br/>rejectUnauthorized false: the wire checks authorized itself"]
+    O2 --> O3{"tls verify?"}
+    O3 -->|"no"| O4["OK: any certificate"]
+    O3 -->|"yes"| O5{"caFile null?"}
+    O5 -->|"yes"| O6["ca: the default CAs of Node and the CAs of the system together"]
+    O5 -->|"no"| O7["readCa: the file, or THROW WireError: the CA file could not be read"]
+```
+
+Node checks the certificate against `host`; without it Node took the name of the socket, which is the loopback address through a tunnel. So `verify` works through a tunnel.
+
+### Wire.open, read and the limit
+
+```mermaid
+flowchart TD
+    W1["Wire.open of host, port, connect, limitMs"] --> W2{"connect throws?"}
+    W2 -->|"yes"| W0["THROW WireError: the server could not be reached"]
+    W2 -->|"no"| W3["attach the listeners, limit of limitMs, until connect"]
+    W3 -->|"an error, an end or a close first"| W0
+    W3 -->|"the limit first"| W9["THROW WireError: the server did not let the call log in within 10 seconds"]
+    W3 -->|"connected"| W4["OK: the wire. From now on an end is: the server closed the connection"]
+    R1["read of n"] --> R2{"n a whole number from 0 to MAX_READ?"}
+    R2 -->|"no"| R0["REFUSE: the server sent a length that is out of range"]
+    R2 -->|"yes"| R3{"n bytes taken in already?"}
+    R3 -->|"yes"| R4["take: a new buffer of n, filled from the chunks"]
+    R3 -->|"no"| R5{"a failure?"}
+    R5 -->|"yes"| R6["REFUSE: that failure, which stays"]
+    R5 -->|"no"| R7["resume the socket, wait; received serves the read when the bytes are there"]
+```
+
+`received` keeps each chunk and pauses the socket when more than the high water mark, 4 MiB, waits unread and no read waits for more; a read that needs more resumes it. A buffer is made only when its bytes have arrived, so no length a server wrote allocates anything. `serve` gives a waiting read its bytes. A second read while one waits is a mistake of the engine (one read at a time). `fail` keeps the first failure, destroys the socket and tells what waits; `until` waits for an event of the socket or that failure, never while a read waits; `unlimit` ends the limit after the login; `close` ends the connection; `write` sends nothing after a failure.
+
+### Wire.startTls
+
+```mermaid
+flowchart TD
+    T1["startTls of request"] --> T2{"a failure already?"}
+    T2 -->|"yes"| T0["THROW that failure"]
+    T2 -->|"no"| T2a{"a read waits, or TLS was started before?"}
+    T2a -->|"yes"| T2b["THROW Error: one handshake, after the reads, a mistake of the engine"]
+    T2a -->|"no"| T3{"bytes taken in and not read, or bytes in the buffer of the paused socket?"}
+    T3 -->|"yes"| T4["drop them, THROW WireError: the server sent bytes before the TLS handshake"]
+    T3 -->|"no"| T5["tlsOptions, detach the data, end and close listeners of the plain socket,<br/>attach them to tls.connect over it. A failure now is: the TLS handshake with the server failed"]
+    T5 --> T6["until secureConnect, within the limit"]
+    T6 --> T7{"verify and not authorized, for the CA or the name?"}
+    T7 -->|"yes"| T8["THROW WireError: the server's TLS certificate did not verify, tls certificate. Nothing was sent"]
+    T7 -->|"no"| T9["OK: the wire reads and writes over TLS"]
+```
+
+The error listener of the plain socket stays, so an error under TLS still ends the call.
 
 ## src/kinds/sqlite/index.js
 

@@ -39,6 +39,9 @@ const nameOf = (pairs) => seq(...pairs.map(([attribute, text]) => set(seq(ATTRIB
 
 const CA_CONSTRAINTS = seq(BASIC_CONSTRAINTS, tlv(0x01, Buffer.from([0xff])), octets(seq(tlv(0x01, Buffer.from([0xff])))));
 const altName = (dnsName) => seq(SUBJECT_ALT_NAME, octets(seq(tlv(0x82, Buffer.from(dnsName, 'ascii')))));
+// The subject alternative name of a certificate for an IPv4 address: its four bytes.
+const altIp = (ip) => seq(SUBJECT_ALT_NAME, octets(seq(tlv(0x87, Buffer.from(ip.split('.').map(Number))))));
+const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 // { cert, key } as PEM texts: a new key, and a certificate for it in DER for the subject and the issuer given as
 // [attribute, text] pairs, valid from notBefore to notAfter (dates from 1950 to 2049), with the extensions given,
@@ -86,14 +89,14 @@ export function selfSigned(dnsName = 'localhost') {
 // { caCert, cert, key } as PEM texts, as a proxy that signs TLS with its own root CA makes them: caCert a new made-up
 // root CA named Proxy Root CA, cert a server certificate for the DNS name given, signed by that CA, and key the private
 // key of cert. Both are valid from a day ago to a day from now. A client trusts a server that shows cert only when it
-// trusts caCert.
+// trusts caCert. A name that is an IPv4 address becomes an address in the certificate, not a DNS name.
 export function caSigned(dnsName = 'localhost') {
   const now = Date.now();
   const valid = { notBefore: new Date(now - DAY_MS), notAfter: new Date(now + DAY_MS) };
   const root = [['O', 'Example Proxy'], ['CN', 'Proxy Root CA']];
   const ca = testCertificate({ subject: root, ...valid });
   const server = certificate({
-    subject: [['CN', dnsName]], issuer: root, ...valid, extensions: [altName(dnsName)], signingKey: ca.key,
+    subject: [['CN', dnsName]], issuer: root, ...valid, extensions: [IPV4.test(dnsName) ? altIp(dnsName) : altName(dnsName)], signingKey: ca.key,
   });
   return { caCert: ca.cert, ...server };
 }
