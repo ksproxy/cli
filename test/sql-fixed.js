@@ -5,6 +5,17 @@ export const PG_FIXED = [
   ["copy orders from '/etc/passwd'", 'copy with a file or program'],
   ["copy (select 1) to program 'id'", 'copy with a file or program'],
   ['copy orders to program', 'copy with a file or program'],
+  // CrateDB: COPY TO DIRECTORY, and a URI that is any expression or an array of them, in any case and spacing.
+  ...["copy t to directory '/x'", "COPY t TO DIRECTORY '/x'", "copy t to\n\t directory '/x'", 'copy t to "directory" \'/x\'',
+    "copy t to directory concat('/', 'x')", "copy t where a = 1 to directory '/x'", "copy t partition (p = 1) to directory '/x'",
+    'copy t to directory ?', "copy t from concat('file:///', 'x')", "copy t from ['file:///a', 'file:///b']", 'copy t from ?',
+    "copy t (a, b) from ['/x'] with (shared = true)", "copy (select 1) to concat('/', 'x')", 'copy t to', 'copy t ) ) to directory \'/x\'',
+    "copy (select * from t where a = (select b from u)) to directory '/x'", "copy t ( to directory '/x'", "copy t from stdin || '/x'",
+    "copy t to stdout || '/x'", "copy 'a1b2' cancel", 'copy 55ca24e5ba328050 cancel', 'COPY abc CANCEL', 'copy t from stdin where a is distinct from b']
+    .map((text) => [text, 'copy with a file or program']),
+  // CrateDB KILL, QuestDB CANCEL QUERY, BACKUP and SNAPSHOT.
+  ...['kill all', 'KILL ALL', "kill 'a1b2c3d4-0000-0000-0000-000000000000'", 'cancel query 42', 'backup database', 'backup table t',
+    'snapshot prepare'].map((text) => [text, 'server command']),
   ['do $$x$$', 'dollar quote'],
   ["do 'begin null; end'", 'server command'],
   ["load 'plugin'", 'server command'],
@@ -44,6 +55,10 @@ export const PG_FIXED = [
   ['set "role" = \'postgres\'', 'role or read-only setting'],
   ['set "default_transaction_read_only" = off', 'role or read-only setting'],
   ['reset "ROLE"', 'role or read-only setting'],
+  // CrateDB: SET GLOBAL and RESET GLOBAL change the settings of the cluster.
+  ["set global persistent stats.enabled = false", 'role or read-only setting'],
+  ["SET GLOBAL TRANSIENT \"cluster.routing.allocation.enable\" = 'none'", 'role or read-only setting'],
+  ['reset global stats.enabled', 'role or read-only setting'],
 ];
 
 export const MY_FIXED = [
@@ -58,6 +73,12 @@ export const MY_FIXED = [
   ...['handler t open', 'install plugin x soname \'x.so\'', 'uninstall plugin x', 'shutdown', 'restart', 'reset master', 'purge binary logs to x',
     'change master to x = 1', 'start slave', 'stop replica', 'kill 5', 'flush privileges', 'grant all on x to y', 'revoke all on x from y',
     "clone instance from u@h:3306 identified by 'p'", "binlog 'abc'", "import table from '/tmp/x.sdi'"].map((text) => [text, 'server command']),
+  // TiDB: BACKUP and RESTORE with external storage, FLASHBACK, ADMIN, CANCEL of a job, TRAFFIC, PLAN REPLAYER, QUERY WATCH,
+  // RECOMMEND INDEX.
+  ...["backup database * to 's3://b/x'", "restore database * from 's3://b/x'", "flashback cluster to timestamp '2026-01-01 00:00:00'",
+    'flashback table t', 'admin cleanup index t i', 'admin show ddl jobs', 'cancel import job 1', "traffic capture to '/tmp/x' duration = '1m'",
+    'plan replayer dump explain analyze select 1', 'query watch add sql text exact to \'select 1\'', 'recommend index run']
+    .map((text) => [text, 'server command']),
   ...['begin', 'commit', 'rollback', 'savepoint s', 'release savepoint s', 'lock tables t read', 'unlock tables', "prepare p from 'select 1'",
     'execute p', 'deallocate prepare p', "xa start 'x'"].map((text) => [text, 'transaction control']),
   ['set global max_connections = 1', 'server setting'],
@@ -82,6 +103,9 @@ export const MY_FIXED = [
   ["select benchmark(10000000000, md5('x'))", 'waiting function'],
   ['set `transaction_read_only` = 0', 'server setting'],
   ['set @@session.`TX_READ_ONLY` = 0', 'server setting'],
+  // TiDB: SET CONFIG of TiKV, PD or TiDB, SET BINDING; MySQL and TiDB: SET ROLE and SET DEFAULT ROLE.
+  ['set config tikv `split.qps-threshold` = 1000', 'server setting'], ['set binding disabled for select * from t', 'server setting'],
+  ['set default role all to u', 'server setting'], ['set role all', 'server setting'],
 ];
 
 // The texts of a failed TLS check at open: the short reason of the SKIPPED line, and the way out that open says on a

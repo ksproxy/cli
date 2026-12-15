@@ -11,10 +11,15 @@ const SERVER_OBJECTS = [
   'extension', 'language', 'function', 'procedure', 'routine', 'aggregate', 'role', 'user', 'group', 'database', 'tablespace',
   'server', 'subscription', 'publication', 'event', 'foreign', 'operator', 'cast', 'conversion', 'transform', 'access', 'system',
 ];
-const SERVER_COMMANDS = ['do', 'load', 'listen', 'notify', 'unlisten', 'checkpoint', 'import'];
+// KILL of CrateDB, CANCEL (a query), BACKUP and SNAPSHOT of QuestDB act on the server too.
+const SERVER_COMMANDS = ['do', 'load', 'listen', 'notify', 'unlisten', 'checkpoint', 'import', 'kill', 'cancel', 'backup', 'snapshot'];
+// The words after COPY ... TO or FROM that are no file: the client's own streams, when the statement ends there or an
+// option or "(" follows.
+const COPY_STREAMS = ['stdin', 'stdout'];
+const OPTION_WORD = /^[a-z_]/;
 const SETTING_WORDS = [
   'role', 'authorization', 'session_authorization', 'default_transaction_read_only', 'transaction_read_only', 'characteristics',
-  'transaction',
+  'transaction', 'global',
 ];
 const TRANSACTION_WORDS = [
   'begin', 'start', 'commit', 'end', 'rollback', 'abort', 'savepoint', 'release', 'prepare', 'execute', 'deallocate', 'declare',
@@ -35,12 +40,37 @@ const WAIT_PREFIXES = ['pg_advisory_', 'pg_try_advisory_'];
 // The sslmode of libpq for each value of tls: verify-full checks the CA and the host name.
 const SSL_MODES = { verify: 'verify-full', require: 'require', prefer: 'prefer' };
 
-// Where COPY names a program (the word program) or a quoted file (from or to and the quoted name): COPY, and those words.
-function copiedFiles(words) {
-  const at = [];
+// The indexes of the words inside a pair of brackets that is closed; an open bracket without its ")" holds nothing.
+function bracketed(words) {
+  const inside = new Set();
+  const open = [];
   for (const [i, word] of words.entries()) {
-    if (word === 'program') at.push([0, i]);
-    if ((word === 'from' || word === 'to') && words[i + 1]?.startsWith("'")) at.push([0, i, i + 1]);
+    if (word === '(') open.push(i);
+    if (word === ')' && open.length > 0) {
+      for (let j = open.pop() + 1; j < i; j += 1) inside.add(j);
+    }
+  }
+  return inside;
+}
+
+// Whether the word at i is stdin or stdout as a stream: the statement ends after it, or an option word or "(" follows.
+function stream(words, i) {
+  const after = words[i + 1];
+  return COPY_STREAMS.includes(words[i]) && (after === undefined || after === '(' || OPTION_WORD.test(after));
+}
+
+// Where COPY names a program (the word program), a file, or a job: COPY, and those words. A file is a quoted name after
+// from or to anywhere, and outside brackets anything after from or to but a stream, also nothing: CrateDB takes TO
+// DIRECTORY, and any expression or array of them as the URI (concat(...), [...], ?). A job is the word cancel outside
+// brackets, or a quoted text after COPY: QuestDB cancels an import with copy ID cancel.
+function copiedFiles(words) {
+  const at = words[1]?.startsWith("'") ? [[0, 1]] : [];
+  const inside = bracketed(words);
+  for (const [i, word] of words.entries()) {
+    if (word === 'program' || (word === 'cancel' && !inside.has(i))) at.push([0, i]);
+    else if ((word === 'from' || word === 'to') && (words[i + 1]?.startsWith("'") || (!inside.has(i) && !stream(words, i + 1)))) {
+      at.push([0, i, i + 1]);
+    }
   }
   return at;
 }
@@ -141,7 +171,7 @@ export default sqlServiceKind({
   printedForms: (password) => jsonForms([password]),
   notes: [
     '- Each statement runs inside one transaction, so a statement that cannot run in a transaction, such as VACUUM or CREATE DATABASE, fails.',
-    '- COPY with a file or a program, DO, LOAD, LISTEN and NOTIFY, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.',
+    '- COPY with a file, a directory or a program, DO, LOAD, LISTEN and NOTIFY, KILL, CANCEL, BACKUP and SNAPSHOT, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.',
   ],
   tool: { name: 'postgres_query' },
 });

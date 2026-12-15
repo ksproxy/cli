@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A read-only `postgres` or `mysql` target refuses more statements of servers that do not hold read-only themselves.** On CrateDB, `copy t to directory '/x'` and `kill all` passed. Now `COPY` refuses anything after `from` or `to` except `stdin` and `stdout` (CrateDB takes `to directory`, an expression or an array there), and `COPY` with `cancel` or a quoted text, which cancels an import of QuestDB. `KILL` (CrateDB), `CANCEL`, `BACKUP` and `SNAPSHOT` (QuestDB) are server commands, and `SET GLOBAL` and `RESET GLOBAL` (CrateDB) are refused as settings. A read-only target refuses `RESTORE` and `DENY` (CrateDB), `BATCH`, `RECOVER`, `SPLIT` and `DISTRIBUTE` (TiDB) and `REVERT` (Vitess). `TRACE` (TiDB) and `VEXPLAIN` (Vitess) run the statement they hold, so a read-only target lets them through only when that statement starts with `select`, `with`, `values`, `table` or a bracket. A `REPLACE` without `INTO` inside `WITH`, `EXPLAIN`, `TRACE` or `VEXPLAIN` counts as a write. On `mysql`, TiDB's `BACKUP`, `RESTORE`, `FLASHBACK`, `ADMIN`, `CANCEL`, `TRAFFIC`, `PLAN`, `QUERY` and `RECOMMEND` are server commands, and `SET CONFIG`, `SET BINDING`, `SET ROLE` and `SET DEFAULT ROLE` are refused as settings. As with the other fixed refusals, a rule that writes the word out opens it. A column or a table called `directory`, `kill` or `backup` passes as before.
+
 ## [0.16.0] - 2026-12-15
 
 ### Added

@@ -19,14 +19,20 @@ const OBJECT_VERBS = ['create', 'alter', 'drop', 'rename'];
 const SERVER_OBJECTS = [
   'user', 'role', 'function', 'procedure', 'event', 'trigger', 'server', 'tablespace', 'logfile', 'instance', 'resource',
 ];
+// TiDB has its own: BACKUP and RESTORE with external storage, FLASHBACK, ADMIN, CANCEL of a job, TRAFFIC, PLAN REPLAYER,
+// QUERY WATCH and RECOMMEND INDEX.
 const SERVER_COMMANDS = [
   'handler', 'install', 'uninstall', 'shutdown', 'restart', 'reset', 'purge', 'change', 'start', 'stop', 'kill', 'flush',
-  'grant', 'revoke', 'clone', 'binlog', 'import',
+  'grant', 'revoke', 'clone', 'binlog', 'import', 'backup', 'restore', 'flashback', 'admin', 'cancel', 'traffic', 'plan',
+  'query', 'recommend',
 ];
 const TRANSACTION_WORDS = [
   'begin', 'commit', 'rollback', 'savepoint', 'release', 'lock', 'unlock', 'prepare', 'execute', 'deallocate', 'xa',
 ];
-const SETTING_WORDS = ['global', 'persist', 'persist_only', 'password', 'transaction', 'transaction_read_only', 'tx_read_only'];
+// CONFIG and BINDING of TiDB change the cluster; ROLE changes the roles of the account (SET DEFAULT ROLE is kept).
+const SETTING_WORDS = [
+  'global', 'persist', 'persist_only', 'password', 'transaction', 'transaction_read_only', 'tx_read_only', 'config', 'binding', 'role',
+];
 const SERVER_FUNCTIONS = ['load_file', 'sys_exec', 'sys_eval', 'sys_get', 'sys_set'];
 // Functions that wait, repeat work or take a lock; the server may go on with them after the client is stopped.
 const WAIT_FUNCTIONS = [

@@ -14986,12 +14986,14 @@ flowchart TD
     W2 -->|"yes"| W3["true"]
     W2 -->|"no"| W6{"the word into, followed by anything but the at sign?"}
     W6 -->|"yes, select into makes a table"| W3
-    W6 -->|"no"| W4{"the first word is with or explain, and insert, update, delete or merge is a word of it?"}
+    W6 -->|"no"| W7{"the first word is trace or vexplain, and the first word after it that starts a statement is not select, with, values, table or a bracket?"}
+    W7 -->|"yes, it runs that statement"| W3
+    W7 -->|"no"| W4{"the first word is with, explain, trace or vexplain, and insert, update, delete, merge, or replace not followed by a bracket, is a word of it?"}
     W4 -->|"yes"| W3
     W4 -->|"no"| W5["false"]
 ```
 
-`WRITE_WORDS` is one list for both dialects: `insert`, `update`, `delete`, `merge`, `truncate`, `create`, `alter`, `drop`, `grant`, `revoke`, `comment`, `refresh`, `reindex`, `cluster`, `call`, `replace`, `rename`, `vacuum`, `analyze`, `reassign`, `security`, `optimize`, `repair`, `checksum`, `cache` and `load`. A word of one dialect only is not a statement in the other, so it changes nothing there. `vacuum`, `analyze` and the mysql table statements are not stopped by a read-only transaction, so this check is what stops them. A `load data` or a postgres `load` is refused earlier, by the fixed list of the kind, which keeps its own reason, unless the rule names it. `into` followed by `@` fills a mysql user variable and writes no table.
+`WRITE_WORDS` is one list for both dialects: `insert`, `update`, `delete`, `merge`, `truncate`, `create`, `alter`, `drop`, `grant`, `revoke`, `comment`, `refresh`, `reindex`, `cluster`, `call`, `replace`, `rename`, `vacuum`, `analyze`, `reassign`, `security`, `optimize`, `repair`, `checksum`, `cache`, `load`, and the words of servers that speak these protocols: `restore` and `deny` (CrateDB), `batch`, `recover`, `split` and `distribute` (TiDB), and `revert` (Vitess). A word of one dialect only is not a statement in the other, so it changes nothing there. `trace` of TiDB and `vexplain` of Vitess run the statement they hold: after their own options, the first word that starts a statement (`HEADS`) must start a read (`select`, `with`, `values`, `table` or a bracket), and the words are then judged as those of `with` and `explain` are. `replace` counts as a write inside them only when no bracket follows, which is the function `replace(...)`. `vacuum`, `analyze` and the mysql table statements are not stopped by a read-only transaction, so this check is what stops them. A `load data` or a postgres `load` is refused earlier, by the fixed list of the kind, which keeps its own reason, unless the rule names it. `into` followed by `@` fills a mysql user variable and writes no table.
 
 None of these refusals has `unmatched`, so no reviewer gets past them. A rule passes an item of the fixed list only by naming every word that it tests; read-only is the field `readOnly`, which no rule opens. The read-only transaction of the database is the second layer.
 
@@ -15190,8 +15192,8 @@ Each finding names the words it tests (see judgeFindings); a rule that names the
 
 ```mermaid
 flowchart TD
-    F1["postgresFindings of the words, in this order"] --> F2["first word copy: copiedFiles, each word program with copy, and each from or to followed by a quoted string with copy and that string: COPY with a file or a program, short copy with a file or program"]
-    F2 --> F3["first word do, load, listen, notify, unlisten, checkpoint or import, the first word: WORD runs code or acts on the server outside one query, short server command"]
+    F1["postgresFindings of the words, in this order"] --> F2["first word copy: copiedFiles, each word program with copy, a quoted text right after copy, and the word cancel outside brackets (a QuestDB import job), with copy, and each from or to with copy and the next word, when that word is a quoted string, or outside a closed pair of brackets anything but stdin or stdout as a stream (the end, an option word or a bracket follows): COPY with a file or a program, short copy with a file or program"]
+    F2 --> F3["first word do, load, listen, notify, unlisten, checkpoint, import, kill, cancel, backup or snapshot, the first word: WORD runs code or acts on the server outside one query, short server command"]
     F3 --> F4["first word create, alter or drop: withFirst of headWords, each server object word with the verb: WORD of this object can run code, change rights or reach outside the database, short server object"]
     F4 --> F5["first word set or reset: withFirst, each setting word by plainName with the verb: changing the role, the transaction or the read-only setting is not allowed, no rule of this target names it, short role or read-only setting"]
     F5 --> F6["first word begin, start, commit, end, rollback, abort, savepoint, release, prepare, execute,<br/>deallocate, declare, fetch, move, close or lock, the first word: WORD controls the transaction or a cursor, short transaction control"]
@@ -15202,11 +15204,13 @@ flowchart TD
 | List | Words |
 | --- | --- |
 | server objects | `extension`, `language`, `function`, `procedure`, `routine`, `aggregate`, `role`, `user`, `group`, `database`, `tablespace`, `server`, `subscription`, `publication`, `event`, `foreign`, `operator`, `cast`, `conversion`, `transform`, `access`, `system` (so `alter system`) |
-| setting words | `role`, `authorization`, `session_authorization`, `default_transaction_read_only`, `transaction_read_only`, `characteristics`, `transaction` |
+| setting words | `role`, `authorization`, `session_authorization`, `default_transaction_read_only`, `transaction_read_only`, `characteristics`, `transaction`, `global` (CrateDB `set global` and `reset global`) |
 | server functions | `pg_stat_file`, `lo_import`, `lo_export`, `lo_unlink`, `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `pg_rotate_logfile`, `pg_execute_server_program`, `pg_logdir_ls`, `pg_promote`, `pg_switch_wal`, `pg_create_restore_point`, `pg_backup_start`, `pg_backup_stop`, `pg_start_backup`, `pg_stop_backup`, `pg_log_backend_memory_contexts`, `set_config`, `query_to_xml`, `query_to_xmlschema`, `query_to_xml_and_xmlschema`, `cursor_to_xml`, `cursor_to_xmlschema`, `ts_stat`, `ts_rewrite`, `pg_notify`, `connectby`, `xpath_table`, and the pg_cron names `schedule`, `schedule_in_database`, `unschedule`, `alter_job` |
 | function prefixes | `pg_read_`, `pg_ls_`, `pg_file_`, `dblink`, `pg_background_`, `crosstab`, `cron.` (every function of the schema `cron`) |
 | wait functions | `pg_sleep`, `pg_sleep_for`, `pg_sleep_until` |
 | wait prefixes | `pg_advisory_`, `pg_try_advisory_` |
+
+`copiedFiles` uses two helpers: `bracketed` gives the indexes of the words inside a closed pair of brackets (a `(` without its `)` holds nothing, so a stray bracket cannot hide `to directory`), and `stream` says whether `stdin` or `stdout` is the client's stream: the statement ends after it, or an option word or `(` follows, so `stdin || '/x'` is no stream.
 
 A function name is compared by `plainName`, alone and with its schema, so `pg_catalog."pg_read_file" (` and `"cron"."schedule" (` are caught too. A setting word is compared by `plainName` as well, so `set "role" = x` is refused like `set role x`. To name a word, a rule writes it as the reader gives it: `set "role" = x` is passed by a rule with `"role"`, not by one with `role`.
 
@@ -15246,8 +15250,8 @@ flowchart TD
 
 | Short reason | When it is given |
 | --- | --- |
-| `copy with a file or program` | COPY with `program`, or `from` or `to` followed by a quoted file name |
-| `server command` | DO, LOAD, LISTEN, NOTIFY, UNLISTEN, CHECKPOINT, IMPORT |
+| `copy with a file or program` | COPY with `program`, `from` or `to` followed by a quoted file name, or outside brackets by anything but `stdin` and `stdout` (CrateDB: `to directory`, a URI that is an expression or an array), or COPY with `cancel` or a quoted job id (QuestDB) |
+| `server command` | DO, LOAD, LISTEN, NOTIFY, UNLISTEN, CHECKPOINT, IMPORT, and KILL (CrateDB), CANCEL, BACKUP, SNAPSHOT (QuestDB) |
 | `server object` | CREATE, ALTER or DROP of a server object, `alter system` |
 | `role or read-only setting` | SET or RESET of the role, the session authorization, the transaction or the read-only setting, when no rule names it |
 | `transaction control` | a statement that controls the transaction or a cursor |
@@ -15267,9 +15271,9 @@ flowchart TD
     F1["mysqlFindings of the words, in this order"] --> F0["first word of MYSQL_CLIENT_WORDS, the first word: WORD is a command of the mysql client, not SQL, short client command"]
     F0 --> F2["loadFinding: first word load, second data or xml, both, and local when it is the third or fourth word: LOAD DATA and LOAD XML read a file, short load data, localFile with local"]
     F2 --> F3["pairsAt into then outfile or dumpfile, and data or index then directory, both words: they write files on the database server, short server file"]
-    F3 --> F4["first word handler, install, uninstall, shutdown, restart, reset, purge, change, start, stop, kill,<br/>flush, grant, revoke, clone, binlog or import: WORD acts on the server, short server command"]
+    F3 --> F4["first word handler, install, uninstall, shutdown, restart, reset, purge, change, start, stop, kill,<br/>flush, grant, revoke, clone, binlog, import,<br/>and of TiDB backup, restore, flashback, admin, cancel, traffic, plan, query or recommend: WORD acts on the server, short server command"]
     F4 --> F5["first word begin, commit, rollback, savepoint, release, lock, unlock, prepare, execute, deallocate or xa: WORD controls the transaction, short transaction control"]
-    F5 --> F6["first word set: withFirst, each of global, persist, persist_only, password, transaction, transaction_read_only, tx_read_only by plainName: not allowed, no rule of this target names it, short server setting"]
+    F5 --> F6["first word set: withFirst, each of global, persist, persist_only, password, transaction, transaction_read_only, tx_read_only, config, binding, role by plainName: not allowed, no rule of this target names it, short server setting"]
     F6 --> F7["first word create, alter, drop or rename: withFirst of headWords, each server object word: WORD of this object can run code, short server object"]
     F7 --> F8["calledFunctions of load_file, sys_exec, sys_eval, sys_get, sys_set: short server function"]
     F8 --> F9["calledFunctions of WAIT_FUNCTIONS: short waiting function"]

@@ -153,12 +153,19 @@ test('what the fixed refusals leave to the rules', () => {
     'alter table t add column c int', 'drop table t', "set search_path = 'x'", 'set statement_timeout = 5', 'show role',
     'select pg_read_file from t', 'select lo_get(5)', 'explain select 1', "select 'pg_read_file(' from t", 'values (1)', 'table t',
     'select a from t where b to x',
+    // A column or a table called directory, kill, cancel, backup or snapshot, and COPY to stdout around them.
+    'select directory from t', 'select * from directory', 'select kill from t', 'select * from kill', 'select * from t where kill = 1',
+    'select backup, snapshot, cancel from t', 'copy directory to stdout', 'copy t (directory) to stdout', 'copy kill from stdin',
+    'copy (select * from directory) to stdout', 'copy (select a from t where b in (select 1 from u)) to stdout',
+    "copy (select extract(year from d) from t) to stdout with (format csv)", 'COPY T TO STDOUT', 'copy t to stdout (format csv)',
+    'copy t to stdout csv header', 'copy t from stdin;', 'copy', 'copy (select cancel from t) to stdout', "select replace(a, 'x', 'y') from t", 'set search_path = global_x',
   ];
   for (const text of pgOk) assert.equal(postgresRefusal(readStatement(text, 'postgres')), null, text);
   const myOk = [
     'select * from t', 'show tables', 'describe t', 'load index into cache t', 'set @x = 1', "set names 'utf8mb4'", 'set sql_mode = x',
     'create table t (user int)', 'create view v as select user from t', 'alter table t add column c int', 'do 1', "select 'into outfile'",
     'select x into @y from t', 'select load_file from t', 'rename table a to b', 'replace into t values (1)', 'select * from data',
+    'select * from backup', 'select restore, admin, plan, query from t', 'trace select * from t', 'vexplain plan select 1',
   ];
   for (const text of myOk) assert.equal(mysqlRefusal(readStatement(text, 'mysql')), null, text);
 });
@@ -171,9 +178,13 @@ test('read-only is on unless the target says readOnly false: the writing first w
     'with x as (delete from t returning *) select * from x', 'explain analyze update t set a = 1', 'grant select on t to u', 'revoke select on t from u',
     'vacuum full orders', 'analyze orders', 'reassign owned by a to b', "security label on table t is 'x'", 'select * into t from orders',
     'select * into temp t from orders', 'select 1 into', 'optimize table orders', 'repair table t', 'checksum table t', 'cache index t in k',
-    'load index into cache t',
+    'load index into cache t', 'restore snapshot repo1.snap1 all', 'RESTORE SNAPSHOT repo1.snap1 TABLE t', 'deny dql on table t to u',
+    'batch on id limit 100 delete from t', 'BATCH LIMIT 10 UPDATE t SET a = 1', 'recover table t', 'split table t between (0) and (100) regions 4',
+    "distribute table t rule = 'r' engine = 'tikv'", "revert vitess_migration '0a1b'", 'trace delete from t', "trace format = 'row' update t set a = 1",
+    'vexplain queries insert into t values (1)', 'vexplain all delete from t', 'trace replace t values (1)', 'vexplain queries replace t values (1)',
+    'explain analyze replace t values (1)', "trace set global read_only = off", 'trace analyze table t', "trace plan target = 'x' set password = 'x'",
   ];
-  const mysqlFirst = ['replace', 'rename', 'optimize', 'repair', 'checksum', 'cache', 'load'];
+  const mysqlFirst = ['replace', 'rename', 'optimize', 'repair', 'checksum', 'cache', 'load', 'batch', 'recover', 'split', 'distribute', 'revert', 'trace', 'vexplain'];
   for (const text of writes) {
     const [kind, dialect] = mysqlFirst.includes(text.split(' ')[0]) ? [mysql, 'mysql'] : [postgres, 'postgres'];
     assert.equal(writesData(readStatement(text, dialect)), true, text);
@@ -195,6 +206,14 @@ test('read-only is on unless the target says readOnly false: the writing first w
   for (const text of ['select 1', 'with x as (select 1) select * from x', 'explain select * from t', 'show tables', 'select update_time from t']) {
     assert.equal(writesData(readStatement(text, 'postgres')), false, text);
     assert.equal(postgres.decide({ allow: ['regex(.*)'], readOnly: true }, text).allowed, true, text);
+  }
+  // TRACE of TiDB and VEXPLAIN of Vitess run the statement they hold: a read passes, a write is refused above.
+  for (const text of [
+    'trace select * from t', 'vexplain plan select 1', 'vexplain queries select a from t where b = 1', "trace format = 'row' select 1",
+    "trace plan target = 'x' (select 1)", "explain select replace(a, 'x', 'y') from t", "vexplain select replace(a, 'b', 'c') from t",
+    "trace with x as (select 1) select * from x",
+  ]) {
+    assert.equal(mysql.decide({ allow: ['regex(.*)'], readOnly: true }, text).allowed, true, text);
   }
 });
 
@@ -306,7 +325,7 @@ test('the menu, the opening line, the secrets, open, the record and the notes', 
 
   const notes = postgres.agentSection({ ...target, review: true });
   assert.match(notes, /^### PostgreSQL target `shop` - shop db\n\n- Tool: `postgres_query` with `target: "shop"` and one SQL statement in `query`\./);
-  for (const part of ['- Allowed statements: select ...', 'no comments, no backslash', '`\\*` is the SQL star', 'In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name', 'Read-only:', 'COPY with a file or a program', 'the real limit']) {
+  for (const part of ['- Allowed statements: select ...', 'no comments, no backslash', '`\\*` is the SQL star', 'In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name', 'Read-only:', 'COPY with a file, a directory or a program', 'KILL, CANCEL, BACKUP and SNAPSHOT', 'the real limit']) {
     assert.ok(notes.includes(part), part);
   }
   assert.ok(notes.endsWith('- A command that is not on this list is reviewed before it runs and may be refused.'));
