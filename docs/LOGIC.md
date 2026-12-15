@@ -460,7 +460,7 @@ flowchart TD
     W10 --> W11["record session_start in logs/audit.log, with project NAME for a project only, not printed yet"]
     W11 --> W12["mcp.json atomically, then writeSessionFiles with every kind of KINDS: sessionFiles of each kind in list order that has it,<br/>given the entries of its open slots, also none: ssh_config, then kubeconfig, then AGENT.md, each atomically"]
     W12 --> W13["session.json last, so its presence means ready, then firstWritten.<br/>A stop asked by now: writeSessionFiles writes nothing"]
-    W13 --> W14["print on stdout: session folder, MCP config,<br/>claudeCodeLine, the claude mcp add line, which ends with mcp, or mcp --project NAME for a project, leave this running"]
+    W13 --> W14["print on stdout: session folder, then connectHint: the hint to run ksproxy mcp-template claude, with --project NAME for a project,<br/>no hint when host.several is true (startMany prints one for all), an empty line, leave this running, an empty line"]
     W14 --> W15["READY line on stdout"]
     W15 --> W16["start the audit follower: new call and list lines print live"]
     W16 --> W17["startHealth, diagram 5"]
@@ -1305,19 +1305,26 @@ flowchart TD
 
 ## src/agent-md.js
 
-Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder, and the line that adds the MCP server to Claude Code (`claudeCodeLine`), which `start` and `startMany` print. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
+Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder, the command that adds the MCP server to Claude Code (`claudeCommand`, with `shellWord`, which quotes a word for the shell), which `ksproxy mcp-template claude` prints, and the hint at the end of `start` (`connectHint`), which `start` and `startMany` print. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
 
-### mcpConfig and claudeCodeLine
+### mcpConfig, claudeCommand, shellWord and connectHint
 
-This diagram shows the MCP config block, for the default and for a project, and the lines for Claude Code.
+This diagram shows the MCP config block, for the default, for a project and for every project, the command for Claude Code, and the hint at the end of `start`.
 
 ```mermaid
 flowchart TD
-    C1["mcpConfig of nodePath, binPath and project, null by default"] --> C6["mcpServers, entry ksproxy: command nodePath, args from serverArgs of binPath and project"]
-    L1["claudeCodeLine of nodePath, binPath, and project, null by default, or everyProject"] --> L2["the words: nodePath, then serverArgs of binPath, project and everyProject, joined by spaces"]
+    C1["mcpConfig of nodePath, binPath, project, null by default, and everyProject"] --> C6["mcpServers, entry ksproxy: command nodePath, args from serverArgs of binPath, project and everyProject"]
+    L1["claudeCommand of nodePath, binPath, and project, null by default, or everyProject"] --> L2["the words: nodePath, then serverArgs of binPath, project and everyProject, each one through shellWord, joined by spaces"]
     L2 --> L3{"everyProject?"}
-    L3 -->|"no"| L4["Claude Code: claude mcp add ksproxy -- and the words: the server of one project, as start prints it"]
-    L3 -->|"yes"| L5["Claude Code, one entry for every project: claude mcp add -s user ksproxy -- and the words, as startMany prints it:<br/>user scope, so that it serves an agent in any folder"]
+    L3 -->|"no"| L4["claude mcp add ksproxy -- and the words: the server of one project"]
+    L3 -->|"yes"| L5["claude mcp add -s user ksproxy -- and the words:<br/>user scope, so that it serves an agent in any folder"]
+    W1["shellWord of a word"] --> W2{"only letters, digits and the signs _ - . / : @ % + = and comma?"}
+    W2 -->|"yes"| W3["the word as it is"]
+    W2 -->|"no"| W4["the word in single quotes, each single quote inside written as quote, backslash, quote, quote"]
+    H1["connectHint of project, null by default, or everyProject"] --> H2{"which?"}
+    H2 -->|"everyProject"| H3["Connect your agent (once): ksproxy mcp-template claude --all-projects"]
+    H2 -->|"a project"| H4["the same hint, ending with --project and NAME"]
+    H2 -->|"null, the default"| H5["the same hint, with nothing more"]
     S1["serverArgs of binPath, project and everyProject"] --> S2["NODE_FLAGS, the disable-sigusr1 flag of the shebang, as the agent runs node itself and the shebang is not read,<br/>then binPath and mcp"]
     S2 --> S3{"which sessions?"}
     S3 -->|"everyProject"| S4["then --all-projects: every project that runs"]
@@ -2902,7 +2909,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor` and `mcp`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 ### main
 
@@ -2916,7 +2923,7 @@ flowchart TD
     MT -->|"yes"| MU["token with the words after it and withProject of the environment and null, see token"]
     MT -->|"no"| MQ{"secrets? It takes no --project either"}
     MQ -->|"yes"| MR["secretsCommand with the words after it and the terminal and the store of the host,<br/>else makeTerminal on stdin, stderr and the process, and vaultAccess of withProject of the environment and null<br/>without everyCredential of it, every valid inventory file, see src/secrets-cli.js"]
-    MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start and doctor with a list and with allProjects, for list and reconnect with named, for mcp with allProjects"]
+    MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start and doctor with a list and with allProjects, for list and reconnect with named, for mcp and mcp-template with allProjects"]
     P1 --> P2{"error?"}
     P2 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
     P2 -->|"no"| P3["withProject of the environment and the project: a copy without any inherited project, then the flag value when given"]
@@ -2929,6 +2936,7 @@ flowchart TD
     M6 -->|"log"| M12["parseLogArgs of the arguments left: an error is a usageError, else showLog with the project environment"]
     M6 -->|"check"| M15["check with the project environment"]
     M6 -->|"mcp"| M16["continues in: main, mcp"]
+    M6 -->|"mcp-template"| M17["continues in: main, mcp-template"]
     M6 -->|"anything else"| U2["usage error: unknown command: NAME, 2"]
 ```
 
@@ -2981,6 +2989,21 @@ flowchart TD
     A4 -->|"no"| A5["serve on stdin and stdout with the project environment until the input ends, then 0"]
     A4 -->|"yes"| A6["serveAll on stdin and stdout, with the signals of the process, until the input ends, the client is gone or a signal comes: its exit code"]
     A6 --> A7["process.exit with that code: the input may still be open, and after a signal an answer that nobody reads, or a program<br/>that a second signal did not wait for, would keep the process alive. At the end of the input every answer is written already.<br/>main then gives the same code, which only a stand-in process with an exit that returns reaches"]
+```
+
+### main, mcp-template
+
+`mcp-template` reads its project flags as `mcp` does, with the same checks and errors of `takeProject`. It reads no inventory, opens nothing, asks nothing and writes no file. The word of the agent is cleaned with `sanitizeForTerminal` before it is shown.
+
+```mermaid
+flowchart TD
+    T1["mcp-template with the arguments left, and the project and allProjects of takeProject"] --> T2{"the first word is claude or json?"}
+    T2 -->|"no word, or another one"| T3["usageError: no agent given, or unknown agent: WORD cleaned, then use claude or json, 2"]
+    T2 -->|"yes"| T4{"more words?"}
+    T4 -->|"yes"| T5["usageError: unexpected word: WORD cleaned, then use claude or json, 2"]
+    T4 -->|"no"| T6{"which agent?"}
+    T6 -->|"claude"| T7["print the one line of claudeCommand with process.execPath, BIN_PATH, the project and everyProject, 0"]
+    T6 -->|"json"| T8["print mcpConfig of the same words as JSON with an indent of 2, 0"]
 ```
 
 ### runCli
@@ -9656,9 +9679,9 @@ flowchart TD
     E2 -->|"yes"| E4["ensureDir of the root, of root/p, then of root/p/NAME:<br/>each folder on the way gets mode 0700, also one that someone else made, as ensureDir sets the mode of its last folder only"]
     E3 --> J1{"a project, when the session is written?"}
     E4 --> J1
-    J1 -->|"no"| J2["session.json and the session_start entry carry no project field,<br/>mcpConfig with project null: mcp.json and the claude mcp add line end with mcp, as before projects"]
-    J1 -->|"yes"| J3["session.json and the session_start entry carry project NAME after version and event,<br/>mcpConfig with NAME: mcp.json and the claude mcp add line end with mcp --project NAME"]
-    J2 --> J4["claudeCodeLine: the claude mcp add line has the command and args of that config, joined by spaces, see src/agent-md.js.<br/>AGENT.md from agentMdText of the session: its title names the project when the session has one"]
+    J1 -->|"no"| J2["session.json and the session_start entry carry no project field,<br/>mcpConfig with project null: mcp.json ends with mcp, as before projects, and the hint is ksproxy mcp-template claude"]
+    J1 -->|"yes"| J3["session.json and the session_start entry carry project NAME after version and event,<br/>mcpConfig with NAME: mcp.json ends with mcp --project NAME, and the hint ends with --project NAME"]
+    J2 --> J4["connectHint names the project: see src/agent-md.js. ksproxy mcp-template claude then prints the claude mcp add line with the command and args of that config.<br/>AGENT.md from agentMdText of the session: its title names the project when the session has one"]
     J3 --> J4
 ```
 
@@ -10509,7 +10532,7 @@ flowchart TD
     R6 --> R15{"which of them, and stopping?"}
     R15 -->|"none, only with --all-projects"| R16["failed, NOTHING_ANYWHERE on stderr: no line, no listener, no token"]
     R15 -->|"stopping"| R10["wait until every session has ended"]
-    R15 -->|"more than one"| R17["announce claudeCodeLine with everyProject on stdout, once, without a prefix, with a list too"]
+    R15 -->|"more than one"| R17["announce connectHint with everyProject on stdout, once, without a prefix, with a list too: the sessions then print no hint of their own"]
     R15 -->|"one"| R18{"a --listen value, and not stopping?"}
     R17 --> R18
     R16 --> R10

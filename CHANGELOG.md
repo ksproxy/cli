@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`--log-format FORMAT` on `ksproxy start` and `ksproxy log`.** `FORMAT` is a pattern such as `'{time} {status} {name} {duration} {command}'`, or the word `json`. The other fields are `{date}`, `{kind}`, `{project}` and `{target}`; `{{` and `}}` print a brace. A wrong pattern is a usage error (exit code 2) before anything opens. On `start`, `json` prints each log line as one JSON object with `"project"` first, but the other lines stay text. A program should read `ksproxy log --log-format json`, which is the same as `ksproxy log --json`.
+- **`ksproxy mcp-template claude` and `ksproxy mcp-template json`.** They print the command that adds ksproxy to Claude Code (one line, with nothing before or after it), or the `mcpServers` JSON for any other agent. Both take `--project NAME` or `--all-projects`, as `ksproxy mcp` does, and need no inventory and no running session. A path with a space or another sign of the shell is quoted in the `claude` line.
 
 ### Changed
 
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A script that looks for `[shop] ` in the output of `start` no longer finds the log lines;** use `ksproxy log --project shop`.
 - **In the target of a refused call, each space and each sign outside plain ASCII is written as `\uXXXX`**, so that a made-up name cannot pass for a status.
 - **A log line of `ksproxy start` or `ksproxy log` with wide signs, such as Chinese or emoji, is cut so that it stays on one row of the terminal.** A wide sign counts as two places. A line that a target says, a line of `ksproxy doctor` and a JSON line are never cut.
+- **`ksproxy start` no longer prints the MCP config and the `claude mcp add` line.** It ends with `Connect your agent (once): ksproxy mcp-template claude`, with `--project NAME` for a project. When it runs several projects or `--all-projects`, it prints one hint with `--all-projects`, in place of the `Claude Code, one entry for every project:` line, and the projects have no hint of their own. `mcp.json` in the session folder is still written.
 
 ## [0.15.0] - 2026-12-14
 
