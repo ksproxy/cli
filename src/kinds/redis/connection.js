@@ -37,7 +37,8 @@ function stringChecks(checkHost) {
 
 // The string of an entry that takes it from a variable: { uriEnv, tlsNamed } after the rules of the entry. The string
 // names the server, so host and port are refused; userEnv needs passwordEnv, since a password in the string belongs to
-// the user in the string; one variable in two places would show the password as another part.
+// the user in the string; one variable in two places would show the password as another part, also userEnv and
+// passwordEnv.
 function checkUriEnv(entry, where) {
   for (const field of ['host', 'port']) {
     if (entry[field] !== undefined) throw new InventoryError(`${where}: give uriEnv or ${field}, not both`);
@@ -47,6 +48,9 @@ function checkUriEnv(entry, where) {
     if (entry[field] === uriEnv) {
       throw new InventoryError(`${where}: uriEnv: names the same variable as ${field}; the connection string and ${holds} each need a variable of their own`);
     }
+  }
+  if (entry.userEnv !== undefined && entry.userEnv === entry.passwordEnv) {
+    throw new InventoryError(`${where}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
   }
   if (entry.userEnv !== undefined && entry.passwordEnv === undefined) {
     throw new InventoryError(`${where}: userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string`);
@@ -84,7 +88,7 @@ export function redisConnection(target, secrets, checkHost) {
     userEnv = `${name} user`;
     values[userEnv] = read.user;
   }
-  const note = unusedNote(unusedOptions(read, { tls: !target.tlsNamed }));
+  const note = unusedNote(withRediss(unusedOptions(read, { tls: !target.tlsNamed }), read, target));
   const notes = [...(note === null ? [] : [describe(name, note)]), ...(passwordEnv === null ? [describe(name, STRING_TEXTS.noLogin)] : [])];
   return {
     target: {
@@ -100,20 +104,30 @@ export function redisConnection(target, secrets, checkHost) {
   };
 }
 
+// The unused options with rediss first when the entry names "tls": false and the string is rediss://: its TLS is not
+// used, as an option of the string that the entry overrides. rediss is a fixed word, never a part of the string.
+function withRediss(unused, read, target) {
+  return read.scheme === 'rediss' && target.tls === false ? { ...unused, known: ['rediss', ...unused.known] } : unused;
+}
+
 // escapeText as the printed forms that hiddenParts takes.
 const escapedForms = (value) => [escapeText(value)];
 
-// The user of the string that the target sends, as it is and escaped, or none: when the entry has userEnv, or the
-// string cannot be read or has no user. Redis hides the user name, as it hides the value of userEnv.
+// The user of the string that the target sends, as it is and escaped (once when both are the same), or none: when the
+// entry has userEnv, or the string cannot be read or has no user. Redis hides the user name, as it hides the value of
+// userEnv.
 function userForms(target, secrets) {
   if (target.userEnv !== null) return [];
   const read = readConnectionString(secrets[target.uriEnv], REDIS_STRINGS);
-  return read.error !== undefined || read.user === '' ? [] : [read.user, escapeText(read.user)];
+  return read.error !== undefined || read.user === '' ? [] : [...new Set([read.user, escapeText(read.user)])];
 }
 
-// Every text to hide for the string of a target: hiddenParts with escapeText, and the user. Never throws.
+// The texts to hide for the string of a target other than its user: hiddenParts with escapeText. Never throws.
+const secretForms = (target, secrets) => hiddenParts(secrets[target.uriEnv], escapedForms);
+
+// Every text to hide for the string of a target: secretForms, and the user. Never throws.
 function stringForms(target, secrets) {
-  return [...hiddenParts(secrets[target.uriEnv], escapedForms), ...userForms(target, secrets)];
+  return [...secretForms(target, secrets), ...userForms(target, secrets)];
 }
 
 // What the inner kind gets: the filled target, and the secrets with the user and the password of the string and every
@@ -185,6 +199,14 @@ export function withUri(kind, checkHost) {
     hiddenForms(target, secrets) {
       const own = kind.hiddenForms(target, secrets);
       return target.uriEnv === undefined ? own : [...own, ...stringForms(target, secrets)];
+    },
+    // The forms of hiddenForms that are only the user of the string, which start does not count in its warning on
+    // short secrets: the user default of many providers is hidden, but it is no secret that hiding could give away. A
+    // form that is also a form of a secret (a password equal to the user) is left out of this list, so it is counted.
+    userForms(target, secrets) {
+      if (target.uriEnv === undefined) return [];
+      const secret = [...kind.hiddenForms(target, secrets), ...secretForms(target, secrets)];
+      return userForms(target, secrets).filter((form) => !secret.includes(form));
     },
     // The server of a string comes from the secrets, which start gives here; a string that does not make a connection
     // gives its text, so the target is skipped before any tunnel is made.

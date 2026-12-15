@@ -12,6 +12,8 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import { askControl } from '../src/control.js';
 import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
+import { readSecrets } from '../src/start.js';
+import postgres from '../src/kinds/postgres/index.js';
 import { checkKind } from './kind-contract.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import { selfSigned } from './fixtures/self-signed.js';
@@ -85,6 +87,7 @@ test('validate: uriEnv in place of host and port; db may be left out; tls is rem
   fails({ port: 6379 }, `${label}: give uriEnv or port, not both`);
   fails({ userEnv: 'SHOP_CACHE_USER' }, `${label}: userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string`);
   fails({ passwordEnv: 'SHOP_CACHE_URI' }, `${label}: uriEnv: names the same variable as passwordEnv; the connection string and the password each need a variable of their own`);
+  fails({ userEnv: 'SHOP_CACHE_P', passwordEnv: 'SHOP_CACHE_P' }, `${label}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
   fails({ userEnv: 'SHOP_CACHE_URI', passwordEnv: 'P' }, `${label}: uriEnv: names the same variable as userEnv; the connection string and the user name each need a variable of their own`);
   for (const value of ['', 'lower', 'KSPROXY_URI', 5, null]) {
     fails({ uriEnv: value }, `${label}: uriEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`);
@@ -244,6 +247,11 @@ test('TLS: rediss:// or an asking option needs "tls": true; an entry that names 
     // A weaker tls named on purpose wins too.
     assert.equal(made(one({ tls: false }), S(uri)).target.tls, false, uri);
   }
+  // tls false named with rediss://: a plain connection, and the note names rediss as not used; never with tls true.
+  assert.deepEqual(made(one({ tls: false }), S(`rediss://:pw@${HOST}`)).notes, ['SHOP_CACHE_URI: not used: rediss']);
+  assert.deepEqual(made(one({ tls: false }), S(`rediss://:pw@${HOST}?x=1&connect_timeout=5`)).notes, ['SHOP_CACHE_URI: not used: rediss, connect_timeout and 1 more']);
+  assert.deepEqual(made(one({ tls: true }), S(`rediss://:pw@${HOST}`)).notes, []);
+  assert.deepEqual(made(one({ tls: false }), S(`redis://:pw@${HOST}`)).notes, []);
   // Asking for nothing passes without a note: the options were read and met.
   const none = made(one(), S(`redis://:pw@${HOST}?ssl=false&tls=no`));
   assert.deepEqual([none.target.tls, none.notes], [false, []]);
@@ -255,7 +263,7 @@ test('TLS: rediss:// or an asking option needs "tls": true; an entry that names 
 
 test('redisConnection: options that are not used give a note that names the known ones and counts the rest', () => {
   const got = made(one(), S(`${URI}?connect_timeout=5&x-5b2e=1&protocol_version=3`));
-  assert.deepEqual(got.notes, ['SHOP_CACHE_URI: not used: connectTimeout and 2 more']);
+  assert.deepEqual(got.notes, ['SHOP_CACHE_URI: not used: connect_timeout and 2 more']);
   assert.deepEqual(made(one(), S(`redis://${HOST}?x=1`)).notes, ['SHOP_CACHE_URI: not used: 1 option', 'SHOP_CACHE_URI holds no login']);
 });
 
@@ -275,6 +283,30 @@ test('hiddenForms: the password of the string as written, decoded and escaped, t
   // A string that cannot be read, or none, never throws.
   assert.ok(redisKind.hiddenForms(one(), S('redis://u:pw%zz-5b2e@h/0')).includes('pw%zz-5b2e'));
   assert.deepEqual(redisKind.hiddenForms(one(), {}), []);
+});
+
+test('the short check: the user of a string (default) gives no warning, a short password does; the user stays hidden', async () => {
+  const LONG = 'pw-long-enough-5b2e';
+  const lookup = (secrets) => async (name) => ({ value: secrets[name] });
+  const shortOf = async (kind, target, secrets) => (await readSecrets(kind, target, lookup(secrets))).shortForms;
+  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:${LONG}@${HOST}`)), []);
+  assert.ok(redisKind.hiddenForms(one(), S(`redis://default:${LONG}@${HOST}`)).includes('default'), 'the user is hidden all the same');
+  assert.deepEqual(redisKind.userForms(one(), S(`redis://default:${LONG}@${HOST}`)), ['default']);
+  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:q7z@${HOST}`)), ['SHOP_CACHE_URI']);
+  // A password equal to the user is a password: still warned of.
+  assert.deepEqual(redisKind.userForms(one(), S(`redis://default:default@${HOST}`)), []);
+  assert.deepEqual(await shortOf(redisKind, one(), S(`redis://default:default@${HOST}`)), ['SHOP_CACHE_URI']);
+  // An escaped user: both forms are user forms.
+  assert.deepEqual(redisKind.userForms(one(), S(`redis://a%22b:${LONG}@${HOST}`)), ['a"b', 'a\\"b']);
+  // No user of the string: with userEnv, without a user, a target of today, a string that cannot be read.
+  assert.deepEqual(redisKind.userForms(one({ userEnv: 'U', passwordEnv: 'P' }), S(URI, { U: 'u', P: 'p' })), []);
+  assert.deepEqual(redisKind.userForms(one(), S(`redis://:${LONG}@${HOST}`)), []);
+  assert.deepEqual(redisKind.userForms(redisKind.validate({ name: 'c', host: 'h' }, 'redis "c"', {}), {}), []);
+  assert.deepEqual(redisKind.userForms(one(), S('redis://u:pw%zz@h')), []);
+  // postgres shows its user and does not hide it: a short user and a long password give no warning.
+  const pg = validateInventory({ postgres: [{ name: 'shop', uriEnv: 'SHOP_DB_URI', allow: ['select ...'] }] }).postgres[0];
+  assert.deepEqual(await shortOf(postgres, pg, { SHOP_DB_URI: `postgres://ab:${LONG}@${HOST}/shop` }), []);
+  assert.deepEqual(await shortOf(postgres, pg, { SHOP_DB_URI: `postgres://ab:q7z@${HOST}/shop` }), ['SHOP_DB_URI']);
 });
 
 // ---------- open, perform and doctor ----------
@@ -423,7 +455,7 @@ test('start: the string from a variable and from a command reaches the server; n
     await ready(run);
     const err = run.proc.stderr.text;
     assert.match(err, /rds +cache +OPENING +connection string from SHOP_CACHE_URI\n/);
-    assert.match(err, /rds +cache +UP\n[^\n]*rds +cache +WARN +SHOP_CACHE_URI: not used: connectTimeout\n/);
+    assert.match(err, /rds +cache +UP\n[^\n]*rds +cache +WARN +SHOP_CACHE_URI: not used: connect_timeout\n/);
     assert.match(err, /rds +cmd +OPENING +connection string from CMD_CACHE_URI\n/);
     const replies = [];
     const before = echo.commands.length;
@@ -494,6 +526,27 @@ test('start: a reconnect reads the string again, and the new server is used from
   notIn(ownTexts(world, run), ['pw-first-5b2e', 'other_5b2e', 'pw-other-5b2e', String(other.port)]);
 });
 
+test('start: "tls": false with rediss:// uses the plain socket and names rediss as not used; the user default gives no short warning', LIMIT, async () => {
+  const world = await redisWorld({
+    redis: [{
+      name: 'plain', uriEnv: 'SHOP_CACHE_URI', tls: false, allow: ['GET *'],
+    }],
+  }, { SHOP_CACHE_URI: `rediss://default:pw-long-enough-5b2e@127.0.0.1:${plain.port}/1` });
+  const run = launch(world, { redis: ['plain'] });
+  try {
+    await ready(run);
+    const err = run.proc.stderr.text;
+    assert.match(err, /rds +plain +UP\n[^\n]*rds +plain +WARN +SHOP_CACHE_URI: not used: rediss\n/);
+    assert.ok(!/holds a secret/.test(err), err);
+    const before = plain.commands.length;
+    assert.equal((await callTool('redis_command', { target: 'plain', command: 'GET k' }, world.agentEnv)).isError, false);
+    assert.deepEqual(plain.commands.slice(before), [['AUTH', 'default', 'pw-long-enough-5b2e'], ['SELECT', '1'], ['GET', 'k']]);
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+  notIn(ownTexts(world, run), ['pw-long-enough-5b2e']);
+});
+
 test('ksproxy doctor: a target with a string passes, and nothing of the string is on the screen', async () => {
   const world = await redisWorld({ redis: [{ name: 'cache', uriEnv: 'SHOP_CACHE_URI', allow: ['GET *'] }] }, {
     SHOP_CACHE_URI: `redis://${USER}:${ENCODED}@127.0.0.1:${plain.port}/3?connect_timeout=5`,
@@ -502,7 +555,7 @@ test('ksproxy doctor: a target with a string passes, and nothing of the string i
   const code = await main(['doctor', '--redis', 'cache'], world.env, { process: proc });
   assert.equal(code, 0, proc.stdout.text);
   assert.match(proc.stdout.text, /rds +cache +OK/);
-  assert.match(proc.stdout.text, /rds +cache +WARN +SHOP_CACHE_URI: not used: connectTimeout\n/);
+  assert.match(proc.stdout.text, /rds +cache +WARN +SHOP_CACHE_URI: not used: connect_timeout\n/);
   notIn([proc.stdout.text, proc.stderr.text], [USER, PASSWORD, ENCODED, String(plain.port)]);
 });
 
@@ -513,16 +566,18 @@ test('start: a redis target with a string behind a tunnel: the tunnel goes to th
     redis: [
       { name: 'far', uriEnv: 'SHOP_CACHE_URI', allow: ['GET *', 'PING'], tunnel: { host: 'bastion1' } },
       { name: 'strict', uriEnv: 'STRICT_CACHE_URI', allow: ['GET *'], tunnel: { host: 'bastion1' } },
+      { name: 'six', uriEnv: 'SIX_CACHE_URI', allow: ['GET *', 'PING'], tunnel: { host: 'bastion1' } },
     ],
   }, {
     SHOP_CACHE_URI: `redis://:${ENCODED}@${HOST}:${PORT}/2`,
     STRICT_CACHE_URI: `rediss://:p4ss-5b2e@${HOST}/0`,
+    SIX_CACHE_URI: `redis://:${ENCODED}@[2001:db8::5b2e]:7001/5`,
     [key('FAKE_SSH_STREAM_PORT')]: String(s.port),
     [key('HEALTH_MS')]: '600000',
   });
   world.env[key('FAKE_SSH_LOG')] = path.join(world.base, 'ssh.log');
   world.env[key('FAKE_SSH_PID_LOG')] = path.join(world.base, 'pids');
-  const run = launch(world, { redis: ['far', 'strict'] });
+  const run = launch(world, { redis: ['far', 'strict', 'six'] });
   try {
     await ready(run);
     const err = run.proc.stderr.text;
@@ -533,9 +588,14 @@ test('start: a redis target with a string behind a tunnel: the tunnel goes to th
     const reply = await callTool('redis_command', { target: 'far', command: 'GET k' }, world.agentEnv);
     assert.deepEqual(reply, { text: 'exit code: 0\n--- stdout ---\n"value-of-k"', isError: false });
     assert.deepEqual(s.commands.slice(before), [['AUTH', PASSWORD], ['SELECT', '2'], ['GET', 'k']]);
+    // An IPv6 host of the string: the tunnel goes to it in brackets, and the call goes through the tunnel.
+    assert.ok(fs.readFileSync(world.env[key('FAKE_SSH_LOG')], 'utf8').includes('"-W","[2001:db8::5b2e]:7001"'));
+    const six = s.commands.length;
+    assert.equal((await callTool('redis_command', { target: 'six', command: 'GET k' }, world.agentEnv)).isError, false);
+    assert.deepEqual(s.commands.slice(six), [['AUTH', PASSWORD], ['SELECT', '5'], ['GET', 'k']]);
   } finally {
     await stopWith(run);
   }
-  notIn(ownTexts(world, run), [PASSWORD, ENCODED, 'p4ss-5b2e', HOST, String(PORT)]);
+  notIn(ownTexts(world, run), [PASSWORD, ENCODED, 'p4ss-5b2e', HOST, String(PORT), '2001:db8::5b2e', '7001']);
   await noChildLeft(world.env[key('FAKE_SSH_PID_LOG')], 'every ssh to end');
 });

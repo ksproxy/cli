@@ -9700,7 +9700,7 @@ flowchart TD
 flowchart TD
     F1["shortFormSources of kind, target, secrets and the sources to skip: users and the short ones"] --> F2{"the kind has hiddenForms?"}
     F2 -->|"no"| F3["none"]
-    F2 -->|"yes"| F4["the forms of hiddenForms of the target and the secrets that are not empty and have fewer than 8 characters"]
+    F2 -->|"yes"| F4["the forms of hiddenForms of the target and the secrets that are not empty and have fewer than 8 characters,<br/>left out those that userForms of the kind names, when it has it: a user name, hidden but no secret"]
     F4 --> F5{"any?"}
     F5 -->|"no"| F3
     F5 -->|"yes"| F6["each source not skipped: hiddenForms again with its value replaced by STAND_IN, 8 control characters"]
@@ -13520,7 +13520,9 @@ flowchart TD
     U2 -->|"no"| E2["ERROR: uriEnv: must be the name of an environment variable, or a variable the session needs"]
     U2 -->|"yes"| U3{"the same variable as passwordEnv or userEnv?"}
     U3 -->|"yes"| E3["ERROR: uriEnv: names the same variable as FIELD; each needs a variable of its own"]
-    U3 -->|"no"| U4{"userEnv without passwordEnv?"}
+    U3 -->|"no"| U6{"userEnv the same variable as passwordEnv?"}
+    U6 -->|"yes"| E5["ERROR: userEnv: names the same variable as passwordEnv; each needs a variable of its own"]
+    U6 -->|"no"| U4{"userEnv without passwordEnv?"}
     U4 -->|"yes"| E4["ERROR: userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string"]
     U4 -->|"no"| U5["uriEnv, and tlsNamed: whether the entry names tls"]
     U5 --> V4["validate of the kind without uriEnv and with STAND_IN_HOST, so that every other check runs as before"]
@@ -13548,7 +13550,7 @@ flowchart TD
     P3 -->|"yes, and still no password"| E4["ERROR: names a user without a password; add passwordEnv to the target"]
     P3 -->|"yes"| P4["userEnv: the variable and the word user, the user in values under it"]
     P3 -->|"no: none, or an empty one, never sent empty"| N1
-    P4 --> N1["notes: unusedNote of unusedOptions, the TLS options used unless the entry names tls;<br/>then holds no login when there is no password"]
+    P4 --> N1["notes: unusedNote of unusedOptions, the TLS options used unless the entry names tls, and withRediss: rediss first<br/>for a rediss string when the entry names tls false; then holds no login when there is no password"]
     N1 --> N2["OK: the target with the host, the port or 6379, the db of the entry, else of the path, else 0, userEnv and passwordEnv; values; notes"]
 ```
 
@@ -13559,9 +13561,10 @@ flowchart TD
     H1["hiddenForms of a target and its secrets"] --> H2["hiddenForms of the kind: escapeText of each value"]
     H2 --> H3{"uriEnv?"}
     H3 -->|"no"| H4["those, as before"]
-    H3 -->|"yes"| H5["and stringForms: hiddenParts of the string with escapedForms, then userForms"]
+    H3 -->|"yes"| H5["and stringForms: secretForms, which is hiddenParts of the string with escapedForms, then userForms"]
+    G1["userForms of the kind, for the short check of start"] --> G2["none without uriEnv; else userForms of the string,<br/>left out a form that hiddenForms of the kind or secretForms also gives, such as a password equal to the user"]
     F1["userForms of a target and its secrets"] --> F2{"userEnv null, the string read, and a user in it?"}
-    F2 -->|"yes"| F3["the user, and escapeText of it"]
+    F2 -->|"yes"| F3["the user, and escapeText of it, once when both are the same"]
     F2 -->|"no"| F4["none"]
     I1["innerOf of a target, its secrets and checkHost"] --> I2["redisConnection"]
     I2 -->|"error"| I3["the error"]
