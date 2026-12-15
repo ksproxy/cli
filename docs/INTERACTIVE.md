@@ -211,6 +211,7 @@ The check for a terminal is no wall. A program can make a terminal, so an agent 
 - A Ctrl-C during a reconnect ends the wait of the screen with 1. The start goes on with the reconnect, as when `ksproxy reconnect` is killed.
 - A Ctrl-C that you type while a long paste still streams in lets the rest of the paste be read as keys. This holds at the wait for Enter too.
 - A paste that still streams in at the moment the screen steps aside, or a question starts, may be read in part as keys.
+- When a paste never sends its end mark, the screen keeps ignoring what you type, also the Enter at the wait. A Ctrl-C typed alone ends such a paste.
 - One store for the whole screen: its question goes through the terminal of the project that asks. If that project stops or gives up, a project that waited for the same unlock asks its own question. A key that one project unlocked serves every project.
 
 ## Trust and extra CA files
