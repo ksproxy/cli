@@ -56,7 +56,7 @@ const cluster = (w, name, proxyPort, extra = {}) => ({
 });
 const web1 = (who) => ({ name: 'web1', host: `web1.${who}.example`, allow: ['uptime'] });
 const skippedLines = (run) => run.proc.stderr.text.split('\n').filter((line) => /SKIPPED/.test(line))
-  .map((line) => line.replace(/^\S+ /, '').replace(/ +/g, ' '));
+  .map((line) => line.replace(/^\S+ +/, '').replace(/ +/g, ' '));
 const states = (w, project) => JSON.parse(fs.readFileSync(path.join(stateOf(w, project), 'session', 'session.json'), 'utf8'))
   .targets.map((t) => `${t.kind}:${t.name}:${t.state}`);
 const hasProxy = (w, project, name = 'lab') => fs.existsSync(path.join(stateOf(w, project), 's', `kube-${name}.pid`));

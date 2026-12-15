@@ -46,7 +46,7 @@ const web1 = { name: 'web1', host: 'web1.example.com', allow: ['uptime'] };
 const local = (name, cwd) => ({ name, cwd, allow: ['cat *', 'cat deploy/ops-agent.yaml'] });
 const kafka = (w) => ({ name: 'events', bootstrap: 'kafka1.example:9093', clientConfig: w.clientFile, allow: ['topics --list'] });
 const skippedLines = (run) => run.proc.stderr.text.split('\n').filter((line) => /SKIPPED/.test(line))
-  .map((line) => line.replace(/^\S+ /, '').replace(/ +/g, ' '));
+  .map((line) => line.replace(/^\S+ +/, '').replace(/ +/g, ' '));
 
 async function check(w, args) {
   const proc = fakeProcess();

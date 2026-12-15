@@ -426,8 +426,8 @@ for (const stop of [false, true]) {
       proc.emit('SIGINT');
     }
     assert.equal(await run.done, 0);
-    assert.match(proc.stderr.text, /^\[shop\] .*CLOSING +Ctrl-C$/m);
-    assert.doesNotMatch(proc.stderr.text, /^\[ops\] .*CLOSING/m);
+    assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +Ctrl-C$/m);
+    assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}ops +CLOSING/);
   });
 }
 

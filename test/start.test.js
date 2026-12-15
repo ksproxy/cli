@@ -170,8 +170,8 @@ test('start --all opens the targets, serves the session and shuts down cleanly',
     assert.ok(run.out.stdout.includes('Session folder:'));
     assert.ok(run.out.stdout.includes('"ksproxy"'));
     assert.ok(run.out.stdout.includes('claude mcp add ksproxy --'));
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d ssh {2}web1 {7}UP$/m);
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d kube lab {8}UP$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}kube {2}lab {9}UP$/m);
 
     const session = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
     assert.equal(session.pid, run.child.pid);
@@ -198,12 +198,12 @@ test('start --all opens the targets, serves the session and shuts down cleanly',
     const called = await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, s.env);
     assert.equal(called.isError, false);
     await waitFor(() => run.out.stdout.includes('uptime'), 10000, 'the audit line');
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d ssh {2}web1 {7}ok {7}\d\.\ds {3}uptime$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {10}\d\.\ds {2}uptime$/m);
 
     const refused = await callTool('kubectl', { cluster: 'lab', args: ['get', 'secrets'] }, s.env);
     assert.equal(refused.isError, true);
     await waitFor(() => run.out.stdout.includes('DENIED'), 10000, 'the refused audit line');
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d kube lab {8}DENIED {10}get secrets {2}\[secret resource\]$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}kube {2}lab {9}DENIED {12}get secrets {2}\[secret resource\]$/m);
 
     const second = launch(['--all'], s.env);
     const secondResult = await finished(second);
@@ -218,8 +218,8 @@ test('start --all opens the targets, serves the session and shuts down cleanly',
     for (const socket of s.sockets) assert.ok(!fs.existsSync(socket), socket);
     assert.equal(await portListening(s.proxyPort), false);
     assert.ok(fs.existsSync(s.auditLog));
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d -- {3}session {4}CLOSING {9}Ctrl-C$/m);
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d -- {3}session {4}CLOSED {10}2 calls: 1 ok, 0 failed, 1 denied$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSING {11}Ctrl-C$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSED {12}2 calls: 1 ok, 0 failed, 1 denied$/m);
   } finally {
     await stop(run);
   }
@@ -233,8 +233,8 @@ test('SIGTERM shuts down the same way', async () => {
     run.child.kill('SIGTERM');
     const result = await finished(run, 10000);
     assert.equal(result.code, 0);
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d -- {3}session {4}CLOSING {9}terminated$/m);
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d -- {3}session {4}CLOSED {10}0 calls: 0 ok, 0 failed, 0 denied$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSING {11}terminated$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSED {12}0 calls: 0 ok, 0 failed, 0 denied$/m);
     assert.ok(!fs.existsSync(path.join(s.sessionDir, 'session.json')));
     for (const socket of s.sockets) assert.ok(!fs.existsSync(socket), socket);
     assert.equal(await portListening(s.proxyPort), false);
@@ -317,7 +317,7 @@ test('start --ssh web1 exits 1 when nothing could be opened', async () => {
     const result = await finished(run);
     assert.equal(result.code, 1);
     assert.ok(run.out.stderr.includes('nothing could be opened'));
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d ssh {2}web1 {7}SKIPPED {9}ssh exited with code 255$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}SKIPPED {11}ssh exited with code 255$/m);
     assert.ok(!fs.existsSync(path.join(s.sessionDir, 'session.json')));
   } finally {
     await stop(run);
@@ -374,7 +374,7 @@ test('SIGHUP shuts down the same way', async () => {
     run.child.kill('SIGHUP');
     const result = await finished(run, 10000);
     assert.equal(result.code, 0);
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d -- {3}session {4}CLOSING {9}terminal closed$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSING {11}terminal closed$/m);
     assert.ok(!fs.existsSync(path.join(s.sessionDir, 'session.json')));
     for (const socket of s.sockets) assert.ok(!fs.existsSync(socket), socket);
     assert.equal(await portListening(s.proxyPort), false);
@@ -433,7 +433,7 @@ test('a write error on stdout shuts start down and cleans up', async () => {
     assert.equal(called.isError, false);
     const result = await finished(run, 10000);
     assert.equal(result.signal, null);
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d -- {3}session {4}CLOSING {9}output closed$/m);
+    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSING {11}output closed$/m);
     const logged = fs.readFileSync(s.auditLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.equal(logged.find((e) => e.event === 'session_closing').message, 'output closed');
     assert.equal(logged[logged.length - 1].event, 'session_end');
@@ -501,16 +501,16 @@ test('one session prints the standard lines, reports DOWN and UP, and closes wit
   const run = launch(['--all'], s.env);
   try {
     await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
-    const ready = new RegExp(`^\\d\\d:\\d\\d:\\d\\d -- {3}session {4}READY {11}2 targets, pid ${run.child.pid}$`, 'm');
+    const ready = new RegExp(`^\\d\\d:\\d\\d:\\d\\d {2}-- {4}session {5}READY {13}2 targets, pid ${run.child.pid}$`, 'm');
     assert.match(run.out.stdout, ready);
     assert.ok(run.out.stdout.startsWith('Session folder: '));
     assert.ok(run.out.stdout.indexOf('Leave this running') < run.out.stdout.search(ready));
 
     const opening = [
-      /^\d\d:\d\d:\d\d ssh {2}web1 {7}OPENING {9}web1.example.com$/m,
-      /^\d\d:\d\d:\d\d ssh {2}web1 {7}UP$/m,
-      /^\d\d:\d\d:\d\d kube lab {8}OPENING {9}port \d+$/m,
-      /^\d\d:\d\d:\d\d kube lab {8}UP$/m,
+      /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}OPENING {11}web1.example.com$/m,
+      /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/m,
+      /^\d\d:\d\d:\d\d {2}kube {2}lab {9}OPENING {11}port \d+$/m,
+      /^\d\d:\d\d:\d\d {2}kube {2}lab {9}UP$/m,
     ].map((re) => run.out.stderr.search(re));
     assert.ok(opening.every((i) => i >= 0), JSON.stringify(opening));
     assert.deepEqual([...opening].sort((a, b) => a - b), opening);
@@ -522,18 +522,18 @@ test('one session prints the standard lines, reports DOWN and UP, and closes wit
     assert.equal(denied.isError, true);
     await callTool('list_targets', {}, s.env);
     await waitFor(() => run.out.stdout.includes('LIST'), 10000, 'the list line');
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d ssh {2}web1 {7}ok {7}\d\.\ds {3}uptime$/m);
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d ssh {2}web1 {7}DENIED {10}id {2}\[not on allowlist\]$/m);
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d -- {3}agent {6}LIST {12}list_targets$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {10}\d\.\ds {2}uptime$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}DENIED {12}id {2}\[not on allowlist\]$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}-- {4}agent {7}LIST {14}list_targets$/m);
     const deniedLine = run.out.stdout.split('\n').find((l) => l.includes('DENIED'));
     assert.ok(!deniedLine.includes('uptime'));
     assert.ok(!deniedLine.includes('Allowed'));
     assert.ok(!/\u001b/.test(run.out.stdout + run.out.stderr), 'no colour when not a terminal');
 
     fs.rmSync(s.sockets[0]);
-    await waitFor(() => /ssh {2}web1 {7}DOWN {12}connection lost$/m.test(run.out.stderr), 10000, 'the DOWN line');
+    await waitFor(() => /ssh {3}web1 {8}DOWN {14}connection lost$/m.test(run.out.stderr), 10000, 'the DOWN line');
     fs.writeFileSync(s.sockets[0], '');
-    await waitFor(() => /ssh {2}web1 {7}UP {14}connection is back$/m.test(run.out.stderr), 10000, 'the UP line');
+    await waitFor(() => /ssh {3}web1 {8}UP {16}connection is back$/m.test(run.out.stderr), 10000, 'the UP line');
     assert.equal((run.out.stderr.match(/DOWN/g) ?? []).length, 1, 'one DOWN only');
 
     run.child.kill('SIGINT');
@@ -541,8 +541,8 @@ test('one session prints the standard lines, reports DOWN and UP, and closes wit
     assert.equal(result.code, 0);
 
     const lines = run.out.stderr.trimEnd().split('\n');
-    assert.match(lines[lines.length - 2], /^\d\d:\d\d:\d\d -- {3}session {4}CLOSING {9}Ctrl-C$/);
-    assert.match(lines[lines.length - 1], /^\d\d:\d\d:\d\d -- {3}session {4}CLOSED {10}2 calls: 1 ok, 0 failed, 1 denied$/);
+    assert.match(lines[lines.length - 2], /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSING {11}Ctrl-C$/);
+    assert.match(lines[lines.length - 1], /^\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSED {12}2 calls: 1 ok, 0 failed, 1 denied$/);
     assert.ok(!run.out.stdout.includes('CLOSING'));
     // The call_start of the allowed call is neither printed nor counted: its end line follows.
     assert.ok(!`${run.out.stdout}${run.out.stderr}`.includes('STARTED'));
@@ -585,11 +585,11 @@ test('--verbose adds the rule and sizes, and failed calls are counted as failed'
     await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, s.env);
     await callTool('ssh_exec', { server: 'web1', command: 'fail' }, s.env);
     await waitFor(() => run.out.stdout.includes('exit 3'), 10000, 'the failed call');
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d ssh {2}web1 {7}ok {7}\d\.\ds {3}uptime {2}\(rule: uptime, out \d+B, err 0B\)$/m);
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d ssh {2}web1 {7}exit 3 {3}\d\.\ds {3}fail {2}\(rule: fail, out 0B, err 5B\)$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {10}\d\.\ds {2}uptime {2}\(rule: uptime, out \d+B, err 0B\)$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}exit 3 {6}\d\.\ds {2}fail {2}\(rule: fail, out 0B, err 5B\)$/m);
     run.child.kill('SIGINT');
     assert.equal((await finished(run, 10000)).code, 0);
-    assert.match(run.out.stderr, /CLOSED {10}2 calls: 1 ok, 1 failed, 0 denied$/m);
+    assert.match(run.out.stderr, /CLOSED {12}2 calls: 1 ok, 1 failed, 0 denied$/m);
   } finally {
     await stop(run);
   }
@@ -619,11 +619,11 @@ test('a timed-out call prints TIMEOUT and an unreachable program prints ERROR, b
     await callTool('ssh_exec', { server: 'web1', command: 'slow', timeout_seconds: 1 }, s.env);
     await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, { ...s.env, KSPROXY_SSH: path.join(s.base, 'no-such-ssh') });
     await waitFor(() => run.out.stdout.includes('ERROR'), 10000, 'the ERROR line');
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d ssh {2}web1 {7}TIMEOUT {2}1\.\ds {3}slow$/m);
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d ssh {2}web1 {7}ERROR {4}0\.\ds {3}uptime$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}TIMEOUT {5}1\.\ds {2}slow$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ERROR {7}0\.\ds {2}uptime$/m);
     run.child.kill('SIGINT');
     assert.equal((await finished(run, 10000)).code, 0);
-    assert.match(run.out.stderr, /CLOSED {10}2 calls: 0 ok, 2 failed, 0 denied$/m);
+    assert.match(run.out.stderr, /CLOSED {12}2 calls: 0 ok, 2 failed, 0 denied$/m);
   } finally {
     await stop(run);
   }
@@ -631,8 +631,8 @@ test('a timed-out call prints TIMEOUT and an unreachable program prints ERROR, b
 
 test('kube states that are not up are reported as WARN lines, an empty allowlist too', async () => {
   const expected = [
-    ['401', /^\d\d:\d\d:\d\d kube lab {8}WARN {12}token rejected by the cluster$/m],
-    ['500', /^\d\d:\d\d:\d\d kube lab {8}WARN {12}cluster did not answer, see kube-lab\.log$/m],
+    ['401', /^\d\d:\d\d:\d\d {2}kube {2}lab {9}WARN {14}token rejected by the cluster$/m],
+    ['500', /^\d\d:\d\d:\d\d {2}kube {2}lab {9}WARN {14}cluster did not answer, see kube-lab\.log$/m],
   ];
   for (const [status, pattern] of expected) {
     const s = await setup({ KSPROXY_FAKE_KUBECTL_STATUS: status });
@@ -641,8 +641,8 @@ test('kube states that are not up are reported as WARN lines, an empty allowlist
     try {
       await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
       assert.match(run.out.stderr, pattern);
-      assert.match(run.out.stderr, /^\d\d:\d\d:\d\d kube lab {8}WARN {12}allowlist is empty, every command will be refused$/m);
-      assert.ok(!/kube lab {8}UP$/m.test(run.out.stderr));
+      assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}kube {2}lab {9}WARN {14}allowlist is empty, every command will be refused$/m);
+      assert.ok(!/kube {2}lab {9}UP$/m.test(run.out.stderr));
       assert.equal(auditEntries(s.auditLog).find((e) => e.event === 'session_start').targets[0].state, status === '401' ? 'auth' : 'fail');
       run.child.kill('SIGINT');
       assert.equal((await finished(run, 10000)).code, 0);
@@ -658,7 +658,7 @@ test('an ssh target with an empty allowlist warns before it opens', async () => 
   const run = launch(['--ssh', 'web1'], s.env);
   try {
     await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
-    const warn = run.out.stderr.search(/^\d\d:\d\d:\d\d ssh {2}web1 {7}WARN {12}allowlist is empty, every command will be refused$/m);
+    const warn = run.out.stderr.search(/^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}WARN {14}allowlist is empty, every command will be refused$/m);
     const opening = run.out.stderr.search(/OPENING/);
     assert.ok(warn >= 0 && warn < opening);
     run.child.kill('SIGINT');

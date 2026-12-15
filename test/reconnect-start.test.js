@@ -288,7 +288,7 @@ test('reconnect: the target is closed and opened again, one result line, and the
     ['target_up', 'agn', 'a1', undefined],
   ]);
   const said = run.proc.stderr.text.slice(errBefore);
-  assert.match(said, new RegExp(`^\\d\\d:\\d\\d:\\d\\d agn +a1 +REOPEN +${C12}\n[^\n]*agn +a1 +OPENING +a live object\n[^\n]*agn +a1 +UP\n$`));
+  assert.match(said, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  agn +a1 +REOPEN +${C12}\n[^\n]*agn +a1 +OPENING +a live object\n[^\n]*agn +a1 +UP\n$`));
   // The record: the same session, a1 made again from the new entry.
   assert.deepEqual(sessionOf(w), before);
   assert.equal(inode(w, 'ssh_config'), sshNode, 'only the files of the kind of the target are written again');

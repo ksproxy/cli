@@ -19,8 +19,12 @@ KINDS.push(live);
 after(() => cleanupAll());
 beforeEach(() => resetControl());
 
-// A said line: the time, the kind column, the target column of 10, the empty status and duration columns, then the text.
+// A said line of formatSaidLine, as doctor prints it: the time, the kind column, the target column of 10, the empty
+// status and duration columns, then the text.
 const saidLine = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d live ${target} {${27 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
+// A said line of start, in the default format of src/log-format.js: the name column 10 wide here, as no chosen name is
+// longer, two spaces between the columns.
+const startSaid = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d  live  ${target} {${30 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
 
 // The default inventory of makeWorld, ssh web1, with the live targets given.
 async function liveWorld(targets, extraEnv = {}) {
@@ -210,14 +214,14 @@ test('ctx.signal ends an open that waits when Ctrl-C arrives, and ctx.say writes
   const run = launch(world, { all: true }, { process: proc });
   await waitFor(() => control.holding.includes('h1'), 20000, 'the open to wait');
   const cleaned = `the server says: ${'word '.repeat(30)}\\u001b[31mred\\u001b[0m end`;
-  assert.match(proc.stderr.text, saidLine('h1', cleaned));
+  assert.match(proc.stderr.text, startSaid('h1', cleaned));
   assert.ok(!proc.stderr.text.includes('\u001b'), 'no control character reaches the terminal');
-  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d live h1 +OPENING +a live object$/m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}live {2}h1 +OPENING +a live object$/m);
   for (const line of proc.stderr.text.split('\n').filter((l) => !l.includes('the server says'))) assert.ok(line.length <= 60, line);
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   assert.deepEqual(control.aborted, ['h1']);
-  assert.match(proc.stderr.text, /live h1 +SKIPPED +stopped\n/);
+  assert.match(proc.stderr.text, /live {2}h1 +SKIPPED +stopped\n/);
   assert.match(proc.stderr.text, /CLOSING +Ctrl-C\n/);
   const audit = fs.readFileSync(world.auditLog, 'utf8');
   assert.ok(!audit.includes('the server says'), 'a said line is never in the audit log');
@@ -229,7 +233,7 @@ test('a kind that keeps ctx.say speaks later, from a probe: on stderr, never in 
   const run = launch(world, { all: true });
   await ready(run);
   control.probeSay = 'the live object says later';
-  await waitFor(() => /live l1 {25}the live object says later 1$/m.test(run.proc.stderr.text), 20000, 'a later said line');
+  await waitFor(() => /live {2}l1 {28}the live object says later 1$/m.test(run.proc.stderr.text), 20000, 'a later said line');
   control.probeSay = null;
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);

@@ -163,7 +163,7 @@ const recordOf = (w, name) => sessionOf(w).targets.find((t) => t.name === name);
 const auditOf = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
 // The lines that start wrote to stderr from offset on, without the time.
 const linesFrom = (run, offset) => run.proc.stderr.text.slice(offset).split('\n').filter(Boolean)
-  .map((line) => line.replace(/^\d\d:\d\d:\d\d /, '').replace(/ +/g, ' '));
+  .map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
 // The lines of one reconnect of name in the terminal of start: REOPEN, OPENING, the result, then what follows it.
 const reopened = (name, ...rest) => [`agn ${name} REOPEN ${C12}`, `agn ${name} OPENING a live object`, `agn ${name} UP`, ...rest];
 const nonceOf = (name) => againControl.opened.filter((o) => o.name === name).at(-1).nonce;

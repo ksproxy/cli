@@ -14,6 +14,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -55,6 +56,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -95,6 +97,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -135,6 +138,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -175,6 +179,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -215,6 +220,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -255,6 +261,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -295,6 +302,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -335,6 +343,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -562,6 +571,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -602,6 +612,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -642,6 +653,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -780,6 +792,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -820,6 +833,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
@@ -860,6 +874,7 @@ Commands:
   start ... --all-projects                  run every project in one start
   start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]
                                             serve its projects over HTTP on the local network
+  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind

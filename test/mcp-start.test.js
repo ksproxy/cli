@@ -87,7 +87,7 @@ test('a full call through start in each era: the tools exported, the call audite
   const err = run.proc.stderr.text;
   const opening = err.split('\n').find((line) => /mcp +jm +OPENING /.test(line));
   assert.equal(opening.replace(/^.* OPENING +/, ''), `${shownCommand(modern, 120)}, 1 variable`);
-  assert.match(err, /mcp +jm {25}3 tools listed, 2 exported\n.*mcp +jm +UP/s);
+  assert.match(err, /mcp +jm {28}3 tools listed, 2 exported\n.*mcp +jm +UP/s);
   assert.match(err, /mcp +jl +WARN +allow\[1\]: the MCP server does not list the tool missing\n/);
 
   assert.deepEqual(await call(world, 'jm', 'get_issue', { issue_key: 'SHOP-1' }), {
@@ -158,7 +158,7 @@ test('a remote server through start in each era: the token sent in a header only
     const run = start(world);
     await ready(run);
     assert.match(run.proc.stderr.text, /mcp +rm +OPENING +http:\/\/127\.0\.0\.1:\d+\/mcp, token from MCP_TEST_TOKEN\n/);
-    assert.match(run.proc.stderr.text, /mcp +rl {25}3 tools listed, 1 exported\n/);
+    assert.match(run.proc.stderr.text, /mcp +rl {28}3 tools listed, 1 exported\n/);
     for (const name of ['rm', 'rl']) {
       assert.deepEqual(await call(world, name, 'get_issue', { issue_key: 'SHOP-1' }), {
         text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -347,7 +347,7 @@ test('mcp-tools.json with 500 tools: at most 200 a target, the rule order, safe 
     assert.equal(definition.inputSchema.properties.key.description, 'k');
   }
   assert.ok(!file.includes(SECRET));
-  assert.match(run.proc.stderr.text, /mcp +big {24}500 tools listed, 200 exported\n/);
+  assert.match(run.proc.stderr.text, /mcp +big {27}500 tools listed, 200 exported\n/);
   assert.match(run.proc.stderr.text, /mcp +big +WARN +60 more tools that the rules name are not exported: a target exports at most 200\n/);
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
@@ -394,8 +394,8 @@ test('a hostile server never stops start or another target, and its secret reach
     text: 'exit code: 1\n--- stderr ---\nthe MCP server stopped (exit 5)', isError: true,
   });
   await waitFor(() => /mcp +bad +DOWN +the MCP server stopped \(exit 5\)\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
-  assert.match(run.proc.stderr.text, /mcp +bad {24}the MCP server stopped \(exit 5\); the target is down\n/);
-  assert.match(run.proc.stderr.text, /mcp +bad {24}stderr: noise noise .*\n/);
+  assert.match(run.proc.stderr.text, /mcp +bad {27}the MCP server stopped \(exit 5\); the target is down\n/);
+  assert.match(run.proc.stderr.text, /mcp +bad {27}stderr: noise noise .*\n/);
   assert.match(run.proc.stderr.text, /stderr: \[hidden\]\n/);
   assert.deepEqual(await call(world, 'good', 'get_issue', { issue_key: 'A-1' }), fine);
   assert.deepEqual(await call(world, 'bad', 'get_issue', { issue_key: 'A-1' }), {
@@ -497,7 +497,7 @@ test('block through start and check: a blocked call is refused and never sent, a
   const run = start(world);
   await ready(run);
   assert.match(run.proc.stderr.text, /mcp +jm +WARN +allow\[1\]: this rule never allows anything: block\[0\] blocks every call it matches\n/);
-  assert.match(run.proc.stderr.text, /mcp +jm {25}3 tools listed, 2 exported\n/);
+  assert.match(run.proc.stderr.text, /mcp +jm {28}3 tools listed, 2 exported\n/);
   assert.deepEqual(await call(world, 'jm', 'delete_issue', { issue_key: 'SHOP-1' }), {
     text: 'REFUSED (mcp jm): blocked for this target by the rule block[0]: delete_issue', isError: true,
   });

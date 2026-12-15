@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { start, startFollower as realStartFollower } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import { readAuditEntries } from '../src/audit.js';
+import { parseLogFormat } from '../src/log-format.js';
 import { writeSession } from '../src/session.js';
 import {
   alive, cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
@@ -28,10 +29,10 @@ test('a full session: opens ssh, a tunnelled cluster and writes the session fold
   assert.equal(config.mcpServers.ksproxy.args[2], 'mcp');
 
   const err = run.proc.stderr.text;
-  assert.match(err, /ssh {2}web1 +OPENING +web1\.example\.com/);
-  assert.match(err, /ssh {2}web1 +UP/);
-  assert.match(err, /kube lab +OPENING +port \d+/);
-  assert.match(err, /kube lab +UP/);
+  assert.match(err, /ssh {3}web1 +OPENING +web1\.example\.com/);
+  assert.match(err, /ssh {3}web1 +UP/);
+  assert.match(err, /kube {2}lab +OPENING +port \d+/);
+  assert.match(err, /kube {2}lab +UP/);
 
   for (const name of ['session.json', 'ssh_config', 'kubeconfig', 'AGENT.md', 'mcp.json']) {
     assert.ok(fs.existsSync(path.join(world.sessionDir, name)), name);
@@ -52,7 +53,7 @@ test('a full session: opens ssh, a tunnelled cluster and writes the session fold
   assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'rm x' }, world.env)).isError, true);
   await waitFor(() => /DENIED/.test(run.proc.stdout.text) && /exit 3/.test(run.proc.stdout.text), 10000, 'the call lines');
   assert.match(run.proc.stdout.text, /LIST +list_targets/);
-  assert.match(run.proc.stdout.text, /ssh {2}web1 +ok .*uptime/);
+  assert.match(run.proc.stdout.text, /ssh {3}web1 +ok .*uptime/);
 
   assert.equal(await stopWith(run), 0);
   assert.match(run.proc.stderr.text, /CLOSING +Ctrl-C/);
@@ -168,8 +169,8 @@ test('on a terminal the kind and the targets are asked for, and the answers deci
     { key: 'kubernetes', label: 'kubernetes', hint: '1 cluster(s)' },
   ]);
   assert.deepEqual(asked[1].items, [{ label: 'lab', hint: `${world.kubeconfig} — lab cluster` }]);
-  assert.match(proc.stderr.text, /kube lab +UP/);
-  assert.ok(!/ssh {2}web/.test(proc.stderr.text));
+  assert.match(proc.stderr.text, /kube {2}lab +UP/);
+  assert.ok(!/ssh {3}web/.test(proc.stderr.text));
   assert.equal(await stopWith(run), 0);
 });
 
@@ -197,8 +198,8 @@ test('on a terminal the ssh choices show the host, with the description when the
     { label: 'web1', hint: 'web1.example.com — web box' },
     { label: 'web2', hint: 'web2.example.com' },
   ]);
-  assert.match(proc.stderr.text, /ssh {2}web2 +UP/);
-  assert.ok(!/ssh {2}web1 /.test(proc.stderr.text));
+  assert.match(proc.stderr.text, /ssh {3}web2 +UP/);
+  assert.ok(!/ssh {3}web1 /.test(proc.stderr.text));
   assert.equal(await stopWith(run), 0);
 });
 
@@ -226,7 +227,7 @@ test('with the real selector on a fake terminal, keys pick the target that opens
   stdin.write(' ');
   stdin.write('\r');
   await ready(run);
-  assert.match(proc.stderr.text, /ssh {2}web1 +UP/);
+  assert.match(proc.stderr.text, /ssh {3}web1 +UP/);
   assert.equal(await stopWith(run), 0);
 });
 
@@ -272,7 +273,7 @@ test('when every target fails to open nothing could be opened is reported and st
   const world = await makeWorld({ extraEnv: { KSPROXY_FAKE_SSH_FAIL_HOST: 'web1.example.com' } });
   const run = launch(world, { all: true });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /ssh {2}web1 +SKIPPED +ssh exited with code 255/);
+  assert.match(run.proc.stderr.text, /ssh {3}web1 +SKIPPED +ssh exited with code 255/);
   assert.match(run.proc.stderr.text, /nothing could be opened/);
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
 });
@@ -282,8 +283,8 @@ test('a cluster that cannot be opened is skipped while the ssh target stays up',
   fs.rmSync(world.kubeconfig);
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /kube lab +SKIPPED +kubeconfig not found/);
-  assert.match(run.proc.stderr.text, /ssh {2}web1 +UP/);
+  assert.match(run.proc.stderr.text, /kube {2}lab +SKIPPED +kubeconfig not found/);
+  assert.match(run.proc.stderr.text, /ssh {3}web1 +UP/);
   assert.equal(await stopWith(run), 0);
 });
 
@@ -294,8 +295,8 @@ test('a target with an empty allowlist is announced with a warning before it ope
   });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /ssh {2}web1 +WARN +allowlist is empty, every command will be refused/);
-  assert.match(run.proc.stderr.text, /kube lab +WARN +allowlist is empty, every command will be refused/);
+  assert.match(run.proc.stderr.text, /ssh {3}web1 +WARN +allowlist is empty, every command will be refused/);
+  assert.match(run.proc.stderr.text, /kube {2}lab +WARN +allowlist is empty, every command will be refused/);
   assert.equal(await stopWith(run), 0);
 });
 
@@ -309,7 +310,7 @@ test('a stop requested right after a target came up skips the targets that were 
   });
   const proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/ssh {2}web1 +UP/.test(text)) proc.emit('SIGINT');
+    if (/ssh {3}web1 +UP/.test(text)) proc.emit('SIGINT');
   };
   const run = launch(world, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
@@ -329,7 +330,7 @@ test('a stop requested while an ssh target is opening closes that connection aga
   };
   const run = launch(world, { all: true }, { process: proc });
   assert.equal(await run.done, 0);
-  assert.ok(!/ssh {2}web1 +UP/.test(proc.stderr.text));
+  assert.ok(!/ssh {3}web1 +UP/.test(proc.stderr.text));
   assert.match(proc.stderr.text, /CLOSING +Ctrl-C/);
   assert.equal(fs.existsSync(path.join(world.socketDir, 'ssh-web1')), false);
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
@@ -343,7 +344,7 @@ test('a stop requested while a cluster is opening closes the proxy again, even w
   };
   const run = launch(world, { all: true }, { process: proc, limits: { kubeCloseMs: 1 } });
   assert.equal(await run.done, 0);
-  assert.ok(!/kube lab +UP/.test(proc.stderr.text));
+  assert.ok(!/kube {2}lab +UP/.test(proc.stderr.text));
   const pidFile = path.join(world.socketDir, 'kube-lab.pid');
   await waitFor(() => !fs.existsSync(pidFile), 10000, 'the pid file to go');
   assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
@@ -385,6 +386,60 @@ test('an unhandled rejection with a plain value is reported as it is', async () 
   assert.match(run.proc.stderr.text, /CLOSING +error: plain value/);
 });
 
+test('a crash while the picker is open prints CLOSING and CLOSED through the printer, with the smallest widths, cleans up and exits 1', async () => {
+  for (const [logFormat, closing, closed] of [
+    [undefined, 'TIME  --    session     CLOSING           error: boom', 'TIME  --    session     CLOSED            0 calls: 0 ok, 0 failed, 0 denied'],
+    [parseLogFormat('{target} {status} {command}').format, 'session CLOSING  error: boom', 'session CLOSED   0 calls: 0 ok, 0 failed, 0 denied'],
+    [parseLogFormat('json').format, '{"project":"default","ts":"TS","event":"session_closing","message":"error: boom"}',
+      '{"project":"default","ts":"TS","event":"session_end","ok":0,"failed":0,"denied":0,"message":"0 calls: 0 ok, 0 failed, 0 denied"}'],
+  ]) {
+    const world = await makeWorld({ local: [{}] });
+    let asked = 0;
+    // The picker of the kinds is asked, and never answers.
+    const run = launch(world, { logFormat }, {
+      process: fakeProcess({ stdin: { isTTY: true } }),
+      checkbox: () => {
+        asked += 1;
+        return new Promise(() => {});
+      },
+    });
+    await waitFor(() => asked === 1, 10000, 'the picker');
+    run.proc.emit('uncaughtException', new Error('boom'));
+    assert.equal(await run.done, 1);
+    const lines = run.proc.stderr.text.split('\n').filter(Boolean)
+      .map((line) => line.replace(/^\d\d:\d\d:\d\d/, 'TIME').replace(/"ts":"[^"]*"/, '"ts":"TS"'));
+    assert.deepEqual(lines, [closing, closed]);
+    assert.equal(run.proc.stdout.text, '');
+    assert.equal(asked, 1);
+    assert.equal(listenerTotal(run.proc), 0);
+    assert.equal(fs.existsSync(path.join(world.sessionDir, 'session.json')), false);
+    assert.equal(fs.existsSync(world.auditLog), false, 'no target was chosen, so there is no log yet');
+  }
+});
+
+test('one project: each log line is cut at the width of its stream, read again for each line', async () => {
+  const world = await makeWorld({ extraEnv: { NO_COLOR: '1' } });
+  const proc = fakeProcess();
+  proc.stdout.isTTY = true;
+  proc.stdout.columns = 50;
+  const run = launch(world, { all: true }, { process: proc });
+  await ready(run);
+  const calls = () => proc.stdout.text.split('\n').filter((line) => / ssh {3}web1 /.test(line));
+  assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'cat abcdefghij' }, world.env)).isError, false);
+  await waitFor(() => calls().length === 1, 10000, 'the first call line');
+  proc.stdout.columns = 80;
+  assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'cat abcdefghij' }, world.env)).isError, false);
+  await waitFor(() => calls().length === 2, 10000, 'the second call line');
+  assert.equal(await stopWith(run), 0);
+  const [narrow, wide] = calls();
+  assert.equal(narrow.length, 50);
+  assert.match(narrow, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat…$/);
+  assert.match(wide, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {9,10}\d+\.\ds {2}cat abcdefghij$/);
+  // The READY line came while the stream was 50 wide, and the stderr, which is no terminal, is cut at 240.
+  assert.match(proc.stdout.text, /^\d\d:\d\d:\d\d {2}-- {4}session {5}READY {13}1 t…$/m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}OPENING {11}web1\.example\.com$/m);
+});
+
 test('a fatal error while a target is still opening waits for the open to finish and then exits 1', async () => {
   const world = await makeWorld({ extraEnv: { KSPROXY_FAKE_SSH_CHECK_MS: '300' } });
   const log = path.join(world.base, 'ssh.log');
@@ -422,7 +477,7 @@ test('a failure while writing the session folder is reported, and clean-up still
   const world = await makeWorld();
   const proc = fakeProcess();
   proc.stderr.onWrite = (text) => {
-    if (/ssh {2}web1 +UP/.test(text)) fs.chmodSync(world.sessionDir, 0o500);
+    if (/ssh {3}web1 +UP/.test(text)) fs.chmodSync(world.sessionDir, 0o500);
   };
   const run = launch(world, { all: true }, { process: proc });
   try {
@@ -511,7 +566,7 @@ test('an audit log that cannot be written does not stop the session', async () =
   fs.mkdirSync(world.auditLog, { recursive: true });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, /ssh {2}web1 +UP/);
+  assert.match(run.proc.stderr.text, /ssh {3}web1 +UP/);
   assert.ok(fs.existsSync(path.join(world.sessionDir, 'session.json')));
   assert.equal(await stopWith(run), 0);
   assert.match(run.proc.stderr.text, /CLOSED/);
@@ -540,13 +595,13 @@ test('health checks report a lost and a recovered connection for ssh and for a c
       `${name} ${state}`,
     );
   };
-  await step('web1', 'down', /ssh {2}web1 +DOWN +connection lost/);
-  await step('web1', 'up', /ssh {2}web1 +UP +connection is back/);
-  await step('lab', 'down', /kube lab +DOWN +proxy is not answering/);
-  await step('lab', 'up', /kube lab +UP +connection is back/);
-  await step('lab', 'auth', /kube lab +DOWN +token rejected by the cluster/);
-  await step('lab', 'up', /kube lab +UP +connection is back/);
-  await step('lab', 'fail', /kube lab +DOWN +cluster did not answer, see kube-lab\.log/);
+  await step('web1', 'down', /ssh {3}web1 +DOWN +connection lost/);
+  await step('web1', 'up', /ssh {3}web1 +UP +connection is back/);
+  await step('lab', 'down', /kube {2}lab +DOWN +proxy is not answering/);
+  await step('lab', 'up', /kube {2}lab +UP +connection is back/);
+  await step('lab', 'auth', /kube {2}lab +DOWN +token rejected by the cluster/);
+  await step('lab', 'up', /kube {2}lab +UP +connection is back/);
+  await step('lab', 'fail', /kube {2}lab +DOWN +cluster did not answer, see kube-lab\.log/);
   assert.equal(await stopWith(run), 0);
 });
 
@@ -573,7 +628,7 @@ test('a health tick that stops the session halfway does not check the remaining 
   states.web1 = 'down';
   assert.equal(await run.done, 0);
   assert.ok(!checked.includes('web2') || checked.indexOf('web2') > checked.indexOf('web1'));
-  assert.match(proc.stderr.text, /ssh {2}web1 +DOWN/);
+  assert.match(proc.stderr.text, /ssh {3}web1 +DOWN/);
   assert.ok(!/web2 +DOWN/.test(proc.stderr.text));
 });
 
@@ -598,6 +653,6 @@ test('a health tick whose report fails is swallowed and later ticks still run', 
   await waitFor(() => !armed, 10000, 'the failing report');
   assert.ok(!/DOWN/.test(proc.stderr.text));
   states.web1 = 'up';
-  await waitFor(() => /ssh {2}web1 +UP +connection is back/.test(proc.stderr.text), 10000, 'the next tick to report again');
+  await waitFor(() => /ssh {3}web1 +UP +connection is back/.test(proc.stderr.text), 10000, 'the next tick to report again');
   assert.equal(await stopWith(run), 0);
 });

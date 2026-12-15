@@ -106,6 +106,6 @@ test('ksproxy start warns about a slow pattern after the empty-allow warning and
   const second = err.indexOf(`allow[2]: ${SLOW}\n`);
   const opening = err.indexOf('OPENING');
   assert.ok(first !== -1 && second > first && opening > second, err);
-  assert.match(err, /loc {2}infra +WARN +allow\[0\]: this pattern can be very slow on some inputs\n/);
+  assert.match(err, /loc {3}infra +WARN +allow\[0\]: this pattern can be very slow on some inputs\n/);
   assert.equal(await stopWith(run), 0);
 });

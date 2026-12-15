@@ -337,8 +337,8 @@ test('a missing or empty variable, or an unreadable or empty token file, skips t
   fs.writeFileSync(file, JSON.stringify(inventory));
   const run3 = launch(files, { vault: ['v1', 'v2', 'v3'] });
   await ready(run3);
-  assert.ok(run3.proc.stderr.text.includes(`v2         SKIPPED         ${blank} is empty\n`), run3.proc.stderr.text);
-  assert.ok(run3.proc.stderr.text.includes(`v3         SKIPPED         ${absent} cannot be read\n`), run3.proc.stderr.text);
+  assert.ok(run3.proc.stderr.text.includes(`v2          SKIPPED           ${blank} is empty\n`), run3.proc.stderr.text);
+  assert.ok(run3.proc.stderr.text.includes(`v3          SKIPPED           ${absent} cannot be read\n`), run3.proc.stderr.text);
   const read = await vaultCall(files, 'read a');
   assert.equal(read.text, `exit code: 0\n--- stdout ---\nvault v1: read a with a token of ${TOKEN.length} characters and a file of ${FILE_TOKEN.length} characters`);
   assert.deepEqual(control.opened.at(-1), { name: 'v1', names: [TOKEN_VAR, good] });
@@ -374,7 +374,7 @@ test('a secret shorter than 8 characters gives a warning that names its variable
   const formWhy = 'holds a secret with a part shorter than 8 characters: hiding it in output can give it away';
   const err = run.proc.stderr.text;
   assert.match(err, new RegExp(`vlt +v1 +UP\\n[^\\n]*vlt +v1 +WARN +VAULT_SHORT_TOKEN ${why}\\n`));
-  assert.ok(err.includes(`WARN            ${shortFile} ${why}\n`), err);
+  assert.ok(err.includes(`WARN              ${shortFile} ${why}\n`), err);
   assert.ok(!err.includes(`VAULT_EIGHT_TOKEN ${why}`), 'a secret of 8 characters is long enough');
   assert.ok(!/vlt +v3 +WARN/.test(err), 'a skipped target gets no warning');
   const warnings = auditOf(world).filter((e) => e.event === 'target_warn' && e.kind === 'vlt');

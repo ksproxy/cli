@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import {
-  adoptOldLogs, appendAudit, formatLogLine, formatSaidLine, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
+  adoptOldLogs, appendAudit, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
 import { agentMdText, claudeCodeLine, mcpConfig } from './agent-md.js';
 import { allowWarnings } from './allowlist.js';
@@ -12,6 +12,7 @@ import {
   InventoryError, credentialVariables, loadInventory, tunnelRoute,
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
+import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { clip } from './text.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
@@ -174,6 +175,23 @@ export async function chooseTargets(inventory, options, proc, pick) {
     selection[kind.key] = picked.map((i) => targets[i]);
   }
   return { selection };
+}
+
+// The chosen targets of a selection, as setNames of a printer of src/log-format.js takes them: { project, target } for
+// each, project null for the default, in selection order. start gives them to its printer; startMany gathers those of
+// every project for each of its starts.
+export function chosenNames(project, selection) {
+  return KINDS.flatMap((kind) => selection[kind.key].map((t) => ({ project, target: t.name })));
+}
+
+// The project of env for the printer of the log lines, or null for a value that breaks the rule: the run rejects with
+// that error then, before any line is printed.
+function shownProject(env) {
+  try {
+    return projectOf(env);
+  } catch {
+    return null;
+  }
 }
 
 const logKind = (key) => kindByKey(key).label;
@@ -872,6 +890,14 @@ export async function start(options, startEnv = process.env, host = {}) {
     ...host.limits,
   };
   const verbose = options?.verbose === true;
+  // The printer of the log lines, made before anything else: a crash while the picker is open prints CLOSING through
+  // it, in the handler of the crash, which must never throw. The format is options.logFormat, else DEFAULT_FORMAT. From
+  // startMany: several, and logNames, the chosen targets of every project of the start, known before any of them
+  // starts; a start of its own sets the names of its own targets once it has chosen them (setNames, in the run).
+  const printer = makeLogPrinter({
+    format: options?.logFormat ?? DEFAULT_FORMAT, project: shownProject(startEnv), several: host.several === true, verbose,
+  });
+  if (host.logNames !== undefined) printer.setNames(host.logNames);
   const alive = { stdout: true, stderr: true };
   let stopping = false;
   let closeReason = null;
@@ -897,10 +923,15 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   // startMany stops a session with a close reason of its own, such as another project stopped.
   if (host.stop !== undefined) host.stop.then(requestStop);
-  const write = (name, text) => {
+  // A write that throws stops the run: its output is closed. A log line, whole true, goes to the stream as one whole
+  // line: to a LineStream of startMany through its writeWhole, past the prefix of the project, as the line names the
+  // project itself; any other line gets the prefix.
+  const write = (name, text, whole = false) => {
     if (!alive[name]) return;
     try {
-      proc[name].write(text);
+      const stream = proc[name];
+      if (whole && stream.writeWhole !== undefined) stream.writeWhole(text);
+      else stream.write(text);
     } catch {
       alive[name] = false;
       requestStop('output closed');
@@ -908,11 +939,11 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   const say = (text) => write('stderr', `${text}\n`);
   const out = (text) => write('stdout', text);
-  // ctx.say of the open of one target: a line about it on stderr, never clipped and never in the audit log. The kind
-  // may keep it and call it later.
-  const sayAbout = (kind, t) => (text) => write('stderr', `${formatSaidLine({
+  // ctx.say of the open of one target: a line about it on stderr, said of the printer, never clipped and never in the
+  // audit log. The kind may keep it and call it later.
+  const sayAbout = (kind, t) => (text) => write('stderr', `${printer.said({
     ts: new Date().toISOString(), kind: kind.label, target: t.name, text,
-  })}\n`);
+  })}\n`, true);
 
   const onSigint = () => requestStop('Ctrl-C');
   const onSigterm = () => requestStop('terminated');
@@ -990,9 +1021,10 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     return full;
   };
+  // The line of an entry, as wide and coloured as the stream it goes to allows, read for each line.
   const show = (full, stream = 'stderr') => {
-    const line = formatLogLine(full, { ...logOptionsFor(proc[stream], env), verbose });
-    if (line !== null) write(stream, `${line}\n`);
+    const line = printer.line(full, logOptionsFor(proc[stream], env));
+    if (line !== null) write(stream, `${line}\n`, true);
   };
   const lifecycle = (entry, stream = 'stderr') => show(record(entry), stream);
 
@@ -1349,6 +1381,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       return 1;
     }
     const { selection } = chosen;
+    // The widths of the log lines: the names that startMany gave stay, else those of the targets chosen here.
+    if (host.logNames === undefined) printer.setNames(chosenNames(project, selection));
     // Every other inventory file is read once, before any target opens: for the files that hold credentials in each of
     // them, and with every other live session for the ports.
     const inventories = otherInventories(env);

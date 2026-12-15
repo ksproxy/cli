@@ -484,7 +484,7 @@ test('--all-projects: Ctrl-C at the question of one project ends every project w
   const run = runMany(w, proc, ['start', '--all-projects', '--all']);
   assert.equal(await run.done, 0);
   assert.deepEqual(asked(events), [ASK_PASSPHRASE]);
-  for (const p of ['shop', 'ops']) assert.match(proc.stderr.text, new RegExp(`^\\[${p}\\] .*CLOSING +Ctrl-C$`, 'm'));
+  for (const p of ['shop', 'ops']) assert.match(proc.stderr.text, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  --    ${p} +CLOSING +Ctrl-C$`, 'm'));
   assert.deepEqual(proc.stderr.text.match(/^.*left out$/gm), ['[default] nothing to open: left out']);
   assert.doesNotMatch(proc.stdout.text, /one entry for every project/);
 });
@@ -519,7 +519,7 @@ for (const [when, shopTargets, opsTarget] of [
     }
     proc.stdin.emit('data', 'good-shop\r');
     await waitFor(() => proc.stdout.text.includes('[shop] Leave this running'), 10000, `shop to be ready: ${proc.stderr.text}`);
-    assert.match(proc.stderr.text, /^\[shop\] .*gate +s1 +UP$/m);
+    assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}gate {2}shop\/s1 +UP$/m);
     assert.doesNotMatch(proc.stderr.text, /CLOSING/);
     proc.emit('SIGINT');
     assert.equal(await run.done, 0);
@@ -658,8 +658,8 @@ test('several projects: after Ctrl-C the project that waited for the terminal as
   assert.equal(await run.done, 0);
   assert.deepEqual(events, [], 'no passphrase is asked after Ctrl-C');
   assert.doesNotMatch(proc.stderr.text, /UP|SKIPPED/);
-  assert.match(proc.stderr.text, /\[shop\] .*CLOSING +Ctrl-C\n/);
-  assert.match(proc.stderr.text, /\[jira\] .*CLOSING +Ctrl-C\n/);
+  assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +Ctrl-C\n/);
+  assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}jira +CLOSING +Ctrl-C\n/);
   assert.deepEqual(opens, []);
 });
 
@@ -765,10 +765,10 @@ test('several projects: a project that ends on its own stops the others before a
   const run = runMany(w, proc);
   assert.equal(await run.done, 1);
   assert.deepEqual(prompts, [ask(CF, 's1', '[shop] ')]);
-  assert.doesNotMatch(proc.stderr.text, /\[shop\] .*gate +s1 +(UP|SKIPPED)/);
-  assert.doesNotMatch(proc.stderr.text, /\[shop\] .*gate +s2/);
+  assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}gate {2}shop\/s1 +(UP|SKIPPED)/);
+  assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}gate {2}shop\/s2 /);
   assert.doesNotMatch(proc.stderr.text, /\[shop\] nothing could be opened/);
-  assert.match(proc.stderr.text, /\[shop\] .*CLOSING +another project stopped\n/);
+  assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +another project stopped\n/);
   assert.deepEqual(opens, ['slowj']);
 });
 
@@ -782,9 +782,9 @@ test('several projects: Ctrl-C typed at a question opens nothing more in any pro
   const run = runMany(w, proc);
   assert.equal(await run.done, 0);
   assert.equal(asked(events).length, 1, 'one question, then nothing is asked');
-  assert.doesNotMatch(proc.stderr.text, /UP|SKIPPED|gate +s2/);
-  assert.match(proc.stderr.text, /\[shop\] .*CLOSING +Ctrl-C\n/);
-  assert.match(proc.stderr.text, /\[jira\] .*CLOSING +Ctrl-C\n/);
+  assert.doesNotMatch(proc.stderr.text, /UP|SKIPPED|gate {2}shop\/s2 /);
+  assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +Ctrl-C\n/);
+  assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}jira +CLOSING +Ctrl-C\n/);
   assert.deepEqual(opens, []);
 });
 
@@ -811,12 +811,12 @@ test('several projects: a project that begins to end on its own stops the others
       prompted = true;
       type();
     }
-    if (/\[jira\] .*lag +j1 +UP/.test(text)) fs.chmodSync(jiraSession, 0o500);
-    if (/\[jira\] .*CLOSING/.test(text)) {
+    if (/\d\d:\d\d:\d\d {2}lag {3}jira\/j1 +UP/.test(text)) fs.chmodSync(jiraSession, 0o500);
+    if (/\d\d:\d\d:\d\d {2}-- {4}jira +CLOSING /.test(text)) {
       closing = true;
       type();
     }
-    if (/\[shop\] .*CLOSING/.test(text)) lag.release?.();
+    if (/\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING /.test(text)) lag.release?.();
   };
   const run = runMany(w, proc);
   try {
@@ -824,12 +824,12 @@ test('several projects: a project that begins to end on its own stops the others
   } finally {
     fs.chmodSync(jiraSession, 0o700);
   }
-  assert.match(proc.stderr.text, /\[jira\] .*CLOSING +error: /);
+  assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}jira +CLOSING +error: /);
   assert.deepEqual(prompts, [ask(CF, 's1', '[shop] ')], 'nothing is asked after the question');
-  assert.doesNotMatch(proc.stderr.text, /\[shop\] .*gate +s(1|2) +(UP|SKIPPED|WARN)/);
+  assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}gate {2}shop\/s(1|2) +(UP|SKIPPED|WARN)/);
   assert.doesNotMatch(proc.stderr.text, /remembered/);
   assert.ok(!fs.existsSync(path.join(vaultOf(w), 'key.json')), 'no store is made');
-  assert.match(proc.stderr.text, /\[shop\] .*CLOSING +another project stopped\n/);
+  assert.match(proc.stderr.text, /\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +another project stopped\n/);
   assert.deepEqual(opens, []);
 });
 

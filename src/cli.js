@@ -14,6 +14,7 @@ import {
 } from './kinds/index.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import { listenerLines } from './listen-status.js';
+import { parseLogFormat } from './log-format.js';
 import { serve, SERVER_INFO } from './mcp.js';
 import { serveAll } from './mcp-all.js';
 import { reconnectCommand } from './reconnect-cli.js';
@@ -45,6 +46,8 @@ const ALL_PROJECTS = '--all-projects';
 const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
 const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
 const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]';
+// The line of the format of the live log lines, which start takes and doctor does not.
+const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {name} {command}', or json`;
 // The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
 // The commands that take the arguments of start, a list of projects and --all-projects among them.
@@ -89,6 +92,7 @@ ${START_MANY_USAGE}
 ${START_EVERY_USAGE}
 ${START_LISTEN_USAGE}
 ${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
+${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
   list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
@@ -191,11 +195,12 @@ export function takeProject(args, {
   return named ? { ...taken, named: given } : taken;
 }
 
-// The start options that take a value: --listen, given once per address, the two TLS files, given once each, and
-// --extra-ca-file, given once per file. VALUE_NEEDS says what each needs when its value is missing or empty.
-const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key|--extra-ca-file)(?:=(.*))?$/;
+// The start options that take a value: --listen, given once per address, the two TLS files, given once each,
+// --extra-ca-file, given once per file, and --log-format, given once, which doctor does not take. VALUE_NEEDS says what
+// each needs when its value is missing or empty.
+const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key|--extra-ca-file|--log-format)(?:=(.*))?$/;
 const VALUE_NEEDS = {
-  '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file', '--extra-ca-file': 'a path',
+  '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file', '--extra-ca-file': 'a path', '--log-format': 'a pattern or json',
 };
 
 // One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
@@ -212,6 +217,8 @@ function extraCaFile(written) {
 // --new-token was given, and the TLS files or null. count is the number of projects: a kind flag names targets of one.
 // command is start or doctor: doctor takes the same arguments, and a word that does not start with a dash is a target
 // name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option.
+// --log-format puts the format that parseLogFormat reads into options.logFormat, only when given: a pattern that it
+// refuses is an error here, before anything opens.
 function parseStartArgs(args, count, command = 'start') {
   const flagged = flaggedKinds();
   const options = {
@@ -240,6 +247,7 @@ function parseStartArgs(args, count, command = 'start') {
     const valued = VALUE_FLAG.exec(arg);
     if (valued) {
       const [, flag] = valued;
+      if (flag === '--log-format' && command === 'doctor') return { error: `unknown option for doctor: ${arg}` };
       let value = valued[2];
       if (value === undefined) {
         i += 1;
@@ -252,6 +260,11 @@ function parseStartArgs(args, count, command = 'start') {
         const entry = extraCaFile(value);
         if (entry.error !== undefined) return entry;
         extraCaFiles.push(entry);
+      } else if (flag === '--log-format') {
+        if (options.logFormat !== undefined) return { error: '--log-format given twice' };
+        const read = parseLogFormat(value);
+        if (read.error !== undefined) return read;
+        options.logFormat = read.format;
       } else if (files[flag] !== null) {
         return { error: `${flag} given twice` };
       } else {

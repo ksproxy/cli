@@ -91,7 +91,7 @@ test('two projects in one start, each with a target of the same name: each call,
   for (const probe of control.probes) assert.equal(probe.nonce, own[probe.description].nonce, probe.description);
 
   // The live object stays in the memory of start: no file of either session, no log and no terminal line holds it.
-  await waitFor(() => /^\[ops\] .*live +l1 +ok/m.test(run.proc.stdout.text), 10000, 'the call line of ops');
+  await waitFor(() => /^\d\d:\d\d:\d\d {2}live {2}ops\/l1 +ok /m.test(run.proc.stdout.text), 10000, 'the call line of ops');
   const nonces = Object.values(own).map((o) => o.nonce);
   for (const file of filesUnder(path.join(w.base, 'st'))) {
     const text = fs.readFileSync(file, 'utf8');
@@ -101,7 +101,7 @@ test('two projects in one start, each with a target of the same name: each call,
 
   control.probe = 'down';
   for (const who of ['shop', 'ops']) {
-    const line = new RegExp(`^\\[${who}\\] \\d\\d:\\d\\d:\\d\\d live l1 +DOWN +live object ${own[`${who} live`].serial} is down$`, 'm');
+    const line = new RegExp(`^\\d\\d:\\d\\d:\\d\\d  live  ${who}/l1 +DOWN +live object ${own[`${who} live`].serial} is down$`, 'm');
     await waitFor(() => line.test(run.proc.stderr.text), 20000, `the DOWN line of ${who}`);
   }
   run.proc.emit('SIGINT');
@@ -150,8 +150,8 @@ test('another project that stops ends an open that waits for ctx.signal', async 
   assert.deepEqual(control.gaveUp, ['g1']);
   assert.deepEqual(control.aborted, ['h1']);
   assert.match(run.proc.stderr.text, /^\[ops\] nothing could be opened$/m);
-  assert.match(run.proc.stderr.text, /^\[shop\] .*live +h1 +SKIPPED +stopped$/m);
-  assert.match(run.proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.match(run.proc.stderr.text, /^\d\d:\d\d:\d\d {2}live {2}shop\/h1 +SKIPPED +stopped$/m);
+  assert.match(run.proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +another project stopped$/m);
 });
 
 test('a project that ends on its own tells the others before its own clean-up takes its first step', { skip: process.getuid?.() === 0 }, async () => {
@@ -163,7 +163,7 @@ test('a project that ends on its own tells the others before its own clean-up ta
   const proc = fakeProcess();
   // ops ends on its own: once g1 is up, its session folder can no longer be written.
   proc.stderr.onWrite = (text) => {
-    if (/^\[ops\] .*late +g1 +UP/m.test(text)) fs.chmodSync(opsSession, 0o500);
+    if (/^\d\d:\d\d:\d\d {2}late {2}ops\/g1 +UP/m.test(text)) fs.chmodSync(opsSession, 0o500);
   };
   // The first step of the clean-up of ops closes its call service; the step after it sees whether shop heard its stop.
   const heard = [];
@@ -179,8 +179,8 @@ test('a project that ends on its own tells the others before its own clean-up ta
   } finally {
     fs.chmodSync(opsSession, 0o700);
   }
-  assert.match(proc.stderr.text, /^\[ops\] .*CLOSING +error: /m);
-  assert.match(proc.stderr.text, /^\[shop\] .*CLOSING +another project stopped$/m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}ops +CLOSING +error: /m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}-- {4}shop +CLOSING +another project stopped$/m);
   assert.deepEqual(heard, [true]);
 });
 
