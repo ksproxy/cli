@@ -12526,18 +12526,25 @@ flowchart TD
     T2 -->|"no"| T4["OK: timed out"]
 ```
 
-### httpVerdict
+### httpVerdict and statusWhy
+
+`statusWhy` gives the words after the status: `: authentication failed` for 401, `: logged in, but not allowed` for 403 when a credential was sent and `: not allowed` without one, and nothing for another status.
 
 ```mermaid
 flowchart TD
-    V1["httpVerdict of the result of send, the request, describe, hidden and the signal"] --> V2{"timedOut?"}
+    V1["httpVerdict of the result of send, the request, describe, hidden, the signal and whether a credential was sent"] --> V2{"timedOut?"}
     V2 -->|"yes"| V3["FAIL: stopped or timed out"]
     V2 -->|"no"| V4{"exit code not 0?"}
     V4 -->|"yes"| V5{"a status line in the output?"}
     V5 -->|"no, the service was not reached"| V12{"the result has a reason, a text that is not empty, from reachReason?"}
     V12 -->|"yes"| V13["FAIL: could not connect: the reason, such as the server's certificate is not trusted"]
     V12 -->|"no"| V6["FAIL: could not connect"]
-    V5 -->|"yes"| V7["FAIL: HTTP status from the request, with authentication failed added for 401 and 403. Never the body"]
+    V5 -->|"yes"| V7{"the status? The body is never shown"}
+    V7 -->|"401"| V14["FAIL: HTTP 401 from the request: authentication failed"]
+    V7 -->|"403"| V15{"a credential was sent?"}
+    V15 -->|"yes"| V16["FAIL: HTTP 403 from the request: logged in, but not allowed"]
+    V15 -->|"no"| V17["FAIL: HTTP 403 from the request: not allowed"]
+    V7 -->|"another"| V18["FAIL: HTTP status from the request"]
     V4 -->|"no"| V8["describe of the JSON body after the head, null when it does not parse or throws"]
     V8 --> V9{"a detail?"}
     V9 -->|"no"| V10["FAIL: HTTP status from the request, but the answer was not as expected"]
