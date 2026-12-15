@@ -13,6 +13,7 @@
 - [What the network listener changes](#what-the-network-listener-changes)
 - [What the encrypted store changes](#what-the-encrypted-store-changes)
 - [What one MCP entry for every project changes](#what-one-mcp-entry-for-every-project-changes)
+- [What the interactive mode changes](#what-the-interactive-mode-changes)
 - [What is not in scope](#what-is-not-in-scope)
 - [Hardening the agent](#hardening-the-agent)
 
@@ -151,6 +152,16 @@ ksproxy can remember a secret in a private encrypted store, the folder `vault` i
   - A call to an `ssh`, `kubernetes` or `local` target runs in the MCP server. The server kills the process group of its program. A program that moved itself to its own session goes on. For `ssh`, only the local program is certainly gone: the command on the server can go on.
   - A call to any other kind (databases, queues, HTTP APIs, `command`, `sqlite`, `mcp`) runs in `ksproxy start`. It goes on there until it ends or reaches its time limit, and `start` writes its end in the log.
   - A client that was killed may first only end the input. Then a running call goes on to its own time limit, at most 600 seconds, as with every entry.
+
+## What the interactive mode changes
+
+`ksproxy --interactive` is a full-screen view for you, the owner (see [docs/INTERACTIVE.md](docs/INTERACTIVE.md)):
+
+- **No new power for an agent.** Nothing in it widens access, and each action (start, stop, reconnect, doctor, quit) exists as a command or as Ctrl-C today. It changes no rule or inventory file, sets or forgets no secret and makes or revokes no token.
+- **It is no tool of `ksproxy mcp`,** and the listener of `--listen` has no way to open it.
+- **The check for a terminal is no wall.** A program can make a terminal, so an agent with a shell of the user who runs ksproxy could open the screen, as it could run the commands. As [Hardening the agent](#hardening-the-agent) says, the agent must not have a shell of the user who runs ksproxy.
+- **All text an agent wrote is shown cleaned.** Names, commands, reasons and `session.json` can hold what an agent wrote. No text can move the cursor, colour a cell or write over the next row.
+- **Extra CA files:** in the screen one process runs every project, so once a later project adds its extra CA files, every TLS connection of the process trusts them, also those of projects that started earlier. Start such projects with `ksproxy start` if that matters to you. See [Trust and extra CA files](docs/INTERACTIVE.md#trust-and-extra-ca-files).
 
 ## What is not in scope
 
