@@ -166,14 +166,14 @@ test('log prints the last entries formatted, in order, with the verbose detail',
   const all = await cli(['log'], env);
   assert.equal(all.code, 0);
   assert.deepEqual(all.stdout.trimEnd().split('\n'), [
-    `${hms(LOG_ENTRIES[0].ts)} ssh  web1       ok       0.1s   uptime  (rule: uptime, out 7B, err 0B)`,
-    `${hms(LOG_ENTRIES[1].ts)} ssh  web1       DENIED          cat /etc/shadow  [not on allowlist]`,
-    `${hms(LOG_ENTRIES[2].ts)} --   agent      LIST            list_targets`,
-    `${hms(LOG_ENTRIES[3].ts)} kube lab        DENIED          get secrets -A  [secret resource]`,
-    `${hms(LOG_ENTRIES[4].ts)} ssh  web2       DOWN            connection lost`,
+    `${hms(LOG_ENTRIES[0].ts)}  ssh   web1        ok          0.1s  uptime  (rule: uptime, out 7B, err 0B)`,
+    `${hms(LOG_ENTRIES[1].ts)}  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]`,
+    `${hms(LOG_ENTRIES[2].ts)}  --    agent       LIST              list_targets`,
+    `${hms(LOG_ENTRIES[3].ts)}  kube  lab         DENIED            get secrets -A  [secret resource]`,
+    `${hms(LOG_ENTRIES[4].ts)}  ssh   web2        DOWN              connection lost`,
   ]);
   const two = await cli(['log', '-n', '2'], env);
-  assert.deepEqual(two.stdout.trimEnd().split('\n').map((l) => l.slice(9, 25)), ['kube lab        ', 'ssh  web2       ']);
+  assert.deepEqual(two.stdout.trimEnd().split('\n').map((l) => l.slice(10, 26)), ['kube  lab       ', 'ssh   web2      ']);
   const one = await cli(['log', '-n', '1'], env);
   assert.equal(one.stdout.trimEnd().split('\n').length, 1);
 });
@@ -239,6 +239,7 @@ test('the usage text lists log and start --verbose', async () => {
   const { env } = tempEnv();
   const r = await cli(['--help'], env);
   assert.ok(r.stdout.includes('log [-n N] [--denied] [--json]'));
+  assert.ok(r.stdout.includes('  log ... --log-format FORMAT '));
   assert.ok(r.stdout.includes('-v'));
   assert.ok(r.stdout.includes('--verbose'));
 });

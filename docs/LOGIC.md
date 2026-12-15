@@ -2264,7 +2264,7 @@ flowchart TD
 
 ### Audit entry types, logFields and formatLogLine
 
-A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `logFields` gives it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logLines` in the `src/cli.js` section), and `start` never prints it.
+A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `logFields` gives it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logRows` in the `src/cli.js` section), and `start` never prints it.
 
 #### logFields, the fields of a line
 
@@ -2440,7 +2440,7 @@ flowchart TD
 
 ## src/log-format.js
 
-The lines of the live log of `ksproxy start` and of `ksproxy log`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. `parseStartArgs` of `src/cli.js` reads `--log-format` of `start` with `parseLogFormat`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there.
+The lines of the live log of `ksproxy start` and of `ksproxy log`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there.
 
 The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 0 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded and never cut. `said({ ts, kind, target, text })` gives the line that a target says, never cut and never coloured, so a width and a colour given to it are not used.
 
@@ -2898,7 +2898,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor` and `mcp`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` only: `parseStartArgs` reads the value with `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` is its line of the usage.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor` and `mcp`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 ### main
 
@@ -3081,7 +3081,7 @@ flowchart TD
 
 ### parseStartArgs
 
-`parseStartArgs` takes the arguments left, the number of projects (`projectCount`, more than one for `--all-projects`) and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before; so do the `extraCaFiles` of `--extra-ca-file`. `VALUE_FLAG` matches the five options that take one value, and `VALUE_NEEDS` says what each needs. `--log-format` gives `options.logFormat` only when it is given: `start` then uses `DEFAULT_FORMAT` of `src/log-format.js`.
+`parseStartArgs` takes the arguments left, the number of projects (`projectCount`, more than one for `--all-projects`) and the command, `start` unless `doctor` asks. The options it gives are the object `start` takes, as before; the listen values, `newToken` and `tls` come apart from them, so a start with one project and no `--listen` gets exactly the options it got before; so do the `extraCaFiles` of `--extra-ca-file`. `VALUE_FLAG` matches the five options that take one value, and `VALUE_NEEDS` says what each needs. `--log-format` gives `options.logFormat` only when it is given, through `setLogFormat`, which `parseLogArgs` uses too: `start` then uses `DEFAULT_FORMAT` of `src/log-format.js`.
 
 #### parseStartArgs, one argument
 
@@ -3123,7 +3123,7 @@ flowchart TD
     V4 -->|"--tls-cert or --tls-key"| V6{"that TLS file given already?"}
     V6 -->|"yes"| E4["ERROR: --tls-cert given twice, or --tls-key given twice"]
     V6 -->|"no"| V7["keep the file name"]
-    V4 -->|"--log-format"| F1{"options.logFormat set already?"}
+    V4 -->|"--log-format"| F1{"setLogFormat: options.logFormat set already?"}
     F1 -->|"yes"| E7["ERROR: --log-format given twice"]
     F1 -->|"no"| F2{"parseLogFormat of the value of src/log-format.js gives an error?"}
     F2 -->|"yes"| E8["ERROR: its text, which starts with --log-format and a colon, see parseLogFormat"]
@@ -3161,58 +3161,71 @@ This diagram shows how the arguments of the log command are read.
 flowchart TD
     A1["parseLogArgs: next argument"] --> A2{"which?"}
     A2 -->|"--denied"| A3["denied"]
-    A2 -->|"--json"| A4["json"]
+    A2 -->|"--json"| A4["json, and jsonFlag: it was given as a flag"]
     A2 -->|"--from"| A8{"a next argument?"}
     A8 -->|"no"| E3["ERROR: --from needs an address"]
     A8 -->|"yes"| A9["from is that argument, as it is"]
     A2 -->|"-n"| A5{"next argument is digits only, from 1 to 5000?"}
     A5 -->|"no"| E1["ERROR: -n needs a number from 1 to 5000"]
     A5 -->|"yes"| A6["count"]
+    A2 -->|"--log-format, alone or with an equals sign"| A10{"a value, not empty?"}
+    A10 -->|"no"| E4["ERROR: --log-format needs a pattern or json"]
+    A10 -->|"yes"| A11{"setLogFormat of the value: given twice, or parseLogFormat gives an error?"}
+    A11 -->|"yes"| E5["ERROR: --log-format given twice, or the text of parseLogFormat"]
+    A11 -->|"no"| A12["logFormat"]
     A2 -->|"anything else"| E2["ERROR: unknown option for log: ARG"]
-    A3 --> A7["defaults: count 50, not denied, not json, no from"]
+    A3 --> A7{"all read: --json given as a flag and a format too?"}
     A4 --> A7
     A6 --> A7
     A9 --> A7
+    A12 --> A7
+    A7 -->|"yes"| E6["ERROR: --json and --log-format cannot be used together, in either order"]
+    A7 -->|"no"| A13{"the format is json?"}
+    A13 -->|"yes"| A14["OK: json, no format: the same bytes as --json"]
+    A13 -->|"no"| A15["OK: the options, with the defaults count 50, not denied, not json, no from; no format means DEFAULT_FORMAT"]
 ```
 
 #### showLog
 
-This diagram shows how the files of the log are read, newest first, and printed.
+This diagram shows how the files of the log are read, newest first, and printed. The rows are chosen first, a row that gives no line does not count for `-n`; then the widths are set from the rows that are shown; then the lines are built.
 
 ```mermaid
 flowchart TD
     L1["showLog"] --> L2{"logs/audit.log exists, or any rotated file?"}
     L2 -->|"no"| L3["OK: print no log yet, 0"]
-    L2 -->|"yes"| L4["ended: an empty set of callIds, kept across the files: they are read newest first,<br/>so the end of a call is read before its call_start in an older file"]
-    L4 --> L5["logLines of logs/audit.log with ended, next diagram"]
-    L5 --> L15{"fewer lines than count, and a rotated file left?"}
-    L15 -->|"yes"| L16["logLines of the next rotated file, newest first, with the same ended, put before the lines so far"]
+    L2 -->|"yes"| L4["the printer: makeLogPrinter with the format, else DEFAULT_FORMAT, the project of the environment and verbose.<br/>ended: an empty set of callIds, kept across the files: they are read newest first,<br/>so the end of a call is read before its call_start in an older file"]
+    L4 --> L5["logRows of logs/audit.log with ended, next diagram"]
+    L5 --> L15{"fewer rows than count, and a rotated file left?"}
+    L15 -->|"yes"| L16["logRows of the next rotated file, newest first, with the same ended, put before the rows so far"]
     L16 --> L15
-    L15 -->|"no"| L14["OK: print the last count lines, oldest first, 0"]
+    L15 -->|"no"| L17["shown: the last count rows"]
+    L17 --> L18["setNames of the printer: the project and the target of each shown entry, so only the names that pass the rule for target names count"]
+    L18 --> L19["logOptionsFor of stdout: width and colour, read once"]
+    L19 --> L14["OK: print each shown row oldest first, 0: with --json the raw line sanitized, else the line of the printer with that width and colour"]
 ```
 
-#### logLines
+#### logRows
 
-This diagram shows how the lines of one log file are read and filtered. A call that ended shows one line, its `call` entry; a call that has no end in the entries read shows its `call_start` as `STARTED`.
+This diagram shows how the rows of one log file are read and filtered. A call that ended shows one line, its `call` entry; a call that has no end in the entries read shows its `call_start` as `STARTED`.
 
 ```mermaid
 flowchart TD
-    G1["logLines of a file, the options, the format and ended"] --> G2["readAuditEntries of the file"]
+    G1["logRows of a file, the options, the printer and ended"] --> G2["readAuditEntries of the file"]
     G2 --> G3["add to ended the callId of every call entry, event missing or call, whose callId is a string"]
     G3 --> G4{"--denied?"}
     G4 -->|"yes"| G5["isCall keeps only calls, event missing or call, that were refused, so never a call_start"]
     G4 -->|"no"| G6{"--from ADDRESS?"}
     G5 --> G6
     G6 -->|"yes"| G7["keep only the rows whose entry.from is exactly ADDRESS, a call_start row too"]
-    G6 -->|"no"| G8{"--json?"}
+    G6 -->|"no"| G8{"--json, also --log-format json?"}
     G7 --> G8
     G8 -->|"no"| G9["drop every call_start whose callId is in ended: its call has an end, which is shown"]
-    G8 -->|"yes"| G10["each row: the raw line, sanitized, every call_start included"]
-    G9 --> G11["each row: formatLogLine, always verbose, so a call_start left is a STARTED line"]
-    G10 --> G12{"null, or it threw?"}
-    G11 --> G12
-    G12 -->|"yes"| G13["row skipped"]
+    G8 -->|"yes"| G10["every row is kept, a call_start too: its raw line is printed, sanitized"]
+    G9 --> G11["line of the printer for the entry, before setNames: always verbose, so a call_start left is a STARTED line"]
+    G11 --> G12{"null, or it threw?"}
+    G12 -->|"yes"| G13["row skipped: an event with no line, or odd values"]
     G12 -->|"no"| G14["kept"]
+    G10 --> G14
 ```
 
 ### token

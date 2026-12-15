@@ -21,6 +21,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -63,6 +64,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -104,6 +106,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -145,6 +148,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -186,6 +190,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -227,6 +232,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -268,6 +274,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -309,6 +316,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -350,6 +358,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -578,6 +587,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -619,6 +629,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -660,6 +671,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -799,6 +811,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -840,6 +853,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>
@@ -881,6 +895,7 @@ Commands:
   reconnect [--project NAME] TARGET         connect one target of the running start again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
                                             show the last N log entries (default 50)
+  log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
         <name> <command...>

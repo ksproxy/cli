@@ -421,7 +421,7 @@ test('the audit log has target_reconnect before target_opening for each reconnec
   const reopen = proc.stdout.text.split('\n').filter((line) => / REOPEN /.test(line));
   assert.equal(reopen.length, 2);
   for (const [line, name] of [[reopen[0], 'a2'], [reopen[1], 'a1']]) {
-    assert.match(line, new RegExp(`^\\d\\d:\\d\\d:\\d\\d agn  ${name} +REOPEN +${C12}$`));
+    assert.match(line, new RegExp(`^\\d\\d:\\d\\d:\\d\\d {2}agn {3}${name} {10}REOPEN {12}${C12}$`));
   }
 });
 
