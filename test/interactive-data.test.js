@@ -439,6 +439,56 @@ test('sessionView: a start that ended without READY, every target SKIPPED, is st
   assert.equal((await viewOf(other, 'shop')).word, WORDS.opening);
 });
 
+test('sessionView: a start may still connect to the first servers of its tunnels, which writes no line', async () => {
+  const env = world({ shop: { ssh: [web1], http: [api] } });
+  const http = (event, ts) => ({
+    ts, event, kind: 'http', target: 'api', message: event === 'target_skipped' ? 'secret not found' : 'through bastion1',
+  });
+  appendLog(logOf(env, 'shop'), [opening(ago(3000), 'web1'), lineOf('target_skipped', 'web1', ago(2900), 'port 2222 is also used')]);
+  const project = projectOf(env, 'shop');
+  // Every target so far was SKIPPED, and none with a tunnel: the start may wait at a first server, at a passphrase.
+  const first = await sessionView(env, project);
+  assert.equal(first.word, WORDS.opening);
+  appendLog(logOf(env, 'shop'), [http('target_opening', ago(2000)), http('target_skipped', ago(1900))]);
+  assert.equal((await sessionView(env, project, { last: first })).word, WORDS.stopped);
+  // A file that is not valid may have had one when the start read it.
+  const broken = world({ shop: '{ broken' });
+  appendLog(logOf(broken, 'shop'), [opening(ago(3000), 'web1'), lineOf('target_skipped', 'web1', ago(2900), 'secret not found')]);
+  assert.equal((await viewOf(broken, 'shop')).word, WORDS.opening);
+});
+
+test('sessionView: a start killed while it opened does not keep a later failed start opening', async () => {
+  const env = world({ shop: { ssh: [web1, db1] } });
+  // Killed with SIGKILL at the open of web1: its OPENING has no end. A later start opens only db1, which is SKIPPED.
+  appendLog(logOf(env, 'shop'), [
+    opening(ago(9000), 'web1'),
+    opening(ago(3000), 'db1'), lineOf('target_skipped', 'db1', ago(2900), 'secret not found'),
+  ]);
+  const project = projectOf(env, 'shop');
+  const first = await sessionView(env, project);
+  assert.equal(first.word, WORDS.stopped);
+  // Killed after web1 opened, before READY: a later start that opens web1 again begins a new attempt.
+  appendLog(logOf(env, 'shop'), [
+    opening(ago(2000), 'web1'), lineOf('target_up', 'web1', ago(1900)),
+    opening(ago(1000), 'web1'), lineOf('target_skipped', 'web1', ago(900), 'port 2222 is also used'),
+  ]);
+  assert.equal((await sessionView(env, project, { last: first })).word, WORDS.stopped);
+});
+
+test('sessionView: the pid of a killed session is not the pid of the next start', async () => {
+  const env = world();
+  const dead = deadPid();
+  // A session killed with SIGKILL after READY, then a start that is stopped while it opens: it is closing.
+  appendLog(logOf(env, 'shop'), [{ ...ready(ago(9000)), pid: dead }, opening(ago(3000)), closing(ago(2000))]);
+  assert.equal((await viewOf(env, 'shop')).word, WORDS.closing);
+  // An OPENING of a reconnect is part of the session of that READY: killed in its clean-up, it is stopped.
+  const other = world();
+  appendLog(logOf(other, 'shop'), [
+    { ...ready(ago(9000)), pid: dead }, lineOf('target_reconnect', 'web1', ago(3100)), opening(ago(3000)), closing(ago(2000)),
+  ]);
+  assert.equal((await viewOf(other, 'shop')).word, WORDS.stopped);
+});
+
 test('sessionView: closing without a session file is stopped once the process of its READY is gone', async () => {
   const env = world();
   appendLog(logOf(env, 'shop'), [{ ...ready(ago(9000)), pid: deadPid() }, call(ago(8000)), closing(ago(7000))]);
@@ -907,9 +957,12 @@ test('followLogs: an error of onEntry is not swallowed', async () => {
     const other = followLogs([projectOf(env, 'shop')], () => {
       throw new Error('the screen broke');
     }, { intervalMs: 20 });
-    appendLog(logOf(env, 'shop'), [call(ago(5), { argv: ['three'] })]);
-    await waitFor(() => caught.length === 1, 5000, 'the error thrown again');
-    other.stop();
+    try {
+      appendLog(logOf(env, 'shop'), [call(ago(5), { argv: ['three'] })]);
+      await waitFor(() => caught.length === 1, 5000, 'the error thrown again');
+    } finally {
+      other.stop();
+    }
   } finally {
     process.setUncaughtExceptionCaptureCallback(null);
   }
@@ -971,7 +1024,7 @@ test('followLogs: a log renamed between the first read and the follow is followe
     await waitFor(() => seen.length === 3, 5000, 'the lines of the new file');
     assert.deepEqual(log.of('shop').map((item) => item.entry.argv[0]), ['old', 'new 1', 'new 2', 'new 3']);
   } finally {
-    log.stop();
+    log?.stop();
   }
 });
 

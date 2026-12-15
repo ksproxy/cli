@@ -238,21 +238,40 @@ function targetLine(tally, entry, state) {
   tally.targets.set(key, { last: seen, reconnectAt, after: reconnectAt === null ? null : seen });
 }
 
-// The targets of a start that opens, by KIND LABEL:NAME: true once its last line since its OPENING is SKIPPED. A start
-// writes the OPENING of each target, then its SKIPPED, or UP or the WARN that replaced UP; an OPENING after a READY,
-// CLOSING or CLOSED, or after none, begins a new attempt.
+// The targets of a start that opens, by KIND LABEL:NAME: opening from its OPENING line, then skipped after its SKIPPED
+// line, or opened after any other line about it (UP, a WARN). A start opens its targets one after the other, each
+// once, and writes the end of one before the OPENING of the next. So an OPENING begins a new attempt, the start of
+// another process, when it comes after READY, CLOSING, CLOSED or none, for a target that the attempt has already, or
+// while a target of the attempt has no end, as one of a start that was killed. Such an OPENING also clears pid, unless
+// it is the OPENING of a reconnect, whose target's last line is its target_reconnect: the READY before it was of a
+// session that was killed.
 function attemptLine(tally, entry, key) {
-  if (entry.event === 'target_opening') {
-    if (tally.marker !== 'target_opening') tally.attempt = new Map();
-    tally.attempt.set(key, false);
-  } else if (tally.attempt.has(key)) {
-    tally.attempt.set(key, entry.event === 'target_skipped');
+  if (entry.event !== 'target_opening') {
+    if (tally.attempt.has(key)) tally.attempt.set(key, entry.event === 'target_skipped' ? 'skipped' : 'opened');
+    return;
   }
+  const fresh = tally.marker !== 'target_opening' || tally.attempt.has(key)
+    || [...tally.attempt.values()].includes('opening');
+  if (fresh) {
+    tally.attempt = new Map();
+    if (tally.targets.get(key)?.last.state !== 'connecting') tally.pid = null;
+  }
+  tally.attempt.set(key, 'opening');
 }
 
 // Whether the start of the last OPENING lines ended without READY: every target it opened was SKIPPED. start then says
 // nothing could be opened, and writes no CLOSING and no CLOSED.
-const attemptEnded = (tally) => tally.attempt.size > 0 && [...tally.attempt.values()].every(Boolean);
+const attemptEnded = (tally) => tally.attempt.size > 0 && [...tally.attempt.values()].every((state) => state === 'skipped');
+
+// Whether a start whose targets were all SKIPPED so far may still open a target with a tunnel: before the first of
+// them it connects to the first servers of the tunnels, which can wait long, such as at a passphrase, and writes no
+// line. So when no target of the attempt has a tunnel and the inventory file has one, or is not valid and may have had
+// one when the start read it.
+function mayTunnelLater(tally, project) {
+  const tunnelled = project.targets.filter((t) => t.tunnel !== null).map((t) => `${kindByKey(t.kind).label}:${t.name}`);
+  if (project.error === null && tunnelled.length === 0) return false;
+  return !tunnelled.some((key) => tally.attempt.has(key));
+}
 
 // One entry of the log into the tally: a session_start begins it again.
 function feed(tally, entry) {
@@ -446,8 +465,8 @@ function controlAnswers(own, waitMs) {
 // The word of a session: running here for a project of this screen; for a session that runs, closing after a CLOSING
 // line, else running elsewhere when its control socket answers, else running, takes no requests. A session file that
 // does not run is stopped. Without a session file the log tells: opening elsewhere after an OPENING line, unless every
-// target of that start was SKIPPED; closing after a CLOSING line, unless the pid of its READY is no process; else
-// stopped.
+// target of that start was SKIPPED and it cannot be at the first servers of its tunnels; closing after a CLOSING line,
+// unless the pid of its READY is no process; else stopped.
 async function wordOf(project, {
   here, runs, file, tally, own, waitMs,
 }) {
@@ -458,7 +477,7 @@ async function wordOf(project, {
     return (await controlAnswers(own, waitMs)) ? WORDS.elsewhere : WORDS.noRequests;
   }
   if (file !== null) return WORDS.stopped;
-  if (marker === 'target_opening') return attemptEnded(tally) ? WORDS.stopped : WORDS.opening;
+  if (marker === 'target_opening') return attemptEnded(tally) && !mayTunnelLater(tally, project) ? WORDS.stopped : WORDS.opening;
   if (marker !== 'session_closing') return WORDS.stopped;
   return tally.pid === null || pidAlive(tally.pid) ? WORDS.closing : WORDS.stopped;
 }

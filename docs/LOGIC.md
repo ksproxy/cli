@@ -11119,22 +11119,34 @@ flowchart TD
     T2 -->|"no"| T4["NaN: a value of another type is never parsed, as a deep list could overflow the stack"]
 ```
 
-A start writes for each target, in the same run of the event loop, its warnings, its OPENING line, then its SKIPPED line, or UP or the WARN that replaced UP, and then the warnings and the OPENING line of the next target. When every target it opened was SKIPPED, it says that nothing could be opened and ends without READY, CLOSING or CLOSED: `attemptEnded` tells such a start.
+A start opens its targets one after the other, each once: its warnings, its OPENING line, then its SKIPPED line, or UP or the WARN that replaced UP, and then the warnings and the OPENING line of the next target. When every target it opened was SKIPPED, it says that nothing could be opened and ends without READY, CLOSING or CLOSED: `attemptEnded` tells such a start. The one wait without a line between two targets is before the first target with a tunnel, where the start connects to the first servers of the tunnels (`openFirstServers` of `src/start.js`), which can wait long, such as at a passphrase: `mayTunnelLater` keeps such a start opening.
 
 ```mermaid
 flowchart TD
     M1["attemptLine of the tally, an entry and its key, the label of the kind and the name"] --> M2{"target_opening?"}
-    M2 -->|"yes"| M3{"marker OPENING already?"}
-    M3 -->|"no: after READY, CLOSING, CLOSED or none"| M4["a new attempt, with no target"]
-    M3 -->|"yes"| M5["the same attempt"]
-    M4 --> M6["the target in the attempt: false, not ended"]
-    M5 --> M6
     M2 -->|"no"| M7{"the target in the attempt?"}
     M7 -->|"no: such as a warning before its OPENING"| M8["nothing"]
-    M7 -->|"yes"| M9["true for target_skipped, false for any other line: UP, a WARN, DOWN"]
-    N1["attemptEnded of the tally"] --> N2{"a target in the attempt, and every one true?"}
+    M7 -->|"yes"| M9["skipped for target_skipped, opened for any other line: UP, a WARN, DOWN"]
+    M2 -->|"yes"| M3{"marker other than OPENING, the target in the attempt already, or a target of it still opening?"}
+    M3 -->|"no"| M5["the same attempt"]
+    M3 -->|"yes: the start of another process, as one before it was killed"| M4["a new attempt, with no target"]
+    M4 --> M10{"the last line of the target its target_reconnect?"}
+    M10 -->|"no"| M11["pid null: the READY before is of a session that was killed"]
+    M10 -->|"yes: the OPENING of a reconnect of that session"| M6
+    M11 --> M6["the target in the attempt: opening"]
+    M5 --> M6
+```
+
+```mermaid
+flowchart TD
+    N1["attemptEnded of the tally"] --> N2{"a target in the attempt, and every one skipped?"}
     N2 -->|"yes"| N3["the start ended: every target it opened was SKIPPED"]
     N2 -->|"no"| N4["a target still opens, or opened and READY is to come"]
+    T1["mayTunnelLater of the tally and the Project"] --> T2{"the file valid, with no target with a tunnel?"}
+    T2 -->|"yes"| T3["false: there is no first server to wait at"]
+    T2 -->|"no: a target with a tunnel, or a file that is not valid and may have had one when the start read it"| T4{"a target with a tunnel in the attempt?"}
+    T4 -->|"yes: the first servers were connected before it"| T3
+    T4 -->|"no"| T5["true: the start may still wait at a first server"]
 ```
 
 ### fullScan and scanLog
@@ -11278,7 +11290,7 @@ flowchart TD
     W3 -->|"no"| W9{"a session file?"}
     W9 -->|"yes: a session that died and left its files"| W10["stopped"]
     W9 -->|"no"| W11{"marker?"}
-    W11 -->|"OPENING"| W13{"attemptEnded: every target of that start SKIPPED?"}
+    W11 -->|"OPENING"| W13{"attemptEnded, and mayTunnelLater false?"}
     W13 -->|"no: a start that has no READY yet"| W12["opening elsewhere"]
     W13 -->|"yes: it said nothing could be opened and ended"| W10
     W11 -->|"CLOSING: its file is removed, CLOSED is not written yet"| W14{"the pid of its READY, and pidAlive of it false?"}
@@ -11293,10 +11305,10 @@ flowchart TD
 | `running elsewhere` | the session file is there, its process lives, and its control socket answers |
 | `running, takes no requests` | the process lives, and the socket does not answer within `waitMs`, is not there, or its path is too long |
 | `closing` | after a `CLOSING` line, while the process lives; or once the file is removed and before `CLOSED`, while the pid of the `READY` lives, or when there was no `READY` |
-| `opening elsewhere` | no session file, an `OPENING` line after the last `READY`, `CLOSING` or `CLOSED`, and a target of that start that was not `SKIPPED` |
-| `stopped` | anything else: also a session file whose process is gone or that is left over after `CLOSED`, a start whose every target was `SKIPPED`, and a `CLOSING` whose process is gone |
+| `opening elsewhere` | no session file, an `OPENING` line after the last `READY`, `CLOSING` or `CLOSED`, and a target of that start that was not `SKIPPED`, or a target with a tunnel that it may still open |
+| `stopped` | anything else: also a session file whose process is gone or that is left over after `CLOSED`, a start whose every target was `SKIPPED` and that has no target with a tunnel left, and a `CLOSING` whose process is gone |
 
-Known limits. A start that was killed with SIGKILL while it opened leaves `opening elsewhere` until the next start of the project, and one killed in the clean-up of a stop asked before READY leaves `closing`: nothing it writes before READY has a pid. The main loop asks before such a start. While a start connects to the first servers of its tunnels, once every target before them was `SKIPPED`, it writes nothing, and the word is `stopped` for that time; the next OPENING line makes it `opening elsewhere` again. A pid that another process took after a killed start looks alive: without `ps` its start time is not checked, and the control socket then does not answer, so the word is `running, takes no requests`, or `closing` after a `CLOSING` line.
+Known limits, each on the safe side, where the screen asks before a start. A start that was killed with SIGKILL while it opened leaves `opening elsewhere` until the next start of the project, and one killed in the clean-up of a stop asked before READY leaves `closing`: nothing it writes before READY has a pid. A start whose every target was `SKIPPED`, in a project whose file has a target with a tunnel that the start did not select, stays `opening elsewhere` until the next start, as it cannot be told from a start that waits at a first server. A target that opened in a start killed before READY counts in the attempt of the next start until that start opens the same target or a target of it has no end, so a later start whose every target is `SKIPPED` can stay `opening elsewhere`. A pid that another process took after a killed start looks alive: without `ps` its start time is not checked, and the control socket then does not answer, so the word is `running, takes no requests`, or `closing` after a `CLOSING` line.
 
 ### followLogs, firstRead and keep
 
