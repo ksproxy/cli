@@ -12,7 +12,7 @@ const STRING_SERVER_KINDS = new Set(['postgres', 'mysql', 'redis']);
 // gives (addressOf of start, the host and port of the filled target from tunnelTo of the kind), lower-cased so that a
 // host in other capitals is the same server; else null, and address() is then not called. A refusal of the kind,
 // which a target that opened does not give, keeps null, so nothing is compared.
-export function serverOf(kind, t, address) {
+export function serverAddressOf(kind, t, address) {
   if (t.uriEnv === undefined || !STRING_SERVER_KINDS.has(kind.key)) return null;
   const given = address().address;
   return typeof given === 'string' ? given.toLowerCase() : null;

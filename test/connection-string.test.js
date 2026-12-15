@@ -551,14 +551,26 @@ test('hiddenParts: Neon, jdbc options, option names spelled with escapes, and ot
   assertHides(hiddenParts('jdbc:postgresql://db.example.test/shop?user=shop&pass%77ord=Zq7-made-up'), ['Zq7-made-up']);
   assertHides(hiddenParts('jdbc:postgresql://db.example.test/shop?user=shop&%70assword=Zq7-made-up'), ['Zq7-made-up']);
   assertHides(hiddenParts('jdbc:postgresql://db.example.test/shop?PASS_WORD=Zq7-made-up'), ['Zq7-made-up']);
-  assertHides(hiddenParts('postgres://db.example.test/shop?sslpassword=Zq7-key-pass&sslmode=require'), ['Zq7-key-pass']);
+  assertHides(hiddenParts('postgres://db.example.test/shop?sslpassword=Zq7-key@pass&sslmode=require'), ['Zq7-key@pass']);
   assertHides(hiddenParts('jdbc:postgresql://db.example.test/shop?pass%E9word=Zq7-made-up&x%=Zq7-other'), []);
   assertHides(hiddenParts('host=db.example.test user=shop password=Zq7-made-up'), ['Zq7-made-up']);
   assertHides(hiddenParts('Server=db.example.test;User ID=shop;Pwd=Zq7-made-up;'), ['Zq7-made-up']);
   assertHides(hiddenParts('cache.example.test:6380,password=Zq7-made-up,ssl=True'), ['Zq7-made-up']);
   assertHides(hiddenParts('shop:Zq7-made-up@tcp(db.example.test:3306)/shop'), ['Zq7-made-up']);
-  assertHides(hiddenParts('postgres://db.example.test/shop?api_token=Zq7-tok&client_secret=Zq7-sec'), ['Zq7-tok', 'Zq7-sec']);
+  assertHides(hiddenParts('postgres://db.example.test/shop?api_token=Zq7-tok&client_secret=Zq7-sec#'), ['Zq7-tok', 'Zq7-sec']);
   assert.ok(!hiddenParts('postgres://shop@db.example.test/shop?application_name=Zq7-name').includes('Zq7-name'));
+});
+
+test('hiddenParts: a string that the reader accepts gives only the passwords it reads, no guess from other options', () => {
+  const mysql = 'mysql://shop:Zq7-made-up@db.example.test/shop?passwordCharacterEncoding=UTF-8&sslpassword=Zq7-key&api_token=Zq7-tok';
+  const parts = hiddenParts(mysql);
+  assertHides(parts, ['Zq7-made-up', mysql]);
+  for (const value of ['UTF-8', 'Zq7-key', 'Zq7-tok']) assert.ok(!parts.includes(value), value);
+  const jdbc = 'jdbc:mysql://db.example.test/shop?user=shop&password=Zq7-made-up&passwordCharacterEncoding=UTF-8';
+  assertHides(hiddenParts(jdbc), ['Zq7-made-up']);
+  assert.ok(!hiddenParts(jdbc).includes('UTF-8'));
+  // A string that the reader refuses keeps the guesses: here a raw "#".
+  assertHides(hiddenParts(`${mysql}#`), ['UTF-8', 'Zq7-key', 'Zq7-tok']);
 });
 
 test('hiddenParts: an encoded ";" is split after decoding, in the login and in a password option', () => {

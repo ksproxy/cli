@@ -244,6 +244,17 @@ test('connectionOf: each refused string gives its text, which holds no piece of 
   }
 });
 
+test('connectionOf: localhost from a string on mysql is refused, since the mysql client would use the local socket; postgres and a written host keep it', () => {
+  for (const host of ['localhost', 'LocalHost', 'localhost.', 'LOCALHOST.']) {
+    assert.deepEqual(connectionOf(oneMy(), M(`mysql://u:p@${host}:3307/${DB}`)), { error: `CRM_DB_URI${STRING_TEXTS.noServer}` }, host);
+    assert.deepEqual(connectionOf(oneMy(), M(`jdbc:mysql://${host}/${DB}?user=u&password=p`)), { error: `CRM_DB_URI${STRING_TEXTS.noServer}` }, host);
+    assert.equal(connectionOf(onePg(), S(`postgres://u:p@${host}:5433/${DB}`)).target.host, host);
+  }
+  assert.equal(connectionOf(oneMy(), M(`mysql://u:p@localhost-7f3a.example.test/${DB}`)).target.host, 'localhost-7f3a.example.test');
+  const writtenHost = validateInventory({ mysql: [{ name: 'crm', host: 'localhost', port: 3307, user: 'u', passwordEnv: 'CRM_DB_PASSWORD', database: DB, allow: ['select ...'] }] }).mysql[0];
+  assert.equal(connectionOf(writtenHost, { CRM_DB_PASSWORD: 'p' }).target.host, 'localhost');
+});
+
 // The texts of section 3, after the name of the variable.
 const ASKS = {
   require: ' asks for TLS; set "tls": "require" on the target, or name "tls" yourself to accept less',
@@ -504,9 +515,10 @@ test('open: the note of unused options comes after the notes of the kind, and a 
   });
   const ctx = { secrets: S(`${URI}?schema=public`) };
   const target = onePg();
-  assert.deepEqual(await withConnection(inner({ ok: true, notes: ['kind note'] }), {}).open(target, ctx), { ok: true, notes: ['kind note', 'SHOP_DB_URI: not used: schema'] });
-  assert.deepEqual(await withConnection(inner({ ok: false, error: 'e' }), {}).open(target, ctx), { ok: false, error: 'e' });
-  assert.deepEqual(await withConnection(inner({ ok: true }), {}).open(target, { secrets: S(URI) }), { ok: true });
+  const spec = { printedForms: (value) => jsonForms([value]) };
+  assert.deepEqual(await withConnection(inner({ ok: true, notes: ['kind note'] }), spec).open(target, ctx), { ok: true, notes: ['kind note', 'SHOP_DB_URI: not used: schema'] });
+  assert.deepEqual(await withConnection(inner({ ok: false, error: 'e' }), spec).open(target, ctx), { ok: false, error: 'e' });
+  assert.deepEqual(await withConnection(inner({ ok: true }), spec).open(target, { secrets: S(URI) }), { ok: true });
 });
 
 test('perform and doctor: the client gets the parts of the string, the password only in its environment; perform throws a fixed error', async () => {
@@ -549,6 +561,27 @@ test('doctor: the check of the kind hides the hidden parts of the string as well
   const values = Object.values(seen);
   for (const text of [PASSWORD, ENCODED, URI]) assert.ok(values.includes(text), text);
   assert.equal(seen.SHOP_DB_URI, PASSWORD, 'the password stands under the passwordEnv of the filled target');
+});
+
+test('doctor: the check of the kind hides the user of the string too, on postgres and mysql; not a user that the entry names', async () => {
+  let seen;
+  const inner = (key) => ({
+    key,
+    doctor: async (opened, ctx) => {
+      seen = Object.values(ctx.secrets);
+      return { ok: true, detail: 'checked' };
+    },
+  });
+  const pg = withConnection(inner('postgres'), { printedForms: (value) => jsonForms([value]) });
+  await pg.doctor({ target: onePg() }, { secrets: S(URI) });
+  assert.ok(seen.includes(USER), 'postgres');
+  const my = withConnection(inner('mysql'), { printedForms: batchForms });
+  await my.doctor({ target: oneMy() }, { secrets: M(MY_URI) });
+  assert.ok(seen.includes(USER), 'mysql');
+  // A user of the entry wins: the string's own user is not the one that connects, and the entry's is shown as before.
+  await pg.doctor({ target: onePg({ user: 'shop_7f3a_other', passwordEnv: 'SHOP_DB_PASSWORD' }) }, { secrets: S(URI, { SHOP_DB_PASSWORD: 'pw-other-7f3a' }) });
+  assert.ok(!seen.includes(USER));
+  assert.ok(!seen.includes('shop_7f3a_other'));
 });
 
 // ---------- through start ----------
