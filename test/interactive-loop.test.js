@@ -499,3 +499,32 @@ test('what a session says and does not log is kept for the Log screen, the last 
   assert.equal(await finished(t), 0);
   back(t);
 });
+
+test('a paste at the wait for Enter, with a new line in the middle and q and y after it, quits nothing and stops nothing', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await choose(t, 'shop');
+  type(t, 's');
+  await pickAll(t);
+  await onNormal(t, '[shop] Leave this running', 30000);
+  await onNormal(t, GO_BACK, 30000);
+  await waitFor(() => !t.input.isPaused() && t.input.isRaw, 10000, 'the wait for Enter to read');
+  assert.equal(t.grid.paste, true, 'bracketed paste on at the wait');
+  // In one chunk, then in several: a quit and its yes, and an x and its yes, after a new line.
+  const chunks = [`\u001b[200~one\rqy\nxy\u001b[201~`, '\u001b[200~two\r', 'q', 'y\r', 'x', 'y\u001b[201~'];
+  for (const chunk of chunks) {
+    type(t, chunk);
+    // eslint-disable-next-line no-await-in-loop
+    await waitFor(() => t.input.readableLength === 0, 10000, `the chunk ${JSON.stringify(chunk)} read`);
+  }
+  assert.equal(t.grid.alternate, false, 'still at the wait for Enter');
+  await goBack(t);
+  await rowShows(t, 'shop', 'running here');
+  assert.doesNotMatch(shown(t), /Quit\?|Stop shop\?/);
+  assert.doesNotMatch(t.grid.normalText(), /CLOSING/);
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
+});

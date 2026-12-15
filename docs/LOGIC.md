@@ -10848,7 +10848,7 @@ flowchart TD
     E3 -->|"a question holds the input: lent"| E4["nothing: the bytes are the question's"]
     E3 -->|"the full screen"| E5["readKeys of the bytes, a sign cut between two chunks kept whole.<br/>Each key to onKey, while the state stays full: the rest of a chunk after an aside or close is dropped"]
     E5 --> E6["a start of a sequence left: a timer of ESC_WAIT_MS, then flushKeys and its keys.<br/>The next chunk clears that timer"]
-    E3 -->|"aside, the wait for Enter on"| E7["readAtWait: Enter goes back, Ctrl-C to onSignal, the rest dropped, see the wait for Enter"]
+    E3 -->|"aside, the wait for Enter on"| E7["readAtWait: readKeys, so a paste is no key, Enter goes back, Ctrl-C to onSignal, the rest dropped,<br/>see the wait for Enter"]
     E2 -->|"resize of the output"| E9["forget what was drawn, onResize of the new size, then draw of the latest lines again"]
     E2 -->|"SIGINT"| E10["onSignal of SIGINT"]
     E2 -->|"SIGTERM or SIGHUP, the end of the input, an error of either stream"| E11["end: close, then onEnd of the signal, input ended, or the error"]
@@ -10898,8 +10898,8 @@ A row is cleared before its text is written, so a text that fills the last place
 ```mermaid
 flowchart TD
     A1["aside of fn"] --> A2{"state?"}
-    A2 -->|"full"| A3["step aside: the timers dropped, the keys from KEYS_START, write LEAVE_FULL:<br/>colours reset, paste off, wrapping on, the cursor shown, the normal screen. Raw mode off, the input paused"]
-    A2 -->|"aside, the wait for Enter on"| A4["stopWait: raw mode off and the input paused, unless a question holds them"]
+    A2 -->|"full"| A3["step aside: the timers dropped, the keys from KEYS_START, a new decoder, write LEAVE_FULL:<br/>colours reset, paste off, wrapping on, the cursor shown, the normal screen. Raw mode off, the input paused"]
+    A2 -->|"aside, the wait for Enter on"| A4["stopWait: bracketed paste off, raw mode off and the input paused, unless a question holds them"]
     A2 -->|"aside, another aside runs"| A5["it joins that one"]
     A2 -->|"new or closed"| A6
     A3 --> A6{"state aside now?"}
@@ -10920,23 +10920,23 @@ flowchart TD
     W1["startWait, once no aside runs"] --> W2["write GO_BACK, Press Enter to go back, and a new line"]
     W2 --> W3{"a question holds the input?"}
     W3 -->|"yes"| W4["the input and raw mode stay the question's: again of reader calls readWait"]
-    W3 -->|"no"| W5["readWait: raw mode on and the input resumed. Nothing typed is shown"]
+    W3 -->|"no"| W5["readWait: write PASTE_ON, bracketed paste, then raw mode on and the input resumed. Nothing typed is shown"]
     W4 --> W6{"what comes?"}
     W5 --> W6
-    W6 -->|"a chunk"| W13["readAtWait: each sign of it in turn, while the wait is on"]
-    W13 --> W14{"which sign?"}
-    W14 -->|"carriage return or line feed"| W7["back: write ENTER_FULL, raw mode on, the keys from KEYS_START, a new decoder.<br/>Every row painted at once with the latest lines. The rest of the chunk is dropped"]
-    W14 -->|"Ctrl-C"| W15["onSignal of SIGINT, then the next sign: none when it stepped aside or closed"]
-    W14 -->|"any other, Ctrl-D too"| W16["dropped: in raw mode Ctrl-D is a byte, not the end of the input"]
-    W6 -->|"an aside"| W8["stopWait: raw mode off and the input paused, unless a question holds them.<br/>The wait starts again when no aside runs: GO_BACK once more"]
-    W6 -->|"a question of the terminal, stop of reader"| W9["lent: the screen reads nothing until again of reader"]
+    W6 -->|"a chunk"| W13["readAtWait: readKeys of the chunk with the state of the reading, as on the full screen:<br/>nothing between the marks of a paste is a key, also when the paste comes in pieces"]
+    W13 --> W14{"each key in turn, while the wait is on: which?"}
+    W14 -->|"enter"| W7["back: write ENTER_FULL, raw mode on, every row painted at once with the latest lines.<br/>The keys after it in the chunk are dropped. The state of the reading goes on: a paste begun there is no key"]
+    W14 -->|"ctrl-c"| W15["onSignal of SIGINT, then the next key: none when it stepped aside or closed"]
+    W14 -->|"any other key"| W16["dropped. Ctrl-D and other control signs give no key: in raw mode Ctrl-D is not the end of the input"]
+    W6 -->|"an aside"| W8["stopWait: PASTE_OFF, raw mode off and the input paused, unless a question holds them.<br/>The wait starts again when no aside runs: GO_BACK once more"]
+    W6 -->|"a question of the terminal, stop of reader"| W9["lent: the screen reads nothing until again of reader. Paste mode is off for the question"]
     W6 -->|"close or end"| W10["the wait ends with the screen"]
     W2 --> W11{"a write or raw mode threw?"}
     W7 --> W11
     W11 -->|"yes"| W12["end with that error"]
 ```
 
-The wait holds up nobody: `aside` gave the result of `fn` before it, and a question that comes meanwhile takes the input first, by an aside of its own terminal (`src/interactive/terminals.js`) or by `lendInput` of `src/terminal.js`, whose lender is `reader`. The wait reads in raw mode, as the full screen does: so a Ctrl-D there does nothing, where in normal input the terminal would end the input and so the whole mode, and a Ctrl-C there reaches `onSignal` as one typed while an aside runs.
+The wait holds up nobody: `aside` gave the result of `fn` before it, and a question that comes meanwhile takes the input first, by an aside of its own terminal (`src/interactive/terminals.js`) or by `lendInput` of `src/terminal.js`, whose lender is `reader`. The wait reads in raw mode, as the full screen does: so a Ctrl-D there does nothing, where in normal input the terminal would end the input and so the whole mode, and a Ctrl-C there reaches `onSignal` as one typed while an aside runs. It reads with bracketed paste on (`PASTE_ON`, `PASTE_OFF`), as the full screen does, and with `readKeys`: a paste at the wait, whole or in pieces, ends no wait and gives no key, so no new line in it goes back to the full screen, and no `q` or `y` after that new line can then quit or stop a project there. A question that comes during the wait reads with paste mode off, as today, so its answer holds no marks.
 
 Known limits of the wait. The input is paused while an aside runs, but the terminal keeps what is typed then: an Enter typed early, while `fn` still runs, is read as soon as the wait starts, and ends it at once, so the lines of the aside may go by unread. And an Enter typed at the wait just as a question arrives may be read by that question, which takes the input first: it becomes the answer of that question, an empty one.
 
@@ -10949,8 +10949,11 @@ flowchart TD
     C2 -->|"no"| C4["state closed, the wait ends, every timer cleared, every listener removed"]
     C4 --> C5{"the codes of the full screen still on?"}
     C5 -->|"yes"| C6["write LEAVE_FULL, in its own try: a terminal that is gone throws"]
-    C5 -->|"no: aside, the normal screen is there already"| C7
-    C6 --> C7{"raw mode on from this screen, or final?"}
+    C5 -->|"no: aside, the normal screen is there already"| CP
+    C6 --> CP{"bracketed paste of the wait for Enter on?"}
+    CP -->|"yes"| CQ["write PASTE_OFF, in its own try"]
+    CP -->|"no"| C7
+    CQ --> C7{"raw mode on from this screen, or final?"}
     C7 -->|"yes"| C8["raw mode off, in its own try"]
     C7 -->|"no: aside, a question may hold raw mode, it turns it off itself"| C9
     C8 --> C9{"the input resumed by this screen, or final?"}
@@ -10958,8 +10961,8 @@ flowchart TD
     C9 -->|"no"| C11["OK: close never throws"]
     C10 --> C11
     N1["end of a reason"] --> N2["close, then onEnd of the reason"]
-    L1["stop of reader, from lendInput: a question takes the input"] --> L2["lent: the screen reads nothing. Raw mode and the input are the question's, close leaves them to it"]
-    L3["again of reader: the question gave the input back"] --> L4["not lent. The wait for Enter on: readWait, raw mode on again and the input resumed,<br/>which the question turned off and paused. A throw there ends the screen"]
+    L1["stop of reader, from lendInput: a question takes the input"] --> L2["lent: the screen reads nothing, and the keys from KEYS_START with a new decoder after it.<br/>Raw mode and the input are the question's, close leaves them to it. The wait on: PASTE_OFF, a throw ends the screen"]
+    L3["again of reader: the question gave the input back"] --> L4["not lent. The wait for Enter on: readWait, bracketed paste and raw mode on again and the input resumed,<br/>which the question turned off and paused. A throw there ends the screen"]
 ```
 
 The normal screen puts the cursor back where it was when the full screen opened, so `LEAVE_FULL` is written only while the codes of the full screen are on, never twice: the lines printed aside are never written over.

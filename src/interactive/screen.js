@@ -11,6 +11,10 @@ const ENTER_FULL = `${CSI}?1049h${CSI}?25l${CSI}?7l${CSI}?2004h`;
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen. It is
 // written only after ENTER_FULL: the normal screen puts the cursor back where it was at ENTER_FULL.
 const LEAVE_FULL = `${CSI}0m${CSI}?2004l${CSI}?7h${CSI}?25h${CSI}?1049l`;
+// Bracketed paste alone, for the wait for Enter: the terminal puts marks around a paste, and what is between them is no
+// Enter and no key.
+const PASTE_ON = `${CSI}?2004h`;
+const PASTE_OFF = `${CSI}?2004l`;
 // Any sequence of ESC and a left bracket, a CSI, whole. The parentheses keep it in the parts of split.
 const CSI_CODE = /(\u001b\[[0-?]*[ -/]*[@-~])/;
 // The only codes that a row may hold: the reset and the three colours that statusColor of src/audit.js gives a status,
@@ -76,8 +80,9 @@ export function makeScreen({
   let running = 0;
   let waiting = false;
   let lent = false;
-  // What this screen did to the terminal and did not take back yet.
+  // What this screen did to the terminal and did not take back yet: pasteOn is bracketed paste of the wait for Enter.
   let fullOn = false;
+  let pasteOn = false;
   let rawOn = false;
   let reading = false;
 
@@ -163,6 +168,7 @@ export function makeScreen({
     state = 'aside';
     clearTimers();
     keys = KEYS_START;
+    decoder = new StringDecoder('utf8');
     output.write(LEAVE_FULL);
     fullOn = false;
     input.setRawMode(false);
@@ -172,8 +178,10 @@ export function makeScreen({
   }
 
   // The wait reads in raw mode: a Ctrl-D is then a byte that is dropped, not the end of the input, and a Ctrl-C is
-  // onSignal, as one typed while an aside runs.
+  // onSignal, as one typed while an aside runs. Bracketed paste is on, as on the full screen: a paste is no Enter.
   function readWait() {
+    pasteOn = true;
+    output.write(PASTE_ON);
     rawOn = true;
     input.setRawMode(true);
     reading = true;
@@ -189,31 +197,36 @@ export function makeScreen({
   function stopWait() {
     waiting = false;
     if (lent) return;
+    pasteOn = false;
+    output.write(PASTE_OFF);
     input.setRawMode(false);
     rawOn = false;
     input.pause();
     reading = false;
   }
 
-  // A chunk read at the wait: Enter, a carriage return or a line feed, goes back to the full screen, and the rest of
-  // the chunk is dropped; a Ctrl-C is told to onSignal; every other byte is dropped.
+  // A chunk read at the wait, by readKeys as on the full screen, so nothing between the marks of a paste is a key: an
+  // enter goes back to the full screen, and the keys after it in the chunk are dropped; a ctrl-c is told to onSignal;
+  // every other key is dropped. The state of the reading goes on to the full screen: a paste that began in the chunk
+  // of the enter gives no key there either, up to its end mark.
   function readAtWait(chunk) {
-    for (const sign of String(chunk)) {
+    const read = readKeys(decoder.write(chunk), keys);
+    keys = read.state;
+    for (const key of read.keys) {
       if (!waiting) return;
-      if (sign === '\r' || sign === '\n') {
+      if (key === 'enter') {
         safely(back);
         return;
       }
-      if (sign === '\u0003') call('onSignal', 'SIGINT');
+      if (key === 'ctrl-c') call('onSignal', 'SIGINT');
     }
   }
 
   function back() {
     waiting = false;
     state = 'full';
-    keys = KEYS_START;
-    decoder = new StringDecoder('utf8');
     drawn = [];
+    pasteOn = false;
     fullOn = true;
     output.write(ENTER_FULL);
     rawOn = true;
@@ -258,6 +271,10 @@ export function makeScreen({
     if (fullOn) {
       fullOn = false;
       try { output.write(LEAVE_FULL); } catch { /* the terminal is gone */ }
+    }
+    if (pasteOn) {
+      pasteOn = false;
+      try { output.write(PASTE_OFF); } catch { /* the terminal is gone */ }
     }
     if (rawOn || final) {
       rawOn = false;
@@ -311,14 +328,21 @@ export function makeScreen({
   }
 
   // The holder of the input for lendInput of src/terminal.js: a question takes the input, with raw mode, from the wait
-  // for Enter; they are the question's until it gives them back, and close leaves them to it. Then the wait reads
-  // again in raw mode, which the question turned off, and the input resumed, which it paused. again never throws: a
-  // terminal that is gone ends the screen.
+  // for Enter; they are the question's until it gives them back, and close leaves them to it. Bracketed paste goes off
+  // first, so that a paste into the question holds no marks, and the keys are read anew after it: what it read is its
+  // own. Then the wait reads again in raw mode, which the question turned off, and the input resumed, which it paused.
+  // stop and again never throw: a terminal that is gone ends the screen.
   const reader = {
     stop() {
       lent = true;
       rawOn = false;
       reading = false;
+      keys = KEYS_START;
+      decoder = new StringDecoder('utf8');
+      if (pasteOn) {
+        pasteOn = false;
+        safely(() => output.write(PASTE_OFF));
+      }
     },
     again() {
       lent = false;
