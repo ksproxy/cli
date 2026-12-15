@@ -179,13 +179,16 @@ export function trustLines(certificates, now) {
 
 // The CAs of the operating system's store, such as the macOS keychain or /etc/ssl/certs, as tlsModule gives them. A
 // failure to read them throws a TrustError with its reason, since a bundle without them could trust less than psql
-// and mysql trust without the extra CAs.
+// and mysql trust without the extra CAs. applyExtraCas reads them after it added the extra CAs, so the error is marked
+// added: those CAs are in the default list all the same.
 function systemCas(tlsModule) {
   try {
     return tlsModule.getCACertificates('system');
   } catch (err) {
     const text = `the system's CAs could not be read for the bundle of psql and mysql: ${err.message}`;
-    throw new TrustError(text, { cause: err });
+    const error = new TrustError(text, { cause: err });
+    error.added = true;
+    throw error;
   }
 }
 

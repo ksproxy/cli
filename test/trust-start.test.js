@@ -324,6 +324,32 @@ test('a later start with host.extraCasMore whose extra CA file is bad stops befo
   assert.equal(await stopWith(shop), 0);
 });
 
+test('a start with host.extraCasMore whose read of the system CAs fails after its CAs were added says the [trust] line of the screen, then the reason, and stops', async () => {
+  const w = await caWorld();
+  const files = Object.fromEntries(['shop', 'ops'].map((name) => [name, path.join(w.certs, `${name}-root.pem`)]));
+  const pems = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, caFile(file, `${name} CA`)]));
+  twoProjects(w, { shop: [files.shop], ops: [files.ops] });
+  const fake = fakeTls();
+  const read = fake.getCACertificates;
+  fake.getCACertificates = (type) => {
+    if (type === 'system') throw new Error('the trust store could not be opened');
+    return read(type);
+  };
+  const failed = "the system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened";
+  // The first step: its CAs are in the list, so they count for every project that runs in this screen, though the
+  // start stops.
+  const shop = screenStart(w, 'shop', fake);
+  assert.equal(await shop.done, 1);
+  assert.equal(shop.proc.stderr.text, lines(trustLine('shop CA', files.shop), SCREEN_LINE, failed));
+  assert.equal(fs.existsSync(stateOf(w, 'shop')), false);
+  // A later step: the same, with its CAs added after those of the first.
+  const ops = screenStart(w, 'ops', fake);
+  assert.equal(await ops.done, 1);
+  assert.equal(ops.proc.stderr.text, lines(trustLine('ops CA', files.ops), SCREEN_LINE, failed));
+  assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
+  assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shop], ['DEFAULT CA', pems.shop, pems.ops]]);
+});
+
 test('a start with host.extraCasMore and no extra CA file trusts nothing and says no [trust] line', async () => {
   const w = await caWorld();
   twoProjects(w, { shop: undefined, ops: undefined });
