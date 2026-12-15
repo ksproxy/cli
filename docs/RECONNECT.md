@@ -25,7 +25,7 @@ A target stops working while `start` runs, for example because its token was rep
 19:02:41  mcp   cloudflare  DOWN              the server refused the token   (terminal of start)
 
 $ ksproxy secrets set CLOUDFLARE_API_TOKEN                                (another terminal)
-remembered CLOUDFLARE_API_TOKEN
+remembered CLOUDFLARE_API_TOKEN, ab***z
 $ ksproxy reconnect cloudflare
 mcp cloudflare UP
 ```

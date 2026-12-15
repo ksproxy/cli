@@ -259,6 +259,11 @@ footer li { margin: 0; }
 12:19:23  kube  lab         DENIED            get secrets -A  [secret resource]
 12:41:01  --    session     CLOSED            3 calls: 1 ok, 0 failed, 2 denied</code></pre>
   </div>
+  <p>Choose the columns with <code>--log-format</code>, or print <code>json</code>:</p>
+  <div class="codeblock has-copy">
+    <pre tabindex="0"><code>ksproxy log --log-format '{time} {status} {name} {command}'
+ksproxy log --log-format json</code></pre>
+  </div>
 </section>
 
 <section aria-labelledby="start">
@@ -277,6 +282,7 @@ footer li { margin: 0; }
     <li>Add the MCP server to your agent once. <code>start</code> prints the exact line for it.</li>
   </ol>
   <p>If <code>start</code> fails, run <code>ksproxy doctor</code> with the same arguments: it checks every target and shows every problem in one run. The <a href="https://github.com/ksproxy/cli#quick-start">README</a> has the full steps.</p>
+  <p>To keep a credential in the encrypted store, run <code>ksproxy secrets set NAME</code>. It asks for the value, hidden, and shows a hint such as <code>ab***z</code>.</p>
 </section>
 
 <section aria-labelledby="limits">
