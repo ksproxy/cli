@@ -569,21 +569,21 @@ test('the fixed script is short, fixed and holds no way to run other code', () =
   assert.ok(Object.isFrozen(CLIENT_ARGS));
 });
 
-test('the session functions: hint, opening line, secrets, open with the checks of the connection string, record, notes', () => {
+test('the session functions: hint, opening line, secrets, open with the checks of the connection string, record, notes', async () => {
   const env = { KSPROXY_MONGOSH: fake, PATH: '/usr/bin', KSPROXY_STATE_DIR: '/nonexistent-ks/st', KSPROXY_CONFIG_DIR: '/nonexistent-ks/cfg' };
   assert.equal(mongodb.hint(target({ description: 'orders' })), 'database shop - orders');
   assert.equal(mongodb.hint(target()), 'database shop');
   assert.equal(mongodb.openingMessage(target()), `database shop, connection string from ${URI_VAR}, read only`);
   assert.equal(mongodb.openingMessage(target({ writes: true })), `database shop, connection string from ${URI_VAR}, writes allowed by rule`);
   assert.deepEqual(mongodb.secrets(target()), { env: [URI_VAR], files: [] });
-  assert.deepEqual(mongodb.open(target(), { env, secrets: { [URI_VAR]: URI } }), { ok: true, extras: { program: fake } });
-  assert.deepEqual(mongodb.open(target(), { env, secrets: { [URI_VAR]: 'mongodb+srv://c.example.net/' } }), { ok: true, extras: { program: fake } });
+  assert.deepEqual(await mongodb.open(target(), { env, secrets: { [URI_VAR]: URI } }), { ok: true, extras: { program: fake } });
+  assert.deepEqual(await mongodb.open(target(), { env, secrets: { [URI_VAR]: 'mongodb+srv://c.example.net/' } }), { ok: true, extras: { program: fake } });
   const bad = `${URI_VAR} does not hold a connection string that starts with mongodb:// or mongodb+srv://`;
   for (const value of [BAD_VALUE, 'MONGODB://h/', 'mongodb:/h', `${URI}\n`, `mongodb://h/\u0000`, 'mongodb://h/\u007f']) {
-    const opened = mongodb.open(target(), { env, secrets: { [URI_VAR]: value } });
+    const opened = await mongodb.open(target(), { env, secrets: { [URI_VAR]: value } });
     assert.deepEqual(opened, { ok: false, error: bad });
   }
-  assert.deepEqual(mongodb.open(target(), { env: { ...env, KSPROXY_MONGOSH: '', PATH: '/nonexistent-ks' }, secrets: { [URI_VAR]: URI } }), {
+  assert.deepEqual(await mongodb.open(target(), { env: { ...env, KSPROXY_MONGOSH: '', PATH: '/nonexistent-ks' }, secrets: { [URI_VAR]: URI } }), {
     ok: false, error: 'program mongosh was not found on PATH',
   });
   assert.deepEqual(mongodb.record({ target: target({ description: 'd' }), program: fake }, { reviewed: true }), {
@@ -752,6 +752,75 @@ async function mongoWorld({ targets, reviewer } = {}) {
   return world;
 }
 
+const FERRET_NOTE = 'this server is FerretDB, which does not enforce the roles of its users: it does not hold read-only, and the rules of ksproxy are the only guard of this target';
+
+test('FerretDB: open asks buildInfo once for a read-only target and warns the owner; a question that fails opens as before', async () => {
+  const dir = tempDir('ks-mgo-fdb-');
+  const client = fakeClient(dir);
+  const env = {
+    KSPROXY_MONGOSH: client.program, PATH: process.env.PATH, HOME: path.join(dir, 'home'), KSPROXY_STATE_DIR: path.join(dir, 'st'),
+  };
+  const ctx = (extra = {}) => ({
+    env, secrets: { [URI_VAR]: URI }, signal: new AbortController().signal, ...extra,
+  });
+  const opened = { ok: true, extras: { program: client.program } };
+  const warned = { ...opened, notes: [FERRET_NOTE] };
+  // FerretDB 2 answers with a ferretdb document, FerretDB 1 with ferretdbVersion; MongoDB with neither.
+  client.mode(`reply ${JSON.stringify({ version: '7.0.77', ferretdb: { version: 'v2.1.0' }, ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target(), ctx()), warned);
+  const [asked] = client.lines();
+  assert.deepEqual([JSON.parse(asked.doc), asked.uri, asked.db, asked.read], [{ buildInfo: 1 }, URI, 'shop', undefined]);
+  assert.deepEqual(asked.argv, FIXED_ARGS, 'the same fixed script as a call');
+  client.mode(`reply ${JSON.stringify({ version: '7.0.42', FerretDBVersion: 'v1.24.0', ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target(), ctx()), warned);
+  client.mode(`reply ${JSON.stringify({ version: '7.0.14', gitVersion: 'abc', modules: ['ferretdb'], ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target(), ctx()), opened, 'MongoDB');
+  // A question that fails, or an answer that is not a document, opens the target as today, without a note.
+  for (const mode of ['error', 'reply not json', 'reply [1]', 'reply null', 'sleep']) {
+    client.mode(mode);
+    const signal = mode === 'sleep' ? AbortSignal.timeout(300) : new AbortController().signal;
+    assert.deepEqual(await mongodb.open(target(), ctx({ signal })), opened, mode);
+  }
+  assert.deepEqual(await mongodb.open(target(), { env, secrets: { [URI_VAR]: URI } }), opened, 'without a signal');
+  // A throw before the client starts, here a tunnel of another shape, opens the target as before too.
+  assert.deepEqual(await mongodb.open(target(), ctx({ tunnel: { get host() { throw new Error('odd'); } } })), opened, 'a throw');
+  // A target with writes is not asked: the note is for read-only.
+  const before = client.lines().length;
+  client.mode(`reply ${JSON.stringify({ ferretdb: {}, ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target({ writes: true }), ctx()), opened);
+  assert.equal(client.lines().length, before);
+});
+
+test('FerretDB: doctor and start show the note as a WARN line of the target, never to the agent, and the target opens', async () => {
+  const world = await mongoWorld({
+    targets: [
+      { name: 'ferret', uriEnv: URI_VAR, database: 'shop', allow: ['find orders', 'ping'] },
+      { name: 'writer', uriEnv: URI_VAR, database: 'shop', writes: true, allow: ['find orders'] },
+    ],
+  });
+  world.client.mode(`reply ${JSON.stringify({ version: '7.0.77', ferretdb: { version: 'v2.1.0' }, ok: 1 })}`);
+  const doctor = await cli(['doctor'], world.env);
+  assert.match(doctor.stdout, new RegExp(`mgo +ferret +WARN +${FERRET_NOTE}$`, 'm'));
+  assert.match(doctor.stdout, /mgo +ferret +OK +ping answered$/m);
+  assert.ok(!/writer +WARN/.test(doctor.stdout), 'no note for a target with writes');
+  const run = launch(world, { all: true });
+  await ready(run);
+  try {
+    const err = run.proc.stderr.text;
+    assert.match(err, new RegExp(`mgo +ferret +WARN +${FERRET_NOTE}\\n`));
+    assert.ok(!err.includes(URI) && !err.includes('127.0.0.1'), 'the note names no connection');
+    const listed = await callTool('list_targets', {}, world.env);
+    const found = await callTool('mongodb_command', { target: 'ferret', command: { find: 'orders' } }, world.env);
+    assert.equal(found.isError, false, found.text);
+    for (const text of [listed.text, found.text, fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')]) {
+      assert.ok(!text.includes('FerretDB'), text);
+    }
+    assert.equal(world.client.lines().filter((line) => line.doc === '{"buildInfo":1}').length, 2, 'one question for each open of the read-only target');
+  } finally {
+    await stopWith(run);
+  }
+});
+
 test('ksproxy check mongo takes the document as one JSON argument', async () => {
   const reviewer = await provider();
   const world = await mongoWorld({
@@ -828,7 +897,10 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   assert.deepEqual(JSON.parse(body).received, {
     find: 'orders', filter: { ssn: 'FILTER-VALUE-9x', note: '`${process.exit(1)}`' }, limit: 7, batchSize: 7, singleBatch: true, maxTimeMS: 59000,
   });
-  let lines = world.client.lines();
+  // Open asked each read-only target one question, buildInfo, before any call; the calls come after.
+  const clientCalls = () => world.client.lines().filter((line) => line.doc !== '{"buildInfo":1}');
+  assert.ok(world.client.lines()[0].doc === '{"buildInfo":1}');
+  let lines = clientCalls();
   assert.deepEqual(lines[0].argv, FIXED_ARGS);
   assert.equal(lines[0].uri, URI);
   assert.match(lines[0].cwd, /\/st\/run\/cmd-/);
@@ -836,7 +908,7 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   world.client.mode('cursor');
   const batch = await call({ target: 'orders', command: { aggregate: 'orders', pipeline: [{ $match: {} }], cursor: { batchSize: 99999 } } });
   assert.ok(batch.text.endsWith('--- stderr ---\nmore results exist: only the first batch is shown and the cursor was closed'), batch.text);
-  assert.deepEqual(JSON.parse(world.client.lines()[1].doc).cursor, { batchSize: 100 });
+  assert.deepEqual(JSON.parse(clientCalls()[1].doc).cursor, { batchSize: 100 });
   world.client.mode('error');
   assert.deepEqual(await call({ target: 'orders', command: { count: 'orders' } }), {
     text: 'exit code: 1\n--- stderr ---\nerror: Unauthorized: not authorized on shop to execute command', isError: true,

@@ -259,6 +259,48 @@ function hiddenForms(target, secrets) {
   return [...parts, ...jsonForms([secrets[target.uriEnv], ...parts])];
 }
 
+// How long open waits for the answer to its one question, buildInfo, in milliseconds.
+const ASK_MS = 5000;
+const FERRET_NOTE = 'this server is FerretDB, which does not enforce the roles of its users: it does not hold read-only, and the rules of ksproxy are the only guard of this target';
+const FERRET_KEY = 'ferretdb';
+
+// Whether the text of a buildInfo reply names FerretDB: a JSON document with a top-level key that starts with ferretdb
+// in any letter case (ferretdb in FerretDB 2, ferretdbVersion in FerretDB 1). MongoDB has no such key.
+function isFerret(text) {
+  try {
+    const reply = JSON.parse(text);
+    return isObject(reply) && Object.keys(reply).some((key) => key.toLowerCase().startsWith(FERRET_KEY));
+  } catch {
+    return false;
+  }
+}
+
+// The notes of open for a read-only target: FERRET_NOTE when the server answers buildInfo as FerretDB, which takes a
+// read-only user and writes all the same. The question runs once, through the same client and fixed script as a
+// call, within ASK_MS; when it fails or throws, or the server is not FerretDB, there is no note and the target opens as
+// before.
+// The note goes to the owner (start and doctor), never to the agent.
+async function ferretNotes(target, program, {
+  env, secrets, tunnel, signal = new AbortController().signal,
+}) {
+  if (target.writes) return [];
+  try {
+    const result = await runClient({
+      program,
+      fixedArgs: CLIENT_ARGS,
+      env,
+      childEnv: { MGO_URI: clientUri(tunnel, secrets[target.uriEnv]), MGO_DB: target.database, MGO_DOC: JSON.stringify({ buildInfo: 1 }) },
+      homeInWorkFolder: true,
+      timeoutMs: ASK_MS,
+      maxBytes: DOCTOR_MAX_BYTES,
+      signal,
+    });
+    return result.exitCode === 0 && isFerret(result.stdout) ? [FERRET_NOTE] : [];
+  } catch {
+    return [];
+  }
+}
+
 // The program of the check: the one open resolved, or, in the trial of a tunnel, which runs before open, the one open
 // would resolve.
 function programOf(opened, env) {
@@ -358,11 +400,14 @@ export default {
   openingMessage(target) {
     return `database ${target.database}, connection string from ${target.uriEnv}, ${target.writes ? 'writes allowed by rule' : 'read only'}`;
   },
-  open(target, { env, secrets }) {
+  async open(target, ctx) {
+    const { env, secrets } = ctx;
     const problem = uriProblem(target, secrets);
     if (problem !== null) return { ok: false, error: problem };
     const resolved = resolveProgram(mongoshBin(env), env);
-    return resolved.error === undefined ? { ok: true, extras: { program: resolved.program } } : { ok: false, error: resolved.error };
+    if (resolved.error !== undefined) return { ok: false, error: resolved.error };
+    const notes = await ferretNotes(target, resolved.program, ctx);
+    return notes.length === 0 ? { ok: true, extras: { program: resolved.program } } : { ok: true, extras: { program: resolved.program }, notes };
   },
   record(opened, { reviewed }) {
     const { target } = opened;
