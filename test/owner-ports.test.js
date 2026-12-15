@@ -24,6 +24,15 @@ const PG = {
 };
 const inventory = validateInventory({ portforward: [ADMIN, PLAIN, JUMPED], postgres: [PG] });
 
+// Every wait of a socket has its own limit, so that one check that fails never hangs the file.
+const LIMIT_MS = 3000;
+const within = (promise, what) => {
+  let timer;
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}: no answer within ${LIMIT_MS} ms`)), LIMIT_MS);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
 const freePort = () => new Promise((resolve) => {
   const s = net.createServer();
   s.listen(0, '127.0.0.1', () => {
@@ -31,14 +40,43 @@ const freePort = () => new Promise((resolve) => {
     s.close(() => resolve(port));
   });
 });
-const connectTo = (port) => new Promise((resolve, reject) => {
-  const socket = net.connect(port, '127.0.0.1', () => resolve(socket));
-  socket.on('error', reject);
-});
-const closedOf = (socket) => new Promise((resolve) => {
+// A connection to host at port, given to keep (closed by the test's end); it fails at its own limit.
+const connectTo = (port, keep, host = '127.0.0.1') => within(new Promise((resolve, reject) => {
+  const socket = net.connect(port, host);
+  keep(() => socket.destroy());
+  socket.once('connect', () => resolve(socket));
+  socket.once('error', reject);
+}), `a connection to ${host}:${port}`);
+const closedOf = (socket) => within(new Promise((resolve) => {
   if (socket.destroyed) resolve();
   else socket.once('close', resolve);
+}), 'the close of a connection');
+const dataOf = (socket) => within(new Promise((resolve) => {
+  socket.once('data', resolve);
+}), 'an answer');
+// Waits, within its limit, until check() is true: never a fixed pause that a slow machine could outrun.
+async function until(check, what) {
+  const deadline = Date.now() + LIMIT_MS;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`${what}: not within ${LIMIT_MS} ms`);
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+  }
+}
+// What a test opened, closed at its end also when a check failed.
+const keeper = (t) => (close) => t.after(close);
+const bindsAt = (host) => new Promise((resolve) => {
+  const s = net.createServer();
+  s.once('error', () => resolve(false));
+  s.listen(0, host, () => s.close(() => resolve(true)));
 });
+// A second loopback address that this machine really has: ::1 (macOS, most machines), else 127.0.0.2 (Linux
+// without IPv6). With neither the test fails with this text: it is needed for the coverage of the guards.
+async function secondLoopback() {
+  for (const host of ['::1', '127.0.0.2']) {
+    if (await bindsAt(host)) return host;
+  }
+  throw new Error('this machine has no second loopback address: neither ::1 nor 127.0.0.2 can be bound');
+}
 // An echo stream: what is written is read back.
 const echo = () => new PassThrough();
 
@@ -97,63 +135,62 @@ test('the selection: --all takes the ports of the owner, the flags none, startMa
   assert.deepEqual(one.selection.portforward.map((f) => f.name), ['admin-ui']);
 });
 
-test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect that throws closes the connection, each end is told', async () => {
+test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect that throws closes the connection, each end is told', async (t) => {
+  const keep = keeper(t);
   const port = await freePort();
   const ended = [];
   let fail = false;
   const listener = await listenOwner(port, 2, () => {
     if (fail) throw new Error('no route');
     return echo();
-  }, (sizes) => ended.push(sizes));
-  await assert.rejects(listenOwner(port, 2, echo, () => {}), { code: 'EADDRINUSE' });
-  const a = await connectTo(port);
-  const b = await connectTo(port);
+  }, (sizes) => ended.push(sizes), []);
+  keep(() => listener.close());
+  await assert.rejects(listenOwner(port, 2, echo, () => {}, []), { code: 'EADDRINUSE' });
+  const a = await connectTo(port, keep);
+  const b = await connectTo(port, keep);
   a.write('PING\n');
-  await new Promise((resolve) => { a.once('data', resolve); });
+  await dataOf(a);
   b.write('x');
-  await new Promise((resolve) => { b.once('data', resolve); });
-  const third = await connectTo(port);
+  await dataOf(b);
+  const third = await connectTo(port, keep);
   await closedOf(third);
   a.end();
   await closedOf(a);
-  await new Promise((resolve) => { setTimeout(resolve, 50); });
-  assert.equal(ended.length, 1);
+  await until(() => ended.length === 1, 'the end of the first connection');
   assert.equal(ended[0].bytesIn, 5);
   assert.equal(ended[0].bytesOut, 5);
   assert.equal(typeof ended[0].ms, 'number');
   fail = true;
-  const refused = await connectTo(port);
+  const refused = await connectTo(port, keep);
   await closedOf(refused);
   const closing = listener.close();
   assert.equal(listener.close(), closing);
-  await closing;
+  await within(closing, 'the close of the listener');
   await closedOf(b);
-  await assert.rejects(connectTo(port), { code: 'ECONNREFUSED' });
+  await assert.rejects(connectTo(port, keep), { code: 'ECONNREFUSED' });
 });
 
-test('listenOwner holds the port of each guard address the machine has, closes each connection to it, and passes over one it has not', async () => {
+test('listenOwner holds the port of each guard address the machine has, closes each connection to it, and passes over one it has not', async (t) => {
+  const keep = keeper(t);
+  // A second loopback address of this machine, and one that no machine has on its loopback (TEST-NET-1).
+  const guard = await secondLoopback();
   const port = await freePort();
-  const listener = await listenOwner(port, 2, echo, () => {}, ['127.0.0.2', '192.0.2.1']);
-  const guarded = await connectTo(port).then(() => null, (err) => err);
-  assert.equal(guarded, null);
-  const atGuard = await new Promise((resolve, reject) => {
-    const socket = net.connect(port, '127.0.0.2', () => resolve(socket));
-    socket.on('error', reject);
-  });
+  const listener = await listenOwner(port, 2, echo, () => {}, [guard, '192.0.2.1']);
+  keep(() => listener.close());
+  const plain = await connectTo(port, keep);
+  plain.destroy();
+  const atGuard = await connectTo(port, keep, guard);
   await closedOf(atGuard);
-  await listener.close();
-  await assert.rejects(new Promise((resolve, reject) => {
-    const socket = net.connect(port, '127.0.0.2', () => resolve(socket));
-    socket.on('error', reject);
-  }), { code: 'ECONNREFUSED' });
+  await within(listener.close(), 'the close of the listener');
+  await assert.rejects(connectTo(port, keep, guard), { code: 'ECONNREFUSED' });
 
   // A guard address whose port another program holds: refused, and nothing stays open.
   const other = await freePort();
   const squatter = net.createServer();
-  await new Promise((resolve) => { squatter.listen(other, '127.0.0.2', resolve); });
-  await assert.rejects(listenOwner(other, 2, echo, () => {}, ['127.0.0.2']), { code: 'EADDRINUSE' });
-  await assert.rejects(connectTo(other), { code: 'ECONNREFUSED' });
-  await new Promise((resolve) => { squatter.close(resolve); });
+  keep(() => new Promise((resolve) => { squatter.close(() => resolve()); }));
+  await within(new Promise((resolve) => { squatter.listen(other, guard, resolve); }), 'the listen of the squatter');
+  await assert.rejects(listenOwner(other, 2, echo, () => {}, [guard]), { code: 'EADDRINUSE' });
+  await assert.rejects(connectTo(other, keep), { code: 'ECONNREFUSED' });
 });
 
 // Stand-ins for the routes of start: open, openAgain and check give what the test sets; connector gives connect.

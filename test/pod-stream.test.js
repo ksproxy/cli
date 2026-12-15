@@ -169,10 +169,12 @@ test('the end of what is written does not close the stream: what the far end sti
   const a = await api();
   const stream = podStream(a.socket, PLACE);
   const all = collect(stream);
+  let back = '';
+  stream.on('data', (d) => { back += d; });
   stream.write('last words');
   stream.end();
-  await until(() => a.state.streams.length === 1 && a.state.streams[0].received.length > 0);
-  await new Promise((r) => setTimeout(r, 50));
+  // The echo comes back only after the end was called: the stream still reads, whatever the speed of the machine.
+  await until(() => back === 'last words');
   assert.equal(a.state.streams[0].closed, false, 'no close was sent for the end');
   stream.destroy();
   assert.equal((await all).toString(), 'last words');
@@ -242,10 +244,15 @@ test('a find that fails gives its fixed reason; an upgrade that never comes is t
 test('destroyed before it is up: nothing is opened, a write waiting is let go, and exited has no reason', async () => {
   const a = await api();
   let release;
+  let opened = 0;
   const stream = podStream(a.socket, PLACE, {
     find: () => new Promise((resolve) => {
       release = () => resolve({ pod: 'postgres-a', port: 5432 });
     }),
+    open: async () => {
+      opened += 1;
+      throw new Error('opened after the destroy');
+    },
   });
   let written = false;
   stream.write('x', () => {
@@ -256,7 +263,9 @@ test('destroyed before it is up: nothing is opened, a write waiting is let go, a
   assert.equal(written, true);
   assert.deepEqual(await stream.exited, { reason: null });
   release();
-  await new Promise((r) => setTimeout(r, 30));
+  // The step after find runs in the microtasks of release: once they ran, it opened nothing, on any machine.
+  await new Promise((r) => { setImmediate(r); });
+  assert.equal(opened, 0);
   assert.deepEqual(a.state.streams, []);
   // Destroyed while the upgrade is on the way: it is given up, and nothing is left open.
   const late = podStream(a.socket, PLACE, { find: async () => ({ pod: 'postgres-a', port: 5432 }) });
