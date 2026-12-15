@@ -157,7 +157,7 @@ ksproxy can remember a secret in a private encrypted store, the folder `vault` i
 
 `ksproxy --interactive` is a full-screen view for you, the owner (see [docs/INTERACTIVE.md](docs/INTERACTIVE.md)):
 
-- **No new power for an agent.** Nothing in it widens access, and each action (start, stop, reconnect, doctor, quit) exists as a command or as Ctrl-C today. It changes no rule or inventory file, sets or forgets no secret and makes or revokes no token.
+- **No new power for an agent.** Nothing in it widens access, and each action (start, stop, reconnect, doctor, quit) exists as a command or as Ctrl-C today. It changes no rule or inventory file, has no action that sets or forgets a secret or makes or revokes a token. A start in it remembers a typed value, as `ksproxy start` does.
 - **It is no tool of `ksproxy mcp`,** and the listener of `--listen` has no way to open it.
 - **The check for a terminal is no wall.** A program can make a terminal, so an agent with a shell of the user who runs ksproxy could open the screen, as it could run the commands. As [Hardening the agent](#hardening-the-agent) says, the agent must not have a shell of the user who runs ksproxy.
 - **All text an agent wrote is shown cleaned.** Names, commands, reasons and `session.json` can hold what an agent wrote. No text can move the cursor, colour a cell or write over the next row.
