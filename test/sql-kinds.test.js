@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
-import postgres, { postgresFindings, psqlInvocation } from '../src/kinds/postgres/index.js';
-import mysql, { clientFamily, mysqlFindings, mysqlInvocation } from '../src/kinds/mysql/index.js';
+import postgres, { postgresFindings, postgresServer, psqlInvocation } from '../src/kinds/postgres/index.js';
+import mysql, { clientFamily, mysqlFindings, mysqlInvocation, mysqlServer } from '../src/kinds/mysql/index.js';
 import { tlsFailure, writesData } from '../src/kinds/engines/sql-service.js';
 import { judgeFindings, readStatement } from '../src/kinds/engines/sql.js';
 import {
@@ -306,7 +306,7 @@ test('the menu, the opening line, the secrets, open, the record and the notes', 
   assert.deepEqual(postgres.secrets(target), { env: ['SHOP_DB_PASSWORD'], files: [] });
   assert.deepEqual(postgres.ruleWarnings({ allow: ['select * from t', 'select 1'] }), ['allow[0]: "*" matches one value here (a number or a quoted string); write \\* for the SQL star']);
   assert.deepEqual(mysql.ruleWarnings({ allow: ['select count(*) from t'] }), ['allow[0]: "*" matches one value here (a number or a quoted string); write \\* for the SQL star']);
-  // A prefer target opens without running anything, as before: the state folder is never made.
+  // A prefer target opens when the question at open cannot run at all: here its state folder cannot be made.
   const env = { PATH: path.dirname(fakePsql), KSPROXY_PSQL: fakePsql, KSPROXY_STATE_DIR: '/nonexistent-ks/st', KSPROXY_CONFIG_DIR: '/nonexistent-ks/cfg' };
   const local = onePg({ host: 'localhost', description: 'shop db' });
   assert.deepEqual(await postgres.open(local, { env, secrets: {} }), { ok: true, extras: { program: fakePsql } });
@@ -539,17 +539,17 @@ test('open: prefer checks no TLS, and mysql only learns its client family; verif
   assert.deepEqual(await mysql.open(oneMy(), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
   assert.deepEqual(await mysql.open(oneMy({ client: 'mariadb' }), w.ctx()), { ok: true, extras: { program: mariadbProgram, family: 'mariadb' } });
   assert.deepEqual(await mysql.open(oneMy(), w.ctx({ KSPROXY_MYSQL: fromMaria })), { ok: true, extras: { program: fromMaria, family: 'mariadb' } });
-  assert.equal(w.starts(), 4, 'prefer runs only --version, once for each mysql target, and nothing for postgres');
+  assert.equal(w.starts(), 4 + 6, 'prefer checks no TLS: --version for each mysql target, and the version question for each');
   assert.deepEqual(await postgres.open(onePg({ tls: 'verify' }), w.ctx()), { ok: true, extras: { program: fakePsql } });
   assert.deepEqual(await postgres.open(onePg({ tls: 'require' }), w.ctx()), { ok: true, extras: { program: fakePsql } });
   assert.deepEqual(await postgres.open(onePg({ caFile: w.ca }), w.ctx()), { ok: true, extras: { program: fakePsql } });
-  assert.equal(w.starts(), 4 + 3, 'one select 1 for each');
+  assert.equal(w.starts(), 10 + 3, 'one select version() for each, which is the TLS check too');
   assert.deepEqual(await mysql.open(oneMy({ tls: 'verify' }), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
   assert.deepEqual(await mysql.open(oneMy({ tls: 'require' }), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
   assert.deepEqual(await mysql.open(oneMy({ client: 'mariadb', caFile: w.ca }), w.ctx()), { ok: true, extras: { program: mariadbProgram, family: 'mariadb' } });
   // The family comes from the version, not from the name: here the program mysql is the MariaDB client.
   assert.deepEqual(await mysql.open(oneMy({ tls: 'verify' }), w.ctx({ KSPROXY_MYSQL: fromMaria })), { ok: true, extras: { program: fromMaria, family: 'mariadb' } });
-  assert.equal(w.starts(), 4 + 3 + 8, '--version, then select 1, for each');
+  assert.equal(w.starts(), 10 + 3 + 8, '--version, then select version(), for each');
   assert.deepEqual(await clientFamily(oneMy(), mysqlProgram, w.ctx()), { family: 'mysql' });
   assert.deepEqual(w.said, [], 'nothing is said when the check passes');
 
@@ -561,6 +561,63 @@ test('open: prefer checks no TLS, and mysql only learns its client family; verif
   assert.deepEqual(await mysql.open(oneMy(), w.ctx({ KSPROXY_MYSQL: broken })), { ok: false, error: `could not run ${broken} --version` });
   assert.deepEqual(await clientFamily(oneMy({ tls: 'require' }), broken, w.ctx()), { error: `could not run ${broken} --version`, wayOut: VERSION_WAY(broken) });
   assert.deepEqual(w.said, [MARIADB_WAY, MARIADB_WAY, VERSION_WAY(broken), PREFER_VERSION_WAY(broken)]);
+});
+
+const NOT_HELD = 'this server does not hold read-only: use an account that may only read';
+
+test('open asks the server for its version once; a read-only target on a server that does not hold read-only gets a warning', async () => {
+  const w = openWorld();
+  const mysqlProgram = path.join(w.bin, 'mysql');
+  const pgServers = [['cratedb.example.com', 'cratedb', true], ['questdb.example.com', 'questdb', true], ['postgres.example.com', 'postgres', false]];
+  for (const [host, server, warned] of pgServers) {
+    for (const tls of ['prefer', 'require']) {
+      assert.deepEqual(await postgres.open(onePg({ host, tls }), w.ctx()), {
+        ok: true, extras: { program: fakePsql, server }, ...(warned ? { notes: [NOT_HELD] } : {}),
+      }, `${host} ${tls}`);
+    }
+    assert.deepEqual(await postgres.open(onePg({ host, readOnly: false }), w.ctx()), { ok: true, extras: { program: fakePsql, server } }, host);
+  }
+  assert.equal(w.starts(), 9, 'one start each');
+  const myServers = [['tidb.example.com', 'tidb', true], ['vitess.example.com', 'vitess', true], ['mariadb-srv.example.com', 'mariadb', false],
+    ['mysql-srv.example.com', 'mysql', false]];
+  for (const [host, server, warned] of myServers) {
+    assert.deepEqual(await mysql.open(oneMy({ host }), w.ctx()), {
+      ok: true, extras: { program: mysqlProgram, family: 'mysql', server }, ...(warned ? { notes: [NOT_HELD] } : {}),
+    }, host);
+    assert.deepEqual(await mysql.open(oneMy({ host, readOnly: false }), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql', server } }, host);
+  }
+  assert.equal(w.starts(), 9 + 16, '--version and the version question for each');
+  // An answer that is not a version, a failure and a stop open the target as before, with no server and no warning.
+  assert.deepEqual(await postgres.open(onePg(), w.ctx()), { ok: true, extras: { program: fakePsql } });
+  assert.deepEqual(await mysql.open(oneMy(), w.ctx()), { ok: true, extras: { program: mysqlProgram, family: 'mysql' } });
+  const failing = w.script('psql-failing', "echo 'ERROR:  cannot run' >&2\nexit 1");
+  assert.deepEqual(await postgres.open(onePg({ host: 'cratedb.example.com' }), w.ctx({ KSPROXY_PSQL: failing })), { ok: true, extras: { program: failing } });
+  const odd = w.script('psql-odd', "printf 'version\\nCrateDB\\n'");
+  assert.deepEqual(await postgres.open(onePg(), w.ctx({ KSPROXY_PSQL: odd })), { ok: true, extras: { program: odd, server: 'cratedb' }, notes: [NOT_HELD] });
+  // A prefer target checks no TLS: a failure whose text names a certificate opens it.
+  const certText = w.script('psql-cert-text', "echo 'SSL error: certificate verify failed' >&2\nexit 2");
+  assert.deepEqual(await postgres.open(onePg({ tls: 'prefer' }), w.ctx({ KSPROXY_PSQL: certText })), { ok: true, extras: { program: certText } });
+  // Odd answers: MariaDB behind the old 5.5.5- prefix, Aurora and Percona read as their families; CockroachDB as none.
+  assert.equal(mysqlServer('5.5.5-10.11.6-MariaDB-log'), 'mariadb');
+  assert.equal(mysqlServer('8.0.mysql_aurora.3.05.2'), 'mysql');
+  assert.equal(mysqlServer('8.0.36-28'), 'mysql');
+  assert.equal(mysqlServer('version()'), undefined);
+  assert.equal(postgresServer('CockroachDB CCL v26.4.0 (x86_64-pc-linux-gnu)'), undefined);
+  assert.equal(postgresServer('PostgreSQL 11.2-YB-2026.1.0.0-b0 on x86_64-pc-linux-gnu'), 'postgres');
+  const empty = w.script('psql-empty', 'exit 0');
+  assert.deepEqual(await postgres.open(onePg(), w.ctx({ KSPROXY_PSQL: empty })), { ok: true, extras: { program: empty } });
+  const started = path.join(w.base, 'started');
+  const slow = w.script('psql-slow', `echo up > '${started}'\nexec sleep 60`);
+  const controller = new AbortController();
+  const opening = postgres.open(onePg(), w.ctx({ KSPROXY_PSQL: slow }, controller.signal));
+  await waitUntil(() => fs.existsSync(started));
+  controller.abort();
+  assert.deepEqual(await opening, { ok: true, extras: { program: slow } });
+  assert.deepEqual(w.said, [], 'the warning is a WARN line of start and doctor, never said on its own');
+  // The record keeps the server, for the calls; the agent's section never names it.
+  const entry = { kind: 'mysql', target: oneMy({ host: 'tidb.example.com' }), program: mysqlProgram, family: 'mysql', server: 'tidb' };
+  assert.equal(mysql.record(entry, { reviewed: false }).server, 'tidb');
+  assert.ok(!mysql.agentSection(mysql.record(entry, { reviewed: false })).includes('hold read-only'));
 });
 
 test('prefer: a call and the session record keep the family that open learned, and the MariaDB client gets TLS without a check', async () => {
@@ -581,7 +638,7 @@ test('prefer: a call and the session record keep the family that open learned, a
     const { argv } = JSON.parse(result.stdout);
     assert.deepEqual(argv.slice(-4, -2), ['--ssl', '--skip-ssl-verify-server-cert'], host);
   }
-  assert.equal(w.starts(), 1 + 3, 'one --version at open, then one start for each call');
+  assert.equal(w.starts(), 2 + 3, '--version and the version question at open, then one start for each call');
 });
 
 test('open: a TLS failure skips the target with a fixed reason and says the way out; any other failure, or a stop, opens it', async () => {
@@ -653,19 +710,21 @@ test('open: a TLS failure skips the target with a fixed reason and says the way 
   assert.deepEqual(await openingCert, { ok: true, extras: { program: slowCert } });
 });
 
-test('the check at open runs select 1 with the settings of a call, and the password only in the environment', async () => {
+test('the check at open runs select version() with the settings of a call, and the password only in the environment', async () => {
   const w = openWorld();
   const log = path.join(w.base, 'args.log');
   const pgEcho = w.script('psql-echo', `printf '%s\\n' "$@" "PGSSLMODE=$PGSSLMODE" "PGSSLROOTCERT=$PGSSLROOTCERT" > '${log}'`);
   assert.equal((await postgres.open(onePg({ caFile: w.ca }), w.ctx({ KSPROXY_PSQL: pgEcho }))).ok, true);
   const pg = fs.readFileSync(log, 'utf8').trim().split('\n');
-  assert.deepEqual(pg.slice(-4), ['--command', 'select 1', 'PGSSLMODE=verify-full', `PGSSLROOTCERT=${w.ca}`]);
+  assert.deepEqual(pg.slice(-4), ['--command', 'select version()', 'PGSSLMODE=verify-full', `PGSSLROOTCERT=${w.ca}`]);
   assert.ok(pg.includes('SET TRANSACTION READ ONLY') && pg.includes('--no-password'));
+  // psql 16 reads a select through a cursor with FETCH_COUNT, which QuestDB refuses: the question at open has none.
+  assert.ok(!pg.includes('FETCH_COUNT=1000'), pg.join(' '));
   const version = "if [ \"$1\" = --version ]; then echo 'mysql  Ver 15.1 Distrib 10.11.19-MariaDB, for debian-linux-gnu (x86_64)'; exit 0; fi";
   const myEcho = w.script('mysql-echo', `${version}\nprintf '%s\\n' "$@" > '${log}'`);
   assert.deepEqual(await mysql.open(oneMy({ caFile: w.ca }), w.ctx({ KSPROXY_MYSQL: myEcho })), { ok: true, extras: { program: myEcho, family: 'mariadb' } });
   const my = fs.readFileSync(log, 'utf8').trim().split('\n');
-  assert.deepEqual(my.slice(-5), ['--ssl', '--ssl-verify-server-cert', `--ssl-ca=${w.ca}`, '--init-command=SET SESSION sql_select_limit=1000; SET SESSION TRANSACTION READ ONLY', '--execute=select 1']);
+  assert.deepEqual(my.slice(-5), ['--ssl', '--ssl-verify-server-cert', `--ssl-ca=${w.ca}`, '--init-command=SET SESSION sql_select_limit=1000; SET SESSION TRANSACTION READ ONLY', '--execute=select version()']);
   for (const text of [...pg, ...my]) assert.ok(!Object.values(w.secrets).some((secret) => text.includes(secret)), text);
   // doctor runs select 1 the same way, with the family that open learned.
   const opened = { kind: 'mysql', target: oneMy({ caFile: w.ca }), program: myEcho, family: 'mariadb' };

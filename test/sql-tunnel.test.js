@@ -420,10 +420,10 @@ test('a real start: postgres and mysql targets behind a tunnel open (trial, then
     assert.match(err, /pg +shop +OPENING +agent_ro@db\.internal:5433\/shop, read-only, TLS prefer, through bastion1, then 1 jump\n/);
     assert.match(err, /my +crm +OPENING +agent_ro@db\.internal:3306\/crm, read-only, TLS prefer, through bastion1\n/);
     assert.equal(/SKIPPED/.test(err), false, err);
-    // The trial runs one select 1 for each target (postgres prefer needs nothing else); require and verify check TLS
-    // again when they open, and mysql reads its version for each of the two runs, also on prefer, which gives the
-    // MariaDB client its TLS options. shop 1, sec 2, ver 2, crm 1 + 2 versions, crm2 2 + 2 versions.
-    assert.equal(w.starts(), 1 + 2 + 2 + 3 + 4);
+    // The trial runs one select 1 for each target, and open asks each server its version once, which is the TLS check
+    // of require and verify; mysql reads the version of its client for each of the two runs, also on prefer, which
+    // gives the MariaDB client its TLS options. shop 2, sec 2, ver 2, crm 2 + 2 versions, crm2 2 + 2 versions.
+    assert.equal(w.starts(), 2 + 2 + 2 + 4 + 4);
     // One WARN for each target that does not check a certificate: all but ver.
     const warned = auditOf(w).filter((e) => e.event === 'target_warn' && e.message === NO_CERTIFICATE_WHY).map((e) => e.target);
     assert.deepEqual(warned, ['shop', 'sec', 'crm', 'crm2']);
