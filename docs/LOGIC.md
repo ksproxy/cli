@@ -28,6 +28,7 @@ How to read the diagrams:
 - [src/allowlist.js](#srcallowlistjs)
 - [src/block.js](#srcblockjs)
 - [src/audit.js](#srcauditjs)
+- [src/log-format.js](#srclog-formatjs)
 - [src/broker.js](#srcbrokerjs)
 - [src/checks.js](#srcchecksjs)
 - [src/cli.js](#srcclijs)
@@ -2200,7 +2201,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, and turns each entry into one log line with `formatLogLine` (also exported as `formatAuditLine`). `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and turns each entry into the line of version 0.15.0 with `formatLogLine` (also exported as `formatAuditLine`), which `start`, `ksproxy log` and `ksproxy doctor` print. `src/log-format.js` builds the new lines from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, and `statusColor`, for the colour of a status. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2210,7 +2211,7 @@ This diagram shows how one entry is clipped and appended.
 
 ```mermaid
 flowchart TD
-    W1["appendAudit of file and entry"] --> W2["clipEntry: target 64, command 2000, first 50 args at 500 each,<br/>reason 500, short 120, message 120 characters, using clip"]
+    W1["appendAudit of file and entry"] --> W2["clipEntry, a copy: target 64, command 2000, first 50 args at 500 each,<br/>reason 500, short 120, message 120 characters, using clip"]
     W2 --> W3["ts is now unless the entry has its own, append one JSON line, file mode 0600"]
 ```
 
@@ -2261,55 +2262,89 @@ flowchart TD
     E5 -->|"no"| E7["kept with its raw line"]
 ```
 
-### Audit entry types and formatLogLine
+### Audit entry types, logFields and formatLogLine
 
-A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `formatLogLine` shows it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logLines` in the `src/cli.js` section), and `start` never prints it.
+A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `logFields` gives it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logLines` in the `src/cli.js` section), and `start` never prints it.
 
-#### formatLogLine, a call or a list entry
+#### logFields, the fields of a line
+
+This diagram shows how the fields come together: `entryColumns` reads an audit entry, `saidColumns` a line that a target says.
+
+```mermaid
+flowchart TD
+    L1["logFields of entry, project default null, several default false, verbose, said"] --> L2{"said?"}
+    L2 -->|"yes"| L3["saidColumns of ts, kind, target and text: the kind sanitized, the target,<br/>status and duration empty, the text sanitized as the command, the line belongs to a target.<br/>An event field plays no part"]
+    L2 -->|"no"| L4["entryColumns of the entry and verbose"]
+    L4 --> L5{"null, an event that has no line?"}
+    L5 -->|"yes"| L6["OK: null"]
+    L5 -->|"no"| L7
+    L3 --> L7["project: the project, or default for null, sanitized. target: the target sanitized"]
+    L7 --> L8{"several?"}
+    L8 -->|"no"| L9["name is the target"]
+    L8 -->|"yes"| L10{"the line belongs to a target?"}
+    L10 -->|"yes"| L11["name is PROJECT slash TARGET"]
+    L10 -->|"no, a list or session line"| L12["name is the project alone"]
+    L9 --> L13["OK: time from clock of ts, date from day of ts, kind, project, target, name,<br/>status, duration and command, every one a cleaned text"]
+    L11 --> L13
+    L12 --> L13
+```
+
+#### entryColumns, a call or a list entry
 
 This diagram shows how the event decides the kind, the target, the status and the detail.
 
 ```mermaid
 flowchart TD
-    F1["formatLogLine of entry, width, color, verbose"] --> F2["event is entry.event, or call when missing"]
+    F1["entryColumns of entry and verbose"] --> F2["event is entry.event, or call when missing"]
     F2 --> F3{"event?"}
     F3 -->|"call or call_start"| C1{"callKind: among the kinds other than the one named by DEFAULT_CALL_KIND, the first in list order whose tool name the entry carries or that namesKind finds by the entry kind field matching its label or key?"}
     C1 -->|"yes"| C2["callKind is that kind, kind column is its label"]
     C1 -->|"no"| C5["callKind is the kind named by DEFAULT_CALL_KIND, ssh, kind column is its label"]
-    C2 --> C6["target, status from callStatus for a call, STARTED for a call_start,<br/>duration from formatDuration for a call that was not refused, none for a call_start, detail from callDetail"]
+    C2 --> C6["target, status from callStatus for a call, STARTED for a call_start,<br/>duration from formatDuration for a call that was not refused, none for a call_start, detail from callDetail,<br/>the line belongs to a target"]
     C5 --> C6
-    F3 -->|"list"| L1["kind two dashes, target agent, status LIST, detail list_targets"]
-    F3 -->|"a lifecycle event"| Z1["continues in: formatLogLine, a lifecycle entry"]
+    F3 -->|"list"| L1["kind two dashes, target agent, status LIST, detail list_targets, the line belongs to no target"]
+    F3 -->|"a lifecycle event"| Z1["continues in: entryColumns, a lifecycle entry"]
     F3 -->|"anything else"| N1["OK: null, nothing is shown"]
-    C6 --> Z2["continues in: formatLogLine, the line layout and color"]
+    C6 --> Z2["continues in: entryColumns, the address of a network call"]
     L1 --> Z2
 ```
 
-#### formatLogLine, a lifecycle entry
+#### entryColumns, a lifecycle entry
 
 This diagram shows how a lifecycle event gets its status, kind, target and detail.
 
 ```mermaid
 flowchart TD
-    Y0["comes from: formatLogLine, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
+    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
     Y1 --> Y2{"event starts with session_?"}
-    Y2 -->|"yes"| Y3["kind two dashes, target session"]
-    Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else two dashes,<br/>target from the entry"]
+    Y2 -->|"yes"| Y3["kind two dashes, target session, the line belongs to no target"]
+    Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else two dashes,<br/>target from the entry, the line belongs to a target"]
     Y3 --> Y5["detail is the message, sanitized"]
     Y4 --> Y5
-    Y5 --> Z2["continues in: formatLogLine, the line layout and color"]
+    Y5 --> Z2["continues in: entryColumns, the address of a network call"]
+```
+
+#### entryColumns, the address of a network call
+
+This diagram shows the last step of `entryColumns`.
+
+```mermaid
+flowchart TD
+    X0["comes from: entryColumns, a call, call_start, list or lifecycle entry"] --> J0{"the entry has a from that is a string?"}
+    J0 -->|"yes"| J0a["detail is from, a space, the address sanitized and clipped to 64 characters, then two spaces and the detail when it is not empty"]
+    J0 -->|"no"| J0b
+    J0a --> J0b["OK: kind, target, status, duration, the detail as the command, and whether the line belongs to a target"]
 ```
 
 #### formatLogLine, the line layout and color
 
-This diagram shows how the columns are padded, the line is clipped and the status is colored.
+This diagram shows how the line of version 0.15.0 pads the fields that `logFields` gives, clips the line and colours the status.
 
 ```mermaid
 flowchart TD
-    X0["comes from: formatLogLine, a call, call_start, list or lifecycle entry"] --> J0{"the entry has a from that is a string?"}
-    J0 -->|"yes"| J0a["detail is from, a space, the address sanitized and clipped to 64 characters, then two spaces and the detail when it is not empty"]
-    J0 -->|"no"| J1
-    J0a --> J1["clock of ts, then pad fills each column with spaces: kind to 4, target sanitized and clipped to 10 and padded to 10,<br/>status to 8, duration to 6, then the detail, one space apart"]
+    F0["formatLogLine of entry, width, color, verbose"] --> F1{"logFields of entry and verbose, one project, null?"}
+    F1 -->|"yes"| F2["OK: null"]
+    F1 -->|"no"| J1["time, then pad fills each column with spaces: kind to 4, target clipped to 10 and padded to 10,<br/>status to 8, duration to 6, then the command, one space apart"]
     J1 --> J2{"width an integer of at least 2?"}
     J2 -->|"yes"| J3["trim the end, clip to width"]
     J2 -->|"no"| J4["trim the end, clip to 240"]
@@ -2375,6 +2410,9 @@ flowchart TD
     K1["clock of ts"] --> K2{"a valid date?"}
     K2 -->|"no"| K3["--:--:--"]
     K2 -->|"yes"| K4["local HH:MM:SS"]
+    D1["day of ts"] --> D2{"a valid date?"}
+    D2 -->|"no"| D3["ten dashes"]
+    D2 -->|"yes"| D4["local YYYY-MM-DD, the year padded with zeros to 4 digits"]
     T1["sanitizeForTerminal of text"] --> T2["control, bidirectional, zero-width, line and paragraph separator characters<br/>and the byte order mark become a backslash, u and four hex digits"]
     U1["formatDuration of ms"] --> U2{"a finite number of at least 0?"}
     U2 -->|"no"| U3["empty"]
@@ -2392,11 +2430,146 @@ This diagram shows the line a kind says about one of its targets through `ctx.sa
 
 ```mermaid
 flowchart TD
-    S1["formatSaidLine of ts, kind label, target name and text"] --> S2["clock of ts, the label padded to 4, the name cleaned by sanitizeForTerminal, clipped and padded to 10"]
-    S2 --> S3["the status column of 8 and the duration column of 6, both empty, so the text stands where a detail stands"]
-    S3 --> S4["the text, any value made a text, cleaned by sanitizeForTerminal: a newline or an escape character becomes a backslash, u and four hex digits, so it stays one line"]
-    S4 --> S5["joined by spaces, the spaces at the end dropped"]
-    S5 --> S6["never clipped to the width of the terminal and never coloured"]
+    S1["formatSaidLine of ts, kind label, target name and text"] --> S2["logFields of it with said: the label and the name cleaned by sanitizeForTerminal"]
+    S2 --> S3["the time, the label padded to 4, the name clipped and padded to 10"]
+    S3 --> S4["the status column of 8 and the duration column of 6, both empty, so the text stands where a detail stands"]
+    S4 --> S5["the text, any value made a text, cleaned by sanitizeForTerminal: a newline or an escape character becomes a backslash, u and four hex digits, so it stays one line"]
+    S5 --> S6["joined by spaces, the spaces at the end dropped"]
+    S6 --> S7["never clipped to the width of the terminal and never coloured"]
+```
+
+## src/log-format.js
+
+The lines of the live log of `ksproxy start` and of `ksproxy log`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. No other module calls it yet.
+
+The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 0 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded and never cut. `said({ ts, kind, target, text })` gives the line that a target says, never cut and never coloured, so a width and a colour given to it are not used.
+
+### parseLogFormat, the checks
+
+```mermaid
+flowchart TD
+    P1["parseLogFormat of text"] --> P2{"the word json alone?"}
+    P2 -->|"yes"| P3["OK: format, json true"]
+    P2 -->|"no"| P4{"a sign that sanitizeForTerminal would write out?"}
+    P4 -->|"yes"| P5["error: the pattern holds a sign that a terminal does not show as it is, the first one written out"]
+    P4 -->|"no"| P6["read from the left: continues in parseLogFormat, reading"]
+    P6 --> P7{"an error while reading?"}
+    P7 -->|"yes"| P8["that error"]
+    P7 -->|"no"| P9{"any field among the parts?"}
+    P9 -->|"no"| P10["error: the pattern has no field, then FIELD_LIST, every field in its braces"]
+    P9 -->|"yes"| P11["OK: format, parts"]
+    F1["failed of text"] --> F2["each error is FLAG, --log-format, a colon, a space and the text"]
+```
+
+### parseLogFormat, reading
+
+```mermaid
+flowchart TD
+    R1["at the next character"] --> R2{"two opening or two closing braces?"}
+    R2 -->|"yes"| R3["one such brace added to the text, two characters on"]
+    R2 -->|"no"| R4{"a closing brace?"}
+    R4 -->|"yes"| R5["error: the closing brace at character N has no opening one, write two closing braces for a brace"]
+    R4 -->|"no"| R6{"an opening brace?"}
+    R6 -->|"no"| R7["the character added to the text"]
+    R6 -->|"yes"| R8{"a closing brace follows, before any other opening brace?"}
+    R8 -->|"no"| R9["error: the opening brace at character N has no closing one, write two opening braces for a brace"]
+    R8 -->|"yes"| R10{"the text between them is one of FIELDS, as it is, without spaces?"}
+    R10 -->|"no, also an empty one"| R11["error: unknown field, as written, with its braces, then FIELD_LIST"]
+    R10 -->|"yes"| R12["the text so far becomes a text part when not empty, then the field part, on after the closing brace"]
+    R3 --> R13{"at the end?"}
+    R7 --> R13
+    R12 --> R13
+    R13 -->|"no"| R1
+    R13 -->|"yes"| R14["the text left becomes a text part when not empty"]
+```
+
+### DEFAULT_FORMAT and widthsOf
+
+```mermaid
+flowchart TD
+    D1["DEFAULT_PATTERN: time, kind, name, status, duration and command, each in its braces, two spaces apart"] --> D2["DEFAULT_FORMAT: parseLogFormat of it, frozen with its parts, as every printer shares it"]
+    W1["widthsOf of list and several"] --> W2["project, target and name start at 0"]
+    W2 --> W3{"each item: a name that is a text?"}
+    W3 -->|"yes"| W4["the name width at least the length of the name, sanitized"]
+    W3 -->|"no"| W5{"a target that is a text and passes NAME_RE, the rule for target names?"}
+    W5 -->|"no"| W6["the item does not count"]
+    W5 -->|"yes"| W7["the project width at least the project, default for null,<br/>the target width at least the target,<br/>the name width at least PROJECT slash TARGET with several projects, the target alone with one"]
+    W4 --> W8["after the last item: the name width at least MIN_NAME 10 and at most MAX_NAME 40"]
+    W6 --> W8
+    W7 --> W8
+```
+
+### makeLogPrinter and line
+
+```mermaid
+flowchart TD
+    M1["makeLogPrinter of format, project default null, several, verbose"] --> M2["owner: the project, or default for null. The widths: widthsOf an empty list, the smallest ones"]
+    M2 --> M3["setNames of list: the widths become widthsOf the list, each call replaces the one before"]
+    M2 --> M4["line of entry, width, color default false, name"]
+    M4 --> M5{"logFields of the entry with project, several and verbose is null?"}
+    M5 -->|"yes"| M6["OK: null, in every format"]
+    M5 -->|"no"| M7{"format json?"}
+    M7 -->|"yes"| M8["OK: jsonLine of owner and clipEntry of the entry: never cut, never coloured, no given name"]
+    M7 -->|"no"| M9["max: the width when an integer of at least 2, else DEFAULT_WIDTH 240"]
+    M9 --> M10["the given name: none when missing or null, else cleaned by sanitizeForTerminal"]
+    M10 --> M11["OK: render of piecesOf the parts, the fields, the widths and the given name, with max and color"]
+    M2 --> M12["said: continues in makeLogPrinter, said and jsonLine"]
+```
+
+### makeLogPrinter, said and jsonLine
+
+```mermaid
+flowchart TD
+    S1["said of ts, kind, target and text"] --> S2{"format json?"}
+    S2 -->|"yes"| S3["OK: jsonLine of owner and ts, event said, kind, target, and the text made a text as message: never cut, never in the file"]
+    S2 -->|"no"| S4["logFields of it with said, project and several"]
+    S4 --> S5{"the pattern has the field command?"}
+    S5 -->|"yes"| S6["its parts"]
+    S5 -->|"no"| S7["the parts of DEFAULT_FORMAT, so that no question to the owner is lost"]
+    S6 --> S8["OK: render of piecesOf with no given name: never cut, never coloured"]
+    S7 --> S8
+    J1["jsonLine of owner and entry"] --> J2["a copy of the entry without its project field"]
+    J2 --> J3["JSON.stringify of the project first, the owner, then the rest: the project once"]
+    J3 --> J4["OK: the finished line cleaned by sanitizeForTerminal, as ksproxy log --json cleans it, so a value reads back as it was"]
+```
+
+### piecesOf and fitName
+
+```mermaid
+flowchart TD
+    P1["piecesOf of parts, fields, widths and a given name"] --> P2["last: the place of the last field part"]
+    P2 --> P3{"each part: a text part?"}
+    P3 -->|"yes"| P4["its text as it is"]
+    P3 -->|"no"| P5{"the field name?"}
+    P5 -->|"yes"| P6["the given name, else fitName of the fields and the name width"]
+    P5 -->|"no"| P7["the value of the field from logFields"]
+    P6 --> P8{"the last field?"}
+    P7 --> P8
+    P8 -->|"yes"| P9["not padded, also when text follows it"]
+    P8 -->|"no"| P10["duration set to the right in 6, any other padded to FIXED: time 8, date 10, kind 4, status 8, command 0,<br/>or to the width of project, target or name from setNames"]
+    P9 --> P11{"the field status?"}
+    P10 --> P11
+    P11 -->|"yes"| P12["the status, marked, then its padding apart"]
+    P11 -->|"no"| P13["the value with its padding"]
+    F1["fitName of name, project, target and width"] --> F2{"longer than the width, a name PROJECT slash TARGET,<br/>and room for the target, the slash and one sign of the project?"}
+    F2 -->|"no"| F3["OK: the name whole: the target always stays whole, the line moves"]
+    F2 -->|"yes"| F4["OK: the project clipped to the width less the target and the slash, ending in an ellipsis, then the slash and the target"]
+```
+
+### render
+
+```mermaid
+flowchart TD
+    R1["render of pieces, max and color"] --> R2["the texts joined, the spaces at the end removed"]
+    R2 --> R3["clip to max: when longer, max minus 1 characters and an ellipsis"]
+    R3 --> R4{"color?"}
+    R4 -->|"no"| R5["OK: the line"]
+    R4 -->|"yes"| R6["whole: the length of the line when it was not cut, else max minus 1"]
+    R6 --> R7{"each piece: a status that statusColor gives a colour, ending at or before whole?"}
+    R7 -->|"no"| R8["left as it is: a status cut off, or cut by the removal of the spaces, has no colour"]
+    R7 -->|"yes"| R9["wrapped in its ANSI colour and the reset"]
+    R8 --> R10["OK: the line, each status of the pattern coloured in its place, first, in the middle, last or twice"]
+    R9 --> R10
 ```
 
 ## src/broker.js

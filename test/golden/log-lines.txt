@@ -269,3 +269,409 @@ lifecycle without a message | verbose | 09:05:07 ssh  web1       UP
 lifecycle with an unprintable message | plain | 09:05:07 kube lab        DOWN            a\u001bb
 lifecycle with an unprintable message | verbose | 09:05:07 kube lab        DOWN            a\u001bb
 narrow | 09:05:07 ssh  web1       ok  …
+ssh allowed | new, one project, plain | 09:05:07  ssh   web1        ok          0.1s  uptime
+ssh allowed | new, one project, verbose | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: uptime, out 5B, err 0B)
+ssh allowed | new, several projects | 09:05:07  ssh   shop/web1   ok          0.1s  uptime
+ssh allowed, slow | new, one project, plain | 09:05:07  ssh   web1        ok         1m01s  uptime
+ssh allowed, slow | new, one project, verbose | 09:05:07  ssh   web1        ok         1m01s  uptime  (rule: r, out 1200B, err 3B)
+ssh allowed, slow | new, several projects | 09:05:07  ssh   shop/web1   ok         1m01s  uptime
+ssh allowed, no timing | new, one project, plain | 09:05:07  ssh   web1        ok                uptime
+ssh allowed, no timing | new, one project, verbose | 09:05:07  ssh   web1        ok                uptime
+ssh allowed, no timing | new, several projects | 09:05:07  ssh   shop/web1   ok                uptime
+ssh exit code | new, one project, plain | 09:05:07  ssh   web1        exit 3      1.5s  uptime
+ssh exit code | new, one project, verbose | 09:05:07  ssh   web1        exit 3      1.5s  uptime  (rule: r)
+ssh exit code | new, several projects | 09:05:07  ssh   shop/web1   exit 3      1.5s  uptime
+ssh exit code missing | new, one project, plain | 09:05:07  ssh   web1        exit ?      0.0s  uptime
+ssh exit code missing | new, one project, verbose | 09:05:07  ssh   web1        exit ?      0.0s  uptime
+ssh exit code missing | new, several projects | 09:05:07  ssh   shop/web1   exit ?      0.0s  uptime
+ssh timed out | new, one project, plain | 09:05:07  ssh   web1        TIMEOUT    1m00s  uptime
+ssh timed out | new, one project, verbose | 09:05:07  ssh   web1        TIMEOUT    1m00s  uptime  (rule: r)
+ssh timed out | new, several projects | 09:05:07  ssh   shop/web1   TIMEOUT    1m00s  uptime
+ssh could not start | new, one project, plain | 09:05:07  ssh   web1        ERROR       0.0s  uptime
+ssh could not start | new, one project, verbose | 09:05:07  ssh   web1        ERROR       0.0s  uptime  (rule: r)
+ssh could not start | new, several projects | 09:05:07  ssh   shop/web1   ERROR       0.0s  uptime
+ssh reviewed with a reason | new, one project, plain | 09:05:07  ssh   web1        ok          0.1s  uptime  (model: only reads)
+ssh reviewed with a reason | new, one project, verbose | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: review, model: only reads)
+ssh reviewed with a reason | new, several projects | 09:05:07  ssh   shop/web1   ok          0.1s  uptime  (model: only reads)
+ssh reviewed without a reason | new, one project, plain | 09:05:07  ssh   web1        ok          0.1s  uptime  (model)
+ssh reviewed without a reason | new, one project, verbose | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: review, model)
+ssh reviewed without a reason | new, several projects | 09:05:07  ssh   shop/web1   ok          0.1s  uptime  (model)
+ssh refused with a short text | new, one project, plain | 09:05:07  ssh   web1        DENIED            uptime  [not on allowlist]
+ssh refused with a short text | new, one project, verbose | 09:05:07  ssh   web1        DENIED            uptime  [not on allowlist]
+ssh refused with a short text | new, several projects | 09:05:07  ssh   shop/web1   DENIED            uptime  [not on allowlist]
+ssh refused with a reason only | new, one project, plain | 09:05:07  ssh   web1        DENIED            uptime  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+ssh refused with a reason only | new, one project, verbose | 09:05:07  ssh   web1        DENIED            uptime  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+ssh refused with a reason only | new, several projects | 09:05:07  ssh   shop/web1   DENIED            uptime  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+ssh refused with nothing | new, one project, plain | 09:05:07  ssh   web1        DENIED            uptime
+ssh refused with nothing | new, one project, verbose | 09:05:07  ssh   web1        DENIED            uptime
+ssh refused with nothing | new, several projects | 09:05:07  ssh   shop/web1   DENIED            uptime
+ssh refused with an unprintable text | new, one project, plain | 09:05:07  ssh   web1        DENIED            uptime  [a\u001bb\u202ec]
+ssh refused with an unprintable text | new, one project, verbose | 09:05:07  ssh   web1        DENIED            uptime  [a\u001bb\u202ec]
+ssh refused with an unprintable text | new, several projects | 09:05:07  ssh   shop/web1   DENIED            uptime  [a\u001bb\u202ec]
+ssh control characters | new, one project, plain | 09:05:07  ssh   web1        ok                a\u001b[31mb
+ssh control characters | new, one project, verbose | 09:05:07  ssh   web1        ok                a\u001b[31mb  (rule: a\u0007b)
+ssh control characters | new, several projects | 09:05:07  ssh   shop/web1   ok                a\u001b[31mb
+ssh invalid detail | new, one project, plain | 09:05:07  ssh   web1        DENIED            (invalid)  [invalid arguments]
+ssh invalid detail | new, one project, verbose | 09:05:07  ssh   web1        DENIED            (invalid)  [invalid arguments]
+ssh invalid detail | new, several projects | 09:05:07  ssh   shop/web1   DENIED            (invalid)  [invalid arguments]
+ssh no detail | new, one project, plain | 09:05:07  ssh   web1        DENIED            [invalid arguments]
+ssh no detail | new, one project, verbose | 09:05:07  ssh   web1        DENIED            [invalid arguments]
+ssh no detail | new, several projects | 09:05:07  ssh   shop/web1   DENIED            [invalid arguments]
+ssh long target | new, one project, plain | 09:05:07  ssh   averylongtargetname  DENIED            uptime  [s]
+ssh long target | new, one project, verbose | 09:05:07  ssh   averylongtargetname  DENIED            uptime  [s]
+ssh long target | new, several projects | 09:05:07  ssh   shop/averylongtargetname  DENIED            uptime  [s]
+kube allowed | new, one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web
+kube allowed | new, one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: uptime, out 5B, err 0B)
+kube allowed | new, several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web
+kube allowed, slow | new, one project, plain | 09:05:07  kube  web1        ok         1m01s  get pods -n web
+kube allowed, slow | new, one project, verbose | 09:05:07  kube  web1        ok         1m01s  get pods -n web  (rule: r, out 1200B, err 3B)
+kube allowed, slow | new, several projects | 09:05:07  kube  shop/web1   ok         1m01s  get pods -n web
+kube allowed, no timing | new, one project, plain | 09:05:07  kube  web1        ok                get pods -n web
+kube allowed, no timing | new, one project, verbose | 09:05:07  kube  web1        ok                get pods -n web
+kube allowed, no timing | new, several projects | 09:05:07  kube  shop/web1   ok                get pods -n web
+kube exit code | new, one project, plain | 09:05:07  kube  web1        exit 3      1.5s  get pods -n web
+kube exit code | new, one project, verbose | 09:05:07  kube  web1        exit 3      1.5s  get pods -n web  (rule: r)
+kube exit code | new, several projects | 09:05:07  kube  shop/web1   exit 3      1.5s  get pods -n web
+kube exit code missing | new, one project, plain | 09:05:07  kube  web1        exit ?      0.0s  get pods -n web
+kube exit code missing | new, one project, verbose | 09:05:07  kube  web1        exit ?      0.0s  get pods -n web
+kube exit code missing | new, several projects | 09:05:07  kube  shop/web1   exit ?      0.0s  get pods -n web
+kube timed out | new, one project, plain | 09:05:07  kube  web1        TIMEOUT    1m00s  get pods -n web
+kube timed out | new, one project, verbose | 09:05:07  kube  web1        TIMEOUT    1m00s  get pods -n web  (rule: r)
+kube timed out | new, several projects | 09:05:07  kube  shop/web1   TIMEOUT    1m00s  get pods -n web
+kube could not start | new, one project, plain | 09:05:07  kube  web1        ERROR       0.0s  get pods -n web
+kube could not start | new, one project, verbose | 09:05:07  kube  web1        ERROR       0.0s  get pods -n web  (rule: r)
+kube could not start | new, several projects | 09:05:07  kube  shop/web1   ERROR       0.0s  get pods -n web
+kube reviewed with a reason | new, one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (model: only reads)
+kube reviewed with a reason | new, one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: review, model: only reads)
+kube reviewed with a reason | new, several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web  (model: only reads)
+kube reviewed without a reason | new, one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (model)
+kube reviewed without a reason | new, one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: review, model)
+kube reviewed without a reason | new, several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web  (model)
+kube refused with a short text | new, one project, plain | 09:05:07  kube  web1        DENIED            get pods -n web  [not on allowlist]
+kube refused with a short text | new, one project, verbose | 09:05:07  kube  web1        DENIED            get pods -n web  [not on allowlist]
+kube refused with a short text | new, several projects | 09:05:07  kube  shop/web1   DENIED            get pods -n web  [not on allowlist]
+kube refused with a reason only | new, one project, plain | 09:05:07  kube  web1        DENIED            get pods -n web  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+kube refused with a reason only | new, one project, verbose | 09:05:07  kube  web1        DENIED            get pods -n web  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+kube refused with a reason only | new, several projects | 09:05:07  kube  shop/web1   DENIED            get pods -n web  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+kube refused with nothing | new, one project, plain | 09:05:07  kube  web1        DENIED            get pods -n web
+kube refused with nothing | new, one project, verbose | 09:05:07  kube  web1        DENIED            get pods -n web
+kube refused with nothing | new, several projects | 09:05:07  kube  shop/web1   DENIED            get pods -n web
+kube refused with an unprintable text | new, one project, plain | 09:05:07  kube  web1        DENIED            get pods -n web  [a\u001bb\u202ec]
+kube refused with an unprintable text | new, one project, verbose | 09:05:07  kube  web1        DENIED            get pods -n web  [a\u001bb\u202ec]
+kube refused with an unprintable text | new, several projects | 09:05:07  kube  shop/web1   DENIED            get pods -n web  [a\u001bb\u202ec]
+kube control characters | new, one project, plain | 09:05:07  kube  web1        ok                x\u0000y
+kube control characters | new, one project, verbose | 09:05:07  kube  web1        ok                x\u0000y  (rule: a\u0007b)
+kube control characters | new, several projects | 09:05:07  kube  shop/web1   ok                x\u0000y
+kube invalid detail | new, one project, plain | 09:05:07  kube  web1        DENIED            (invalid)  [invalid arguments]
+kube invalid detail | new, one project, verbose | 09:05:07  kube  web1        DENIED            (invalid)  [invalid arguments]
+kube invalid detail | new, several projects | 09:05:07  kube  shop/web1   DENIED            (invalid)  [invalid arguments]
+kube no detail | new, one project, plain | 09:05:07  kube  web1        DENIED            [invalid arguments]
+kube no detail | new, one project, verbose | 09:05:07  kube  web1        DENIED            [invalid arguments]
+kube no detail | new, several projects | 09:05:07  kube  shop/web1   DENIED            [invalid arguments]
+kube long target | new, one project, plain | 09:05:07  kube  averylongtargetname  DENIED            get pods -n web  [s]
+kube long target | new, one project, verbose | 09:05:07  kube  averylongtargetname  DENIED            get pods -n web  [s]
+kube long target | new, several projects | 09:05:07  kube  shop/averylongtargetname  DENIED            get pods -n web  [s]
+local allowed | new, one project, plain | 09:05:07  loc   web1        ok          0.1s  git status
+local allowed | new, one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: uptime, out 5B, err 0B)
+local allowed | new, several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status
+local allowed, slow | new, one project, plain | 09:05:07  loc   web1        ok         1m01s  git status
+local allowed, slow | new, one project, verbose | 09:05:07  loc   web1        ok         1m01s  git status  (rule: r, out 1200B, err 3B)
+local allowed, slow | new, several projects | 09:05:07  loc   shop/web1   ok         1m01s  git status
+local allowed, no timing | new, one project, plain | 09:05:07  loc   web1        ok                git status
+local allowed, no timing | new, one project, verbose | 09:05:07  loc   web1        ok                git status
+local allowed, no timing | new, several projects | 09:05:07  loc   shop/web1   ok                git status
+local exit code | new, one project, plain | 09:05:07  loc   web1        exit 3      1.5s  git status
+local exit code | new, one project, verbose | 09:05:07  loc   web1        exit 3      1.5s  git status  (rule: r)
+local exit code | new, several projects | 09:05:07  loc   shop/web1   exit 3      1.5s  git status
+local exit code missing | new, one project, plain | 09:05:07  loc   web1        exit ?      0.0s  git status
+local exit code missing | new, one project, verbose | 09:05:07  loc   web1        exit ?      0.0s  git status
+local exit code missing | new, several projects | 09:05:07  loc   shop/web1   exit ?      0.0s  git status
+local timed out | new, one project, plain | 09:05:07  loc   web1        TIMEOUT    1m00s  git status
+local timed out | new, one project, verbose | 09:05:07  loc   web1        TIMEOUT    1m00s  git status  (rule: r)
+local timed out | new, several projects | 09:05:07  loc   shop/web1   TIMEOUT    1m00s  git status
+local could not start | new, one project, plain | 09:05:07  loc   web1        ERROR       0.0s  git status
+local could not start | new, one project, verbose | 09:05:07  loc   web1        ERROR       0.0s  git status  (rule: r)
+local could not start | new, several projects | 09:05:07  loc   shop/web1   ERROR       0.0s  git status
+local reviewed with a reason | new, one project, plain | 09:05:07  loc   web1        ok          0.1s  git status  (model: only reads)
+local reviewed with a reason | new, one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: review, model: only reads)
+local reviewed with a reason | new, several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status  (model: only reads)
+local reviewed without a reason | new, one project, plain | 09:05:07  loc   web1        ok          0.1s  git status  (model)
+local reviewed without a reason | new, one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: review, model)
+local reviewed without a reason | new, several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status  (model)
+local refused with a short text | new, one project, plain | 09:05:07  loc   web1        DENIED            git status  [not on allowlist]
+local refused with a short text | new, one project, verbose | 09:05:07  loc   web1        DENIED            git status  [not on allowlist]
+local refused with a short text | new, several projects | 09:05:07  loc   shop/web1   DENIED            git status  [not on allowlist]
+local refused with a reason only | new, one project, plain | 09:05:07  loc   web1        DENIED            git status  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+local refused with a reason only | new, one project, verbose | 09:05:07  loc   web1        DENIED            git status  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+local refused with a reason only | new, several projects | 09:05:07  loc   shop/web1   DENIED            git status  [rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…]
+local refused with nothing | new, one project, plain | 09:05:07  loc   web1        DENIED            git status
+local refused with nothing | new, one project, verbose | 09:05:07  loc   web1        DENIED            git status
+local refused with nothing | new, several projects | 09:05:07  loc   shop/web1   DENIED            git status
+local refused with an unprintable text | new, one project, plain | 09:05:07  loc   web1        DENIED            git status  [a\u001bb\u202ec]
+local refused with an unprintable text | new, one project, verbose | 09:05:07  loc   web1        DENIED            git status  [a\u001bb\u202ec]
+local refused with an unprintable text | new, several projects | 09:05:07  loc   shop/web1   DENIED            git status  [a\u001bb\u202ec]
+local control characters | new, one project, plain | 09:05:07  loc   web1        ok                a\u001b[31mb
+local control characters | new, one project, verbose | 09:05:07  loc   web1        ok                a\u001b[31mb  (rule: a\u0007b)
+local control characters | new, several projects | 09:05:07  loc   shop/web1   ok                a\u001b[31mb
+local invalid detail | new, one project, plain | 09:05:07  loc   web1        DENIED            (invalid)  [invalid arguments]
+local invalid detail | new, one project, verbose | 09:05:07  loc   web1        DENIED            (invalid)  [invalid arguments]
+local invalid detail | new, several projects | 09:05:07  loc   shop/web1   DENIED            (invalid)  [invalid arguments]
+local no detail | new, one project, plain | 09:05:07  loc   web1        DENIED            [invalid arguments]
+local no detail | new, one project, verbose | 09:05:07  loc   web1        DENIED            [invalid arguments]
+local no detail | new, several projects | 09:05:07  loc   shop/web1   DENIED            [invalid arguments]
+local long target | new, one project, plain | 09:05:07  loc   averylongtargetname  DENIED            git status  [s]
+local long target | new, one project, verbose | 09:05:07  loc   averylongtargetname  DENIED            git status  [s]
+local long target | new, several projects | 09:05:07  loc   shop/averylongtargetname  DENIED            git status  [s]
+kube spelled in full | new, one project, plain | 09:05:07  kube  lab         ok                get pods
+kube spelled in full | new, one project, verbose | 09:05:07  kube  lab         ok                get pods
+kube spelled in full | new, several projects | 09:05:07  kube  shop/lab    ok                get pods
+local spelled in full | new, one project, plain | 09:05:07  loc   infra       ok                ls
+local spelled in full | new, one project, verbose | 09:05:07  loc   infra       ok                ls
+local spelled in full | new, several projects | 09:05:07  loc   shop/infra  ok                ls
+kube by tool only | new, one project, plain | 09:05:07  kube  lab         ok                get pods
+kube by tool only | new, one project, verbose | 09:05:07  kube  lab         ok                get pods
+kube by tool only | new, several projects | 09:05:07  kube  shop/lab    ok                get pods
+local by tool only | new, one project, plain | 09:05:07  loc   infra       ok                ls
+local by tool only | new, one project, verbose | 09:05:07  loc   infra       ok                ls
+local by tool only | new, several projects | 09:05:07  loc   shop/infra  ok                ls
+ssh by tool only | new, one project, plain | 09:05:07  ssh   web1        ok                ls
+ssh by tool only | new, one project, verbose | 09:05:07  ssh   web1        ok                ls
+ssh by tool only | new, several projects | 09:05:07  ssh   shop/web1   ok                ls
+no kind, no tool | new, one project, plain | 09:05:07  ssh   web1        ok                ls
+no kind, no tool | new, one project, verbose | 09:05:07  ssh   web1        ok                ls
+no kind, no tool | new, several projects | 09:05:07  ssh   shop/web1   ok                ls
+no event | new, one project, plain | 09:05:07  ssh   web1        ok                ls
+no event | new, one project, verbose | 09:05:07  ssh   web1        ok                ls
+no event | new, several projects | 09:05:07  ssh   shop/web1   ok                ls
+no target | new, one project, plain | 09:05:07  ssh               ok                ls
+no target | new, one project, verbose | 09:05:07  ssh               ok                ls
+no target | new, several projects | 09:05:07  ssh   shop/       ok                ls
+no timestamp | new, one project, plain | --:--:--  ssh               ok                ls
+no timestamp | new, one project, verbose | --:--:--  ssh               ok                ls
+no timestamp | new, several projects | --:--:--  ssh   shop/       ok                ls
+list | new, one project, plain | 09:05:07  --    agent       LIST              list_targets
+list | new, one project, verbose | 09:05:07  --    agent       LIST              list_targets
+list | new, several projects | 09:05:07  --    shop        LIST              list_targets
+unknown event | new, one project, plain | null
+unknown event | new, one project, verbose | null
+unknown event | new, several projects | null
+target_opening ssh | new, one project, plain | 09:05:07  ssh   web1        OPENING           message for target_opening
+target_opening ssh | new, one project, verbose | 09:05:07  ssh   web1        OPENING           message for target_opening
+target_opening ssh | new, several projects | 09:05:07  ssh   shop/web1   OPENING           message for target_opening
+target_opening kube | new, one project, plain | 09:05:07  kube  web1        OPENING           message for target_opening
+target_opening kube | new, one project, verbose | 09:05:07  kube  web1        OPENING           message for target_opening
+target_opening kube | new, several projects | 09:05:07  kube  shop/web1   OPENING           message for target_opening
+target_opening kubernetes | new, one project, plain | 09:05:07  kube  web1        OPENING           message for target_opening
+target_opening kubernetes | new, one project, verbose | 09:05:07  kube  web1        OPENING           message for target_opening
+target_opening kubernetes | new, several projects | 09:05:07  kube  shop/web1   OPENING           message for target_opening
+target_opening loc | new, one project, plain | 09:05:07  loc   web1        OPENING           message for target_opening
+target_opening loc | new, one project, verbose | 09:05:07  loc   web1        OPENING           message for target_opening
+target_opening loc | new, several projects | 09:05:07  loc   shop/web1   OPENING           message for target_opening
+target_opening local | new, one project, plain | 09:05:07  loc   web1        OPENING           message for target_opening
+target_opening local | new, one project, verbose | 09:05:07  loc   web1        OPENING           message for target_opening
+target_opening local | new, several projects | 09:05:07  loc   shop/web1   OPENING           message for target_opening
+target_opening no kind | new, one project, plain | 09:05:07  --    web1        OPENING           message for target_opening
+target_opening no kind | new, one project, verbose | 09:05:07  --    web1        OPENING           message for target_opening
+target_opening no kind | new, several projects | 09:05:07  --    shop/web1   OPENING           message for target_opening
+target_opening bogus | new, one project, plain | 09:05:07  --    web1        OPENING           message for target_opening
+target_opening bogus | new, one project, verbose | 09:05:07  --    web1        OPENING           message for target_opening
+target_opening bogus | new, several projects | 09:05:07  --    shop/web1   OPENING           message for target_opening
+target_up ssh | new, one project, plain | 09:05:07  ssh   web1        UP                message for target_up
+target_up ssh | new, one project, verbose | 09:05:07  ssh   web1        UP                message for target_up
+target_up ssh | new, several projects | 09:05:07  ssh   shop/web1   UP                message for target_up
+target_up kube | new, one project, plain | 09:05:07  kube  web1        UP                message for target_up
+target_up kube | new, one project, verbose | 09:05:07  kube  web1        UP                message for target_up
+target_up kube | new, several projects | 09:05:07  kube  shop/web1   UP                message for target_up
+target_up kubernetes | new, one project, plain | 09:05:07  kube  web1        UP                message for target_up
+target_up kubernetes | new, one project, verbose | 09:05:07  kube  web1        UP                message for target_up
+target_up kubernetes | new, several projects | 09:05:07  kube  shop/web1   UP                message for target_up
+target_up loc | new, one project, plain | 09:05:07  loc   web1        UP                message for target_up
+target_up loc | new, one project, verbose | 09:05:07  loc   web1        UP                message for target_up
+target_up loc | new, several projects | 09:05:07  loc   shop/web1   UP                message for target_up
+target_up local | new, one project, plain | 09:05:07  loc   web1        UP                message for target_up
+target_up local | new, one project, verbose | 09:05:07  loc   web1        UP                message for target_up
+target_up local | new, several projects | 09:05:07  loc   shop/web1   UP                message for target_up
+target_up no kind | new, one project, plain | 09:05:07  --    web1        UP                message for target_up
+target_up no kind | new, one project, verbose | 09:05:07  --    web1        UP                message for target_up
+target_up no kind | new, several projects | 09:05:07  --    shop/web1   UP                message for target_up
+target_up bogus | new, one project, plain | 09:05:07  --    web1        UP                message for target_up
+target_up bogus | new, one project, verbose | 09:05:07  --    web1        UP                message for target_up
+target_up bogus | new, several projects | 09:05:07  --    shop/web1   UP                message for target_up
+target_skipped ssh | new, one project, plain | 09:05:07  ssh   web1        SKIPPED           message for target_skipped
+target_skipped ssh | new, one project, verbose | 09:05:07  ssh   web1        SKIPPED           message for target_skipped
+target_skipped ssh | new, several projects | 09:05:07  ssh   shop/web1   SKIPPED           message for target_skipped
+target_skipped kube | new, one project, plain | 09:05:07  kube  web1        SKIPPED           message for target_skipped
+target_skipped kube | new, one project, verbose | 09:05:07  kube  web1        SKIPPED           message for target_skipped
+target_skipped kube | new, several projects | 09:05:07  kube  shop/web1   SKIPPED           message for target_skipped
+target_skipped kubernetes | new, one project, plain | 09:05:07  kube  web1        SKIPPED           message for target_skipped
+target_skipped kubernetes | new, one project, verbose | 09:05:07  kube  web1        SKIPPED           message for target_skipped
+target_skipped kubernetes | new, several projects | 09:05:07  kube  shop/web1   SKIPPED           message for target_skipped
+target_skipped loc | new, one project, plain | 09:05:07  loc   web1        SKIPPED           message for target_skipped
+target_skipped loc | new, one project, verbose | 09:05:07  loc   web1        SKIPPED           message for target_skipped
+target_skipped loc | new, several projects | 09:05:07  loc   shop/web1   SKIPPED           message for target_skipped
+target_skipped local | new, one project, plain | 09:05:07  loc   web1        SKIPPED           message for target_skipped
+target_skipped local | new, one project, verbose | 09:05:07  loc   web1        SKIPPED           message for target_skipped
+target_skipped local | new, several projects | 09:05:07  loc   shop/web1   SKIPPED           message for target_skipped
+target_skipped no kind | new, one project, plain | 09:05:07  --    web1        SKIPPED           message for target_skipped
+target_skipped no kind | new, one project, verbose | 09:05:07  --    web1        SKIPPED           message for target_skipped
+target_skipped no kind | new, several projects | 09:05:07  --    shop/web1   SKIPPED           message for target_skipped
+target_skipped bogus | new, one project, plain | 09:05:07  --    web1        SKIPPED           message for target_skipped
+target_skipped bogus | new, one project, verbose | 09:05:07  --    web1        SKIPPED           message for target_skipped
+target_skipped bogus | new, several projects | 09:05:07  --    shop/web1   SKIPPED           message for target_skipped
+target_warn ssh | new, one project, plain | 09:05:07  ssh   web1        WARN              message for target_warn
+target_warn ssh | new, one project, verbose | 09:05:07  ssh   web1        WARN              message for target_warn
+target_warn ssh | new, several projects | 09:05:07  ssh   shop/web1   WARN              message for target_warn
+target_warn kube | new, one project, plain | 09:05:07  kube  web1        WARN              message for target_warn
+target_warn kube | new, one project, verbose | 09:05:07  kube  web1        WARN              message for target_warn
+target_warn kube | new, several projects | 09:05:07  kube  shop/web1   WARN              message for target_warn
+target_warn kubernetes | new, one project, plain | 09:05:07  kube  web1        WARN              message for target_warn
+target_warn kubernetes | new, one project, verbose | 09:05:07  kube  web1        WARN              message for target_warn
+target_warn kubernetes | new, several projects | 09:05:07  kube  shop/web1   WARN              message for target_warn
+target_warn loc | new, one project, plain | 09:05:07  loc   web1        WARN              message for target_warn
+target_warn loc | new, one project, verbose | 09:05:07  loc   web1        WARN              message for target_warn
+target_warn loc | new, several projects | 09:05:07  loc   shop/web1   WARN              message for target_warn
+target_warn local | new, one project, plain | 09:05:07  loc   web1        WARN              message for target_warn
+target_warn local | new, one project, verbose | 09:05:07  loc   web1        WARN              message for target_warn
+target_warn local | new, several projects | 09:05:07  loc   shop/web1   WARN              message for target_warn
+target_warn no kind | new, one project, plain | 09:05:07  --    web1        WARN              message for target_warn
+target_warn no kind | new, one project, verbose | 09:05:07  --    web1        WARN              message for target_warn
+target_warn no kind | new, several projects | 09:05:07  --    shop/web1   WARN              message for target_warn
+target_warn bogus | new, one project, plain | 09:05:07  --    web1        WARN              message for target_warn
+target_warn bogus | new, one project, verbose | 09:05:07  --    web1        WARN              message for target_warn
+target_warn bogus | new, several projects | 09:05:07  --    shop/web1   WARN              message for target_warn
+target_review ssh | new, one project, plain | 09:05:07  ssh   web1        REVIEW            message for target_review
+target_review ssh | new, one project, verbose | 09:05:07  ssh   web1        REVIEW            message for target_review
+target_review ssh | new, several projects | 09:05:07  ssh   shop/web1   REVIEW            message for target_review
+target_review kube | new, one project, plain | 09:05:07  kube  web1        REVIEW            message for target_review
+target_review kube | new, one project, verbose | 09:05:07  kube  web1        REVIEW            message for target_review
+target_review kube | new, several projects | 09:05:07  kube  shop/web1   REVIEW            message for target_review
+target_review kubernetes | new, one project, plain | 09:05:07  kube  web1        REVIEW            message for target_review
+target_review kubernetes | new, one project, verbose | 09:05:07  kube  web1        REVIEW            message for target_review
+target_review kubernetes | new, several projects | 09:05:07  kube  shop/web1   REVIEW            message for target_review
+target_review loc | new, one project, plain | 09:05:07  loc   web1        REVIEW            message for target_review
+target_review loc | new, one project, verbose | 09:05:07  loc   web1        REVIEW            message for target_review
+target_review loc | new, several projects | 09:05:07  loc   shop/web1   REVIEW            message for target_review
+target_review local | new, one project, plain | 09:05:07  loc   web1        REVIEW            message for target_review
+target_review local | new, one project, verbose | 09:05:07  loc   web1        REVIEW            message for target_review
+target_review local | new, several projects | 09:05:07  loc   shop/web1   REVIEW            message for target_review
+target_review no kind | new, one project, plain | 09:05:07  --    web1        REVIEW            message for target_review
+target_review no kind | new, one project, verbose | 09:05:07  --    web1        REVIEW            message for target_review
+target_review no kind | new, several projects | 09:05:07  --    shop/web1   REVIEW            message for target_review
+target_review bogus | new, one project, plain | 09:05:07  --    web1        REVIEW            message for target_review
+target_review bogus | new, one project, verbose | 09:05:07  --    web1        REVIEW            message for target_review
+target_review bogus | new, several projects | 09:05:07  --    shop/web1   REVIEW            message for target_review
+target_down ssh | new, one project, plain | 09:05:07  ssh   web1        DOWN              message for target_down
+target_down ssh | new, one project, verbose | 09:05:07  ssh   web1        DOWN              message for target_down
+target_down ssh | new, several projects | 09:05:07  ssh   shop/web1   DOWN              message for target_down
+target_down kube | new, one project, plain | 09:05:07  kube  web1        DOWN              message for target_down
+target_down kube | new, one project, verbose | 09:05:07  kube  web1        DOWN              message for target_down
+target_down kube | new, several projects | 09:05:07  kube  shop/web1   DOWN              message for target_down
+target_down kubernetes | new, one project, plain | 09:05:07  kube  web1        DOWN              message for target_down
+target_down kubernetes | new, one project, verbose | 09:05:07  kube  web1        DOWN              message for target_down
+target_down kubernetes | new, several projects | 09:05:07  kube  shop/web1   DOWN              message for target_down
+target_down loc | new, one project, plain | 09:05:07  loc   web1        DOWN              message for target_down
+target_down loc | new, one project, verbose | 09:05:07  loc   web1        DOWN              message for target_down
+target_down loc | new, several projects | 09:05:07  loc   shop/web1   DOWN              message for target_down
+target_down local | new, one project, plain | 09:05:07  loc   web1        DOWN              message for target_down
+target_down local | new, one project, verbose | 09:05:07  loc   web1        DOWN              message for target_down
+target_down local | new, several projects | 09:05:07  loc   shop/web1   DOWN              message for target_down
+target_down no kind | new, one project, plain | 09:05:07  --    web1        DOWN              message for target_down
+target_down no kind | new, one project, verbose | 09:05:07  --    web1        DOWN              message for target_down
+target_down no kind | new, several projects | 09:05:07  --    shop/web1   DOWN              message for target_down
+target_down bogus | new, one project, plain | 09:05:07  --    web1        DOWN              message for target_down
+target_down bogus | new, one project, verbose | 09:05:07  --    web1        DOWN              message for target_down
+target_down bogus | new, several projects | 09:05:07  --    shop/web1   DOWN              message for target_down
+target_recovered ssh | new, one project, plain | 09:05:07  ssh   web1        UP                message for target_recovered
+target_recovered ssh | new, one project, verbose | 09:05:07  ssh   web1        UP                message for target_recovered
+target_recovered ssh | new, several projects | 09:05:07  ssh   shop/web1   UP                message for target_recovered
+target_recovered kube | new, one project, plain | 09:05:07  kube  web1        UP                message for target_recovered
+target_recovered kube | new, one project, verbose | 09:05:07  kube  web1        UP                message for target_recovered
+target_recovered kube | new, several projects | 09:05:07  kube  shop/web1   UP                message for target_recovered
+target_recovered kubernetes | new, one project, plain | 09:05:07  kube  web1        UP                message for target_recovered
+target_recovered kubernetes | new, one project, verbose | 09:05:07  kube  web1        UP                message for target_recovered
+target_recovered kubernetes | new, several projects | 09:05:07  kube  shop/web1   UP                message for target_recovered
+target_recovered loc | new, one project, plain | 09:05:07  loc   web1        UP                message for target_recovered
+target_recovered loc | new, one project, verbose | 09:05:07  loc   web1        UP                message for target_recovered
+target_recovered loc | new, several projects | 09:05:07  loc   shop/web1   UP                message for target_recovered
+target_recovered local | new, one project, plain | 09:05:07  loc   web1        UP                message for target_recovered
+target_recovered local | new, one project, verbose | 09:05:07  loc   web1        UP                message for target_recovered
+target_recovered local | new, several projects | 09:05:07  loc   shop/web1   UP                message for target_recovered
+target_recovered no kind | new, one project, plain | 09:05:07  --    web1        UP                message for target_recovered
+target_recovered no kind | new, one project, verbose | 09:05:07  --    web1        UP                message for target_recovered
+target_recovered no kind | new, several projects | 09:05:07  --    shop/web1   UP                message for target_recovered
+target_recovered bogus | new, one project, plain | 09:05:07  --    web1        UP                message for target_recovered
+target_recovered bogus | new, one project, verbose | 09:05:07  --    web1        UP                message for target_recovered
+target_recovered bogus | new, several projects | 09:05:07  --    shop/web1   UP                message for target_recovered
+session_start ssh | new, one project, plain | 09:05:07  --    session     READY             message for session_start
+session_start ssh | new, one project, verbose | 09:05:07  --    session     READY             message for session_start
+session_start ssh | new, several projects | 09:05:07  --    shop        READY             message for session_start
+session_start kube | new, one project, plain | 09:05:07  --    session     READY             message for session_start
+session_start kube | new, one project, verbose | 09:05:07  --    session     READY             message for session_start
+session_start kube | new, several projects | 09:05:07  --    shop        READY             message for session_start
+session_start kubernetes | new, one project, plain | 09:05:07  --    session     READY             message for session_start
+session_start kubernetes | new, one project, verbose | 09:05:07  --    session     READY             message for session_start
+session_start kubernetes | new, several projects | 09:05:07  --    shop        READY             message for session_start
+session_start loc | new, one project, plain | 09:05:07  --    session     READY             message for session_start
+session_start loc | new, one project, verbose | 09:05:07  --    session     READY             message for session_start
+session_start loc | new, several projects | 09:05:07  --    shop        READY             message for session_start
+session_start local | new, one project, plain | 09:05:07  --    session     READY             message for session_start
+session_start local | new, one project, verbose | 09:05:07  --    session     READY             message for session_start
+session_start local | new, several projects | 09:05:07  --    shop        READY             message for session_start
+session_start no kind | new, one project, plain | 09:05:07  --    session     READY             message for session_start
+session_start no kind | new, one project, verbose | 09:05:07  --    session     READY             message for session_start
+session_start no kind | new, several projects | 09:05:07  --    shop        READY             message for session_start
+session_start bogus | new, one project, plain | 09:05:07  --    session     READY             message for session_start
+session_start bogus | new, one project, verbose | 09:05:07  --    session     READY             message for session_start
+session_start bogus | new, several projects | 09:05:07  --    shop        READY             message for session_start
+session_closing ssh | new, one project, plain | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing ssh | new, one project, verbose | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing ssh | new, several projects | 09:05:07  --    shop        CLOSING           message for session_closing
+session_closing kube | new, one project, plain | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing kube | new, one project, verbose | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing kube | new, several projects | 09:05:07  --    shop        CLOSING           message for session_closing
+session_closing kubernetes | new, one project, plain | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing kubernetes | new, one project, verbose | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing kubernetes | new, several projects | 09:05:07  --    shop        CLOSING           message for session_closing
+session_closing loc | new, one project, plain | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing loc | new, one project, verbose | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing loc | new, several projects | 09:05:07  --    shop        CLOSING           message for session_closing
+session_closing local | new, one project, plain | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing local | new, one project, verbose | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing local | new, several projects | 09:05:07  --    shop        CLOSING           message for session_closing
+session_closing no kind | new, one project, plain | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing no kind | new, one project, verbose | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing no kind | new, several projects | 09:05:07  --    shop        CLOSING           message for session_closing
+session_closing bogus | new, one project, plain | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing bogus | new, one project, verbose | 09:05:07  --    session     CLOSING           message for session_closing
+session_closing bogus | new, several projects | 09:05:07  --    shop        CLOSING           message for session_closing
+session_end ssh | new, one project, plain | 09:05:07  --    session     CLOSED            message for session_end
+session_end ssh | new, one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
+session_end ssh | new, several projects | 09:05:07  --    shop        CLOSED            message for session_end
+session_end kube | new, one project, plain | 09:05:07  --    session     CLOSED            message for session_end
+session_end kube | new, one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
+session_end kube | new, several projects | 09:05:07  --    shop        CLOSED            message for session_end
+session_end kubernetes | new, one project, plain | 09:05:07  --    session     CLOSED            message for session_end
+session_end kubernetes | new, one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
+session_end kubernetes | new, several projects | 09:05:07  --    shop        CLOSED            message for session_end
+session_end loc | new, one project, plain | 09:05:07  --    session     CLOSED            message for session_end
+session_end loc | new, one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
+session_end loc | new, several projects | 09:05:07  --    shop        CLOSED            message for session_end
+session_end local | new, one project, plain | 09:05:07  --    session     CLOSED            message for session_end
+session_end local | new, one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
+session_end local | new, several projects | 09:05:07  --    shop        CLOSED            message for session_end
+session_end no kind | new, one project, plain | 09:05:07  --    session     CLOSED            message for session_end
+session_end no kind | new, one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
+session_end no kind | new, several projects | 09:05:07  --    shop        CLOSED            message for session_end
+session_end bogus | new, one project, plain | 09:05:07  --    session     CLOSED            message for session_end
+session_end bogus | new, one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
+session_end bogus | new, several projects | 09:05:07  --    shop        CLOSED            message for session_end
+target_reconnect | new, one project, plain | 09:05:07  ssh   web1        REOPEN            the owner asked to connect this target again
+target_reconnect | new, one project, verbose | 09:05:07  ssh   web1        REOPEN            the owner asked to connect this target again
+target_reconnect | new, several projects | 09:05:07  ssh   shop/web1   REOPEN            the owner asked to connect this target again
+lifecycle without a message | new, one project, plain | 09:05:07  ssh   web1        UP
+lifecycle without a message | new, one project, verbose | 09:05:07  ssh   web1        UP
+lifecycle without a message | new, several projects | 09:05:07  ssh   shop/web1   UP
+lifecycle with an unprintable message | new, one project, plain | 09:05:07  kube  lab         DOWN              a\u001bb
+lifecycle with an unprintable message | new, one project, verbose | 09:05:07  kube  lab         DOWN              a\u001bb
+lifecycle with an unprintable message | new, several projects | 09:05:07  kube  shop/lab    DOWN              a\u001bb
+new, narrow | 09:05:07  ssh   web1        o…

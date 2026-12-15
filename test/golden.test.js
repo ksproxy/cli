@@ -15,6 +15,7 @@ import { handleMessage } from '../src/mcp.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { agentMdText } from '../src/agent-md.js';
 import { formatLogLine } from '../src/audit.js';
+import { DEFAULT_FORMAT, makeLogPrinter } from '../src/log-format.js';
 import { main } from '../src/cli.js';
 import { buildRequest } from '../src/review.js';
 import { writeSession } from '../src/session.js';
@@ -932,7 +933,7 @@ function logEntries() {
   return rows;
 }
 
-test('golden: the log line for every kind of entry, verbose and not', () => {
+test('golden: the log line for every kind of entry, verbose and not, in the old format and in the new default', () => {
   const lines = [];
   for (const [label, entry] of logEntries()) {
     for (const verbose of [false, true]) {
@@ -940,6 +941,22 @@ test('golden: the log line for every kind of entry, verbose and not', () => {
     }
   }
   lines.push(`narrow | ${formatLogLine(logEntries()[0][1], { width: 30 })}`);
+  // The new default: one project, plain and verbose, and several projects, the name column as wide as the longest of
+  // the chosen names web1, lab and infra.
+  const chosen = ['web1', 'lab', 'infra'];
+  const printers = [
+    ['one project, plain', { format: DEFAULT_FORMAT, project: null }],
+    ['one project, verbose', { format: DEFAULT_FORMAT, project: null, verbose: true }],
+    ['several projects', { format: DEFAULT_FORMAT, project: 'shop', several: true }],
+  ].map(([how, options]) => {
+    const printer = makeLogPrinter(options);
+    printer.setNames(chosen.map((target) => ({ project: options.project, target })));
+    return [how, printer];
+  });
+  for (const [label, entry] of logEntries()) {
+    for (const [how, printer] of printers) lines.push(`${label} | new, ${how} | ${printer.line(entry, { color: false })}`);
+  }
+  lines.push(`new, narrow | ${printers[0][1].line(logEntries()[0][1], { width: 30 })}`);
   golden('log-lines.txt', `${lines.join('\n')}\n`);
 });
 

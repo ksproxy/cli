@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { KINDS, kindByKey } from './kinds/index.js';
+import { PROJECT_DEFAULT } from './paths.js';
 import { clip } from './text.js';
 
 export const MAX_LOG_BYTES = 5 * 1024 * 1024;
 export const ROTATED_KEEP = 5;
 
-function clipEntry(entry) {
+export function clipEntry(entry) {
   const out = { ...entry };
   if (typeof out.target === 'string') out.target = clip(out.target, 64);
   if (typeof out.command === 'string') out.command = clip(out.command, 2000);
@@ -115,11 +116,19 @@ function pad(text, width) {
   return String(text).padEnd(width);
 }
 
+const two = (n) => String(n).padStart(2, '0');
+
 export function clock(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return '--:--:--';
-  const two = (n) => String(n).padStart(2, '0');
   return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+}
+
+// The local date of ts, YYYY-MM-DD, the year at least four digits; ten dashes for a time that is no date.
+function day(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '----------';
+  return `${String(d.getFullYear()).padStart(4, '0')}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
 const TERMINAL_UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
@@ -180,7 +189,7 @@ const STATUS_COLOR = {
   FAIL: RED,
 };
 
-function statusColor(status) {
+export function statusColor(status) {
   if (status.startsWith('exit ')) return YELLOW;
   return STATUS_COLOR[status];
 }
@@ -234,13 +243,16 @@ function lifecycleKind(entry) {
 
 const MAX_FROM = 64;
 
-export function formatLogLine(entry, { width = DEFAULT_WIDTH, color = false, verbose = false } = {}) {
+// The columns of an audit entry other than the time and the name: kind, target, status, duration and command, and
+// whether the line belongs to a target. null for an event that has no line.
+function entryColumns(entry, verbose) {
   const event = entry.event ?? 'call';
   let kind;
   let target;
   let status;
   let duration = '';
   let detail;
+  let ofTarget = true;
   if (event === 'call' || event === 'call_start') {
     // A call_start, written just before an allowed call runs, is shown as a call, STARTED and with no duration.
     const started = event === 'call_start';
@@ -254,11 +266,13 @@ export function formatLogLine(entry, { width = DEFAULT_WIDTH, color = false, ver
     target = 'agent';
     status = 'LIST';
     detail = 'list_targets';
+    ofTarget = false;
   } else if (Object.hasOwn(LIFECYCLE_STATUS, event)) {
     status = LIFECYCLE_STATUS[event];
     if (event.startsWith('session_')) {
       kind = '--';
       target = 'session';
+      ofTarget = false;
     } else {
       kind = lifecycleKind(entry);
       target = entry.target ?? '';
@@ -272,14 +286,58 @@ export function formatLogLine(entry, { width = DEFAULT_WIDTH, color = false, ver
     const from = `from ${clip(sanitizeForTerminal(entry.from), MAX_FROM)}`;
     detail = detail === '' ? from : `${from}  ${detail}`;
   }
+  return {
+    kind, target, status, duration, command: detail, ofTarget,
+  };
+}
 
+// The columns of a line that a kind says about one of its targets through ctx.say, { ts, kind, target, text }: the
+// kind's label, the target, no status and no duration, the text as the command.
+function saidColumns({ kind, target, text }) {
+  return {
+    kind: sanitizeForTerminal(kind), target, status: '', duration: '', command: sanitizeForTerminal(text), ofTarget: true,
+  };
+}
+
+// The cleaned text of every field of a log line, or null for an event that has no line. project is the project of the
+// entry, null for the default one; several says that the run has several projects. name is PROJECT/TARGET with several
+// projects, the project alone for a line that belongs to no target, and the target with one project. said reads entry
+// as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an event field plays no part
+// in it, and an entry that names the event said gives null as any other unknown event.
+export function logFields(entry, {
+  project = null, several = false, verbose = false, said = false,
+} = {}) {
+  const columns = said ? saidColumns(entry) : entryColumns(entry, verbose);
+  if (columns === null) return null;
+  const owner = sanitizeForTerminal(project ?? PROJECT_DEFAULT);
+  const target = sanitizeForTerminal(columns.target);
+  let name = target;
+  if (several) name = columns.ofTarget ? `${owner}/${target}` : owner;
+  return {
+    time: clock(entry.ts),
+    date: day(entry.ts),
+    kind: columns.kind,
+    project: owner,
+    target,
+    name,
+    status: columns.status,
+    duration: columns.duration,
+    command: columns.command,
+  };
+}
+
+// The line of version 0.15.0: the columns one space apart, the target cut to 10 characters.
+export function formatLogLine(entry, { width = DEFAULT_WIDTH, color = false, verbose = false } = {}) {
+  const fields = logFields(entry, { verbose });
+  if (fields === null) return null;
+  const { status } = fields;
   const plain = [
-    clock(entry.ts),
-    pad(kind, 4),
-    pad(clip(sanitizeForTerminal(target), 10), 10),
+    fields.time,
+    pad(fields.kind, 4),
+    pad(clip(fields.target, 10), 10),
     pad(status, 8),
-    pad(duration, 6),
-    detail,
+    pad(fields.duration, 6),
+    fields.command,
   ].join(' ');
   const max = Number.isInteger(width) && width >= 2 ? width : DEFAULT_WIDTH;
   const line = clip(plain.trimEnd(), max);
@@ -294,13 +352,14 @@ export const formatAuditLine = formatLogLine;
 // A line that a kind says about one of its targets through ctx.say: the time, kind and target columns of a log line,
 // the status and duration columns left empty, then the text, cleaned of control characters, so that it stays one line.
 // It is never clipped and never coloured, and it is never an audit entry.
-export function formatSaidLine({ ts, kind, target, text }) {
+export function formatSaidLine(said) {
+  const fields = logFields(said, { said: true });
   return [
-    clock(ts),
-    pad(kind, 4),
-    pad(clip(sanitizeForTerminal(target), 10), 10),
+    fields.time,
+    pad(fields.kind, 4),
+    pad(clip(fields.target, 10), 10),
     pad('', 8),
     pad('', 6),
-    sanitizeForTerminal(text),
+    fields.command,
   ].join(' ').trimEnd();
 }
