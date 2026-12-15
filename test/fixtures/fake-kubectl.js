@@ -9,7 +9,30 @@ if (process.env.KSPROXY_FAKE_KUBECTL_ENV_LOG) {
   fs.appendFileSync(process.env.KSPROXY_FAKE_KUBECTL_ENV_LOG, `${JSON.stringify({ argv, env: process.env })}\n`);
 }
 
-if (argv.includes('proxy')) {
+const unixArg = argv.find((a) => a.startsWith('--unix-socket='));
+if (argv.includes('proxy') && unixArg !== undefined) {
+  // The proxy of the port forwards: the fake API server of fake-kube-api.js on the socket file, with the paths of
+  // --accept-paths and the methods of --reject-methods as kubectl proxy keeps them. KSPROXY_FAKE_KUBECTL_API is the
+  // JSON of its objects, ports and mode; KSPROXY_FAKE_KUBECTL_SLOW waits that many ms before it listens, and
+  // KSPROXY_FAKE_KUBECTL_EXIT makes it exit at once with that code.
+  if (process.env.KSPROXY_FAKE_KUBECTL_EXIT) process.exit(Number(process.env.KSPROXY_FAKE_KUBECTL_EXIT));
+  const { serveFakeApi } = await import('./fake-kube-api.js');
+  const value = (name) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const config = JSON.parse(process.env.KSPROXY_FAKE_KUBECTL_API ?? '{}');
+  const accept = value('accept-paths');
+  const reject = value('reject-methods');
+  await new Promise((resolve) => setTimeout(resolve, Number(process.env.KSPROXY_FAKE_KUBECTL_SLOW ?? 0)));
+  fs.rmSync(unixArg.slice('--unix-socket='.length), { force: true });
+  const api = await serveFakeApi(unixArg.slice('--unix-socket='.length), {
+    ...config,
+    accept: accept === undefined ? null : accept.split(',').map((re) => new RegExp(re)),
+    rejectMethods: reject === undefined ? null : new RegExp(reject),
+  });
+  process.on('SIGTERM', () => {
+    if (process.env.KSPROXY_FAKE_KUBECTL_IGNORE_TERM) return;
+    api.close().then(() => process.exit(0));
+  });
+} else if (argv.includes('proxy')) {
   const portArg = argv.find((a) => a.startsWith('--port='));
   const port = Number(portArg.slice('--port='.length));
   const status = Number(process.env.KSPROXY_FAKE_KUBECTL_STATUS ?? 200);

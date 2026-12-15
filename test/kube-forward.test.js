@@ -1,0 +1,189 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  FORWARD_CLOSE_MS, FORWARD_REJECT_METHODS, closeForwardProxy, forwardAcceptPaths, forwardHealth, forwardProxyArgs,
+  openForwardProxy, probePath,
+} from '../src/kinds/kubernetes/forward.js';
+import { reapStaleProxies } from '../src/kinds/kubernetes/cluster.js';
+import { REASONS, findPod } from '../src/kinds/engines/pod-stream.js';
+import { pidGone } from '../src/session.js';
+
+const kubectl = fileURLToPath(new URL('./fixtures/fake-kubectl.js', import.meta.url));
+const svc = { namespace: 'billing', service: 'db1', port: 5432 };
+const pod = {
+  namespace: 'billing', service: 'db1', pod: 'db1-0', port: 5432,
+};
+const other = { namespace: 'web', service: 'web1', port: 80 };
+
+function world(api = {}, extra = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ks-kfw-'));
+  const sessionDir = path.join(dir, 'session');
+  fs.mkdirSync(sessionDir);
+  const env = {
+    ...process.env,
+    KSPROXY_STATE_DIR: path.join(dir, 'st'),
+    KSPROXY_KUBECTL: kubectl,
+    KSPROXY_FAKE_KUBECTL_API: JSON.stringify(api),
+    KSPROXY_FAKE_KUBECTL_ENV_LOG: path.join(dir, 'env.log'),
+    KUBERC: '/somewhere/kuberc',
+    ...extra,
+  };
+  const cluster = { name: 'k8s-dev', kubeconfig: path.join(dir, 'kube.yaml') };
+  const logged = () => fs.readFileSync(env.KSPROXY_FAKE_KUBECTL_ENV_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  return {
+    dir, sessionDir, env, cluster, logged,
+  };
+}
+
+const service = {
+  spec: { selector: { app: 'db1' }, ports: [{ port: 5432, targetPort: 5432 }] },
+};
+
+test('forwardAcceptPaths opens only what the streams of the places need, each path once', () => {
+  assert.equal(forwardAcceptPaths([svc]), [
+    '^/api/v1/namespaces/billing/services/db1$',
+    '^/api/v1/namespaces/billing/pods$',
+    '^/api/v1/namespaces/billing/pods/[a-z0-9]([-a-z0-9.]*[a-z0-9])?/portforward$',
+  ].join(','));
+  assert.equal(forwardAcceptPaths([pod]), [
+    '^/api/v1/namespaces/billing/pods/db1-0$',
+    '^/api/v1/namespaces/billing/pods/db1-0/portforward$',
+  ].join(','));
+  assert.equal(forwardAcceptPaths([svc, { ...svc, port: 6543 }, other]).split(',').length, 6);
+  assert.equal(probePath(svc), '/api/v1/namespaces/billing/services/db1');
+  assert.equal(probePath(pod), '/api/v1/namespaces/billing/pods/db1-0');
+  assert.deepEqual(forwardProxyArgs('/k.yaml', '/s/kfw-x', [pod]), [
+    '--kubeconfig', '/k.yaml', 'proxy', '--unix-socket=/s/kfw-x', `--accept-paths=${forwardAcceptPaths([pod])}`,
+    `--reject-methods=${FORWARD_REJECT_METHODS}`,
+  ]);
+  assert.equal(FORWARD_CLOSE_MS, 5000);
+});
+
+test('openForwardProxy starts kubectl proxy on a socket file, in a group of its own, with no kuberc; close ends it all', async () => {
+  const w = world({ objects: { '/api/v1/namespaces/billing/services/db1': [200, service] } });
+  const opened = await openForwardProxy(w.cluster, [svc, other], { sessionDir: w.sessionDir }, w.env);
+  try {
+    assert.equal(opened.ok, true);
+    assert.equal(opened.problem, null);
+    const { child, socket, pidFile } = opened.handle;
+    assert.equal(socket, path.join(w.env.KSPROXY_STATE_DIR, 's', 'kfw-k8s-dev'));
+    assert.equal(pidFile, path.join(w.env.KSPROXY_STATE_DIR, 's', 'fwd-k8s-dev.pid'));
+    assert.equal(JSON.parse(fs.readFileSync(pidFile, 'utf8')).pid, child.pid);
+    assert.equal(fs.statSync(path.dirname(socket)).mode & 0o777, 0o700);
+    const [{ argv, env }] = w.logged();
+    assert.deepEqual(argv, forwardProxyArgs(w.cluster.kubeconfig, socket, [svc, other]));
+    assert.equal(env.KUBERC, 'off');
+    assert.equal(env.KUBECTL_KUBERC, 'false');
+    // Its own process group.
+    assert.equal(process.kill(-child.pid, 0), true);
+    // What the places need works; anything else is refused by the proxy.
+    await assert.rejects(findPod(socket, svc), { message: REASONS.notFound });
+    assert.equal(await forwardHealth(opened.handle, svc), null);
+    assert.equal(await forwardHealth(opened.handle, other), null);
+    assert.equal(await forwardHealth(opened.handle, { namespace: 'kube-system', service: 'x' }), REASONS.forbidden);
+    assert.ok(fs.existsSync(path.join(w.sessionDir, 'fwd-k8s-dev.log')));
+  } finally {
+    await closeForwardProxy(opened.handle);
+  }
+  assert.equal(pidGone(opened.handle.child.pid, process.kill), true);
+  assert.equal(fs.existsSync(opened.handle.socket), false);
+  assert.equal(fs.existsSync(opened.handle.pidFile), false);
+  assert.equal(await forwardHealth(opened.handle, svc), REASONS.proxyGone);
+  // A second close does nothing.
+  await closeForwardProxy(opened.handle);
+  await closeForwardProxy(undefined);
+});
+
+test('openForwardProxy replaces a socket file left by an earlier run, and gives the reason of a bad first answer', async () => {
+  const w = world({ objects: { '/api/v1/namespaces/billing/pods/db1-0': [401, { kind: 'Status' }] } });
+  const socket = path.join(w.env.KSPROXY_STATE_DIR, 's', 'kfw-k8s-dev');
+  fs.mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(socket, 'left');
+  const opened = await openForwardProxy(w.cluster, [pod], { sessionDir: w.sessionDir }, w.env);
+  try {
+    assert.equal(opened.ok, true);
+    assert.equal(opened.problem, REASONS.login);
+    assert.equal(await forwardHealth(opened.handle, pod), REASONS.login);
+  } finally {
+    await closeForwardProxy(opened.handle);
+  }
+});
+
+test('openForwardProxy fails, and leaves nothing, when kubectl exits, is missing, or does not listen in time', async () => {
+  const exits = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1' });
+  assert.deepEqual(await openForwardProxy(exits.cluster, [svc], { sessionDir: exits.sessionDir }, exits.env), {
+    ok: false, error: 'the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log',
+  });
+  assert.deepEqual(fs.readdirSync(path.join(exits.env.KSPROXY_STATE_DIR, 's')), []);
+  const missing = world({}, { KSPROXY_KUBECTL: path.join(os.tmpdir(), 'no-such-kubectl') });
+  assert.equal((await openForwardProxy(missing.cluster, [svc], { sessionDir: missing.sessionDir }, missing.env)).ok, false);
+  assert.deepEqual(fs.readdirSync(path.join(missing.env.KSPROXY_STATE_DIR, 's')), []);
+  const slow = world({}, { KSPROXY_FAKE_KUBECTL_SLOW: '3000' });
+  const started = Date.now();
+  const late = await openForwardProxy(slow.cluster, [svc], { sessionDir: slow.sessionDir, startMs: 300 }, slow.env);
+  assert.equal(late.ok, false);
+  assert.ok(Date.now() - started < 5000);
+  assert.deepEqual(fs.readdirSync(path.join(slow.env.KSPROXY_STATE_DIR, 's')), []);
+});
+
+test('closeForwardProxy kills a proxy that ignores SIGTERM within its limit', async () => {
+  const w = world({}, { KSPROXY_FAKE_KUBECTL_IGNORE_TERM: '1' });
+  const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir }, w.env);
+  assert.equal(opened.ok, true);
+  const started = Date.now();
+  await closeForwardProxy(opened.handle, { closeMs: 1500 });
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(opened.handle.child.signalCode, 'SIGKILL');
+  assert.equal(fs.existsSync(opened.handle.socket), false);
+});
+
+test('closeForwardProxy signals the proxy alone when its group is gone', async () => {
+  const signals = [];
+  const child = {
+    pid: 2 ** 22 + 12345,
+    exitCode: null,
+    signalCode: null,
+    kill(signal) {
+      signals.push(signal);
+      this.signalCode = signal;
+    },
+    once() {},
+  };
+  await closeForwardProxy({ child, socket: null, pidFile: null }, { closeMs: 1100 });
+  assert.deepEqual(signals, ['SIGTERM']);
+});
+
+test('reapStaleProxies stops a proxy of the forwards that a killed run left, by its pid file', async () => {
+  const w = world();
+  const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir }, w.env);
+  assert.equal(opened.ok, true);
+  const exited = new Promise((resolve) => { opened.handle.child.once('exit', resolve); });
+  assert.equal(await reapStaleProxies(path.join(w.env.KSPROXY_STATE_DIR, 's')), 1);
+  await exited;
+  assert.equal(fs.existsSync(opened.handle.pidFile), false);
+  await closeForwardProxy(opened.handle);
+});
+
+test('openForwardProxy gives a failure, and leaves nothing, when a step throws; closeForwardProxy never throws', async () => {
+  const gone = world();
+  fs.rmSync(gone.sessionDir, { recursive: true });
+  const r = await openForwardProxy(gone.cluster, [svc], { sessionDir: gone.sessionDir }, gone.env);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /ENOENT/);
+  assert.deepEqual(fs.readdirSync(path.join(gone.env.KSPROXY_STATE_DIR, 's')), []);
+  const long = world({}, { KSPROXY_STATE_DIR: path.join(os.tmpdir(), 'x'.repeat(120)) });
+  const t = await openForwardProxy(long.cluster, [svc], { sessionDir: long.sessionDir }, long.env);
+  assert.equal(t.ok, false);
+  assert.match(t.error, /^socket path too long/);
+  // A socket path that is a folder with a file in it cannot be removed: the close goes on.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ks-kfw-dir-'));
+  fs.writeFileSync(path.join(folder, 'f'), '');
+  const pidFile = path.join(folder, 'p.pid');
+  fs.writeFileSync(pidFile, '{}');
+  await closeForwardProxy({ child: null, socket: folder, pidFile });
+  assert.equal(fs.existsSync(pidFile), false);
+});

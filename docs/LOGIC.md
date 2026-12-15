@@ -47,6 +47,7 @@ How to read the diagrams:
 - [src/kinds/local/index.js](#srckindslocalindexjs)
 - [src/kinds/shared.js](#srckindssharedjs)
 - [src/kinds/kubernetes/cluster.js](#srckindskubernetesclusterjs)
+- [src/kinds/kubernetes/forward.js](#srckindskubernetesforwardjs)
 - [src/kinds/local/folder.js](#srckindslocalfolderjs)
 - [src/kinds/local/scope.js](#srckindslocalscopejs)
 - [src/kinds/engines/http.js](#srckindsengineshttpjs)
@@ -68,6 +69,7 @@ How to read the diagrams:
 - [src/session-tools.js](#srcsession-toolsjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/engines/tunnel.js](#srckindsenginestunneljs)
+- [src/kinds/engines/pod-stream.js](#srckindsenginespod-streamjs)
 - [src/start.js](#srcstartjs)
 - [src/opening-line.js](#srcopening-linejs)
 - [src/start-table.js](#srcstart-tablejs)
@@ -6064,6 +6066,39 @@ The diagrams draw a double quote as a single quote. This is the exact short text
 | --- | --- |
 | `bare "--"` | an argument after the verb is exactly two dashes |
 
+## src/kinds/kubernetes/forward.js
+
+The second kubectl proxy of a cluster target: the one of the entries of the `portforward` section whose tunnel names that target. The first proxy serves the agent on a port; this one listens on a socket file, `kfw-NAME` in the private socket folder, which only the pod streams of ksproxy use (see the `src/kinds/engines/pod-stream.js` section). It runs with `KUBERC` off and `KUBECTL_KUBERC` false, as every kubectl of ksproxy, in a process group of its own, and logs to `fwd-NAME.log` in the session folder.
+
+`forwardAcceptPaths` gives its `--accept-paths`, so that it lets through only what the streams need: for a service entry, the service, the list of the pods of its namespace and the port-forward of any pod there (its selector may pick any); for a pod entry, that pod and its port-forward. `FORWARD_REJECT_METHODS` refuses POST, PUT, PATCH and DELETE; a port-forward is a GET that asks for an upgrade. `forwardProxyArgs` puts them together. `probePath` is the path of the service, or the pod, of a place: `placeProblem` asks for it through `apiGet` and gives null when it works (a place that is not found counts, as each stream asks again), else the fixed reason. The pid file `fwd-NAME.pid` has the form of the first proxy, so that `reapStaleProxies` stops one that a killed run left.
+
+`socketAnswers` tells whether something answers on the socket file; `alive` whether the process has not exited; `waitForExit` waits for its exit up to a limit; `signalGroup` signals its group, or the process alone when that fails.
+
+```mermaid
+flowchart TD
+    A["openForwardProxy of the cluster target and its places"] --> B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs; write the pid file"]
+    B --> C{"socketAnswers within startMs, 10 s, while the process lives?"}
+    C -->|"no"| R1["closeForwardProxy; FAIL: the proxy of the forwards did not start, see its log"]
+    C -->|"yes"| D["placeProblem of the first place"]
+    D --> E{"the proxy does not answer?"}
+    E -->|"yes"| R1
+    E -->|"no"| OK["OK: the handle, and problem: null or the fixed reason, the login or the role"]
+```
+
+```mermaid
+flowchart TD
+    A["closeForwardProxy of the handle"] --> B{"the process lives?"}
+    B -->|"yes"| C["SIGTERM to the group; wait up to FORWARD_CLOSE_MS, 5 s, less one second"]
+    C --> D{"still alive?"}
+    D -->|"yes"| E["SIGKILL to the group; wait up to one second"]
+    B -->|"no"| F["remove the socket file, which kubectl leaves, and the pid file"]
+    D -->|"no"| F
+    E --> F
+    G["forwardHealth of the handle and a place"] --> H{"the process lives?"}
+    H -->|"no"| R["the proxy of the forwards does not answer"]
+    H -->|"yes"| I["placeProblem: so a login that ran out shows, as the proxy keeps running"]
+```
+
 ## src/kinds/local/folder.js
 
 Path checks for local targets: the wildcard and value checks (`wildcardProblem`, `plainValues`, `valueProblem`, and `writtenProblem` for the words that a regex rule writes out), path resolution (`realish`, `isInside`; `dropDataVolume` and `isCaseInsensitive` are imported from `src/paths.js`), the link check (`crossesPseudoFs`), the folder check (`localFolderProblem`) and what a session records and uses (`sessionProtected`, `protectedPaths`, `guardedPaths`, `localScope`, `cleanPath`) and the name check (`looksSecret`). The `paths` list of a target is checked here too (`isPath`, `covers`, `pathsOf`, `pathsProblem`, with the private `exists`, `partMatches` and `SEPARATORS`), so that `reviewProblem` can check it without an import loop; `src/kinds/local/scope.js` imports them.
@@ -9722,6 +9757,78 @@ flowchart TD
     A0 --> A2["one after another, each host whose open was tried"]
     A2 --> A3["wait for its open to end"]
     A3 --> A4["mark it not open again, then closeMaster with the pid its open gave, or null"]
+```
+
+## src/kinds/engines/pod-stream.js
+
+A stream of bytes to a port of a pod, for an entry of the `portforward` section whose tunnel is a kubernetes target. It speaks to the second kubectl proxy of that cluster (see the `src/kinds/kubernetes/forward.js` section) through its socket file, and imports only `node:crypto`, `node:http` and `node:stream`. The protocol is `PROTOCOL`, `v4.channel.k8s.io`: a WebSocket on which each message starts with a channel byte, 0 for the data and 1 for the error text, and each channel starts with two bytes that name the port. Every failure is one of the fixed texts of `REASONS`, made by `failure`; `reasonOf` gives that text, or that the proxy does not answer for any other error, and `statusReason` gives the text of an HTTP status (401, and 500 when kubectl could not get its login, are the login; 403 the role; 404 not found). No text of the server reaches the owner or the log: `errorReason` reads only whether the error text says the connection was refused.
+
+`apiGet` is one GET with the host `localhost` (kubectl proxy refuses any other) and a body of at most `MAX_MESSAGE` bytes, 16 MiB, read as JSON, all of it within its time limit; a body cut off before its end means the proxy went away. `findPod` asks anew for each connection; `isObject`, `ready` (running, ready, not being deleted) and `namedPort` read what the server gives, `enc` encodes each part of a path. `clientFrame` makes a masked frame of the client; `frameReader` joins the frames of the server, in any pieces, and joins the pieces of a frame only once it is whole. `upgrade` asks for the port-forward of the pod, and the answer must carry the accept of its key. `podStream` gives the stream at once; data goes out in frames of at most `MAX_SEND` bytes, 64 KiB, and the stream must be up within `STREAM_OPEN_MS`, 10 s.
+
+### findPod
+
+```mermaid
+flowchart TD
+    A["findPod of a place: namespace, service, pod or none, port"] --> B{"a pod is named?"}
+    B -->|"yes"| C["apiGet of the pod"] --> D{"phase Running?"}
+    D -->|"no"| R1["FAIL: the pod is not running"]
+    D -->|"yes"| OK1["OK: that pod, the port of the entry"]
+    B -->|"no"| E["apiGet of the service"] --> F{"type ExternalName?"}
+    F -->|"yes"| R2["FAIL: the service is of the type ExternalName, which has no pod"]
+    F -->|"no"| G{"a selector, and a port of that number?"}
+    G -->|"no"| R3["FAIL: no selector, or no such port"]
+    G -->|"yes"| H["apiGet of the pods of the selector; keep the ready ones, sorted by name"]
+    H --> I{"any?"}
+    I -->|"no"| R4["FAIL: the service has no ready pod"]
+    I -->|"yes"| J["the target port of the service: a number, a name found in the first pod, or the port itself"]
+    J --> K{"a port from 1 to 65535?"}
+    K -->|"no"| R5["FAIL: the pod has no port of that name"]
+    K -->|"yes"| OK2["OK: the first pod, that port"]
+```
+
+### frameReader
+
+```mermaid
+flowchart TD
+    A["a piece from the server"] --> B{"a whole frame in the buffer?"}
+    B -->|"no"| W["wait for more"]
+    B -->|"yes"| C{"masked, a reserved bit or op code, or a 64-bit length over MAX_MESSAGE?"}
+    C -->|"yes"| R["FAIL: the cluster broke the protocol"]
+    C -->|"no"| D{"a control frame: close, ping, pong?"}
+    D -->|"yes, in pieces or over 125 bytes"| R
+    D -->|"yes, whole"| O1["give it as it is"]
+    D -->|"no"| E{"a continuation?"}
+    E -->|"yes, no start before, or the pieces over MAX_MESSAGE"| R
+    E -->|"yes"| F["add the piece; on the last, give the message whole"]
+    E -->|"no"| G{"the last piece?"}
+    G -->|"yes"| O2["give it; a new message while one in pieces is open breaks the protocol"]
+    G -->|"no"| H["keep it as the start of a message"]
+    O1 --> B
+    O2 --> B
+    F --> B
+    H --> B
+```
+
+### podStream
+
+A write before the stream is up waits in a queue. The end of what the caller writes does not close the stream: the protocol has no half close, and a close would lose the answer, as the trial showed. A destroy sends a close message and ends the socket, and destroys it after one second if the far end does not close it; a close message of the server is answered in the same way. A stream destroyed while its upgrade ends destroys the socket that comes. When the reader pauses, the socket pauses too.
+
+```mermaid
+flowchart TD
+    A["podStream of the socket file and a place"] --> B["the Duplex, given at once; a timer of openMs"]
+    B --> C["findPod, then upgrade to the pod and port, with the signal of a destroy"]
+    C --> D{"failed, or the timer fired?"}
+    D -->|"yes"| R1["reason set to the fixed text; the stream is destroyed with it"]
+    D -->|"no"| E{"the answer 101 with the protocol?"}
+    E -->|"no"| R2["FAIL: the status, or the cluster refused the stream"]
+    E -->|"yes"| F["send the waiting writes; read what came with the answer; emit connect on the next turn"]
+    F --> G["each message: ping gets pong; the two bytes of the port are skipped; channel 0 is data; channel 1 is error text, kept up to 4096 bytes; another channel breaks the protocol"]
+    G --> H{"the socket closed?"}
+    H -->|"error text"| R3["reason from errorReason, destroyed with it"]
+    H -->|"no error text"| OK["the end of the data"]
+    R1 --> X["exited: the reason, once the socket is gone"]
+    R3 --> X
+    OK --> X
 ```
 
 ## src/start.js
