@@ -29,6 +29,7 @@ How to read the diagrams:
 - [src/block.js](#srcblockjs)
 - [src/audit.js](#srcauditjs)
 - [src/log-format.js](#srclog-formatjs)
+- [src/log-read.js](#srclog-readjs)
 - [src/broker.js](#srcbrokerjs)
 - [src/checks.js](#srcchecksjs)
 - [src/cli.js](#srcclijs)
@@ -2287,7 +2288,7 @@ flowchart TD
 
 ### Audit entry types and logFields
 
-A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `logFields` gives it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logRows` in the `src/cli.js` section), and `start` never prints it.
+A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `logFields` gives it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logRows` in the `src/log-read.js` section), and `start` never prints it.
 
 #### logFields, the fields of a line
 
@@ -2587,6 +2588,85 @@ flowchart TD
     R10 -->|"yes"| R12["wrapped in its ANSI colour and the reset"]
     R11 --> R13["OK: the line, each status of the pattern coloured in its place, first, in the middle, last or twice"]
     R12 --> R13
+```
+
+## src/log-read.js
+
+The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
+
+### logRows and isCall
+
+This diagram shows how the rows of one log file are read and filtered. A call that ended shows one line, its `call` entry; a call that has no end in the entries read shows its `call_start` as `STARTED`.
+
+```mermaid
+flowchart TD
+    G1["logRows of a file, the options, the printer and ended"] --> G2["readAuditEntries of the file"]
+    G2 --> G3["add to ended the callId of every call entry, event missing or call, whose callId is a string"]
+    G3 --> G4{"--denied?"}
+    G4 -->|"yes"| G5["isCall keeps only calls, event missing or call, that were refused, so never a call_start"]
+    G4 -->|"no"| G6{"--from ADDRESS?"}
+    G5 --> G6
+    G6 -->|"yes"| G7["keep only the rows whose entry.from is exactly ADDRESS, a call_start row too"]
+    G6 -->|"no"| G8{"--json, also --log-format json?"}
+    G7 --> G8
+    G8 -->|"no"| G9["drop every call_start whose callId is in ended: its call has an end, which is shown"]
+    G8 -->|"yes"| G10["every row is kept, a call_start too: its raw line is printed, sanitized"]
+    G9 --> G11["line of the printer for the entry, before setNames: always verbose, so a call_start left is a STARTED line"]
+    G11 --> G12{"null, or it threw?"}
+    G12 -->|"yes"| G13["row skipped: an event with no line, or odd values"]
+    G12 -->|"no"| G14["kept"]
+    G10 --> G14
+```
+
+### selectionOf
+
+```mermaid
+flowchart TD
+    O1["selectionOf of a session"] --> O3{"selected is a list in which every entry is an object with a kind that kindByKey knows<br/>and a name that is a text that passes NAME_RE?"}
+    O3 -->|"no, or no selected"| O4["null: selected is ignored"]
+    O3 -->|"yes"| O5["the entries in their order, a kind and name that comes a second time is dropped: the first stays"]
+```
+
+| Result | When |
+| --- | --- |
+| `null` | no `selected`, not a list, or one entry that is not an object, of an unknown kind or with a name that does not pass `NAME_RE` |
+| the list | every entry is good, without a repeat of a kind and name |
+
+### lineSubjects
+
+```mermaid
+flowchart TD
+    S1["lineSubjects of a session"] --> S2["selectionOf"]
+    S2 --> S3{"null?"}
+    S3 -->|"yes"| S4["every record of session.targets, in its order: the lines of a session without selected, as before"]
+    S3 -->|"no"| S5["a map of the records by kind and name, the first record of a pair"]
+    S5 --> S6["each entry of the selection in its order: its record from the map, or a selected target without a record, which is skipped"]
+    S6 --> S7["then each record that no entry took, in its order"]
+```
+
+| Subject | Line of `status` |
+| --- | --- |
+| a record | the line of its state, as `sessionLines` draws it |
+| a selected target without a record | `skipped`, the label of its kind and its name |
+
+A value read from `session.json` is never trusted: `selected` is used only when it has the shape above, and anything else is ignored. `status` prints nothing of an entry but the label of its kind and its name.
+
+### lastCallSummary and sessionEntries
+
+```mermaid
+flowchart TD
+    Z1["sessionEntries"] --> Z2["the entries of logs/audit.log"]
+    Z2 --> Z3{"some entry is a session_start?"}
+    Z3 -->|"yes"| Z4["the entries so far"]
+    Z3 -->|"no"| Z5{"a rotated file left, newest first?"}
+    Z5 -->|"no"| Z4
+    Z5 -->|"yes"| Z6["put the entries of that file before the entries so far"]
+    Z6 --> Z3
+    Z4 --> Z7["lastCallSummary: start just after the last session_start, or at the first entry when there is none"]
+    Z7 --> Z8["keep the calls: event missing or call"]
+    Z8 --> Z9{"no calls?"}
+    Z9 -->|"yes"| Z10["null: no summary line"]
+    Z9 -->|"no"| Z11["the line: last call, the time of the last call, a middle dot, N calls this session"]
 ```
 
 ## src/broker.js
@@ -3234,30 +3314,6 @@ flowchart TD
     L19 --> L14["OK: print each shown row oldest first, 0: with --json the raw line sanitized, else the line of the printer with that width and colour"]
 ```
 
-#### logRows
-
-This diagram shows how the rows of one log file are read and filtered. A call that ended shows one line, its `call` entry; a call that has no end in the entries read shows its `call_start` as `STARTED`.
-
-```mermaid
-flowchart TD
-    G1["logRows of a file, the options, the printer and ended"] --> G2["readAuditEntries of the file"]
-    G2 --> G3["add to ended the callId of every call entry, event missing or call, whose callId is a string"]
-    G3 --> G4{"--denied?"}
-    G4 -->|"yes"| G5["isCall keeps only calls, event missing or call, that were refused, so never a call_start"]
-    G4 -->|"no"| G6{"--from ADDRESS?"}
-    G5 --> G6
-    G6 -->|"yes"| G7["keep only the rows whose entry.from is exactly ADDRESS, a call_start row too"]
-    G6 -->|"no"| G8{"--json, also --log-format json?"}
-    G7 --> G8
-    G8 -->|"no"| G9["drop every call_start whose callId is in ended: its call has an end, which is shown"]
-    G8 -->|"yes"| G10["every row is kept, a call_start too: its raw line is printed, sanitized"]
-    G9 --> G11["line of the printer for the entry, before setNames: always verbose, so a call_start left is a STARTED line"]
-    G11 --> G12{"null, or it threw?"}
-    G12 -->|"yes"| G13["row skipped: an event with no line, or odd values"]
-    G12 -->|"no"| G14["kept"]
-    G10 --> G14
-```
-
 ### nameOfSet
 
 The variable that the store's keychain program must not get, besides the credentials that an inventory names: the name after `set`. It may be exported in the shell (`set NAME "$NAME"`) while no inventory names it yet. A word that breaks the rule of secret names is left in the environment: it ends as a usage error before the store is used, and a variable such as `KSPROXY_STATE_DIR` is what the store's folder is found by.
@@ -3322,7 +3378,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     L1["sessionLines of a live session"] --> L2["the header, see below"]
-    L2 --> L2a["lineSubjects: the order of the lines, see below"]
+    L2 --> L2a["lineSubjects: the order of the lines, see the src/log-read.js section"]
     L2a --> L3{"next subject is a selected target without a record?"}
     L3 -->|"yes"| L13["the line: skipped, one space, the label of its kind and its name.<br/>It does not change whether all are up"]
     L3 -->|"no"| L3a["targetState with the environment of that session"]
@@ -3357,38 +3413,6 @@ flowchart TD
 
 The lines are then `  connecting ssh   web1` and `  skipped mcp   cloudflare`.
 
-### selectionOf
-
-```mermaid
-flowchart TD
-    O1["selectionOf of a session"] --> O3{"selected is a list in which every entry is an object with a kind that kindByKey knows<br/>and a name that is a text that passes NAME_RE?"}
-    O3 -->|"no, or no selected"| O4["null: selected is ignored"]
-    O3 -->|"yes"| O5["the entries in their order, a kind and name that comes a second time is dropped: the first stays"]
-```
-
-| Result | When |
-| --- | --- |
-| `null` | no `selected`, not a list, or one entry that is not an object, of an unknown kind or with a name that does not pass `NAME_RE` |
-| the list | every entry is good, without a repeat of a kind and name |
-
-### lineSubjects
-
-```mermaid
-flowchart TD
-    S1["lineSubjects of a session"] --> S2["selectionOf"]
-    S2 --> S3{"null?"}
-    S3 -->|"yes"| S4["every record of session.targets, in its order: the lines of a session without selected, as before"]
-    S3 -->|"no"| S5["a map of the records by kind and name, the first record of a pair"]
-    S5 --> S6["each entry of the selection in its order: its record from the map, or a selected target without a record, which is skipped"]
-    S6 --> S7["then each record that no entry took, in its order"]
-```
-
-| Subject | Line of `status` |
-| --- | --- |
-| a record | the line of its state, as `sessionLines` draws it |
-| a selected target without a record | `skipped`, the label of its kind and its name |
-
-A value read from `session.json` is never trusted: `selected` is used only when it has the shape above, and anything else is ignored. `status` prints nothing of an entry but the label of its kind and its name.
 
 `REFUSED_REASONS` is the list of two texts that the `mcp` kind exports: `the server refused the token` and `the login ended: log in again`. Any other reason in the file, such as another text, a number or an object, is not shown.
 
@@ -3458,24 +3482,6 @@ flowchart TD
 ```
 
 With no other inventory file and no other live session, which is the case of a user without projects, the sample keeps the ports 8001 and 16443.
-
-### lastCallSummary and sessionEntries
-
-```mermaid
-flowchart TD
-    Z1["sessionEntries"] --> Z2["the entries of logs/audit.log"]
-    Z2 --> Z3{"some entry is a session_start?"}
-    Z3 -->|"yes"| Z4["the entries so far"]
-    Z3 -->|"no"| Z5{"a rotated file left, newest first?"}
-    Z5 -->|"no"| Z4
-    Z5 -->|"yes"| Z6["put the entries of that file before the entries so far"]
-    Z6 --> Z3
-    Z4 --> Z7["lastCallSummary: start just after the last session_start, or at the first entry when there is none"]
-    Z7 --> Z8["keep the calls: event missing or call"]
-    Z8 --> Z9{"no calls?"}
-    Z9 -->|"yes"| Z10["null: no summary line"]
-    Z9 -->|"no"| Z11["the line: last call, the time of the last call, a middle dot, N calls this session"]
-```
 
 ### check
 
