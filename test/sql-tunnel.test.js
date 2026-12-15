@@ -104,7 +104,7 @@ test('psqlInvocation: without a tunnel it is what it was; with one only the port
   const fixed = (port) => [
     '--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', '--set', 'FETCH_COUNT=1000', '--pset', 'footer=off', '--single-transaction',
     '--host', 'db.internal', '--port', String(port), '--dbname', 'shop', '--username', 'agent_ro', '--no-password',
-    '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = 7000',
+    '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = 6000',
     '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
   ];
   const env = {
