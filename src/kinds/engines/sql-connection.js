@@ -61,7 +61,12 @@ function innerOf(target, secrets) {
 // property of it, so that the tunnel, which start puts on the entry as a property that a spread does not copy, stays.
 function withTarget(opened, target) {
   if (target === opened.target) return opened;
-  return Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(opened), target: { value: target, enumerable: true } });
+  return Object.defineProperties({}, {
+    ...Object.getOwnPropertyDescriptors(opened),
+    target: {
+      value: target, enumerable: true, writable: true, configurable: true,
+    },
+  });
 }
 
 // The text of the address of a target whose user comes from a variable, which names the variable; null for any other.
