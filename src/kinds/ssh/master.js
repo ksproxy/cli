@@ -4,7 +4,7 @@ import { SAFE_TOKEN, tokenizeSshCommand } from '../../allowlist.js';
 import { HOST_RE, InventoryError } from '../../checks.js';
 import { run } from '../../exec.js';
 import {
-  CALL_SOCKET_NAME, CONTROL_SOCKET_NAME, REVIEW_SOCKET_NAME, expandHome, sshBin,
+  ASK_SOCKET_NAME, CALL_SOCKET_NAME, CONTROL_SOCKET_NAME, REVIEW_SOCKET_NAME, expandHome, sshBin,
 } from '../../paths.js';
 import { commandLine, pidGone } from '../../session.js';
 
@@ -333,7 +333,7 @@ export async function closeStaleSockets(dir, env) {
   }
   for (const name of names) {
     if (name.endsWith('.pid') || name === REVIEW_SOCKET_NAME
-      || name === CALL_SOCKET_NAME || name === CONTROL_SOCKET_NAME) continue;
+      || name === CALL_SOCKET_NAME || name === CONTROL_SOCKET_NAME || name === ASK_SOCKET_NAME) continue;
     await closeMaster({ socket: path.join(dir, name), host: 'stale' }, env);
   }
 }

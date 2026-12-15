@@ -162,6 +162,14 @@ export function controlSocketPath(env = process.env) {
   return socketPath('ctl', 'sock', env);
 }
 
+// The private socket of the ssh password helper (src/ssh-askpass.js) to the running ksproxy start. Only
+// src/kinds/ssh/askpass.js listens on it.
+export const ASK_SOCKET_NAME = 'ask-sock';
+
+export function askSocketPath(env = process.env) {
+  return socketPath('ask', 'sock', env);
+}
+
 export function sshBin(env = process.env) {
   return env.KSPROXY_SSH || 'ssh';
 }

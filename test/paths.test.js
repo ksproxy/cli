@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   expandHome, configDir, inventoryPath, stateDir, sessionDir, logDir, auditLogPath, socketDir, socketPath,
   sshBin, kubectlBin, ensureDir, writeFileAtomic, reviewSocketPath, REVIEW_SOCKET_NAME,
-  controlSocketPath, CONTROL_SOCKET_NAME,
+  controlSocketPath, CONTROL_SOCKET_NAME, askSocketPath, ASK_SOCKET_NAME,
 } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { tempDir } from './temp.js';
@@ -99,6 +99,15 @@ test('controlSocketPath is inside the socket folder and has the fixed name', () 
   assert.equal(CONTROL_SOCKET_NAME, 'ctl-sock');
   assert.throws(() => controlSocketPath({ KSPROXY_STATE_DIR: '/' + 'x'.repeat(120) }), /too long/);
   assert.equal(controlSocketPath({ KSPROXY_STATE_DIR: '/st', KSPROXY_PROJECT: 'shop' }), '/st/p/shop/s/ctl-sock');
+});
+
+test('askSocketPath is inside the socket folder and has the fixed name', () => {
+  const env = { KSPROXY_STATE_DIR: '/tmp/ks-state' };
+  assert.equal(askSocketPath(env), '/tmp/ks-state/s/ask-sock');
+  assert.equal(path.basename(askSocketPath(env)), ASK_SOCKET_NAME);
+  assert.equal(ASK_SOCKET_NAME, 'ask-sock');
+  assert.throws(() => askSocketPath({ KSPROXY_STATE_DIR: '/' + 'x'.repeat(120) }), /too long/);
+  assert.equal(askSocketPath({ KSPROXY_STATE_DIR: '/st', KSPROXY_PROJECT: 'shop' }), '/st/p/shop/s/ask-sock');
 });
 
 // Every file of src/ that the file reaches through relative imports: import ... from, export ... from, import('...').

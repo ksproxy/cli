@@ -65,6 +65,8 @@ How to read the diagrams:
 - [src/session.js](#srcsessionjs)
 - [src/session-tools.js](#srcsession-toolsjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
+- [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
+- [src/ssh-askpass.js](#srcssh-askpassjs)
 - [src/kinds/engines/tunnel.js](#srckindsenginestunneljs)
 - [src/start.js](#srcstartjs)
 - [src/start-many.js](#srcstart-manyjs)
@@ -265,7 +267,7 @@ flowchart TD
     A10a --> A11["walk the kinds in reverse list order, calling reapStale where a kind has it and printing the lines it gives, diagram 4"]
     A11 --> A12["command: reapStale removes the work folder that a killed run left in the state folder, no line.<br/>Every kind but command, kubernetes and ssh, local among them, has no reapStale"]
     A12 --> A13["kubernetes: reapStaleProxies, then the line closed N proxy process(es) left by an earlier run when N is over 0"]
-    A13 --> A14["ssh: closeStaleSockets of the socket folder, skipping review-sock, call-sock and ctl-sock, no line"]
+    A13 --> A14["ssh: closeStaleSockets of the socket folder, skipping review-sock, call-sock, ctl-sock and ask-sock, no line"]
     A14 --> A15["emptyDirectory of the socket folder"]
     A15 --> Z2["continues in: 2a.3, selection and preparation"]
 ```
@@ -609,7 +611,7 @@ This diagram shows the last part of the clean-up, for the ssh kind.
 
 ```mermaid
 flowchart TD
-    Y2["comes from: 4.2, the stale proxies are handled"] --> S17["ssh: closeStaleSockets: for each entry not ending in .pid and not named review-sock, call-sock or ctl-sock,<br/>the tunnel sockets of clusters included, closeMaster with ssh -O exit, then remove the socket file"]
+    Y2["comes from: 4.2, the stale proxies are handled"] --> S17["ssh: closeStaleSockets: for each entry not ending in .pid and not named review-sock, call-sock, ctl-sock or ask-sock,<br/>the tunnel sockets of clusters included, closeMaster with ssh -O exit, then remove the socket file"]
     S17 --> S18["emptyDirectory of the socket folder"]
 ```
 
@@ -8017,7 +8019,7 @@ flowchart TD
 
 ## src/paths.js
 
-Where ksproxy keeps things and how it writes them: `expandHome`, `configDir`, `projectsDir`, `inventoryPath`, `rootStateDir`, `listenDir`, `vaultDir`, `stateDir` (which `STATE_FOLDER` can move, see below), `sessionDir`, `logDir`, `auditLogPath`, `socketDir`, `socketPath`, `reviewSocketPath` (the socket `REVIEW_SOCKET_NAME` in the socket folder), `callSocketPath` (the socket `CALL_SOCKET_NAME`, `call-sock`, of the brokered kinds), `controlSocketPath` (the socket `CONTROL_SOCKET_NAME`, `ctl-sock`, the private socket of the owner's own commands), `sshBin`, `kubectlBin`, `mongoshBin`, `ensureDir` and `writeFileAtomic`, and two path helpers that `src/tools.js` uses for the output of every kind and the local mechanics use for their checks: `isCaseInsensitive` and `dropDataVolume`.
+Where ksproxy keeps things and how it writes them: `expandHome`, `configDir`, `projectsDir`, `inventoryPath`, `rootStateDir`, `listenDir`, `vaultDir`, `stateDir` (which `STATE_FOLDER` can move, see below), `sessionDir`, `logDir`, `auditLogPath`, `socketDir`, `socketPath`, `reviewSocketPath` (the socket `REVIEW_SOCKET_NAME` in the socket folder), `callSocketPath` (the socket `CALL_SOCKET_NAME`, `call-sock`, of the brokered kinds), `controlSocketPath` (the socket `CONTROL_SOCKET_NAME`, `ctl-sock`, the private socket of the owner's own commands), `askSocketPath` (the socket `ASK_SOCKET_NAME`, `ask-sock`, of the ssh password helper, see `src/kinds/ssh/askpass.js`), `sshBin`, `kubectlBin`, `mongoshBin`, `ensureDir` and `writeFileAtomic`, and two path helpers that `src/tools.js` uses for the output of every kind and the local mechanics use for their checks: `isCaseInsensitive` and `dropDataVolume`.
 
 Projects: `PROJECT_KEY` is `KSPROXY_PROJECT`, the key of the `env` object that names the project of a command. `projectOf` reads it, `withProject` sets it, `PROJECT_RE` is the name rule and `PROJECT_RULE` the error text, `--project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit`. `PROJECT_DEFAULT` is `default`, the name that means the default inventory wherever `--project` is taken: `takeProject` in `src/cli.js` turns it into no project, and so do `projectOf` and `withProject` here, so no path is ever built on `projects/default.json` or `p/default`. `otherInventories` in `src/projects.js` still reads `projects/default.json`, only for the secret files and the ports it names. `listenDir` is the folder of the network listener and of its token, `listen` in the root state folder: there is one token for every project. `initCommand`, `startCommand` and `checkCommand` are the commands a message tells the user to run. `stateDir` and `inventoryPath` follow the project, so every path built on `stateDir` (the session, log and socket folders, the sockets, the working folders of the command engine) follows it too. `rootStateDir` and `configDir` never do: the guards that keep ksproxy's own files out of reach use them, in `src/kinds/local/folder.js`, `src/kinds/command/index.js` and the scrub of `src/tools.js`, so that no project reaches the files of another one or of the default session.
 
@@ -8128,6 +8130,7 @@ flowchart TD
     R1["reviewSocketPath"] --> R2["socketPath of review and sock, the name REVIEW_SOCKET_NAME"]
     Q1["callSocketPath"] --> Q2["socketPath of call and sock, the name CALL_SOCKET_NAME"]
     T1["controlSocketPath"] --> T2["socketPath of ctl and sock, the name CONTROL_SOCKET_NAME, ctl-sock"]
+    A1["askSocketPath"] --> A2["socketPath of ask and sock, the name ASK_SOCKET_NAME, ask-sock"]
     B1["sshBin"] --> B2["KSPROXY_SSH when set and not empty, else ssh"]
     B3["kubectlBin"] --> B4["KSPROXY_KUBECTL when set and not empty, else kubectl"]
     B5["mongoshBin"] --> B6["KSPROXY_MONGOSH when set and not empty, else mongosh"]
@@ -9103,7 +9106,7 @@ flowchart TD
     C4 --> C5["OK: done, never throws"]
     S1["closeStaleSockets of dir and env, the reapStale of the ssh kind"] --> S2{"readable?"}
     S2 -->|"no"| S4["nothing"]
-    S2 -->|"yes"| S3["one after another, for each entry not ending in .pid and not named review-sock, call-sock or ctl-sock:<br/>closeMaster with host stale and no pid"]
+    S2 -->|"yes"| S3["one after another, for each entry not ending in .pid and not named review-sock, call-sock, ctl-sock or ask-sock:<br/>closeMaster with host stale and no pid"]
 ```
 
 `closeStaleSockets` moved here from `src/start.js`, which no longer exports it.
@@ -9238,6 +9241,101 @@ flowchart TD
 ```
 
 `-e none` (no escape character) came with the service tunnels, which send a stream of bytes through a jump. For a command it changes nothing; the rest of the prefix is the text it always was.
+
+## src/kinds/ssh/askpass.js
+
+The side of `ksproxy start` for a saved ssh password (`passwordEnv`). `askpassServer` listens on the socket `ask-sock` of the socket folder (`askSocketPath`), mode `0600`, and writes the program file `ssh-askpass` (`ASK_PROGRAM_NAME`) in the session folder with its own mode `0700` (`writeProgram`; `writeFileAtomic` gives `0600`). Both folders are the caller's. `login` gives the parts of one ssh login: its `env` (the caller's, without `SSH_ASKPASS_PROMPT`, with `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`, `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`, 32 random bytes in hex), `started(pid)`, a `signal` that fires when the login must end, `result()` (`{ asked, given, error }`) and `end`. The value is refused before any ssh starts when it is empty (`NAME is not set`) or when `sshPasswordProblem` says so. It is only ever written to the helper's connection. A connection is one line in, at most `MAX_ASK_LINE_BYTES` (4096) within `requestTimeoutMs` (5000 ms), read by `requestOf`; at most `MAX_ASK_CONNECTIONS` (8) are open at once. A wrong token, a line too long, late or broken: the connection is closed and nothing is said. `close` ends every login that runs, then closes the socket, then removes the program file.
+
+`decide` is the decision on one question; `PASSWORD_RE` is the form of a password question; `readable` accepts only `{ token, pid, prompt }`. `terminalQuestion` gives the `other` of a login of `start`: the question in the owner's terminal, hidden, through `terminal.exclusive` and `terminal.ask` with the login's stop, its text made by `questionText`. `programText` writes the program file, each path quoted by `shellQuote`. `endText` and `afterItGotText` are for `openMaster`, which knows the exit code.
+
+| Text | When |
+| --- | --- |
+| `the server refused NAME` (`refusedText`) | the password question came a second time in one login |
+| `ssh exited with code N after it got NAME; if the server refused it, replace it` (`afterItGotText`) | ssh failed after the value was given, and no other text came |
+| `the question of ssh was not answered` (`NOT_ANSWERED`) | `other` gave no answer, an answer ssh cannot take, or Enter alone at a password question; or it threw |
+| `ssh asked a question that ksproxy cannot show` (`CANNOT_SHOW`) | a question over 4 KiB (the helper sends `long`) or one that is not `readable` |
+| `the ssh helper gave no answer` (`HELPER_NO_ANSWER`) | the answer could not be written: the helper's connection was gone |
+| `ssh asked a question, and ksproxy start has no terminal` (`NO_TERMINAL`) | another question, and the terminal cannot ask |
+| `ssh asked a question that a reconnect cannot answer` (`RECONNECT_CANNOT`) | another question, and `other` is null |
+
+### The decision on one question
+
+```mermaid
+flowchart TD
+    Q1["a line within the limits, requestOf gives an object with a token"] --> Q2{"the token of a login that runs? rule 1"}
+    Q2 -->|"no"| Q3["close the connection, say nothing"]
+    Q2 -->|"yes"| Q4{"readable: token, a positive integer pid, a prompt text, nothing else?"}
+    Q4 -->|"no"| Q5["the login ends: CANNOT_SHOW"]
+    Q4 -->|"yes"| Q6{"decide: pid the started ssh, rule 2, and PASSWORD_RE matches, rule 3?"}
+    Q6 -->|"yes"| Q7{"asked already in this login? rule 4"}
+    Q7 -->|"yes"| Q8["the login ends: the server refused NAME"]
+    Q7 -->|"no"| Q9["asked: write the value, given when written, else HELPER_NO_ANSWER"]
+    Q6 -->|"no, another question: host key, code, a jump"| Q10{"other null, a reconnect?"}
+    Q10 -->|"yes"| Q11["the login ends: RECONNECT_CANNOT"]
+    Q10 -->|"no"| Q12["other of the text, the stop: the login ended or the connection closed"]
+    Q12 --> Q13{"the login ended meanwhile?"}
+    Q13 -->|"yes"| Q3
+    Q13 -->|"no"| Q14{"an error text, such as NO_TERMINAL?"}
+    Q14 -->|"yes"| Q15["the login ends with that text"]
+    Q14 -->|"no"| Q16{"one line that fits, and not empty at a question that PASSWORD_RE matches?"}
+    Q16 -->|"no"| Q17["the login ends: NOT_ANSWERED, no empty password is sent"]
+    Q16 -->|"yes"| Q18["write the answer, else HELPER_NO_ANSWER"]
+```
+
+A login that ends keeps its first text, drops its token and fires its signal, so the caller kills that ssh. `end` and `close` end it without a text.
+
+### The program file
+
+`programText` of the Node program and `src/ssh-askpass.js`. `$PPID` is the ssh that asks, also the ssh of a jump: ending it keeps the promise that no empty password is sent, also when `start` died, the socket is gone or Node was removed.
+
+```mermaid
+flowchart TD
+    F1["ssh runs ssh-askpass with the question"] --> F2{"no argument?"}
+    F2 -->|"yes, the trial of ksproxy"| F3["exec Node with the helper: exit 0 at once, or the failure of exec, never the kill"]
+    F2 -->|"no"| F4{"SSH_ASKPASS_PROMPT is none, a notice?"}
+    F4 -->|"yes"| F5["exit 0, no output"]
+    F4 -->|"no"| F6["Node runs the helper with PPID and the question"]
+    F6 --> F7{"exit 0?"}
+    F7 -->|"yes"| F8["exit 0: the answer is on stdout"]
+    F7 -->|"no"| F9{"ps gives the command of PPID: empty or containing ssh?"}
+    F9 -->|"yes"| F10["kill -KILL PPID when it is over 1"]
+    F9 -->|"no"| F11["leave it"]
+    F10 --> F12["exit 1"]
+    F11 --> F12
+```
+
+### terminalQuestion and questionText
+
+```mermaid
+flowchart TD
+    T1["other of the text, with stop and target"] --> T2{"terminal canAsk?"}
+    T2 -->|"no"| T3["the error NO_TERMINAL"]
+    T2 -->|"yes"| T4["exclusive, ask of questionText, with stop: nothing typed is shown"]
+    T4 --> T5{"cancelled, stopped or too long?"}
+    T5 -->|"yes"| T6["null: no answer"]
+    T5 -->|"no"| T7["the text typed, also an empty one"]
+    X1["questionText of target and text"] --> X2["split into lines, drop empty lines at the end"]
+    X2 --> X3["each line: sanitizeForTerminal, cut at 200 characters"]
+    X3 --> X4["the first line: ssh of TARGET, the last line ends with (hidden)"]
+```
+
+## src/ssh-askpass.js
+
+The ssh password helper, run by the program file of `src/kinds/ssh/askpass.js` with `--disable-sigusr1`. `main` takes the arguments: none is the trial (exit 0 at once); else the pid of the asking ssh and the question, and the variables `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`. `askOnce` sends `{ token, pid, prompt }` as one line, or `{ token, pid, long: true }` when the line would pass `MAX_ASK_LINE_BYTES` (4096), and reads one answer line of at most `MAX_REPLY_BYTES` (8192), checked by `answerOf`, within `ASK_TIME_LIMIT_MS` (120000, the run of the ssh that asks). `fitsOneLine` is the rule for any answer: a text of at most `MAX_ANSWER_BYTES` (1023) bytes without CR, LF and NUL. It runs `main` only when `startedAsProgram` says that Node runs this file itself; imported, it runs nothing. The file imports nothing of ksproxy.
+
+```mermaid
+flowchart TD
+    M1["main of the arguments and env"] --> M2{"no argument?"}
+    M2 -->|"yes"| M3["exit 0, no output"]
+    M2 -->|"no"| M4{"two arguments, the first a positive integer, socket and token set?"}
+    M4 -->|"no"| M5["exit 1, no output, nothing sent"]
+    M4 -->|"yes"| M6["askOnce: connect, send one line, the question or long"]
+    M6 --> M7{"one answer line within the time limit and 8 KiB?"}
+    M7 -->|"no: no socket, a close, too long, too late"| M5
+    M7 -->|"yes"| M8{"answerOf: exactly the key answer, a text that fitsOneLine?"}
+    M8 -->|"no"| M5
+    M8 -->|"yes"| M9["print the answer and a line end, exit 0"]
+```
 
 ## src/kinds/engines/tunnel.js
 
