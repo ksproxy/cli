@@ -4,10 +4,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeCluster, portListening, probeVersion } from '../src/kinds/kubernetes/cluster.js';
+import {
+  closeCluster, portListening, probeVersion, reapStaleProxies,
+} from '../src/kinds/kubernetes/cluster.js';
+import { processStartTime } from '../src/session.js';
 import {
   alive, cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { tempDir } from './temp.js';
 
 // The proxy of a cluster runs in a process group of its own, so that a Ctrl-C meant for something else never reaches
 // it: in the interactive screen, several starts run in one process, and a Ctrl-C at the terminal goes to the group of
@@ -152,6 +156,22 @@ test('closeCluster ends the whole group of the proxy, so that a program the prox
   await closeCluster({ child }, process.env, { graceMs: 5000 });
   assert.equal(await exited, 'SIGTERM');
   await waitFor(() => !alive(plugin), 10000, 'the program of the proxy to be gone');
+});
+
+test('reapStaleProxies ends the whole group of a stale proxy, so that a program the proxy started ends with it', async () => {
+  // A proxy that a killed start left, in a group of its own, with a program of its own, and its pid file.
+  const script = "const { spawn } = require('node:child_process'); const plugin = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { stdio: 'ignore' }); process.stdout.write(plugin.pid + '\\n'); setInterval(() => {}, 1e6);";
+  const child = spawn(process.execPath, ['-e', script, 'proxy', 'x'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  groups.add(child.pid);
+  const plugin = Number(await firstLine(child.stdout));
+  assert.equal(groupOf(plugin), String(child.pid));
+  await waitFor(() => processStartTime(child.pid) !== null, 10000, 'the start time of the proxy');
+  const dir = tempDir('ks-reap-group-');
+  fs.writeFileSync(path.join(dir, 'kube-lab.pid'), JSON.stringify({ pid: child.pid, startedAt: processStartTime(child.pid) }));
+  assert.equal(await reapStaleProxies(dir), 1);
+  await waitFor(() => !alive(child.pid), 10000, 'the proxy to be gone');
+  await waitFor(() => !alive(plugin), 10000, 'the program of the proxy to be gone');
+  assert.deepEqual(fs.readdirSync(dir), []);
 });
 
 // ksproxy start --all as a terminal starts it, in a process group of its own, with the env of the world and the

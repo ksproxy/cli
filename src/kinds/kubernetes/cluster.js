@@ -1240,11 +1240,22 @@ function isProxyCommand(command, program) {
   return typeof program === 'string' && program !== '' && command === program;
 }
 
+// A signal to a stale proxy and to its process group, which openCluster gave it, so that what it started, such as the
+// credential plugin of a kubeconfig, ends with it. A proxy that an older version left leads no group: when the signal
+// to the group fails, the pid alone gets it. Throws when that fails too.
+function signalStale(kill, pid, signal) {
+  try {
+    kill(-pid, signal);
+  } catch {
+    kill(pid, signal);
+  }
+}
+
 // Stop proxies left behind by a start that died without cleaning up.
 // Kills a recorded pid only when it is still the same process (start time within 5 s) and it is a proxy: its command
 // line contains " proxy ", or, for a kubectl that hides its arguments (the one in k3s shows only its name), the command
-// line is exactly the program name the record holds. Only that pid is signalled, as the record names only it, although a
-// proxy leads a process group of its own. Removes every pid file it reads.
+// line is exactly the program name the record holds. Then its process group gets each signal, or the pid alone when it
+// leads none (signalStale). Removes every pid file it reads.
 export async function reapStaleProxies(socketDir, {
   kill = (pid, signal) => process.kill(pid, signal), deadlineMs = 2000,
 } = {}) {
@@ -1277,7 +1288,7 @@ export async function reapStaleProxies(socketDir, {
       const command = commandLine(pid);
       if (command === null || !isProxyCommand(command, record.program)) continue;
       try {
-        kill(pid, 'SIGTERM');
+        signalStale(kill, pid, 'SIGTERM');
       } catch {
         continue;
       }
@@ -1288,7 +1299,7 @@ export async function reapStaleProxies(socketDir, {
       }
       if (!pidGone(pid, kill)) {
         try {
-          kill(pid, 'SIGKILL');
+          signalStale(kill, pid, 'SIGKILL');
         } catch {
           // already gone
         }
