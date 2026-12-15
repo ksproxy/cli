@@ -2,14 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import {
   STOP_ELSEWHERE, ScreenStream, quitQuestion, readyGate, runDoctor, runReconnect, screenStore, standIn, startProject,
+  talkers,
 } from '../src/interactive/actions.js';
 import { makeShared } from '../src/interactive/terminals.js';
 import { QUESTIONS_STOPPED } from '../src/terminal.js';
 import { LOCKED, WRONG_PASSPHRASE, vaultAccess } from '../src/vault-access.js';
-import { vaultDir } from '../src/paths.js';
+import {
+  controlSocketPath, sessionDir, vaultDir, withProject,
+} from '../src/paths.js';
+import { reconnectCommand } from '../src/reconnect-cli.js';
 import { makeStream } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
@@ -276,8 +281,10 @@ test('doctor runs as its own program with the project, and gives its exit code; 
     env, execPath: '/usr/bin/node', spawn: fake, say: (text) => said.push(text),
   });
   assert.equal(runs[0].command, '/usr/bin/node');
-  assert.deepEqual(runs[0].args.slice(1), ['doctor', '--project', 'shop']);
-  assert.ok(runs[0].args[0].endsWith(path.join('bin', 'ksproxy.js')));
+  // The flag of the shebang of the bin comes first: SIGUSR1 never opens the inspector, not even before the bin listens.
+  assert.equal(runs[0].args[0], '--disable-sigusr1');
+  assert.deepEqual(runs[0].args.slice(2), ['doctor', '--project', 'shop']);
+  assert.ok(runs[0].args[1].endsWith(path.join('bin', 'ksproxy.js')));
   assert.equal(runs[0].options.stdio, 'inherit');
   assert.deepEqual(runs[0].options.env, { PATH: '/bin' });
   shop.interrupt();
@@ -287,7 +294,7 @@ test('doctor runs as its own program with the project, and gives its exit code; 
   const byDefault = runDoctor(null, {
     env, execPath: '/usr/bin/node', spawn: fake, say: (text) => said.push(text),
   });
-  assert.deepEqual(runs[1].args.slice(1), ['doctor']);
+  assert.deepEqual(runs[1].args.slice(2), ['doctor']);
   runs[1].child.emit('exit', null, 'SIGINT');
   assert.equal(await byDefault.done, 1);
   const fine = runDoctor(null, { env, execPath: '/usr/bin/node', spawn: fake, say: () => {} });
@@ -362,6 +369,94 @@ test('a Ctrl-C ends the wait of a reconnect at once, and silences it: no line, n
   assert.equal(await byDefault.done, 0);
 });
 
+// A made-up running session of billing in env, with web1 selected, and its control socket, served by a made-up server
+// that answers each request with answer. processStartedAt is set: isLive of ksproxy reconnect asks ps for it.
+async function billingSession(env, answer) {
+  const own = withProject(env, 'billing');
+  const dir = sessionDir(own);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({
+    version: 1, pid: process.pid, processStartedAt: Date.now() - 1000, targets: [{ kind: 'ssh', name: 'web1' }],
+    selected: [{ kind: 'ssh', name: 'web1' }],
+  }));
+  const socket = controlSocketPath(own);
+  fs.mkdirSync(path.dirname(socket), { recursive: true });
+  const seen = { asked: 0, closed: 0 };
+  const server = net.createServer((conn) => {
+    conn.setEncoding('utf8');
+    conn.on('error', () => {});
+    conn.on('data', () => {
+      seen.asked += 1;
+      conn.write(answer);
+    });
+    conn.on('close', () => { seen.closed += 1; });
+  });
+  await new Promise((resolve) => { server.listen(socket, resolve); });
+  return { seen, close: () => server.close() };
+}
+
+test('a Ctrl-C on a reconnect drops its connection: a start that waits without limit does not keep the screen alive', async () => {
+  const base = fs.realpathSync(tempDir('ksp-reconnect-'));
+  const env = { KSPROXY_CONFIG_DIR: path.join(base, 'cfg'), KSPROXY_STATE_DIR: path.join(base, 'st'), HOME: base };
+  // As a start whose store waits for the passphrase typed in its own terminal.
+  const billing = await billingSession(env, '{"wait":"passphrase"}\n');
+  try {
+    const err = [];
+    const going = runReconnect({ project: 'billing', target: 'web1' }, { env, out: () => {}, err: (text) => err.push(text) });
+    await until(() => err.length === 1, 'the wait of the reconnect');
+    assert.deepEqual(err, ['waiting for the passphrase of the store in the terminal of start']);
+    going.interrupt();
+    assert.equal(await going.done, 1);
+    await until(() => billing.seen.closed === 1, 'the server to see the connection close');
+    assert.deepEqual(err, ['waiting for the passphrase of the store in the terminal of start'], 'nothing more is said');
+  } finally {
+    billing.close();
+  }
+});
+
+test('a reconnect of the screen finds the session with signal 0 and runs no ps; ksproxy reconnect still asks ps', async () => {
+  const base = fs.realpathSync(tempDir('ksp-reconnect-'));
+  const env = { KSPROXY_CONFIG_DIR: path.join(base, 'cfg'), KSPROXY_STATE_DIR: path.join(base, 'st'), HOME: base };
+  const billing = await billingSession(env, '{"line":"ssh web1 UP"}\n{"end":0}\n');
+  // A ps of the test, first on PATH, that notes each run and knows no process.
+  const bin = path.join(base, 'bin');
+  const ran = path.join(base, 'ps-ran');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\necho ran >> '${ran}'\nexit 1\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}:${before}`;
+  try {
+    const out = [];
+    const screen = runReconnect({ project: 'billing', target: 'web1' }, { env, out: (text) => out.push(text), err: () => {} });
+    assert.equal(await screen.done, 0);
+    assert.deepEqual(out, ['ssh web1 UP']);
+    assert.equal(fs.existsSync(ran), false, 'the screen runs no ps');
+    const ctx = { out: () => {}, err: () => {}, usage: () => 2 };
+    assert.equal(await reconnectCommand({ project: 'billing', named: true, rest: ['web1'] }, env, ctx), 0);
+    assert.equal(fs.existsSync(ran), true, 'ksproxy reconnect checks the start time of the process with ps, as before');
+  } finally {
+    process.env.PATH = before;
+    billing.close();
+  }
+});
+
+test('talkers: a project talks while one of its asides runs, and not after the last one ended', async () => {
+  const talking = talkers();
+  assert.equal(talking.has('shop'), false);
+  let endFirst;
+  const first = talking.during('shop', () => new Promise((resolve) => { endFirst = resolve; }));
+  const second = talking.during('shop', () => 'quick');
+  assert.equal(talking.has('shop'), true);
+  assert.equal(talking.has(null), false, 'the default is another project');
+  assert.equal(await second, 'quick');
+  assert.equal(talking.has('shop'), true, 'the first still runs');
+  endFirst('done');
+  assert.equal(await first, 'done');
+  assert.equal(talking.has('shop'), false);
+  await assert.rejects(talking.during(null, () => { throw new Error('a made-up failure'); }), /a made-up failure/);
+  assert.equal(talking.has(null), false);
+});
+
 // The context of startProject without a screen: a screen that is full or aside as the test says, and the one real
 // terminal of makeShared on a fake terminal input.
 function startContext(kept) {
@@ -386,8 +481,44 @@ function startContext(kept) {
     gate: readyGate(),
     credentials: () => ['SHOP_TOKEN'],
     keep: (item) => kept.push(item),
+    talking: talkers(),
   };
 }
+
+test('a start shows its lines only while the screen stepped aside for its project: aside for another they are kept', async () => {
+  const kept = [];
+  const ctx = startContext(kept);
+  let host;
+  let finish;
+  const shop = startProject('shop', {
+    ...ctx,
+    run: (options, env, given) => {
+      host = given;
+      return new Promise((resolve) => { finish = resolve; });
+    },
+  });
+  await until(() => host !== undefined, 'the start');
+  ctx.screen.state = 'aside';
+  // Aside for billing, as its picker or its question: a line of shop is kept for the Log screen, a log line dropped.
+  await ctx.talking.during('billing', () => {
+    host.process.stderr.write('a line of shop\n');
+    host.process.stderr.writeWhole('shop  ssh  web1  UP\n');
+  });
+  assert.equal(ctx.real.stderr.text, '');
+  assert.deepEqual(kept.map((item) => [item.project, item.text]), [['shop', 'a line of shop']]);
+  // Aside for shop, by a block of its own terminal: shown, a line with the label of its project.
+  await shop.thin.exclusive(() => {
+    host.process.stderr.write('asked by shop\n');
+    host.process.stderr.writeWhole('shop  ssh  web1  UP\n');
+  });
+  assert.equal(ctx.real.stderr.text, '[shop] asked by shop\nshop  ssh  web1  UP\n');
+  // Once the screen closed, every line shows.
+  ctx.screen.state = 'closed';
+  host.process.stderr.write('closing\n');
+  assert.ok(ctx.real.stderr.text.endsWith('[shop] closing\n'));
+  finish(0);
+  assert.equal(await shop.done, 0);
+});
 
 test('a start of the screen gets the hooks of the screen, is ready once host.ready is called, and keeps what it says', async () => {
   const kept = [];

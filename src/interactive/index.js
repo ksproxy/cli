@@ -3,7 +3,7 @@ import { everyCredential } from '../projects.js';
 import { withoutVariables } from '../start.js';
 import { nameOf } from '../start-many.js';
 import {
-  STOP_ELSEWHERE, quitQuestion, readyGate, runDoctor, runReconnect, screenStore, startProject,
+  STOP_ELSEWHERE, quitQuestion, readyGate, runDoctor, runReconnect, screenStore, startProject, talkers,
 } from './actions.js';
 import {
   WORDS, followLogs, readProjects, sessionView,
@@ -24,6 +24,9 @@ export const REFRESH_MS = 2000;
 export const KEPT_SAID = 200;
 // The reason of a stop on the screen, as start writes it in its CLOSING line.
 export const STOPPED_HERE = 'stopped on the screen';
+// The question of s on a project that may be opening in another terminal: its start has not written its session yet,
+// so start itself would not refuse a second one.
+export const openingQuestion = (name) => `${name} may be opening in another terminal. Start it here too? y/n`;
 // The words of a project that runs, or may run, in another terminal: the screen does not stop it.
 const ELSEWHERE = new Set([WORDS.elsewhere, WORDS.noRequests, WORDS.closing, WORDS.opening]);
 
@@ -63,6 +66,7 @@ export async function interactive(env, host = {}) {
   };
   const store = screenStore(() => withoutVariables(env, allCredentials()));
   const gate = readyGate();
+  const talking = talkers();
   // The starts of the screen that have not ended, by project (null: the default).
   const own = new Map();
   const said = new Map();
@@ -83,11 +87,13 @@ export async function interactive(env, host = {}) {
   let again = false;
   let timer = null;
 
-  // The end: finished settles once finish ran; failure is the first error of the screen.
+  // The end: finished settles once finish ran; failure is the first error of the screen, which may be any value, once
+  // failed is true.
   let finishedNow;
   const finished = new Promise((resolve) => { finishedNow = resolve; });
   let closed = false;
-  let failure = null;
+  let failed = false;
+  let failure;
   let stopping = [];
 
   const relayed = (name) => (...args) => {
@@ -106,7 +112,8 @@ export async function interactive(env, host = {}) {
     for (const run of own.values()) run.wrapper.stderr.fail(err);
   }]];
 
-  function finish(reason) {
+  // reason: quit, Ctrl-C, SIGTERM, SIGHUP or input ended; error is true when reason is an error, of any value.
+  function finish(reason, error = false) {
     if (closed) return;
     closed = true;
     pending = null;
@@ -121,7 +128,7 @@ export async function interactive(env, host = {}) {
     for (const run of stopping) {
       run.thin.stop();
       run.picker.emit('SIGHUP');
-      if (reason instanceof Error) run.stop(`error: ${reason.message}`);
+      if (error) run.stop(`error: ${reason?.message ?? reason}`);
       else if (reason === 'SIGTERM') run.wrapper.emit('SIGTERM');
       else if (reason === 'SIGHUP' || reason === 'input ended') run.wrapper.emit('SIGHUP');
       else run.stop(reason);
@@ -130,8 +137,11 @@ export async function interactive(env, host = {}) {
   }
 
   function fail(err) {
-    if (failure === null) failure = err;
-    finish(err);
+    if (!failed) {
+      failed = true;
+      failure = err;
+    }
+    finish(err, true);
   }
 
   // The screen of the state now, drawn at most once a turn of the event loop however often the data changed.
@@ -197,13 +207,9 @@ export async function interactive(env, host = {}) {
   };
 
   // The actions.
-  function startOne(project) {
-    if (own.has(project)) {
-      say(`${nameOf(project)} runs here already.`);
-      return;
-    }
+  function startHere(project) {
     const run = startProject(project, {
-      env, real, screen, shared, store, gate, credentials: allCredentials, keep, hooks,
+      env, real, screen, shared, store, gate, credentials: allCredentials, keep, talking, hooks,
     });
     own.set(project, run);
     run.done.then(() => {
@@ -211,11 +217,25 @@ export async function interactive(env, host = {}) {
       refresh();
     });
     current = { interrupt: () => run.wrapper.emit('SIGINT'), start: true };
-    track(screen.aside(() => run.opened).finally(() => {
+    track(screen.aside(() => talking.during(project, () => run.opened)).finally(() => {
       current = null;
       refresh();
     }));
     refresh();
+  }
+
+  function startOne(project) {
+    const name = nameOf(project);
+    if (own.has(project)) {
+      say(`${name} runs here already.`);
+      return;
+    }
+    if (state.sessions.get(name)?.word !== WORDS.opening) {
+      startHere(project);
+      return;
+    }
+    pending = { yes: () => startHere(project) };
+    say(openingQuestion(name));
   }
 
   function stopOne(project) {
@@ -227,6 +247,7 @@ export async function interactive(env, host = {}) {
     }
     pending = {
       yes: () => {
+        run.stopping = true;
         run.stop(STOPPED_HERE);
         refresh();
       },
@@ -234,12 +255,14 @@ export async function interactive(env, host = {}) {
     say(`Stop ${name}? y/n`);
   }
 
-  // doctor and a reconnect run aside, one at a time, as the keys are not read meanwhile.
-  function aside(begin) {
-    track(screen.aside(() => {
+  // doctor and a reconnect run aside, one at a time, as the keys are not read meanwhile. A reconnect is one of its
+  // project: the lines of that project show meanwhile, those of the others wait.
+  function aside(begin, project) {
+    const going = () => {
       current = begin();
       return current.done;
-    }).finally(() => {
+    };
+    track(screen.aside(() => (project === undefined ? going() : talking.during(project, going))).finally(() => {
       current = null;
       refresh();
     }));
@@ -264,18 +287,20 @@ export async function interactive(env, host = {}) {
         err: (text) => real.stderr.write(`${text}\n`),
         openBrowser: host.openBrowser,
         quietLogin: own.has(project),
-      })),
+      }), project),
     };
     say(`Reconnect ${target} of ${nameOf(project)}? This ends its running calls. y/n`);
   }
 
+  // The question names the projects of the screen that still run: not one that x stops already.
   function quit(key) {
-    if (own.size === 0) {
+    const running = [...own.values()].filter((run) => run.stopping !== true);
+    if (running.length === 0) {
       finish('quit');
       return;
     }
     pending = { yes: () => finish(key === 'ctrl-c' ? 'Ctrl-C' : 'quit'), ctrlC: true };
-    say(quitQuestion([...own.values()].map((run) => run.name)));
+    say(quitQuestion(running.map((run) => run.name)));
   }
 
   const ACTIONS = {
@@ -344,12 +369,12 @@ export async function interactive(env, host = {}) {
   real.off('uncaughtException', fatal);
   real.off('unhandledRejection', fatal);
   for (const [name, fn] of outErrors) real[name].off('error', fn);
-  if (failure !== null) {
+  if (failed) {
     try {
-      real.stderr.write(`ksproxy: ${failure.message}\n`);
+      real.stderr.write(`ksproxy: ${failure?.message ?? failure}\n`);
     } catch {
       // the terminal is gone
     }
   }
-  return failure !== null || codes.some((code) => code !== 0) ? 1 : 0;
+  return failed || codes.some((code) => code !== 0) ? 1 : 0;
 }
