@@ -80,6 +80,14 @@ function sameResource(url, written) {
   return written === resource || (new URL(url).pathname === '/' && written === resource.slice(0, -1));
 }
 
+// The issuer that was named and the one that a document or a target writes are the same: the same text, or, for an
+// issuer that is an origin only, that text with or without its last /. Google names itself in both ways.
+export function sameIssuer(named, written) {
+  if (named === written) return true;
+  const { origin } = new URL(written);
+  return [named, written].every((text) => text === origin || text === `${origin}/`);
+}
+
 // An address of the metadata: { value }, null for an optional one that is not there; { error } for a required one that
 // is not there, one longer than MAX_ADDRESS_CHARS, or one that is not an http or https address.
 function addressOf(value, required) {
@@ -108,8 +116,9 @@ async function readResource(url, challenge, ask) {
 // Steps 1 and 2 for the target's url: { resource, issuer, endpoints: { authorization, token, registration,
 // revocation }, issInAnswer, askedScopes, listedScopes, serverScopes } or { error }. The resource of the metadata must
 // be the url without its query and fragment (for a url whose path is /, with or without that /), and is given back as
-// the metadata wrote it; the issuer of its document must be the one named, and S256 offered. Every address read is
-// checked by loginUrlProblem before it is asked, compared or kept.
+// the metadata wrote it; the issuer of its document must be the one named (sameIssuer) and is given back as that
+// document writes it; S256 must be offered. Every address read is checked by loginUrlProblem before it is asked,
+// compared or kept.
 export async function discover(url, { fetchImpl, signal } = {}) {
   const ask = (address, init = {}) => askJson(address, { ...init, fetchImpl, signal });
   const first = await ask(url, STEP_ONE);
@@ -123,7 +132,7 @@ export async function discover(url, { fetchImpl, signal } = {}) {
   const { body } = found;
   const issuer = addressOf(body.issuer, true);
   if (issuer.error !== undefined) return issuer;
-  if (issuer.value !== named.issuer) return { error: OTHER_ISSUER };
+  if (!sameIssuer(named.issuer, issuer.value)) return { error: OTHER_ISSUER };
   if (!Array.isArray(body.code_challenge_methods_supported) || !body.code_challenge_methods_supported.includes('S256')) return { error: NO_S256 };
   const endpoints = {};
   for (const [name, key, required] of [
@@ -136,7 +145,7 @@ export async function discover(url, { fetchImpl, signal } = {}) {
   }
   return {
     resource: named.resource,
-    issuer: named.issuer,
+    issuer: issuer.value,
     endpoints,
     issInAnswer: body.authorization_response_iss_parameter_supported === true,
     askedScopes: serverScopes(wordsOf(challenge?.scope)),

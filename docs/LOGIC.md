@@ -17290,14 +17290,14 @@ flowchart TD
 
 ## src/kinds/mcp/discover.js
 
-Steps 1 and 2 of the browser login, `discover(url, { fetchImpl, signal })`: where the resource metadata of the server is, what it says, and the metadata of the authorization server it names. Every request goes through `askJson` of `src/kinds/mcp/oauth-http.js` and carries no login. Step 1, `STEP_ONE`, is one `POST` of `server/discover` with the body and the headers that the engine `src/kinds/engines/mcp-client.js` sends for it (`_meta` of `MODERN_META`; `accept`, `content-type`, `mcp-protocol-version` of `MODERN_VERSION`, `mcp-method`); only a `401` with a `Bearer` challenge is read, for its `resource_metadata` and its `scope`. A pointer to another origin than the `url`'s is not followed, as no address of the login may lead elsewhere unasked. The `resource` of the metadata must be the `url` without its query and fragment, compared exactly as text; for a `url` whose path is `/` it may be written with or without that last `/` (the form the MCP rules prefer has none), and `discover` gives it back as the metadata wrote it, so that the later steps send exactly what the server names. The first of `authorization_servers` is the issuer, and the `issuer` of its document must be the same text; `S256` must be offered. Every address read from an answer passes `loginUrlProblem` before it is asked, compared or kept: the pointer, the `resource`, the issuer and its `issuer`, and the four addresses. A scope name from a server (the words of the challenge's `scope`, and `scopes_supported`) is kept only when it matches `SCOPE_RE`, each once, at most `MAX_SCOPES` (64). `scopesFor` gives the scopes a login asks for. The result is `{ resource, issuer, endpoints: { authorization, token, registration, revocation }, issInAnswer, askedScopes, listedScopes, serverScopes }`, `registration` and `revocation` may be null, and `issInAnswer` is true only when the metadata says `authorization_response_iss_parameter_supported` true.
+Steps 1 and 2 of the browser login, `discover(url, { fetchImpl, signal })`: where the resource metadata of the server is, what it says, and the metadata of the authorization server it names. Every request goes through `askJson` of `src/kinds/mcp/oauth-http.js` and carries no login. Step 1, `STEP_ONE`, is one `POST` of `server/discover` with the body and the headers that the engine `src/kinds/engines/mcp-client.js` sends for it (`_meta` of `MODERN_META`; `accept`, `content-type`, `mcp-protocol-version` of `MODERN_VERSION`, `mcp-method`); only a `401` with a `Bearer` challenge is read, for its `resource_metadata` and its `scope`. A pointer to another origin than the `url`'s is not followed, as no address of the login may lead elsewhere unasked. The `resource` of the metadata must be the `url` without its query and fragment, compared exactly as text; for a `url` whose path is `/` it may be written with or without that last `/` (the form the MCP rules prefer has none), and `discover` gives it back as the metadata wrote it, so that the later steps send exactly what the server names. The first of `authorization_servers` is the issuer, and the `issuer` of its document must be the same (`sameIssuer`): the same text, or, for an issuer that is an origin, that text with or without its last `/`. `discover` gives it back as the document writes it. `S256` must be offered. Every address read from an answer passes `loginUrlProblem` before it is asked, compared or kept: the pointer, the `resource`, the issuer and its `issuer`, and the four addresses. A scope name from a server (the words of the challenge's `scope`, and `scopes_supported`) is kept only when it matches `SCOPE_RE`, each once, at most `MAX_SCOPES` (64). `scopesFor` gives the scopes a login asks for. The result is `{ resource, issuer, endpoints: { authorization, token, registration, revocation }, issInAnswer, askedScopes, listedScopes, serverScopes }`, `registration` and `revocation` may be null, and `issInAnswer` is true only when the metadata says `authorization_response_iss_parameter_supported` true.
 
 | Text | When |
 |---|---|
 | `the server names no resource metadata` | no place of the resource metadata answered 200 |
 | `the resource metadata is for another address` | its `resource` is not the `url` without query and fragment (for a root `url`, with or without the last `/`) |
 | `the authorization server metadata cannot be read` | no place of the authorization server metadata answered 200 |
-| `the authorization server names another issuer` | the `issuer` of its document differs from the one named |
+| `the authorization server names another issuer` | the `issuer` of its document differs from the one named (for an origin, in more than its last `/`) |
 | `the authorization server does not offer S256` | `code_challenge_methods_supported` is not a list that holds `S256` |
 | `a server of the login gave an answer that cannot be used` | a `200` whose body is not a JSON object of at most 1 MiB, no `resource`, `authorization_servers` that is not a list of texts with at least one, no `issuer`, no authorization or token address, or an address that `addressOf` reads, longer than 2,048 characters (`MAX_ADDRESS_CHARS`), required or optional |
 | the texts of `askJson` and `loginUrlProblem` | as they are, from any request or address |
@@ -17316,13 +17316,18 @@ flowchart TD
     D5 -->|"an error"| E1
     D5 --> D6["addressOf its issuer, required"]
     D6 -->|"an error"| E1
-    D6 --> D7{"the issuer named, the same text?"}
+    D6 --> D7{"sameIssuer of the issuer named and this one?"}
     D7 -->|"no"| E3["error: the authorization server names another issuer"]
     D7 -->|"yes"| D8{"code_challenge_methods_supported is a list that holds S256?"}
     D8 -->|"no"| E4["error: the authorization server does not offer S256"]
     D8 -->|"yes"| D9["addressOf each of the authorization and token addresses, required,<br/>and the registration and revocation addresses, optional"]
     D9 -->|"an error"| E1
-    D9 --> D10["resource, issuer, the four addresses, issInAnswer when the metadata says true,<br/>askedScopes: serverScopes of wordsOf the scope of the challenge,<br/>listedScopes, and serverScopes: serverScopes of listOf scopes_supported"]
+    D9 --> D10["resource, the issuer as its document writes it, the four addresses, issInAnswer when the metadata says true,<br/>askedScopes: serverScopes of wordsOf the scope of the challenge,<br/>listedScopes, and serverScopes: serverScopes of listOf scopes_supported"]
+    S1["sameIssuer of the issuer named and the one written"] --> S2{"the same text?"}
+    S2 -->|"yes"| S3["true"]
+    S2 -->|"no"| S4{"each of the two is the origin of the one written, with or without one slash at its end?"}
+    S4 -->|"yes"| S3
+    S4 -->|"no"| S5["false: another scheme, host or port, a path, a query, or a second slash"]
 ```
 
 ### readResource and the places

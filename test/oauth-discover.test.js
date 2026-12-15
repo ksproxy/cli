@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { discover, scopesFor } from '../src/kinds/mcp/discover.js';
+import { discover, sameIssuer, scopesFor } from '../src/kinds/mcp/discover.js';
 import {
   askJson, LOGIN_REQUEST_MS, loginUrlProblem, MAX_LOGIN_ANSWER_BYTES, parseChallenge, plainLoginHosts, resourceOf, SCOPE_RE,
 } from '../src/kinds/mcp/oauth-http.js';
@@ -169,8 +169,9 @@ test('the resource and the issuer must match exactly', async () => {
   assert.equal(resourceOf(`${mcp.url}?team=1#top`), mcp.url);
   assert.equal(resourceOf('https://mcp.example.com'), 'https://mcp.example.com/');
   assert.deepEqual(await discover(`${mcp.url}?team=1`, { fetchImpl: loopbackFetch }), found(mcp, auth));
-  // The issuer of the document must be the one named, to the last character.
-  auth.options.metadata = { issuer: `${auth.issuer}/` };
+  // The issuer of the document must be the one named, to the last character; only an issuer that is an origin may
+  // differ by the / at its end (see the next test).
+  auth.options.metadata = { issuer: `${auth.issuer}/x` };
   assert.deepEqual(await discover(mcp.url, { fetchImpl: loopbackFetch }), { error: OTHER_ISSUER });
   auth.options.metadata = { issuer: `${auth.issuer} ` };
   assert.deepEqual(await discover(mcp.url, { fetchImpl: loopbackFetch }), { error: NOT_HTTP });
@@ -180,6 +181,25 @@ test('the resource and the issuer must match exactly', async () => {
     auth.options.metadata = { code_challenge_methods_supported: methods };
     assert.deepEqual(await discover(mcp.url, { fetchImpl: loopbackFetch }), { error: NO_S256 });
   }
+});
+
+test('an issuer that is an origin may differ by the / at its end, and is given back as its own document writes it', async () => {
+  // Google: the MCP server names https://accounts.google.com/, its document says https://accounts.google.com.
+  const { auth, mcp } = await pair();
+  mcp.options.oauth.resourceMetadata = { authorization_servers: [`${auth.issuer}/`] };
+  assert.deepEqual(await discover(mcp.url, { fetchImpl: loopbackFetch }), found(mcp, auth));
+  for (const [named, written, same] of [
+    ['https://auth.example.com', 'https://auth.example.com', true],
+    ['https://auth.example.com/', 'https://auth.example.com', true],
+    ['https://auth.example.com', 'https://auth.example.com/', true],
+    ['https://auth.example.com/tenant1', 'https://auth.example.com/tenant1', true],
+    ['https://auth.example.com/tenant1/', 'https://auth.example.com/tenant1', false],
+    ['https://auth.example.com//', 'https://auth.example.com', false],
+    ['http://auth.example.com/', 'https://auth.example.com', false],
+    ['https://auth.example.com:8443/', 'https://auth.example.com', false],
+    ['https://auth.example.com/?a=1', 'https://auth.example.com', false],
+    ['https://other.example.com/', 'https://auth.example.com', false],
+  ]) assert.equal(sameIssuer(named, written), same, `${named} and ${written}`);
 });
 
 test('a root address matches its resource with or without the last /, and the resource is given as the metadata wrote it', async () => {
