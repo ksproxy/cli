@@ -448,6 +448,11 @@ test('a server that takes read-only and writes all the same: start and doctor wa
   for (const text of [listed, notes]) assert.ok(!/hold read-only|cratedb|tidb/i.test(text), text);
   // The stand-in echoes its arguments, so the answer holds the host; it holds no warning.
   assert.ok(answer.startsWith('exit code: 0') && !answer.includes('hold read-only'), answer);
+  // The server gets the time limit of the call by the name that its version takes.
+  assert.equal(reportOf(await callTool('mysql_query', { target: 'ti', query: 'select 1', timeout_seconds: 30 }, world.agentEnv)).argv.at(-2),
+    '--init-command=SET SESSION sql_select_limit=1000; SET SESSION max_execution_time=IF(@@max_execution_time=0,30000,LEAST(@@max_execution_time,30000)); SET SESSION TRANSACTION READ ONLY');
+  assert.equal(reportOf(await callTool('mysql_query', { target: 'maria', query: 'select 1' }, world.agentEnv)).argv.at(-2),
+    '--init-command=SET SESSION sql_select_limit=1000; SET SESSION max_statement_time=IF(@@max_statement_time=0,60,LEAST(@@max_statement_time,60)); SET SESSION TRANSACTION READ ONLY');
   assert.equal(await stopWith(run), 0);
 
   const doctor = await cli(['doctor', '--pg', 'crate,plain,quest', '--mysql', 'ti,maria'], world.env);
