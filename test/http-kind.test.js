@@ -25,7 +25,7 @@ const PASSWORD = 'pw-S3CR3T-0d9a-unmistakable';
 const KEY = 'key-S3CR3T-55aa-unmistakable';
 const SECRETS = [TOKEN, USER, PASSWORD, KEY, Buffer.from(`${USER}:${PASSWORD}`).toString('base64')];
 const SLOW = 'this pattern can be very slow on some inputs';
-const PLAIN = (field, host) => `${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
+const PLAIN = (field) => `${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it`;
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ALLOW = [
   'GET /api/search', 'GET /api/dashboards/uid/*', 'GET /api/folders/...', 'POST /api/ds/query +body', 'GET /\\*/_search',
@@ -266,8 +266,8 @@ test('the target in the menu, the opening line, the session record, the secrets 
   assert.ok(!notes.includes('grafana.example.com'), 'the host is not in the notes');
   // The warnings of start and check: those of the rules, then plain http to a host that is not this machine.
   const slow = ['GET /x', 'regex(GET /(a+)+)'];
-  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://grafana.example.com/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('baseUrl', 'grafana.example.com')]);
-  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://192.0.2.10:3000/' })), [PLAIN('baseUrl', '192.0.2.10')]);
+  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://grafana.example.com/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('baseUrl')]);
+  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://192.0.2.10:3000/' })), [PLAIN('baseUrl')]);
   assert.deepEqual(httpKind.ruleWarnings(target(null, { allow: slow })), [`allow[1]: ${SLOW}`]);
   for (const baseUrl of ['https://grafana.example.com/', 'http://localhost:3000/', 'http://127.0.0.1:3000/', 'http://[::1]:3000/']) {
     assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl })), [], baseUrl);
@@ -324,7 +324,7 @@ test('ksproxy check http says the warning for plain http to another host, after 
   assert.deepEqual(await cli(['check', 'http', 'far', 'GET', '/x'], world.env), {
     code: 0,
     stdout: 'ALLOWED by rule: GET /x\n',
-    stderr: `WARNING: http "far": allow[1]: ${SLOW}\nWARNING: http "far": ${PLAIN('baseUrl', 'grafana.example.com')}\n`,
+    stderr: `WARNING: http "far": allow[1]: ${SLOW}\nWARNING: http "far": ${PLAIN('baseUrl')}\n`,
   });
 });
 
@@ -532,7 +532,7 @@ test('a secret that could split a header skips the target at open, and an unlist
   await ready(run);
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to grafana.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, rowRe('http', 'WARN', 'far', escaped(PLAIN('baseUrl', 'grafana.example.com'))));
+  assert.match(run.proc.stderr.text, rowRe('http', 'WARN', 'far', escaped(PLAIN('baseUrl'))));
   assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://grafana.example.com/base/, no auth']);
   assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');

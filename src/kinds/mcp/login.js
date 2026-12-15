@@ -34,7 +34,18 @@ const LOCK_READ_BYTES = 256;
 // A lock is opened without waiting, so that a named pipe at its place never holds the process.
 const LOCK_READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
 
-const plainWarning = (host) => `the browser login: plain http: its tokens travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
+// The names of the addresses of a login, in the order of the list that plainLoginWarning takes.
+const LOGIN_ADDRESSES = ['issuer', 'authorization address', 'token address', 'registration address', 'revocation address'];
+
+// The one warning of a login whose addresses (issuer, authorization, token, registration, revocation; a missing one
+// is skipped) are on plain http to a host that is not this machine, naming those addresses, never their host; null
+// when there is none.
+export function plainLoginWarning(addresses, localHosts) {
+  const plain = LOGIN_ADDRESSES.filter((_, i) => plainLoginHosts([addresses[i]], localHosts).length > 0);
+  if (plain.length === 0) return null;
+  const named = plain.length === 1 ? plain[0] : `${plain.slice(0, -1).join(', ')} and ${plain.at(-1)}`;
+  return `the browser login: plain http at its ${named}: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it`;
+}
 const failed = (result) => ({ ...result, error: `the browser login failed: ${result.error}` });
 
 // The name of a login in the store: the project, default for none, and the target's name.
@@ -392,8 +403,8 @@ function makeLogin(target, found, state, {
   return login;
 }
 
-// Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open, and each plain
-// http host of the login that is not this machine is said once. A remembered login of this url, issuer and scopes is
+// Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open, and the plain
+// http addresses of the login whose host is not this machine are said in one line. A remembered login of this url, issuer and scopes is
 // used, renewed first when its short token is about to end; one whose renewal is refused, one that is about to end
 // without a refresh token, a damaged one, or none (also with ignoreRemembered) needs a login in the browser, which runs
 // only with browser and either showAddress (a reconnect: ksproxy reconnect shows the address) or a terminal that can
@@ -408,7 +419,8 @@ export async function openLogin(target, {
   if (found.error !== undefined) return failed(found);
   const { endpoints } = found;
   const addresses = [found.issuer, endpoints.authorization, endpoints.token, endpoints.registration, endpoints.revocation];
-  for (const host of plainLoginHosts(addresses, localHosts)) say(plainWarning(host));
+  const plain = plainLoginWarning(addresses, localHosts);
+  if (plain !== null) say(plain);
   const name = loginName(project, target.name);
   const context = {
     vault, name, fetchImpl, signal, say, now, limits,

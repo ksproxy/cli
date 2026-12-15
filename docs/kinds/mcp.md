@@ -310,7 +310,7 @@ Log in and allow ksproxy in the browser. The browser then comes back to ksproxy 
 
 **When the login fails,** a remembered login whose renewal could not be done is skipped with `the login could not be renewed: REASON` and kept (see **Later starts**). Any other failure skips the target with `the browser login failed: REASON`, for example `the authorization server does not offer S256` or `no answer from the browser within 5 minutes`. ksproxy registers itself only by dynamic registration: a server that offers none gives `the authorization server offers no registration`, and a server that needs a client secret refuses the registration (`the registration was refused (HTTP N)`) or the code (`the token address refused the code (HTTP N)`). For such a server, keep `"login": "token"` with a token you make yourself.
 
-**Plain http.** TLS stays your choice: an address of the login may be plain `http`. For each such host that is not this machine, ksproxy then says once `the browser login: plain http: its tokens travel without TLS, and anyone on the way to HOST can read them; use https when the server has it`, and goes on. No request of the login follows a redirect.
+**Plain http.** TLS stays your choice: an address of the login may be plain `http`. When such an address is on a host that is not this machine, ksproxy says once `the browser login: plain http at its ADDRESSES: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it`, and goes on. ADDRESSES names the addresses that use plain http, such as `issuer and token address`; the host is not named, as `ksproxy start` shows no connection. No request of the login follows a redirect.
 
 ## Remote Atlassian server
 

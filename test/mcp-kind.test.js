@@ -612,10 +612,10 @@ test('ruleWarnings: a url query name or a command word that seems to hold a secr
   assert.deepEqual(mcp.ruleWarnings(remote), [1, 3, 4, 5, 6, 7, 8].map(query));
   assert.deepEqual(mcp.ruleWarnings(validated({ url: 'https://api.example.com/mcp?tools=all' })), []);
   // Plain http to a host that is not this machine: one warning, after those of the rules and of the query.
-  const plain = (host) => `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
-  assert.deepEqual(mcp.ruleWarnings(validated({ url: 'http://api.example.com/mcp' })), [plain('api.example.com')]);
+  const plain = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
+  assert.deepEqual(mcp.ruleWarnings(validated({ url: 'http://api.example.com/mcp' })), [plain]);
   assert.deepEqual(mcp.ruleWarnings(validated({ url: 'http://192.0.2.1:8080/mcp?api_key=v1', allow: [{ tool: 'add', arguments: { k: 'regex((a+)+)' } }] })), [
-    'allow[0].arguments.k: this pattern can be very slow on some inputs', query(0), plain('192.0.2.1'),
+    'allow[0].arguments.k: this pattern can be very slow on some inputs', query(0), plain,
   ]);
   for (const quiet of ['https://192.0.2.1/mcp', 'http://localhost:8080/mcp', 'http://127.0.0.1:8080/mcp', 'http://[::1]:8080/mcp']) {
     assert.deepEqual(mcp.ruleWarnings(validated({ url: quiet })), [], quiet);
