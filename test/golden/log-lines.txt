@@ -445,10 +445,10 @@ no event | new, one project, verbose | 09:05:07  ssh   web1        ok           
 no event | new, several projects | 09:05:07  ssh   shop/web1   ok                ls
 no target | new, one project, plain | 09:05:07  ssh               ok                ls
 no target | new, one project, verbose | 09:05:07  ssh               ok                ls
-no target | new, several projects | 09:05:07  ssh   shop/       ok                ls
+no target | new, several projects | 09:05:07  ssh   shop        ok                ls
 no timestamp | new, one project, plain | --:--:--  ssh               ok                ls
 no timestamp | new, one project, verbose | --:--:--  ssh               ok                ls
-no timestamp | new, several projects | --:--:--  ssh   shop/       ok                ls
+no timestamp | new, several projects | --:--:--  ssh   shop        ok                ls
 list | new, one project, plain | 09:05:07  --    agent       LIST              list_targets
 list | new, one project, verbose | 09:05:07  --    agent       LIST              list_targets
 list | new, several projects | 09:05:07  --    shop        LIST              list_targets

@@ -165,6 +165,24 @@ test('an event that has no line gives null, in every format', () => {
   }
 });
 
+test('a project that holds a sign a terminal does not show is cleaned in every field and in the name', () => {
+  const p = makeLogPrinter({ format: pattern('{project}|{name}|{status}'), project: 'sh\u001bop', several: true });
+  assert.equal(p.line({ ts: TS, event: 'list' }), 'sh\\u001bop|sh\\u001bop|LIST');
+  const fields = makeLogPrinter({ format: pattern('{project} {target} {status}'), project: 'sh\u001bop', several: true });
+  assert.equal(fields.line(OK), 'sh\\u001bop web1 ok');
+});
+
+test('with several projects a call without a target shows the project alone, as a line that belongs to no target', () => {
+  const p = printer({ project: 'shop', several: true });
+  p.setNames([{ project: 'shop', target: 'web1' }]);
+  const { target, ...none } = OK;
+  assert.equal(target, 'web1');
+  assert.equal(p.line(none), '19:00:59  ssh   shop        ok          0.1s  uptime');
+  assert.equal(p.line({ ...OK, target: '' }), '19:00:59  ssh   shop        ok          0.1s  uptime');
+  assert.equal(logFields(none, { project: null, several: true }).name, 'default');
+  assert.equal(logFields(none, { project: 'shop' }).name, '');
+});
+
 test('the default project is named default with several projects', () => {
   const p = printer({ several: true });
   p.setNames([{ project: null, target: 'web1' }]);
@@ -366,6 +384,24 @@ test('a narrow terminal cuts the line at its width, and a width that is no integ
   assert.equal(one.line(long, { width: Number.MAX_SAFE_INTEGER }).length, 1000 + 46);
 });
 
+test('a line is cut by code points, so that a cut never leaves half of a sign that takes two UTF-16 units', () => {
+  const one = printer();
+  const smiles = { ...OK, command: '\u{1F600}'.repeat(30) };
+  const head = '19:00:59  ssh   web1        ok          0.1s  ';
+  // UTF-16 units would keep the first unit of the fourth smile: 46 + 3 whole smiles is 49 code points.
+  const cut = one.line(smiles, { width: 50 });
+  assert.equal(cut, `${head}${'\u{1F600}'.repeat(3)}…`);
+  assert.equal([...cut].length, 50);
+  assert.ok(cut.isWellFormed());
+  assert.equal(one.line(smiles, { width: 76 }), `${head}${'\u{1F600}'.repeat(30)}`);
+  assert.equal(one.line(smiles, { width: 75 }), `${head}${'\u{1F600}'.repeat(28)}…`);
+  // A status after signs of two units, whole before the cut, keeps its colour: 35 code points are kept, 45 units.
+  const before = { ...OK, command: 'x', exitCode: 3, target: '\u{1F600}'.repeat(10) };
+  const coloured = one.line(before, { width: 36, color: true });
+  assert.equal(coloured, `19:00:59  ssh   ${'\u{1F600}'.repeat(10)}  \u001b[33mexit 3\u001b[0m …`);
+  assert.ok(coloured.isWellFormed());
+});
+
 test('the name column: names of 9, 10, 40, 41 and 56 characters with several projects', () => {
   const p24 = 'p'.repeat(24);
   const line = (project, target, names) => {
@@ -422,6 +458,9 @@ test('setNames gives the widths: the smallest before it is called, then the long
   assert.equal(p.line(OK), 'shop   |web1|shop/web1   |ok');
   // A name given whole counts for the name column alone, at most 40.
   p.setNames([{ name: 'shop inventory' }, { project: 'shop', target: 'web1' }]);
+  assert.equal(p.line(OK), 'shop|web1|shop/web1     |ok');
+  // A name given whole counts as it is shown, cleaned: 9 characters as given, 14 once the escape is written out.
+  p.setNames([{ name: 'ab\u001bcdefgh' }]);
   assert.equal(p.line(OK), 'shop|web1|shop/web1     |ok');
   p.setNames([{ name: 'x'.repeat(50) }]);
   assert.equal(p.line(OK), `shop|web1|shop/web1${' '.repeat(31)}|ok`);

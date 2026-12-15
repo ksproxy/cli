@@ -154,7 +154,8 @@ export function logOptionsFor(stream, env = process.env) {
   return { width, color };
 }
 
-const DEFAULT_WIDTH = 240;
+// The width of a line when the one given is no integer of at least 2, here and in src/log-format.js.
+export const DEFAULT_WIDTH = 240;
 const STATUS_AT = 8 + 1 + 4 + 1 + 10 + 1;
 const LIFECYCLE_STATUS = {
   target_opening: 'OPENING',
@@ -301,9 +302,9 @@ function saidColumns({ kind, target, text }) {
 
 // The cleaned text of every field of a log line, or null for an event that has no line. project is the project of the
 // entry, null for the default one; several says that the run has several projects. name is PROJECT/TARGET with several
-// projects, the project alone for a line that belongs to no target, and the target with one project. said reads entry
-// as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an event field plays no part
-// in it, and an entry that names the event said gives null as any other unknown event.
+// projects, the project alone for a line that belongs to no target or whose target is empty, and the target with one
+// project. said reads entry as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an
+// event field plays no part in it, and an entry that names the event said gives null as any other unknown event.
 export function logFields(entry, {
   project = null, several = false, verbose = false, said = false,
 } = {}) {
@@ -312,7 +313,7 @@ export function logFields(entry, {
   const owner = sanitizeForTerminal(project ?? PROJECT_DEFAULT);
   const target = sanitizeForTerminal(columns.target);
   let name = target;
-  if (several) name = columns.ofTarget ? `${owner}/${target}` : owner;
+  if (several) name = columns.ofTarget && target !== '' ? `${owner}/${target}` : owner;
   return {
     time: clock(entry.ts),
     date: day(entry.ts),

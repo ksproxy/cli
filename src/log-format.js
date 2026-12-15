@@ -1,5 +1,5 @@
 import {
-  clipEntry, logFields, sanitizeForTerminal, statusColor,
+  DEFAULT_WIDTH, clipEntry, logFields, sanitizeForTerminal, statusColor,
 } from './audit.js';
 import { NAME_RE } from './checks.js';
 import { PROJECT_DEFAULT } from './paths.js';
@@ -20,8 +20,6 @@ const FIXED = {
 };
 const MIN_NAME = 10;
 const MAX_NAME = 40;
-// The width of a line when the one given is no integer of at least 2, as for formatLogLine.
-const DEFAULT_WIDTH = 240;
 
 function failed(text) {
   return { error: `${FLAG}: ${text}` };
@@ -120,13 +118,17 @@ function piecesOf(parts, fields, widths, name) {
   return pieces;
 }
 
-// The line of the pieces: the spaces at the end removed, cut to max characters with an ellipsis, and with color each
-// status that stands whole before the cut in the ANSI colour that statusColor gives it.
+// The line of the pieces: the spaces at the end removed, cut to max code points with an ellipsis, so that a cut never
+// leaves half of a sign of two UTF-16 units, and with color each status that stands whole before the cut in the ANSI
+// colour that statusColor gives it. whole, the place of the cut, counts UTF-16 units, as the places of the pieces do.
 function render(pieces, max, color) {
   const plain = pieces.map((piece) => piece.text).join('').trimEnd();
-  const line = clip(plain, max);
+  const signs = [...plain];
+  const cut = signs.length > max;
+  const kept = cut ? signs.slice(0, max - 1).join('') : plain;
+  const line = cut ? `${kept}…` : plain;
   if (!color) return line;
-  const whole = line === plain ? line.length : max - 1;
+  const whole = kept.length;
   let out = '';
   let from = 0;
   let end = 0;

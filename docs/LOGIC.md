@@ -2201,7 +2201,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and turns each entry into the line of version 0.15.0 with `formatLogLine` (also exported as `formatAuditLine`), which `start`, `ksproxy log` and `ksproxy doctor` print. `src/log-format.js` builds the new lines from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, and `statusColor`, for the colour of a status. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and turns each entry into the line of version 0.15.0 with `formatLogLine` (also exported as `formatAuditLine`), which `start`, `ksproxy log` and `ksproxy doctor` print. `src/log-format.js` builds the new lines from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2, which `formatLogLine` uses too. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2281,9 +2281,9 @@ flowchart TD
     L3 --> L7["project: the project, or default for null, sanitized. target: the target sanitized"]
     L7 --> L8{"several?"}
     L8 -->|"no"| L9["name is the target"]
-    L8 -->|"yes"| L10{"the line belongs to a target?"}
+    L8 -->|"yes"| L10{"the line belongs to a target, and the target is not empty?"}
     L10 -->|"yes"| L11["name is PROJECT slash TARGET"]
-    L10 -->|"no, a list or session line"| L12["name is the project alone"]
+    L10 -->|"no: a list or session line, or a call without a target"| L12["name is the project alone"]
     L9 --> L13["OK: time from clock of ts, date from day of ts, kind, project, target, name,<br/>status, duration and command, every one a cleaned text"]
     L11 --> L13
     L12 --> L13
@@ -2347,7 +2347,7 @@ flowchart TD
     F1 -->|"no"| J1["time, then pad fills each column with spaces: kind to 4, target clipped to 10 and padded to 10,<br/>status to 8, duration to 6, then the command, one space apart"]
     J1 --> J2{"width an integer of at least 2?"}
     J2 -->|"yes"| J3["trim the end, clip to width"]
-    J2 -->|"no"| J4["trim the end, clip to 240"]
+    J2 -->|"no"| J4["trim the end, clip to DEFAULT_WIDTH, 240"]
     J3 --> J5{"color?"}
     J4 --> J5
     J5 -->|"no"| O1["OK: the plain line"]
@@ -2510,7 +2510,7 @@ flowchart TD
     M5 -->|"yes"| M6["OK: null, in every format"]
     M5 -->|"no"| M7{"format json?"}
     M7 -->|"yes"| M8["OK: jsonLine of owner and clipEntry of the entry: never cut, never coloured, no given name"]
-    M7 -->|"no"| M9["max: the width when an integer of at least 2, else DEFAULT_WIDTH 240"]
+    M7 -->|"no"| M9["max: the width when an integer of at least 2, else DEFAULT_WIDTH of src/audit.js, 240"]
     M9 --> M10["the given name: none when missing or null, else cleaned by sanitizeForTerminal"]
     M10 --> M11["OK: render of piecesOf the parts, the fields, the widths and the given name, with max and color"]
     M2 --> M12["said: continues in makeLogPrinter, said and jsonLine"]
@@ -2561,10 +2561,13 @@ flowchart TD
 ```mermaid
 flowchart TD
     R1["render of pieces, max and color"] --> R2["the texts joined, the spaces at the end removed"]
-    R2 --> R3["clip to max: when longer, max minus 1 characters and an ellipsis"]
-    R3 --> R4{"color?"}
+    R2 --> R3{"more than max code points?"}
+    R3 -->|"yes"| R3a["cut: the first max minus 1 code points kept, then an ellipsis,<br/>so a sign of two UTF-16 units, such as an emoji, is never cut in half"]
+    R3 -->|"no"| R3b["the whole text kept"]
+    R3a --> R4{"color?"}
+    R3b --> R4
     R4 -->|"no"| R5["OK: the line"]
-    R4 -->|"yes"| R6["whole: the length of the line when it was not cut, else max minus 1"]
+    R4 -->|"yes"| R6["whole: the length of the part kept in UTF-16 units, as the places of the pieces are counted"]
     R6 --> R7{"each piece: a status that statusColor gives a colour, ending at or before whole?"}
     R7 -->|"no"| R8["left as it is: a status cut off, or cut by the removal of the spaces, has no colour"]
     R7 -->|"yes"| R9["wrapped in its ANSI colour and the reset"]
