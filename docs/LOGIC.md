@@ -14150,24 +14150,27 @@ flowchart TD
 
 ## src/kinds/mongodb/script.js
 
-`FIXED_SCRIPT` is the only code `mongosh` runs for the `mongodb` kind, the same text for every call; nothing in it is built from the agent's input, the inventory or the environment. `CLIENT_ARGS` is the frozen argument array of every call: `--nodb`, `--quiet`, `--norc`, `--eval` and the script. The script reads three variables of the client's environment: `MGO_URI` (the connection string), `MGO_DB` (the database) and `MGO_DOC` (the bounded document as JSON text). It uses no `eval`, `Function`, `load` or `require`, and never prints the environment. `mongosh --eval` prints the value of the script's last expression unless it is `undefined`, so the print of the reply is a `void` expression: the reply is the whole standard output.
+`FIXED_SCRIPT` is the only code `mongosh` runs for the `mongodb` kind, the same text for every call; nothing in it is built from the agent's input, the inventory or the environment. `CLIENT_ARGS` is the frozen argument array of every call: `--nodb`, `--quiet`, `--norc`, `--eval` and the script. The script reads four variables of the client's environment: `MGO_URI` (the connection string), `MGO_DB` (the database), `MGO_DOC` (the bounded document as JSON text) and `MGO_READ`, `1` when ksproxy judged the command a read of data. A read is sent with the read preference that the driver read from the connection string (`getMongo().getReadPref()`, with its tags and its maximum staleness), as an option of `runCommand`; anything else with the read preference `primary`, named so that no preference of the string applies to it. The document is never changed for it. It uses no `eval`, `Function`, `load` or `require`, and never prints the environment. `mongosh --eval` prints the value of the script's last expression unless it is `undefined`, so the print of the reply is a `void` expression: the reply is the whole standard output.
 
 ### The steps of the fixed script
 
 ```mermaid
 flowchart TD
     S1["connect with MGO_URI, then getSiblingDB of MGO_DB"] --> S2["EJSON.parse of MGO_DOC: data, never code"]
-    S2 --> S3["runCommand of the document"]
+    S2 --> S9{"MGO_READ is 1?"}
+    S9 -->|"yes"| S10["the options: the read preference of the connection string"]
+    S9 -->|"no"| S11["the options: the read preference primary"]
+    S10 --> S3["runCommand of the document with the options"]
+    S11 --> S3
     S3 --> S4{"the reply has a cursor whose id is not 0?"}
-    S4 -->|"yes"| S5["runCommand killCursors: the collection from the cursor's ns after the first dot, the id from the reply"]
+    S4 -->|"yes"| S5["runCommand killCursors with the same options: the collection from the cursor's ns after the first dot, the id from the reply"]
     S5 --> S6["the cursor id in the reply becomes 0"]
-    S6 --> S7["stderr: more results exist, only the first batch is shown and the cursor was closed"]
+    S6 --> S7["stderr: more results exist, only the first batch is shown, and the cursor was closed when the reply lists it as killed;<br/>else, or when the killCursors throws, the cursor ends on the server by itself"]
     S4 -->|"no"| S8["stdout: EJSON.stringify of the reply, indented by 2, in a void expression"]
     S7 --> S8
     S1 -->|"any step throws"| X1["stderr: error, the codeName, else the error's name, else Error, then the message"]
     S2 -->|"throws"| X1
     S3 -->|"throws"| X1
-    S5 -->|"throws"| X1
     X1 --> X2["quit with exit code 1, no stack and no connection string"]
 ```
 
@@ -14320,7 +14323,7 @@ flowchart TD
 
 On a target without `writes`, `insert orders` warns `allow[0]: this rule never allows anything: set "writes": true on the target`. `getMore` and `renameCollection *` warn in the same way, since only the read list runs there. `* orders` does not: its sample is a command on no list that nothing names, refused without needs. `aggregate orders +key:$out` allows `aggregate orders` there, so it gets only `allow[0]: the ending +key:$out never opens anything: set "writes": true on the target`.
 
-### perform: performMongo and runRefusal
+### perform: performMongo, isRead and runRefusal
 
 ```mermaid
 flowchart TD
@@ -14328,9 +14331,10 @@ flowchart TD
     P2 --> P3["judgeCommand of that copy again: a throw ends the call as call failed"]
     P3 --> Q1["runRefusal of the judged copy, the target and the rule of the decision"]
     Q1 -->|"a refusal"| Q2["throw it: the call fails and the client never starts"]
-    Q1 -->|"none"| P4["boundCommand of that same copy with the call's time limit"]
+    Q1 -->|"none"| P10["isRead of the judged copy: a command of DATA_READS, the one inside explain, without $out or $merge"]
+    P10 --> P4["boundCommand of that same copy with the call's time limit"]
     P4 --> P5["runClient: the recorded program, CLIENT_ARGS, no words, homeInWorkFolder true"]
-    P5 --> P6["the child's environment: PATH, LANG, LC_ALL, TMPDIR, MGO_URI by clientUri, MGO_DB, MGO_DOC, and HOME the call's working folder"]
+    P5 --> P6["the child's environment: PATH, LANG, LC_ALL, TMPDIR, MGO_URI by clientUri, MGO_DB, MGO_DOC, MGO_READ 1 for a read, and HOME the call's working folder"]
     P6 --> P7{"the opened entry has a tunnel?"}
     P7 -->|"no"| P8["OK: the result of runClient as it is, nothing hidden here"]
     P7 -->|"yes"| P9["OK: the result with tunnelHidden replaced by hidden in stdout and stderr"]

@@ -459,15 +459,26 @@ test('passwordParts: the password of the connection string and of every option n
 
 // Runs the fixed script with stand-ins for what mongosh gives it, as data: no client and no database. The streams'
 // write returns true, as Node's does. last is the value of the script, which mongosh --eval would print.
-function runScript({ reply, error, doc = '{"find":"orders"}' } = {}) {
+// READ_PREF stands for the read preference that the driver read from the connection string. killed is the reply of a
+// killCursors: by default it lists the cursor as killed.
+const READ_PREF = { mode: 'secondaryPreferred', tags: [{ dc: 'east' }], maxStalenessSeconds: 120 };
+function runScript({
+  reply, error, doc = '{"find":"orders"}', read, killed,
+} = {}) {
   const seen = {
-    uri: [], database: [], commands: [], out: '', err: '', quit: [],
+    uri: [], database: [], commands: [], options: [], out: '', err: '', quit: [],
   };
   const database = {
-    runCommand(command) {
+    runCommand(command, options) {
       seen.commands.push(command);
+      seen.options.push(options);
       if (error !== undefined && seen.commands.length === 1) throw error;
-      return seen.commands.length === 1 ? reply : { ok: 1 };
+      if (seen.commands.length === 1) return reply;
+      if (killed instanceof Error) throw killed;
+      return killed ?? { cursorsKilled: command.cursors, ok: 1 };
+    },
+    getMongo() {
+      return { getReadPref: () => READ_PREF };
     },
   };
   seen.last = vm.runInNewContext(FIXED_SCRIPT, {
@@ -477,7 +488,9 @@ function runScript({ reply, error, doc = '{"find":"orders"}' } = {}) {
     },
     EJSON: { parse: (text) => ({ parsed: JSON.parse(text) }), stringify: (value, replacer, space) => JSON.stringify(value, replacer, space) },
     process: {
-      env: { MGO_URI: 'mongodb://h/', MGO_DB: 'shop', MGO_DOC: doc },
+      env: {
+        MGO_URI: 'mongodb://h/', MGO_DB: 'shop', MGO_DOC: doc, ...(read === undefined ? {} : { MGO_READ: read }),
+      },
       stdout: { write(text) { seen.out += text; return true; } },
       stderr: { write(text) { seen.err += text; return true; } },
     },
@@ -515,6 +528,33 @@ test('the fixed script: connects, parses, runs, closes an open cursor, prints; a
   assert.deepEqual([failed.out, failed.err, failed.quit], ['', 'error: Unauthorized: not authorized on shop\n', [1]]);
   assert.equal(runScript({ error: new TypeError('bad') }).err, 'error: TypeError: bad\n');
   assert.equal(runScript({ error: { message: 'odd' } }).err, 'error: Error: odd\n');
+});
+
+test('F14: the fixed script sends a read, and its killCursors, by the read preference of the connection string', () => {
+  const read = runScript({ reply: { cursor: { firstBatch: [{ a: 1 }], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1' });
+  assert.equal(read.options.length, 2);
+  for (const options of read.options) {
+    assert.deepEqual(Object.keys(options), ['readPreference']);
+    assert.equal(options.readPreference, READ_PREF, "the driver's own read preference, with its tags and staleness");
+  }
+  assert.deepEqual(read.commands[0], { parsed: { find: 'orders' } }, 'the document is not rewritten');
+  assert.equal(read.err, 'more results exist: only the first batch is shown and the cursor was closed\n');
+  // Another server of the set may answer the killCursors: the cursor is then not found there and ends on its own.
+  const elsewhere = runScript({
+    reply: { cursor: { firstBatch: [], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1', killed: { cursorsKilled: [], cursorsNotFound: [5], ok: 1 },
+  });
+  assert.equal(elsewhere.err, 'more results exist: only the first batch is shown; the cursor ends on the server by itself\n');
+  assert.equal(JSON.parse(elsewhere.out).cursor.id, 0);
+  for (const value of [undefined, '', '0', 'true']) {
+    const { options } = runScript({ reply: { ok: 1 }, read: value });
+    assert.deepEqual(JSON.parse(JSON.stringify(options)), [{ readPreference: 'primary' }], `MGO_READ ${value}: the primary, named`);
+  }
+  // A close that fails, or a reply without cursorsKilled, keeps the reply: the cursor ends on the server by itself.
+  for (const killed of [new Error('no server'), { ok: 1 }]) {
+    const kept = runScript({ reply: { cursor: { firstBatch: [{ a: 1 }], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1', killed });
+    assert.deepEqual([JSON.parse(kept.out).cursor.firstBatch, kept.quit], [[{ a: 1 }], []]);
+    assert.equal(kept.err, 'more results exist: only the first batch is shown; the cursor ends on the server by itself\n');
+  }
 });
 
 test('the fixed script is short, fixed and holds no way to run other code', () => {
@@ -602,6 +642,39 @@ test('the tool is listed when the inventory holds a mongodb target, and AGENT.md
   assert.ok(text.includes('### mongodb target `orders`'));
 });
 
+test('F14: only a read of data goes by the read preference; a write, $out, $merge, a question about one server and every other command go to the primary', async () => {
+  const dir = tempDir('ks-mgo-rp-');
+  const client = fakeClient(dir);
+  const env = { PATH: process.env.PATH, HOME: path.join(dir, 'home'), KSPROXY_STATE_DIR: path.join(dir, 'st') };
+  const recorded = { ...target({ allow: ['...'], writes: true }), program: client.program };
+  const cases = [
+    [{ find: 'orders' }, '1'],
+    [{ explain: { find: 'orders' } }, '1'],
+    [{ distinct: 'orders', key: 'a' }, '1'],
+    [{ listIndexes: 'orders' }, '1'],
+    [{ dbStats: 1 }, '1'],
+    [{ serverStatus: 1 }, undefined],
+    [{ ping: 1 }, undefined],
+    [{ explain: { hello: 1 } }, undefined],
+    [{ aggregate: 'orders', pipeline: [{ $match: {} }] }, '1'],
+    [{ aggregate: 'orders', pipeline: [{ $out: 'copy' }] }, undefined],
+    [{ explain: { aggregate: 'orders', pipeline: [{ $merge: { into: 'copy' } }] } }, undefined],
+    [{ insert: 'orders', documents: [{ a: 1 }] }, undefined],
+    [{ Find: 'orders' }, undefined],
+    [{ getMore: 1, collection: 'orders' }, undefined],
+  ];
+  for (const [command] of cases) {
+    const decision = mongodb.decide({ ...recorded, allow: ['...', '... +key:$out +key:$merge', 'Find orders', 'getMore'] }, { command });
+    assert.equal(decision.allowed, true, JSON.stringify([command, decision]));
+    await mongodb.perform({ ...recorded, allow: ['...', '... +key:$out +key:$merge', 'Find orders', 'getMore'] }, decision, {
+      env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command },
+    });
+  }
+  const lines = client.lines();
+  assert.deepEqual(lines.map((line) => line.read), cases.map(([, read]) => read));
+  for (const line of lines) assert.ok(!line.doc.includes('readPreference'), 'the document never carries it');
+});
+
 test('perform: the argument array is byte-identical for every input, and everything else travels in the environment', async () => {
   const dir = tempDir('ks-mgo-p-');
   const client = fakeClient(dir);
@@ -632,12 +705,13 @@ test('perform: the argument array is byte-identical for every input, and everyth
     assert.equal(line.db, 'shop');
     assert.ok(line.names.includes('MGO_DOC'));
     assert.ok(!line.names.includes(URI_VAR), 'the variable of start does not reach the client');
-    assert.ok(line.names.every((name) => ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'MGO_URI', 'MGO_DB', 'MGO_DOC', 'FAKE_MONGOSH_LOG', 'FAKE_MONGOSH_MODE_FILE', 'PWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING', 'OLDPWD', 'NODE_V8_COVERAGE'].includes(name)), line.names.join(','));
+    assert.ok(line.names.every((name) => ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'MGO_URI', 'MGO_DB', 'MGO_DOC', 'MGO_READ', 'FAKE_MONGOSH_LOG', 'FAKE_MONGOSH_MODE_FILE', 'PWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING', 'OLDPWD', 'NODE_V8_COVERAGE'].includes(name)), line.names.join(','));
     assert.ok(!line.argv.some((arg) => arg.includes(PASSWORD)), 'no secret in the arguments');
     assert.equal(results[i].exitCode, 0);
     assert.deepEqual(JSON.parse(results[i].stdout).received, JSON.parse(line.doc), 'the document comes back unchanged from the client');
   }
   assert.equal(new Set(lines.map((line) => JSON.stringify(line.argv))).size, 1);
+  assert.deepEqual(lines.map((line) => line.read), ['1', '1', '1', '1', '1'], 'F14: each read goes by the read preference');
   assert.deepEqual(JSON.parse(lines[0].doc), {
     find: 'orders', filter: { note: "'; process.exit(1); //" }, limit: 100, batchSize: 100, singleBatch: true, maxTimeMS: 29000,
   });
