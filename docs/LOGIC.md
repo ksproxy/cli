@@ -75,6 +75,7 @@ How to read the diagrams:
 - [src/interactive/keys.js](#srcinteractivekeysjs)
 - [src/interactive/screen.js](#srcinteractivescreenjs)
 - [src/interactive/terminals.js](#srcinteractiveterminalsjs)
+- [src/interactive/data.js](#srcinteractivedatajs)
 - [src/text.js](#srctextjs)
 - [src/token.js](#srctokenjs)
 - [src/tools.js](#srctoolsjs)
@@ -11227,6 +11228,298 @@ So a stop of one start ends its open question and its block of hidden questions,
 | while an aside runs, at no question: normal input | the terminal sends SIGINT to the process: `onSignal` of the screen, and the caller gives it to what runs aside |
 | at the wait for Enter, in raw mode | the screen reads the byte: `onSignal('SIGINT')` too |
 | on the full screen, in raw mode | the key `ctrl-c` of `readKeys` |
+
+## src/interactive/data.js
+
+The data of `ksproxy --interactive`: what its screens show, never text. `readProjects(env, last)` gives the projects and their targets, `sessionView(env, project, options)` whether a session runs, in which word, and the state of its targets, and `followLogs(projects, onEntry, options)` the entries of the logs, read once and then followed. The comment at the top of the file gives the shape of each result, for the views and the main loop. The main loop asks `readProjects` and `sessionView` every 2 seconds, and gives the result of the call before as `last`, so that only what changed is read again.
+
+No function here starts a program. Whether a process lives is asked with signal 0 (`pidAlive` of `src/session.js`), never with `isLive`, which may run `ps`; the control socket of a start is asked with one empty line, which is no request; nothing runs `ssh -O check`. Every value of a file is untrusted, the session file and the log too: a value of the wrong type is passed over, a text that is kept is clipped, the targets of a session file are at most `MAX_TARGETS`, and a file that this module opens itself is opened without waiting (`O_NONBLOCK`, or `readLimitedFile` of `src/trust.js`), so a named pipe in the place of a file never blocks it; the follower of `src/start.js` opens a log only after stat says it is a regular file. The file imports `rotatedLogs` of `src/audit.js`, `NAME_RE` and `isObject` of `src/checks.js`, `loadInventory` and `tunnelRoute` of `src/inventory.js`, `src/kinds/index.js`, `MAX_JSON_DEPTH` and `tooDeep` of `src/kinds/shared.js`, `isCall` and `selectionOf` of `src/log-read.js`, `src/paths.js`, `projectNames` of `src/projects.js`, `SESSION_FILE` and `pidAlive` of `src/session.js`, `startFollower` of `src/start.js`, `clip` of `src/text.js` and `readLimitedFile` of `src/trust.js`. None of them imports this file.
+
+| Limit | Value | What |
+| --- | --- | --- |
+| `MAX_TARGETS` | 1000 | the targets kept of one session file, and the raw entries kept of one inventory file that is not valid |
+| `KEPT_ENTRIES` | 2000 | the entries of the log kept for each project: a busy project never pushes out the lines of a quiet one |
+| `CONTROL_WAIT_MS` | 1000 ms | how long the control socket may take to answer |
+| `FOLLOW_MS` | 500 ms | how often a followed log is read again |
+| reason of a target | 120 characters | a message of a log line or the reason of a record, clipped |
+| name, ts and `startedAt` | 64 characters | a raw name, the ts of the last call and the start of a session, clipped |
+| `MAX_JSON_DEPTH` | 64 levels | rules deeper than that are `TOO_DEEP`, never made into text |
+
+`WORDS` holds the words of a session: `running here`, `running elsewhere`, `running, takes no requests`, `closing`, `opening elsewhere` and `stopped`.
+
+### readProjects and readProject
+
+```mermaid
+flowchart TD
+    P1["readProjects of env and last, null at first"] --> P2["projectNames of src/projects.js: the default when inventory.json exists, then each projects/NAME.json, and problem"]
+    P2 --> P3["readProject of each name, with the Project of that name in last"]
+    P3 --> P4{"last given, the same problem, as many Projects, and each one the same object?"}
+    P4 -->|"yes"| P5["OK: last itself, so the caller sees with === that nothing changed"]
+    P4 -->|"no"| P6["OK: projects and problem"]
+    R1["readProject of env, name and previous"] --> R2["statOf the inventory file, then stampOf: its device, inode, size and times, or null"]
+    R2 --> R3{"a stamp, and previous has the same one?"}
+    R3 -->|"yes"| R4["OK: previous, the file is not read again"]
+    R3 -->|"no"| R5["loadInventory of src/inventory.js, with the init command of the project"]
+    R5 --> R6{"it threw?"}
+    R6 -->|"yes"| R7["error: its message, the text that ksproxy list prints after project NAME and a colon<br/>targets: rawTargets of the file"]
+    R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null and tunnelOf"]
+```
+
+A file that cannot be read, is not JSON or is not a valid inventory stands in the list with its error, as in `ksproxy list`. A file that is JSON but not valid also gives its entries as they are (`raw`), so that a screen can name them; they are never validated, and `target` is null.
+
+### rawTargets and tunnelOf
+
+```mermaid
+flowchart TD
+    W1["rawTargets of a file that loadInventory refused"] --> W2{"readLimitedFile and JSON.parse give a value?"}
+    W2 -->|"no: missing, not a regular file, over 4 MiB, not JSON"| W3["none"]
+    W2 -->|"yes"| W4{"an object, and the key of the kind holds a list?"}
+    W4 -->|"no"| W5["none of that kind"]
+    W4 -->|"yes"| W6["the objects among the first MAX_TARGETS items of the list"]
+    W6 --> W7["each as it is in raw, target null, tunnel null, and name: a text clipped to 64, else null"]
+    W7 --> W8["at most MAX_TARGETS over all kinds"]
+    T1["tunnelOf of an inventory, a kind and a target"] --> T2["tunnelRoute of src/inventory.js"]
+    T2 --> T3{"a route?"}
+    T3 -->|"no"| T4["null"]
+    T3 -->|"yes"| T5["host, the first server, and jumps, the number of jumps: never the ssh commands of the jumps"]
+```
+
+### readLines, readBack, statOf and stampOf
+
+```mermaid
+flowchart TD
+    L1["readLines of a file and the byte from"] --> L2{"open read-only and without waiting succeeds?"}
+    L2 -->|"no"| L3["null"]
+    L2 -->|"yes"| L4{"fstat says a regular file?"}
+    L4 -->|"no: a folder or a named pipe, never waited on"| L3
+    L4 -->|"yes"| L5["read from the byte from up to the size that fstat gave, nothing when the file is shorter"]
+    L5 --> L6["keep up to the last newline: a line that is still being written is read the next time"]
+    L6 --> L7["each line that JSON.parse makes into an object is an entry: an empty or broken line, a number, a list or a text is not"]
+    L7 --> L8["OK: dev, ino, size, end, the byte after the last whole line, and the entries. The file is closed in every case"]
+    B1["readBack of a file and enough"] --> B2["readLines of the current file from its start, no entries when null"]
+    B2 --> B3{"enough of the entries so far, or no older file left?"}
+    B3 -->|"no"| B4["readLines of the next older file, newest first by rotatedLogs of src/audit.js, put before them: none when null"]
+    B4 --> B3
+    B3 -->|"yes"| B5["OK: current, what readLines gave for the current file, and the entries in the order written"]
+    S1["statOf of a file"] --> S2["fs.statSync, which follows a link, or null when it throws"]
+    S3["stampOf of a stat"] --> S4["device, inode, size, mtime and ctime as one text"]
+```
+
+### feed, targetLine, freshTally and timeOf
+
+The tally is what the log says since its last `session_start`: `marker`, the last of OPENING (`target_opening`), READY (`session_start`), CLOSING (`session_closing`) and CLOSED (`session_end`); the calls and the ts of the last; and the lines of each target. A `call_start` is no call: its call is counted once, by the entry that ends it, as `lastCallSummary` counts. A `target_warn` changes no state: a reconnect whose open gave a WARN in place of UP is told by the session file (see `stateOf`).
+
+```mermaid
+flowchart TD
+    F1["feed of the tally and one entry, in the order of the log"] --> F2{"event session_start?"}
+    F2 -->|"yes"| F3["freshTally: marker null, no calls, no last call, no lines of targets"]
+    F2 -->|"no"| F4{"event target_opening, session_start, session_closing or session_end?"}
+    F3 --> F4
+    F4 -->|"yes"| F5["marker: that event"]
+    F4 -->|"no"| F6{"isCall: event missing or call?"}
+    F5 --> F6
+    F6 -->|"yes"| F7["one call more. lastCall: its ts when a text, clipped to 64, else null"]
+    F6 -->|"no"| F8{"event target_down, target_recovered, target_up, target_skipped or target_reconnect,<br/>with a text kind and a text target?"}
+    F7 --> F8
+    F8 -->|"no"| F9["nothing more"]
+    F8 -->|"yes"| G1["targetLine with its state: down, up, up, skipped or connecting"]
+    G1 --> G2["the key: the label of the kind and the name. seen: the state, and for target_down and target_skipped the message as reason, clipped to 120"]
+    G2 --> G3{"target_reconnect?"}
+    G3 -->|"yes"| G4["last: seen, reconnectAt: timeOf the line, after: null"]
+    G3 -->|"no"| G5["last: seen, reconnectAt as before or null, after: seen when there was a reconnect, else null"]
+    G4 --> G6["a new object each time: a copy of the map keeps a tally as it was"]
+    G5 --> G6
+    T1["timeOf of an entry"] --> T2{"ts is a text?"}
+    T2 -->|"yes"| T3["Date.parse of it, NaN for a text that is no time"]
+    T2 -->|"no"| T4["NaN: a value of another type is never parsed, as a deep list could overflow the stack"]
+```
+
+### fullScan and scanLog
+
+```mermaid
+flowchart TD
+    C1["fullScan of the log file"] --> C2["readBack until the entries hold a session_start, or of all files: also when that line is in an older file"]
+    C2 --> C3["feed each entry into a freshTally, in order"]
+    C3 --> C4["OK: dev, ino and offset of the current file, the byte after its last whole line, or null, null and 0 without one. And the tally"]
+    N1["scanLog of the log file and previous, what the last View read"] --> N2{"previous?"}
+    N2 -->|"no"| C1
+    N2 -->|"yes"| N3["readLines of the file from the offset of previous"]
+    N3 --> N4{"no file now and none then?"}
+    N4 -->|"yes"| N5["OK: previous, nothing to read"]
+    N4 -->|"no"| N6{"a file of the same device and inode, not shorter than the offset?"}
+    N6 -->|"no: renamed at its limit, new, cut short or taken away"| C1
+    N6 -->|"yes"| N7["a copy of the tally of previous, with a copy of its map of targets"]
+    N7 --> N8["feed each new entry into the copy: previous never changes, so a View asked twice with one last counts nothing twice"]
+    N8 --> N9["OK: the new offset, and the copy"]
+```
+
+### sessionFile and subjectsOf
+
+```mermaid
+flowchart TD
+    E1["sessionFile of the project and previous"] --> E2{"statOf session.json says a regular file?"}
+    E2 -->|"no"| E3["null: no session file"]
+    E2 -->|"yes"| E4{"previous has the same stampOf?"}
+    E4 -->|"yes"| E5["OK: previous, not read again"]
+    E4 -->|"no"| E6{"readLimitedFile and JSON.parse give an object?"}
+    E6 -->|"no: over 4 MiB, not JSON, a list or a number"| E3
+    E6 -->|"yes"| E7["OK: stamp, mtime, pid and startedAt as they are, and subjectsOf the object"]
+    J1["subjectsOf: each record of targets, when targets is a list"] --> J2{"goodRecord: an object of a kind that kindByKey knows, with a text name that passes NAME_RE?"}
+    J2 -->|"no"| J3["left out"]
+    J2 -->|"yes"| J4["kept by kind and name, the first of a pair"]
+    J4 --> J5["selectionOf of src/log-read.js, none when null: each selected target in its order, its record, or skipped without one"]
+    J5 --> J6["then each record that the selection does not name, in its order"]
+    J6 --> J7["the first MAX_TARGETS by subjectOf, and more: the number of the others"]
+```
+
+So a session file with values of the wrong type, names that break the rule or 10,000 targets gives at most `MAX_TARGETS` targets, and is read again only when its stamp changed.
+
+### subjectOf, fileState, goodRecord and rulesOf
+
+```mermaid
+flowchart TD
+    O1["subjectOf of a record, or of a selected target without one"] --> O2["key: the label of its kind and its name, as the log names the target"]
+    O2 --> O3{"a record?"}
+    O3 -->|"no"| O4["state skipped, reason null, rules null"]
+    O3 -->|"yes"| O5["state: fileState of its state. reason: a text clipped to 120, else null. rules: rulesOf the record"]
+    Q1["fileState of a value"] --> Q2{"up or connecting?"}
+    Q2 -->|"yes"| Q3["as it is"]
+    Q2 -->|"no"| Q4["down: also auth or fail of a cluster at its open, or a value of another type"]
+    U1["rulesOf a target or a record"] --> U2["allow, null when missing, and block, null when missing, empty or no list, as start records an empty block by leaving it out"]
+    U2 --> U3{"tooDeep of src/kinds/shared.js: more than MAX_JSON_DEPTH levels?"}
+    U3 -->|"yes"| U4["TOO_DEEP: JSON.stringify would overflow the stack, and no valid file is so deep"]
+    U3 -->|"no"| U5["JSON.stringify of both"]
+    Y1["goodRecord of a record"] --> Y2["an object, kindByKey knows its kind, its name is a text that passes NAME_RE"]
+```
+
+### stateOf and targetsOf
+
+The state of a target: `session.json` gives the state at the last open, and the lines after the last `session_start` change it, also when that line is in an older log file. A reconnect writes its `target_reconnect` line, then the session file with the state connecting, then, once the open ended, the file again with the new record, or without it when the open failed. So after a `target_reconnect` the file counts again once it is newer than that line.
+
+```mermaid
+flowchart TD
+    A1["stateOf of a target of the file, the tally and the mtime of the file"] --> A2{"lines of the target since the last session_start?"}
+    A2 -->|"no"| A3["the state and reason of the file"]
+    A2 -->|"yes"| A4{"one of them a target_reconnect?"}
+    A4 -->|"no"| A5["the state and reason of the last line"]
+    A4 -->|"yes"| A6{"the file newer than the last reconnect?"}
+    A6 -->|"yes: the file counts again"| A7{"a line after the reconnect?"}
+    A7 -->|"yes"| A8["the last line after the reconnect"]
+    A7 -->|"no"| A3
+    A6 -->|"no, or the reconnect has no time"| A9{"a line after the reconnect?"}
+    A9 -->|"yes"| A8
+    A9 -->|"no"| A10["connecting"]
+    K1["targetsOf of the session file, the tally and the Project"] --> K2["the valid targets of the inventory file by kind and name"]
+    K2 --> K3["each subject: kind, name, stateOf, and otherRules"]
+    K3 --> K4{"a record, a valid target of that kind and name in the file, and their rulesOf differ?"}
+    K4 -->|"yes"| K5["otherRules true: the running session has other rules than the file"]
+    K4 -->|"no: also a skipped target, one the file does not have, or a file that is not valid"| K6["otherRules false"]
+```
+
+### controlAnswers
+
+```mermaid
+flowchart TD
+    X1["controlAnswers of the project and waitMs"] --> X2{"controlSocketPath of src/paths.js throws: a path too long for a socket?"}
+    X2 -->|"yes"| X3["false: no start can listen there"]
+    X2 -->|"no"| X4["connect to the socket, and a timer of waitMs"]
+    X4 --> X5{"what comes first?"}
+    X5 -->|"connect"| X6["write one empty line: no request. The server answers that it could not read it, and does nothing"]
+    X6 --> X5
+    X5 -->|"data"| X7["true: it answers"]
+    X5 -->|"close, after an error such as nothing listening"| X8["false"]
+    X5 -->|"the timer"| X8
+    X7 --> X9["the timer cleared and the connection destroyed: nothing is left"]
+    X8 --> X9
+```
+
+The control socket answers only `{ "reconnect": NAME }` (`src/control.js`). The empty line shows that the event loop of the start answers, which a connect alone does not: the system accepts a connection for a start that hangs. The handle of the start is never called, nothing is logged, and the connection takes one of the 8 places of the server for a moment.
+
+### wordOf and sessionView
+
+```mermaid
+flowchart TD
+    V1["sessionView of env, a Project, here, last and waitMs"] --> V2["the cache of last: scanLog of logs/audit.log and sessionFile of the project"]
+    V2 --> V3{"a session file, pidAlive of its pid by signal 0, and a marker other than CLOSED?"}
+    V3 -->|"yes"| V4["it runs"]
+    V3 -->|"no: no file, no such process, or a file left over after CLOSED"| V5["it does not run"]
+    V4 --> W1
+    V5 --> W1
+    W1{"wordOf: the project is in here?"} -->|"yes"| W2["running here"]
+    W1 -->|"no"| W3{"it runs?"}
+    W3 -->|"yes"| W4{"marker CLOSING?"}
+    W4 -->|"yes"| W5["closing"]
+    W4 -->|"no"| W6{"controlAnswers?"}
+    W6 -->|"yes"| W7["running elsewhere"]
+    W6 -->|"no"| W8["running, takes no requests"]
+    W3 -->|"no"| W9{"a session file?"}
+    W9 -->|"yes: a session that died and left its files"| W10["stopped"]
+    W9 -->|"no"| W11{"marker?"}
+    W11 -->|"OPENING: a start that has no READY yet"| W12["opening elsewhere"]
+    W11 -->|"CLOSING: its file is removed, CLOSED is not written yet"| W5
+    W11 -->|"READY, CLOSED or none"| W10
+```
+
+```mermaid
+flowchart TD
+    Y1["sessionView after wordOf"] --> Y2{"it runs?"}
+    Y2 -->|"yes"| Y3["pid of the file, startedAt when a text clipped to 64, targets: targetsOf, moreTargets: more of the file"]
+    Y2 -->|"no"| Y4["pid null, startedAt null, no targets, moreTargets 0"]
+    Y3 --> Y5["calls and lastCall of the tally, whatever the word"]
+    Y4 --> Y5
+    Y5 --> Y6["the View, and in a WeakMap what it read, for the next call that gives it as last"]
+```
+
+| Word | When |
+| --- | --- |
+| `running here` | the caller says that the project runs in this screen |
+| `running elsewhere` | the session file is there, its process lives, and its control socket answers |
+| `running, takes no requests` | the process lives, and the socket does not answer within `waitMs`, is not there, or its path is too long |
+| `closing` | after a `CLOSING` line, while the process lives, or once the file is removed and before `CLOSED` |
+| `opening elsewhere` | no session file, and an `OPENING` line after the last `READY`, `CLOSING` or `CLOSED` |
+| `stopped` | anything else: also a session file whose process is gone, or that is left over after `CLOSED` |
+
+Known limits: a start that was killed while it opened leaves `opening elsewhere` until the next start of the project, as nothing it writes before READY has a pid; the main loop asks before such a start. A pid that another process took after a killed start looks alive: without `ps` its start time is not checked, and the control socket then does not answer, so the word is `running, takes no requests`.
+
+### followLogs, firstRead and keep
+
+```mermaid
+flowchart TD
+    H1["followLogs of the Projects, onEntry and intervalMs"] --> H2["add of each Project"]
+    H2 --> H3{"stopped, or its name followed already?"}
+    H3 -->|"yes"| H4["nothing"]
+    H3 -->|"no"| H5["firstRead of its logFile, each entry kept by keep in a new list"]
+    H5 --> H6["startFollower of src/start.js from end, every intervalMs, with no size limit: it never renames a log"]
+    H6 --> H7{"a line parses to an object?"}
+    H7 -->|"no: a number, a text, a list or null"| H8["dropped"]
+    H7 -->|"yes"| H9["keep, then onEntry of the Item. An error of onEntry is dropped by startFollower"]
+    H10["stop"] --> H11["stopped. Each follower stopped: its timer cleared, a last read, and its files closed"]
+    H12["of a name"] --> H13["a copy of the list of that project, none when it is not followed"]
+    H14["all"] --> H15["the Items of every list, sorted by time. A tie keeps the order of the lists"]
+```
+
+```mermaid
+flowchart TD
+    I1["firstRead of a log file"] --> I2["readBack until KEPT_ENTRIES entries were read, or of all files"]
+    I2 --> I3["the callId of every call among them, event missing or call"]
+    I3 --> I4["drop each call_start whose callId is among them: its call ended, as ksproxy log shows it"]
+    I4 --> I5["OK: the last KEPT_ENTRIES, and end: the byte after the last whole line of the current file, 0 without one"]
+    K1["keep of a list, the project and an entry"] --> K2{"isCall with a text callId?"}
+    K2 -->|"yes"| K3{"a call_start of that callId in the list?"}
+    K3 -->|"yes"| K4["it goes: its call ended"]
+    K2 -->|"no"| K5{"timeOf the entry is a number?"}
+    K3 -->|"no"| K5
+    K4 --> K5
+    K5 -->|"yes"| K6["that time"]
+    K5 -->|"no"| K7{"an Item before it in the list?"}
+    K7 -->|"yes"| K8["the time of that Item"]
+    K7 -->|"no"| K9["0"]
+    K6 --> K10["the Item, project, entry and time, at the end of the list. The oldest goes past KEPT_ENTRIES"]
+    K8 --> K10
+    K9 --> K10
+```
+
+The first read stops at the size that the current file had: the follower starts at the byte after its last whole line, so no line is given twice and a line that was still being written is read whole by the follower. A log that another process renames while it is followed is read again from the start of the new file; the lines written to the old one in the last half second before the rename can be missing on the screen. They are in the file.
 
 ## src/text.js
 
