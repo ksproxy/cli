@@ -3550,7 +3550,10 @@ A message that is not sent is not written in pieces and is not kept: the caller 
 
 ```mermaid
 flowchart TD
-    A1["askControl of socket, name, onMessage"] --> A2["connect, and once connected write the request line: the JSON of reconnect and the name, a newline"]
+    A1["askControl of socket, name, onMessage and signal, which only the interactive screen gives"] --> AS{"signal aborted already?"}
+    AS -->|"yes"| AT["gone aborted: nothing connects"]
+    AS -->|"no"| A2["connect, and once connected write the request line: the JSON of reconnect and the name, a newline"]
+    A2 -->|"the abort of signal, at any time before the end"| AT2["gone aborted: destroy the connection at once, the start sees it close"]
     A2 --> A3["read: each whole line is checked by answerOf"]
     A3 --> A4{"the line over 16384 bytes with its newline, or not one of the five shapes?"}
     A4 -->|"yes"| A5["gone closed: destroy the connection"]
@@ -3568,7 +3571,7 @@ flowchart TD
     O2 -->|"no"| O4["null"]
 ```
 
-`askControl` has no time limit of its own, because a reconnect can wait for a login. An error of a connection, on either side, goes to `ignore`, which does nothing, as a close always follows it; the close decides: `refused` before the connection was made (nothing listens, or an old file is left), `closed` after. The caller's `onMessage` is called from the socket's event, so it must not throw.
+`askControl` has no time limit of its own, because a reconnect can wait for a login. A command of the terminal ends with its process; the interactive screen runs its reconnects inside its own process, so it gives `signal` and aborts it at a Ctrl-C: a start that waits without limit, as for a passphrase typed in its own terminal, then keeps no connection of the screen open, and the screen can end. The listener of the abort goes at the end of every request. An error of a connection, on either side, goes to `ignore`, which does nothing, as a close always follows it; the close decides: `refused` before the connection was made (nothing listens, or an old file is left), `closed` after. The caller's `onMessage` is called from the socket's event, so it must not throw.
 
 ## src/doctor-folder.js
 
@@ -8239,10 +8242,10 @@ flowchart TD
     L2 --> L3{"the folder can be read?"}
     L3 -->|"no"| L4["no project names"]
     L3 -->|"yes"| L5["keep the entries that are folders themselves, a link to a folder is not one and is never followed,<br/>whose names match PROJECT_RE and are not default, PROJECT_DEFAULT, sorted"]
-    L0["liveSessions of the environment: projectFolders of it"] --> L6["the default first, then each name in order"]
+    L0["liveSessions of the environment and live: projectFolders of it"] --> L6["the default first, then each name in order"]
     L4 --> L6
     L5 --> L6
-    L6 --> L7["next: withProject and that project, liveSession of its session folder"]
+    L6 --> L7["next: withProject and that project, liveSession of its session folder with live,<br/>isLive when not given, signal 0 alone for a reconnect of the interactive screen"]
     L7 --> L8{"live, and its targets are a list?"}
     L8 -->|"yes"| L9["add the project, the session and its environment"]
     L8 -->|"no"| L10["skip it"]
@@ -8372,13 +8375,13 @@ The real text is `port N is also used by project NAME; give each project its own
 
 ## src/reconnect-cli.js
 
-Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts. The interactive screen runs it too, through `runReconnect` of `src/interactive/actions.js`, with `quietLogin` true for a project that runs in the screen: that start says the address of its login on the same terminal, before its paste question, so the three lines of the login would only come twice, the second time in the middle of that question.
+Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts. The interactive screen runs it too, through `runReconnect` of `src/interactive/actions.js`, with `live`, a check of signal 0 alone, so that the screen, which runs sessions inside it, never stands still for `ps`, and with `signal`, which a Ctrl-C aborts, so that no connection of the screen stays open to a start that waits; and with `quietLogin` true for a project that runs in the screen: that start says the address of its login on the same terminal, before its paste question, so the three lines of the login would only come twice, the second time in the middle of that question.
 
 ### selects and findSession
 
 ```mermaid
 flowchart TD
-    F1["findSession of project, named, name and env"] --> F2["liveSessions of env: the default first, then each project by name"]
+    F1["findSession of project, named, name, env and live"] --> F2["liveSessions of env and live: the default first, then each project by name,<br/>live by isLive, which may run ps, unless the interactive screen gives signal 0 alone"]
     F2 --> F3{"named?"}
     F3 -->|"yes"| F4["the pool is the live sessions of that project"]
     F3 -->|"no"| F5["the pool is every live session"]
@@ -8402,14 +8405,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["reconnectCommand of taken, env, ctx and the host options"] --> C2{"exactly one word left after takeProject, and it matches NAME_RE?"}
+    C1["reconnectCommand of taken, env, ctx and the host options: openBrowser, and quietLogin, live and signal of the interactive screen"] --> C2{"exactly one word left after takeProject, and it matches NAME_RE?"}
     C2 -->|"no"| C3["usage error, 2: RECONNECT_USAGE and then the usage of ksproxy, nothing is sent"]
-    C2 -->|"yes"| C4["findSession of the project, named and the word"]
+    C2 -->|"yes"| C4["findSession of the project, named, the word and live"]
     C4 --> C5{"a problem?"}
     C5 -->|"yes"| C6["ERROR: the problem text on stderr, 1, nothing is sent"]
     C5 -->|"no"| C8{"controlSocketPath of the environment of that session: is the path too long?"}
     C8 -->|"yes"| C9["ERROR: NO_REQUESTS on stderr, 1"]
-    C8 -->|"no"| C10["askControl of the socket and the name, which sends one request line"]
+    C8 -->|"no"| C10["askControl of the socket, the name and signal, which sends one request line"]
     C10 --> C11{"each message of the answer"}
     C11 -->|"line"| C12["print the text on stdout with each control character written out"]
     C11 -->|"error"| C13["print the text on stderr with each control character written out"]
@@ -8421,6 +8424,7 @@ flowchart TD
     C16 -->|"the end message, 0 or 1"| C17["OK: that number is the exit code"]
     C16 -->|"nothing listens on the socket"| C18["ERROR: NO_REQUESTS on stderr, 1"]
     C16 -->|"the connection closed first, or a line was not understood"| C19["ERROR: STOPPED on stderr, 1"]
+    C16 -->|"the abort of signal: a Ctrl-C of the screen"| C20["1, no line: the screen said nothing more of it since the Ctrl-C"]
 ```
 
 A text of the answer, a `line` or an `error`, goes through `sanitizeForTerminal` of `src/audit.js` before it is printed; see the section `src/audit.js`. The command has no time limit of its own. The function that handles a message calls `ctx.out` and `ctx.err`, and `showLogin` starts the opener after it returns, so nothing the opener does can throw there; `askControl` does not catch a throw of the handler.
@@ -8904,8 +8908,8 @@ flowchart TD
     R2 -->|"yes"| R4{"a non-null object?"}
     R4 -->|"no"| R3
     R4 -->|"yes"| R5["the parsed session"]
-    L1["liveSession of dir"] --> L2["readSession"]
-    L2 --> L3{"isLive?"}
+    L1["liveSession of dir and live, isLive when not given"] --> L2["readSession"]
+    L2 --> L3{"live of the session: isLive, or the check of the caller?"}
     L3 -->|"yes"| L4["the session"]
     L3 -->|"no"| L5["null"]
     W1["writeSession of dir and session"] --> W2["ensureDir, then writeFileAtomic of session.json"]
@@ -11737,7 +11741,7 @@ Names of the plan that differ in the code: `postgres` has no `client`, only `mys
 
 ## src/interactive/actions.js
 
-The actions of `ksproxy --interactive`, each on its own: a start of one project inside the process of the screen (`startProject`), the one store that those starts share (`screenStore`), doctor as a program of its own (`runDoctor`) and a reconnect as `ksproxy reconnect` does it (`runReconnect`). The main loop of `src/interactive/index.js` asks its questions first and then calls them. `STOP_ELSEWHERE` is the text of `x` on a project that runs in another terminal, and `quitQuestion` the question of a quit while projects of the screen run: `This stops shop. Quit? y/n`, with the names in the order of the alphabet as `listed` joins them (`a`, `a and b`, `a, b and c`). The file imports `start` of `src/start.js`, `nameOf` of `src/start-many.js`, `reconnectCommand` of `src/reconnect-cli.js`, `checkbox` of `src/select.js`, `vaultAccess` and `LOCKED` of `src/vault-access.js`, `terminalFor` of `src/interactive/terminals.js`, `withProject` of `src/paths.js` and `openBrowser` of `src/kinds/mcp/browser-login.js`. None of them imports this file.
+The actions of `ksproxy --interactive`, each on its own: a start of one project inside the process of the screen (`startProject`), the one store that those starts share (`screenStore`), doctor as a program of its own (`runDoctor`) and a reconnect as `ksproxy reconnect` does it (`runReconnect`). The main loop of `src/interactive/index.js` asks its questions first and then calls them. `STOP_ELSEWHERE` is the text of `x` on a project that runs in another terminal, and `quitQuestion` the question of a quit while projects of the screen run: `This stops shop. Quit? y/n`, with the names in the order of the alphabet as `listed` joins them (`a`, `a and b`, `a, b and c`). The file imports `start` of `src/start.js`, `nameOf` of `src/start-many.js`, `reconnectCommand` of `src/reconnect-cli.js`, `checkbox` of `src/select.js`, `vaultAccess` and `LOCKED` of `src/vault-access.js`, `pidAlive` of `src/session.js`, `NODE_FLAGS` of `src/agent-md.js`, `terminalFor` of `src/interactive/terminals.js`, `withProject` of `src/paths.js` and `openBrowser` of `src/kinds/mcp/browser-login.js`. None of them imports this file.
 
 A start of the screen gets the hooks of `startMany` (`several`, a stop as a promise, `ready`, `everyReady`, a terminal of its own, `terminalLabel`, the credentials of every project) and those of the screen alone: `extraCasMore`, so that its extra CA files add to those of the others (`src/trust.js`); `said`, so that the lines a session says and does not log are kept for the Log screen; `checkbox`, the picker of the targets on the real input, run as a question of its thin terminal; and `vault`, the store of `screenStore`.
 
@@ -11747,9 +11751,9 @@ A start of the screen gets the hooks of `startMany` (`several`, a stop as a prom
 flowchart TD
     S1["standIn of the real process, the prefix NAME in brackets and the options shown and keep"] --> S2["an EventEmitter for the signals and crashes that the main loop gives this start alone,<br/>stdout and stderr each a ScreenStream, and the real stdin, pid and execPath"]
     W1["write of text"] --> W2["whole lines only: the rest waits for its end"]
-    W2 --> W3{"shown: the screen is not full?"}
+    W2 --> W3{"shown: the screen closed, or it is aside for this project?"}
     W3 -->|"yes"| W4["each line with the prefix on the real stream"]
-    W3 -->|"no"| W5["each line that is not blank to keep, without the prefix: the Log screen shows it"]
+    W3 -->|"no: full, or aside for another project"| W5["each line that is not blank to keep, without the prefix: the Log screen shows it"]
     H1["writeWhole of a log line"] --> H2{"shown?"}
     H2 -->|"yes"| H3["as it is on the real stream: the printer of start put the label of the project in it"]
     H2 -->|"no"| H4["dropped: it is in the log file and on the Log screen"]
@@ -11778,7 +11782,7 @@ flowchart TD
     A2 -->|"no"| A4["settles at the release that brings held to 0"]
 ```
 
-So the first entry of the session file of a start waits until no other start of the screen is still opening and no doctor runs, as `startMany` waits for all its projects: a call never finds a session that is half open.
+So a reconnect of a start of the screen waits until no other start of the screen is still opening and no doctor runs, as a reconnect of `startMany` waits for all its projects: it never joins a question of the shared terminal or of the one store that a begin asks. A start itself, its first entry and its calls, waits for nothing here.
 
 ### screenStore
 
@@ -11805,25 +11809,44 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    D1["runDoctor of a project, null for the default"] --> D2["spawn of execPath with bin/ksproxy.js doctor, and --project NAME unless the default,<br/>stdio of the screen's process, env without a project"]
+    D1["runDoctor of a project, null for the default"] --> D2["spawn of execPath with NODE_FLAGS, the flag of the shebang, then bin/ksproxy.js doctor, and --project NAME unless the default,<br/>stdio of the screen's process, env without a project. SIGUSR1 never opens the inspector, not even before the bin listens"]
     D2 --> D3{"how does it end?"}
     D3 -->|"it cannot run"| D4["cannot run ksproxy doctor: the reason, on stderr, and 1"]
     D3 -->|"exit"| D5["its code, 1 for a signal"]
     D6["interrupt, a Ctrl-C while it runs"] --> D7["SIGINT to doctor alone: a cluster of a start of the screen goes on"]
     R1["runReconnect of a project and a target"] --> R2["reconnectCommand with the project as named, the target,<br/>out and err of the normal screen, openBrowser, and quietLogin for a project of the screen"]
-    R2 --> R3["done: the code of the command"]
-    R4["interrupt, a Ctrl-C while it waits"] --> R5["done is 1 at once, and nothing more of it is written or opened"]
+    R2 --> RL["live: aliveNow, signal 0 to the pid of a session file, no ps: the screen never stands still for it"]
+    RL --> R3["done: the code of the command"]
+    R4["interrupt, a Ctrl-C while it waits"] --> RA["the abort of the signal of the command: its connection to the start is dropped at once"]
+    RA --> R5["done is 1 at once, and nothing more of it is written or opened"]
     R5 --> R6["the running start goes on with the reconnect, as when ksproxy reconnect gets a Ctrl-C"]
 ```
 
 A usage error of the command, such as a target name it refuses, is written to err and gives 2, as on the command line.
 
+### talkers
+
+`talkers()` gives `has(project)` and `during(project, fn)`: the projects that the screen stepped aside for now. The main loop counts a start before it is ready and a reconnect, `startProject` each question, note and picker of the thin terminal of its start. Only those projects talk on the normal screen: a line of another project would land in the middle of a picker, which draws itself again with the cursor moved up and the lines below it cleared, or of a question. Its lines wait as on the full screen: a line of the start is kept for the Log screen, a log line is dropped, as it is in the log file and on the Log screen.
+
+```mermaid
+flowchart TD
+    T1["during of a project and fn"] --> T2["the count of the project plus 1"]
+    T2 --> T3["fn, called at once: a note still throws where it is written"]
+    T3 --> T4["once fn settled, fulfilled or not: the count minus 1"]
+    T4 --> T5{"the count is 0?"}
+    T5 -->|"yes"| T6["the project talks no more"]
+    T5 -->|"no"| T7["another aside of the project still runs"]
+    H1["has of a project"] --> H2["true while one of its asides runs"]
+```
+
+`aliveNow` of a session is `pidAlive` of its pid, as `src/interactive/data.js` asks it: `isLive` would also run `ps` for the start time of that process, up to 2 seconds for each session, and the screen, with the sessions that run inside it, would stand still meanwhile. A pid that another process took since is taken as live: the request then finds no control socket and says so.
+
 ### startProject
 
 ```mermaid
 flowchart TD
-    P1["startProject of a project, null for the default"] --> P2["wrapper: standIn with the prefix of its name, shown while the screen is not full"]
-    P2 --> P3["thin: terminalFor with the wrapper as its signals, picker: its own signals, a hold of the gate"]
+    P1["startProject of a project, null for the default"] --> P2["wrapper: standIn with the prefix of its name, shown once the screen closed,<br/>or while it is aside for this project, talking of talkers"]
+    P2 --> P3["thin: terminalFor with the wrapper as its signals, each of its asides one of this project,<br/>picker: its own signals, a hold of the gate"]
     P3 --> P4["start of the env of the project, with the hooks of startMany and of the screen"]
     P4 --> P5{"how does it go?"}
     P5 -->|"ready"| P6["release of the gate, opened gives true"]
@@ -11888,20 +11911,23 @@ flowchart TD
 flowchart TD
     A1["start of a project"] --> A2{"it runs in the screen already?"}
     A2 -->|"yes"| A3["NAME runs here already."]
-    A2 -->|"no"| A4["startProject, aside until it is ready or ended, then the full screen after Enter"]
+    A2 -->|"no"| AO{"its word is opening elsewhere: another start of it has written no session yet?"}
+    AO -->|"yes"| AQ["openingQuestion: NAME may be opening in another terminal. Start it here too? y/n, and yes: the start"]
+    AO -->|"no"| A4["startProject, aside until it is ready or ended, the project talking, then the full screen after Enter"]
+    AQ --> A4
     B1["stop of a project"] --> B2{"it runs in the screen?"}
-    B2 -->|"yes"| B3["Stop NAME? y/n, and yes: stop with stopped on the screen, without stepping aside"]
+    B2 -->|"yes"| B3["Stop NAME? y/n, and yes: it is stopping, stop with stopped on the screen, without stepping aside"]
     B2 -->|"no, it runs, closes or opens elsewhere"| B4["STOP_ELSEWHERE, nothing is sent"]
     B2 -->|"no, it is stopped"| B5["NAME is not running."]
     C1["doctor of a project"] --> C2["a hold of the gate, runDoctor aside, the release when it ends"]
     D1["reconnect of a target"] --> D2["Reconnect TARGET of NAME? This ends its running calls. y/n"]
-    D2 --> D3["yes: runReconnect aside, quietLogin when the project runs in the screen"]
-    Q1["quit, by q or Ctrl-C"] --> Q2{"projects run in the screen?"}
+    D2 --> D3["yes: runReconnect aside, the project talking, quietLogin when the project runs in the screen"]
+    Q1["quit, by q or Ctrl-C"] --> Q2{"projects of the screen that run and are not stopping?"}
     Q2 -->|"no"| Q3["finish of quit"]
-    Q2 -->|"yes"| Q4["quitQuestion: yes, also a second Ctrl-C, is finish of quit or Ctrl-C"]
+    Q2 -->|"yes"| Q4["quitQuestion of those only: yes, also a second Ctrl-C, is finish of quit or Ctrl-C"]
 ```
 
-A project of another terminal is never stopped from the screen, but `r` reconnects one of its targets after the same question, as `ksproxy reconnect --project NAME TARGET` would. One thing runs aside at a time, as the keys are not read meanwhile.
+A project of another terminal is never stopped from the screen, but `r` reconnects one of its targets after the same question, as `ksproxy reconnect --project NAME TARGET` would. One thing runs aside at a time, as the keys are not read meanwhile. `start` refuses a second start of a project only once the first wrote its live session file, so while another start opens, which the word `opening elsewhere` says, the screen asks first (`openingQuestion`); y or Y is yes, any other key is no, as for every question of the screen.
 
 ### finish and the exit code
 
@@ -11913,7 +11939,7 @@ flowchart TD
     F4 --> F5["doctor or a reconnect that runs aside is interrupted"]
     F5 --> F6["from now on a SIGINT, SIGTERM or SIGHUP of the process goes to every start that has not ended"]
     F6 --> F7{"for each start of the screen: the reason?"}
-    F7 -->|"an error"| F8["stop with error: the message"]
+    F7 -->|"an error, of any value"| F8["stop with error: its message, or the value itself when it has none"]
     F7 -->|"SIGTERM"| F9["SIGTERM to that start"]
     F7 -->|"SIGHUP or input ended"| F10["SIGHUP to that start"]
     F7 -->|"quit or Ctrl-C"| F11["stop with that reason"]
@@ -11923,11 +11949,11 @@ flowchart TD
     F11 --> F12
     F12 --> F13["the waits of the actions and the last round, the listeners of the screen go"]
     F13 --> F14{"an error of the screen, or a start that ended with a code that is not 0?"}
-    F14 -->|"yes"| F15["ksproxy: the error, if one, and 1"]
+    F14 -->|"yes"| F15["ksproxy: the message of the error, or its value, if one, and 1"]
     F14 -->|"no"| F16["0"]
 ```
 
-`fail` keeps the first error and finishes with it. A start that failed or ended before the quit does not count in the code: its lines said why.
+`fail` keeps the first error and finishes with it; a rejection need not be an Error, so the text is its message or else the value itself, as `start` says it. A start that failed or ended before the quit does not count in the code: its lines said why.
 
 ### round, refresh and keep
 

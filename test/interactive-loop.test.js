@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { interactive } from '../src/interactive/index.js';
-import { withProject } from '../src/paths.js';
+import { auditLogPath, withProject } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { cameBack, listeners } from './screen-grid.js';
 import {
@@ -140,7 +140,7 @@ test('a closed terminal, the end of the input or a kill stops the projects of th
     assert.doesNotMatch(t.grid.text, /Quit\?/, end);
     assert.match(t.grid.normalText(), /CLOSED/, end);
     assert.equal(fs.existsSync(path.join(world.env.KSPROXY_STATE_DIR, 'p', 'shop', 'session', 'session.json')), false, end);
-    if (end !== 'input') back(t);
+    back(t);
   }
 });
 
@@ -179,6 +179,17 @@ test('a crash in the process of the screen reaches every start, and the screen e
   assert.ok(again.grid.normalText().endsWith('Press Enter to go back\nksproxy: EPIPE'), again.grid.normalText());
   const log = fs.readFileSync(path.join(world.env.KSPROXY_STATE_DIR, 'p', 'shop', 'logs', 'audit.log'), 'utf8');
   assert.match(log.split('\n').filter((line) => line.includes('session_closing')).at(-1), /output closed/);
+});
+
+test('a rejection that is no Error ends the screen with 1 and says its value, as start does', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await startShop(t);
+  t.proc.emit('unhandledRejection', 'a made-up rejection');
+  assert.equal(await finished(t), 1);
+  assert.match(t.grid.normalText(), /shop +CLOSING +error: a made-up rejection/);
+  assert.ok(t.grid.normalText().endsWith('ksproxy: a made-up rejection'), t.grid.normalText());
+  back(t);
 });
 
 test('a screen that cannot open says why and gives 1, also when the terminal is gone for the message too', LIMIT, async () => {
@@ -279,7 +290,8 @@ test('Ctrl-C during doctor goes to doctor only: the cluster of a project of the 
   await choose(t, 'shop');
   type(t, 'd');
   await waitFor(() => doctor.runs.length === 1 && !t.grid.alternate, 10000, 'doctor aside');
-  assert.deepEqual(doctor.runs[0].args.slice(1), ['doctor', '--project', 'shop']);
+  assert.deepEqual(doctor.runs[0].args.slice(0, 1), ['--disable-sigusr1']);
+  assert.deepEqual(doctor.runs[0].args.slice(2), ['doctor', '--project', 'shop']);
   t.proc.emit('SIGINT');
   await goBack(t, 2);
   assert.deepEqual(doctor.runs[0].child.kills, ['SIGINT']);
@@ -289,7 +301,7 @@ test('Ctrl-C during doctor goes to doctor only: the cluster of a project of the 
   await choose(t, 'default');
   type(t, 'd');
   await waitFor(() => doctor.runs.length === 2 && !t.grid.alternate, 10000, 'doctor aside');
-  assert.deepEqual(doctor.runs[1].args.slice(1), ['doctor']);
+  assert.deepEqual(doctor.runs[1].args.slice(2), ['doctor']);
   t.proc.emit('SIGTERM');
   assert.equal(await finished(t), 0);
   assert.deepEqual(doctor.runs[1].child.kills, ['SIGINT']);
@@ -342,6 +354,57 @@ test('without a process in the host the screen is that of this process, which ha
     process.stderr.write = write;
   }
   assert.deepEqual(written, ['--interactive needs a terminal\n']);
+});
+
+test('a project that may be opening in another terminal: s asks first, and only y starts it here', LIMIT, async () => {
+  const world = await shopWorld();
+  // An OPENING line of another start of shop, and no READY: that start may still be opening.
+  const log = auditLogPath(withProject(world.env, 'shop'));
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.appendFileSync(log, `${JSON.stringify({
+    ts: new Date().toISOString(), event: 'target_opening', kind: 'ssh', target: 'web1', message: 'web1.example.com',
+  })}\n`);
+  const t = openScreen(world.env);
+  await rowShows(t, 'shop', 'opening elsewhere');
+  const question = 'shop may be opening in another terminal. Start it here too? y/n';
+  for (const answer of ['n', 'x', CTRL_C]) {
+    await choose(t, 'shop');
+    type(t, 's');
+    await showing(t, question);
+    type(t, answer);
+    await waitFor(() => !shown(t).includes(question), 10000, later(() => `the question to go:\n${shown(t)}`));
+    assert.equal(t.grid.alternate, true, `${JSON.stringify(answer)} starts nothing`);
+    assert.equal(timesOnNormal(t, 'targets?'), 0);
+  }
+  await choose(t, 'shop');
+  type(t, 's');
+  await showing(t, question);
+  type(t, 'y');
+  await pickAll(t);
+  await onNormal(t, '[shop] Leave this running', 30000);
+  await goBack(t);
+  await rowShows(t, 'shop', 'running here');
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+test('the quit question names only the projects still running: not one that stops after x', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await startShop(t);
+  await startShop(t, 'default');
+  await choose(t, 'shop');
+  type(t, 'x');
+  await showing(t, 'Stop shop? y/n');
+  // y and q in one chunk: shop has begun to stop, and has not ended, when q is read.
+  type(t, 'yq');
+  await showing(t, 'This stops default. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
 });
 
 test('extra CA files in two projects of the screen: the second adds its CAs to the first, and says that they count for both', LIMIT, async () => {

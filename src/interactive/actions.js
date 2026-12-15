@@ -2,10 +2,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn as realSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { NODE_FLAGS } from '../agent-md.js';
 import { openBrowser as openOfLogin } from '../kinds/mcp/browser-login.js';
 import { withProject } from '../paths.js';
 import { reconnectCommand } from '../reconnect-cli.js';
 import { checkbox } from '../select.js';
+import { pidAlive } from '../session.js';
 import { nameOf } from '../start-many.js';
 import { start } from '../start.js';
 import { LOCKED, vaultAccess } from '../vault-access.js';
@@ -191,13 +193,39 @@ export function screenStore(envOf, { access = vaultAccess } = {}) {
   return { forStart };
 }
 
+// Whether a session runs, for the screen: its process lives, asked with signal 0, as src/interactive/data.js asks it.
+// isLive would also ask ps for its start time, and the screen, with the sessions in it, would stand still meanwhile.
+const aliveNow = (session) => pidAlive(session?.pid);
+
+// The projects that the screen stepped aside for: those whose start before it is ready, whose question or picker, or
+// whose reconnect runs aside now. Only their lines are shown on the normal screen; the lines of another project wait,
+// kept for the Log screen as on the full screen. during counts one aside of a project while fn runs; fn is called at
+// once, so that a note of a thin terminal still throws where it is written.
+export function talkers() {
+  const counts = new Map();
+  return {
+    has: (project) => counts.has(project),
+    async during(project, fn) {
+      counts.set(project, (counts.get(project) ?? 0) + 1);
+      try {
+        return await fn();
+      } finally {
+        const left = counts.get(project) - 1;
+        if (left === 0) counts.delete(project);
+        else counts.set(project, left);
+      }
+    },
+  };
+}
+
 // ksproxy doctor of one project (null: the default) as a program of its own, on the normal screen: the program of
-// ksproxy with execPath, stdio of the screen's process, env without a project. { interrupt, done }: interrupt gives it
+// ksproxy with execPath and the flags of its shebang (NODE_FLAGS: SIGUSR1 never opens the inspector, not even before the
+// bin listens to it), stdio of the screen's process, env without a project. { interrupt, done }: interrupt gives it
 // the SIGINT of a Ctrl-C; done gives its exit code, 1 for a signal or when it cannot run, which say tells.
 export function runDoctor(project, {
   env, execPath, spawn = realSpawn, say,
 }) {
-  const args = [BIN, 'doctor', ...(project === null ? [] : ['--project', project])];
+  const args = [...NODE_FLAGS, BIN, 'doctor', ...(project === null ? [] : ['--project', project])];
   const child = spawn(execPath, args, { stdio: 'inherit', env: withProject(env, null) });
   const done = new Promise((resolve) => {
     child.on('error', (err) => {
@@ -211,12 +239,14 @@ export function runDoctor(project, {
 
 // A reconnect of one target of one project (null: the default), as ksproxy reconnect --project NAME TARGET does it,
 // for a project of the screen and of another terminal alike: out and err get its lines, openBrowser the address of a
-// login, which quietLogin does not print (a start of the screen says it itself). { interrupt, done }: interrupt, a
-// Ctrl-C, ends the wait at once with 1, and from then on nothing of it is said or opened; the running start goes on
-// with the reconnect, as when ksproxy reconnect gets a Ctrl-C. command is reconnectCommand (a test gives its own).
+// login, which quietLogin does not print (a start of the screen says it itself). The session is found with signal 0
+// alone (aliveNow), so the screen never waits for ps. { interrupt, done }: interrupt, a Ctrl-C, drops the connection to
+// the start and ends the wait at once with 1, and from then on nothing of it is said or opened; the running start goes
+// on with the reconnect, as when ksproxy reconnect gets a Ctrl-C. command is reconnectCommand (a test gives its own).
 export function runReconnect({ project, target }, {
   env, out, err, openBrowser = openOfLogin, quietLogin = false, command = reconnectCommand,
 }) {
+  const leave = new AbortController();
   let silent = false;
   let cut;
   const cutShort = new Promise((resolve) => { cut = resolve; });
@@ -232,10 +262,14 @@ export function runReconnect({ project, target }, {
     },
   };
   const taken = { project, named: true, rest: [target] };
-  const done = Promise.race([command(taken, env, ctx, { openBrowser: quiet(openBrowser), quietLogin }), cutShort]);
+  const options = {
+    openBrowser: quiet(openBrowser), quietLogin, live: aliveNow, signal: leave.signal,
+  };
+  const done = Promise.race([command(taken, env, ctx, options), cutShort]);
   return {
     interrupt() {
       silent = true;
+      leave.abort();
       cut(1);
     },
     done,
@@ -245,21 +279,23 @@ export function runReconnect({ project, target }, {
 // One start of one project (null: the default) inside the process of the screen, with the hooks of startMany and
 // those of the screen. ctx: env, the root env; real, the process of the screen; screen and shared, of the screen and
 // its terminal; store, of screenStore; gate, of readyGate; credentials(), the credential variables to keep from
-// commands; keep(said), for the lines of the Log screen; hooks, of a test; run, start (a test gives its own).
+// commands; keep(said), for the lines of the Log screen; talking, of talkers; hooks, of a test; run, start (a test
+// gives its own). Its lines show on the normal screen once the screen closed, or while it is aside for this project.
 // { project, name, wrapper, thin, picker, stop(reason), opened, done }: opened gives true once it is ready, false when
 // it ended before; done its exit code. See the section of this file in docs/LOGIC.md.
 export function startProject(project, {
-  env, real, screen, shared, store, gate, credentials, keep, hooks = {}, run = start,
+  env, real, screen, shared, store, gate, credentials, keep, talking, hooks = {}, run = start,
 }) {
   const name = nameOf(project);
   const label = `[${name}] `;
   const wrapper = standIn(real, label, {
-    shown: () => screen.state !== 'full',
+    shown: () => screen.state === 'closed' || (screen.state === 'aside' && talking.has(project)),
     keep: (text) => keep({
       project, time: Date.now(), kind: '', target: '', text,
     }),
   });
-  const thin = terminalFor(shared, { signals: wrapper });
+  // Each aside of its terminal, a question, a note or the picker, is one of this project.
+  const thin = terminalFor({ ...shared, aside: (fn) => shared.aside(() => talking.during(project, fn)) }, { signals: wrapper });
   // The picker of the targets listens to SIGTERM and SIGHUP here: the end of the screen tells it.
   const picker = new EventEmitter();
   const release = gate.hold();

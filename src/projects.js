@@ -70,11 +70,12 @@ export function projectFolders(env) {
 }
 
 // Every live session: the default first, then each project of projectFolders, each with the env of its own project.
-export function liveSessions(env) {
+// live is the check of liveSession, isLive when not given.
+export function liveSessions(env, live) {
   const out = [];
   for (const project of [null, ...projectFolders(env)]) {
     const own = withProject(env, project);
-    const session = liveSession(sessionDirOf(own));
+    const session = liveSession(sessionDirOf(own), live);
     if (session !== null && Array.isArray(session.targets)) out.push({ project, session, env: own });
   }
   return out;

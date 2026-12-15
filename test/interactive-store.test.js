@@ -35,6 +35,7 @@ const PASS = 'pass-phrase-z4x8';
 const TOKEN = 'jira-token-made-up-5531';
 // The questions as the screen shows them: a row of the model terminal has no spaces at its end.
 const ASK_PASS = 'passphrase of the ksproxy store (hidden):';
+const WAITING = 'waiting for the passphrase of the store in the terminal of start';
 const PASTE = 'or paste here the address the browser ended on (hidden):';
 const SAY_OPEN = 'open this address in a browser to log in:';
 const SAY_WAIT = 'waiting for the login in the browser';
@@ -123,8 +124,9 @@ async function startAsked(t, project) {
 }
 
 // ksproxy reconnect --project project jira, from another terminal.
-async function reconnect(w, project, target = 'jira', openBrowser = undefined) {
-  const proc = fakeProcess();
+// ksproxy reconnect of one target of a project of the screen, as from another terminal; proc, its process, may be given
+// by the test, to see what it said before it ends.
+async function reconnect(w, project, target = 'jira', openBrowser = undefined, proc = fakeProcess()) {
   const code = await main(['reconnect', '--project', project, target], w.env, { process: proc, openBrowser });
   return { code, stdout: proc.stdout.text, stderr: proc.stderr.text };
 }
@@ -180,7 +182,7 @@ test('two projects of the screen that need the passphrase at once: one store, as
   await reading(t);
   type(t, `${PASS}\r`);
   const [shop, billing] = await both;
-  assert.deepEqual(shop, { code: 0, stdout: 'mcp jira UP\n', stderr: 'waiting for the passphrase of the store in the terminal of start\n' });
+  assert.deepEqual(shop, { code: 0, stdout: 'mcp jira UP\n', stderr: `${WAITING}\n` });
   assert.equal(billing.code, 0);
   assert.equal(billing.stdout, 'mcp jira UP\n');
   assert.equal(timesOnNormal(t, ASK_PASS), 1, 'asked once');
@@ -200,9 +202,10 @@ test('a Ctrl-C at the passphrase question of one project ends only its question:
   const shopGoing = reconnect(w, 'shop');
   await onNormal(t, ASK_PASS);
   await reading(t);
-  const billingGoing = reconnect(w, 'billing');
+  const billingProc = fakeProcess();
+  const billingGoing = reconnect(w, 'billing', 'jira', undefined, billingProc);
   // billing waits for the same unlock: its command was told to wait.
-  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  await waitFor(() => billingProc.stderr.text.includes(WAITING), 10000, 'billing to be told to wait for the passphrase');
   type(t, CTRL_C);
   const shop = await shopGoing;
   assert.equal(shop.code, 1);
