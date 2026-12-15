@@ -4,7 +4,7 @@ The README has the short version. This page lists every check, message and limit
 
 `ksproxy doctor` tells you, target by target, whether your inventory still works: the credential is there, the target can be reached and opened, and one harmless read succeeds. It changes nothing on any target.
 
-When `ksproxy start` fails, run the same line again with `doctor` in place of `start`. `start` stops at the first problem; doctor goes on and shows all of them in one run.
+When `ksproxy start` fails, run the same line again with `doctor` in place of `start`, and without `--log-format`. `start` stops at the first problem; doctor goes on and shows all of them in one run.
 
 **Contents**
 
@@ -17,7 +17,7 @@ When `ksproxy start` fails, run the same line again with `doctor` in place of `s
 
 ## Arguments
 
-- **Exactly those of `ksproxy start`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file).
+- **Those of `ksproxy start`, but not `--log-format`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file).
 - **`--new-token`** is accepted with `--listen` only, and then changes nothing. Without `--listen` it is a usage error (exit 2).
 - **Target names** may also be given as plain words (`ksproxy doctor web1 shop-db`). A name is used once in one inventory file, so a name always means one target; the same name in two projects is told apart by `--project`.
 - **With no selection,** doctor checks every target of the selected projects and never shows the picker.
@@ -80,24 +80,30 @@ $ ksproxy doctor
 10:00:01  ssh   web1        OK                connected
 10:00:02  kube  lab         OK                server v1.31.2
 10:00:02  loc   infra       OK                folder checks passed
-10:00:03  pg    shop-db     OK                select 1 answered
+10:00:03  es    es-logs     FAIL              HTTP 401 from GET /_cluster/health: authentication failed
 10:00:03  rds   cache       OK                PONG
-10:00:04  es    es-logs     FAIL              HTTP 401 from GET /_cluster/health: authentication failed
+10:00:04  pg    shop-db     OK                select 1 answered
 5 of 6 targets OK
 ```
 
 - **Each line has the format of the log:** `OK` or `FAIL` and a short detail, cleaned, with every secret value hidden.
 - **The lines that `start` would print** while it opens a target (`WARN`, `SKIPPED`) are printed too.
 - **The `extra CAs` line.** It is printed only when an extra CA file is named. Doctor trusts the files of every inventory it loaded and of `--extra-ca-file`, once, as a `start` of several projects does (see [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca)). The line is `OK` with one text for each certificate, joined by `; `, for example `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`. A certificate that ends within 30 days still gives `OK`, and its text ends in `, expires within 30 days`. A certificate that has expired gives `FAIL` with the same texts, its own ending in `, expired`, since Node refuses an expired root: the CAs are still trusted for the run, every target is still checked, and doctor exits with 1. A file exported with all the matching certificates of a keychain often holds an old expired root next to the current one: to clear the `FAIL`, remove the expired certificate from the file, or name a file that holds only the current one. A file that is not a regular file, is larger than 4 MiB, cannot be read, holds no certificate or holds one that cannot be read, a Node before 24.5, or system CAs that cannot be read give `FAIL` with the message of `start`, and then no target is checked.
-- **A socket path that is too long** is a `FAIL` on a line named `sockets`: the path of an ssh target and the path of the shared connection to the first server of a tunnel, both as `ksproxy start` would build them, and again in the temporary folder.
-- **With several projects, and with `--all-projects`,** no line starts with `[NAME] `. Every line has the columns of the log, so that one report has one layout. A target is named `PROJECT/TARGET`. A check of one project (`inventory`, `session`, `targets`) is the project, a space and the check, such as `shop session`, which keeps it apart from a target of that name. A check of the whole run (`extra CAs`, `leftovers`, `listen`, `tls`, `listener`, `token`, `doctor`) is the check alone. The name column is as wide as the longest of these names over all projects, and a name is never cut here, also when it is longer than 40 characters, so two projects whose names start alike stay apart:
+- **A socket path that is too long** is a `FAIL` on a line named `sockets` (`shop sockets` with several projects): the path of an ssh target and the path of the shared connection to the first server of a tunnel, both as `ksproxy start` would build them, and again in the temporary folder.
+- **With several projects, and with `--all-projects`,** every line has the columns of the log and no `[NAME] ` in front. The name column shows where a line belongs:
+  - a target: `PROJECT/TARGET`, such as `shop/web1`;
+  - a check of one project (`inventory`, `session`, `targets`, `sockets`): the project, a space and the check, such as `shop session`;
+  - a check of the whole run (`extra CAs`, `leftovers`, `listen`, `tls`, `listener`, `token`, `doctor`): the check alone.
+
+  The name column is as wide as the longest name, and a name is never cut, also when it is longer than 40 characters. An example with `--all-projects`:
 
   ```text
-  19:00:52  --    shop inventory  OK                loaded /home/ops/.config/example/projects/shop.json
-  19:00:52  --    shop session    OK                no session is running
   19:00:52  --    ops session     SKIPPED           already running (pid 4242)
-  19:00:54  ssh   shop/web1       OK                the connection opens
-  19:00:55  kube  shop/lab        FAIL              cluster did not answer
+  19:00:52  --    shop inventory  OK                loaded /home/someone/.config/ksproxy/projects/shop.json
+  19:00:52  --    shop session    OK                no session is running
+  19:00:54  ssh   shop/web1       OK                connected
+  19:00:55  kube  shop/lab        FAIL              the proxy is not answering
+  1 of 2 targets OK
   ```
 
   `doctor` takes no `--log-format`.
