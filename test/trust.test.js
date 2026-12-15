@@ -39,6 +39,8 @@ function refuses(fn, message) {
   assert.throws(fn, (err) => {
     assert.ok(err instanceof TrustError, err.stack);
     assert.equal(err.message, message);
+    // A refusal comes before any CA is added: it is not marked added.
+    assert.equal(err.added, undefined);
     return true;
   });
 }
@@ -599,6 +601,8 @@ test('applyExtraCas whose read of the system CAs throws gives a TrustError with 
     assert.ok(err instanceof TrustError, err.stack);
     assert.equal(err.message, "the system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened");
     assert.equal(err.cause, cause);
+    // added: the CAs were in the default list already when it came.
+    assert.equal(err.added, true);
     return true;
   });
   assert.deepEqual(calls.map(([what, value]) => (what === 'set' ? [what, value.length] : [what, value])), [

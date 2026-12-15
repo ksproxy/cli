@@ -842,8 +842,8 @@ export async function openTarget(kind, t, {
 
 // The extra CA files of start, startMany and doctor: applyExtraCas of entries, the extra CA files of the inventories
 // and of --extra-ca-file, with tlsModule, say for each line, now, and more, which only a start of the interactive screen
-// gives. Gives { result }, what applyExtraCas gave, null with no entry, or { error }, the text of a TrustError. Any other
-// error is thrown.
+// gives. Gives { result }, what applyExtraCas gave, null with no entry, or { error, added }, the text of a TrustError and
+// whether the CAs were added to the default list before it came. Any other error is thrown.
 export function trustCas(entries, {
   tlsModule, say, now, more,
 }) {
@@ -853,7 +853,7 @@ export function trustCas(entries, {
     });
     return { result };
   } catch (err) {
-    if (err instanceof TrustError) return { error: err.message };
+    if (err instanceof TrustError) return { error: err.message, added: err.added === true };
     throw err;
   }
 }
@@ -1354,7 +1354,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     // trusted.result is null without any file, else the default CAs of before, the system's CAs and the certificates
     // added. host.extraCasMore, which only the interactive screen gives: its starts run in one process at different
     // times, and each adds the CAs of its files to those that are there, which then count for every project that runs
-    // in the screen, as a last [trust] line says.
+    // in the screen, as a last [trust] line says. It is said also when a later step fails, the read of the system's
+    // CAs, since the CAs were added all the same; then the error.
     const extraCaFiles = host.extraCaFiles ?? [];
     const more = host.extraCasApplied !== true && host.extraCasMore === true;
     const trusted = host.extraCasApplied === true ? { result: host.extraCaResult } : trustCas(
@@ -1363,11 +1364,11 @@ export async function start(options, startEnv = process.env, host = {}) {
         tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date(), more,
       },
     );
+    if (more && (trusted.added || trusted.result != null)) say(`[trust] ${SCREEN_TRUST}`);
     if (trusted.error !== undefined) {
       say(trusted.error);
       return 1;
     }
-    if (more && trusted.result !== null) say(`[trust] ${SCREEN_TRUST}`);
     owns = true;
     clearSession(sessionDir);
     // What a killed ksproxy doctor left in the root state folder goes first, with the lines of the kinds, as below.
