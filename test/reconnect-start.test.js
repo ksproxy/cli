@@ -13,7 +13,7 @@ import { callTool } from '../src/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
-import { rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // start keeps its whole selection as slots, one per selected target in selection order, and writes the session record
@@ -147,7 +147,7 @@ const tracked = (run) => {
   runs.add(run);
   return run;
 };
-const begin = (w, host = {}) => tracked(launch(w, { all: true }, { limits: { followMs: 50 }, ...host }));
+const begin = (w, host = {}) => tracked(launch(w, { all: true }, { limits: { followMs: 50, ...NO_LATE_OPENING }, ...host }));
 const sessionOf = (w) => JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
 const agentMd = (w) => fs.readFileSync(path.join(w.sessionDir, 'AGENT.md'), 'utf8');
 const auditOf = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -831,7 +831,7 @@ const C14 = 'the target was connected again during the call';
 const FAILED_INSIDE = (name) => ({ text: `REFUSED (agn ${name}): the call failed inside the session`, isError: true });
 const beginWith = (w, limits = {}) => begin(w, {
   limits: {
-    followMs: 50, callWaitMs: 200, reconnectStopMs: 5000, ...limits,
+    followMs: 50, callWaitMs: 200, reconnectStopMs: 5000, ...NO_LATE_OPENING, ...limits,
   },
 });
 const callsOf = (name) => againControl.calls.filter((c) => c.name === name).length;

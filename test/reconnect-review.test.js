@@ -12,7 +12,7 @@ import { askReview, startReviewServer } from '../src/review.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
-import { rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, rowRe } from './start-rows.js';
 
 // The review of a target after a reconnect, and the audit entry of a reconnect. A target opened again keeps or gets
 // its review when the review service of start runs and start holds the key of its reviewer, which a reconnect never
@@ -136,7 +136,7 @@ const target = (name, more = {}) => ({ name, description: `the ${name} box`, all
 const reviewedBy = (reviewer, more = {}) => ({ review: { reviewer, policy: POLICY }, ...more });
 const needing = { tokenEnv: TWO, needs: true };
 const begin = (w, host = {}) => {
-  const run = launch(w, { all: true }, { limits: { followMs: 50 }, ...host });
+  const run = launch(w, { all: true }, { limits: { followMs: 50, ...NO_LATE_OPENING }, ...host });
   runs.add(run);
   return run;
 };

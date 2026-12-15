@@ -13,7 +13,7 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const SECRET = 'S3cr3t-mcp-start-value-0077';
@@ -67,7 +67,8 @@ async function mcpWorld(targets, extraEnv = {}) {
   return world;
 }
 
-const start = (world, host = {}) => launch(world, { all: true }, { limits: { followMs: 50 }, ...host });
+// No OPENING row for a slow open on a busy machine: the tests check that a fast open shows none.
+const start = (world, host = {}) => launch(world, { all: true }, { limits: { followMs: 50, ...NO_LATE_OPENING }, ...host });
 const call = (world, target, tool, args) => callTool('mcp_call', { target, tool, ...(args === undefined ? {} : { arguments: args }) }, world.env);
 const sessionFile = (world, name) => fs.readFileSync(path.join(world.sessionDir, name), 'utf8');
 

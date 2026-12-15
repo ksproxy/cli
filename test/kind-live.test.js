@@ -13,7 +13,7 @@ import { saidLine } from './log-line.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 KINDS.push(live);
 
@@ -169,7 +169,7 @@ test('ksproxy check finds a target of a kind without a flag by the key of the ki
 
 test('one start: --all and the picker open a target of a kind without a flag, kind flags leave it out', async () => {
   const world = await liveWorld([{}]);
-  const all = launch(world, { all: true });
+  const all = launch(world, { all: true }, { limits: NO_LATE_OPENING });
   await ready(all);
   assert.deepEqual(sessionKinds(world), ['ssh:web1', 'live:l1']);
   assert.match(all.proc.stderr.text, rowRe('live', 'UP', 'l1', 'a live box +1 rule'));

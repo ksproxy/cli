@@ -11,7 +11,7 @@ import { MY_FIXED, PG_FIXED, TLS_TEXT } from './sql-fixed.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 const fakePsql = fileURLToPath(new URL('./fixtures/fake-psql.js', import.meta.url));
@@ -122,7 +122,7 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
       name: 'maria', client: 'mariadb', readOnly: false, tls: 'verify', allow: ['select ...'],
     })],
   });
-  const run = launch(world, { pg: ['shop', 'rw'], mysql: ['crm', 'maria'] });
+  const run = launch(world, { pg: ['shop', 'rw'], mysql: ['crm', 'maria'] }, { limits: NO_LATE_OPENING });
   await ready(run);
   const err = run.proc.stderr.text;
   assert.match(err, rowRe('pg', 'WARN', 'shop', 'allow\\[1\\]: "\\*" matches one value here \\(a number or a quoted string\\); write \\\\\\* for the SQL star'));

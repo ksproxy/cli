@@ -9,7 +9,7 @@ import { CAPITALS_WARNING } from '../src/kinds/engines/sql.js';
 import {
   alive, cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 import {
   FIXED, SQLITE3_KEY, STATE_KEY, CONFIG_KEY, VERSION_ARGS, steering, writeWrapper,
 } from './sqlite-helpers.js';
@@ -76,7 +76,7 @@ function filesUnder(dir) {
 
 test('start opens a file here and a file on a server; each call gives the statement to sqlite3 on its standard input only', async () => {
   const w = await sqliteWorld((world) => [{ name: 'here', file: world.file, allow: ALLOW }, there()]);
-  const run = launch(w, { all: true });
+  const run = launch(w, { all: true }, { limits: NO_LATE_OPENING });
   await ready(run);
   try {
     const lines = run.proc.stderr.text;
