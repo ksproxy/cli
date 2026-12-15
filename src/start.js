@@ -752,7 +752,8 @@ export function stopSignals() {
 // a stop.
 function noticeOf(kind, t, opening, signal) {
   if (opening === undefined) return { now: async () => {}, start() {}, end() {} };
-  const description = typeof t.description === 'string' ? t.description : '';
+  // A description that is not a text, which no kind gives today, is shown as none.
+  const description = (typeof t.description === 'string' && t.description) || '';
   return openingNotice({
     show: () => opening.show({
       event: 'target_opening', kind: kind.label, target: t.name, message: description,

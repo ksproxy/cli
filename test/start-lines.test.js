@@ -120,6 +120,16 @@ test('a target that opens before openingMs has no OPENING row, and no descriptio
   assert.ok(run.proc.stderr.text.includes('\n\n1 target: 1 up\n\n'));
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
+
+  // A late OPENING row of a target without a description: the row ends after the name.
+  const late = await world({ slow: [{ name: 's2', allow: ['ping'] }] });
+  const slowRun = runMain(late, ['start', '--all'], { limits: { openingMs: 20 } });
+  await waitFor(() => rowRe('slow', 'OPENING', 's2').test(slowRun.proc.stderr.text), 20000, 'the OPENING row');
+  gate.open = true;
+  await readyIn(slowRun);
+  assert.match(slowRun.proc.stderr.text, /^slow  OPENING  s2\nslow  UP       s2    1 rule$/m);
+  slowRun.proc.emit('SIGINT');
+  assert.equal(await slowRun.done, 0);
 });
 
 test('an ssh target and a Kubernetes target with a tunnel show their OPENING rows at once; one without a tunnel does not', async () => {
