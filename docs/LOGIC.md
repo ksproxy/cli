@@ -5538,7 +5538,7 @@ flowchart TD
 
 ## src/kinds/kubernetes/cluster.js
 
-The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRefusal`, `verbRefusal`, `secretWord`, `terminatorAt` and `takesNext`, `localPathRefusal`, `kustomizeRefusal` with `closedRule`, `flagCheck` with `bundleFlag`, and `fromFileRefusal` and `fromFilePath` for `--from-file`), the proxy process (`openCluster`, `closeCluster`, `probeVersion`, `portListening`, `reapStaleProxies`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS` and `rejectPaths`, `kubectlArgs`), and `lockWarnings`. `deadRules` and `ruleList` give `rejectPaths` and `lockWarnings` the allow rules that a block rule has not made dead. `blockRuleWarnings`, with `leadingText` and `neverMatches`, warns of a block rule that can only match a call that the gate refuses. The reader of the rules for the second lock and its warnings: `ruleReadings`, `leadingPlaces`, `alternativeItems`, `groupEnd`, `splitTop`, `unescaped`, `resourceWords`, `openSecret`, `namedWords`, `heldPlaces`, `pieceText`, `pieceRuns`, `mentionsSecret` and `commandPart`, with the constants `PLAIN_PIECE`, `QUANTIFIER`, `ZERO_TIMES`, `GROUP_PREFIX`, `OPEN_PART`, `NO_READING` and `MAX_READINGS`. The lock, the "names" warning and the "holds" warning all ask `namedInPattern` of `src/allowlist.js` whether the gate can name a word. `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
+The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRefusal`, `verbRefusal`, `secretWord`, `terminatorAt` and `takesNext`, `localPathRefusal`, `kustomizeRefusal` with `closedRule`, `flagCheck` with `bundleFlag`, and `fromFileRefusal` and `fromFilePath` for `--from-file`), the proxy process (`openCluster`, `closeCluster` with `signalProxy`, `probeVersion`, `portListening`, `reapStaleProxies`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS` and `rejectPaths`, `kubectlArgs`), and `lockWarnings`. `deadRules` and `ruleList` give `rejectPaths` and `lockWarnings` the allow rules that a block rule has not made dead. `blockRuleWarnings`, with `leadingText` and `neverMatches`, warns of a block rule that can only match a call that the gate refuses. The reader of the rules for the second lock and its warnings: `ruleReadings`, `leadingPlaces`, `alternativeItems`, `groupEnd`, `splitTop`, `unescaped`, `resourceWords`, `openSecret`, `namedWords`, `heldPlaces`, `pieceText`, `pieceRuns`, `mentionsSecret` and `commandPart`, with the constants `PLAIN_PIECE`, `QUANTIFIER`, `ZERO_TIMES`, `GROUP_PREFIX`, `OPEN_PART`, `NO_READING` and `MAX_READINGS`. The lock, the "names" warning and the "holds" warning all ask `namedInPattern` of `src/allowlist.js` whether the gate can name a word. `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
 
 The gate takes `named` in its options: one boolean per argument, true when the rule that `decideNamed` of `src/allowlist.js` tries writes that argument (`matchNamed`). Nothing is named by default, and then the gate decides as before this option, with new texts. A named argument passes the built-in lists. `CLOSED_FLAGS` (`--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s`, `--proxy-url`), the verb `config`, the shape of the arguments, the verb first and the path checks of `manifestRoots` and `fileRoots` hold for every argument. `NOT_NAMED` is the end of a text that a rule could open: no rule of this target names it. The verb `config` is refused with the short reason `verb "config" unavailable`, and a word of `CLOSED_FLAGS` with `flag NAME unavailable`, as before. `ADDRESS_FLAGS` (`--server`, `-s`, `--proxy-url`) are the closed flags that choose where the call goes, which ksproxy decides for the target: their text says so, and the other closed flags are set by ksproxy. A refusal that no rule can lift (a verb that is not first, `config`, a word of `CLOSED_FLAGS`, a combined word that may hold `-f`, a `--` right after a flag) also holds `never: true`, which `ruleWarnings` of `src/kinds/kubernetes/index.js` reads; `decideNamed` drops it. For a verb outside `VERBS`, `EVERY_VERB_FLAGS` (`-n`, `--namespace`) are the only flags that pass without a rule naming them, and `CONTAINER_VERBS` (`exec`, `run`, `debug`) are the verbs whose words after `--` are a command for a container. `PATH_LIKE` is a word that starts with a slash, a dot or a tilde, or holds a scheme and two slashes.
 
@@ -5899,7 +5899,7 @@ flowchart TD
     O5 --> O6{"ok?"}
     O6 -->|"no"| X3["FAIL: ssh tunnel: the ssh error, or the reason about the identity file"]
     O6 -->|"yes"| O6a["the tunnel is the host, the socket and the pid that openMaster gave, or null, never the identityFile or the options"]
-    O6a --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target,<br/>output appended to kube-NAME.log in the session folder"]
+    O6a --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target,<br/>in a process group of its own, output appended to kube-NAME.log in the session folder"]
     O4 -->|"no"| O7
     O7 --> O8{"the child has a pid?"}
     O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin"]
@@ -5919,9 +5919,9 @@ flowchart TD
 ```mermaid
 flowchart TD
     C1["closeCluster of handle, graceMs 2000, killMs 1000"] --> C2{"child still running?"}
-    C2 -->|"yes"| C3["SIGTERM, then waitForExit: wait for the exit event at most graceMs"]
+    C2 -->|"yes"| C3["signalProxy SIGTERM, then waitForExit: wait for the exit event at most graceMs"]
     C3 --> C4{"still running?"}
-    C4 -->|"yes"| C5["SIGKILL, then waitForExit at most killMs, so that its port is free for the proxy of a reconnect"]
+    C4 -->|"yes"| C5["signalProxy SIGKILL, then waitForExit at most killMs, so that its port is free for the proxy of a reconnect"]
     C4 -->|"no"| C6{"tunnel?"}
     C5 --> C6
     C2 -->|"no"| C6
@@ -5940,6 +5940,15 @@ flowchart TD
     Q2 -->|"yes"| Q3["true"]
     Q2 -->|"no, error or timeout"| Q4["false"]
 ```
+
+```mermaid
+flowchart TD
+    G1["signalProxy of child and signal"] --> G2["process.kill of minus the pid of the child: the signal to the process group of the proxy,<br/>which holds what the proxy started, such as the credential plugin of a kubeconfig"]
+    G2 -->|"OK"| G3["done"]
+    G2 -->|"throws: the child leads no group or has no pid, which only a test gives"| G4["child.kill of the signal: the child alone"]
+```
+
+The proxy runs in a process group of its own (`detached`), as a tunnel and an `mcp` server do: a Ctrl-C at the terminal goes to the group of ksproxy and never reaches it. The interactive screen runs several starts in its one process, and a Ctrl-C meant for one of them, or for the screen, must not end the cluster of another. `closeCluster` ends it with what it started, at the stop of its start, at a start that fails after it opened, at a reconnect and at an open that fails after the spawn; a close that takes longer than its limit kills the proxy itself (`onCloseTimeout` in `src/kinds/kubernetes/index.js`). A ksproxy that is killed leaves it running, as before; the next start finds it by its pid file and stops it (`reapStaleProxies` below). The pid in the record is also the id of its group, but only that pid is signalled there.
 
 ### versionCheck and versionAnswer
 
@@ -5964,7 +5973,7 @@ flowchart TD
 
 ### reapStaleProxies
 
-`commandLine` and `pidGone` are drawn in the `src/session.js` section.
+`commandLine` and `pidGone` are drawn in the `src/session.js` section. The record names one pid, the proxy's, and only that pid is signalled, although the proxy leads a process group of its own.
 
 ```mermaid
 flowchart TD
