@@ -9,7 +9,7 @@ import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 // The lines of the opening part of ksproxy start: the table, its OPENING rows (late, or at once for the kinds that may
 // ask through ssh), its summary, and the log lines with --log-format.
@@ -71,7 +71,9 @@ test('the table: a header, one row for each line of a target, a late OPENING row
     ],
     slow: [{ name: 's1', description: 'slow box', allow: ['ping'] }],
   });
-  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 20 } });
+  // openingMs 0: the OPENING row of the slow target comes at once, while a quick open, which awaits nothing but its own
+  // promises, ends before any timer can fire, so it has none, however busy the machine is.
+  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 0 } });
   await waitFor(() => rowRe('slow', 'OPENING', 's1', 'slow box').test(run.proc.stderr.text), 20000, 'the late OPENING row');
   gate.open = true;
   await readyIn(run);
@@ -111,7 +113,7 @@ test('the table: a header, one row for each line of a target, a late OPENING row
 
 test('a target that opens before openingMs has no OPENING row, and no description means no DESCRIPTION column', async () => {
   const w = await world({ live: [{ name: 'l1', allow: ['ping'] }] });
-  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 60000 } });
+  const run = runMain(w, ['start', '--all'], { limits: NO_LATE_OPENING });
   await readyIn(run);
   assert.equal(run.proc.stderr.text.split('\n\n')[0], [
     'KIND  STATUS   NAME  ALLOWED',
@@ -134,7 +136,7 @@ test('a target that opens before openingMs has no OPENING row, and no descriptio
 
 test('an ssh target and a Kubernetes target with a tunnel show their OPENING rows at once; one without a tunnel does not', async () => {
   const w = await world({}, { ssh: true, kubernetes: [{ name: 'lab' }, { name: 'tun', description: 'tunnelled', tunnel: {} }] });
-  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 60000 } });
+  const run = runMain(w, ['start', '--all'], { limits: NO_LATE_OPENING });
   await readyIn(run);
   const err = run.proc.stderr.text;
   assert.match(err, rowRe('ssh', 'OPENING', 'web1', 'web box'));
@@ -153,7 +155,7 @@ test('an ssh target and a Kubernetes target with a tunnel show their OPENING row
 
 test('with --log-format there is no table: log lines, OPENING without the connection, UP with the description and the count', async () => {
   const w = await world({ live: [{ name: 'l1', description: 'shop live', allow: ['ping'] }, { name: 'l2', allow: ['ping', 'pong'] }] }, { ssh: true });
-  const run = runMain(w, ['start', '--all', '--log-format', '{status} {name} {command}'], { limits: { openingMs: 60000 } });
+  const run = runMain(w, ['start', '--all', '--log-format', '{status} {name} {command}'], { limits: NO_LATE_OPENING });
   await readyIn(run);
   const lines = run.proc.stderr.text.split('\n');
   assert.ok(!run.proc.stderr.text.includes('KIND  STATUS'));

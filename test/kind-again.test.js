@@ -12,7 +12,7 @@ import { callTool } from '../src/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
-import { rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, rowRe } from './start-rows.js';
 
 const kind = againKind('agn');
 KINDS.push(kind);
@@ -101,7 +101,7 @@ test('slow: the next open of a name waits for letOpen, once; the signal ends it 
   const world = await againWorld([{}]);
   againControl.slow.add('a1');
   const proc = fakeProcess();
-  const run = launch(world, { all: true }, { process: proc });
+  const run = launch(world, { all: true }, { process: proc, limits: NO_LATE_OPENING });
   // The open begins when the kind takes the name out of slow; this kind shows no OPENING row for a quick open.
   await waitFor(() => againControl.slow.size === 0, 20000, 'the open to begin');
   assert.doesNotMatch(proc.stderr.text, /OPENING +a1/);

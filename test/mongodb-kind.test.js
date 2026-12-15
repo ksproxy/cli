@@ -21,7 +21,7 @@ import { main } from '../src/cli.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-mongosh.js', import.meta.url));
 const PASSWORD = 'Pa55%2Fw0rd-UNMISTAKABLE-7f3e';
@@ -731,7 +731,7 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
       { name: 'unset', uriEnv: 'MGO_TEST_NOT_SET', database: 'shop', allow: ['ping'] },
     ],
   });
-  const run = launch(world, { mongo: ['orders', 'loose', 'badurl', 'unset'] });
+  const run = launch(world, { mongo: ['orders', 'loose', 'badurl', 'unset'] }, { limits: NO_LATE_OPENING });
   await ready(run);
   const err = run.proc.stderr.text;
   // The connection is in the audit log; this open is fast, so the screen has no OPENING row.

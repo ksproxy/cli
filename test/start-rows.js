@@ -19,3 +19,7 @@ export function openingsOf(file, target) {
     .filter((entry) => entry.event === 'target_opening' && entry.target === target)
     .map((entry) => entry.message);
 }
+
+// The limits of a start whose test checks that a fast open shows no OPENING row: an open may take this long, far more
+// than any test, before its OPENING row is shown, so that a slow or busy machine never shows one.
+export const NO_LATE_OPENING = Object.freeze({ openingMs: 10 * 60 * 1000 });

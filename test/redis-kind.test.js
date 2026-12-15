@@ -18,7 +18,7 @@ import { respServer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 const PASSWORD = 'pw-R3D1S-k1nd-77e2-unmistakable';
 const USER = 'agent-R3D1S-user-unmistakable';
@@ -472,7 +472,7 @@ test('a session with redis targets: rules on the wire, refusals before the serve
       { name: 'slow', host: '127.0.0.1', port: silent.port, allow: ['GET *'] },
     ],
   });
-  const run = launch(world, { redis: ['cache', 'wide', 'secure', 'echoer', 'slow'] });
+  const run = launch(world, { redis: ['cache', 'wide', 'secure', 'echoer', 'slow'] }, { limits: NO_LATE_OPENING });
   await ready(run);
   // The connection is in the audit log; these opens are fast, so the screen has no OPENING row.
   assert.deepEqual(openingsOf(world.auditLog, 'cache'), [`127.0.0.1:${plain.port}, no password`]);

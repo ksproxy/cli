@@ -13,7 +13,7 @@ import {
   cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 KINDS.push(echo);
 
@@ -30,9 +30,9 @@ async function echoWorld() {
   return world;
 }
 
-function runMain(world, argv) {
+function runMain(world, argv, host = {}) {
   const proc = fakeProcess();
-  const run = { proc, done: main(argv, world.env, { process: proc }) };
+  const run = { proc, done: main(argv, world.env, { ...host, process: proc }) };
   registerRun(run);
   return run;
 }
@@ -74,7 +74,7 @@ test('tools/list ends with echo_exec', async () => {
 
 test('ksproxy start --echo opens it after the other kinds, a call prints the words, and the session closes cleanly', async () => {
   const world = await echoWorld();
-  const run = runMain(world, ['start', '--ssh', 'web1', '--kube', 'lab', '--local', 'infra', '--echo', 'x']);
+  const run = runMain(world, ['start', '--ssh', 'web1', '--kube', 'lab', '--local', 'infra', '--echo', 'x'], { limits: NO_LATE_OPENING });
   await ready(run);
 
   const err = run.proc.stderr.text;

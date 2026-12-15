@@ -29,7 +29,7 @@ import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   alive, cleanupAll, escaped, fakeProcess, freePorts, listenerTotal, makeStream, makeWorld, waitFor,
 } from './start-helpers.js';
-import { openingsOf, rowRe } from './start-rows.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 KINDS.push(vault);
 
@@ -481,7 +481,7 @@ test('each log line is cut at the width of the stream it goes to and coloured as
 
 test('--log-format json with two projects: each log line is one JSON object, its project first, and every other line keeps its prefix', async () => {
   const w = await world();
-  const run = startRun(['--project', 'shop,ops', '--all', '--log-format', 'json'], w);
+  const run = startRun(['--project', 'shop,ops', '--all', '--log-format', 'json'], w, { limits: { followMs: 50, ...NO_LATE_OPENING } });
   await allReady(run, ['shop', 'ops']);
   assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'cat ops' }, withProject(w.env, 'ops'))).isError, false);
   await waitFor(() => run.proc.stdout.text.includes('"command":"cat ops"'), 10000, 'the call line');
@@ -516,7 +516,7 @@ test('--log-format json with two projects: each log line is one JSON object, its
 
 test('--log-format with a pattern and two projects: every log line in the pattern, the name column as wide as the longest chosen name', async () => {
   const w = await world();
-  const run = startRun(['--project', 'shop,ops', '--all', '--log-format={name} {status}'], w);
+  const run = startRun(['--project', 'shop,ops', '--all', '--log-format={name} {status}'], w, { limits: { followMs: 50, ...NO_LATE_OPENING } });
   await allReady(run, ['shop', 'ops']);
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
@@ -536,7 +536,7 @@ test('--log-format with a pattern and two projects: every log line in the patter
 test('--log-format with one project: the default, a pattern and json, each for every log line, the other lines as before', async () => {
   const w = await world();
   const lines = async (format) => {
-    const run = startRun(['--project', 'ops', '--all', ...(format === undefined ? [] : ['--log-format', format])], w);
+    const run = startRun(['--project', 'ops', '--all', ...(format === undefined ? [] : ['--log-format', format])], w, { limits: { followMs: 50, ...NO_LATE_OPENING } });
     await allReady(run, ['']);
     run.proc.emit('SIGINT');
     assert.equal(await run.done, 0);
