@@ -8,7 +8,8 @@ export const OPENING_MS = 2000;
 // The notice of one open. show writes the line; exclusive(fn) runs fn once no question of the terminal is open
 // (terminal.exclusive), so that the line never lands in a question. now() shows the line at once, after a question
 // that is open; start() starts the timer of ms; end() clears it, and from then on nothing is shown, also by a timer
-// that already fired and waits for a question. The line is shown once at most. A failed exclusive drops the line.
+// that already fired and waits for a question. The time of a question does not count: a timer that fires while a
+// question is open starts again once it ended. The line is shown once at most. A failed exclusive drops the line.
 export function openingNotice({ show, ms = OPENING_MS, exclusive = (fn) => Promise.resolve().then(fn) }) {
   let state = 'idle';
   let timer = null;
@@ -17,20 +18,29 @@ export function openingNotice({ show, ms = OPENING_MS, exclusive = (fn) => Promi
     state = 'shown';
     show();
   };
-  const whenFree = () => Promise.resolve().then(() => exclusive(showIfWaiting)).catch(() => {});
+  const whenFree = (fn) => Promise.resolve().then(() => exclusive(fn)).catch(() => {});
+  // The timer fired. A free terminal runs fn of exclusive before the next turn of the event loop; one that runs it
+  // later had a question open, and the timer starts again.
+  const fired = () => {
+    timer = null;
+    let waited = false;
+    const turn = setImmediate(() => { waited = true; });
+    whenFree(() => {
+      clearImmediate(turn);
+      if (waited && state === 'waiting') timer = setTimeout(fired, ms);
+      else showIfWaiting();
+    });
+  };
   return {
     async now() {
       if (state !== 'idle') return;
       state = 'waiting';
-      await whenFree();
+      await whenFree(showIfWaiting);
     },
     start() {
       if (state !== 'idle') return;
       state = 'waiting';
-      timer = setTimeout(() => {
-        timer = null;
-        whenFree();
-      }, ms);
+      timer = setTimeout(fired, ms);
     },
     end() {
       clearTimeout(timer);

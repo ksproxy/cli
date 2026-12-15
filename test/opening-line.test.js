@@ -71,7 +71,57 @@ test('the line waits for a question of the terminal, and is dropped when the ope
   await open;
   await waitFor(() => asked.includes('OPENING\n'), 5000, 'the line after the question');
   assert.deepEqual(asked, ['name: ', '\n', 'OPENING\n']);
+  assert.equal(queued, 2, 'the timer started again once the question ended');
   late.end();
+});
+
+test('a timer that fires while a question is open starts again once it ends: the time of a question does not count', async () => {
+  let release;
+  const question = new Promise((resolve) => { release = resolve; });
+  const shown = [];
+  let calls = 0;
+  // The first call waits behind a question; the others find the terminal free.
+  const exclusive = (fn) => {
+    calls += 1;
+    return calls === 1 ? question.then(fn) : Promise.resolve().then(fn);
+  };
+  const notice = openingNotice({ show: () => shown.push('line'), ms: 1, exclusive });
+  notice.start();
+  await waitFor(() => calls === 1, 5000, 'the timer');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  release();
+  await question;
+  await null;
+  assert.deepEqual(shown, [], 'nothing at the end of the question');
+  await waitFor(() => shown.length === 1, 5000, 'the line, ms after the question');
+  assert.equal(calls, 2);
+  notice.end();
+
+  // An open that ends after the question and before the new timer fires shows nothing.
+  let again;
+  const second = new Promise((resolve) => { again = resolve; });
+  let tries = 0;
+  const quiet = openingNotice({
+    show: () => shown.push('quiet'),
+    ms: 1,
+    exclusive: (fn) => {
+      tries += 1;
+      return second.then(fn);
+    },
+  });
+  quiet.start();
+  await waitFor(() => tries === 1, 5000, 'the timer');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  again();
+  await second;
+  await null;
+  quiet.end();
+  // A timer of the same ms made after it fires after it: once this one showed, the other one would have fired.
+  const marker = openingNotice({ show: () => shown.push('marker'), ms: 1 });
+  marker.start();
+  await waitFor(() => shown.includes('marker'), 5000, 'the marker');
+  assert.equal(tries, 1, 'the new timer was cleared');
+  assert.deepEqual(shown, ['line', 'marker']);
 });
 
 test('now: the line at once, after a question that is open, and never twice', async () => {

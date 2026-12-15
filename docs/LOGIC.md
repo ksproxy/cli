@@ -10354,13 +10354,14 @@ flowchart TD
 
 ## src/opening-line.js
 
-The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `openingNotice` is used by `noticeOf` of `src/start.js`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it.
+The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `openingNotice` is used by `noticeOf` of `src/start.js`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it. The time of a question does not count: a timer that fired while a question was open starts again once it ended.
 
 ```mermaid
 stateDiagram-v2
     [*] --> idle
     idle --> waiting: start, the timer of ms
     idle --> waiting: now, awaited
+    waiting --> waiting: the timer fired during a question, started again after it
     waiting --> shown: the timer fired or now, and exclusive runs the show while still waiting
     waiting --> ended: end, the timer cleared
     shown --> ended: end
@@ -10370,7 +10371,11 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-    W1["whenFree: exclusive of showIfWaiting, after the current step, its failure dropped"] --> W2{"still waiting when exclusive runs it?"}
+    N1["now: exclusive of showIfWaiting, after the current step, a failure dropped"] --> W2
+    F1["fired, the timer of start: a mark set at the next turn of the event loop,<br/>then exclusive of a check, after the current step, a failure dropped"] --> F2
+    F2{"the check, when exclusive runs it: the mark set, so a question was open, and still waiting?"}
+    F2 -->|"yes"| F3["the timer of ms starts again"]
+    F2 -->|"no"| W2{"showIfWaiting: still waiting?"}
     W2 -->|"yes"| W3["shown: show, once"]
     W2 -->|"no: the open ended meanwhile, also during a question"| W4["nothing"]
 ```
