@@ -5,14 +5,30 @@ import {
 import { METHOD_OVERRIDES } from '../engines/http.js';
 
 const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license',
-  '_xpack'];
-const NODE_ACTIONS = [
-  ['shutdown', 'shutting a node down', 'node shutdown refused'],
-  ['reload_secure_settings', 'reloading secure settings', 'secure settings reload refused'],
+  '_xpack',
+  // OpenSearch: its older prefix _opendistro whole, as _xpack, and the plugins that change the cluster, run code, send data
+  // out or start jobs, under _plugins and _opendistro alike: index state and snapshot management (the twins of _ilm and
+  // _slm), ML Commons, SQL and PPL with their data sources and async queries, alerting, notifications, replication, rollup,
+  // transform, security analytics, anomaly detection, flow framework, k-NN, reports, performance analyzer, learning to
+  // rank, search relevance, remote store restore (the twin of a snapshot restore) and workload management.
+  '_opendistro', '_ism', '_sm', '_ml', '_sql', '_ppl', '_async_query', '_datasources', '_alerting', '_notifications', '_replication',
+  '_rollup', '_transform', '_security_analytics', '_anomaly_detection', '_flow_framework', '_knn', '_reports', '_performanceanalyzer',
+  '_ltr', '_search_relevance', '_remotestore', '_wlm'];
+// A segment with a later segment, refused with any method: [segment, later segment, what, short]. A search pipeline can
+// run a script or a model, as an ingest pipeline does; an IP2Geo data source fetches from an outside address.
+const PAIRS = [
+  ['_nodes', 'shutdown', 'shutting a node down', 'node shutdown refused'],
+  ['_nodes', 'reload_secure_settings', 'reloading secure settings', 'secure settings reload refused'],
+  ['_search', 'pipeline', 'search pipelines', 'search pipeline refused'],
+  ['_plugins', 'geospatial', 'IP2Geo data sources', 'ip2geo refused'],
 ];
-const CLUSTER_ACTIONS = [
-  ['settings', 'changing cluster settings', 'cluster settings change refused'],
-  ['reroute', 'rerouting shards', 'cluster reroute refused'],
+// The same with any method but GET, which then also tests the method.
+const WRITE_PAIRS = [
+  ['_cluster', 'settings', 'changing cluster settings', 'cluster settings change refused'],
+  ['_cluster', 'reroute', 'rerouting shards', 'cluster reroute refused'],
+  ['_cluster', 'decommission', 'decommissioning a zone', 'cluster decommission refused'],
+  ['_cluster', 'routing', 'changing the weights of shard routing', 'cluster routing change refused'],
+  ['_query', 'settings', 'changing the settings of the query plugin', 'query settings change refused'],
 ];
 // The read-only ends, where a search reads with GET, HEAD and POST.
 const SEARCH_ENDS = ['_search', '_count', '_msearch'];
@@ -20,11 +36,19 @@ const SEARCH_ENDS = ['_search', '_count', '_msearch'];
 // settings, and Elasticsearch 7 still routes typed and plural forms such as /logs/_mapping/_doc and /logs/_doc/_mappings.
 const READ_ONLY_SEGMENTS = ['_mapping', '_mappings', '_settings'];
 // A body key is refused when its lower-cased name holds "script", or is one of these: runtime fields run a script,
-// and remove_index in an _aliases action deletes an index.
-const BODY_KEYS = ['runtime_mappings', 'runtime', 'remove_index'];
+// remove_index in an _aliases action deletes an index, and search_pipeline holds an OpenSearch pipeline for this one
+// search, whose processors can call a model, as a stored one under _search/pipeline can.
+const BODY_KEYS = ['runtime_mappings', 'runtime', 'remove_index', 'search_pipeline'];
 // Query names that Elasticsearch reads as the request body and its type, which would skip the body scan and +body.
 const BODY_PARAMS = ['source', 'source_content_type'];
 const MAX_BODY_DEPTH = 32;
+const code = (items) => items.map((item) => `\`${item}\``).join(', ');
+// A list written with commas, its last two joined by or.
+const and = (text) => text.replace(/, (?=[^,]*$)/, ' or ');
+// The pairs of a list for the notes, each segment with its later ones: `_nodes` with `shutdown` or `reload_secure_settings`.
+const pairsText = (pairs) => [...new Set(pairs.map(([first]) => first))]
+  .map((first) => `\`${first}\` with ${and(code(pairs.filter(([one]) => one === first).map(([, action]) => action)))}`)
+  .join(', ');
 
 // Whether a body key is refused: its lower-cased name holds "script", or is one of BODY_KEYS.
 function isRefusedKey(name) {
@@ -57,21 +81,18 @@ function scanBody(root) {
 // The word indexes (into requestWords) of the segments after segment i that are action.
 const laterAt = (plain, i, action) => plain.flatMap((word, j) => (j > i && word === action ? [j + 1] : []));
 
-// The refusals of the segments, in the order of the path: a segment of BANNED; _nodes with a later NODE_ACTIONS
-// segment; _cluster with a later CLUSTER_ACTIONS segment when the method is not GET. Compared decoded and in lower case.
+// The refusals of the segments, in the order of the path: a segment of BANNED; a segment of PAIRS with its later
+// segment; with a method other than GET, a segment of WRITE_PAIRS with its later segment. Compared decoded and in lower
+// case.
 function segmentRefusals(method, plain) {
   return plain.flatMap((word, i) => {
     const found = [];
     if (BANNED.includes(word)) found.push(fixedItem(word, `${word} refused`, [i + 1]));
-    if (word === '_nodes') {
-      for (const [action, what, short] of NODE_ACTIONS) {
-        found.push(...laterAt(plain, i, action).map((j) => fixedItem(what, short, [i + 1, j])));
-      }
+    for (const [first, action, what, short] of PAIRS) {
+      if (word === first) found.push(...laterAt(plain, i, action).map((j) => fixedItem(what, short, [i + 1, j])));
     }
-    if (word === '_cluster' && method !== 'GET') {
-      for (const [action, what, short] of CLUSTER_ACTIONS) {
-        found.push(...laterAt(plain, i, action).map((j) => fixedItem(what, short, [0, i + 1, j])));
-      }
+    for (const [first, action, what, short] of WRITE_PAIRS) {
+      if (word === first && method !== 'GET') found.push(...laterAt(plain, i, action).map((j) => fixedItem(what, short, [0, i + 1, j])));
     }
     return found;
   });
@@ -111,9 +132,10 @@ export function fixedRefusals({
   if (body === undefined) return found;
   const scan = scanBody(JSON.parse(body));
   for (const key of scan.keys) {
-    found.push(key.toLowerCase() === 'remove_index'
-      ? fixedItem('a "remove_index" key in the body, which deletes an index,', 'index delete refused', [], { key })
-      : fixedItem(`a "${clip(key, 64)}" key in the body`, 'script in body refused', [], { key }));
+    const lower = key.toLowerCase();
+    if (lower === 'remove_index') found.push(fixedItem('a "remove_index" key in the body, which deletes an index,', 'index delete refused', [], { key }));
+    else if (lower === 'search_pipeline') found.push(fixedItem(`a "${key}" key in the body, a search pipeline,`, 'search pipeline refused', [], { key }));
+    else found.push(fixedItem(`a "${clip(key, 64)}" key in the body`, 'script in body refused', [], { key }));
   }
   if (scan.deep) found.push(fixedItem(`a body nested more than ${MAX_BODY_DEPTH} levels`, 'body too deep', [], { closed: true }));
   return found;
@@ -148,13 +170,14 @@ export default httpServiceKind({
   toolName: 'elasticsearch_request',
   toolBullet: '- `elasticsearch_request { target, method, path, query?, body?, timeout_seconds? }` - send one request to an Elasticsearch target.',
   toolDescription: 'Send one request to an Elasticsearch target the user opened. The user fixed the host and the credential; give the method and the path, and optionally a query and a JSON body. Each request is checked against the target\'s allowlist and logged.',
-  refusedNote: 'Refused: any path with a `_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license` or `_xpack` segment, `_nodes` with `shutdown` or `reload_secure_settings`, `_cluster` with `settings` or `reroute` when the method is not GET, DELETE on an index, on `_all` or on a path with a `_data_stream` segment, any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it, a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime` or `remove_index`, and the query names `source` and `source_content_type`, which carry a request body.',
+  refusedNote: `Refused: any path with a ${and(code(BANNED))} segment, ${pairsText(PAIRS)}; with any method but GET: ${pairsText(WRITE_PAIRS)}; `
+    + 'DELETE on an index, on `_all` or on a path with a `_data_stream` segment, any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it, a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index` or `search_pipeline`, and the query names `source` and `source_content_type`, which carry a request body.',
   endings: {
     key: isRefusedKey,
-    keysText: 'a rule may name a key of the body that holds script in any letter case, or remove_index, runtime or runtime_mappings',
+    keysText: 'a rule may name a key of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings or search_pipeline',
     queryNames: [...BODY_PARAMS, ...METHOD_OVERRIDES],
     formText: ', +key:NAME to name a key of the body and +query:NAME to name a query name',
   },
-  endingsNote: '`+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime` or `runtime_mappings`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.',
+  endingsNote: '`+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings` or `search_pipeline`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.',
   fixedRefusal,
 });

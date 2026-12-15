@@ -12863,9 +12863,9 @@ The `elasticsearch` kind: key `elasticsearch`, flag `es`, label `es`, tool `elas
 
 | Refusal | The words it tests |
 | --- | --- |
-| a segment of `BANNED` | that segment |
-| `_nodes` with a later `shutdown` or `reload_secure_settings` | both segments |
-| `_cluster` with a later `settings` or `reroute`, a method other than GET | the method and both segments |
+| a segment of `BANNED`, with the OpenSearch prefix `_opendistro` and its plugins that change the cluster, run code, send data out or start jobs | that segment |
+| a segment of `PAIRS` with its later segment: `_nodes` with `shutdown` or `reload_secure_settings`, `_search` with `pipeline`, `_plugins` with `geospatial` | both segments |
+| a segment of `WRITE_PAIRS` with its later segment, a method other than GET: `_cluster` with `settings`, `reroute`, `decommission` or `routing`, `_query` with `settings` | the method and both segments |
 | a query name `source` or `source_content_type` | the exact query name, by `+query:` |
 | DELETE with `_all` first | the method and the first segment |
 | DELETE with one segment | the method and the segment |
@@ -12881,14 +12881,13 @@ The `elasticsearch` kind: key `elasticsearch`, flag `es`, label `es`, tool `elas
 ```mermaid
 flowchart TD
     S1["segmentRefusals of the method and the plain segments"] --> S2["for each segment i in order"]
-    S2 --> S3{"one of BANNED: _bulk, _delete_by_query, _update_by_query, _reindex, _scripts, _snapshot,<br/>_security, _ingest, _ilm, _slm, _license, _xpack?"}
+    S2 --> S3{"one of BANNED: the Elasticsearch words, _opendistro<br/>and the OpenSearch plugin words such as _ism, _sm, _ml, _sql?"}
     S3 -->|"yes"| R1["item: WORD refused, testing segment i"]
-    S3 -->|"no"| S4{"_nodes?"}
+    S3 -->|"no"| S4["for each pair of PAIRS whose first segment is segment i:<br/>_nodes shutdown, _nodes reload_secure_settings, _search pipeline, _plugins geospatial"]
     R1 --> S4
-    S4 -->|"yes"| R2["for shutdown, then reload_secure_settings, an item for each later segment j of it, laterAt,<br/>node shutdown refused or secure settings reload refused, testing segments i and j"]
-    S4 -->|"no"| S5{"_cluster with a method other than GET?"}
-    R2 --> S5
-    S5 -->|"yes"| R3["for settings, then reroute, an item for each later segment j of it,<br/>cluster settings change refused or cluster reroute refused, testing the method and segments i and j"]
+    S4 --> R2["an item for each later segment j that is its second, laterAt, testing segments i and j"]
+    R2 --> S5{"a method other than GET?"}
+    S5 -->|"yes"| R3["for each pair of WRITE_PAIRS whose first segment is segment i:<br/>_cluster settings, reroute, decommission, routing; _query settings;<br/>an item for each later segment j that is its second, testing the method and segments i and j"]
     S5 -->|"no"| S6["next segment"]
     R3 --> S6
     S6 --> S7["OK: the items in that order"]
@@ -12912,7 +12911,7 @@ flowchart TD
     F6 -->|"no"| F7
     D3 --> F7{"a body?"}
     F7 -->|"no"| O1["OK: the items"]
-    F7 -->|"yes"| F8["scanBody of the parsed body: an item for each refused key, testing the exact key,<br/>index delete refused for remove_index in any letter case, else script in body refused with the key clipped to 64,<br/>then, when deep, a closed item: body too deep"]
+    F7 -->|"yes"| F8["scanBody of the parsed body: an item for each refused key, testing the exact key,<br/>index delete refused for remove_index in any letter case, search pipeline refused for search_pipeline, else script in body refused with the key clipped to 64,<br/>then, when deep, a closed item: body too deep"]
     F8 --> O1
     G1["fixedRefusal of the request, named and the endings"] --> G2["firstRefusal of fixedRefusals with the word elasticsearch"]
 ```
@@ -12928,7 +12927,7 @@ flowchart TD
     B6 -->|"yes"| B7["OK: the keys found so far, deep"]
     B6 -->|"no"| B8{"an array?"}
     B8 -->|"yes"| B9["each item at the next depth joins the work"]
-    B8 -->|"no"| B10{"isRefusedKey of each key: its lower-cased name holds script, or is runtime_mappings, runtime or remove_index?"}
+    B8 -->|"no"| B10{"isRefusedKey of each key: its lower-cased name holds script, or is runtime_mappings, runtime, remove_index or search_pipeline?"}
     B10 -->|"yes"| B11["the key name joins the keys found"]
     B10 -->|"no"| B12["its value at the next depth joins the work"]
     B11 --> B12
@@ -12940,11 +12939,16 @@ flowchart TD
 
 | Short reason | When it is given |
 | --- | --- |
-| `WORD refused` | a segment is one of `_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, the word in place of WORD |
+| `WORD refused` | a segment is one of `BANNED`: `_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, `_opendistro`, `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore`, `_wlm`, the word in place of WORD |
 | `node shutdown refused` | `_nodes`, then `shutdown` in a later segment, any method |
 | `secure settings reload refused` | `_nodes`, then `reload_secure_settings` in a later segment, any method |
+| `search pipeline refused` | `_search`, then `pipeline` in a later segment, any method, or a body with a key `search_pipeline`, in any letter case, at any depth |
+| `ip2geo refused` | `_plugins`, then `geospatial` in a later segment, any method |
 | `cluster settings change refused` | `_cluster`, then `settings` in a later segment, a method other than GET |
 | `cluster reroute refused` | `_cluster`, then `reroute` in a later segment, a method other than GET |
+| `cluster decommission refused` | `_cluster`, then `decommission` in a later segment, a method other than GET |
+| `cluster routing change refused` | `_cluster`, then `routing` in a later segment, a method other than GET |
+| `query settings change refused` | `_query`, then `settings` in a later segment, a method other than GET |
 | `delete of _all refused` | DELETE with `_all` as the first segment |
 | `index delete refused` | DELETE with no segment or one, or a body with a key `remove_index`, in any letter case, at any depth |
 | `data stream delete refused` | DELETE on a path with a `_data_stream` segment |

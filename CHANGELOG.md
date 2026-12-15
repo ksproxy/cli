@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenSearch: the admin paths of its plugins are fixed refusals, as their Elasticsearch twins are.** With `"allow": "any"` or a wide rule, `_plugins/_ism`, `_sm`, `_ml` and `_sql` passed, while `_ilm`, `_slm` and `_security` were refused. Now a path with a segment `_opendistro` (the older prefix, refused whole as `_xpack` is), `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore` or `_wlm` is refused, and so are `_search/pipeline` and `_plugins/geospatial` with any method, and `_cluster/decommission`, `_cluster/routing` and `_query/settings` with any method but GET. A body with a key `search_pipeline`, a search pipeline written in the search itself, is refused unless the rule names it with `+key:search_pipeline`. As with every fixed refusal, a rule that names each of these segments opens it; `*`, `...` and `"any"` do not. The segments are refused wherever they stand, so the Elasticsearch paths `/_ml/...`, `/_sql`, `/_rollup/...` and `/_transform/...` are now refused too: a rule that needs one must name it, such as `POST /_sql +body`.
+
 ## [0.16.0] - 2026-12-15
 
 ### Added
