@@ -91,24 +91,15 @@ function widthsOf(list, several, maxName) {
   return widths;
 }
 
-// The text cut to width UTF-16 units with an ellipsis at its end, as clip does, but never in the middle of a sign of two
-// units: such a sign is dropped whole, and the cut text is then one unit shorter.
-function cutAt(text, width) {
-  if (text.length <= width) return text;
-  let kept = text.slice(0, width - 1);
-  if (/[\ud800-\udbff]$/.test(kept)) kept = kept.slice(0, -1);
-  return `${kept}…`;
-}
-
 // The name of a line in a column of width characters; it is never wider, because the agent chooses the target of a
-// refused call, and a name that pushes the status out of its place can pass for the status of a call that ran. A name
-// that fits stays whole. A name PROJECT/TARGET whose target passes the rule for target names is cut in its project part,
+// refused call, and a name that pushes the status out of its place can pass for the status of a call that ran. The
+// target of logFields is plain ASCII, so a cut never leaves half of a sign. A name that fits stays whole. A name PROJECT/TARGET whose target passes the rule for target names is cut in its project part,
 // down to the ellipsis alone, so that the target stays whole. Any other name is cut at its end.
 function fitName({ name, project, target }, width) {
   const room = width - target.length - 1;
   if (name.length <= width) return name;
-  if (name !== `${project}/${target}` || !NAME_RE.test(target) || room < 1) return cutAt(name, width);
-  return `${cutAt(project, room)}/${target}`;
+  if (name !== `${project}/${target}` || !NAME_RE.test(target) || room < 1) return clip(name, width);
+  return `${clip(project, room)}/${target}`;
 }
 
 // The pieces of a line: the text of each part, a field padded to its width unless it is the last field of the
@@ -124,7 +115,7 @@ function piecesOf(parts, fields, widths, name) {
     }
     let value = fields[field];
     if (field === 'name') value = name ?? fitName(fields, widths.name);
-    if (field === 'target') value = cutAt(value, widths.target);
+    if (field === 'target') value = clip(value, widths.target);
     let whole = value;
     if (i !== last) whole = field === 'duration' ? value.padStart(FIXED.duration) : value.padEnd(FIXED[field] ?? widths[field]);
     if (field === 'status') pieces.push({ text: value, status: true }, { text: whole.slice(value.length) });

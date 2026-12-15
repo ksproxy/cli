@@ -596,13 +596,13 @@ test('the target field is at least 7 wide, so that agent and session line up wit
   assert.equal(p.line({ ts: TS, event: 'session_start' }), 'session|READY');
 });
 
-test('a cut of a name never leaves half of a sign of two units', () => {
+test('a made-up name with an emoji is written in plain ASCII before it is cut, so no half of a sign is left', () => {
   const smiles = `a${'\u{1F600}'.repeat(4)}web`;
   const p = makeLogPrinter({ format: pattern('{name}|{target}|{status}'), project: 'shop', several: true });
   p.setNames([{ project: 'shop', target: 'web1' }]);
   const line = p.line({ ...REFUSED, target: smiles });
   assert.ok(line.isWellFormed(), line);
-  assert.equal(line, 'shop/a\u{1F600}… |a\u{1F600}\u{1F600}… |DENIED');
+  assert.equal(line, 'shop/a\\ud…|a\\ud83…|DENIED');
 });
 
 test('a target that breaks the rule for target names is never kept whole, however short it is', () => {
@@ -626,4 +626,51 @@ test('maxName lifts the upper width of the name column, so that no name is cut',
   assert.equal(line(Infinity, p24, t31), `${p24}/${t31}|ok`);
   assert.equal(line(Infinity, 'shop', 'web1'), `shop/web1${' '.repeat(47)}|ok`);
   assert.equal(line(45, p24, t31), `${'p'.repeat(12)}…/${t31}|ok`);
+});
+
+// The agent chooses the target of a refused call, and a wide sign (Chinese, emoji, U+3000) takes two places on the
+// terminal while it counts one character: logFields writes each such sign of the target as \uXXXX, so the line is plain
+// ASCII up to the status and the status stands where its column is, counted in terminal columns.
+test('a made-up target of wide signs never moves the status out of its place', () => {
+  const made = {
+    chinese: '中文'.repeat(20),
+    emoji: '\u{1F600}'.repeat(20),
+    ideographic: '　'.repeat(40),
+    mixed: `web1　ok${'\u{1F600}'.repeat(3)}`,
+  };
+  // A name column of 10, and the widest one: 40 with several projects, 31 with one, as a target name is at most 31 long.
+  const columns = [
+    [false, 10, []], [false, 31, [{ target: 'a'.repeat(31) }]],
+    [true, 10, []], [true, 40, [{ project: 'p'.repeat(20), target: 'a'.repeat(19) }]],
+  ];
+  for (const [label, target] of Object.entries(made)) {
+    for (const [several, width, list] of columns) {
+      const p = makeLogPrinter({ format: DEFAULT_FORMAT, project: 'shop', several });
+      p.setNames(list);
+      const line = p.line({ ...REFUSED, target });
+      const place = 8 + 2 + 4 + 2 + width + 2;
+      const what = `${label} ${several} ${width}: ${line}`;
+      assert.match(line.slice(0, place), /^[\x20-\x7e…]*$/, what);
+      assert.ok(line.slice(place).startsWith('DENIED'), what);
+    }
+  }
+  const p = makeLogPrinter({ format: DEFAULT_FORMAT, project: 'shop', several: true });
+  p.setNames([{ project: 'shop', target: 'web1' }]);
+  assert.equal(p.line({ ...REFUSED, target: '中\u{1F600}　a' }), '19:00:59  ssh   shop/\\u4e…  DENIED            reboot  [not on allowlist]');
+  assert.deepEqual(logFields({ ...REFUSED, target: '中\u{1F600}　a' }).target, '\\u4e2d\\ud83d\\ude00\\u3000a');
+  assert.equal(logFields({ ...REFUSED, command: '中\u{1F600}', short: '　' }).command, '中\u{1F600}  [　]');
+});
+
+test('json keeps the target as the agent wrote it, whatever its signs', () => {
+  const p = makeLogPrinter({ format: { json: true }, project: 'shop', several: true });
+  const target = '中\u{1F600}　';
+  assert.equal(JSON.parse(p.line({ ...REFUSED, target })).target, target);
+});
+
+test('the target as the last field is cut to its width as well, and not padded', () => {
+  const p = makeLogPrinter({ format: pattern('{status} {target}'), project: 'shop', several: true });
+  p.setNames([{ project: 'shop', target: 'web1' }]);
+  assert.equal(p.line({ ...OK, target: 'u'.repeat(31) }), `ok       ${'u'.repeat(6)}…`);
+  assert.equal(p.line(OK), 'ok       web1');
+  assert.equal(p.line({ ...REFUSED, target: '中\u{1F600}' }), 'DENIED   \\u4e2d…');
 });

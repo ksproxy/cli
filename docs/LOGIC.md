@@ -2201,7 +2201,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. The functions of version 0.15.0 that joined the fields into a line, `formatLogLine`, `formatAuditLine` and `formatSaidLine`, are gone: their checks of the detail, the cleaning, `from` and the review are tests of `logFields` and of the printer. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `plainAscii` writes each sign of a target outside plain ASCII as `\uXXXX`, so that a wide sign never moves a status. The functions of version 0.15.0 that joined the fields into a line, `formatLogLine`, `formatAuditLine` and `formatSaidLine`, are gone: their checks of the detail, the cleaning, `from` and the review are tests of `logFields` and of the printer. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2278,8 +2278,9 @@ flowchart TD
     L4 --> L5{"null, an event that has no line?"}
     L5 -->|"yes"| L6["OK: null"]
     L5 -->|"no"| L7
-    L3 --> L7["project: the project, or default for null, sanitized. target: the target sanitized"]
-    L7 --> L8{"several?"}
+    L3 --> L7["project: the project, or default for null, sanitized.<br/>target: the target sanitized, then plainAscii of it"]
+    L7 --> L14["plainAscii of text: every sign outside the space to the tilde<br/>written as backslash u and 4 hex digits of its UTF-16 unit, one for each unit,<br/>so a wide sign never moves the status; real target names are plain ASCII"]
+    L14 --> L8{"several?"}
     L8 -->|"no"| L9["name is the target"]
     L8 -->|"yes"| L10{"the line belongs to a target, and the target is not empty?"}
     L10 -->|"yes"| L11["name is PROJECT slash TARGET"]
@@ -2509,7 +2510,7 @@ flowchart TD
     P3 -->|"no"| P5{"the field name?"}
     P5 -->|"yes"| P6["the given name, never cut, else fitName of the fields and the name width"]
     P5 -->|"no"| P14{"the field target?"}
-    P14 -->|"yes"| P15["the target cut to the target width by cutAt"]
+    P14 -->|"yes"| P15["the target cut to the target width by clip"]
     P14 -->|"no"| P7["the value of the field from logFields"]
     P6 --> P8{"the last field?"}
     P15 --> P8
@@ -2522,19 +2523,15 @@ flowchart TD
     P11 -->|"no"| P13["the value with its padding"]
 ```
 
-### fitName and cutAt
+### fitName
 
 ```mermaid
 flowchart TD
     F1["fitName of name, project, target and width"] --> F2{"the name no longer than the width?"}
     F2 -->|"yes"| F3["OK: the name whole"]
     F2 -->|"no"| F4{"the name is PROJECT slash TARGET, the target passes NAME_RE,<br/>and one sign is left for the project?"}
-    F4 -->|"no"| F5["OK: the whole name cut at its end by cutAt"]
-    F4 -->|"yes"| F6["OK: the project cut by cutAt to the width less the target and the slash, then the slash and the target whole"]
-    C1["cutAt of text and width"] --> C2{"the text no longer than the width?"}
-    C2 -->|"yes"| C3["OK: the text"]
-    C2 -->|"no"| C4["the first width minus 1 UTF-16 units; a high half of a sign of two units at the end is dropped"]
-    C4 --> C5["OK: the kept units, then an ellipsis"]
+    F4 -->|"no"| F5["OK: the whole name cut at its end by clip"]
+    F4 -->|"yes"| F6["OK: the project cut by clip to the width less the target and the slash, then the slash and the target whole"]
 ```
 
 ### render
