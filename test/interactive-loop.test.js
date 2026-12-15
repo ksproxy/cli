@@ -2,10 +2,13 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { interactive } from '../src/interactive/index.js';
-import { auditLogPath, withProject } from '../src/paths.js';
+import {
+  auditLogPath, controlSocketPath, sessionDir, socketDir, withProject,
+} from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { cameBack, listeners } from './screen-grid.js';
 import {
@@ -529,4 +532,103 @@ test('a paste at the wait for Enter, with a new line in the middle and q and y a
   type(t, 'y');
   assert.equal(await finished(t), 0);
   back(t);
+});
+
+test('an end of the screen with a value that is no Error and no reason of its own is an error: each project stops with it, 1', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await startShop(t);
+  // The next write of the screen, of the row that k moves to, throws a value that is no Error.
+  t.grid.failNext('a made-up failure');
+  type(t, 'k');
+  assert.equal(await finished(t), 1);
+  const text = t.grid.normalText();
+  assert.match(text, /shop +CLOSING +error: a made-up failure/);
+  assert.ok(text.endsWith('ksproxy: a made-up failure'), text);
+  back(t);
+});
+
+test('s reads the session of the project afresh: an OPENING line that came after the last round is asked about', LIMIT, async () => {
+  const world = await shopWorld();
+  // No round of the data comes after the first one, as long as no action asks for one.
+  const t = openScreen(world.env, { host: { refreshMs: 3600000 } });
+  await rowShows(t, 'shop', 'stopped');
+  // Another start of shop writes its OPENING line now, and no READY.
+  const log = auditLogPath(withProject(world.env, 'shop'));
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.appendFileSync(log, `${JSON.stringify({
+    ts: new Date().toISOString(), event: 'target_opening', kind: 'ssh', target: 'web1', message: 'web1.example.com',
+  })}\n`);
+  await choose(t, 'shop');
+  type(t, 's');
+  const question = 'shop may be opening in another terminal. Start it here too? y/n';
+  await showing(t, question);
+  type(t, 'n');
+  await waitFor(() => !shown(t).includes(question), 10000, later(() => `the question to go:\n${shown(t)}`));
+  assert.equal(t.grid.alternate, true);
+  assert.equal(timesOnNormal(t, 'targets?'), 0);
+  type(t, 'q');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+test('the keys after s in its chunk are dropped while s reads the session, as when the screen steps aside: sq starts, no quit', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await choose(t, 'shop');
+  type(t, 'sq');
+  await pickAll(t);
+  await onNormal(t, '[shop] Leave this running', 30000);
+  await goBack(t);
+  await rowShows(t, 'shop', 'running here');
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+test('a kill while s reads the session of a project that answers late starts nothing', LIMIT, async () => {
+  const world = await shopWorld();
+  const own = withProject(world.env, 'shop');
+  // A session of shop that runs, by the pid of this process, and a control socket that takes a connection and never
+  // answers: each read of its word waits up to controlWaitMs.
+  fs.mkdirSync(sessionDir(own), { recursive: true });
+  fs.writeFileSync(path.join(sessionDir(own), 'session.json'), JSON.stringify({
+    version: 1, project: 'shop', pid: process.pid, startedAt: new Date().toISOString(), targets: [],
+  }));
+  fs.mkdirSync(socketDir(own), { recursive: true });
+  const conns = new Set();
+  const silent = net.createServer((conn) => {
+    conns.add(conn);
+    conn.on('close', () => conns.delete(conn));
+    // Read and drop, so that the end of a connection is seen.
+    conn.resume();
+  });
+  await new Promise((resolve) => { silent.listen(controlSocketPath(own), resolve); });
+  try {
+    // start reads the limits of the host as soon as it is called: so they count the starts.
+    let starts = 0;
+    const limits = {
+      get counted() {
+        starts += 1;
+        return starts;
+      },
+    };
+    const t = openScreen(world.env, { host: { refreshMs: 3600000, controlWaitMs: 2000, limits } });
+    await rowShows(t, 'shop', 'running, takes no requests', 20000);
+    await waitFor(() => conns.size === 0, 10000, 'the read of the round to end');
+    await choose(t, 'shop');
+    type(t, 's');
+    await waitFor(() => conns.size === 1, 10000, 'the read of s');
+    t.proc.emit('SIGTERM');
+    assert.equal(await finished(t), 0);
+    assert.equal(starts, 0);
+    back(t);
+  } finally {
+    await new Promise((resolve) => {
+      for (const conn of conns) conn.destroy();
+      silent.close(resolve);
+    });
+  }
 });
