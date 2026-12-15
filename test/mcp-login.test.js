@@ -200,6 +200,7 @@ async function world({ auth: authOptions = {}, mcp: mcpOptions = {} } = {}) {
       limits: Object.hasOwn(more, 'limits') ? more.limits : LIMITS,
       localHosts: more.localHosts,
       ignoreRemembered: more.ignoreRemembered,
+      clientSecret: more.clientSecret,
     });
     return {
       got, terminal, opener, said, vault,
@@ -1329,6 +1330,115 @@ test('renewalError: null until a renewal fails without a refusal, then its reaso
     assert.equal(await again.got.login.renew(header.authorization), true);
     assert.equal(again.got.login.renewalError, null);
   }
+});
+
+const OWN = { clientId: 'shop-app', clientSecret: 'SHOP-CLIENT-S3CRET' };
+const ownWorld = (more = {}) => world({
+  auth: {
+    metadata: { registration_endpoint: undefined },
+    ownClients: { [OWN.clientId]: { secret: OWN.clientSecret, redirect: 'http://127.0.0.1/callback' } },
+    ...more,
+  },
+});
+const ownTarget = (w, more = {}) => w.target({ clientId: OWN.clientId, issuer: w.auth.issuer, ...more });
+
+test('an own app logs in without a registration, and sends its secret to the token address only', async () => {
+  const w = await ownWorld();
+  const opened = await w.first({ target: ownTarget(w), clientSecret: OWN.clientSecret });
+  assert.equal(w.auth.log.some((entry) => entry.path === '/register'), false);
+  const [trade] = w.tokenRequests();
+  assert.equal(trade.form.client_id, OWN.clientId);
+  assert.equal(trade.form.client_secret, OWN.clientSecret);
+  const others = w.events.filter((event) => event.request !== undefined && new URL(event.request).pathname !== '/token');
+  assert.equal(JSON.stringify(others).includes(OWN.clientSecret), false, 'the secret went to another address');
+  assert.equal(JSON.stringify([...w.shared.items.values()]).includes(OWN.clientSecret), false, 'the secret is in the stored login');
+  assert.equal(JSON.stringify([opened.said, opened.terminal.events]).includes(OWN.clientSecret), false, 'the secret was shown');
+  assert.equal(fs.existsSync(path.join(w.env[STATE_KEY], 'vault', 'clients.json')), false);
+  // A renewal sends both again.
+  assert.equal(await opened.got.login.renew((await opened.got.login.header()).authorization), true);
+  assert.equal(w.tokenRequests().at(-1).form.grant_type, 'refresh_token');
+  assert.equal(w.tokenRequests().at(-1).form.client_secret, OWN.clientSecret);
+});
+
+test('an own app is used only with the authorization server that the target names', async () => {
+  const w = await ownWorld();
+  w.remember({ clientId: OWN.clientId });
+  const { got, said } = await w.open({ target: ownTarget(w, { issuer: 'https://auth.example.com' }), clientSecret: OWN.clientSecret });
+  assert.deepEqual(got, { error: 'the browser login failed: the server uses another authorization server than "issuer" names' });
+  // No line names the server found: start shows no address of a target.
+  assert.deepEqual(said, []);
+  assert.deepEqual(w.tokenRequests(), []);
+  // The / at the end of an origin makes no difference.
+  const same = await w.open({ target: ownTarget(w, { issuer: `${w.auth.issuer}/` }), clientSecret: OWN.clientSecret });
+  assert.equal(same.got.error, undefined);
+});
+
+test('a remembered login belongs to its app: another clientId logs in again, the same one does not', async () => {
+  const w = await ownWorld();
+  w.remember({ clientId: OWN.clientId });
+  const kept = await w.open({ target: ownTarget(w), clientSecret: OWN.clientSecret });
+  assert.equal(kept.got.login.fresh, false);
+  w.remember({ clientId: 'old-app' });
+  const again = await w.open({ target: ownTarget(w), clientSecret: OWN.clientSecret });
+  assert.equal(again.got.login.fresh, true);
+});
+
+test('plain http with an own app: the warning names the client secret too, when the app has one', async () => {
+  const w = await ownWorld();
+  const withSecret = await w.open({ target: ownTarget(w), clientSecret: OWN.clientSecret, localHosts: [] });
+  assert.equal(withSecret.said[0], PLAIN.replace('its tokens travel', 'its tokens and the client secret travel'));
+  const without = await ownWorld({ ownClients: { [OWN.clientId]: { redirect: 'http://127.0.0.1/callback' } } });
+  assert.equal((await without.open({ target: ownTarget(without), localHosts: [] })).said[0], PLAIN);
+});
+
+test('an own app without a secret sends none, and an answer to the code that holds a token is no refusal', async () => {
+  const w = await ownWorld({ ownClients: { [OWN.clientId]: { redirect: 'http://127.0.0.1/callback' } } });
+  await w.first({ target: ownTarget(w) });
+  assert.equal(Object.hasOwn(w.tokenRequests()[0].form, 'client_secret'), false);
+  const other = await ownWorld();
+  tokenAnswers(other, () => jsonAnswer(200, { access_token: 'ACCESS2', token_type: 'bearer', error: 'invalid_client' }));
+  assert.equal((await other.open({ target: ownTarget(other), clientSecret: OWN.clientSecret })).got.login.fresh, true);
+});
+
+test('a login of an own app is not used once clientId is gone from the target', async () => {
+  const w = await ownWorld();
+  await w.first({ target: ownTarget(w), clientSecret: OWN.clientSecret });
+  assert.equal(w.shared.items.get(KEY).ownClient, true);
+  assert.deepEqual((await w.open()).got, { error: 'the browser login failed: the authorization server offers no registration' });
+  assert.equal(w.tokenRequests().length, 1, 'nothing of the old login is sent');
+});
+
+test('a wrong client secret is named: it fails a first login, and a renewal without ending the login', async () => {
+  for (const clientError of [undefined, { status: 400, error: 'invalid_client' }, { status: 200, error: 'incorrect_client_credentials' }]) {
+    const w = await ownWorld({ clientError });
+    const first = await w.open({ target: ownTarget(w), clientSecret: 'wrong' });
+    assert.deepEqual(first.got, { error: 'the browser login failed: the authorization server refused the client id or its secret' });
+    w.remember({ clientId: OWN.clientId });
+    const { got } = await w.open({ target: ownTarget(w), clientSecret: 'wrong' });
+    assert.equal(await got.login.renew((await got.login.header()).authorization), false);
+    assert.equal(got.login.ended, null);
+    assert.equal(got.login.renewalError, 'the authorization server refused the client id or its secret');
+    // The same id and secret are not sent a second time, whatever asks.
+    const count = w.tokenRequests().length;
+    assert.equal(await got.login.renew((await got.login.header()).authorization), false);
+    assert.equal(w.tokenRequests().length, count);
+  }
+});
+
+test('a renewal refused with the status 200, as GitHub does, ends the login; an answer with a token is never a refusal', async () => {
+  for (const error of ['bad_refresh_token', 'invalid_grant', 'incorrect_client_credentials']) {
+    const w = await world();
+    w.remember();
+    tokenAnswers(w, () => jsonAnswer(200, { error }));
+    const { got } = await w.open();
+    assert.equal(await got.login.renew((await got.login.header()).authorization), false);
+    assert.equal(got.login.ended, LOGIN_ENDED);
+  }
+  const w = await world();
+  w.remember();
+  tokenAnswers(w, () => jsonAnswer(200, { access_token: 'ACCESS2', token_type: 'bearer', error: 'invalid_grant' }));
+  const { got } = await w.open();
+  assert.equal(await got.login.renew((await got.login.header()).authorization), true);
 });
 
 test('renewalError after the lock was not free, was replaced before the request, the store failed, or a throw', LIMIT, async () => {

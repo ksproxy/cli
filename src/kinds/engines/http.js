@@ -503,8 +503,9 @@ export function authHeader(auth, secrets) {
 }
 
 // A header value as it goes on the wire: without the spaces, tabs and line ends at its ends, as fetch sent it.
-// requestHeaders sends every value this way, and encodedForms hides a secret in this form.
-const sentValue = (value) => value.replace(EDGE_SPACE, '');
+// requestHeaders sends every value this way, encodedForms hides a secret in this form, and the mcp kind sends the client
+// secret of an own app in it.
+export const sentValue = (value) => value.replace(EDGE_SPACE, '');
 
 // The value without the spaces, tabs and line ends at its ends (sentValue), in a list: empty when that is the value
 // itself or empty. A server that trims a secret, as most clients do, shows it in this form.

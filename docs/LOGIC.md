@@ -1186,7 +1186,7 @@ The texts of a reconnect:
 | `review is off: the running start holds no key of the reviewer REVIEWER` | a WARN line after `UP` of a target with review, when `reviewerKeys` has no value for its reviewer |
 | `calls are off: could not start the call service` | a WARN line after `UP` of a brokered target, when the call service could not start |
 | `the reconnect failed inside start` | the REASON of a SKIPPED line and result when a step threw |
-| `the server refused the token`, `the login ended: log in again` | the REASON of a SKIPPED line and result when the credential was refused during the open of the reconnect |
+| `the server refused the token`, `the login ended: log in again`, `the authorization server refused the client id or its secret` | the REASON of a SKIPPED line and result when the credential was refused during the open of the reconnect |
 | `stopped` | the REASON of the result when a stop came before the open, or the open ended at the stop: sent to a connection that is gone, and never written to the terminal or the log |
 | `reconnect is off: the control socket could not be opened` | stderr of start when the control socket cannot be opened |
 | `this target is being connected again by the owner; try again in a moment` | a call to a connecting target, of any kind, refused by `execTool` or `answerCall`, short `target reconnecting` |
@@ -3348,7 +3348,7 @@ flowchart TD
 
 A value read from `session.json` is never trusted: `selected` is used only when it has the shape above, and anything else is ignored. `status` prints nothing of an entry but the label of its kind and its name.
 
-`REFUSED_REASONS` is the list of two texts that the `mcp` kind exports: `the server refused the token` and `the login ended: log in again`. Any other reason in the file, such as another text, a number or an object, is not shown.
+`REFUSED_REASONS` is the list of three texts that the `mcp` kind exports: `the server refused the token`, `the login ended: log in again` and `the authorization server refused the client id or its secret`. Any other reason in the file, such as another text, a number or an object, is not shown.
 
 The header is `session pid N, started T` for the default and `project NAME: session pid N, started T` for a project. `liveSessions` is drawn in the `src/projects.js` section. A session file that cannot be read, or that has no list of targets, is not live there, so it is left out in the same way.
 
@@ -6828,13 +6828,13 @@ flowchart TD
     E9 --> E5["OK: the own forms, then jsonBodyForms of every secret value and of the own form: each as a JSON body shows it"]
     E4 --> E5
     E8 --> E5
-    V1["sentValue of a header value"] --> V2["OK: the value without spaces, tabs or line ends at its two ends, as fetch sent it.<br/>requestHeaders sends every value so, and encodedForms hides a secret so"]
+    V1["sentValue of a header value"] --> V2["OK: the value without spaces, tabs or line ends at its two ends, as fetch sent it.<br/>requestHeaders sends every value so, encodedForms hides a secret so, and openOauth of the mcp kind sends a client secret so"]
     T1["trimmedForms of a value"] --> T2{"sentValue of it empty, or the same as the value?"}
     T2 -->|"yes"| T3["OK: no form"]
     T2 -->|"no"| T4["OK: that one form. encodedForms uses it, and hiddenForms of the mcp kind for a local server"]
 ```
 
-`sentValue` is the one place that says how a header value goes on the wire, so the form that is hidden is the form that is sent. Basic auth sends the spaces at the ends of the user name and the password inside the base64, but a server that decodes the header and trims them shows them without them, so those forms are hidden too; the bytes sent do not change. A token with a space at its end is sent without it, and a server that shows the request headers back shows it without it: the value as given is then not found. A space at the start of a bearer token or an API key stays inside its header (after `Bearer` or `ApiKey`), so the form without it is a piece of what is sent, and hiding that piece hides the credential. When that form is shorter than 8 characters, start warns as for any short form (`shortFormSources` in the `src/start.js` section).
+`sentValue` is the one place that says how a header value goes on the wire, so the form that is hidden is the form that is sent. The client secret of an own app, which goes into a form and not into a header, is trimmed with it too (`openOauth` of `src/kinds/mcp/index.js`), so that it is treated as a token is. Basic auth sends the spaces at the ends of the user name and the password inside the base64, but a server that decodes the header and trims them shows them without them, so those forms are hidden too; the bytes sent do not change. A token with a space at its end is sent without it, and a server that shows the request headers back shows it without it: the value as given is then not found. A space at the start of a bearer token or an API key stays inside its header (after `Bearer` or `ApiKey`), so the form without it is a piece of what is sent, and hiding that piece hides the credential. When that form is shorter than 8 characters, start warns as for any short form (`shortFormSources` in the `src/start.js` section).
 
 ### send, the request
 
@@ -10211,6 +10211,7 @@ flowchart TD
 | --- | --- |
 | `the server refused the token` | the message of the `DOWN` line and the `reason` of the record, when the `mcp` kind gives it for a `token` or `basic` login |
 | `the login ended: log in again` | the same, for a browser login |
+| `the authorization server refused the client id or its secret` | the same, for a browser login with the owner's own app |
 
 The texts are those of `REFUSED_REASONS` in `src/kinds/mcp/index.js`; any other text is never shown or written.
 
@@ -16501,8 +16502,10 @@ An `oauth` target logs in through `openLogin` of `src/kinds/mcp/login.js` with `
 
 ```mermaid
 flowchart TD
-    O1["openOauth of the target and ctx"] --> O2["say: ctx.say of each line with the texts of the login hidden, none before the login exists"]
-    O2 --> O3["openLogin with ctx.login, env ctx.env, fetchImpl connectors.fetch, ctx.signal, that say, limits"]
+    O1["openOauth of the target and ctx"] --> O14{"authProblem of secretAuth: a client secret with a character that a token may not hold?"}
+    O14 -->|"yes"| O15["OK false: NAME holds a character that is not allowed, before any request"]
+    O14 -->|"no, or no client secret"| O2["say: ctx.say of each line with the client secret and the texts of the login hidden, no token before the login exists"]
+    O2 --> O3["openLogin with ctx.login, env ctx.env, fetchImpl connectors.fetch, ctx.signal, that say, limits,<br/>and clientSecret: sentValue of the client secret, undefined without one"]
     O3 -->|"error"| O4["OK false: its text, the browser login failed: REASON, not logged in, a text of the store or the stopped text.<br/>With a reason, a fixed text of reachReason: say ERROR: REASON, the terminal only"]
     O3 -->|"a login"| O5["the hidden texts: the list of the login, login.hidden"]
     O5 --> O6["connectLogin, within connectMs"]
@@ -16545,6 +16548,7 @@ flowchart TD
 
 | Line or SKIPPED text | When |
 |---|---|
+| `NAME holds a character that is not allowed` | SKIPPED: the client secret of an own app holds what a token may not hold either, such as a line end or a letter that is not ASCII |
 | `the browser login failed: REASON` | SKIPPED: `openLogin` gave a reason of the login, such as `the authorization server does not offer S256` |
 | `the browser login failed: a server of the login could not be reached: REASON` | said on the terminal only, when the server of the login could not be reached and the error has a reason, such as `the connection was refused` |
 | `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs` | SKIPPED (a FAIL line of `doctor`): no remembered login that can be used, and no browser login: `doctor`, a `start` without a terminal |
@@ -16677,9 +16681,12 @@ flowchart TD
     A4 -->|"no: login none, or a local server"| A5["null: never refused, the 401 keeps its answer"]
     A4 -->|"yes"| A6{"the login ended?"}
     A6 -->|"yes"| A7["LOGIN_ENDED, the login ended: log in again"]
-    A6 -->|"no"| A8{"renewalError null and the stop signal of the open not fired?"}
-    A8 -->|"yes: the server refused a token just renewed, or one whose renewal worked"| A7
-    A8 -->|"no: a renewal that failed without a refusal, or a stop"| A9["null: not a refusal. The next request tries the renewal again"]
+    A6 -->|"no"| A8{"the stop signal of the open fired?"}
+    A8 -->|"yes"| A9["null: not a refusal. Without a stop, the next request tries the renewal again"]
+    A8 -->|"no"| A10{"renewalError?"}
+    A10 -->|"null: the server refused a token just renewed, or one whose renewal worked"| A7
+    A10 -->|"CLIENT_REFUSED"| A11["CLIENT_REFUSED: the authorization server refused the own app, and the login sends nothing more"]
+    A10 -->|"another text: a renewal that failed without a refusal"| A9
     R1["refuse of live and a reason"] --> R2{"live.refused set already?"}
     R2 -->|"yes"| R3["nothing: a target is refused once"]
     R2 -->|"no"| R4["live.refused is the reason"]
@@ -16692,9 +16699,10 @@ flowchart TD
 |---|---|
 | `the server refused the token` | a reason: a `token` or `basic` login answered `401` after the open |
 | `the login ended: log in again` | a reason: `LOGIN_ENDED` of `src/kinds/mcp/login.js`, for an `oauth` login that ended (its renewal was refused, or it has no long token) or whose token was answered `401` while no renewal had failed |
+| `the authorization server refused the client id or its secret` | a reason: `CLIENT_REFUSED` of `src/kinds/mcp/oauth-client.js`, for an `oauth` login with the owner's own app whose token was answered `401` after its renewal was refused so. The id and the secret were sent once, and the login is kept |
 | `the target TARGET is not available: its login must be renewed by the owner` | `refusedText(TARGET)`: the answer of the call that met the refusal, and of every later call |
 
-`REFUSED_REASONS` is the closed list of the first two texts, frozen; nothing else is ever a reason. No reason and no answer holds a credential, a part of one, or a variable name.
+`REFUSED_REASONS` is the closed list of the first three texts, frozen; nothing else is ever a reason. No reason and no answer holds a credential, a part of one, or a variable name.
 
 ### mcp_call: auditedDetail, detailText and the agent notes
 
@@ -17401,7 +17409,9 @@ flowchart TD
 
 ## src/kinds/mcp/oauth-client.js
 
-Step 3 of the browser login, `clientIdFor({ issuer, redirectUri, registration }, { env, fetchImpl, signal })`: the client id of ksproxy at one authorization server. It is registered once, as a public client, and kept in `vault/clients.json` (`CLIENTS_FILE`), a plain JSON file `{ "version": 1, "clients": [{ issuer, redirectUri, clientId }] }` that holds no secret, in the `vault` folder of the root state folder (mode `0o700`, the file `0o600`). At most `MAX_CLIENTS` (100) entries are kept, the newest. The redirect address holds the port, so a login on a free port registers again, and a login on a `callbackPort` reuses its client. A client secret in a registration answer is never read, kept, returned or sent. The result is `{ clientId }` or `{ error }`; the errors are the fixed texts below, or the error of `askJson` as it is. `CLIENT_ID_RE` is the rule of a client id, 1 to 1,024 characters of printable ASCII and the space; `login.js` checks a remembered client id with it too.
+Step 3 of the browser login, `clientIdFor({ issuer, redirectUri, registration }, { env, fetchImpl, signal })`: the client id of ksproxy at one authorization server. It is registered once, as a public client, and kept in `vault/clients.json` (`CLIENTS_FILE`), a plain JSON file `{ "version": 1, "clients": [{ issuer, redirectUri, clientId }] }` that holds no secret, in the `vault` folder of the root state folder (mode `0o700`, the file `0o600`). At most `MAX_CLIENTS` (100) entries are kept, the newest. The redirect address holds the port, so a login on a free port registers again, and a login on a `callbackPort` reuses its client. A client secret in a registration answer is never read, kept, returned or sent. The result is `{ clientId }` or `{ error }`; the errors are the fixed texts below, or the error of `askJson` as it is. `CLIENT_ID_RE` is the rule of a client id, 1 to 1,024 characters of printable ASCII and the space; `login.js` checks a remembered client id with it too, and `index.js` the `clientId` of a target.
+
+With an own app of the owner (`clientId` on the target) nothing here is registered, read or kept. Three names serve the requests to the token address: `clientForm(clientId, clientSecret)` is what such a request says of the client, `client_id` and, for an own app that has one, `client_secret`; `CLIENT_ERRORS` are the two errors that refuse the client itself, `invalid_client` and GitHub's `incorrect_client_credentials`; and `CLIENT_REFUSED` is the text `the authorization server refused the client id or its secret`.
 
 | Text | When |
 |---|---|
@@ -17452,9 +17462,9 @@ flowchart TD
 
 ## src/kinds/mcp/browser-login.js
 
-Steps 3 to 7 of the browser login: the client id, PKCE and `state`, the listener on `127.0.0.1` for the answer of the browser, the address shown to the owner and given to the opener, the wait for the callback or a pasted address, and the trade of the code for the tokens. `browserLogin(target, found, { env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs })` gives `{ tokens, clientId, scopes }` or `{ error }`. `found` is what `discover` gave; `scopes` is `scopesFor(target, found)`. `STOPPED` is `the start of the MCP server was stopped`, the error after `signal` fired, defined in the engine `src/kinds/engines/mcp-client.js` and exported again here; `WAIT_MS` is 300000, the 5 minutes of the wait.
+Steps 3 to 7 of the browser login: the client id, PKCE and `state`, the listener on `127.0.0.1` for the answer of the browser, the address shown to the owner and given to the opener, the wait for the callback or a pasted address, and the trade of the code for the tokens. `browserLogin(target, found, { env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs, clientSecret })` gives `{ tokens, clientId, scopes }` or `{ error }`. `found` is what `discover` gave; `scopes` is `scopesFor(target, found)`. `STOPPED` is `the start of the MCP server was stopped`, the error after `signal` fired, defined in the engine `src/kinds/engines/mcp-client.js` and exported again here; `WAIT_MS` is 300000, the 5 minutes of the wait.
 
-The code, the PKCE verifier and the tokens are never shown, written or put in an error text: the code and the verifier go only in the form of the token request, to the token address of `found`. The `state` and the PKCE challenge appear only in the address shown with `terminal.note` and given to the opener. That address is always the `href` of a `URL` built from the authorization address with `searchParams`, never a text joined by hand, and the opener gets it as one argument, without a shell. The small helpers: `base64url` of bytes, `isSet` of a variable that is a text and not empty, `digestOf` the SHA-256 of a text, `sameText` compares two texts through their digests with `timingSafeEqual`, and `parsed` reads a `URL`, or gives `null`. `TOKEN_TEXT` is the rule of a token as it may go in a header, printable ASCII without a space; `login.js` checks a remembered token with it too.
+The code, the PKCE verifier and the tokens are never shown, written or put in an error text: the code and the verifier go only in the form of the token request, to the token address of `found`. So does the client secret of an own app. The `state` and the PKCE challenge appear only in the address shown with `terminal.note` and given to the opener. That address is always the `href` of a `URL` built from the authorization address with `searchParams`, never a text joined by hand, and the opener gets it as one argument, without a shell. The small helpers: `base64url` of bytes, `isSet` of a variable that is a text and not empty, `digestOf` the SHA-256 of a text, `sameText` compares two texts through their digests with `timingSafeEqual`, and `parsed` reads a `URL`, or gives `null`. `TOKEN_TEXT` is the rule of a token as it may go in a header, printable ASCII without a space; `login.js` checks a remembered token with it too.
 
 | Text | When |
 |---|---|
@@ -17464,6 +17474,7 @@ The code, the PKCE verifier and the tokens are never shown, written or put in an
 | `the browser answered with an error` | the same, when the `error` has none of those characters, or is empty |
 | `the answer of the browser names another issuer` | an `iss` that is not the issuer, or none when the server says it sends one |
 | `the token address refused the code (HTTP N)` | the token address answered with a status that is not 2xx |
+| `the authorization server refused the client id or its secret` | `CLIENT_REFUSED`: for an own app, the token address answered with an error of `CLIENT_ERRORS` and no access token, with any status |
 | `a server of the login gave an answer that cannot be used` | `readTokens` refused the token answer |
 | `the start of the MCP server was stopped` | `signal` fired |
 | `the login address could not be given to ksproxy reconnect` | at a reconnect, `showAddress` gave false: the control socket could not send the `login` message (longer than its line limit, or the command or the socket is gone) |
@@ -17481,7 +17492,7 @@ flowchart TD
     B2 -->|"yes"| E1["error: STOPPED"]
     B2 -->|"no"| B3["listenForAnswer on target.callbackPort, else 0 for a free port"]
     B3 -->|"an error"| E2["that error: the port N cannot be used"]
-    B3 --> B4["clientIdFor of the issuer, the redirectUri of the listener and the registration address,<br/>with env, fetchImpl and signal"]
+    B3 --> B4["the client id: target.clientId of an own app, with nothing registered, else clientIdFor of the issuer,<br/>the redirectUri of the listener and the registration address, with env, fetchImpl and signal"]
     B4 --> B5{"signal fired, or an error?"}
     B5 -->|"fired: STOPPED, or an error: that error"| B12
     B5 -->|"no"| B6["scopesFor, pkcePair, newState, authorizeAddress with found.resource"]
@@ -17505,12 +17516,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["the trade of the code"] --> T2["askJson POST of a form to the token address of found: grant_type authorization_code,<br/>code, the same redirect_uri, client_id, code_verifier and resource of found, no client secret, with signal"]
+    T1["the trade of the code"] --> T2["askJson POST of a form to the token address of found: grant_type authorization_code,<br/>code, the same redirect_uri, clientForm of the client id and the client secret of an own app, code_verifier and resource of found, with signal"]
     T2 --> T3{"signal fired?"}
     T3 -->|"yes"| E1["error: STOPPED"]
     T3 -->|"no"| T4{"an error of askJson?"}
     T4 -->|"yes"| E2["that error, a redirect or a server out of reach"]
-    T4 -->|"no"| T5{"a status of 200 to 299?"}
+    T4 -->|"no"| T9{"an own app, no access token in the body, and an error of CLIENT_ERRORS?"}
+    T9 -->|"yes"| E5["error: CLIENT_REFUSED, the authorization server refused the client id or its secret"]
+    T9 -->|"no"| T5{"a status of 200 to 299?"}
     T5 -->|"no"| E3["error: the token address refused the code (HTTP N)"]
     T5 -->|"yes"| T6["readTokens of the body at now"]
     T6 -->|"an error"| E4["error: a server of the login gave an answer that cannot be used"]
@@ -17652,11 +17665,11 @@ flowchart TD
 
 ## src/kinds/mcp/login.js
 
-The login object of a browser login. `openLogin(target, { env, vault, terminal, label, project, browser, openBrowser, fetchImpl, signal, say, now, limits, localHosts, ignoreRemembered })` gives `{ login }` or `{ error }`. It runs `discover` at every open, uses a remembered login, renews it, or logs in through the browser with `browserLogin`, and keeps the login in the store under `loginName(project, target.name)`, `PROJECT/TARGET` with `default` for no project. `LOGIN_LIMITS` are the limits of the kind: renew 60 seconds before the short token ends (`renewBeforeMs`), wait at most 30 seconds for the lock of a renewal (`lockWaitMs`), take over a lock older than 120 seconds (`lockStaleMs`), and wait at most 5 minutes for the browser (`loginWaitMs`). `localHosts` is for tests only: it goes to `plainLoginHosts`.
+The login object of a browser login. `openLogin(target, { env, vault, terminal, label, project, browser, openBrowser, fetchImpl, signal, say, now, limits, localHosts, ignoreRemembered, clientSecret })` gives `{ login }` or `{ error }`. It runs `discover` at every open, uses a remembered login, renews it, or logs in through the browser with `browserLogin`, and keeps the login in the store under `loginName(project, target.name)`, `PROJECT/TARGET` with `default` for no project. `LOGIN_LIMITS` are the limits of the kind: renew 60 seconds before the short token ends (`renewBeforeMs`), wait at most 30 seconds for the lock of a renewal (`lockWaitMs`), take over a lock older than 120 seconds (`lockStaleMs`), and wait at most 5 minutes for the browser (`loginWaitMs`). `localHosts` is for tests only: it goes to `plainLoginHosts`. `clientSecret` is the secret of the owner's own app, or undefined: it goes only into the forms of the token address of this open's discovery, and never into the store.
 
-The `login` object: `header()` gives `{ authorization }`, `Bearer` and the access token, and never rejects; `renew(sent)` gives `true` when the login has a newer token than the header `sent`, else `false`; `remember()` writes a login made in the browser by this open to the store; `hidden` is one array, never replaced, of every token the login holds or held, as it is and in the forms of `jsonBodyForms`; `ended` is `null`, or `LOGIN_ENDED` once the token address refused the long token or there is none; `onEnded(fn)` calls `fn` once, at the end; `fresh` is `true` for a login made in the browser by this open; `closed` is set by the `close` of the entry (`src/kinds/mcp/index.js`), at a reconnect and at a stop: from then on `renew` gives `false` and sends nothing, and a renewal under way gives `false`, takes nothing of its answer into the login and says nothing: it writes the new tokens of its answer to the store only when it was a renewal under the lock and the item still holds exactly the long token it sent (`closedAnswer`). A renewal that began before the close and waited for the lock can still take, as `underLock` does, a login that another process wrote; nothing is written or said then, and the closed login is not used again; `renewalError` is `null` while no renewal was tried or the last one worked, else the REASON (a text of the table below, never a token) why the last renewal gave `false` without ending the login. `openOauth` of `src/kinds/mcp/index.js` reads it to tell a server that refuses the login from a renewal that could not be done now.
+The `login` object: `header()` gives `{ authorization }`, `Bearer` and the access token, and never rejects; `renew(sent)` gives `true` when the login has a newer token than the header `sent`, else `false`; `remember()` writes a login made in the browser by this open to the store; `hidden` is one array, never replaced, of every token the login holds or held, as it is and in the forms of `jsonBodyForms`; `ended` is `null`, or `LOGIN_ENDED` once the token address refused the long token or there is none; `onEnded(fn)` calls `fn` once, at the end; `fresh` is `true` for a login made in the browser by this open; `closed` is set by the `close` of the entry (`src/kinds/mcp/index.js`), at a reconnect and at a stop: from then on `renew` gives `false` and sends nothing, and a renewal under way gives `false`, takes nothing of its answer into the login and says nothing: it writes the new tokens of its answer to the store only when it was a renewal under the lock and the item still holds exactly the long token it sent (`closedAnswer`). A renewal that began before the close and waited for the lock can still take, as `underLock` does, a login that another process wrote; nothing is written or said then, and the closed login is not used again; `renewalError` is `null` while no renewal was tried or the last one worked, else the REASON (a text of the table below, never a token) why the last renewal gave `false` without ending the login. `openOauth` of `src/kinds/mcp/index.js` reads it to tell a server that refuses the login from a renewal that could not be done now. Once the token address refused the client id or the secret of an own app, `clientRefused` is set inside the login: both stay the same as long as the object lives, so `renew` gives `false` and sends nothing from then on, and `renewalError` keeps `CLIENT_REFUSED`. A start or a reconnect makes a new object, with the secret looked up again.
 
-The value kept in the store (type `login`): `version` 1, `url`, `issuer`, `clientId`, `scopes` (the names asked at the browser login; a renewal keeps them), `accessToken`, `refreshToken` (or `null`), `expiresAt` (an ISO text, or `null`), `revocationAddress` (of this open's discovery, or `null`). The token address is never taken from it: a renewal uses the one of this open's discovery. The access token goes only to the MCP server of the target's `url` (the kind sends it), the refresh token only to the token address of this open's discovery, and nothing of a remembered login that is not used goes anywhere. No token is said, written in the clear or put in an error text. The small helpers: `isToken` is a text of `TOKEN_TEXT` of `browser-login.js`, `pause` waits so many milliseconds, `plainWarning` is the text of L20 for a host, `failed` puts `the browser login failed: ` before the error of a result and keeps its `reason`, and `endsWithin` tells whether an `expiresAt` ends within so many milliseconds after `now`, never for `null`.
+The value kept in the store (type `login`): `version` 1, `url`, `issuer`, `clientId`, `scopes` (the names asked at the browser login; a renewal keeps them), `accessToken`, `refreshToken` (or `null`), `expiresAt` (an ISO text, or `null`), `revocationAddress` (of this open's discovery, or `null`), and `ownClient` `true` only for a login of an own app, so that it is not used once `clientId` is gone from the target. The client secret is not in it. The token address is never taken from it: a renewal uses the one of this open's discovery. The access token goes only to the MCP server of the target's `url` (the kind sends it), the refresh token only to the token address of this open's discovery, and nothing of a remembered login that is not used goes anywhere. No token is said, written in the clear or put in an error text. The small helpers: `isToken` is a text of `TOKEN_TEXT` of `browser-login.js`, `pause` waits so many milliseconds, `plainWarning` is the text of L20 for a host, with `and the client secret` after `its tokens` when there is one, `refusalIn` is the error of an answer of the token address that refuses something, else `null`, `failed` puts `the browser login failed: ` before the error of a result and keeps its `reason`, and `endsWithin` tells whether an `expiresAt` ends within so many milliseconds after `now`, never for `null`.
 
 Inside the login object, `storedAccess` is the access token the login last read from the store or wrote to it (`null` for one never read or written), so that an item of the store is told apart: its own, or one written by another process. `got` is the time the login got its tokens from a token answer, `null` for tokens read from the store, whose lifetime is not known. A login whose item is gone, or is another login, is detached: from then on it is not remembered, takes no lock and writes nothing. A lock that cannot be made because its folder is not there (`ENOENT`: the folder of the store was removed while the login was open) means the item is gone too: the login is detached and renewed in memory with its own long token.
 
@@ -17664,12 +17677,13 @@ Inside the login object, `storedAccess` is the access token the login last read 
 |---|---|
 | `the login ended: log in again` | `LOGIN_ENDED`: the value of `ended` once a renewal was refused, or a renewal is no longer possible |
 | `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs` | `NOT_LOGGED_IN`: no usable remembered login, and no browser login is allowed here |
-| `the browser login failed: REASON` | a reason of `discover` or `browserLogin`, with the `reason` of `askJson` kept beside it |
-| `the browser login: plain http: its tokens travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | said once for each plain http host of the login that is not this machine; nothing is refused |
+| `the browser login failed: REASON` | a reason of `discover` or `browserLogin`, with the `reason` of `askJson` kept beside it, or `the server uses another authorization server than "issuer" names` (`OTHER_SERVER`): the issuer found is not the `issuer` of the target. No line names the server found, as `start` shows no address of a target |
+| `the browser login: plain http: its tokens travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | said once for each plain http host of the login that is not this machine, with `its tokens and the client secret travel` for an own app that has one; nothing is refused |
 | `the login was not remembered: REASON` | said when `remember` could not write; REASON the error of `vault.write` |
 | `the renewed login was not remembered: REASON; the next start logs in again` | said when the write of a renewal failed; the new token is used still |
 | `the lock of the login cannot be taken` | `withLoginLock`: the lock cannot be made for another reason than a missing folder, or is not free in time; or the lock was no longer this process's just before the request (`held`). The renewal gives `false`, and this is its `renewalError` |
 | `the token address answered HTTP N` | `renewalError`: the token address answered with a status outside 200 to 299 that is no refusal |
+| `the authorization server refused the client id or its secret` | `renewalError`: `CLIENT_REFUSED`, for an own app only; without an own app the same answer ends the login |
 | `a server of the login gave an answer that cannot be used`, `a server of the login could not be reached`, `a server of the login answered with a redirect, which is not followed` | `renewalError`: the token answer could not be read (`readTokens`), or the text `askJson` gave |
 | the store's own error text | `renewalError`: `vault.itemPath` failed, or the item could not be read under the lock |
 | `the renewal failed` | `renewalError`: anything thrown during the renewal, such as a read error of the lock file |
@@ -17684,7 +17698,9 @@ flowchart TD
     O3 -->|"yes"| E1["error: STOPPED"]
     O3 -->|"no"| O4{"an error of discover?"}
     O4 -->|"yes"| E2["failed: the browser login failed: REASON, its reason kept"]
-    O4 -->|"no"| O5["say plainWarning for each host of plainLoginHosts of the issuer and the four addresses,<br/>with localHosts: before any other line of the login"]
+    O4 -->|"no"| O15{"an own app, and sameIssuer of its issuer and the one found is false?"}
+    O15 -->|"yes"| E4["failed of OTHER_SERVER. Nothing of a login is read or sent"]
+    O15 -->|"no"| O5["say plainWarning for each host of plainLoginHosts of the issuer and the four addresses,<br/>with localHosts: before any other line of the login"]
     O5 --> O6{"ignoreRemembered?"}
     O6 -->|"yes"| B1["the browser login, below"]
     O6 -->|"no"| O7["vault.read of login and loginName"]
@@ -17705,7 +17721,7 @@ flowchart TD
 flowchart TD
     B1["the browser login"] --> B2{"browser, and showAddress given by a reconnect, or a terminal that can ask?"}
     B2 -->|"no"| E1["error: NOT_LOGGED_IN, nothing opened, nothing asked"]
-    B2 -->|"yes"| B3["browserLogin of target and found with env, terminal, label, openBrowser, showAddress, fetchImpl,<br/>signal, say, now and waitMs of loginWaitMs"]
+    B2 -->|"yes"| B3["browserLogin of target and found with env, terminal, label, openBrowser, showAddress, fetchImpl,<br/>signal, say, now, waitMs of loginWaitMs and clientSecret"]
     B3 --> B4{"an error?"}
     B4 -->|"STOPPED"| E2["error: STOPPED, as it is"]
     B4 -->|"any other"| E3["failed: the browser login failed: REASON"]
@@ -17728,7 +17744,9 @@ flowchart TD
     U5 -->|"yes"| U8["true"]
     T1["forTarget of a value of the right shape, the target and found"] --> T2{"url equal to target.url and issuer equal to found.issuer, as texts?"}
     T2 -->|"no"| T9["false: not this login, nothing of it is sent"]
-    T2 -->|"yes"| T3{"target.scopes null, or every name of it among the remembered scopes?"}
+    T2 -->|"yes"| T4{"an own app: its client id is that of the value? Without one: ownClient is not true?"}
+    T4 -->|"no: the login of another app"| T9
+    T4 -->|"yes"| T3{"target.scopes null, or every name of it among the remembered scopes?"}
     T3 -->|"yes, also with more names"| T8["true"]
     T3 -->|"no"| T9
     V1["usable"] --> V2["wellShaped and forTarget"]
@@ -17746,7 +17764,9 @@ flowchart TD
     R2 -->|"yes"| R3["false, nothing sent, no call of the vault"]
     R2 -->|"no"| R4{"sent is the current header?"}
     R4 -->|"no: another renewal happened"| R5["true, nothing sent"]
-    R4 -->|"yes"| R6["the running renewal, else a new one that first waits for a remember under way"]
+    R4 -->|"yes"| R7{"clientRefused: the own app was refused before?"}
+    R7 -->|"yes"| R3
+    R7 -->|"no"| R6["the running renewal, else a new one that first waits for a remember under way"]
     S1["remember"] --> S2["wait for the renewal under way when it was called"]
     S2 --> S3{"remembered already, detached, or ended?"}
     S3 -->|"yes"| S4["nothing written"]
@@ -17791,11 +17811,12 @@ flowchart TD
     F2 -->|"no: a renewal is no longer possible"| F3["end, false, renewalError left as it was"]
     F2 -->|"yes"| F16{"held: the lock still this process's?"}
     F16 -->|"no: another took it over, REASON the lock of the login cannot be taken"| F5
-    F16 -->|"yes, a short time is left before the request"| F4["askJson POST of a form to the token address of this open's discovery:<br/>grant_type refresh_token, refresh_token, client_id of base, resource of found, with signal"]
+    F16 -->|"yes, a short time is left before the request"| F4["askJson POST of a form to the token address of this open's discovery:<br/>grant_type refresh_token, refresh_token, clientForm of the client id of base and the client secret, resource of found, with signal"]
     F4 --> F17{"closed: the entry of the login was closed meanwhile?"}
     F17 -->|"yes"| F18["closedAnswer of base, the answer and write, diagram below: false, nothing of the answer taken into the login,<br/>nothing said, renewalError left as it was"]
     F17 -->|"no, an error: out of reach, a redirect, REASON its text"| F5["fail of REASON: renewalError REASON, false, the login stays"]
-    F17 -->|"no"| F6{"400 or 401 with invalid_grant, invalid_client or unauthorized_client?"}
+    F17 -->|"no"| F6{"refusalIn: 400, 401, or 200 without an access token, and an error of REFUSALS?"}
+    F6 -->|"yes, an error of CLIENT_ERRORS for an own app: clientRefused is set, REASON CLIENT_REFUSED"| F5
     F6 -->|"yes: refused"| F3
     F6 -->|"no"| F7{"a status of 200 to 299?"}
     F7 -->|"no: REASON the token address answered HTTP N"| F5
@@ -17873,7 +17894,7 @@ flowchart TD
     S3 -->|"yes"| S4
     S3 -->|"no"| S5["false: held"]
     N1["loginName of project and target name"] --> N2["PROJECT/TARGET, default for no project"]
-    V1["storedValue of target, found and a state"] --> V2["version 1, url of the target, issuer of found, clientId, scopes, accessToken,<br/>refreshToken, expiresAt, revocationAddress of found"]
+    V1["storedValue of target, found and a state"] --> V2["version 1, url of the target, issuer of found, clientId, scopes, accessToken,<br/>refreshToken, expiresAt, revocationAddress of found, and ownClient true for an own app"]
     D1["hide of tokens"] --> D2["each token that is not null and its jsonBodyForms, pushed into hidden when not there"]
     T1["take of a state and a time"] --> T2["hide its two tokens, then current is that state and got that time"]
 ```

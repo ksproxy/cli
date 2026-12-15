@@ -87,7 +87,7 @@ const failed = (stderr) => ({ exitCode: 1, stdout: '', stderr });
 const calls = (server) => server.requests().filter((request) => request.message?.method === 'tools/call');
 
 test('the closed list of reasons, the text for the agent, and refusedReason in the kind contract', () => {
-  assert.deepEqual(REFUSED_REASONS, [TOKEN_REFUSED, LOGIN_ENDED]);
+  assert.deepEqual(REFUSED_REASONS, [TOKEN_REFUSED, LOGIN_ENDED, 'the authorization server refused the client id or its secret']);
   assert.equal(LOGIN_ENDED, 'the login ended: log in again');
   assert.ok(Object.isFrozen(REFUSED_REASONS));
   assert.equal(refusedText('cloudflare'), REFUSED);

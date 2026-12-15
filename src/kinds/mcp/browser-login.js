@@ -3,7 +3,9 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { STOPPED } from '../engines/mcp-client.js';
 import { MAX_SCOPES, scopesFor } from './discover.js';
-import { clientIdFor } from './oauth-client.js';
+import {
+  CLIENT_ERRORS, CLIENT_REFUSED, clientForm, clientIdFor,
+} from './oauth-client.js';
 import {
   askJson, loginUrlProblem, SCOPE_RE, UNUSABLE,
 } from './oauth-http.js';
@@ -12,7 +14,7 @@ import {
 // browser, the address shown to the owner and given to the opener, the wait for the callback or a pasted address, and
 // the trade of the code for the tokens. The code, the PKCE verifier and the tokens are never shown, written or put in
 // an error text; the state and the PKCE challenge appear only in the address shown to the owner and given to the
-// opener.
+// opener. The client secret of an own app goes only into the form of that trade.
 
 export { STOPPED };
 export const WAIT_MS = 300000;
@@ -268,9 +270,11 @@ export function readTokens(body, now) {
 // owner opens the address shown, or pastes the answer. showAddress(address), given by a reconnect, is called in place
 // of the opener, also without a terminal that can ask: it gives the address to ksproxy reconnect, which shows it and
 // opens the browser, and gives true; false (the address could not be sent) ends the login at once with NOT_GIVEN. The
-// paste question is asked only when the terminal can ask. The listener is closed before the code is traded.
+// paste question is asked only when the terminal can ask. The listener is closed before the code is traded. With an own
+// app of the owner (target.clientId) nothing is registered: its id is used, and clientSecret, when there is one, goes
+// with the trade of the code.
 export async function browserLogin(target, found, {
-  env, terminal, label = '', openBrowser: opener, showAddress, fetchImpl, signal, say, now = () => new Date(), waitMs = WAIT_MS,
+  env, terminal, label = '', openBrowser: opener, showAddress, fetchImpl, signal, say, now = () => new Date(), waitMs = WAIT_MS, clientSecret,
 }) {
   const stopped = { error: STOPPED };
   return terminal.exclusive(async () => {
@@ -283,7 +287,9 @@ export async function browserLogin(target, found, {
     let scopes;
     let verifier;
     try {
-      const client = await clientIdFor({ issuer: found.issuer, redirectUri, registration: found.endpoints.registration }, { env, fetchImpl, signal });
+      const client = target.clientId === undefined
+        ? await clientIdFor({ issuer: found.issuer, redirectUri, registration: found.endpoints.registration }, { env, fetchImpl, signal })
+        : { clientId: target.clientId };
       if (signal?.aborted) return stopped;
       if (client.error !== undefined) return client;
       ({ clientId } = client);
@@ -313,13 +319,16 @@ export async function browserLogin(target, found, {
     const traded = await askJson(found.endpoints.token, {
       method: 'POST',
       form: {
-        grant_type: 'authorization_code', code: answer.code, redirect_uri: redirectUri, client_id: clientId, code_verifier: verifier, resource: found.resource,
+        grant_type: 'authorization_code', code: answer.code, redirect_uri: redirectUri, ...clientForm(clientId, clientSecret), code_verifier: verifier, resource: found.resource,
       },
       fetchImpl,
       signal,
     });
     if (signal?.aborted) return stopped;
     if (traded.error !== undefined) return traded;
+    // An answer with an access token is never a refusal, as at a renewal.
+    const refused = traded.body?.access_token === undefined && CLIENT_ERRORS.includes(traded.body?.error);
+    if (refused && target.clientId !== undefined) return { error: CLIENT_REFUSED };
     if (traded.status < 200 || traded.status > 299) return { error: `the token address refused the code (HTTP ${traded.status})` };
     const read = readTokens(traded.body, now());
     if (read.error !== undefined) return read;

@@ -1229,3 +1229,132 @@ test('start: after a browser login is refused nothing is renewed, asked, opened 
   assert.equal(await stop(run), 0);
   assert.deepEqual(w.tokens().slice(tokens), []);
 });
+
+// A client secret with signs that JSON and a form write in another way.
+const OWN_SECRET = 'SHOP-"CLIENT"/S3CRET&0123';
+const SECRET_FORMS = [...new Set([...formsOf(OWN_SECRET), new URLSearchParams({ s: OWN_SECRET }).toString().slice(2)])];
+
+// The world with an app of the owner at the authorization server, which registers nobody, and cloudflare using it.
+async function ownWorld(more = {}) {
+  const w = await world();
+  Object.assign(w.auth.options, {
+    metadata: { registration_endpoint: undefined },
+    ownClients: { 'shop-app': { secret: OWN_SECRET, redirect: 'http://127.0.0.1/callback' } },
+  });
+  w.inventory({
+    mcp: [w.target('cloudflare', {
+      clientId: 'shop-app', issuer: w.auth.issuer, clientSecretEnv: 'SHOP_CLIENT_SECRET', ...more,
+    })],
+  });
+  w.env.SHOP_CLIENT_SECRET = OWN_SECRET;
+  return w;
+}
+
+test('an own app: its secret goes to the token address only, and is shown and written nowhere', LIMIT, async () => {
+  const w = await ownWorld();
+  const opener = player();
+  const run = launch(w, opener);
+  await ready(run);
+  w.refused.add(w.auth.issued()[0]);
+  assert.equal((await call(w)).isError, false);
+  assert.deepEqual(w.tokens(), ['authorization_code', 'refresh_token']);
+  const read = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => [entry.name, fs.readFileSync(path.join(entry.parentPath, entry.name), 'latin1')]);
+  const open = read(w.stateDir);
+  for (const name of ['session.json', 'mcp-tools.json', 'audit.log']) assert.ok(open.some(([file]) => file === name), name);
+  assert.equal(await stop(run), 0);
+  const closed = read(w.stateDir);
+  assert.equal(closed.some(([name]) => name === 'clients.json'), false);
+  const places = [
+    ...open,
+    ...closed,
+    ['stdout', run.proc.stdout.text],
+    ['stderr', run.proc.stderr.text],
+    ['the stored login', JSON.stringify(await w.item())],
+    ['the opener', JSON.stringify([opener.opened, opener.options])],
+    ['the MCP server', JSON.stringify(w.mcp.requests())],
+    ['the authorization server', JSON.stringify(w.auth.log.filter((entry) => entry.path !== '/token'))],
+  ];
+  for (const [name, text] of places) for (const form of SECRET_FORMS) assert.ok(!text.includes(form), `${name} holds the client secret`);
+  for (const entry of w.auth.log.filter((asked) => asked.path === '/token')) assert.equal(entry.form.client_secret, OWN_SECRET);
+});
+
+test('an own app: an answer that names its secret shows it hidden', LIMIT, async () => {
+  const w = await ownWorld();
+  const run = launch(w, player());
+  await ready(run);
+  // The MCP server never gets the secret: the call itself brings it, so it is in the request that the audit log keeps.
+  const { text } = await call(w, { issue_key: OWN_SECRET });
+  assert.equal(text, 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"[hidden]"}');
+  assert.equal(await stop(run), 0);
+});
+
+test('an own app: its secret is trimmed and checked as a token is', LIMIT, async () => {
+  // The spaces at its ends are not sent, and the form without them is hidden too.
+  const w = await ownWorld();
+  w.env.SHOP_CLIENT_SECRET = `  ${OWN_SECRET} `;
+  const run = launch(w, player());
+  await ready(run);
+  assert.equal(w.auth.log.findLast((entry) => entry.path === '/token').form.client_secret, OWN_SECRET);
+  const { text } = await call(w, { issue_key: OWN_SECRET });
+  assert.equal(text, 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"[hidden]"}');
+  assert.equal(await stop(run), 0);
+  // What a token may not hold skips the target before any request: a line end, a tab, a letter that is not ASCII.
+  for (const bad of [`${OWN_SECRET}\n`, 'SHOP-CLIENT\tS3CRET', 'SHOP-CLIENT-S3CRÉT']) {
+    const other = await ownWorld();
+    other.env.SHOP_CLIENT_SECRET = bad;
+    const skipped = launch(other, player(), { terminal: false });
+    assert.equal(await skipped.done, 1);
+    runs.delete(skipped);
+    assert.match(skipped.proc.stderr.text, /mcp +cloudflare +SKIPPED +SHOP_CLIENT_SECRET holds a character that is not allowed\n/);
+    assert.deepEqual([other.auth.log, other.mcp.requests()], [[], []]);
+  }
+});
+
+test('an own app: without the variable and without a terminal the target is skipped; doctor says the same', LIMIT, async () => {
+  const w = await ownWorld();
+  delete w.env.SHOP_CLIENT_SECRET;
+  const run = launch(w, player(), { terminal: false });
+  assert.equal(await run.done, 1);
+  runs.delete(run);
+  assert.match(run.proc.stderr.text, /mcp +cloudflare +SKIPPED +SHOP_CLIENT_SECRET is not set\n/);
+  assert.deepEqual(w.auth.log, []);
+  const proc = fakeProcess({ stdin: ttyStdin() });
+  assert.equal(await main(['doctor'], w.env, { process: proc }), 1);
+  assert.match(proc.stdout.text, /mcp +cloudflare +FAIL +SHOP_CLIENT_SECRET is not set\n/);
+});
+
+test('an own app: doctor renews a due login with the secret, and refuses another issuer', LIMIT, async () => {
+  const w = await ownWorld();
+  await loggedIn(w);
+  limits.renewBeforeMs = 2 * 3600 * 1000;
+  const doctor = async () => {
+    const proc = fakeProcess({ stdin: ttyStdin() });
+    const code = await main(['doctor'], w.env, { process: proc });
+    return { code, text: proc.stdout.text };
+  };
+  assert.equal((await doctor()).code, 0);
+  assert.deepEqual(w.tokens(), ['authorization_code', 'refresh_token']);
+  assert.equal(w.auth.log.findLast((entry) => entry.path === '/token').form.client_secret, OWN_SECRET);
+  w.inventory({
+    mcp: [w.target('cloudflare', { clientId: 'shop-app', issuer: 'https://auth.example.com', clientSecretEnv: 'SHOP_CLIENT_SECRET' })],
+  });
+  const other = await doctor();
+  assert.equal(other.code, 1);
+  assert.ok(other.text.includes('the browser login failed: the server uses another authorization server than "issuer" names'), other.text);
+  assert.equal(w.tokens().length, 2, 'nothing is sent to the token address');
+});
+
+test('an own app: a secret refused while start runs is sent once, then the target is DOWN with that reason', LIMIT, async () => {
+  const w = await ownWorld();
+  const run = launch(w, player());
+  await ready(run);
+  w.auth.options.ownClients['shop-app'].secret = 'changed at the authorization server';
+  w.refused.add(w.auth.issued()[0]);
+  assert.equal((await call(w)).text, `exit code: 1\n--- stderr ---\n${REFUSED}`);
+  await waitFor(() => /mcp +cloudflare +DOWN +the authorization server refused the client id or its secret\n/.test(run.proc.stderr.text), 20000, 'the DOWN line');
+  assert.equal((await call(w)).text, `REFUSED (mcp cloudflare): ${REFUSED}`);
+  assert.deepEqual(w.tokens(), ['authorization_code', 'refresh_token']);
+  assert.equal(await stop(run), 0);
+  assert.equal(w.tokens().length, 2);
+});

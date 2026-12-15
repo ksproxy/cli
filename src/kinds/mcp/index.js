@@ -10,7 +10,7 @@ import { jsonBodyForms } from '../shared.js';
 import { LOADER_PREFIXES, checkProgram, resolveProgram } from '../command/index.js';
 import { workRoot } from '../engines/command.js';
 import {
-  authHeader, authProblem, authSecrets, encodedForms, hideSecrets, trimmedForms,
+  authHeader, authProblem, authSecrets, encodedForms, hideSecrets, sentValue, trimmedForms,
 } from '../engines/http.js';
 import {
   MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, STOPPED, connectHttp, connectStdio,
@@ -20,7 +20,7 @@ import {
   TOOLS_FILE, exportTools, indexTools, isDuplicate, toolsFileText,
 } from './export.js';
 import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
-import { CLIENT_ID_RE } from './oauth-client.js';
+import { CLIENT_ID_RE, CLIENT_REFUSED } from './oauth-client.js';
 import { loginUrlProblem, SCOPE_RE } from './oauth-http.js';
 import { pinProblem } from './pin.js';
 import {
@@ -72,8 +72,9 @@ const TOKEN_REFUSED = 'the server refused the token';
 const REFUSED_HEADER = 'the target is refused';
 
 // The closed list of the reasons of a target whose credential the server refused after the open: a token or basic
-// login answered 401, and a browser login that ended, or whose renewed token was answered 401. Nothing else is a reason.
-export const REFUSED_REASONS = Object.freeze([TOKEN_REFUSED, LOGIN_ENDED]);
+// login answered 401, a browser login that ended, or whose renewed token was answered 401, and an own app whose client
+// id or secret the authorization server refused at a renewal. Nothing else is a reason.
+export const REFUSED_REASONS = Object.freeze([TOKEN_REFUSED, LOGIN_ENDED, CLIENT_REFUSED]);
 
 // The one text the agent gets for a refused target: for the call that met the refusal and for every later call.
 export function refusedText(targetName) {
@@ -411,16 +412,19 @@ function stopIfRefused(holder) {
   if (holder.live !== null && holder.live.refused !== null) throw new Error(REFUSED_HEADER);
 }
 
-// The reason of a 401 that a call or a ping got after the open, or null when it is not a refusal. A token or basic login
-// is refused. A browser login is refused once it ended, or when no renewal failed and no stop was asked: the server
-// refused a token just renewed, or one whose renewal worked. A 401 after a renewal that failed without a refusal (the
-// token address out of reach, a lock not taken), or after a stop, is not: a server down for a moment refuses nothing.
-// A target without a login, or a local one, is never refused.
+// The reason of a 401 that a call or a ping got after the open, or null when it is not a refusal. A token or basic
+// login is refused. A browser login is refused once it ended, when the authorization server refused the own app at the
+// renewal (CLIENT_REFUSED: the login sends nothing more, so no later request can heal it), or when no renewal failed
+// and no stop was asked: the server refused a token just renewed, or one whose renewal worked. A 401 after a renewal
+// that failed without a refusal (the token address out of reach, a lock not taken), or after a stop, is not: a server
+// down for a moment refuses nothing. A target without a login, or a local one, is never refused.
 function refusalOf(target, live) {
   if (target.login === 'token' || target.login === 'basic') return TOKEN_REFUSED;
   if (target.login !== 'oauth') return null;
   if (live.login.ended !== null) return LOGIN_ENDED;
-  return live.login.renewalError === null && !live.signal.aborted ? LOGIN_ENDED : null;
+  if (live.signal.aborted) return null;
+  if (live.login.renewalError === CLIENT_REFUSED) return CLIENT_REFUSED;
+  return live.login.renewalError === null ? LOGIN_ENDED : null;
 }
 
 // The refusal of a target, once: live.refused is set, and the onRefused of the open is told the reason. A second
@@ -496,21 +500,26 @@ function connectLogin(target, login, signal, holder) {
   });
 }
 
-// The open of an oauth target: the login (openLogin with ctx.login), then the connect with it. A remembered login that
-// the server refuses at the connect (a 401 that a renewal did not heal, or a renewal refused) is a login that is not
-// there: openLogin once more, without the remembered one, and one more connect. A 401, or a connect out of time, after a
-// renewal that failed without a refusal (renewalError) is not: the target is skipped with the login could not be
-// renewed: REASON, and the remembered login stays as it is. The login is remembered once the
-// target is open. Every line said hides the texts of the login; a failed login skips the target with its text, and the
-// reason of a server out of reach goes to the terminal only. The end of the login the target keeps refuses the target
-// with LOGIN_ENDED; the end of a first login that the retry replaced does not.
+// The open of an oauth target: the login (openLogin with ctx.login), then the connect with it. The client secret of an
+// own app is checked first, as a token is (authProblem), before any request; it goes to the login without the spaces at
+// its ends (sentValue), and every line said hides it from the first one on. A remembered login that the server refuses
+// at the connect (a 401 that a renewal did not heal, or a renewal refused) is a login that is not there: openLogin once
+// more, without the remembered one, and one more connect. A 401, or a connect out of time, after a renewal that failed
+// without a refusal (renewalError) is not: the target is skipped with the login could not be renewed: REASON, and the
+// remembered login stays as it is. The login is remembered once the target is open. Every line said hides the texts of
+// the login; a failed login skips the target with its text, and the reason of a server out of reach goes to the
+// terminal only. The end of the login the target keeps refuses the target with LOGIN_ENDED; the end of a first login
+// that the retry replaced does not.
 async function openOauth(target, ctx) {
   const { signal } = ctx;
+  const problem = authProblem(secretAuth(target), ctx.secrets);
+  if (problem !== null) return { ok: false, error: problem };
   const holder = { live: null };
-  let hidden = [];
+  const clientSecret = target.clientSecretEnv === undefined ? undefined : sentValue(ctx.secrets[target.clientSecretEnv]);
+  let hidden = hiddenOf(target, ctx.secrets);
   const say = (text) => ctx.say(hideSecrets(text, hidden));
   const options = {
-    ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits,
+    ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits, clientSecret,
   };
   const login = async (more) => {
     const made = await openLogin(target, { ...options, ...more });

@@ -5,7 +5,8 @@ import { askJson, loginUrlProblem, UNUSABLE } from './oauth-http.js';
 
 // Step 3 of the browser login: the client id of ksproxy at one authorization server. It is registered once (dynamic
 // registration, a public client) and kept in vault/clients.json, which is plain JSON: it holds no secret. A client
-// secret that a server gives is never kept, returned or sent.
+// secret that a server gives is never kept, returned or sent. With an own app of the owner (clientId on the target)
+// nothing here is registered, read or kept.
 
 export const CLIENTS_FILE = 'clients.json';
 export const MAX_CLIENTS = 100;
@@ -13,6 +14,15 @@ export const MAX_CLIENTS = 100;
 const NO_REGISTRATION = 'the authorization server offers no registration';
 // The characters RFC 6749 allows in a client id, 1 to 1,024 of them.
 export const CLIENT_ID_RE = /^[\x20-\x7e]{1,1024}$/;
+
+// The errors of a token address that refuse the client itself: the one of RFC 6749, and GitHub's.
+export const CLIENT_ERRORS = Object.freeze(['invalid_client', 'incorrect_client_credentials']);
+export const CLIENT_REFUSED = 'the authorization server refused the client id or its secret';
+
+// What a request to the token address says of the client: its id, and the secret of the owner's own app when it has one.
+export function clientForm(clientId, clientSecret) {
+  return clientSecret === undefined ? { client_id: clientId } : { client_id: clientId, client_secret: clientSecret };
+}
 
 const wellFormed = (entry) => entry !== null && typeof entry === 'object' && !Array.isArray(entry)
   && Object.keys(entry).length === 3

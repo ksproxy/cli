@@ -575,6 +575,9 @@ export async function startHttpStandIn(options = {}) {
 //   expires_in of options.expiresIn (3600; null leaves it out). An access token starts with options.accessPrefix (at). refuse answers every request 400 invalid_grant,
 //   tokenStatus answers it with that status, delayMs waits before the answer.
 //   /revoke (POST, form): 200 (or revokeStatus), and the refresh token named is no longer taken.
+//   ownClients: { ID: { secret, redirect } }, clients registered by hand: redirect is their address without a port
+//   (http://127.0.0.1/callback), taken with any port, as GitHub does; a client with a secret needs it at /token, else
+//   the answer is clientError ({ status, error }; 401 invalid_client).
 // log holds each request: { method, path, query, headers, form, json }. issued() gives every token and client secret
 // it gave, in order. clients maps each client id to its redirect_uris; a test may add one. options stays live.
 export async function startAuthStandIn(options = {}) {
@@ -634,9 +637,21 @@ export async function startAuthStandIn(options = {}) {
     json(res, 200, answer);
   };
 
+  const ownClient = (id) => (Object.hasOwn(options.ownClients ?? {}, id) ? options.ownClients[id] : null);
+  const withoutPort = (address) => {
+    const url = new URL(address);
+    url.port = '';
+    return url.href;
+  };
+
   const token = (res, form) => {
     if (options.refuse) return json(res, 400, { error: 'invalid_grant' });
     if (options.tokenStatus !== undefined) return json(res, options.tokenStatus, { error: 'server_error' });
+    const own = ownClient(form.client_id);
+    if (own !== null && own.secret !== undefined && form.client_secret !== own.secret) {
+      const { status = 401, error = 'invalid_client' } = options.clientError ?? {};
+      return json(res, status, { error });
+    }
     if (form.grant_type === 'authorization_code') {
       const entry = codes.get(form.code);
       codes.delete(form.code);
@@ -671,7 +686,8 @@ export async function startAuthStandIn(options = {}) {
   };
 
   const authorize = (res, query) => {
-    const uris = clients.get(query.client_id);
+    const own = ownClient(query.client_id);
+    const uris = own === null ? clients.get(query.client_id) : [query.redirect_uri].filter((uri) => withoutPort(uri) === own.redirect);
     if (uris === undefined || !uris.includes(query.redirect_uri)) return send(res, 400, { 'content-type': 'text/plain' }, 'unknown client or redirect address');
     const back = new URL(query.redirect_uri);
     if (options.authorizeError !== undefined) {

@@ -810,3 +810,59 @@ test('a renewal of the old entry under way at a reconnect, with a login still go
     for (const text of [r.stdout, r.stderr, run.proc.stdout.text, run.proc.stderr.text]) assert.ok(!text.includes(token));
   }
 });
+
+// cloudflare with an app of the owner at the authorization server, which registers nobody; its secret is in no variable.
+async function ownWorld(options = {}) {
+  const w = await world(options);
+  Object.assign(w.authOptions, {
+    metadata: { registration_endpoint: undefined },
+    ownClients: { 'shop-app': { secret: 'shop-client-made-up-0123', redirect: 'http://127.0.0.1/callback' } },
+  });
+  const inventory = w.inventoryOf();
+  Object.assign(inventory.mcp[0], { clientId: 'shop-app', issuer: w.auth.issuer, clientSecretEnv: 'SHOP_CLIENT_SECRET' });
+  w.inventory(inventory);
+  return w;
+}
+const ASK_SECRET = 'SHOP_CLIENT_SECRET for cloudflare (hidden, Enter to skip): ';
+// Types value at the question for the client secret, each time it is asked.
+function typeSecret(run, value) {
+  const before = run.proc.stderr.onWrite;
+  run.proc.stderr.onWrite = (text) => {
+    before(text);
+    if (text.includes(ASK_SECRET)) type(run, `${value}\r`);
+  };
+}
+
+test('an own app: a client secret typed at start is remembered, and a reconnect takes it from the store and asks nothing', LIMIT, async () => {
+  const w = await ownWorld();
+  const run = launch(w);
+  typeSecret(run, 'shop-client-made-up-0123');
+  await ready(run, w.env);
+  assert.match(run.proc.stderr.text, /mcp +cloudflare +UP/);
+  assert.match(run.proc.stderr.text, /\nremembered SHOP_CLIENT_SECRET\n/);
+  // The login is due at the reconnect: it is renewed with the secret.
+  limits.renewBeforeMs = 2 * 3600 * 1000;
+  const theOpener = opener();
+  const r = await reconnect(w, 'cloudflare', theOpener);
+  assert.deepEqual(r, { code: 0, stdout: 'mcp cloudflare UP\n', stderr: '' });
+  assert.equal(countOf(run.proc.stderr.text, ASK_SECRET), 1, 'asked at the begin only');
+  assert.deepEqual(theOpener.opened, []);
+  assert.deepEqual(w.tokenForms().map((form) => form.grant_type), ['authorization_code', 'refresh_token']);
+  for (const form of w.tokenForms()) assert.equal(form.client_secret, 'shop-client-made-up-0123');
+  for (const text of [run.proc.stdout.text, run.proc.stderr.text, JSON.stringify(run.sent())]) assert.ok(!text.includes('shop-client-made-up-0123'));
+});
+
+test('an own app: a client secret typed at start and not remembered is not there at a reconnect', LIMIT, async () => {
+  const w = await ownWorld({ keychain: false });
+  const run = launch(w);
+  typeSecret(run, 'shop-client-made-up-0123');
+  const before = run.proc.stderr.onWrite;
+  run.proc.stderr.onWrite = (text) => {
+    before(text);
+    if (text.includes(NEW_PASS)) type(run, '\r');
+  };
+  await ready(run, w.env);
+  assert.match(run.proc.stderr.text, /SHOP_CLIENT_SECRET was not remembered: the store is locked/);
+  const r = await reconnect(w, 'cloudflare', opener());
+  assert.deepEqual(r, { code: 1, stdout: 'mcp cloudflare SKIPPED SHOP_CLIENT_SECRET is not set\n', stderr: '' });
+});

@@ -4,15 +4,18 @@ import { pidGone } from '../../session.js';
 import { STOPPED } from '../engines/mcp-client.js';
 import { jsonBodyForms } from '../shared.js';
 import { browserLogin, readTokens, TOKEN_TEXT } from './browser-login.js';
-import { discover } from './discover.js';
-import { CLIENT_ID_RE } from './oauth-client.js';
+import { discover, sameIssuer } from './discover.js';
+import {
+  CLIENT_ERRORS, CLIENT_ID_RE, CLIENT_REFUSED, clientForm,
+} from './oauth-client.js';
 import { askJson, plainLoginHosts } from './oauth-http.js';
 
 // The login object of a browser login: it finds the servers at every open, uses a remembered login, renews it or logs
 // in through the browser, keeps it in the encrypted store, and renews the short token, one renewal at a time, also
 // between two processes (a lock file next to the item). The access token goes only to the MCP server of the target's
 // url, the refresh token only to the token address of this open's discovery, and nothing of a remembered login that is
-// not used goes anywhere. No token is shown, written in the clear or put in an error text.
+// not used goes anywhere. The client secret of an own app (target.clientId) goes only to that token address too, and it
+// is not in the stored login. No token and no client secret is shown, written in the clear or put in an error text.
 
 export const LOGIN_ENDED = 'the login ended: log in again';
 export const NOT_LOGGED_IN = 'not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs';
@@ -25,8 +28,17 @@ export const LOGIN_LIMITS = Object.freeze({
 const VERSION = 1;
 const LOCK_NOT_TAKEN = 'the lock of the login cannot be taken';
 const RENEWAL_FAILED = 'the renewal failed';
-// The answers of the token address that refuse the long token: the login ended.
-const REFUSALS = ['invalid_grant', 'invalid_client', 'unauthorized_client'];
+const OTHER_SERVER = 'the server uses another authorization server than "issuer" names';
+// The answers of the token address that refuse the long token or the client: the login ended. GitHub answers them with
+// the status 200.
+const REFUSALS = ['invalid_grant', 'unauthorized_client', 'bad_refresh_token', ...CLIENT_ERRORS];
+
+// The error of an answer of the token address that refuses something, or null: with the status 400 or 401, or 200
+// without an access token.
+function refusalIn({ status, body }) {
+  const refusing = status === 400 || status === 401 || (status === 200 && body?.access_token === undefined);
+  return refusing && REFUSALS.includes(body?.error) ? body.error : null;
+}
 const LOCK_PID = /^([1-9][0-9]{0,9}) /;
 const LOCK_POLL_MS = 100;
 // The most of a lock file that is read: its pid and time take about 40 bytes.
@@ -34,7 +46,7 @@ const LOCK_READ_BYTES = 256;
 // A lock is opened without waiting, so that a named pipe at its place never holds the process.
 const LOCK_READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
 
-const plainWarning = (host) => `the browser login: plain http: its tokens travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
+const plainWarning = (host, clientSecret) => `the browser login: plain http: its tokens${clientSecret === undefined ? '' : ' and the client secret'} travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
 const failed = (result) => ({ ...result, error: `the browser login failed: ${result.error}` });
 
 // The name of a login in the store: the project, default for none, and the target's name.
@@ -56,9 +68,11 @@ function wellShaped(value) {
 }
 
 // True for a login of the right shape that is one of this target with the server found now: the same url and issuer,
-// compared as texts, and, when the target names scopes, every one of them among its scopes.
+// compared as texts; the client id of the target's own app, or, for a target without one, no login of an own app; and,
+// when the target names scopes, every one of them among its scopes.
 function forTarget(value, target, found) {
   return value.url === target.url && value.issuer === found.issuer
+    && (target.clientId === undefined ? value.ownClient !== true : value.clientId === target.clientId)
     && (target.scopes === null || target.scopes.every((name) => value.scopes.includes(name)));
 }
 
@@ -149,7 +163,8 @@ export async function withLoginLock(lockPath, fn, { waitMs, staleMs, signal }) {
 }
 
 // The value kept in the store for a login: what the login holds now, with the url, the issuer and the revocation
-// address of this open.
+// address of this open. ownClient is there only for a login of an own app, so that it is not used once clientId is gone
+// from the target.
 const storedValue = (target, found, state) => ({
   version: VERSION,
   url: target.url,
@@ -160,13 +175,14 @@ const storedValue = (target, found, state) => ({
   refreshToken: state.refreshToken,
   expiresAt: state.expiresAt,
   revocationAddress: found.endpoints.revocation,
+  ...(target.clientId === undefined ? {} : { ownClient: true }),
 });
 
 // The login object of state for target and what discover found. remembered: the state came from the store, so a
 // renewal is written there under the lock. gotAt: the time this login got the tokens of state from a token answer, or
 // null for tokens read from the store, whose lifetime is not known.
 function makeLogin(target, found, state, {
-  vault, name, fetchImpl, signal, say, now, limits, remembered, fresh, gotAt,
+  vault, name, fetchImpl, signal, say, now, limits, clientSecret, remembered, fresh, gotAt,
 }) {
   let current = { ...state };
   let got = gotAt;
@@ -177,6 +193,9 @@ function makeLogin(target, found, state, {
   let storedAccess = remembered ? state.accessToken : null;
   let running = null;
   let remembering = null;
+  // Set once the token address refused the client id or the secret of an own app: both stay the same as long as this
+  // login object lives, so neither they nor the long token are sent again. A start or a reconnect makes a new object.
+  let clientRefused = false;
   const ended = [];
   const hidden = [];
   const authorization = () => `Bearer ${current.accessToken}`;
@@ -199,7 +218,7 @@ function makeLogin(target, found, state, {
     return Math.min(limits.renewBeforeMs, (Date.parse(current.expiresAt) - got) / 2);
   };
 
-  // A renewal that failed without a refusal: the login is kept, and renewalError tells why.
+  // A renewal that failed without ending the login: it is kept, and renewalError tells why.
   const fail = (reason) => {
     login.renewalError = reason;
     return false;
@@ -244,13 +263,15 @@ function makeLogin(target, found, state, {
     return false;
   }
 
-  // One renewal of the login base (this login's, or the one read from the store) with its long token and its client id
-  // at the token address of this open. write: the new login is written to the store before it is used. held: under the
-  // lock, whether the lock is still this process's, asked just before the long token is sent; when it is not, nothing is
-  // sent and the login stays. A short time is left between held and the request, in which another process may take
-  // over the lock and send the same long token: the server then refuses one of the two, and that login ends. A failure
-  // that is no refusal keeps the login and gives false through fail, with its reason. Once the entry of the login is
-  // closed, the answer goes to closedAnswer: false, with nothing of it taken into the login and nothing said.
+  // One renewal of the login base (this login's, or the one read from the store) with its long token, its client id and
+  // the secret of an own app at the token address of this open. write: the new login is written to the store before it
+  // is used. held: under the lock, whether the lock is still this process's, asked just before the long token is sent;
+  // when it is not, nothing is sent and the login stays. A short time is left between held and the request, in which
+  // another process may take over the lock and send the same long token: the server then refuses one of the two, and
+  // that login ends. A failure that is no refusal keeps the login and gives false through fail, with its reason; so
+  // does a refusal of an own app, whose secret the owner can correct, but clientRefused then stops every later renewal.
+  // Once the entry of the login is closed, the answer goes to closedAnswer: false, with nothing of it taken into the
+  // login and nothing said.
   async function refresh(base, write, held = always) {
     const { refreshToken } = base;
     if (refreshToken === null) return end();
@@ -258,14 +279,19 @@ function makeLogin(target, found, state, {
     const answer = await askJson(found.endpoints.token, {
       method: 'POST',
       form: {
-        grant_type: 'refresh_token', refresh_token: refreshToken, client_id: base.clientId, resource: found.resource,
+        grant_type: 'refresh_token', refresh_token: refreshToken, ...clientForm(base.clientId, clientSecret), resource: found.resource,
       },
       fetchImpl,
       signal,
     });
     if (login.closed) return closedAnswer(base, answer, write);
     if (answer.error !== undefined) return fail(answer.error);
-    if ((answer.status === 400 || answer.status === 401) && REFUSALS.includes(answer.body?.error)) return end();
+    const refusal = refusalIn(answer);
+    if (refusal !== null && target.clientId !== undefined && CLIENT_ERRORS.includes(refusal)) {
+      clientRefused = true;
+      return fail(CLIENT_REFUSED);
+    }
+    if (refusal !== null) return end();
     if (answer.status < 200 || answer.status > 299) return fail(`the token address answered HTTP ${answer.status}`);
     const at = now();
     const read = readTokens(answer.body, at);
@@ -290,10 +316,11 @@ function makeLogin(target, found, state, {
     detached = true;
   };
 
-  // What the renewal does with the item read again under the lock: an error of the store fails with its text; a damaged item or
-  // one of a wrong shape is replaced; one that is gone, or of another url, issuer or scopes, is no longer this login and
-  // is not written over; this login's own (its access token the current one or the one last read or written) is
-  // renewed; one written by another process is taken, or renewed with its long token when it is about to end.
+  // What the renewal does with the item read again under the lock: an error of the store fails with its text; a damaged
+  // item or one of a wrong shape is replaced; one that is gone, or of another url, issuer, app or scopes, is no longer
+  // this login and is not written over; this login's own (its access token the current one or the one last read or
+  // written) is renewed; one written by another process is taken, or renewed with its long token when it is about to
+  // end.
   async function underLock(held) {
     const item = await vault.read('login', name);
     if (item.error !== undefined && item.damaged !== true) return fail(item.error);
@@ -364,11 +391,12 @@ function makeLogin(target, found, state, {
       return { authorization: authorization() };
     },
     // A renewal after sent, the header a request carried. True when the login has a newer token now; false when the
-    // login ended, its entry was closed, a stop was asked, or the renewal failed. One at a time: a second caller gets
-    // the result of the first.
+    // login ended, its entry was closed, a stop was asked, the own app was refused before, or the renewal failed. One at
+    // a time: a second caller gets the result of the first.
     renew(sent) {
       if (login.ended !== null || login.closed || stopped()) return Promise.resolve(false);
       if (sent !== authorization()) return Promise.resolve(true);
+      if (clientRefused) return Promise.resolve(false);
       running ??= renewal().finally(() => {
         running = null;
       });
@@ -392,26 +420,29 @@ function makeLogin(target, found, state, {
   return login;
 }
 
-// Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open, and each plain
-// http host of the login that is not this machine is said once. A remembered login of this url, issuer and scopes is
-// used, renewed first when its short token is about to end; one whose renewal is refused, one that is about to end
-// without a refresh token, a damaged one, or none (also with ignoreRemembered) needs a login in the browser, which runs
-// only with browser and either showAddress (a reconnect: ksproxy reconnect shows the address) or a terminal that can
-// ask; else NOT_LOGGED_IN. An error of the store, the stopped text and
-// NOT_LOGGED_IN are given as they are; every other reason as the browser login failed: REASON.
+// Opens the login of an oauth target: { login } or { error }. Steps 1 and 2 run first, at every open. The authorization
+// server found must be the issuer of an own app, before anything of a login is read or sent; else the login fails with
+// OTHER_SERVER, which names no address, as start shows none. clientSecret is the secret of the own app, or undefined.
+// Each plain http host of the login that is not this machine is said once. A remembered login of this url, issuer, app
+// and scopes is used, renewed first when its short token is about to end; one whose renewal is refused, one that is
+// about to end without a refresh token, a damaged one, or none (also with ignoreRemembered) needs a login in the
+// browser, which runs only with browser and either showAddress (a reconnect: ksproxy reconnect shows the address) or a
+// terminal that can ask; else NOT_LOGGED_IN. An error of the store, the stopped text and NOT_LOGGED_IN are given as
+// they are; every other reason as the browser login failed: REASON.
 export async function openLogin(target, {
   env, vault, terminal, label, project, browser, openBrowser, showAddress, fetchImpl, signal, say, now = () => new Date(),
-  limits = LOGIN_LIMITS, localHosts, ignoreRemembered = false,
+  limits = LOGIN_LIMITS, localHosts, ignoreRemembered = false, clientSecret,
 }) {
   const found = await discover(target.url, { fetchImpl, signal });
   if (signal?.aborted) return { error: STOPPED };
   if (found.error !== undefined) return failed(found);
+  if (target.issuer !== undefined && !sameIssuer(target.issuer, found.issuer)) return failed({ error: OTHER_SERVER });
   const { endpoints } = found;
   const addresses = [found.issuer, endpoints.authorization, endpoints.token, endpoints.registration, endpoints.revocation];
-  for (const host of plainLoginHosts(addresses, localHosts)) say(plainWarning(host));
+  for (const host of plainLoginHosts(addresses, localHosts)) say(plainWarning(host, clientSecret));
   const name = loginName(project, target.name);
   const context = {
-    vault, name, fetchImpl, signal, say, now, limits,
+    vault, name, fetchImpl, signal, say, now, limits, clientSecret,
   };
   if (!ignoreRemembered) {
     const got = await vault.read('login', name);
@@ -427,7 +458,7 @@ export async function openLogin(target, {
   }
   if (!browser || (showAddress === undefined && !terminal.canAsk)) return { error: NOT_LOGGED_IN };
   const result = await browserLogin(target, found, {
-    env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs: limits.loginWaitMs,
+    env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs: limits.loginWaitMs, clientSecret,
   });
   if (result.error !== undefined) return result.error === STOPPED ? result : failed(result);
   const { tokens, clientId, scopes } = result;
