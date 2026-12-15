@@ -112,6 +112,6 @@ The workflow files carry no comments; the reasoning is here.
 ### e2e.yml
 
 - Starts by hand only (`workflow_dispatch`): a run builds Docker images and downloads packages, which costs more Actions minutes than `ci.yml`.
-- One job on `ubuntu-latest`, which has Docker with the compose plugin: it checks out and runs `scripts/e2e.sh`. Node runs inside the containers, so there is no `setup-node` step.
+- One job on `ubuntu-24.04`, which has Docker with the compose plugin: it checks out and runs `scripts/e2e.sh`. Node runs inside the containers, so there is no `setup-node` step. The newer `ubuntu-latest` image has Docker 29.4, which leaves out a layer that another image already unpacked, so `docker save` of the k3s images fails (https://github.com/moby/moby/issues/49784, fixed in Docker 29.9.0). Go back to `ubuntu-latest` when the runner has Docker 29.9 or later (https://github.com/actions/runner-images/issues/15330).
 - When the run fails, a last step prints the logs that `scripts/e2e.sh` saved in `e2e/logs/`. Every secret in them was made for that run only.
 - Those logs hold output of third-party code (the MCP server from npm, PostgreSQL), so workflow commands are paused with `::stop-commands::` and a random token while they are printed: a line in a log cannot set an output, a mask or a file.
