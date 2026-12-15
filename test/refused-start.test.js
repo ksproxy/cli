@@ -13,6 +13,7 @@ import { callTool } from '../src/tools.js';
 import {
   cleanupAll, launch, makeWorld, ready, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 
 // A credential refused while start runs, in the core: start writes one DOWN line with the reason, the health loop passes
 // over the target, session.json gets state down and the reason, and every later call is refused at once. The servers are
@@ -163,7 +164,9 @@ test('one DOWN line with a fixed reason: the call that meets the refusal, then h
   await rounds(other.server, 3);
   for (let i = 0; i < 2; i += 1) assert.deepEqual(await call(w, 'cloudflare'), refusedAtOnce('cloudflare'));
   assert.equal(lineCount(run.proc.stderr.text, line), 1);
-  assert.equal(lineCount(run.proc.stderr.text, /DOWN|UP$/), 3, 'the two UP lines of the open, then the one DOWN');
+  assert.equal(lineCount(run.proc.stderr.text, /^mcp +UP +/), 2, 'the two UP rows of the open');
+  assert.equal(lineCount(run.proc.stderr.text, /DOWN/), 1, 'the one DOWN');
+  assert.equal(lineCount(run.proc.stderr.text, /^\d\d:\d\d:\d\d +\S+ +\S+ +UP\b/), 0, 'no UP after it');
   assert.equal(downs(w, 'cloudflare').length, 1);
   assert.deepEqual(backs(w, 'cloudflare'), []);
   // The other target of the session stays up and its calls run.
@@ -350,7 +353,7 @@ test('the core: a refusal before the session is written is kept, a reason outsid
   assert.deepEqual(downs(w, 'early').map((entry) => entry.message), [TOKEN_REFUSED]);
   const downAt = audit.findIndex((entry) => entry.event === 'target_down' && entry.target === 'early');
   assert.ok(downAt > started, 'the DOWN line of a refusal kept before the session comes after its start');
-  assert.match(run.proc.stderr.text, /rfs +gone +SKIPPED +it went away\n/);
+  assert.match(run.proc.stderr.text, rowRe('rfs', 'SKIPPED', 'gone', 'it went away'));
   // A target whose open failed, a reason outside the list, and a second refusal change nothing.
   told.gone(TOKEN_REFUSED);
   told.odd('the server is tired');

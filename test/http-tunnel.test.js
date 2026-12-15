@@ -20,6 +20,7 @@ import { selfSigned } from './fixtures/self-signed.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { noChildLeft, tunnelTo as sharedTunnelTo } from './tunnel-helpers.js';
 
 // The http kinds through a tunnel: the stream of a fake ssh in stream mode, joined to a loopback server of this file,
@@ -548,11 +549,17 @@ test('a real start of a tunnelled target of each kind: the trial, then calls; no
       'OPTIONS * HTTP/1.1 host: grafana.internal.example.com:3000',
     ]);
     const err = run.proc.stderr.text;
-    assert.match(err, /http +grafana +OPENING +http:\/\/grafana\.internal\.example\.com:3000\/, bearer token from HT_TUNNEL_TOKEN, through bastion1, then 1 jump$/m);
-    assert.match(err, /es +es-logs +OPENING +http:\/\/es\.internal\.example\.com:9200\/, basic auth from HT_TUNNEL_USER and HT_TUNNEL_PASSWORD, through bastion1, then 1 jump$/m);
-    assert.match(err, /mq +mq-prod +OPENING .*, through bastion1, then 1 jump$/m);
+    // The OPENING rows come at once for a route and never show the connection; the audit log keeps it.
+    for (const [kind, name] of [['http', 'grafana'], ['es', 'es-logs'], ['mq', 'mq-prod']]) {
+      assert.match(err, rowRe(kind, 'OPENING', name));
+      assert.match(err, rowRe(kind, 'UP', name, '1 rule'));
+    }
+    assert.deepEqual(openingsOf(w.auditLog, 'grafana'), ['http://grafana.internal.example.com:3000/, bearer token from HT_TUNNEL_TOKEN, through bastion1, then 1 jump']);
+    // The audit log cuts a long message with a dots sign.
+    assert.match(openingsOf(w.auditLog, 'es-logs')[0], /^http:\/\/es\.internal\.example\.com:9200\/, basic auth from HT_TUNNEL_USER and HT_TUNNEL_PASSWORD, through bastion1, then 1 j/);
+    assert.match(openingsOf(w.auditLog, 'mq-prod')[0], /^http:\/\/mq\.internal\.example\.com:15672\/, basic auth from .*, through bastion1, then 1/);
+    assert.doesNotMatch(err, /bastion1|HT_TUNNEL_/);
     assert.equal((err.match(/the servers on the route can read and change the traffic/g) ?? []).length, 3);
-    for (const name of ['grafana', 'es-logs', 'mq-prod']) assert.match(err, new RegExp(`${name} +UP`));
 
     const agentEnv = { ...w.env };
     for (const name of [TOKEN_VAR, USER_VAR, PASSWORD_VAR]) delete agentEnv[name];
@@ -595,19 +602,19 @@ test('a trial that fails skips the target with the layer: the route, or the serv
   const s = await service();
   const w = await httpWorld(s, entriesWith(ROUTE), { [FAIL_KEY]: '0' });
   const run = launch(w, { http: ['grafana'], es: ['es-logs'] });
-  await waitFor(() => /grafana +SKIPPED/.test(run.proc.stderr.text) && /es-logs +SKIPPED/.test(run.proc.stderr.text), 20000, 'both targets to be skipped');
+  await waitFor(() => /SKIPPED +grafana/.test(run.proc.stderr.text) && /SKIPPED +es-logs/.test(run.proc.stderr.text), 20000, 'both targets to be skipped');
   await stopWith(run);
-  assert.match(run.proc.stderr.text, /grafana +SKIPPED +the route failed: channel 0: open failed: connect failed: Connection refused$/m);
-  assert.match(run.proc.stderr.text, /es-logs +SKIPPED +the route failed: channel 0: open failed: connect failed: Connection refused$/m);
+  assert.match(run.proc.stderr.text, rowRe('http', 'SKIPPED', 'grafana', 'the route failed: channel 0: open failed: connect failed: Connection refused'));
+  assert.match(run.proc.stderr.text, rowRe('es', 'SKIPPED', 'es-logs', 'the route failed: channel 0: open failed: connect failed: Connection refused'));
   assert.deepEqual(s.requests, []);
   await noChildLeft(w.env[PID_KEY]);
 
   const notHttp = await rawServer((socket) => socket.end('SSH-2.0-OpenSSH_9.6\r\n'));
   const w2 = await httpWorld(notHttp, entriesWith({ host: 'bastion1' }));
   const run2 = launch(w2, { http: ['grafana'] });
-  await waitFor(() => /grafana +SKIPPED/.test(run2.proc.stderr.text), 20000, 'the target to be skipped');
+  await waitFor(() => /SKIPPED +grafana/.test(run2.proc.stderr.text), 20000, 'the target to be skipped');
   await stopWith(run2);
-  assert.match(run2.proc.stderr.text, /grafana +SKIPPED +the service did not answer through the tunnel: no HTTP answer from port 3000 through the tunnel \(not HTTP\)$/m);
+  assert.match(run2.proc.stderr.text, rowRe('http', 'SKIPPED', 'grafana', 'the service did not answer through the tunnel: no HTTP answer from port 3000 through the tunnel \\(not HTTP\\)'));
   await noChildLeft(w2.env[PID_KEY]);
 });
 

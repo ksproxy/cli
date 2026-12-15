@@ -11,6 +11,7 @@ import { MY_FIXED, PG_FIXED, TLS_TEXT } from './sql-fixed.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 const fakePsql = fileURLToPath(new URL('./fixtures/fake-psql.js', import.meta.url));
@@ -124,12 +125,15 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
   const run = launch(world, { pg: ['shop', 'rw'], mysql: ['crm', 'maria'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /pg +shop +WARN +allow\[1\]: "\*" matches one value here \(a number or a quoted string\); write \\\* for the SQL star\n/);
+  assert.match(err, rowRe('pg', 'WARN', 'shop', 'allow\\[1\\]: "\\*" matches one value here \\(a number or a quoted string\\); write \\\\\\* for the SQL star'));
   assert.equal(err.match(/matches one value here/g).length, 1);
-  assert.match(err, /pg +shop +OPENING +agent_ro@db\.internal:5433\/shop, read-only, TLS prefer\n/);
-  assert.match(err, /pg +rw +OPENING +agent_ro@db\.internal:5433\/shop2, read-write, TLS verify\n/);
-  assert.match(err, /my +crm +OPENING +agent_ro@db\.internal:3306\/crm, read-only, TLS verify\n/);
-  assert.match(err, /my +maria +UP\n/);
+  // The connection is in the audit log; the screen shows no OPENING row for these fast opens.
+  assert.deepEqual(openingsOf(world.auditLog, 'shop'), ['agent_ro@db.internal:5433/shop, read-only, TLS prefer']);
+  assert.deepEqual(openingsOf(world.auditLog, 'rw'), ['agent_ro@db.internal:5433/shop2, read-write, TLS verify']);
+  assert.deepEqual(openingsOf(world.auditLog, 'crm'), ['agent_ro@db.internal:3306/crm, read-only, TLS verify']);
+  assert.doesNotMatch(err, /OPENING/);
+  assert.match(err, rowRe('pg', 'UP', 'shop', 'shop stand-in +3 rules'));
+  assert.match(err, rowRe('my', 'UP', 'maria', '1 rule'));
   // Opening checked TLS: select 1 for each target with verify, after --version for each mysql target; none for shop,
   // which is prefer.
   const atOpen = world.starts().length;
@@ -257,8 +261,8 @@ test('an unlisted statement goes to the reviewer; a fixed refusal never does; a 
   fs.rmSync(path.join(world.env.HOME, 'bin', 'mariadb'));
   const run = launch(world, { pg: ['shop', 'unset'], mysql: ['gone'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /pg +unset +SKIPPED +SQL_TEST_NOT_SET is not set\n/);
-  assert.match(run.proc.stderr.text, /my +gone +SKIPPED +program mariadb was not found on PATH\n/);
+  assert.match(run.proc.stderr.text, rowRe('pg', 'SKIPPED', 'unset', 'shop stand-in +SQL_TEST_NOT_SET is not set'));
+  assert.match(run.proc.stderr.text, rowRe('my', 'SKIPPED', 'gone', 'program mariadb was not found on PATH'));
   const reviewed = await callTool('postgres_query', { target: 'shop', query: 'select 2 from t' }, world.agentEnv);
   assert.equal(reviewed.isError, false, reviewed.text);
   assert.deepEqual(JSON.parse(reviewer.asked[0].messages[1].content).command, ['select', '2', 'from', 't']);
@@ -320,7 +324,7 @@ test('block: a blocked statement stops in a call of a session and in ksproxy che
 
   const run = launch(world, { pg: ['shop'], mysql: ['crm'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /my +crm +WARN +allow\[1\]: this rule never allows anything: block\[0\] blocks every command it matches\n/);
+  assert.match(run.proc.stderr.text, rowRe('my', 'WARN', 'crm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] blocks every command it matches'));
   const atOpen = world.starts().length;
   for (const [tool, name, query, n] of [
     ['postgres_query', 'shop', 'DELETE FROM orders', 0], ['postgres_query', 'shop', "select 'top secret'", 1],
@@ -373,8 +377,14 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
     ['my', 'mybad', TLS_TEXT.CERT, TLS_TEXT.CA_WAY(bad)],
   ];
   // The way out is said on a line of its own, before the SKIPPED or FAIL line, and is never cut.
+  // At start these are rows of the table (a said row for the way out); in doctor they are lines as before.
   const shows = (text, status) => {
     for (const [label, name, reason, wayOut] of failures) {
+      if (status === 'SKIPPED') {
+        assert.match(text, rowRe(label, status, name, `(?:.*  )?${escaped(reason)}`), `${name}:\n${text}`);
+        if (wayOut !== null) assert.match(text, rowRe(label, '', name, escaped(wayOut)), `${name}:\n${text}`);
+        continue;
+      }
       assert.match(text, new RegExp(`${label} +${name} +${status} +${escaped(reason)}\\n`), `${name}:\n${text}`);
       if (wayOut !== null) assert.match(text, new RegExp(`${label} +${name} +${escaped(wayOut)}\\n`), `${name}:\n${text}`);
     }
@@ -383,16 +393,16 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
   const run = launch(world, { pg: ['good', 'badcert', 'notls', 'oldpq', 'noca', 'loose'], mysql: ['mariareq', 'mybad', 'here', 'myloose'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /pg +good +OPENING +agent_ro@db\.internal:5433\/shop, read-only, TLS verify with caFile\n/);
-  assert.match(err, /pg +good +UP\n/);
-  assert.match(err, /my +here +OPENING +agent_ro@localhost:3306\/crm, read-only, TLS prefer\n/);
-  assert.match(err, /my +here +UP\n/);
+  assert.deepEqual(openingsOf(world.auditLog, 'good'), ['agent_ro@db.internal:5433/shop, read-only, TLS verify with caFile']);
+  assert.match(err, rowRe('pg', 'UP', 'good', 'shop stand-in +3 rules'));
+  assert.deepEqual(openingsOf(world.auditLog, 'here'), ['agent_ro@localhost:3306/crm, read-only, TLS prefer']);
+  assert.match(err, rowRe('my', 'UP', 'here', '1 rule'));
   // A remote host without tls and without caFile is prefer: no TLS check at open, so the certificate that verify
   // refuses on badcert does not stop it.
-  assert.match(err, new RegExp(`pg +loose +OPENING +agent_ro@${escaped(bad)}:5433/shop, read-only, TLS prefer\\n`));
-  assert.match(err, /pg +loose +UP\n/);
-  assert.match(err, new RegExp(`my +myloose +OPENING +agent_ro@${escaped(bad)}:3306/crm, read-only, TLS prefer\\n`));
-  assert.match(err, /my +myloose +UP\n/);
+  assert.deepEqual(openingsOf(world.auditLog, 'loose'), [`agent_ro@${bad}:5433/shop, read-only, TLS prefer`]);
+  assert.match(err, rowRe('pg', 'UP', 'loose', 'shop stand-in +3 rules'));
+  assert.deepEqual(openingsOf(world.auditLog, 'myloose'), [`agent_ro@${bad}:3306/crm, read-only, TLS prefer`]);
+  assert.match(err, rowRe('my', 'UP', 'myloose', '1 rule'));
   shows(err, 'SKIPPED');
   const good = reportOf(await callTool('postgres_query', { target: 'good', query: 'select 1' }, world.agentEnv));
   assert.deepEqual([good.env.PGSSLMODE, good.env.PGSSLROOTCERT], ['verify-full', ca]);

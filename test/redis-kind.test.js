@@ -18,6 +18,7 @@ import { respServer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 const PASSWORD = 'pw-R3D1S-k1nd-77e2-unmistakable';
 const USER = 'agent-R3D1S-user-unmistakable';
@@ -473,9 +474,12 @@ test('a session with redis targets: rules on the wire, refusals before the serve
   });
   const run = launch(world, { redis: ['cache', 'wide', 'secure', 'echoer', 'slow'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, new RegExp(`rds +cache +OPENING +127\\.0\\.0\\.1:${plain.port}, no password\\n`));
-  assert.match(run.proc.stderr.text, new RegExp(`rds +secure +OPENING +127\\.0\\.0\\.1:${secure.port}, database 2, user from ${USER_VAR} and password from ${PASSWORD_VAR}\\n`));
-  assert.match(run.proc.stderr.text, /rds +slow +UP\n/);
+  // The connection is in the audit log; these opens are fast, so the screen has no OPENING row.
+  assert.deepEqual(openingsOf(world.auditLog, 'cache'), [`127.0.0.1:${plain.port}, no password`]);
+  assert.deepEqual(openingsOf(world.auditLog, 'secure'), [`127.0.0.1:${secure.port}, database 2, user from ${USER_VAR} and password from ${PASSWORD_VAR}`]);
+  assert.doesNotMatch(run.proc.stderr.text, /OPENING/);
+  assert.match(run.proc.stderr.text, rowRe('rds', 'UP', 'cache', 'cache stand-in +3 rules'));
+  assert.match(run.proc.stderr.text, rowRe('rds', 'UP', 'slow', '1 rule'));
   const agentEnv = { ...world.env };
   delete agentEnv[PASSWORD_VAR];
   delete agentEnv[USER_VAR];
@@ -550,7 +554,7 @@ test('an unlisted command goes to the reviewer and runs when approved; a fixed r
   });
   const run = launch(world, { redis: ['rev'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /rds +rev +REVIEW +reviewer r1, accepts sure/);
+  assert.match(run.proc.stderr.text, rowRe('rds', 'REVIEW', 'rev', 'reviewer r1, accepts sure'));
   const before = plain.commands.length;
   const reviewed = await callTool('redis_command', { target: 'rev', command: 'dbsize' }, world.env);
   assert.deepEqual(reviewed, { text: 'exit code: 0\n--- stdout ---\n(integer) 3', isError: false });

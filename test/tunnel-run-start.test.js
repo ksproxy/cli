@@ -13,6 +13,7 @@ import { resetSteer, runsKind, steer } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import {
   JUMP, auditEntries, doctorOf, entry, filesUnder, noChildLeft as sharedNoChildLeft, pidsOf, said, tnlSockets, writeProject,
 } from './tunnel-helpers.js';
@@ -105,8 +106,11 @@ test('start opens runs targets through their routes, a call runs the client on t
   await ready(run);
   try {
     const lines = run.proc.stderr.text;
-    assert.match(lines, /tvr +a +OPENING +token from TVS_TOKEN, through bastion1$/m);
-    assert.match(lines, /tvr +b +OPENING +token from TVS_TOKEN, through bastion1, then 1 jump$/m);
+    // The OPENING rows have no connection (these targets have no description); the audit log keeps it.
+    for (const name of ['a', 'b', 'c']) assert.match(lines, rowRe('tvr', 'OPENING', name));
+    assert.deepEqual(openingsOf(w.auditLog, 'a'), ['token from TVS_TOKEN, through bastion1']);
+    assert.deepEqual(openingsOf(w.auditLog, 'b'), ['token from TVS_TOKEN, through bastion1, then 1 jump']);
+    assert.doesNotMatch(lines, /bastion1|TVS_TOKEN/);
     assert.equal(lines.includes(NO_CERTIFICATE_WHY), false);
     assert.equal(tnlSockets(w.socketDir).length, 2);
     // Each trial was one run with PING on its standard input.

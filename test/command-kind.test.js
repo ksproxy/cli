@@ -17,6 +17,7 @@ import { main } from '../src/cli.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
@@ -404,10 +405,10 @@ test('a session with a command target: the exact call, refusals before any run, 
   });
   const run = launch(world, { ssh: ['web1'], command: ['rep', 'gone', 'unset'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /cmd +rep +OPENING +fake-client\.js, 2 fixed arguments, secrets REPORT_TOKEN from CMD_TEST_REPORT_SECRET\n/);
-  assert.match(run.proc.stderr.text, /cmd +rep +UP\n/);
-  assert.match(run.proc.stderr.text, /cmd +gone +SKIPPED +program no-such-program-ks was not found on PATH\n/);
-  assert.match(run.proc.stderr.text, /cmd +unset +SKIPPED +CMD_TEST_NOT_SET is not set\n/);
+  assert.deepEqual(openingsOf(world.auditLog, 'rep'), ['fake-client.js, 2 fixed arguments, secrets REPORT_TOKEN from CMD_TEST_REPORT_SECRET']);
+  assert.match(run.proc.stderr.text, rowRe('cmd', 'UP', 'rep', 'report stand-in +10 rules'));
+  assert.match(run.proc.stderr.text, rowRe('cmd', 'SKIPPED', 'gone', 'program no-such-program-ks was not found on PATH'));
+  assert.match(run.proc.stderr.text, rowRe('cmd', 'SKIPPED', 'unset', 'CMD_TEST_NOT_SET is not set'));
   const agentEnv = { ...world.env };
   delete agentEnv[SECRET_VAR];
   const replies = [];

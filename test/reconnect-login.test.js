@@ -22,6 +22,7 @@ import {
   fakeProcess, freePorts, registerRun, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { rowRe } from './start-rows.js';
 
 // The browser login of an mcp target at a reconnect: when the remembered login has ended, the running start does the
 // login again. It listens for the answer of the browser and gives only the login address to ksproxy reconnect, which
@@ -280,7 +281,7 @@ const afterClosing = (run) => {
 async function endedInRun(w, options = {}) {
   const run = launch(w, options);
   await ready(run, w.env);
-  assert.match(run.proc.stderr.text, /mcp +cloudflare +UP/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
   const old = await w.end();
   assert.equal((await call(w)).isError, true);
   await waitFor(() => new RegExp(`mcp +cloudflare +DOWN +${ENDED}`).test(run.proc.stderr.text), 20000, 'the DOWN line');
@@ -425,7 +426,7 @@ async function noStoreYet(w, options = {}) {
   w.reachable = false;
   const run = launch(w, options);
   await ready(run, w.env);
-  assert.match(run.proc.stderr.text, /mcp +cloudflare +SKIPPED/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', 'the browser login failed: .+'));
   assert.equal(fs.existsSync(path.join(w.stateDir, 'vault', 'key.json')), false);
   w.reachable = true;
   return run;

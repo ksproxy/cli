@@ -7,6 +7,7 @@ import { callTool } from '../src/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 after(() => cleanupAll());
 
@@ -82,7 +83,7 @@ test('start: an ssh target opens with the key and the settings, a missing key sk
   await ready(run);
   try {
     const stderr = run.proc.stderr.text;
-    assert.match(stderr, new RegExp(`ssh +web2 +SKIPPED +identity file not found: ${w.gone.replaceAll('/', '\\/')}$`, 'm'));
+    assert.match(stderr, rowRe('ssh', 'SKIPPED', 'web2', `identity file not found: ${w.gone.replaceAll('/', '\\/')}`));
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
     assert.deepEqual(session.targets.map((t) => t.name), ['web1', 'web3']);
     const [one, three] = masters(w);
@@ -100,7 +101,7 @@ test('start: a Kubernetes tunnel opens with the key and the settings, a missing 
   const run = launch(w, { all: true });
   await ready(run);
   try {
-    assert.match(run.proc.stderr.text, new RegExp(`kube +gone +SKIPPED +ssh tunnel: identity file not found: ${w.gone.replaceAll('/', '\\/')}$`, 'm'));
+    assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'gone', `lab cluster +ssh tunnel: identity file not found: ${w.gone.replaceAll('/', '\\/')}`));
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
     assert.deepEqual(session.targets.map((t) => t.name), ['lab']);
     assert.deepEqual(Object.keys(session.targets[0].tunnel), ['host', 'socket', 'pid']);

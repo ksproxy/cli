@@ -14,6 +14,7 @@ import {
 import {
   cleanupAll, launch, ready, stopWith,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 const USER = 'mq-user-S3CR3T-19de-unmistakable';
 const PASSWORD = 'mq-pw-S3CR3T-4b60-unmistakable';
@@ -257,8 +258,9 @@ test('a session: every fixed refusal stays away from the service, basic auth and
   });
   const run = launch(world, { ssh: ['web1'], mq: ['mq1', 'mq2', 'mq3'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /mq +mq1 +OPENING +http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from MQ_TEST_USER and MQ_TEST_PASSWORD\n/);
-  assert.match(run.proc.stderr.text, /mq +mq2 +UP\n/);
+  assert.match(openingsOf(world.auditLog, 'mq1')[0], /^http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from MQ_TEST_USER and MQ_TEST_PASSWORD$/);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'UP', 'mq1', 'basic +5 rules'));
+  assert.match(run.proc.stderr.text, rowRe('mq', 'UP', 'mq2', '4 rules'));
   const agentEnv = { ...world.env };
   for (const name of ['MQ_TEST_USER', 'MQ_TEST_PASSWORD']) delete agentEnv[name];
   const replies = [];
@@ -341,11 +343,12 @@ test('a user name with a colon skips the target at open', async () => {
   });
   const run = launch(world, { ssh: ['web1'], mq: ['bad', 'far'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /mq +bad +SKIPPED +MQ_TEST_USER holds a character that is not allowed\n/);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'SKIPPED', 'bad', 'MQ_TEST_USER holds a character that is not allowed'));
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to mq.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, new RegExp(`mq +far +WARN +${escaped(PLAIN('mq.example.com'))}\n[^\n]*mq +far +OPENING +http://mq\\.example\\.com:15672/, no auth\n`));
-  assert.match(run.proc.stderr.text, /mq +far +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'WARN', 'far', escaped(PLAIN('mq.example.com'))));
+  assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://mq.example.com:15672/, no auth']);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');
   assert.equal(await stopWith(run), 0);
 });

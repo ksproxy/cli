@@ -6,6 +6,7 @@ import { agentMdText } from '../src/agent-md.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 after(() => cleanupAll());
 
@@ -37,9 +38,11 @@ test('jumps are recorded, shown as a count in the opening line and kept out of A
   assert.equal(Object.hasOwn(targets[2], 'jumps'), false);
 
   const stderr = run.proc.stderr.text;
-  assert.match(stderr, /ssh\s+one\s+OPENING\s+bastion1, then 1 jump\b(?!s)/);
-  assert.match(stderr, /ssh\s+two\s+OPENING\s+sff_two, then 2 jumps/);
-  assert.match(stderr, /ssh\s+plain\s+OPENING\s+plain\.example\.com\s*$/m);
+  // The screen has the OPENING rows with no route; the jumps count is in the audit log's opening message.
+  for (const name of ['one', 'two', 'plain']) assert.match(stderr, rowRe('ssh', 'OPENING', name));
+  assert.deepEqual(openingsOf(w.auditLog, 'one'), ['bastion1, then 1 jump']);
+  assert.deepEqual(openingsOf(w.auditLog, 'two'), ['sff_two, then 2 jumps']);
+  assert.deepEqual(openingsOf(w.auditLog, 'plain'), ['plain.example.com']);
   for (const word of SECRETS) assert.equal(stderr.includes(word), false, word);
 
   const md = agentMd(w);

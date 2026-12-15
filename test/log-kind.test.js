@@ -93,3 +93,11 @@ test('a log line gets the kind the release gave it, whichever of tool and kind d
     assert.equal(logLine(entry, {}).slice(10), expected, JSON.stringify([event, kind, tool]));
   }
 });
+
+test('a target_up line shows the description and the count, the count alone, or the message of an old entry', () => {
+  const entry = { ts: '2026-11-21T02:05:07.000Z', event: 'target_up', target: 't', kind: 'ssh', message: 'old text' };
+  const up = (extra) => logLine({ ...entry, ...extra }, {}).slice(10);
+  assert.equal(up({ description: 'web box', count: '1 rule' }), 'ssh   t           UP                web box, 1 rule');
+  assert.equal(up({ count: '3 rules' }), 'ssh   t           UP                3 rules');
+  assert.equal(up({}), 'ssh   t           UP                old text');
+});

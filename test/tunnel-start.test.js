@@ -12,6 +12,7 @@ import {
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import {
   JUMP, auditEntries, doctorOf, entry, noChildLeft as sharedNoChildLeft, pidsOf, refused, said, tnlSockets, writeProject,
 } from './tunnel-helpers.js';
@@ -131,8 +132,12 @@ test('start opens the first servers one at a time, then each target: tunnelTo, t
   assert.equal(all.filter((e) => e === 'master bastion1').length, 1);
   assert.deepEqual(service.lines, ['PING', 'PING', 'PING']);
   const lines = run.proc.stderr.text;
-  assert.match(lines, /tvs +a +OPENING +token from TVS_TOKEN, through bastion1$/m);
-  assert.match(lines, /tvl +b +OPENING +token from TVS_TOKEN, through bastion1, then 1 jump$/m);
+  // The OPENING row has the description (a has none, b has one) and never the connection, which the audit log keeps.
+  assert.match(lines, rowRe('tvs', 'OPENING', 'a'));
+  assert.match(lines, rowRe('tvl', 'OPENING', 'b', 'checked'));
+  assert.doesNotMatch(lines, /bastion1|TVS_TOKEN/);
+  assert.deepEqual(openingsOf(w.auditLog, 'a'), ['token from TVS_TOKEN, through bastion1']);
+  assert.deepEqual(openingsOf(w.auditLog, 'b'), ['token from TVS_TOKEN, through bastion1, then 1 jump']);
   // One WARN for each target that does not check a certificate: a and c, not b.
   assert.deepEqual(said(w, 'target_warn').filter((l) => l.includes(NO_CERTIFICATE_WHY)), [`a ${NO_CERTIFICATE_WHY}`, `c ${NO_CERTIFICATE_WHY}`]);
   assert.equal(tnlSockets(w.socketDir).length, 2);
@@ -203,11 +208,11 @@ test('a tunnelled target whose TLS check fails is SKIPPED with the reason and th
     await ready(run);
     await stopWith(run);
     const lines = run.proc.stderr.text.split('\n');
-    const skippedAt = lines.findIndex((line) => / tvs +a +SKIPPED /.test(line));
-    assert.match(lines[skippedAt], /^\S+ +tvs +a +SKIPPED +reason-1$/);
-    // The way out is a line of its own right before SKIPPED, with the columns of a line the kind says, never in the
+    const skippedAt = lines.findIndex((line) => /^tvs +SKIPPED +a /.test(line));
+    assert.match(`${lines[skippedAt]}\n`, rowRe('tvs', 'SKIPPED', 'a', 'reason-1'));
+    // The way out is a row of its own right before SKIPPED, with the columns of a row the kind says, never in the
     // audit log.
-    assert.match(lines[skippedAt - 1], /^\S+ +tvs +a +way-out-1$/);
+    assert.match(`${lines[skippedAt - 1]}\n`, rowRe('tvs', '', 'a', 'way-out-1'));
     assert.equal(lines.filter((line) => line.includes('way-out-1')).length, 1);
     assert.deepEqual(said(w, 'target_skipped'), ['a reason-1']);
     assert.equal(fs.readFileSync(w.auditLog, 'utf8').includes('way-out-1'), false);
