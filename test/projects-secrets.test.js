@@ -46,7 +46,7 @@ const web1 = { name: 'web1', host: 'web1.example.com', allow: ['uptime'] };
 const local = (name, cwd) => ({ name, cwd, allow: ['cat *', 'cat deploy/ops-agent.yaml'] });
 const kafka = (w) => ({ name: 'events', bootstrap: 'kafka1.example:9093', clientConfig: w.clientFile, allow: ['topics --list'] });
 const skippedLines = (run) => run.proc.stderr.text.split('\n').filter((line) => /SKIPPED/.test(line))
-  .map((line) => line.replace(/^\S+ +/, '').replace(/ +/g, ' '));
+  .map((line) => line.replace(/ +/g, ' '));
 
 async function check(w, args) {
   const proc = fakeProcess();
@@ -62,7 +62,7 @@ test('a local target never opens on a folder that holds a file another inventory
 
   const shop = launch({ env: withProject(w.env, 'shop') }, { all: true });
   await ready(shop);
-  assert.deepEqual(skippedLines(shop), [`loc infra SKIPPED ${HOLDS}`]);
+  assert.deepEqual(skippedLines(shop), [`loc SKIPPED infra ${HOLDS}`]);
   const refused = await callTool('local_exec', { target: 'infra', command: 'cat deploy/ops-agent.yaml' }, withProject(w.env, 'shop'));
   assert.equal(refused.isError, true);
   assert.ok(!refused.text.includes('OPS-MADE-UP-TOKEN'), refused.text);
@@ -74,7 +74,7 @@ test('a local target never opens on a folder that holds a file another inventory
   writeInventory(w, 'ops', { ssh: [web1] });
   const again = launch({ env: withProject(w.env, 'shop') }, { all: true });
   await ready(again);
-  assert.deepEqual(skippedLines(again), [`loc infra SKIPPED ${HOLDS}`]);
+  assert.deepEqual(skippedLines(again), [`loc SKIPPED infra ${HOLDS}`]);
   assert.equal(await stopWith(again), 0);
 
   // And the other way round: the default start never opens a folder that holds a file a project file names.
@@ -82,7 +82,7 @@ test('a local target never opens on a folder that holds a file another inventory
   writeInventory(w, 'ops', { kafka: [kafka(w)] });
   const own = launch({ env: withProject(w.env, null) }, { all: true });
   await ready(own);
-  assert.deepEqual(skippedLines(own), [`loc infra SKIPPED ${HOLDS}`]);
+  assert.deepEqual(skippedLines(own), [`loc SKIPPED infra ${HOLDS}`]);
   assert.equal(await stopWith(own), 0);
   assert.equal((await check(w, ['local', 'infra', 'cat', 'deploy/client.properties'])).out, `REFUSED: ${HOLDS}\n`);
 });
@@ -118,7 +118,7 @@ test('another inventory file that cannot be read or is not JSON skips every loca
     const message = `cannot read ${problem}`;
     const shop = launch({ env: withProject(w.env, 'shop') }, { all: true });
     await ready(shop);
-    assert.deepEqual(skippedLines(shop), [`loc infra SKIPPED ${message}`, `loc docs SKIPPED ${message}`], problem);
+    assert.deepEqual(skippedLines(shop), [`loc SKIPPED infra ${message}`, `loc SKIPPED docs ${message}`], problem);
     assert.equal(await stopWith(shop), 0);
     assert.deepEqual(await check(w, ['--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `REFUSED: ${message}\n`, err: '' });
     // A kind that does not protect files is checked as before.

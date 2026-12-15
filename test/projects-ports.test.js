@@ -56,7 +56,7 @@ const cluster = (w, name, proxyPort, extra = {}) => ({
 });
 const web1 = (who) => ({ name: 'web1', host: `web1.${who}.example`, allow: ['uptime'] });
 const skippedLines = (run) => run.proc.stderr.text.split('\n').filter((line) => /SKIPPED/.test(line))
-  .map((line) => line.replace(/^\S+ +/, '').replace(/ +/g, ' '));
+  .map((line) => line.replace(/ +/g, ' '));
 const states = (w, project) => JSON.parse(fs.readFileSync(path.join(stateOf(w, project), 'session', 'session.json'), 'utf8'))
   .targets.map((t) => `${t.kind}:${t.name}:${t.state}`);
 const hasProxy = (w, project, name = 'lab') => fs.existsSync(path.join(stateOf(w, project), 's', `kube-${name}.pid`));
@@ -75,8 +75,8 @@ test('two projects whose files name the same proxyPort, started at the same mome
   const ops = launch({ env: envOf(w, 'ops') }, { all: true }, { limits: KUBE_LIMITS });
   await ready(shop);
   await ready(ops);
-  assert.deepEqual(skippedLines(shop), [`kube lab SKIPPED port ${port} is also used by project ops; give each project its own port`]);
-  assert.deepEqual(skippedLines(ops), [`kube lab SKIPPED port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(shop), [`kube SKIPPED lab port ${port} is also used by project ops; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
   for (const who of ['shop', 'ops']) {
     assert.deepEqual(states(w, who), ['ssh:web1:up']);
     assert.equal(hasProxy(w, who), false, `${who} never started a proxy`);
@@ -99,14 +99,14 @@ test('after the proxy of a running project died, another project with that port 
 
   writeInventory(w, 'ops', { ssh: [web1('ops')], kubernetes: [cluster(w, 'lab', port)] });
   let ops = await startedOf(w, 'ops');
-  assert.deepEqual(skippedLines(ops), [`kube lab SKIPPED port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
   assert.equal(hasProxy(w, 'ops'), false);
   assert.equal(await stopWith(ops), 0);
 
   // shop's file no longer names the port, as when it was edited after shop started: its live session still does.
   writeInventory(w, 'shop', { ssh: [web1('shop')] });
   ops = await startedOf(w, 'ops');
-  assert.deepEqual(skippedLines(ops), [`kube lab SKIPPED port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
   assert.equal(hasProxy(w, 'ops'), false);
   assert.equal(await portListening(port), false, 'nothing answers on the port');
   const listed = JSON.parse((await callTool('list_targets', {}, envOf(w, 'shop'))).text).targets;
@@ -125,8 +125,8 @@ test('a tunnel.localPort named in another file is refused the same way, in both 
   });
   const ops = await startedOf(w, 'ops');
   assert.deepEqual(skippedLines(ops), [
-    `kube lab SKIPPED port ${b} is also used by project shop; give each project its own port`,
-    `kube lab2 SKIPPED port ${e} is also used by project shop; give each project its own port`,
+    `kube SKIPPED lab port ${b} is also used by project shop; give each project its own port`,
+    `kube SKIPPED lab2 port ${e} is also used by project shop; give each project its own port`,
   ]);
   assert.deepEqual(states(w, 'ops'), ['ssh:web1:up', 'kubernetes:lab3:up']);
   assert.equal(await stopWith(ops), 0);
@@ -146,7 +146,7 @@ test('another inventory file that cannot be read or is not JSON refuses every cl
   for (const [arrange, problem] of cases) {
     arrange();
     const run = await startedOf(w, 'shop');
-    assert.deepEqual(skippedLines(run), [`kube lab SKIPPED cannot read ${problem}`, `kube lab2 SKIPPED cannot read ${problem}`], problem);
+    assert.deepEqual(skippedLines(run), [`kube SKIPPED lab cannot read ${problem}`, `kube SKIPPED lab2 cannot read ${problem}`], problem);
     assert.deepEqual(states(w, 'shop'), ['ssh:web1:up']);
     assert.equal(hasProxy(w, 'shop'), false);
     assert.equal(await stopWith(run), 0);
@@ -157,7 +157,7 @@ test('another inventory file that cannot be read or is not JSON refuses every cl
   fs.rmSync(path.join(w.cfg, 'projects'), { recursive: true });
   fs.symlinkSync('projects', path.join(w.cfg, 'projects'));
   const own = await startedOf(w, null);
-  assert.deepEqual(skippedLines(own), [`kube lab SKIPPED cannot read ${path.join(w.cfg, 'projects')} to check its ports`]);
+  assert.deepEqual(skippedLines(own), [`kube SKIPPED lab cannot read ${path.join(w.cfg, 'projects')} to check its ports`]);
   assert.deepEqual(states(w, null), ['ssh:web1:up']);
   assert.equal(await stopWith(own), 0);
 });

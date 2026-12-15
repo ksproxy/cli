@@ -67,6 +67,8 @@ How to read the diagrams:
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/engines/tunnel.js](#srckindsenginestunneljs)
 - [src/start.js](#srcstartjs)
+- [src/opening-line.js](#srcopening-linejs)
+- [src/start-table.js](#srcstart-tablejs)
 - [src/start-many.js](#srcstart-manyjs)
 - [src/terminal.js](#srcterminaljs)
 - [src/text.js](#srctextjs)
