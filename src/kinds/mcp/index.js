@@ -48,7 +48,7 @@ const SECRET_OPTION = /^-[^=]*(?:token|passw(?:or)?d|secret|api[-_]?key)/i;
 const SETTING = /^([A-Za-z_][A-Za-z0-9_]*)=./;
 const HEADER = /^([A-Za-z0-9-]+)\s*:\s*\S/;
 const SECRET_HEADER = /auth|token|secret|key|passw(?:or)?d/i;
-const WHOLE_COMMAND = 'the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}';
+const WHOLE_COMMAND = 'the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}';
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_WORDS = 50;
 const MAX_WORD_BYTES = 1024;

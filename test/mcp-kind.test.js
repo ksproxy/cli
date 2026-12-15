@@ -622,8 +622,8 @@ test('ruleWarnings: a url query name or a command word that seems to hold a secr
   }
   // A local server has no url, so no such warning.
   assert.ok(!mcp.ruleWarnings(validated({ command: ['server', 'http://web1.example.com/x'] })).some((w) => w.includes('plain http')));
-  const userinfo = (i) => `command[${i}]: holds a URL with a user name and a password; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
-  const option = (i) => `command[${i}]: looks like an option that gives a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
+  const userinfo = (i) => `command[${i}]: holds a URL with a user name and a password; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
+  const option = (i) => `command[${i}]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
   const command = [
     'server', '--jira-url', 'https://u:p@jira.example.com', '--Token', 'abc', '--api-key=xyz', '--APIKEY', '--password=pw1', '--secret',
     'git+https://user:pw2@example.com/r.git', '--jira-token', 'https://jira.example.com:443/x', 'https://user@example.com', '--read-only',
@@ -634,8 +634,8 @@ test('ruleWarnings: a url query name or a command word that seems to hold a secr
   for (const value of ['abc', 'xyz', 'u:p', 'pw1', 'pw2', 'v1']) assert.ok(!warnings.join('\n').includes(value), value);
   assert.deepEqual(mcp.ruleWarnings(validated({ command: ['server', '--read-only'] })), []);
   // A variable set to a value, alone or as the value of an option, and a header that gives a secret.
-  const setting = (i) => `command[${i}]: sets a variable whose name looks like a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
-  const header = (i) => `command[${i}]: looks like a header that gives a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}`;
+  const setting = (i) => `command[${i}]: sets a variable whose name looks like a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
+  const header = (i) => `command[${i}]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
   const words = [
     'my-server', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN=ghp_abc', '-e', 'GITHUB_TOOLSETS=issues', '--env=API_KEY=abc2', '-e', 'GH_TOKEN',
     '--header', 'Authorization: Bearer abc3', '-H', 'X-Api-Key: abc4', '--header=Authorization:Basic abc5',
