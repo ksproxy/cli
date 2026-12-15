@@ -13,6 +13,7 @@ import {
   alive, cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { entry, pidsOf, said, tnlSockets } from './tunnel-helpers.js';
+import { openingsOf } from './start-rows.js';
 import { tempDir } from './temp.js';
 import { checkSshOptions, masterArgs } from '../src/kinds/ssh/master.js';
 
@@ -257,10 +258,12 @@ test('a first server that failed at start: a reconnect opens it once it lets ksp
   const errBefore = run.proc.stderr.text.length;
   assert.deepEqual(await reconnect(w, 's1'), { messages: [{ line: 'tvs s1 SKIPPED ssh exited with code 255' }], result: { end: 1 } });
   assert.deepEqual(bastion(w, count), ['exit bastion1', 'master bastion1']);
-  // The lines of start: REOPEN for the request, then OPENING, then SKIPPED with the error, once, as at start.
+  // The lines of start: REOPEN for the request, then OPENING (a target with a tunnel route shows it at once: no
+  // description here, and never the connection, which the audit log keeps), then SKIPPED with the error, once.
   const lines = run.proc.stderr.text.slice(errBefore).split('\n').filter((line) => / s1 /.test(line));
   assert.match(lines[0], /tvs +s1 +REOPEN +the owner asked to connect this target again$/);
-  assert.match(lines[1], /tvs +s1 +OPENING +token from TVS_TOKEN, through bastion1$/);
+  assert.match(lines[1], /tvs +s1 +OPENING$/);
+  assert.equal(openingsOf(w.auditLog, 's1').at(-1), 'token from TVS_TOKEN, through bastion1');
   assert.match(lines.at(-1), /tvs +s1 +SKIPPED +ssh exited with code 255$/);
   assert.equal(lines.filter((line) => / SKIPPED /.test(line)).length, 1);
   assert.deepEqual(recordNames(w), ['web1']);

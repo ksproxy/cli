@@ -21,6 +21,7 @@ import {
 import {
   cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 import { loopbackFetch, startAuthStandIn, startHttpStandIn } from './fixtures/mcp-server.js';
 
@@ -273,7 +274,7 @@ test('the command: run again at a reconnect, without the terminal and outside it
   const w = await world([needing('a1')], { env: { FAKE_SECRET_OUT_FILE: valueFile, FAKE_SECRET_STDIN_FILE: stdinFile }, commands: [NAME] });
   const run = begin(w);
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, /agn +a1 +SKIPPED +the token was refused\n/);
+  assert.match(run.proc.stderr.text, rowRe('agn', 'SKIPPED', 'a1', 'the a1 box +the token was refused'));
   assert.ok(fs.existsSync(stdinFile), 'the command ran at start');
   fs.rmSync(stdinFile);
   fs.writeFileSync(valueFile, 'good-value');
@@ -306,7 +307,7 @@ test('the store: a value remembered after start began opens the target at a reco
   assert.deepEqual(await owner.write('secret', NAME, 'bad-value'), { ok: true });
   const run = begin(w, { keychain: true });
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, /agn +a1 +SKIPPED +the token was refused\n/);
+  assert.match(run.proc.stderr.text, rowRe('agn', 'SKIPPED', 'a1', 'the a1 box +the token was refused'));
   assert.deepEqual(await owner.write('secret', NAME, 'good-value'), { ok: true });
   assert.deepEqual(await reconnect(w, 'a1'), up('a1'));
   assert.equal(prompts(run), 0);
@@ -487,7 +488,7 @@ test('no secret on the control socket, in an output or in a log: a variable, a c
   });
   const run = begin(w);
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, /agn +a3 +SKIPPED +CLOUDFLARE_API_TOKEN is not set\n/);
+  assert.match(run.proc.stderr.text, rowRe('agn', 'SKIPPED', 'a3', 'the a3 box +CLOUDFLARE_API_TOKEN is not set'));
   assert.deepEqual(await ownerStore(w).write('secret', NAME, STORED), { ok: true });
   const raw = [await rawReconnect(w, 'a1'), await rawReconnect(w, 'a2')];
   // The store and its passphrase through the command ksproxy reconnect itself.
@@ -734,7 +735,7 @@ test('a browser login remembered in a locked store: Ctrl-C at the passphrase can
     const mcpUp = { messages: [WAIT, { line: 'mcp cloudflare UP' }], result: { end: 0 } };
     const run = begin(w, { more });
     await readyAll(run, w);
-    assert.match(run.proc.stderr.text, /mcp +cloudflare +SKIPPED/);
+    assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', 'the browser login failed.*'));
     assert.deepEqual(await ownerStore(w).write('login', 'default/cloudflare', login), { ok: true });
     reachable = true;
     let sigints = 0;
@@ -780,7 +781,7 @@ test('a reconnect whose new value is short: the command prints the warning of st
   const w = await world([needing('a1')], { env: { FAKE_SECRET_OUT_FILE: valueFile }, commands: [NAME] });
   const run = begin(w, { tty: false });
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, /agn +a1 +SKIPPED +the token was refused\n/);
+  assert.match(run.proc.stderr.text, rowRe('agn', 'SKIPPED', 'a1', 'the a1 box +the token was refused'));
   assert.doesNotMatch(run.proc.stderr.text, /shorter than 8/);
   fs.writeFileSync(valueFile, SHORT);
   againControl.good = SHORT;
@@ -795,7 +796,7 @@ test('a reconnect whose new value is short: the command prints the warning of st
   ]);
   // The terminal of start is as before: UP, then the warning.
   const lines = run.proc.stderr.text.slice(offset).split('\n').filter(Boolean).map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
-  assert.deepEqual(lines.slice(-2), ['agn a1 UP', SHORT_WARN]);
+  assert.deepEqual(lines.slice(-2), ['agn a1 UP the a1 box, 1 rule', SHORT_WARN]);
   assert.deepEqual(lengthsOf('a1'), ['bad-value'.length, SHORT.length]);
   // The next reconnect with a value that is not short sends nothing more than its result.
   fs.writeFileSync(valueFile, 'good-value');
