@@ -40,4 +40,4 @@ http  SKIPPED  grafana     Dashboards                SHOP_GRAFANA_TOKEN is not s
 - With several projects, a project whose targets are open waits with its last lines (`Session folder`, `READY`) until
   every project has opened its targets, so that the summary comes before them. Its calls already work then.
 - With `--all-projects`, a project that opens nothing is left out. When only one project is left, `start` still
-  prints the one hint `ksproxy mcp-template claude --all-projects` (before this branch it printed none then).
+  prints the one hint `ksproxy mcp-template claude --all-projects`.
