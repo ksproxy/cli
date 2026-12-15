@@ -5,7 +5,8 @@ import {
   readKeys, flushKeys, KEYS_START, ESC_WAIT_MS,
 } from './keys.js';
 
-const CSI = '\u001b[';
+const ESC = '\u001b';
+const CSI = `${ESC}[`;
 // The full screen: the alternate screen, the cursor hidden, automatic wrapping off, bracketed paste on.
 const ENTER_FULL = `${CSI}?1049h${CSI}?25l${CSI}?7l${CSI}?2004h`;
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen. It is
@@ -197,8 +198,9 @@ export function makeScreen({
   function stopWait() {
     waiting = false;
     if (lent) return;
-    pasteOn = false;
+    // Off only once written: a write that throws ends the screen, and close then writes PASTE_OFF once more.
     output.write(PASTE_OFF);
+    pasteOn = false;
     input.setRawMode(false);
     rawOn = false;
     input.pause();
@@ -208,7 +210,9 @@ export function makeScreen({
   // A chunk read at the wait, by readKeys as on the full screen, so nothing between the marks of a paste is a key: an
   // enter goes back to the full screen, and the keys after it in the chunk are dropped; a ctrl-c is told to onSignal;
   // every other key is dropped. The state of the reading goes on to the full screen: a paste that began in the chunk
-  // of the enter gives no key there either, up to its end mark.
+  // of the enter gives no key there either, up to its end mark. A lone esc at the end of that chunk, outside a paste,
+  // is one of the keys after the enter: back drops it, so that it does not wait, with no timer, and swallow the next
+  // key. Inside a paste it is kept, as it may start the end mark.
   function readAtWait(chunk) {
     const read = readKeys(decoder.write(chunk), keys);
     keys = read.state;
@@ -225,6 +229,7 @@ export function makeScreen({
   function back() {
     waiting = false;
     state = 'full';
+    if (keys.pending === ESC && !keys.paste) keys = KEYS_START;
     drawn = [];
     pasteOn = false;
     fullOn = true;
@@ -340,8 +345,10 @@ export function makeScreen({
       keys = KEYS_START;
       decoder = new StringDecoder('utf8');
       if (pasteOn) {
-        pasteOn = false;
-        safely(() => output.write(PASTE_OFF));
+        safely(() => {
+          output.write(PASTE_OFF);
+          pasteOn = false;
+        });
       }
     },
     again() {
