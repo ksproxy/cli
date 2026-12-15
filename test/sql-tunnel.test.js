@@ -111,7 +111,7 @@ test('psqlInvocation: without a tunnel it is what it was; with one only the port
     PGPASSWORD: 'pw-made-up',
     PGCONNECT_TIMEOUT: '10',
     PGAPPNAME: 'ksproxy',
-    PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=7000 -c standard_conforming_strings=on',
+    PGOPTIONS: '-c default_transaction_read_only=on -c standard_conforming_strings=on',
     PGSSLMODE: 'prefer',
   };
   assert.deepEqual(plain, {

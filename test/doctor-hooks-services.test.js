@@ -391,11 +391,17 @@ for (const [name, kind, make, variable, fake, first, learned] of SQL_KINDS) {
 
 test('postgres and mysql: the check is the same whether the target is read only or may write', async () => {
   const w = world();
-  const program = w.script('psql-log', `printf '%s\\n' "$@" > '${w.log}'`);
+  const program = w.script('psql-log', `printf '%s\\n' "$@" "PGOPTIONS=$PGOPTIONS" > '${w.log}'`);
   const env = withProgram(w.env, 'PSQL', program);
-  const answer = await postgres.doctor(await sqlOpenedOf(postgres, pgTarget({ readOnly: false }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS));
-  assert.equal(answer.ok, true);
-  assert.equal(fs.readFileSync(w.log, 'utf8').trim().split('\n').at(-1), 'select 1');
+  for (const readOnly of [false, true]) {
+    const answer = await postgres.doctor(await sqlOpenedOf(postgres, pgTarget({ readOnly }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS, { timeoutMs: 8000 }));
+    assert.equal(answer.ok, true);
+    const args = fs.readFileSync(w.log, 'utf8').trim().split('\n');
+    assert.equal(args.at(-2), 'select 1');
+    // The time limit is set inside the transaction, never as a startup option, which PgBouncer refuses.
+    assert.ok(args.includes('SET LOCAL statement_timeout = 8000'), args.join(' | '));
+    assert.ok(!args.at(-1).includes('statement_timeout'), args.at(-1));
+  }
 });
 
 // ---------- mongodb ----------
