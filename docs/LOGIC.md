@@ -14269,7 +14269,9 @@ flowchart TD
     O2 --> O3{"an error?"}
     O3 -->|"yes"| E2["FAIL: the error, for example program mongosh was not found on PATH"]
     O3 -->|"no"| O5["ferretNotes of the target, the program and the context of open"]
-    O5 --> O4["OK: the absolute program as an extra, and the notes when there are any"]
+    O5 --> O6{"a stop was asked meanwhile?"}
+    O6 -->|"yes"| E3["FAIL: stopped"]
+    O6 -->|"no"| O4["OK: the absolute program as an extra, and the notes when there are any"]
     R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, database, uriEnv, writes, joins, program, state up, review true when reviewed"]
     H1["hint"] --> H2{"a description?"}
     H2 -->|"yes"| H3["database NAME, a dash and the description"]
