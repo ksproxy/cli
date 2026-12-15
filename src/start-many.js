@@ -557,7 +557,6 @@ export async function startMany(plan, env, host) {
       let nothingOpened = false;
       return start(own, withProject(env, project), {
         ...host,
-        several: picked.chosen.length > 1,
         process: wrapper,
         stop: stopped,
         secretFiles,
@@ -602,7 +601,9 @@ export async function startMany(plan, env, host) {
       failed = true;
       announce(proc.stderr, NOTHING_ANYWHERE);
     }
-    if (!stopping && opened.length > 1) {
+    // With several projects no project gives a hint of its own (host.several): the one hint for every project comes
+    // here, once at least one project opened.
+    if (!stopping && several && opened.length > 0) {
       announce(proc.stdout, connectHint({ everyProject: true }));
     }
     if (!stopping && opened.length > 0 && listen.length > 0) {

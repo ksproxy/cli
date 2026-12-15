@@ -55,7 +55,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
    claude mcp add -s user ksproxy -- ksproxy mcp --all-projects
    ```
 
-   With `-s user` it works in every folder. Without it, Claude Code keeps the entry for the current folder only. `ksproxy mcp-template claude --all-projects` prints this command with full paths. When one `ksproxy start` opened more than one project, it ends with that hint, once, and the projects have no hint of their own. Use the printed line if Claude Code does not find `ksproxy`. Do not add the lines of the single projects as well. `ksproxy mcp-template json --all-projects` prints the JSON below.
+   With `-s user` it works in every folder. Without it, Claude Code keeps the entry for the current folder only. `ksproxy mcp-template claude --all-projects` prints this command with full paths. When one `ksproxy start` runs more than one project, or `--all-projects`, it ends with that hint, once, as soon as one project opened, and the projects have no hint of their own. Use the printed line if Claude Code does not find `ksproxy`. Do not add the lines of the single projects as well. `ksproxy mcp-template json --all-projects` prints the JSON below.
 
    For another client, write the same in its JSON configuration:
 

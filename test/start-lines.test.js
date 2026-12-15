@@ -209,3 +209,17 @@ test('a stop while a target opens ends the table without a summary, and nothing 
   assert.match(empty.proc.stderr.text, /nothing could be opened/);
   assert.ok(!/ targets?: /.test(empty.proc.stderr.text));
 });
+
+test('--all-projects with one project that opens: the one hint for every project, and none of its own', async () => {
+  const w = await world({});
+  writeProject(w, 'shop', { live: [{ name: 'l1', description: 'shop live', allow: ['ping'] }] });
+  writeProject(w, 'ops', { live: [{ name: 'l2', allow: ['ping'], tokenEnv: 'LIVE_MISSING_TOKEN' }] });
+  const run = runMain(w, ['start', '--all-projects', '--all'], { limits: { openingMs: 60000 } });
+  await waitFor(() => run.proc.stdout.text.includes('[shop] Leave this running'), 20000, 'shop to be ready');
+  await waitFor(() => run.proc.stdout.text.includes('Connect your agent'), 20000, 'the hint');
+  const out = run.proc.stdout.text;
+  assert.equal(out.split('Connect your agent').length, 2, out);
+  assert.ok(out.includes('Connect your agent (once): ksproxy mcp-template claude --all-projects\n'), out);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
