@@ -258,12 +258,33 @@ test('reapStaleProxies escalates to SIGKILL when SIGTERM does not end the proxy 
     const file = await recordFor(dir, 'kube-a.pid', child);
     const sent = [];
     const kill = (pid, signal) => {
-      sent.push(signal);
+      if (signal !== 0) sent.push([pid, signal]);
       if (signal !== 'SIGTERM') realKill(pid, signal);
     };
     assert.equal(await reapStaleProxies(dir, { kill, deadlineMs: 100 }), 1);
-    assert.deepEqual(sent.filter((s) => s !== 0), ['SIGTERM', 'SIGKILL']);
+    // To the group first; this helper leads none, so the SIGKILL of the group fails and goes to the pid alone.
+    assert.deepEqual(sent, [[-child.pid, 'SIGTERM'], [-child.pid, 'SIGKILL'], [child.pid, 'SIGKILL']]);
     await waitFor(() => !alive(child.pid), 10000, 'the proxy to be killed');
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    rm(dir);
+  }
+});
+
+test('reapStaleProxies signals the proxy alone when its group cannot be signalled, as one that an older version left', async () => {
+  const dir = tmp();
+  try {
+    const child = matchingHelper();
+    const file = await recordFor(dir, 'kube-a.pid', child);
+    const sent = [];
+    const kill = (pid, signal) => {
+      if (signal !== 0) sent.push([pid, signal]);
+      if (pid < 0) throw new Error('ESRCH');
+      realKill(pid, signal);
+    };
+    assert.equal(await reapStaleProxies(dir, { kill }), 1);
+    assert.deepEqual(sent, [[-child.pid, 'SIGTERM'], [child.pid, 'SIGTERM']]);
+    await waitFor(() => !alive(child.pid), 10000, 'the proxy to stop');
     assert.equal(fs.existsSync(file), false);
   } finally {
     rm(dir);
