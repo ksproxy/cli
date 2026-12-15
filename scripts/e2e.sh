@@ -30,11 +30,13 @@ k3s_images=(rancher/mirrored-pause:3.10.2 rancher/mirrored-coredns-coredns:1.14.
 airgap=$(mktemp -d)
 export E2E_K3S_IMAGES="$airgap"
 
-empty_ca=$(mktemp)
+# The CA file of the build goes there too: Compose before 5.7.0 lets a build read the folders of its contexts only, not
+# the file of a secret elsewhere (docker/compose#14285).
+export E2E_BUILD_CA="$airgap/build_ca"
 if [ -n "${NODE_EXTRA_CA_CERTS:-}" ] && [ -f "$NODE_EXTRA_CA_CERTS" ]; then
-  export E2E_BUILD_CA="$NODE_EXTRA_CA_CERTS"
+  cp -- "$NODE_EXTRA_CA_CERTS" "$E2E_BUILD_CA"
 else
-  export E2E_BUILD_CA="$empty_ca"
+  : >"$E2E_BUILD_CA"
 fi
 
 remove_all() {
@@ -42,7 +44,6 @@ remove_all() {
 }
 finish() {
   remove_all
-  rm -f -- "$empty_ca"
   rm -rf -- "$airgap"
 }
 trap finish EXIT
