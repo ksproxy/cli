@@ -3050,7 +3050,7 @@ This diagram shows the flag `--all-projects`. An error ends `takeProject` at onc
 ```mermaid
 flowchart TD
     A1["takeProject, --all-projects"] --> A2{"allProjects, the command takes the flag?"}
-    A2 -->|"no"| A3["ERROR: --all-projects works only with start, doctor and mcp, also when it comes twice or beside --project"]
+    A2 -->|"no"| A3["ERROR: --all-projects works only with start, doctor, mcp and mcp-template, also when it comes twice or beside --project"]
     A2 -->|"yes"| A4{"--all-projects already given?"}
     A4 -->|"yes"| A5["ERROR: --all-projects given twice"]
     A4 -->|"no"| A6{"--project already given?"}

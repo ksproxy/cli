@@ -167,7 +167,7 @@ export function takeProject(args, {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
     if (open && arg === ALL_PROJECTS) {
-      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor and mcp` };
+      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, mcp and mcp-template` };
       if (every) return { error: `${ALL_PROJECTS} given twice` };
       if (given) return { error: ALL_AND_ONE };
       every = true;

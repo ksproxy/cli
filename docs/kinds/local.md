@@ -217,7 +217,7 @@ When the target opens, `ksproxy start` shows a `WARN` row after its `UP` row tha
 
 ```text
 KIND  STATUS   NAME  ALLOWED
-loc   UP       docs  2 rules, 6 programs
+loc   UP       docs  2 rules, 3 programs
 loc   WARN     docs  programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png
 ```
 
@@ -226,7 +226,8 @@ When a listed program can act as you, `ksproxy start` also shows a `WARN` row be
 ```text
 KIND  STATUS   NAME  ALLOWED
 loc   WARN     docs  programs that can act as you: python3, ps; the agent can use them with your whole account
-loc   UP       docs  2 rules, 6 programs
+loc   UP       docs  2 rules, 5 programs
+loc   WARN     docs  programs cat, grep, sed, python3, ps may run with any arguments inside docs, README.md, assets/*.png
 ```
 
 `AGENT.md` and the tool notes tell the agent the listed programs, that they take any flags, that every path must be inside the `paths` shown, to give a path as its own word (a value glued to a short flag is checked whole), the options that are refused unless a command above writes them out, and that the other checks apply as before. `ksproxy check local NAME COMMAND` explains a refusal as it does for every local target, and prints `ALLOWED by rule: programs: cat` for a call that a listed program allows. The log shows the same rule.
