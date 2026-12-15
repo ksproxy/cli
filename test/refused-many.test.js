@@ -7,7 +7,8 @@ import { readAuditEntries } from '../src/audit.js';
 import { KINDS } from '../src/kinds/index.js';
 import { REFUSED_REASONS } from '../src/kinds/mcp/index.js';
 import { main } from '../src/cli.js';
-import { PROJECT_KEY, auditLogPath, withProject } from '../src/paths.js';
+import { askControl } from '../src/control.js';
+import { PROJECT_KEY, auditLogPath, controlSocketPath, withProject } from '../src/paths.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';
@@ -20,9 +21,10 @@ import {
 const TOKEN_REFUSED = 'the server refused the token';
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 
-// rfm keeps the onRefused of each target in told; early is refused during its open. gate opens only once gate.open is
+// rfm keeps the onRefused of each target in told; early is refused during its first open, not at a reconnect. gate opens only once gate.open is
 // set, so that its project keeps the table waiting.
 const told = {};
+const opens = { early: 0 };
 const rfm = {
   ...liveKind('rfm'),
   async open(target, ctx) {
@@ -31,7 +33,7 @@ const rfm = {
       if (REFUSED_REASONS.includes(reason)) live.refused ??= reason;
       ctx.onRefused(reason);
     };
-    if (target.name === 'early') told.early(TOKEN_REFUSED);
+    if (target.name === 'early' && (opens.early += 1) === 1) told.early(TOKEN_REFUSED);
     return { ok: true, extras: { live } };
   },
   async probe() {
@@ -53,6 +55,7 @@ KINDS.push(rfm, gated);
 after(() => cleanupAll());
 beforeEach(() => {
   gate.open = false;
+  opens.early = 0;
   for (const name of Object.keys(told)) delete told[name];
 });
 
@@ -91,9 +94,7 @@ test('several projects: a refusal during the wait for the other projects gets on
   await waitFor(() => downs(w, 'later').length === 1, 20000, 'the DOWN entry of later');
   gate.open = true;
   await waitFor(() => run.proc.stdout.text.includes('[ops] Leave this running'), 20000, 'ops to be ready');
-  await waitFor(() => downs(w, 'early').length === 1, 20000, 'the DOWN entry of early');
-  // Let the lines of the wait come out, then count.
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  await waitFor(() => run.proc.stdout.text.includes('[shop] Leave this running'), 20000, 'shop to be ready');
   assert.equal(downs(w, 'later').length, 1);
   assert.equal(downs(w, 'early').length, 1);
   const screen = run.proc.stderr.text + run.proc.stdout.text;
@@ -109,6 +110,26 @@ test('several projects: a refusal kept from the open is in the log also when a s
   await waitFor(() => shopLive(w), 20000, 'shop to be live');
   run.proc.emit('SIGINT');
   gate.open = true;
-  await run.done;
+  assert.equal(await run.done, 0);
   assert.deepEqual(downs(w, 'early').map((entry) => entry.message), [TOKEN_REFUSED]);
+  assert.doesNotMatch(run.proc.stderr.text, /early.*DOWN|DOWN.*early/);
+});
+
+test('several projects: a reconnect asked during the wait waits for every project, so the DOWN line kept comes before it', async () => {
+  const w = await world();
+  const run = begin(w);
+  await waitFor(() => shopLive(w), 20000, 'shop to be live');
+  const socket = controlSocketPath(withProject(w.env, 'shop'));
+  await waitFor(() => fs.existsSync(socket), 20000, 'the control socket of shop');
+  const asked = askControl(socket, 'early', () => {});
+  gate.open = true;
+  assert.deepEqual(await asked, { end: 0 });
+  // The entry of the refusal is in the log once; on the screen its DOWN line comes before the UP line of the reconnect.
+  assert.equal(downs(w, 'early').length, 1);
+  const rows = run.proc.stderr.text.split('\n').filter((line) => line.includes('shop/early') || /\bearly\b/.test(line));
+  const down = rows.findIndex((line) => /\bDOWN\b/.test(line));
+  const up = rows.findLastIndex((line) => /\bUP\b/.test(line));
+  assert.ok(down >= 0 && up > down, rows.join('\n'));
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
 });
