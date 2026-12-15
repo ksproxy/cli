@@ -44,6 +44,12 @@ test('the table of the opening: a header, a row for each target, the summary wit
   assert.equal(table.running, false);
 });
 
+test('a row of a target that the table does not know has no description, and an UP entry without a count no last column', () => {
+  const table = makeStartTable({ targets: TARGETS, projects: [null] });
+  table.header({});
+  assert.equal(table.row(entry('target_up', 'mcp', 'other')), 'mcp   UP       other');
+});
+
 test('the summary: one target, no skipped part, nothing when nothing is up', async () => {
   const one = makeStartTable({ targets: TARGETS.slice(0, 1), projects: [null] });
   const written = [];
