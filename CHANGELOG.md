@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An OAuth app of your own for the browser login of a remote MCP server.** Three new fields on an `mcp` target with `"login": "oauth"`: `clientId`, `issuer` (required with it) and `clientSecretEnv` (when the app has a secret). ksproxy then registers nothing, so the login also works with an authorization server that offers no registration. The client secret goes only to the token address of the server that `issuer` names. See [Your own OAuth app](docs/kinds/mcp.md#your-own-oauth-app).
+
+### Changed
+
+- **A login also ends when the authorization server refuses its renewal with the status 200 and an `error` in the answer.** Before, such a login was kept and tried again at every request.
+- **A target can be `DOWN` with a third reason,** `the authorization server refused the client id or its secret`, for an OAuth app of your own.
+
+### Fixed
+
+- **An authorization server that writes its own address with and without the last `/` is accepted,** as Google does: `https://accounts.google.com/` and `https://accounts.google.com` are the same. Before, the login failed with `the authorization server names another issuer`. An address with a path must still be equal to the last sign.
+
 ## [0.16.0] - 2026-12-15
 
 ### Added
