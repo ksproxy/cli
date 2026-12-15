@@ -169,7 +169,7 @@ test('a project that holds a sign a terminal does not show is cleaned in every f
   const p = makeLogPrinter({ format: pattern('{project}|{name}|{status}'), project: 'sh\u001bop', several: true });
   assert.equal(p.line({ ts: TS, event: 'list' }), 'sh\\u001bop|sh\\u001bop|LIST');
   const fields = makeLogPrinter({ format: pattern('{project} {target} {status}'), project: 'sh\u001bop', several: true });
-  assert.equal(fields.line(OK), 'sh\\u001bop web1 ok');
+  assert.equal(fields.line(OK), 'sh\\u001bop web1    ok');
 });
 
 test('with several projects a call without a target shows the project alone, as a line that belongs to no target', () => {
@@ -324,7 +324,8 @@ test('values with control characters, bidi signs, {name} and line ends stay one 
       const p = makeLogPrinter({ format, project: 'shop', several });
       const line = p.line(hostile, { color: true });
       assert.ok(!UNSAFE.test(line.replace(/\u001b\[3[123]m|\u001b\[0m/g, '')), line);
-      assert.ok(line.includes('\\u202eweb1'), line);
+      // The hostile target is no chosen name: cleaned, then cut to its column, which is 10 wide.
+      assert.ok(line.includes(several ? 'shop/\\u20…' : '\\u202eweb1'), line);
       assert.ok(line.includes('from 192.0.2.7\\u0007  reboot {name}\\u000d\\u000a{status}\\u2028  [a\\u001b[2Jb]'), line);
     }
   }
@@ -396,8 +397,8 @@ test('a line is cut by code points, so that a cut never leaves half of a sign th
   assert.equal(one.line(smiles, { width: 76 }), `${head}${'\u{1F600}'.repeat(30)}`);
   assert.equal(one.line(smiles, { width: 75 }), `${head}${'\u{1F600}'.repeat(28)}…`);
   // A status after signs of two units, whole before the cut, keeps its colour: 35 code points are kept, 45 units.
-  const before = { ...OK, command: 'x', exitCode: 3, target: '\u{1F600}'.repeat(10) };
-  const coloured = one.line(before, { width: 36, color: true });
+  const before = { ...OK, command: 'x', exitCode: 3 };
+  const coloured = one.line(before, { width: 36, color: true, name: '\u{1F600}'.repeat(10) });
   assert.equal(coloured, `19:00:59  ssh   ${'\u{1F600}'.repeat(10)}  \u001b[33mexit 3\u001b[0m …`);
   assert.ok(coloured.isWellFormed());
 });
@@ -418,15 +419,17 @@ test('the name column: names of 9, 10, 40, 41 and 56 characters with several pro
   const names = [{ project: 'shop', target: 'web1' }, { project: p24, target: 't'.repeat(31) }];
   assert.equal(line('shop', 'web1', names), `shop/web1${' '.repeat(31)}|ok`);
   assert.equal(line(p24, 't'.repeat(31), names), `${'p'.repeat(7)}…/${'t'.repeat(31)}|ok`);
-  // The project part is cut down to the ellipsis alone; a made-up target that does not fit even then leaves the name whole.
+  // The project part is cut down to the ellipsis alone; a target that does not fit even then cuts the whole name at its end.
   const web1 = [{ project: 'shop', target: 'web1' }];
   assert.equal(line('shop', 'x'.repeat(7), web1), `s…/${'x'.repeat(7)}|ok`);
   assert.equal(line('shop', 'x'.repeat(8), web1), `…/${'x'.repeat(8)}|ok`);
-  assert.equal(line('shop', 'x'.repeat(9), web1), `shop/${'x'.repeat(9)}|ok`);
-  assert.equal(line('shop', 'x'.repeat(64), web1), `shop/${'x'.repeat(64)}|ok`);
-  // A line that belongs to no target shows the project whole, also when it is longer than the column.
+  assert.equal(line('shop', 'x'.repeat(9), web1), 'shop/xxxx…|ok');
+  assert.equal(line('shop', 'x'.repeat(64), web1), 'shop/xxxx…|ok');
+  // A line that belongs to no target shows the project, whole when a chosen target of it sets the column, else cut to it.
   const list = makeLogPrinter({ format: pattern('{name}|{status}'), project: p24, several: true });
-  assert.equal(list.line({ ts: TS, event: 'list' }), `${p24}|LIST`);
+  assert.equal(list.line({ ts: TS, event: 'list' }), `${'p'.repeat(9)}…|LIST`);
+  list.setNames([{ project: p24, target: 'web1' }]);
+  assert.equal(list.line({ ts: TS, event: 'list' }), `${p24}     |LIST`);
 });
 
 test('the name column with one project: at least 10, the target whole', () => {
@@ -438,13 +441,13 @@ test('the name column with one project: at least 10, the target whole', () => {
   assert.equal(line(['abcdefghi'], 'abcdefghi'), 'abcdefghi |ok');
   assert.equal(line(['abcdefghij'], 'abcdefghij'), 'abcdefghij|ok');
   assert.equal(line(['a'.repeat(31), 'web1'], 'web1'), `web1${' '.repeat(27)}|ok`);
-  assert.equal(line(['web1'], 'x'.repeat(40)), `${'x'.repeat(40)}|ok`);
+  assert.equal(line(['web1'], 'x'.repeat(40)), `${'x'.repeat(9)}…|ok`);
   assert.equal(line(['web1'], 'agent'), 'agent     |ok');
 });
 
 test('setNames gives the widths: the smallest before it is called, then the longest chosen names', () => {
   const p = makeLogPrinter({ format: pattern('{project}|{target}|{name}|{status}'), project: 'shop', several: true });
-  assert.equal(p.line(OK), 'shop|web1|shop/web1 |ok');
+  assert.equal(p.line(OK), 'shop|web1   |shop/web1 |ok');
   p.setNames([{ project: 'shop', target: 'web1' }, { project: 'ops', target: 'lab-two' }]);
   assert.equal(p.line(OK), 'shop|web1   |shop/web1  |ok');
   // Only names that pass the rule for target names count.
@@ -452,21 +455,21 @@ test('setNames gives the widths: the smallest before it is called, then the long
     { project: 'shop', target: 'x'.repeat(64) }, { project: 'shop', target: 'Web1' }, { project: 'shop', target: 5 }, { project: 'shop' },
     { project: 'shop', target: 'a b' }, { project: 'shop', target: 'web1' },
   ]);
-  assert.equal(p.line(OK), 'shop|web1|shop/web1 |ok');
+  assert.equal(p.line(OK), 'shop|web1   |shop/web1 |ok');
   // The default project counts as default.
   p.setNames([{ project: null, target: 'web1' }]);
-  assert.equal(p.line(OK), 'shop   |web1|shop/web1   |ok');
+  assert.equal(p.line(OK), 'shop   |web1   |shop/web1   |ok');
   // A name given whole counts for the name column alone, at most 40.
   p.setNames([{ name: 'shop inventory' }, { project: 'shop', target: 'web1' }]);
-  assert.equal(p.line(OK), 'shop|web1|shop/web1     |ok');
+  assert.equal(p.line(OK), 'shop|web1   |shop/web1     |ok');
   // A name given whole counts as it is shown, cleaned: 9 characters as given, 14 once the escape is written out.
   p.setNames([{ name: 'ab\u001bcdefgh' }]);
-  assert.equal(p.line(OK), 'shop|web1|shop/web1     |ok');
+  assert.equal(p.line(OK), 'shop|web1   |shop/web1     |ok');
   p.setNames([{ name: 'x'.repeat(50) }]);
-  assert.equal(p.line(OK), `shop|web1|shop/web1${' '.repeat(31)}|ok`);
+  assert.equal(p.line(OK), `shop|web1   |shop/web1${' '.repeat(31)}|ok`);
   // Each call replaces the widths of the one before.
   p.setNames([]);
-  assert.equal(p.line(OK), 'shop|web1|shop/web1 |ok');
+  assert.equal(p.line(OK), 'shop|web1   |shop/web1 |ok');
 });
 
 test('a name given for a line replaces the one built from the entry: cleaned, padded, never cut', () => {
@@ -552,4 +555,75 @@ test('json: a line that a target says', () => {
   assert.equal(plain.said({
     ts: TS, kind: 'ssh', target: 'web1', text: 42,
   }), `{"project":"default","ts":"${TS}","event":"said","kind":"ssh","target":"web1","message":"42"}`);
+});
+
+test('a name that the agent chose never passes its column: the status stays at its place', () => {
+  const fake = 'web1        ok          0.1s  uptime  (rule: uptime)';
+  const names = [{ project: 'shop', target: 'web1' }, { project: 'ops', target: 'lab' }];
+  const refused = { ...REFUSED, target: fake };
+  for (const [format, expected] of [
+    ['{name}|{status}', 'shop/web1…|DENIED'],
+    ['{target} {status}', 'web1  … DENIED'],
+    ['{name}  {status}  {command}', 'shop/web1…  DENIED    reboot  [not on allowlist]'],
+  ]) {
+    const p = makeLogPrinter({ format: pattern(format), project: 'shop', several: true });
+    p.setNames(names);
+    assert.equal(p.line(refused), expected, format);
+  }
+  // One project: the same cut, and no ok before the status.
+  const one = makeLogPrinter({ format: pattern('{name}|{status}') });
+  one.setNames([{ project: null, target: 'web1' }]);
+  assert.equal(one.line(refused), 'web1     …|DENIED');
+});
+
+test('a chosen target of 31 characters under a project of 24 stays whole; a valid target that was not chosen is cut', () => {
+  const p24 = 'p'.repeat(24);
+  const t31 = 't'.repeat(31);
+  const p = makeLogPrinter({ format: pattern('{name}|{target}|{status}'), project: p24, several: true });
+  p.setNames([{ project: p24, target: t31 }]);
+  assert.equal(p.line({ ...OK, target: t31 }), `${'p'.repeat(7)}…/${t31}|${t31}|ok`);
+  assert.equal(p.line({ ...OK, target: 'u'.repeat(31) }), `${'p'.repeat(7)}…/${'u'.repeat(31)}|${'u'.repeat(31)}|ok`);
+  const small = makeLogPrinter({ format: pattern('{name}|{target}|{status}'), project: 'shop', several: true });
+  small.setNames([{ project: 'shop', target: 'web1' }]);
+  assert.equal(small.line({ ...OK, target: 'u'.repeat(31) }), `shop/uuuu…|${'u'.repeat(6)}…|ok`);
+  assert.equal(small.line({ ...OK, target: 'agent' }), 'shop/agent|agent  |ok');
+});
+
+test('the target field is at least 7 wide, so that agent and session line up with short targets', () => {
+  const p = makeLogPrinter({ format: pattern('{target}|{status}'), project: 'shop', several: true });
+  p.setNames([{ project: 'shop', target: 'web1' }]);
+  assert.equal(p.line(OK), 'web1   |ok');
+  assert.equal(p.line({ ts: TS, event: 'session_start' }), 'session|READY');
+});
+
+test('a cut of a name never leaves half of a sign of two units', () => {
+  const smiles = `a${'\u{1F600}'.repeat(4)}web`;
+  const p = makeLogPrinter({ format: pattern('{name}|{target}|{status}'), project: 'shop', several: true });
+  p.setNames([{ project: 'shop', target: 'web1' }]);
+  const line = p.line({ ...REFUSED, target: smiles });
+  assert.ok(line.isWellFormed(), line);
+  assert.equal(line, 'shop/a\u{1F600}… |a\u{1F600}\u{1F600}… |DENIED');
+});
+
+test('a target that breaks the rule for target names is never kept whole, however short it is', () => {
+  const p24 = 'p'.repeat(24);
+  const p = makeLogPrinter({ format: pattern('{name}|{status}'), project: p24, several: true });
+  assert.equal(p.line({ ...OK, target: 'a b' }), `${'p'.repeat(9)}…|ok`);
+  assert.equal(p.line({ ...OK, target: 'ab' }), `${'p'.repeat(6)}…/ab|ok`);
+});
+
+test('maxName lifts the upper width of the name column, so that no name is cut', () => {
+  const p24 = 'p'.repeat(24);
+  const t31 = 't'.repeat(31);
+  const names = [{ project: p24, target: t31 }, { project: 'shop', target: 'web1' }];
+  const line = (maxName, owner, target) => {
+    const p = makeLogPrinter({
+      format: pattern('{name}|{status}'), project: owner, several: true, maxName,
+    });
+    p.setNames(names);
+    return p.line({ ...OK, target });
+  };
+  assert.equal(line(Infinity, p24, t31), `${p24}/${t31}|ok`);
+  assert.equal(line(Infinity, 'shop', 'web1'), `shop/web1${' '.repeat(47)}|ok`);
+  assert.equal(line(45, p24, t31), `${'p'.repeat(12)}…/${t31}|ok`);
 });

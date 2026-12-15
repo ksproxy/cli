@@ -2440,9 +2440,9 @@ flowchart TD
 
 ## src/log-format.js
 
-The lines of the live log of `ksproxy start` and of `ksproxy log`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there.
+The lines of the live log of `ksproxy start` and of `ksproxy log`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. No name is ever wider than its column: the agent chooses the target of a refused call, and a name that pushed the status out of its place could pass for the status of a call that ran. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there.
 
-The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 0 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded and never cut. `said({ ts, kind, target, text })` gives the line that a target says, never cut and never coloured, so a width and a colour given to it are not used.
+The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 7 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded and never cut. `said({ ts, kind, target, text })` gives the line that a target says, never cut and never coloured, so a width and a colour given to it are not used.
 
 ### parseLogFormat, the checks
 
@@ -2488,13 +2488,13 @@ flowchart TD
 ```mermaid
 flowchart TD
     D1["DEFAULT_PATTERN: time, kind, name, status, duration and command, each in its braces, two spaces apart"] --> D2["DEFAULT_FORMAT: parseLogFormat of it, frozen with its parts, as every printer shares it"]
-    W1["widthsOf of list and several"] --> W2["project, target and name start at 0"]
+    W1["widthsOf of list, several and maxName"] --> W2["project, target and name start at 0"]
     W2 --> W3{"each item: a name that is a text?"}
     W3 -->|"yes"| W4["the name width at least the length of the name, sanitized"]
     W3 -->|"no"| W5{"a target that is a text and passes NAME_RE, the rule for target names?"}
     W5 -->|"no"| W6["the item does not count"]
     W5 -->|"yes"| W7["the project width at least the project, default for null,<br/>the target width at least the target,<br/>the name width at least PROJECT slash TARGET with several projects, the target alone with one"]
-    W4 --> W8["after the last item: the name width at least MIN_NAME 10 and at most MAX_NAME 40"]
+    W4 --> W8["after the last item: the name width at least MIN_NAME 10 and at most maxName, MAX_NAME 40 unless the caller lifts it,<br/>the target width at least MIN_TARGET 7"]
     W6 --> W8
     W7 --> W8
 ```
@@ -2503,8 +2503,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    M1["makeLogPrinter of format, project default null, several, verbose"] --> M2["owner: the project, or default for null. The widths: widthsOf an empty list, the smallest ones"]
-    M2 --> M3["setNames of list: the widths become widthsOf the list, each call replaces the one before"]
+    M1["makeLogPrinter of format, project default null, several, verbose, maxName default MAX_NAME 40"] --> M2["owner: the project, or default for null. The widths: widthsOf an empty list, the smallest ones"]
+    M2 --> M3["setNames of list: the widths become widthsOf the list and maxName, each call replaces the one before"]
     M2 --> M4["line of entry, width, color default false, name"]
     M4 --> M5{"logFields of the entry with project, several and verbose is null?"}
     M5 -->|"yes"| M6["OK: null, in every format"]
@@ -2533,7 +2533,7 @@ flowchart TD
     J3 --> J4["OK: the finished line cleaned by sanitizeForTerminal, as ksproxy log --json cleans it, so a value reads back as it was"]
 ```
 
-### piecesOf and fitName
+### piecesOf
 
 ```mermaid
 flowchart TD
@@ -2541,9 +2541,12 @@ flowchart TD
     P2 --> P3{"each part: a text part?"}
     P3 -->|"yes"| P4["its text as it is"]
     P3 -->|"no"| P5{"the field name?"}
-    P5 -->|"yes"| P6["the given name, else fitName of the fields and the name width"]
-    P5 -->|"no"| P7["the value of the field from logFields"]
+    P5 -->|"yes"| P6["the given name, never cut, else fitName of the fields and the name width"]
+    P5 -->|"no"| P14{"the field target?"}
+    P14 -->|"yes"| P15["the target cut to the target width by cutAt"]
+    P14 -->|"no"| P7["the value of the field from logFields"]
     P6 --> P8{"the last field?"}
+    P15 --> P8
     P7 --> P8
     P8 -->|"yes"| P9["not padded, also when text follows it"]
     P8 -->|"no"| P10["duration set to the right in 6, any other padded to FIXED: time 8, date 10, kind 4, status 8, command 0,<br/>or to the width of project, target or name from setNames"]
@@ -2551,9 +2554,21 @@ flowchart TD
     P10 --> P11
     P11 -->|"yes"| P12["the status, marked, then its padding apart"]
     P11 -->|"no"| P13["the value with its padding"]
-    F1["fitName of name, project, target and width"] --> F2{"longer than the width, a name PROJECT slash TARGET,<br/>and room for the target, the slash and one sign of the project?"}
-    F2 -->|"no"| F3["OK: the name whole: the target always stays whole, the line moves"]
-    F2 -->|"yes"| F4["OK: the project clipped to the width less the target and the slash, ending in an ellipsis, then the slash and the target"]
+```
+
+### fitName and cutAt
+
+```mermaid
+flowchart TD
+    F1["fitName of name, project, target and width"] --> F2{"the name no longer than the width?"}
+    F2 -->|"yes"| F3["OK: the name whole"]
+    F2 -->|"no"| F4{"the name is PROJECT slash TARGET, the target passes NAME_RE,<br/>and one sign is left for the project?"}
+    F4 -->|"no"| F5["OK: the whole name cut at its end by cutAt"]
+    F4 -->|"yes"| F6["OK: the project cut by cutAt to the width less the target and the slash, then the slash and the target whole"]
+    C1["cutAt of text and width"] --> C2{"the text no longer than the width?"}
+    C2 -->|"yes"| C3["OK: the text"]
+    C2 -->|"no"| C4["the first width minus 1 UTF-16 units; a high half of a sign of two units at the end is dropped"]
+    C4 --> C5["OK: the kept units, then an ellipsis"]
 ```
 
 ### render
@@ -3161,7 +3176,7 @@ This diagram shows how the arguments of the log command are read.
 flowchart TD
     A1["parseLogArgs: next argument"] --> A2{"which?"}
     A2 -->|"--denied"| A3["denied"]
-    A2 -->|"--json"| A4["json, and jsonFlag: it was given as a flag"]
+    A2 -->|"--json"| A4["json: true"]
     A2 -->|"--from"| A8{"a next argument?"}
     A8 -->|"no"| E3["ERROR: --from needs an address"]
     A8 -->|"yes"| A9["from is that argument, as it is"]
@@ -3174,7 +3189,7 @@ flowchart TD
     A11 -->|"yes"| E5["ERROR: --log-format given twice, or the text of parseLogFormat"]
     A11 -->|"no"| A12["logFormat"]
     A2 -->|"anything else"| E2["ERROR: unknown option for log: ARG"]
-    A3 --> A7{"all read: --json given as a flag and a format too?"}
+    A3 --> A7{"all read: json true from --json and a format too?"}
     A4 --> A7
     A6 --> A7
     A9 --> A7

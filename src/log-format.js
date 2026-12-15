@@ -20,6 +20,8 @@ const FIXED = {
 };
 const MIN_NAME = 10;
 const MAX_NAME = 40;
+// The smallest width of the target field, so that the lines of agent and session line up with short targets.
+const MIN_TARGET = 7;
 
 function failed(text) {
   return { error: `${FLAG}: ${text}` };
@@ -70,8 +72,9 @@ export const DEFAULT_FORMAT = Object.freeze({
 
 // The widths of project, target and name for a list of names: each item a chosen target { project, target }, project
 // null for the default, or a name given whole { name }, which counts for the name column alone. A target that breaks
-// the rule for target names does not count. The name column is at least MIN_NAME and at most MAX_NAME wide.
-function widthsOf(list, several) {
+// the rule for target names does not count. The name column is at least MIN_NAME and at most maxName wide, the target
+// field at least MIN_TARGET.
+function widthsOf(list, several, maxName) {
   const widths = { project: 0, target: 0, name: 0 };
   for (const item of list) {
     if (typeof item.name === 'string') {
@@ -83,18 +86,29 @@ function widthsOf(list, several) {
       widths.name = Math.max(widths.name, several ? owner.length + 1 + item.target.length : item.target.length);
     }
   }
-  widths.name = Math.min(Math.max(widths.name, MIN_NAME), MAX_NAME);
+  widths.name = Math.min(Math.max(widths.name, MIN_NAME), maxName);
+  widths.target = Math.max(widths.target, MIN_TARGET);
   return widths;
 }
 
-// The name of a line in a column of width characters. A name PROJECT/TARGET that is longer is cut in its project part,
-// down to the ellipsis alone, so that the target stays whole. It stays whole when even that does not fit, as for a
-// made-up target that is longer than the column: the line moves, and the project is still shown. Any other name stays
-// whole.
+// The text cut to width UTF-16 units with an ellipsis at its end, as clip does, but never in the middle of a sign of two
+// units: such a sign is dropped whole, and the cut text is then one unit shorter.
+function cutAt(text, width) {
+  if (text.length <= width) return text;
+  let kept = text.slice(0, width - 1);
+  if (/[\ud800-\udbff]$/.test(kept)) kept = kept.slice(0, -1);
+  return `${kept}…`;
+}
+
+// The name of a line in a column of width characters; it is never wider, because the agent chooses the target of a
+// refused call, and a name that pushes the status out of its place can pass for the status of a call that ran. A name
+// that fits stays whole. A name PROJECT/TARGET whose target passes the rule for target names is cut in its project part,
+// down to the ellipsis alone, so that the target stays whole. Any other name is cut at its end.
 function fitName({ name, project, target }, width) {
   const room = width - target.length - 1;
-  if (name.length <= width || name !== `${project}/${target}` || room < 1) return name;
-  return `${clip(project, room)}/${target}`;
+  if (name.length <= width) return name;
+  if (name !== `${project}/${target}` || !NAME_RE.test(target) || room < 1) return cutAt(name, width);
+  return `${cutAt(project, room)}/${target}`;
 }
 
 // The pieces of a line: the text of each part, a field padded to its width unless it is the last field of the
@@ -110,6 +124,7 @@ function piecesOf(parts, fields, widths, name) {
     }
     let value = fields[field];
     if (field === 'name') value = name ?? fitName(fields, widths.name);
+    if (field === 'target') value = cutAt(value, widths.target);
     let whole = value;
     if (i !== last) whole = field === 'duration' ? value.padStart(FIXED.duration) : value.padEnd(FIXED[field] ?? widths[field]);
     if (field === 'status') pieces.push({ text: value, status: true }, { text: whole.slice(value.length) });
@@ -152,21 +167,22 @@ function jsonLine(owner, entry) {
 }
 
 // A printer of log lines for one project (null for the default), of a run with several projects or one. setNames gives
-// the widths of project, target and name; before it is called they are the smallest ones. line builds the line of an
+// the widths of project, target and name; before it is called they are the smallest ones. maxName is the widest that
+// the name column gets, which a caller can lift. line builds the line of an
 // entry, or null for an event that has no line, cut at width and with the status coloured when color is true; name,
 // when given, is the text of the name column instead of the one built from the entry. said builds the line that a
 // target says, never cut and never coloured, in the default format when the pattern has no command. With json each
 // line is one JSON object, never cut and never coloured: the entry as the file holds it, cut by clipEntry, or
 // { ts, event said, kind, target, message } for a said line.
 export function makeLogPrinter({
-  format, project = null, several = false, verbose = false,
+  format, project = null, several = false, verbose = false, maxName = MAX_NAME,
 }) {
   const owner = project ?? PROJECT_DEFAULT;
   const options = { project, several, verbose };
-  let widths = widthsOf([], several);
+  let widths = widthsOf([], several, maxName);
   return {
     setNames(list) {
-      widths = widthsOf(list, several);
+      widths = widthsOf(list, several, maxName);
     },
     line(entry, { width, color = false, name } = {}) {
       const fields = logFields(entry, options);

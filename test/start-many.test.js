@@ -525,9 +525,9 @@ test('--log-format with one project: the default, a pattern and json, each for e
   assert.match(plain.err, /^\d\d:\d\d:\d\d {2}loc {3}infra {7}OPENING {11}\S/m);
   assert.match(plain.out, /^\d\d:\d\d:\d\d {2}-- {4}session {5}READY {13}2 targets, pid \d+$/m);
   const pattern = await lines('{time} {kind} {target} {status}');
-  // The target column is as wide as the longest chosen target, infra; a longer name, session, moves its own line only.
-  assert.match(pattern.err, /^\d\d:\d\d:\d\d ssh {2}web1 {2}UP$/m);
-  assert.match(pattern.err, /^\d\d:\d\d:\d\d loc {2}infra OPENING$/m);
+  // The target column is 7 wide, as session, the longest name of a line that has no target; infra is the longest chosen one.
+  assert.match(pattern.err, /^\d\d:\d\d:\d\d ssh {2}web1 {4}UP$/m);
+  assert.match(pattern.err, /^\d\d:\d\d:\d\d loc {2}infra {3}OPENING$/m);
   assert.match(pattern.err, /^\d\d:\d\d:\d\d -- {3}session CLOSING$/m);
   assert.match(pattern.out, /^\d\d:\d\d:\d\d -- {3}session READY$/m);
   const json = await lines('json');

@@ -76,7 +76,7 @@ test('log with a project names that project in the project field and gives the t
   put(logs, 'audit.log', [call('web1', 'uptime')]);
   const r = await cli(['log', ...args, '--log-format', '{project} {target} {name} {command}'], env);
   assert.equal(r.code, 0);
-  assert.equal(r.stdout, 'shop web1 web1       uptime  (rule: x)\n');
+  assert.equal(r.stdout, 'shop web1    web1       uptime  (rule: x)\n');
 });
 
 test('log with a pattern prints only the fields of the pattern', async () => {
@@ -161,7 +161,7 @@ test('log: a refused call with a long made-up target does not widen the other li
   assert.equal(lines.length, 3);
   assert.ok(lines[0].startsWith(`${time}  ssh   web1        ok `), lines[0]);
   assert.ok(lines[2].startsWith(`${time}  ssh   web1        ok `), lines[2]);
-  assert.ok(lines[1].includes(made), lines[1]);
+  assert.equal(lines[1], `${time}  ssh   ${made.slice(0, 9)}…  DENIED            id  [unknown target]`);
 });
 
 test('log: an empty log file prints nothing, a row with odd values is skipped, and the width is read from the shown rows only', async () => {
@@ -198,4 +198,16 @@ test('log cuts the lines at the width of a terminal and colours the status, read
   assert.equal([...line.replace(/\u001b\[\d+m/g, '')].length, 40);
   assert.ok(line.endsWith('…'), line);
   assert.ok(line.includes('\u001b[32mok\u001b[0m'), JSON.stringify(line));
+});
+
+test('log at 80 columns: a chosen target with a fake status inside keeps the real status at its place', async () => {
+  const { env, logs } = world();
+  const fake = 'web1        ok          0.1s  uptime  (rule: uptime)';
+  put(logs, 'audit.log', [call(fake, 'reboot', { decision: 'refused', short: 'not on allowlist' })]);
+  const proc = fakeProcess();
+  proc.stdout.isTTY = true;
+  proc.stdout.columns = 80;
+  const code = await main(['log'], { ...env, TERM: 'dumb' }, { process: proc });
+  assert.equal(code, 0);
+  assert.equal(proc.stdout.text, `${time}  ssh   web1     …  DENIED            reboot  [not on allowlist]\n`);
 });

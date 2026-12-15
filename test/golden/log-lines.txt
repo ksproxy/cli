@@ -317,9 +317,9 @@ ssh invalid detail | new, several projects | 09:05:07  ssh   shop/web1   DENIED 
 ssh no detail | new, one project, plain | 09:05:07  ssh   web1        DENIED            [invalid arguments]
 ssh no detail | new, one project, verbose | 09:05:07  ssh   web1        DENIED            [invalid arguments]
 ssh no detail | new, several projects | 09:05:07  ssh   shop/web1   DENIED            [invalid arguments]
-ssh long target | new, one project, plain | 09:05:07  ssh   averylongtargetname  DENIED            uptime  [s]
-ssh long target | new, one project, verbose | 09:05:07  ssh   averylongtargetname  DENIED            uptime  [s]
-ssh long target | new, several projects | 09:05:07  ssh   shop/averylongtargetname  DENIED            uptime  [s]
+ssh long target | new, one project, plain | 09:05:07  ssh   averylong…  DENIED            uptime  [s]
+ssh long target | new, one project, verbose | 09:05:07  ssh   averylong…  DENIED            uptime  [s]
+ssh long target | new, several projects | 09:05:07  ssh   shop/aver…  DENIED            uptime  [s]
 kube allowed | new, one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web
 kube allowed | new, one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: uptime, out 5B, err 0B)
 kube allowed | new, several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web
@@ -368,9 +368,9 @@ kube invalid detail | new, several projects | 09:05:07  kube  shop/web1   DENIED
 kube no detail | new, one project, plain | 09:05:07  kube  web1        DENIED            [invalid arguments]
 kube no detail | new, one project, verbose | 09:05:07  kube  web1        DENIED            [invalid arguments]
 kube no detail | new, several projects | 09:05:07  kube  shop/web1   DENIED            [invalid arguments]
-kube long target | new, one project, plain | 09:05:07  kube  averylongtargetname  DENIED            get pods -n web  [s]
-kube long target | new, one project, verbose | 09:05:07  kube  averylongtargetname  DENIED            get pods -n web  [s]
-kube long target | new, several projects | 09:05:07  kube  shop/averylongtargetname  DENIED            get pods -n web  [s]
+kube long target | new, one project, plain | 09:05:07  kube  averylong…  DENIED            get pods -n web  [s]
+kube long target | new, one project, verbose | 09:05:07  kube  averylong…  DENIED            get pods -n web  [s]
+kube long target | new, several projects | 09:05:07  kube  shop/aver…  DENIED            get pods -n web  [s]
 local allowed | new, one project, plain | 09:05:07  loc   web1        ok          0.1s  git status
 local allowed | new, one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: uptime, out 5B, err 0B)
 local allowed | new, several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status
@@ -419,9 +419,9 @@ local invalid detail | new, several projects | 09:05:07  loc   shop/web1   DENIE
 local no detail | new, one project, plain | 09:05:07  loc   web1        DENIED            [invalid arguments]
 local no detail | new, one project, verbose | 09:05:07  loc   web1        DENIED            [invalid arguments]
 local no detail | new, several projects | 09:05:07  loc   shop/web1   DENIED            [invalid arguments]
-local long target | new, one project, plain | 09:05:07  loc   averylongtargetname  DENIED            git status  [s]
-local long target | new, one project, verbose | 09:05:07  loc   averylongtargetname  DENIED            git status  [s]
-local long target | new, several projects | 09:05:07  loc   shop/averylongtargetname  DENIED            git status  [s]
+local long target | new, one project, plain | 09:05:07  loc   averylong…  DENIED            git status  [s]
+local long target | new, one project, verbose | 09:05:07  loc   averylong…  DENIED            git status  [s]
+local long target | new, several projects | 09:05:07  loc   shop/aver…  DENIED            git status  [s]
 kube spelled in full | new, one project, plain | 09:05:07  kube  lab         ok                get pods
 kube spelled in full | new, one project, verbose | 09:05:07  kube  lab         ok                get pods
 kube spelled in full | new, several projects | 09:05:07  kube  shop/lab    ok                get pods

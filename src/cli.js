@@ -48,8 +48,9 @@ const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_IN
 const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]';
 // The line of the format of the live log lines, which start takes and doctor does not.
 const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {name} {command}', or json`;
-// The doctor line: the arguments of start, and target names as plain words.
+// The line of the format of the lines of ksproxy log, as --json for a program.
 const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {name} {command}', or json (as --json)`;
+// The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
 // The commands that take the arguments of start, a list of projects and --all-projects among them.
 const START_LIKE = ['start', 'doctor'];
@@ -335,7 +336,6 @@ const projectCount = (taken) => (taken.allProjects ? Infinity : taken.projects.l
 // options.logFormat. Both flags together are an error, in either order.
 function parseLogArgs(args) {
   const options = { count: 50, denied: false, json: false };
-  let jsonFlag = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     const valued = LOG_FORMAT_FLAG.exec(arg);
@@ -351,7 +351,6 @@ function parseLogArgs(args) {
     } else if (arg === '--denied') {
       options.denied = true;
     } else if (arg === '--json') {
-      jsonFlag = true;
       options.json = true;
     } else if (arg === '--from') {
       i += 1;
@@ -368,7 +367,7 @@ function parseLogArgs(args) {
       return { error: `unknown option for log: ${arg}` };
     }
   }
-  if (jsonFlag && options.logFormat !== undefined) return { error: '--json and --log-format cannot be used together' };
+  if (options.json && options.logFormat !== undefined) return { error: '--json and --log-format cannot be used together' };
   if (options.logFormat?.json === true) {
     options.json = true;
     delete options.logFormat;
