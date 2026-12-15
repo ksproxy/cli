@@ -180,6 +180,14 @@ const write = (file, text, mode = 0o644) => {
   return file;
 };
 
+// node, through a link whose name holds the markers. The OPENING entry of a local MCP server starts with the name of its
+// program, and the log cuts it at 120 signs: so the markers are in it whatever the length of the path of the checkout.
+const markedNode = (w) => {
+  const link = path.join(w.base, `${HOST}-${PORT}-node`);
+  if (!fs.existsSync(link)) fs.symlinkSync(process.execPath, link);
+  return link;
+};
+
 // The cases: the kind, its targets (made in the world w), more of the inventory (reviewers, extraCaFiles), the
 // variables of its start, and what it must show. shows holds the texts that the screen must have besides the warnings
 // of the rules (the notes of an open, the warnings of a route, of a secret, of a review, of a login); up the names of
@@ -507,7 +515,7 @@ const CASES = [
       return [{
         name: 'tools',
         command: [
-          process.execPath, fixture('mcp-server.js'), `@${options}`, `--db-url=postgres://${USER}:pw@${HOST}:${PORT}/${DB}`,
+          markedNode(w), fixture('mcp-server.js'), `@${options}`, `--db-url=postgres://${USER}:pw@${HOST}:${PORT}/${DB}`,
           '--api-token=made-up', 'Authorization: Bearer made-up', 'API_TOKEN=made-up', `--host=${HOST}`, `--port=${PORT}`,
         ],
         env: {
@@ -538,7 +546,7 @@ const CASES = [
       const options = write(path.join(w.base, 'many.json'), JSON.stringify({ era: 'legacy', tools }));
       return [{
         name: 'many',
-        command: [process.execPath, fixture('mcp-server.js'), `@${options}`, `--host=${HOST}`],
+        command: [markedNode(w), fixture('mcp-server.js'), `@${options}`, `--host=${HOST}`],
         allow: Array.from({ length: 205 }, (_, i) => `t${i}`),
       }];
     },
