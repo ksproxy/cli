@@ -333,7 +333,6 @@ async function finishOpen(target, client, {
     say(`${endText(info)}; the target is down`);
     sayTail(say, client.stderrTail, hidden);
   });
-  say(`${live.listedCount} tools listed, ${exported.length} exported`);
   return { ok: true, extras: { live }, notes };
 }
 
@@ -616,6 +615,11 @@ export default {
       ...plain.map(([name]) => `env.${name}: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it`),
       ...commandWarnings(target.command),
     ];
+  },
+  // The UP line counts the tools that the target exports of the tools its server listed.
+  count(target, opened) {
+    const { exported, listedCount } = opened.live;
+    return `${exported.length} of ${listedCount} ${listedCount === 1 ? 'tool' : 'tools'}`;
   },
   openingMessage(target) {
     if (target.url !== undefined) {

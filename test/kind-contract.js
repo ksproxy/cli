@@ -13,7 +13,7 @@ const OPTIONAL_FUNCTIONS = [
   'wordsNotForReview', 'notForReview', 'reviewServerCheck', 'scrubDirs', 'scrubText', 'forCheck', 'checkExtra', 'secretFiles',
   'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ruleWarnings', 'hiddenForms',
   'ports', 'freeSample', 'doctor', 'listFields', 'tunnelTo', 'tunnelProblem', 'tunnelChecksCertificate', 'hiddenNow',
-  'refusedReason',
+  'refusedReason', 'count', 'sshMayAsk',
 ];
 const DETAIL_SHAPES = ['object'];
 // A brokered kind is carried out inside ksproxy start by perform; every other kind names the one process to start with command.

@@ -10,7 +10,7 @@ import { checkKind } from './kind-contract.js';
 
 const OPTIONAL = [
   'wordsNotForReview', 'notForReview', 'reviewServerCheck', 'scrubDirs', 'scrubText', 'forCheck', 'checkExtra', 'secretFiles',
-  'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ports', 'freeSample', 'listFields',
+  'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ports', 'freeSample', 'listFields', 'count', 'sshMayAsk',
 ];
 
 // The entries of a kind whose sample is empty, for the checks of its hint.
