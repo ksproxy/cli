@@ -234,8 +234,11 @@ function callStatus(entry) {
   return clip(`exit ${sanitizeForTerminal(entry.exitCode ?? '?')}`, 12);
 }
 
+// The kind column of the lines of a port of the owner (src/owner-ports.js), which is no kind.
+export const PORT_KIND = 'fwd';
+
 function lifecycleKind(entry) {
-  return KINDS.find((kind) => namesKind(entry, kind))?.label ?? '--';
+  return KINDS.find((kind) => namesKind(entry, kind))?.label ?? (entry.kind === PORT_KIND ? PORT_KIND : '--');
 }
 
 const MAX_FROM = 64;

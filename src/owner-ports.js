@@ -1,0 +1,241 @@
+import net from 'node:net';
+import { PORT_KIND } from './audit.js';
+import { tunnelRoute } from './inventory.js';
+import { MAX_LISTENER_CONNECTIONS, join } from './kinds/engines/tunnel.js';
+import { clusterGoneText } from './kinds/kubernetes/routes.js';
+import { FORWARD_KEY, forwardsOf } from './portforward.js';
+
+// The ports of the owner: a portforward entry with localPort gets a listener on 127.0.0.1 at that port while start
+// runs, with no gate, so that a browser or a database program of the owner reaches the service. Any program on this
+// machine can use it, an agent with a shell too: no rule binds it, and the log has no word of what is sent. It is no
+// kind and no target: no record, no tool, no AGENT.md and no list_targets names it. Only session.json lists it, for
+// ksproxy reconnect.
+
+// The kind column of its lines.
+export const OWNER_LABEL = PORT_KIND;
+// The connections of one port at once: through ssh with jumps fewer, as one server takes few, and an open browser
+// must not starve the targets.
+export const OWNER_JUMP_CONNECTIONS = 2;
+export const ownerWarning = (port) => `port ${port} is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.`;
+export const sharedWarning = (forward) => `while ${forward} has a localPort, these rules bind no agent with a shell`;
+const goneText = (host, name) => clusterGoneText(host) ?? `its route does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+const BACK = 'its route answers again';
+const STOPPED = 'stopped';
+
+// The entries of an inventory that validateInventory gave that have a localPort, in the order of the section: { name,
+// description, localPort, route }. The route is the frozen one of the entry, with forward and expect, never shown.
+export function ownerForwards(inventory) {
+  return forwardsOf(inventory).filter((f) => f.localPort !== null).map((f) => Object.freeze({
+    name: f.name, description: f.description, localPort: f.localPort, route: tunnelRoute(inventory, FORWARD_KEY, f.name),
+  }));
+}
+
+// The loopback addresses that are held at the port too, with no connection ever joined: so that no other program can
+// listen there and get what a browser sends to localhost, which it may try as ::1 first.
+export const GUARDS = Object.freeze(['::1']);
+// The errors of a guard address that this machine does not have: no IPv6, or no such address.
+const ABSENT = ['EAFNOSUPPORT', 'EADDRNOTAVAIL'];
+
+// One server at host and port, exclusive: a promise of the server, rejected with the error of its listen.
+function bound(server, port, host) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen({ port, host, exclusive: true }, () => {
+      server.off('error', reject);
+      resolve(server);
+    });
+  });
+}
+const shutOf = (server) => new Promise((resolve) => {
+  server.close(resolve);
+});
+
+// The listener of one port: 127.0.0.1 only, at port. Each accepted connection is joined to connect(), while fewer
+// than max are open; any other, and one whose connect throws, is closed at once. Each one that ends is told to
+// ended({ ms, bytesIn, bytesOut }). The same port of each address of guards is held too, and each connection to it is
+// closed at once; an address that this machine does not have is passed over. Gives a promise of { close }, rejected
+// when the port, or the port of a guard that the machine has, cannot be opened (nothing stays open then); close ends
+// the port, the guards and every connection, and is fulfilled once they are all gone.
+export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
+  const live = new Set();
+  const server = net.createServer({ allowHalfOpen: true }, (socket) => {
+    if (live.size >= max) {
+      socket.destroy();
+      return;
+    }
+    let stream;
+    try {
+      stream = connect();
+    } catch {
+      socket.destroy();
+      return;
+    }
+    const began = Date.now();
+    const pair = { socket, stream, done: join(socket, stream) };
+    live.add(pair);
+    pair.done.then(() => {
+      live.delete(pair);
+      ended({ ms: Date.now() - began, bytesIn: socket.bytesRead, bytesOut: socket.bytesWritten });
+    });
+  });
+  await bound(server, port, '127.0.0.1');
+  const held = [];
+  for (const host of guards) {
+    const guard = net.createServer((socket) => socket.destroy());
+    try {
+      held.push(await bound(guard, port, host));
+    } catch (err) {
+      if (ABSENT.includes(err.code)) continue;
+      await Promise.all([server, ...held].map(shutOf));
+      throw err;
+    }
+  }
+  let closing = null;
+  const close = () => {
+    closing ??= (async () => {
+      const stopped = [server, ...held].map(shutOf);
+      const gone = [...live].map((pair) => {
+        pair.socket.destroy();
+        pair.stream.destroy();
+        return pair.done;
+      });
+      await Promise.all([...stopped, ...gone]);
+    })();
+    return closing;
+  };
+  return { close };
+}
+
+// The ports of the owner of one start. forwards is what ownerForwards gave for the selection; masters the routes of
+// start (routeMasters); lifecycle prints and logs a line; record only logs an entry; signal() gives a stop signal, as
+// stopSignals does. listen is listenOwner (a test gives another).
+//   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
+//     with the reason. A port whose route is not open, or that is taken, is skipped.
+//   opened(name): whether that port is open; list(): { name, state } of each, for session.json, state up, down or
+//     skipped; has(name): whether name is a port of this start.
+//   check(): one health round: each open port asks its route (masters.check), and says DOWN or UP when that changed.
+//   reconnect(name, signal): closes the port, opens its route again (masters.openAgain) and then the port. Gives the
+//     messages for ksproxy reconnect: the result line (fwd NAME UP ... or SKIPPED reason) and the end, 0 when the
+//     port is open; while a reconnect of it runs already, an error and end 1.
+//   closeAll(): closes every port and opens none from then on.
+export function ownerPorts(forwards, {
+  masters, lifecycle, record, listen = listenOwner,
+}) {
+  const ports = new Map(forwards.map((f) => [f.name, {
+    forward: f, state: 'skipped', port: null, up: true, busy: false,
+  }]));
+  let shut = false;
+  const line = (event, name, message) => lifecycle({
+    event, kind: OWNER_LABEL, target: name, ...(message === undefined ? {} : { message }),
+  });
+
+  // The port of one entry: its route, then its listener. Gives null, or the reason it did not open.
+  const openOne = async (one, first, stopped) => {
+    const { forward } = one;
+    const { route } = forward;
+    if (!first.ok) return first.error;
+    let connect;
+    try {
+      connect = masters.connector(route, route.expect);
+    } catch (err) {
+      return err.message;
+    }
+    const max = route.jumps.length > 0 ? OWNER_JUMP_CONNECTIONS : MAX_LISTENER_CONNECTIONS;
+    const ended = (sizes) => record({
+      event: 'forward_connection', kind: OWNER_LABEL, target: forward.name, ...sizes,
+    });
+    try {
+      one.port = await listen(forward.localPort, max, connect, ended);
+    } catch (err) {
+      return `port ${forward.localPort} could not be opened: ${err.code ?? err.message}`;
+    }
+    if (shut || stopped()) {
+      await one.port.close();
+      one.port = null;
+      return STOPPED;
+    }
+    one.state = 'up';
+    one.up = true;
+    return null;
+  };
+
+  // The lines of one open: the result, then the warning of an open port.
+  const said = (one, reason) => {
+    const { name, localPort } = one.forward;
+    if (reason !== null) {
+      one.state = 'skipped';
+      line('target_skipped', name, reason);
+      return `SKIPPED ${reason}`;
+    }
+    line('target_up', name, `on 127.0.0.1:${localPort}`);
+    line('target_warn', name, ownerWarning(localPort));
+    return `UP on 127.0.0.1:${localPort}`;
+  };
+
+  const openAll = async (stopped) => {
+    for (const one of ports.values()) {
+      if (stopped() || shut) return;
+      const { forward } = one;
+      line('target_opening', forward.name, forward.description === '' ? undefined : forward.description);
+      said(one, await openOne(one, await masters.open(forward.route.host, forward.route), stopped));
+    }
+  };
+
+  const check = async () => {
+    for (const one of ports.values()) {
+      if (shut || one.state === 'skipped' || one.busy) continue;
+      const { name, route } = one.forward;
+      const up = await masters.check(route.host);
+      if (shut || one.busy || one.state === 'skipped' || up === one.up) continue;
+      one.up = up;
+      one.state = up ? 'up' : 'down';
+      if (up) line('target_recovered', name, BACK);
+      else line('target_down', name, goneText(route.host, name));
+    }
+  };
+
+  const closeOne = async (one) => {
+    const { port } = one;
+    one.port = null;
+    if (port !== null) await port.close();
+  };
+
+  // The result text of a reconnect of one port.
+  const again = async (one, signal) => {
+    line('target_reconnect', one.forward.name, 'the owner asked to connect this port again');
+    await closeOne(one);
+    one.state = 'skipped';
+    if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
+    const { route } = one.forward;
+    const first = await masters.openAgain(route.host, route, signal);
+    return said(one, await openOne(one, first, () => signal.aborted));
+  };
+
+  const reconnect = async (name, signal) => {
+    const one = ports.get(name);
+    if (one.busy) return [{ error: `${name} is being connected again already` }, { end: 1 }];
+    one.busy = true;
+    try {
+      const text = await again(one, signal);
+      return [{ line: `${OWNER_LABEL} ${name} ${text}` }, { end: one.state === 'up' ? 0 : 1 }];
+    } finally {
+      one.busy = false;
+    }
+  };
+
+  const closeAll = async () => {
+    shut = true;
+    await Promise.all([...ports.values()].map(closeOne));
+  };
+
+  return {
+    openAll,
+    check,
+    reconnect,
+    closeAll,
+    has: (name) => ports.has(name),
+    opened: (name) => ports.get(name)?.state === 'up',
+    count: () => [...ports.values()].filter((one) => one.state !== 'skipped').length,
+    list: () => [...ports.values()].map((one) => ({ name: one.forward.name, state: one.state })),
+  };
+}

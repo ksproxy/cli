@@ -15,7 +15,10 @@ import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
   clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, placesThrough, routeMasters,
 } from './kinds/kubernetes/routes.js';
-import { clusterHost } from './portforward.js';
+import { FORWARD_KEY, clusterHost } from './portforward.js';
+import {
+  OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning,
+} from './owner-ports.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { OPENING_MS, openingNotice } from './opening-line.js';
 import { clip } from './text.js';
@@ -128,8 +131,9 @@ function pickByName(label, names, list) {
   return { list: list.filter((t) => names.includes(t.name)) };
 }
 
-// The selection has one list per kind, under the kind's key, in list order.
-const NOTHING = () => ({ selection: Object.fromEntries(KINDS.map((kind) => [kind.key, []])) });
+// The selection has one list per kind, under the kind's key, in list order, and the ports of the owner (ownerForwards
+// of src/owner-ports.js) under FORWARD_KEY.
+const NOTHING = () => ({ selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, []])), [FORWARD_KEY]: [] } });
 
 // The target names given for each kind, by kind key, or null. The command line gives them under the flag of each kind
 // that has one; startMany (the picks) and doctor (the target names) give them by kind key in named, which reaches a
@@ -144,18 +148,24 @@ export function namesByKind(options) {
 }
 
 export async function chooseTargets(inventory, options, proc, pick) {
+  const owners = ownerForwards(inventory);
   if (options.all) {
-    return { selection: Object.fromEntries(KINDS.map((kind) => [kind.key, inventory[kind.key]])) };
+    return { selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, inventory[kind.key]])), [FORWARD_KEY]: owners } };
   }
 
+  // The ports of the owner have no flag: only startMany names them, by FORWARD_KEY in named.
   const named = namesByKind(options);
-  if (KINDS.some((kind) => named[kind.key])) {
+  const ownNames = options.named?.[FORWARD_KEY] ?? null;
+  if (KINDS.some((kind) => named[kind.key]) || ownNames !== null) {
     const selection = {};
     for (const kind of KINDS) {
       const picked = pickByName(cliName(kind), named[kind.key] ?? [], inventory[kind.key]);
       if (picked.error) return picked;
       selection[kind.key] = picked.list;
     }
+    const ports = pickByName(FORWARD_KEY, ownNames ?? [], owners);
+    if (ports.error) return ports;
+    selection[FORWARD_KEY] = ports.list;
     return { selection };
   }
 
@@ -166,23 +176,31 @@ export async function chooseTargets(inventory, options, proc, pick) {
     return { error: `no targets selected: use ${flags.join(', ')} or --all when not running in a terminal` };
   }
 
-  const kinds = KINDS.filter((kind) => inventory[kind.key].length > 0);
-  const items = kinds.map((kind) => ({ key: kind.key, label: kind.key, hint: `${inventory[kind.key].length} ${kind.countNoun}` }));
-  let chosenKinds = kinds;
-  if (kinds.length > 1) {
+  // One group per kind that has targets, and one for the ports of the owner, last, when the inventory has one: never
+  // the address of a port, only its name and description.
+  const groups = KINDS.filter((kind) => inventory[kind.key].length > 0).map((kind) => ({
+    key: kind.key, list: inventory[kind.key], noun: kind.countNoun, title: `Which ${kind.key} targets?`,
+  }));
+  if (owners.length > 0) {
+    groups.push({
+      key: FORWARD_KEY, list: owners, noun: 'port(s)', title: 'Which ports for yourself?',
+    });
+  }
+  const items = groups.map((group) => ({ key: group.key, label: group.key, hint: `${group.list.length} ${group.noun}` }));
+  let chosenGroups = groups;
+  if (groups.length > 1) {
     const picked = await pick({ title: 'Which kinds of proxy?', items });
     if (picked === null) return NOTHING();
-    chosenKinds = picked.map((i) => kinds[i]);
+    chosenGroups = picked.map((i) => groups[i]);
   }
 
   const selection = NOTHING().selection;
-  for (const kind of chosenKinds) {
-    const targets = inventory[kind.key];
+  for (const group of chosenGroups) {
     // Beside the name only the description, as the table shows it: never a host, port, user or database.
-    const choices = targets.map((t) => ({ label: t.name, hint: shownDescription(t.description) }));
-    const picked = await pick({ title: `Which ${kind.key} targets?`, items: choices });
+    const choices = group.list.map((t) => ({ label: t.name, hint: shownDescription(t.description) }));
+    const picked = await pick({ title: group.title, items: choices });
     if (picked === null) return NOTHING();
-    selection[kind.key] = picked.map((i) => targets[i]);
+    selection[group.key] = picked.map((i) => group.list[i]);
   }
   return { selection };
 }
@@ -192,9 +210,10 @@ export async function chooseTargets(inventory, options, proc, pick) {
 // label of the kind, description that of the target or undefined, in selection order. start gives them to its printer
 // and its table; startMany gathers those of every project for each of its starts and for the one table of the run.
 export function chosenNames(project, selection) {
-  return KINDS.flatMap((kind) => selection[kind.key].map((t) => ({
-    project, target: t.name, kind: kind.label, description: t.description,
-  })));
+  const item = (kind) => (t) => ({
+    project, target: t.name, kind, description: t.description,
+  });
+  return [...KINDS.flatMap((kind) => selection[kind.key].map(item(kind.label))), ...selection[FORWARD_KEY].map(item(OWNER_LABEL))];
 }
 
 const logKind = (key) => kindByKey(key).label;
@@ -479,6 +498,8 @@ export function routesOf(inventory, selection) {
       if (route !== null) routes.set(`${kind.key}:${t.name}`, route);
     }
   }
+  // The ports of the owner last: their routes count for the sockets and, through a cluster, for its accept paths.
+  for (const f of selection[FORWARD_KEY] ?? []) routes.set(`${FORWARD_KEY}:${f.name}`, f.route);
   return routes;
 }
 
@@ -1090,6 +1111,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   // The shared connections of the service tunnels of this start, once the selection is known. Only openFirstServers
   // and a reconnect (masters.openAgain) open one; the stop closes them all (closeAll), after the wait for reconnects.
   let masters = null;
+  // The ports of the owner of this start (ownerPorts of src/owner-ports.js), once masters is made.
+  let owners = null;
   const counts = { ok: 0, failed: 0, denied: 0 };
 
   const record = (entry) => {
@@ -1197,6 +1220,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       if (reviewStart) await bounded(reviewStart.then((server) => server.close()), 2000);
       // The proxies of the forwards first, so that no stream outlives the cluster it goes through; then each target's
       // kind, then its tunnel; then the shared connections, after their opens ended, before the socket folder is emptied.
+      if (owners !== null) await owners.closeAll();
       if (masters !== null) await masters.closeForwards();
       await Promise.all(slots.filter((slot) => slot.state === 'open' && (slot.kind.close !== undefined || slot.opened.tunnel !== undefined))
         .map((slot) => closeOne(slot.kind, slot.opened)));
@@ -1293,6 +1317,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   const writeSessionFiles = ({ kinds }) => {
     if (stopping) return;
     const { dir, session } = sessionOut;
+    if (session.forwards !== undefined) session.forwards = owners.list();
     session.targets = slots.filter((slot) => slot.record !== null)
       .map((slot) => (slot.state === 'connecting' ? { ...slot.record, state: 'connecting' } : slot.record));
     const open = slots.filter((slot) => slot.state === 'open');
@@ -1391,6 +1416,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           });
         }
       }
+      await owners.check();
     };
     healthTimer = setInterval(() => {
       if (healthRun !== null || stopping) return;
@@ -1534,7 +1560,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const login = {
       vault, terminal, label: host.terminalLabel ?? '', project, browser: true, openBrowser: (address) => opener(address, { env: bare }),
     };
-    if (KINDS.every((kind) => selection[kind.key].length === 0)) {
+    if (KINDS.every((kind) => selection[kind.key].length === 0) && selection[FORWARD_KEY].length === 0) {
       say('nothing selected');
       return 1;
     }
@@ -1572,6 +1598,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         return slot === undefined ? null : { target: slot.target, open: slot.state === 'open' };
       },
     }));
+    owners = ownerPorts(selection[FORWARD_KEY], { masters, lifecycle: (entry) => reconnectLine(entry), record });
     try {
       checkRouteSockets(routes, masters);
     } catch (err) {
@@ -1699,6 +1726,16 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (kind.secrets !== undefined) await sources.remember(kind.secrets(t).env);
       }
 
+      // The ports of the owner, below the targets; then the warning of each open target that uses the entry of one.
+      await owners.openAll(() => stopping);
+      for (const slot of slots) {
+        const forward = slot.route?.forward;
+        if (slot.state !== 'open' || !owners.opened(forward)) continue;
+        lifecycle({
+          event: 'target_warn', kind: slot.kind.label, target: slot.target.name, message: sharedWarning(forward),
+        });
+      }
+
       if (stopping) {
         announceClosing();
         await cleanup();
@@ -1707,7 +1744,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       }
       // The open slots, in selection order: the order of the opens, of the records and of the reviews.
       const open = slots.filter((slot) => slot.state === 'open');
-      if (open.length === 0) {
+      if (open.length === 0 && owners.count() === 0) {
         say('nothing could be opened');
         return 1;
       }
@@ -1796,6 +1833,8 @@ export async function start(options, startEnv = process.env, host = {}) {
         callGo: true,
         targets: open.map((slot) => slot.record),
         selected: slots.map((slot) => ({ kind: slot.kind.key, name: slot.target.name })),
+        // The ports of the owner by name and state, for ksproxy reconnect: never their address or route.
+        ...(selection[FORWARD_KEY].length === 0 ? {} : { forwards: owners.list() }),
       };
       const ownStart = processStartTime(proc.pid);
       if (ownStart !== null) session.processStartedAt = ownStart;
@@ -2192,6 +2231,18 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (host.everyReady !== undefined) {
           await Promise.race([host.everyReady, stopRequested]);
           if (stopping) return;
+        }
+        if (owners.has(name)) {
+          const signal = signals.signal();
+          let answer;
+          try {
+            answer = await owners.reconnect(name, signal);
+          } finally {
+            signals.drop(signal);
+          }
+          writeSessionFiles({ kinds: [] });
+          for (const message of answer) send(message);
+          return;
         }
         const slot = requestedSlot(name, send);
         if (slot === null) return;

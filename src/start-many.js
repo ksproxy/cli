@@ -6,6 +6,7 @@ import { connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
+import { FORWARD_KEY } from './portforward.js';
 import { liveListener, parseListen, startListener } from './listen.js';
 import {
   PROJECT_DEFAULT, initCommand, inventoryPath, sessionDir, withProject,
@@ -290,7 +291,7 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
     };
     const picked = await chooseTargets(inventory, options, proc, ask);
     if (picked.error !== undefined) return { error: picked.error };
-    const named = Object.fromEntries(KINDS.map((kind) => [kind.key, picked.selection[kind.key].map((t) => t.name)]));
+    const named = Object.fromEntries([...KINDS.map((kind) => kind.key), FORWARD_KEY].map((key) => [key, picked.selection[key].map((t) => t.name)]));
     if (Object.values(named).some((list) => list.length > 0)) {
       chosen.push({ ...entry, options: { ...options, named }, names: chosenNames(project, picked.selection) });
     } else if (leaveOut === null || cancelled) {

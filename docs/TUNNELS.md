@@ -284,7 +284,7 @@ The target `billing-db` has no `host`, no `port` and no `tunnel`. It names the e
 | `name` | Required. The name shares its space with the names of the targets of the file, so an entry and a target cannot have the same name. |
 | `to` | Required. The address of the service. Through ssh it is `host:port`, or `[IPv6]:port` when the route has no jumps, as seen from the last server. Through a cluster it is `SERVICE.NAMESPACE.svc:PORT` or `POD.SERVICE.NAMESPACE.svc:PORT`, each with `.cluster.local` after `svc` if you like. Each name part is small letters, digits and inner `-`, at most 63 characters. Otherwise the inventory says `to: through a cluster it must be SERVICE.NAMESPACE.svc:PORT or POD.SERVICE.NAMESPACE.svc:PORT`. |
 | `tunnel` | Required. Either an ssh tunnel written as the `tunnel` of a target (`host`, and optional `jumps`, `identityFile` and `options`: see [How a tunnel must be written](#how-a-tunnel-must-be-written)), or `{ "kubernetes": "NAME" }`. `NAME` is a `kubernetes` target of the same file. The Kubernetes form stands alone: the route to the cluster is the `tunnel` of that kubernetes target. |
-| `localPort` | Optional. A port from 1024 to 65535 that no other port of the file or of your other inventory files uses. It is accepted and checked, but it is not built yet: nothing listens on it. |
+| `localPort` | Optional. A port from 1024 to 65535 that no other port of the file or of your other inventory files uses. While `start` runs, it is a port for yourself on `127.0.0.1`, with no gate: see "A port for yourself: localPort". |
 | `description` | Optional. |
 
 **Which targets can use an entry**
@@ -301,6 +301,22 @@ More rules:
 - A name that is not in the file is refused: `portforward: there is no portforward "NAME" in this file`.
 - Several targets may use one entry.
 - `ksproxy check` warns `portforward "NAME": no target uses it and it has no localPort, so it does nothing`.
+
+### A port for yourself: localPort
+
+An entry with a `localPort` is a port for you, the owner. While `ksproxy start` runs, it listens on `127.0.0.1` at `localPort`, and a program of yours, such as a browser or a database client, can use it to reach the service. It listens on no other address, and the port must be 1024 or higher. It also holds the same port on `::1`, when the machine has IPv6, and closes every connection there at once: a browser may try `localhost` as `::1` first, and no other program can listen there and get what you send. Use `127.0.0.1:PORT`, not `localhost`. When that port on `::1` is taken already, the port is `SKIPPED` with `EADDRINUSE`.
+
+- **No flag names it.** It is chosen with `--all`, in the picker (a group `portforward` of its own, with the question "Which ports for yourself?"), or by the picks of `start` for several projects.
+- **It has no gate.** There is no rule and no review, and no word of what is sent is logged. It takes at most 16 connections at once, and at most 2 when the route has ssh jumps. A further connection is closed at once.
+- **It is no target.** No tool, no AGENT.md and no `list_targets` names it. A target that uses the same entry does not use this port: it has its own gated port, or none.
+- **The lines on the screen** have `fwd` in the kind column. The port opens below the targets: `fwd web1-ui OPENING`, then `UP on 127.0.0.1:PORT`. At every start it also prints `WARN port PORT is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.` A target that uses the same entry gets `WARN while NAME has a localPort, these rules bind no agent with a shell`.
+- **A port that cannot open** is `SKIPPED port PORT could not be opened: EADDRINUSE` when another program has it, or `SKIPPED` and the reason of the route when the route fails.
+- **Health.** `DOWN its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again` (through a cluster, the down text of the cluster), and `UP its route answers again`.
+- **`ksproxy reconnect NAME`** closes the port, opens its route again and then the port: `fwd NAME UP on 127.0.0.1:PORT`.
+- **A project whose only selection is ports for yourself** can start. If nothing could be opened, `start` says `nothing could be opened`.
+- **The audit log** has one `forward_connection` entry for each connection, with the time, the kind `fwd`, the name of the entry, `ms`, `bytesIn` and `bytesOut`, and never the content. `session.json` lists the ports as `forwards`, with `name` and `state`, only so that `ksproxy reconnect` can find them.
+
+This is no protection. An agent with a shell on this machine can find an open port and use it, with no rule in the way. Do not give a `localPort` to a service that has no login of its own, such as Redis without a password or a database with `trust`, while an agent runs on this machine.
 
 ### Through ssh
 

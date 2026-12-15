@@ -201,13 +201,12 @@ export function validateInventory(raw) {
   const shared = new Map();
   // One map for the whole file: a name is used once, whatever the kind. It gives the key of the kind that holds a name.
   const seenNames = new Map();
-  // The portforward entries come first, so that a target can name one; the route of an entry through ssh is kept as
-  // "portforward:NAME", for its key files and the same-server rule.
+  // The portforward entries come first, so that a target can name one; the route of each entry is kept as
+  // "portforward:NAME", for its key files, the port of the owner and, through ssh, the same-server rule.
   const forwards = checkForwards(raw[FORWARD_KEY], { seenNames, seenPorts: ctx.seenPorts, clusters: clusterNames(raw) });
   for (const forward of forwards.values()) {
-    if (forward.cluster !== null) continue;
-    checkSharedRoute(forward.route, `${FORWARD_KEY} "${forward.name}"`, shared);
-    routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route));
+    if (forward.cluster === null) checkSharedRoute(forward.route, `${FORWARD_KEY} "${forward.name}"`, shared);
+    routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route, forward));
   }
   const uses = new Map();
   for (const kind of KINDS) {
