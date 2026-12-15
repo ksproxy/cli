@@ -153,12 +153,12 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
   const childKeys = (env) => Object.keys(env).filter((key) => !['__CF_USER_TEXT_ENCODING', 'NODE_V8_COVERAGE'].includes(key));
   assert.ok(childKeys(pgReport.env).every((key) => pgKeys.includes(key)), Object.keys(pgReport.env).join(' '));
   assert.deepEqual([pgReport.env.PGPASSWORD, pgReport.env.PGCONNECT_TIMEOUT, pgReport.env.PGAPPNAME, pgReport.env.PGOPTIONS],
-    ['[hidden]', '10', 'ksproxy', '-c default_transaction_read_only=on -c statement_timeout=60000 -c standard_conforming_strings=on']);
+    ['[hidden]', '10', 'ksproxy', '-c default_transaction_read_only=on -c standard_conforming_strings=on']);
   assert.deepEqual([pgReport.env.PGSSLMODE, pgReport.env.PGSSLROOTCERT], ['prefer', undefined]);
   assert.ok(Object.keys(pgReport.env).every((key) => !key.startsWith('KSPROXY_') && key !== PG_VAR && key !== MY_VAR));
 
   const rw = reportOf(await ask('postgres_query', { target: 'rw', query: 'delete from t', timeout_seconds: 7 }));
-  assert.equal(rw.env.PGOPTIONS, '-c statement_timeout=7000 -c standard_conforming_strings=on');
+  assert.equal(rw.env.PGOPTIONS, '-c standard_conforming_strings=on');
   assert.deepEqual([rw.env.PGSSLMODE, rw.env.PGSSLROOTCERT], ['verify-full', 'system']);
   assert.deepEqual(rw.argv, [...PSQL_FIXED(5433, 'shop2', 7000, false), 'delete from t']);
 

@@ -264,12 +264,12 @@ test('the client is called with fixed options, the statement as one argument and
     words: [statement],
     childEnv: {
       PGPASSWORD: 'pw', PGCONNECT_TIMEOUT: '10', PGAPPNAME: 'ksproxy',
-      PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=30000 -c standard_conforming_strings=on',
+      PGOPTIONS: '-c default_transaction_read_only=on -c standard_conforming_strings=on',
       PGSSLMODE: 'prefer',
     },
   });
   const writable = psqlInvocation({ ...target, readOnly: false }, 's', { password: 'pw', timeoutMs: 5000 });
-  assert.equal(writable.childEnv.PGOPTIONS, '-c statement_timeout=5000 -c standard_conforming_strings=on');
+  assert.equal(writable.childEnv.PGOPTIONS, '-c standard_conforming_strings=on', 'PgBouncer refuses statement_timeout as a startup option');
   assert.deepEqual(writable.fixedArgs.slice(-6), [
     '--no-password', '--command', 'SET LOCAL statement_timeout = 5000', '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
   ]);
@@ -748,13 +748,16 @@ test('open: a TLS failure skips the target with a fixed reason and says the way 
 test('the check at open runs select version() with the settings of a call, and the password only in the environment', async () => {
   const w = openWorld();
   const log = path.join(w.base, 'args.log');
-  const pgEcho = w.script('psql-echo', `printf '%s\\n' "$@" "PGSSLMODE=$PGSSLMODE" "PGSSLROOTCERT=$PGSSLROOTCERT" > '${log}'`);
+  const pgEcho = w.script('psql-echo', `printf '%s\\n' "$@" "PGSSLMODE=$PGSSLMODE" "PGSSLROOTCERT=$PGSSLROOTCERT" "PGOPTIONS=$PGOPTIONS" > '${log}'`);
   assert.equal((await postgres.open(onePg({ caFile: w.ca }), w.ctx({ KSPROXY_PSQL: pgEcho }))).ok, true);
   const pg = fs.readFileSync(log, 'utf8').trim().split('\n');
-  assert.deepEqual(pg.slice(-4), ['--command', 'select version()', 'PGSSLMODE=verify-full', `PGSSLROOTCERT=${w.ca}`]);
+  assert.deepEqual(pg.slice(-5), ['--command', 'select version()', 'PGSSLMODE=verify-full', `PGSSLROOTCERT=${w.ca}`,
+    'PGOPTIONS=-c default_transaction_read_only=on -c standard_conforming_strings=on']);
   assert.ok(pg.includes('SET TRANSACTION READ ONLY') && pg.includes('--no-password'));
   // psql 16 reads a select through a cursor with FETCH_COUNT, which QuestDB refuses: the question at open has none.
   assert.ok(!pg.includes('FETCH_COUNT=1000'), pg.join(' '));
+  // The time limit of the question is set inside its transaction: PGOPTIONS no longer holds it.
+  assert.ok(pg.includes('SET LOCAL statement_timeout = 5000'), pg.join(' '));
   const version = "if [ \"$1\" = --version ]; then echo 'mysql  Ver 15.1 Distrib 10.11.19-MariaDB, for debian-linux-gnu (x86_64)'; exit 0; fi";
   const myEcho = w.script('mysql-echo', `${version}\nprintf '%s\\n' "$@" > '${log}'`);
   assert.deepEqual(await mysql.open(oneMy({ caFile: w.ca }), w.ctx({ KSPROXY_MYSQL: myEcho })), { ok: true, extras: { program: myEcho, family: 'mariadb' } });
