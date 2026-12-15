@@ -1,5 +1,6 @@
 import { psqlBin } from '../../paths.js';
 import { jsonForms } from '../shared.js';
+import { runClient } from '../engines/command.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
 import {
   calledFunctions, headWords, plainName, withFirst,
@@ -151,6 +152,22 @@ export function psqlInvocation(target, statement, {
   };
 }
 
+const PSQL_17 = 'use psql 17 or later: an older psql reads a select through a cursor, which this server refuses or reads whole';
+const VERSION_MS = 5000;
+const VERSION_MAX_BYTES = 4096;
+
+// The advice of the doctor check on CrateDB and QuestDB: psql 16 and older read with FETCH_COUNT through a cursor,
+// which QuestDB refuses and CrateDB reads whole; psql 17 reads in chunks without one. psql --version says
+// "psql (PostgreSQL) 16.4"; a version that cannot be read gives no advice.
+async function psqlAdvice(target, program, result, { env, signal }) {
+  if (!['cratedb', 'questdb'].includes(target.server)) return null;
+  const version = await runClient({
+    program, words: ['--version'], env, timeoutMs: VERSION_MS, maxBytes: VERSION_MAX_BYTES, signal,
+  });
+  const major = version.exitCode === 0 ? /^psql \(PostgreSQL\) (\d+)/.exec(version.stdout)?.[1] : undefined;
+  return major !== undefined && Number(major) < 17 ? PSQL_17 : null;
+}
+
 export default sqlServiceKind({
   key: 'postgres',
   flag: 'pg',
@@ -178,6 +195,7 @@ export default sqlServiceKind({
   invocation: psqlInvocation,
   serverOf: postgresServer,
   notHolding: ['cratedb', 'questdb'],
+  doctorAdvice: psqlAdvice,
   checksCertificate: true,
   // psql prints a text value as it is, but the server writes a json, jsonb or array value with a quote and a backslash
   // escaped: the password as JSON writes it covers those.

@@ -15181,11 +15181,14 @@ flowchart TD
     D3a -->|"yes"| D3b["FAIL: its error as the detail, its way out as wayOut, as open's TLS check names them"]
     D3a -->|"no"| D4["clientVerdict named for the kind, with the detail select 1 answered for any exit code 0, and the secret values hidden"]
     D4 --> D5["OK: select 1 answered, or FAIL: authentication failed, connection refused, could not connect, exited with code N, could not be started, timed out or stopped"]
+    D5 --> D6{"not timed out or stopped, the kind has doctorAdvice, and it gives a text for the target, the program and the result?"}
+    D6 -->|"yes"| D6a["the same verdict, with a semicolon and the text after the detail: a fixed text for the owner"]
 ```
 
 - At a start with a tunnel the trial runs this check before `open`, so the entry has no program and no family. `clientOf` finds them as `open` does, and checks the `caFile` as `open` does, with the same text and no way out, so the check works on that entry; an entry that `open` made has them, and nothing runs or is checked again. `caFileError` gives the text of a `caFile` that cannot be read, for `open` and for `clientOf`. The trial learns the family for `prefer` too, as `open` does, because the MariaDB client gets TLS options on `prefer`. The entry of the trial has no `caBundle` either: the core gives the trial `extraCaBundle` in its context, so a `postgres` target that uses the bundle of the extra CAs is checked with it through the tunnel as `open` checks it after; the check of `doctor` after `open` gets the `caBundle` of the entry.
 - A TLS failure gives the reason and the way out of `open`'s TLS check, also when the text of the client names the loopback address and port of a tunnel; the way out names the fields and the host name of the target, never the route or the port. A family that cannot be learned, or the MariaDB client with `require`, gives the way out of `clientFamily`. The trial passes `wayOut` to `openTunnel`, and `openTarget` says it on a line of its own before SKIPPED (`start`) and before SKIPPED and FAIL (`doctor`). The check of `doctor` after `open` keeps only the detail.
 - Any other failure, such as a wrong password or a server that is down, is the client's verdict without a way out; through a tunnel it still skips the target at `start`.
+- `doctorAdvice` is a fixed text, never the client's output. It is not asked after a time-out or a stop. The trial of a tunnelled target runs this check too, so the text can reach the SKIPPED line of `start`; the advice of postgres needs the server, which only `open` learns, so it gives none there.
 
 ## src/kinds/postgres/index.js
 
@@ -15233,6 +15236,20 @@ flowchart TD
 ```
 
 `notHolding` of postgres is `cratedb` and `questdb`: both take `SET TRANSACTION READ ONLY` and write all the same.
+
+### psqlAdvice
+
+```mermaid
+flowchart TD
+    A1["psqlAdvice of the target, the program, the result and the context: doctorAdvice of postgres"] --> A2{"the server is cratedb or questdb?"}
+    A2 -->|"no"| A3["none"]
+    A2 -->|"yes"| A4["runClient with the program and --version, 5 seconds, 4 KiB at most"]
+    A4 --> A5{"exit code 0, and the answer starts with psql (PostgreSQL) and a version below 17?"}
+    A5 -->|"no"| A3
+    A5 -->|"yes"| A6["use psql 17 or later: an older psql reads a select through a cursor, which this server refuses or reads whole"]
+```
+
+psql 16 and older read a result with `FETCH_COUNT` through a cursor, which QuestDB refuses and CrateDB reads whole; psql 17 reads in chunks without one. The advice is given whether the check passed or failed, and only by `doctor`; `start` and the agent never see it.
 
 ### psqlInvocation
 

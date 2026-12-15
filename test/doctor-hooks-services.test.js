@@ -404,6 +404,36 @@ test('postgres and mysql: the check is the same whether the target is read only 
   }
 });
 
+test('postgres on CrateDB or QuestDB: doctor advises psql 17 when the psql of this machine is older', async () => {
+  const w = world();
+  const PSQL_17 = 'use psql 17 or later: an older psql reads a select through a cursor, which this server refuses or reads whole';
+  const CRATE = 'CrateDB 6.1.0 (built 0123456/2026-01-01T00:00:00Z, Linux 6.1.0 amd64, OpenJDK 21)';
+  const QUEST = 'PostgreSQL 12.3, compiled by Visual C++ build 1914, 64-bit, QuestDB';
+  let n = 0;
+  const check = async (version, server, { readOnly = true, failing = false, slow = false, timeoutMs = 10000 } = {}) => {
+    n += 1;
+    const program = w.script(`psql-advice-${n}`, [
+      `if [ "$1" = --version ]; then ${version}; fi`,
+      `case "$*" in *'select version()'*) printf 'version\\n%s\\n' '${server}'; exit 0;; esac`,
+      ...(slow ? ['sleep 5'] : []),
+      failing ? "echo 'ERROR:  cursors are not supported' >&2; exit 1" : "printf '?column?\\n1\\n'",
+    ].join('\n'));
+    const env = withProgram(w.env, 'PSQL', program);
+    return postgres.doctor(await sqlOpenedOf(postgres, pgTarget({ readOnly }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS, { timeoutMs }));
+  };
+  const v = (text) => `echo '${text}'; exit 0`;
+  assert.deepEqual(await check(v('psql (PostgreSQL) 16.4'), CRATE), { ok: true, detail: `select 1 answered; ${PSQL_17}` });
+  assert.deepEqual(await check(v('psql (PostgreSQL) 9.6.24'), QUEST, { readOnly: false }), { ok: true, detail: `select 1 answered; ${PSQL_17}` });
+  assert.deepEqual(await check(v('psql (PostgreSQL) 16.4'), QUEST, { failing: true }), { ok: false, detail: `postgres exited with code 1; ${PSQL_17}` });
+  // A check that ran into its time limit gets the usual verdict and no advice.
+  assert.deepEqual(await check(v('psql (PostgreSQL) 16.4'), CRATE, { slow: true, timeoutMs: 400 }), { ok: false, detail: 'timed out' });
+  // psql 17 and later, another server, and a version that cannot be read give no advice.
+  for (const [version, server] of [[v('psql (PostgreSQL) 17.2'), CRATE], [v('psql (PostgreSQL) 18beta1'), QUEST], [v('psql (PostgreSQL) 16.4'), 'PostgreSQL 16.4 on x86_64-pc-linux-gnu'],
+    [v('psql (PostgreSQL) 16.4'), 'not a known server'], [v('psql of another kind'), CRATE], ['exit 1', CRATE]]) {
+    assert.deepEqual(await check(version, server), { ok: true, detail: 'select 1 answered' }, `${version} ${server}`);
+  }
+});
+
 // ---------- mongodb ----------
 
 const MONGO_URI = `mongodb://report:${encodeURIComponent('P@ss/word')}-${SECRET}@db1.example.com:27017/?authSource=admin`;

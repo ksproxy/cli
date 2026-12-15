@@ -328,7 +328,8 @@ function address(target) {
 // that the answer to select version() gives, or undefined, notHolding, the servers that take the read-only setting and
 // write all the same, notes, tool, and optionally runOf(passed), what a call that passed these findings needs at its
 // run, clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
-// TLS check, tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real
+// TLS check, doctorAdvice(target, program, result, ctx), a fixed text that the doctor check adds for the owner, or null,
+// tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real
 // host name even through a tunnel. The invocation puts the loopback address and port of the tunnel (when it is given)
 // where the client connects, and without one it is what it was before. caBundle is the path of the bundle of the extra
 // CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which the client trusts
@@ -486,8 +487,10 @@ export function sqlServiceKind(spec) {
     // one. The program and the family come from open, or are found here for the entry of the trial, which has none.
     // A failure that open's TLS check would name, or a family that open would refuse, gives open's reason as detail
     // and its way out as wayOut, so that the trial of a tunnelled target says what an untunnelled one says. A client
-    // that ran into the time limit or was stopped gets the usual verdict. The bundle of the extra CAs is the one open
-    // kept, or for the entry of the trial, which open has not seen, the one of ctx.extraCaBundle.
+    // that ran into the time limit or was stopped gets the usual verdict. Any other result gets the kind's doctorAdvice,
+    // a fixed text for the owner, after the detail; the trial of a tunnelled target at start runs this check too, so its
+    // SKIPPED line can show the text. The bundle of the extra CAs is the one open kept, or for the entry of the trial,
+    // which open has not seen, the one of ctx.extraCaBundle.
     async doctor(opened, ctx) {
       const { secrets, timeoutMs, signal } = ctx;
       const client = await clientOf(spec, opened, ctx);
@@ -506,9 +509,12 @@ export function sqlServiceKind(spec) {
       });
       const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
-      return clientVerdict(result, {
+      const verdict = clientVerdict(result, {
         name: spec.word, describe: () => 'select 1 answered', hidden: hiddenOf(secrets, spec.printedForms(secrets[target.passwordEnv])), signal,
       });
+      const advised = spec.doctorAdvice !== undefined && !result.timedOut && !signal.aborted;
+      const advice = advised ? await spec.doctorAdvice(target, client.program, result, ctx) : null;
+      return advice === null ? verdict : { ...verdict, detail: `${verdict.detail}; ${advice}` };
     },
     toolBullet: `- \`${spec.tool.name} { target, query, timeout_seconds? }\` - run one allowlisted SQL statement on a ${spec.title} target.`,
     cutHint: 'fewer columns, a WHERE and a LIMIT, or count(*) first',
