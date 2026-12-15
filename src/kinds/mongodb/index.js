@@ -228,9 +228,10 @@ async function performMongo(target, decision, {
   env, secrets, timeoutMs, maxBytes, signal, input, opened,
 }) {
   const document = readCommand(input);
-  const refusal = runRefusal(judgeCommand(document), target, decision.rule);
+  const judged = judgeCommand(document);
+  const refusal = runRefusal(judged, target, decision.rule);
   if (refusal !== null) throw new AllowError(refusal.reason, refusal.short);
-  const read = isRead(judgeCommand(document));
+  const read = isRead(judged);
   boundCommand(document, timeoutMs);
   const tunnel = opened?.tunnel;
   const uri = clientUri(tunnel, secrets[target.uriEnv]);
@@ -407,6 +408,8 @@ export default {
     const resolved = resolveProgram(mongoshBin(env), env);
     if (resolved.error !== undefined) return { ok: false, error: resolved.error };
     const notes = await ferretNotes(target, resolved.program, ctx);
+    // A stop asked while the question ran: the target is not opened, as start stops.
+    if (ctx.signal?.aborted === true) return { ok: false, error: 'stopped' };
     return notes.length === 0 ? { ok: true, extras: { program: resolved.program } } : { ok: true, extras: { program: resolved.program }, notes };
   },
   record(opened, { reviewed }) {

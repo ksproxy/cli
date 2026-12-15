@@ -29,4 +29,5 @@ export const FIXED_SCRIPT = [
   '}',
 ].join('\n');
 
+// The arguments of every call: no connection at start, no banner, no rc file, and the fixed script.
 export const CLIENT_ARGS = Object.freeze(['--nodb', '--quiet', '--norc', '--eval', FIXED_SCRIPT]);

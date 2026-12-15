@@ -66,7 +66,7 @@ const REFUSALS = [
     ['GET', `/logs/${word}/x`, undefined, `${word} refused`],
     ['PUT', `/_plugins/${word}/x`, { a: 1 }, `${word} refused`],
   ]),
-  // F16: the OpenSearch admin paths under "allow": "any", each in odd spellings: capitals, %5f for _, an index in front.
+  // The OpenSearch admin paths under "allow": "any", each in odd spellings: capitals, %5f for _, an index in front.
   ['PUT', '/_plugins/_ism/policies/p', { policy: {} }, '_ism refused'],
   ['POST', '/_plugins/_sm/policies/daily', { a: 1 }, '_sm refused'],
   ['POST', '/_plugins/_ml/models/_register', { a: 1 }, '_ml refused'],
@@ -254,7 +254,7 @@ test('every fixed refusal is refused under rules that do not name it, with its o
   assert.equal(decideOf({ method: 'DELETE', path: '/logs' }).reason, sentence('DELETE on an index'));
 });
 
-test('F16: a double slash, an encoded slash or a slash at the end never reaches an OpenSearch admin path', () => {
+test('a double slash, an encoded slash or a slash at the end never reaches an OpenSearch admin path', () => {
   const cases = [
     ['//_plugins/_ism/add/logs', 'empty segment'],
     ['/_plugins//_ml/models/_register', 'empty segment'],
@@ -269,7 +269,7 @@ test('F16: a double slash, an encoded slash or a slash at the end never reaches 
   }
 });
 
-test('F16: an OpenSearch admin path opens only under a rule that names its segments, as its neighbours do', () => {
+test('an OpenSearch admin path opens only under a rule that names its segments, as its neighbours do', () => {
   const allowed = (input, allow) => decideOf(input, allow).allowed;
   assert.equal(allowed({ method: 'POST', path: '/_plugins/_sql', body: { query: 'select 1' } }, ['POST /_plugins/_sql +body']), true);
   assert.equal(allowed({ method: 'POST', path: '/_plugins/_sql', body: { query: 'select 1' } }, ['POST /_plugins/* +body']), false);

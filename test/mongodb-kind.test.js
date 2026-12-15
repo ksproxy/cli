@@ -530,7 +530,7 @@ test('the fixed script: connects, parses, runs, closes an open cursor, prints; a
   assert.equal(runScript({ error: { message: 'odd' } }).err, 'error: Error: odd\n');
 });
 
-test('F14: the fixed script sends a read, and its killCursors, by the read preference of the connection string', () => {
+test('the fixed script sends a read, and its killCursors, by the read preference of the connection string', () => {
   const read = runScript({ reply: { cursor: { firstBatch: [{ a: 1 }], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1' });
   assert.equal(read.options.length, 2);
   for (const options of read.options) {
@@ -642,7 +642,7 @@ test('the tool is listed when the inventory holds a mongodb target, and AGENT.md
   assert.ok(text.includes('### mongodb target `orders`'));
 });
 
-test('F14: only a read of data goes by the read preference; a write, $out, $merge, a question about one server and every other command go to the primary', async () => {
+test('only a read of data goes by the read preference; a write, $out, $merge, a question about one server and every other command go to the primary', async () => {
   const dir = tempDir('ks-mgo-rp-');
   const client = fakeClient(dir);
   const env = { PATH: process.env.PATH, HOME: path.join(dir, 'home'), KSPROXY_STATE_DIR: path.join(dir, 'st') };
@@ -711,7 +711,7 @@ test('perform: the argument array is byte-identical for every input, and everyth
     assert.deepEqual(JSON.parse(results[i].stdout).received, JSON.parse(line.doc), 'the document comes back unchanged from the client');
   }
   assert.equal(new Set(lines.map((line) => JSON.stringify(line.argv))).size, 1);
-  assert.deepEqual(lines.map((line) => line.read), ['1', '1', '1', '1', '1'], 'F14: each read goes by the read preference');
+  assert.deepEqual(lines.map((line) => line.read), ['1', '1', '1', '1', '1'], 'each read goes by the read preference');
   assert.deepEqual(JSON.parse(lines[0].doc), {
     find: 'orders', filter: { note: "'; process.exit(1); //" }, limit: 100, batchSize: 100, singleBatch: true, maxTimeMS: 29000,
   });
@@ -776,14 +776,18 @@ test('FerretDB: open asks buildInfo once for a read-only target and warns the ow
   client.mode(`reply ${JSON.stringify({ version: '7.0.14', gitVersion: 'abc', modules: ['ferretdb'], ok: 1 })}`);
   assert.deepEqual(await mongodb.open(target(), ctx()), opened, 'MongoDB');
   // A question that fails, or an answer that is not a document, opens the target as today, without a note.
-  for (const mode of ['error', 'reply not json', 'reply [1]', 'reply null', 'sleep']) {
+  for (const mode of ['error', 'reply not json', 'reply [1]', 'reply null']) {
     client.mode(mode);
-    const signal = mode === 'sleep' ? AbortSignal.timeout(300) : new AbortController().signal;
-    assert.deepEqual(await mongodb.open(target(), ctx({ signal })), opened, mode);
+    assert.deepEqual(await mongodb.open(target(), ctx()), opened, mode);
   }
   assert.deepEqual(await mongodb.open(target(), { env, secrets: { [URI_VAR]: URI } }), opened, 'without a signal');
   // A throw before the client starts, here a tunnel of another shape, opens the target as before too.
   assert.deepEqual(await mongodb.open(target(), ctx({ tunnel: { get host() { throw new Error('odd'); } } })), opened, 'a throw');
+  // A stop asked while the question ran: the target is not opened.
+  client.mode('sleep');
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 200);
+  assert.deepEqual(await mongodb.open(target(), ctx({ signal: stop.signal })), { ok: false, error: 'stopped' });
   // A target with writes is not asked: the note is for read-only.
   const before = client.lines().length;
   client.mode(`reply ${JSON.stringify({ ferretdb: {}, ok: 1 })}`);

@@ -135,7 +135,7 @@ test('elasticsearch: an API key target sends the key, and the rules of the targe
 test('elasticsearch: a refused credential gives the status and says authentication failed, and an echo of the credential is not shown', async () => {
   const service = await httpService(json(401, { error: `bad ${USER} ${SECRET} ${b64(`${USER}:${SECRET}`)}` }));
   const opened = openedOf(elasticsearch, esTarget(service.url), {}, ES_SECRETS);
-  // F15: a 403 comes after a login that worked, when the role may not read the health; a 401 is a login that failed.
+  // A 403 comes after a login that worked, when the role may not read the health; a 401 is a login that failed.
   for (const [status, why] of [[401, 'authentication failed'], [403, 'logged in, but not allowed']]) {
     service.seen.length = 0;
     const again = await httpService(json(status, `denied ${SECRET}`));
