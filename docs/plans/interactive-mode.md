@@ -1,0 +1,225 @@
+# The interactive mode: design and plan
+
+The plan for `ksproxy --interactive`, a full-screen view of the projects of this machine. It is based on the branch `interactive-mode`, which holds 0.15.0 and the log format (`--log-format`) that is not released yet.
+This file is for the people and agents who build it. The last task removes it.
+
+## Why
+
+To see the projects, their configuration and their access log, and to act on them, takes a command of its own each time today (`list`, `status`, `log`, `doctor`, `reconnect`, `start`), for one project at a time, and nothing shows the log
+of another terminal as it grows.
+
+## Working rules
+
+**State.** Nothing is built yet. Work on the branch `interactive-mode`, one commit or more for each task, in the order of the table under [Tasks](#tasks). Push after each task, so that no work is lost. After each task, set its line in the table to `done` with the commit.
+
+- **Where to push:** only to the branch that you work on. Never to `main`, no tag, no release, no change of the version, no force push, no merge.
+- **Commits:** the author and the committer are those of the last commit of `main` (`git log -1 --format='%an <%ae>' origin/main`). No `Co-Authored-By` line, no "Generated with" line, no name of a tool or model, in commits and in pull requests.
+- **Test first.** `npm test` passes on Node 24 and on Node 26 with 100% of lines, branches and functions. If it ends with "coverage file is empty" although every test passes, run it again: this is a known fault of the run. Run one suite at a time.
+- **Every test uses stand-ins,** as `docs/DEVELOPMENT.md` describes: the programs of `test/fixtures/`, servers on the loopback address, folders of `test/temp.js`. No test waits for a fixed time; it waits for a condition, with a deadline.
+- **Every function, condition, refusal, limit and side effect is in a small Mermaid diagram** in `docs/LOGIC.md`, in the same commit as the code: at most 25 lines for each diagram, labels in double quotes without `;`, `#`, `<`, `>`, `|`, backticks and braces. `test/logic-docs.test.js` fails
+  for a new file or function without it.
+- **No new dependency. No new command. The one new flag is `--interactive`.** No import cycles in `src/`.
+- **Nothing that an agent could run may widen access.** The statement of an agent is never changed. TLS is never required where it is optional today.
+- **Made-up values only** in examples, tests, documents and messages: `shop`, `billing`, `bastion1`, `web1.example.com`, `192.0.2.x`.
+- **Plain, simple English** in documents, messages and commits: short sentences, common words.
+- **Do not open, search or edit `docs/SESSION-AND-LOG.md`.** Leave it out of patterns such as `docs/*.md`. The text that it needs goes into `docs/plans/interactive-mode-log-page.md`, and the owner adds it.
+- **Models, where subagents can be used:** Sonnet for simple work, documents and test runs; Opus for the tasks that say so and for every review. A review is done by an agent that did not write the code.
+- **When something in this plan is wrong or not clear,** write down what you found under [Open points](#open-points) and take the safer way. Stop and ask when the safer way would change what the user sees in section 1 or 3.
+
+## Decisions
+
+| Question | Decision |
+| --- | --- |
+| What it shows | Projects, configuration, access log |
+| View or act | Both. The actions: start, stop, reconnect, doctor. Stop and reconnect ask first. |
+| A project started in the screen, when the screen closes | It stops, after a question |
+| How it opens | `ksproxy --interactive`: a flag, no command |
+| A project of another terminal | Can be looked at and reconnected, not stopped: `Stop it with Ctrl-C in its terminal.` |
+| What it never does | Change a rule or an inventory, set or forget a secret, make or revoke a token |
+| Where it runs | Only in a real terminal |
+
+**Why not stop another terminal in the first version:** it needs a new request on the control socket and a new way to end all projects of one `start` together, with the right exit code. It saves one Ctrl-C.
+
+## 1. The screens
+
+`ksproxy --interactive` opens it. The flag counts only as the first word, and nothing may follow it:
+
+| Typed | Answer |
+| --- | --- |
+| `ksproxy --interactive` | opens; without a terminal, or with `TERM=dumb`: `--interactive needs a terminal`, exit code 1 |
+| `ksproxy --interactive start`, or anything else after it | `--interactive takes nothing after it: run ksproxy --interactive`, exit code 2 |
+| `ksproxy start --interactive`, `ksproxy --project shop --interactive` | the errors of today, exit code 2 |
+
+```text
+ ksproxy                                                     3 projects, 2 running
+ PROJECT      STATE                   TARGETS           CALLS   LAST CALL
+ billing      running here            3 up                 12   14:01:50
+ default      running elsewhere       5 up, 1 down        132   14:02:11
+ shop         stopped                 4
+
+ enter targets   s start   x stop   l log   d doctor   ? help   q quit
+```
+
+| Screen | Shows | Keys of its own |
+| --- | --- | --- |
+| Projects | every inventory file and its session | `s` start, `x` stop, `d` doctor |
+| Targets of a project | name, kind, state, where it leads, number of rules | `r` reconnect |
+| One target | its settings, its `allow` and `block` rules, the warnings of `ksproxy check` | - |
+| Log | the lines of `ksproxy log`, growing | `f` refused only, `/` search, `a` all projects, `space` hold |
+| Help | all keys | - |
+
+`enter` goes in, `esc` goes back, the arrows or `j` and `k` move, `l` opens the log, `q` quits. Under 60 columns or 10 rows the screen only says that the window is too small.
+
+**A project whose inventory cannot be read** stands in the list with the error of `ksproxy list` in place of its targets.
+
+**Settings of a target.** Only the fields of this list are shown with their value. Any other field that is set, also one of a later version, is shown as its name and `set`. A field that has its default is left out.
+
+| Kind | Shown with value |
+| --- | --- |
+| every kind | `name`, `description`, `maxOutputKiB`, `fileRoots`, names of credential variables, the reviewer's name; a tunnel as its first server and the number of jumps (`tunnelRoute`) |
+| `ssh` | `host`, number of `jumps` |
+| `kubernetes` | `proxyPort`, `manifestRoots`, host and port of the address |
+| `local` | `cwd`, `paths`, `programs`, `protect` |
+| `postgres`, `mysql` | `host`, `port`, `database`, `user`, `readOnly`, `tls`, `caFile`, `client` |
+| `sqlite` | `file`, `readOnly` |
+| `mongodb` | `database`, `writes`, `joins` |
+| `redis` | `host`, `port`, `db`, `tls` |
+| `kafka` | `bootstrap`, `writes` |
+| `http`, `elasticsearch`, `rabbitmq`, `mcp` with a URL | protocol, host and port of the URL, never its path or query |
+| `command`, `mcp` with a command | the name of the program, never its words |
+
+Task 5 compares this table with the key lists in the code of each kind and corrects the names; a name that is not found there is shown as `set`, never with a value.
+
+So the plain `env` values and the words of an `mcp` target, the words of a `command` target and the commands under `secrets` are not on these screens. The rules are shown whole: the agent sees them too. The Log screen shows what `ksproxy log` shows, and that
+holds the command of an `mcp` target in its `OPENING` line today.
+
+**When the session runs with other rules than the file has,** the target says so: `The running session has other rules. Stop and start the project to use these.`
+
+## 2. Where the data comes from
+
+| Data | Source | How often |
+| --- | --- | --- |
+| Projects and targets | the inventory files; the folder and the time of each file are looked at | every 2 seconds |
+| Does a session run | `session.json` is there, its process lives (signal 0, no program is started), and its control socket answers | every 2 seconds |
+| State of a target | `session.json` gives the state at the last open. The lines `target_down`, `target_recovered`, `target_up`, `target_skipped` and `target_reconnect` after the last `session_start` change it, also when that line is in an older log file. After a `target_reconnect` the file counts again once it is newer. | as the lines come; a failure is found by the session within 30 seconds |
+| Calls | counted from the last `session_start`, apart from the lines that are kept | as the lines come |
+| Log | read once, then followed by `startFollower`, whose start is the size before the first read; the last 2,000 entries are kept | every 0.5 seconds |
+
+- Words for a session: `running here`, `running elsewhere`, `running, takes no requests` (the process lives, the socket does not answer), `closing` (after a `CLOSING` line), `opening elsewhere` (an `OPENING` line and no `READY`), `stopped`. A start of a project
+  that may be opening elsewhere asks first.
+- `ksproxy status` runs `ps` and `ssh -O check` and waits for them. The screen does neither: it would stand still, and the sessions that run inside it would too.
+- It is drawn when something changed, at most ten times a second, and only the rows that changed are written. Automatic wrapping is off, each row is placed by its number and cleared to its end.
+- The log lines come from `makeLogPrinter`, so they look as in `ksproxy log`. Every cell of the other screens that is not the last in its row goes through `plainAscii`.
+- Known limit: when another process renames the log, up to half a second of lines can be missing on the screen. They are in the file.
+
+## 3. The actions
+
+**The screen steps aside for everything that asks or talks:** the normal screen, the normal input, the same questions as today. Then `Press Enter to go back`.
+
+- The wait for Enter holds up nobody: the start or the reconnect goes on at once, and a question that comes meanwhile takes the input first.
+- A question of a session that runs inside the screen (a passphrase, a login at a reconnect) makes the screen step aside when the session takes the terminal (`exclusive`), not at the question itself: the address of a login is printed before it.
+- Ctrl-C while the screen stands aside goes only to what runs there: the project that starts, the reconnect or doctor. It never means Quit.
+
+**Start** runs `start()` inside the process of the screen, one for each project, and steps aside until `host.ready`, or until the start has failed.
+
+- The hooks, as `startMany` gives them: `process`, `stop`, `ready`, `everyReady`, `terminal`, `terminalLabel`, `vault`, `allCredentials`, `several`, `logNames`, `extraCasApplied`, `extraCaFiles`, `extraCaResult`; and the stand-in process gets the five events and the errors of the streams.
+- **Each start gets a thin terminal of its own** around the one real terminal: the same queue of questions, but its own `stop` and `stopped`. A session that stops ends the questions of its terminal for good (`start.js:905-911`), and with one shared terminal no
+  other project could ask anything after that. The real one is stopped only when the screen closes.
+- `everyReady` is asked anew each time: it ends when no start and no doctor runs aside, so that no reconnect joins their questions.
+- What a session says and does not log (a login that was not remembered, the last lines of an `mcp` server, ways out) is kept, the last 200 lines for each project, and shown in the Log screen with a mark.
+
+**Stop** asks, then uses the `host.stop` of that project. **Reconnect** asks, because it ends running calls, then uses the control socket as `ksproxy reconnect` does, also for a project of another terminal.
+
+**Doctor** runs as its own program, `ksproxy doctor --project NAME`, on the normal screen. It makes its own terminal and store, and two readers on one input would mix their answers. The cost: the passphrase of the store is asked once more. It refuses a project that runs, as today.
+
+**Quit** (`q` or Ctrl-C) with projects of its own: `This stops billing and shop. Quit? y/n`. A second Ctrl-C counts as yes. Without such projects it quits without a question. A closed terminal or a `kill` stops them without a question. The screen closes first; `CLOSING` and `CLOSED`
+appear on the normal screen, and the exit codes are those of `ksproxy start`.
+
+**The proxies of kubernetes** (`cluster.js:1328`) must not get a Ctrl-C that is meant for something else: they get a process group of their own, as tunnels and `mcp` servers have. The stop ends them as today.
+
+**Extra CA files:** each start trusts those of its own project, as today. `src/trust.js` refuses a second set in one process; here it adds the new ones to those that are there. They then count for every project that runs in the screen, and the line `[trust]` says so.
+
+**The listener** (`--listen`) is not part of it: a project that should answer over the network is started with `ksproxy start --listen`, and is then shown as `running elsewhere`.
+
+## 4. Safety
+
+- **No new power for an agent.** Nothing here widens access, and each action exists as a command or as Ctrl-C today. The mode is no tool of `ksproxy mcp`. The check for a terminal is no wall, since a program can make a terminal: `SECURITY.md` says what it
+  says today, that the agent must not have a shell of the user who runs ksproxy.
+- **All text is untrusted:** names, commands, reasons and `session.json` can hold what an agent wrote. No text can move the cursor, colour a cell or write over the next row (section 2).
+- **The terminal always comes back:** the normal screen, the cursor, the wrapping, the paste mode and the normal input are restored at every end, also after an error, whose text is printed after that.
+
+## Not included
+
+- Stopping a project of another terminal, and a command `ksproxy stop`.
+- Changing inventories, rules, secrets or tokens. `ksproxy check` for a command typed into the screen.
+- A mouse, themes, settings of its own, a second column of windows.
+- A project that runs on after the screen closes.
+
+## What must not change
+
+Every other command keeps each output, file and exit code byte for byte, but for the usage text (`test/golden/usage.txt`).
+
+## Tasks
+
+| # | Task | Files | Model | After | State |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Move the reading helpers of the log and the sessions out of `cli.js` (`logRows`, `sessionEntries`, `lastCallSummary`, `selectionOf`, `lineSubjects`), nothing else | new `src/log-read.js`, `src/cli.js`, tests | Sonnet | - | open |
+| 2 | Kubernetes proxies in their own process group; extra CA files in more than one step | `src/kinds/kubernetes/cluster.js`, `src/trust.js`, tests | Opus (ends of programs, trust) | - | open |
+| 3 | The terminal: keys, full screen, stepping aside, coming back, a terminal for each start | new `src/interactive/keys.js`, `screen.js`, `terminals.js`, tests | Opus (a mistake leaves the terminal broken) | - | open |
+| 4 | The data | new `src/interactive/data.js`, tests | Opus (a wrong state misleads the user) | 1 | open |
+| 5 | The screens, as pure functions from state to lines | new `src/interactive/views.js`, `fields.js`, `src/audit.js` and `src/log-format.js` (export `plainAscii` and the counting of places), tests | Opus (the list of fields decides what is shown) | 4 | open |
+| 6 | The actions and the main loop, `ksproxy --interactive` | new `src/interactive/actions.js`, `index.js`, `src/cli.js`, tests | Opus (sessions, questions and the screen meet here) | 2, 3, 5 | open |
+| 7 | Documents | new `docs/INTERACTIVE.md`, `README.md`, `docs/PROJECTS.md`, `docs/RECONNECT.md`, `SECURITY.md`, the page list in `test/docs-contents.test.js`, `CHANGELOG.md`; `docs/plans/interactive-mode-log-page.md` | Sonnet | 6 | open |
+| 8 | Diagram audit (Sonnet), whole-branch review (Opus), fixes, all checks; remove this file | - | - | 7 | open |
+
+### Task 1: the reading helpers
+
+They move as they are. No output changes, and no test changes but for its imports. `src/log-read.js` imports nothing from `src/cli.js`.
+
+### Task 2: proxies and trust
+
+**Tests first:** a Ctrl-C to the group of the screen leaves the proxy alive; a stop ends it, and so does a start that fails half way; a proxy that a killed start left is found by the next one, as today. Trust: a second set adds and keeps the first; a file that is
+there already; a broken second file leaves the first set as it was; `start` and `startMany` as today.
+
+### Task 3: the terminal
+
+- `readKeys(text, state)`: keys from bytes, also when an arrow arrives in two pieces. A lone `esc` and the first byte of an arrow are the same, so 50 ms without a next byte make it `esc`. Unknown sequences are dropped whole. Paste mode is on while the
+  screen is open, and pasted text does nothing.
+- `makeScreen({ input, output, process })` with `open`, `draw(lines)`, `aside(fn)`, `close`. `aside` gives the result of `fn` at once and waits for Enter after it. An inner `aside` joins the outer one and has no Enter of its own. `close` may be called twice.
+- `terminalFor(shared)`: a terminal for one start. Its own `stop` and `stopped` (a getter, since a copy would keep the old value); an open question ends at either stop. A Ctrl-C at a question goes to the project that asked.
+
+**Tests first,** with the fake terminals of `test/select.test.js` and a small model that plays the written codes onto a grid: drawing, a new size, wide signs and signs of unsure width at the edge, an `aside` inside an `aside`, a question during the wait for Enter, an error in each
+step, each signal; stop A, then B asks and gets its answer; start A again with a password. After every end the grid shows the normal screen, the cursor and the normal input, and no listener is left.
+
+### Task 4: the data
+
+`readProjects(env)`, `sessionView(env, project)`, `followLogs(projects, onEntry)`. Each gives data, never text, and none of them starts a program. The socket is asked without a block.
+
+**Tests first:** no project; a broken inventory; a session that died and left its files; each word of section 2 for a session; a target that went down an hour ago and more than 2,000 entries back; a `session.json` with wrong types, wrong names and 10,000 targets; a log that is renamed while
+it is followed; a session with other rules than the file; a project that starts elsewhere while the screen is open.
+
+### Task 5: the screens
+
+`view(state, { columns, rows, color })` gives exactly `rows` lines, each at most `columns` places wide. `reduce(state, key)` gives the next state and at most one action.
+
+**Tests first:** each screen at 60, 80 and 160 columns; more rows than fit; names, commands and reasons with control codes, wide signs, combining marks and spaces; the list of fields, with a target of each kind that has every field set to a marker that must not appear; without colour.
+
+### Task 6: the actions and the main loop
+
+**Tests first:** the life of a project (start, ready, call, stop, start again); a start that asks a password, and one that fails; two projects that ask at once; a login during a reconnect; Ctrl-C during doctor leaves another project's cluster up; quit with and without projects, the second Ctrl-C, a closed
+terminal; an error in the screen stops every project cleanly; extra CA files in two projects; each row of the table in section 1; a call is answered while the screen draws.
+
+### Task 8: checks
+
+1. Every function and condition of the branch is in `docs/LOGIC.md`, and every diagram is true.
+2. A fresh review of the whole branch against this plan. It also tries to break the screen with texts of an agent, to leave the terminal broken, to lose a question, and to stop a project that it should not stop.
+3. The fixes, and a second look at them.
+4. `npm test` on Node 24 and Node 26.
+5. The screen in a real pseudo terminal (`script`, or a small program outside the repository) at 60, 80 and 160 columns, with made-up projects and the stand-ins of `test/fixtures/`: coming back after `q`, after Ctrl-C, after `kill` and after an error; a change of the window size.
+6. This file is removed, and a closing message says what is done, what is not, and what the owner should try.
+
+**Left to the owner,** since it needs a Mac and real servers: the suite on macOS, the screen in Terminal, iTerm2 and VS Code, a start with a hidden question, and `scripts/e2e.sh`. The merge and the release are decisions of the owner.
+
+## Open points
+
+None yet.
