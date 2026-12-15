@@ -398,6 +398,20 @@ export async function startMany(plan, env, host) {
     wake();
   };
 
+  // The table that one session gets: the shared one, but for its finish once the session is left out (leaving()):
+  // that finish waits for release, after the left out line, and its summary, which ends with a line end, is announced
+  // on stderr, as the session's own output is done. A session that is not left out finishes as it is.
+  const holdPart = (leaving) => {
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    const held = Object.create(table);
+    held.finish = (project, counts, write) => {
+      if (!leaving()) return table.finish(project, counts, write);
+      return released.then(() => table.finish(project, counts, (text) => announce(proc.stderr, text.slice(0, -1))));
+    };
+    return { table: held, release };
+  };
+
   const closeListener = async () => {
     const listener = await listenerStart;
     if (listener !== null) await listener.close();
@@ -557,6 +571,8 @@ export async function startMany(plan, env, host) {
       };
       // With everyProject: this session began to end on its own, and no target of it was open.
       let nothingOpened = false;
+      // Its part of the shared table, held back while it is left out: the count line comes after its left out line.
+      const held = holdPart(() => nothingOpened);
       return start(own, withProject(env, project), {
         ...host,
         process: wrapper,
@@ -572,7 +588,7 @@ export async function startMany(plan, env, host) {
         terminalLabel: label(project),
         several,
         logNames,
-        ...(table === null ? {} : { table }),
+        ...(table === null ? {} : { table: held.table }),
         allCredentials,
         // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
         // one with no target open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
@@ -588,6 +604,7 @@ export async function startMany(plan, env, host) {
         wrapper.stderr.flush();
         if (nothingOpened) {
           announce(proc.stderr, leftOutLine(project));
+          held.release();
           leftOut.add(project);
           checkReady();
           return 0;
