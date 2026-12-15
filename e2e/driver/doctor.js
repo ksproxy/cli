@@ -37,7 +37,7 @@ export async function doctorScenario({
   const withoutCa = { ...env };
   delete withoutCa.NODE_EXTRA_CA_CERTS;
   const bare = await doctor(httpsTargets, withoutCa);
-  // The name column cuts a long name and ends it with an ellipsis.
+  // The name stands whole in its column; the pattern reads its first 8 characters, then any more, then FAIL.
   const failed = (name) => new RegExp(`${name.slice(0, 8)}\\S* +FAIL`).test(bare.text);
   checks.check(
     `without the CA of the run, ${httpsTargets.join(' and ')} fail their check`,

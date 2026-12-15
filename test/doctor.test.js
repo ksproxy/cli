@@ -855,6 +855,24 @@ test('a project that runs is SKIPPED first and its name counts for the width', a
   ]);
 });
 
+test('the targets of a project that already runs do not widen the columns', async () => {
+  const w = await world({ vaults: [] });
+  const long = 'warehouse-eu';
+  const inventory = inventoryOf(w, long, []);
+  inventory.ssh = [{ name: `long-target-${'x'.repeat(16)}`, host: 'long.example', allow: ['uptime'] }];
+  writeInventory(w, long, inventory);
+  runsElsewhere(w, long);
+  const r = await runDoctor(['--project', `shop,${long}`, '--all'], w);
+  assert.equal(r.code, 1, r.out);
+  const width = `${long} inventory`.length;
+  assert.ok(`${long}/${inventory.ssh[0].name}`.length > width);
+  assert.deepEqual(columns(r.out).slice(0, 2), [
+    row('--', 'shop inventory', 'OK', `loaded ${projectFile(w, 'shop')}`, width),
+    row('--', `${long} inventory`, 'OK', `loaded ${projectFile(w, long)}`, width),
+  ]);
+  assert.ok(columns(r.out).includes(row('ssh', 'shop/web1', 'OK', 'connected', width)), r.out);
+});
+
 test('a project without a target, one with a wrong inventory and one with a target named inventory: each line has its own name, and the exit code is 1', async () => {
   const w = await world({ vaults: [] });
   writeInventory(w, 'bare', { ssh: [] });
