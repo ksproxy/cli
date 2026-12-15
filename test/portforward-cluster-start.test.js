@@ -1,0 +1,213 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { main } from '../src/cli.js';
+import { reconnectCommand } from '../src/reconnect-cli.js';
+import { callTool } from '../src/tools.js';
+import { respServer, simpleAnswer } from './fixtures/resp-server.js';
+import {
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+} from './start-helpers.js';
+
+// A real start of a redis target whose portforward entry goes through a kubernetes target: the fake kubectl serves the
+// proxy of the agent on its port and the proxy of the forwards on its socket file, whose pod streams reach a stand-in
+// Redis server. Nothing of the entry reaches the agent; the cluster's health and its reconnect carry the target.
+
+const key = (name) => ['KSPROXY', name].join('_');
+const PASSWORD_VAR = 'PF_CLUSTER_REDIS_PASSWORD';
+const PASSWORD = 'pw-CLU5TER-7f2e-unmistakable';
+const NS = '/api/v1/namespaces/billing';
+const SERVICE = { spec: { selector: { app: 'cache' }, ports: [{ port: 6379, targetPort: 6379 }] } };
+const POD = {
+  metadata: { name: 'cache-0' },
+  status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] },
+};
+const FORWARD = { name: 'cache-k8s', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' } };
+// The host of the target comes from "to", as it does through ssh; the entry, its socket file and its log never show.
+const PARTS = ['cache-k8s', 'kfw-', 'fwd-'];
+
+const servers = [];
+after(async () => {
+  for (const server of servers) await server.close();
+  cleanupAll();
+});
+
+async function world({ allow = ['get pods'], objects = {}, tunnel } = {}) {
+  const s = await respServer(simpleAnswer);
+  servers.push(s);
+  const api = {
+    objects: {
+      [`${NS}/services/cache`]: [200, SERVICE],
+      [`${NS}/pods?labelSelector=${encodeURIComponent('app=cache')}`]: [200, { items: [POD] }],
+      ...objects,
+    },
+    ports: { 6379: s.port },
+  };
+  const w = await makeWorld({
+    ssh: [],
+    kubernetes: [{ name: 'k8s-dev', allow, ...(tunnel === undefined ? {} : { tunnel }) }],
+    extraEnv: {
+      [PASSWORD_VAR]: PASSWORD, [key('HEALTH_MS')]: '200', NO_COLOR: '1', KSPROXY_FAKE_KUBECTL_API: JSON.stringify(api),
+    },
+  });
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({
+    ...raw,
+    portforward: [FORWARD],
+    redis: [{
+      name: 'cache', portforward: 'cache-k8s', passwordEnv: PASSWORD_VAR, allow: ['GET *', 'PING'],
+    }],
+  }));
+  w.agentEnv = { ...w.env };
+  delete w.agentEnv[PASSWORD_VAR];
+  w.service = s;
+  w.api = api;
+  return w;
+}
+
+const forwardPid = (w) => JSON.parse(fs.readFileSync(path.join(w.socketDir, 'fwd-k8s-dev.pid'), 'utf8')).pid;
+const writeApi = (w, objects = {}) => fs.writeFileSync(w.env.KSPROXY_FAKE_KUBECTL_API_FILE, JSON.stringify({
+  ...w.api, objects: { ...w.api.objects, ...objects },
+}));
+const reconnect = async (w, name) => {
+  const proc = fakeProcess();
+  const ctx = { proc, out: (text) => proc.stdout.write(`${text}\n`), err: (text) => proc.stderr.write(`${text}\n`) };
+  const code = await reconnectCommand({ project: null, named: false, rest: [name] }, w.env, ctx);
+  return { code, out: proc.stdout.text, err: proc.stderr.text };
+};
+const leftovers = (w) => (fs.existsSync(w.socketDir) ? fs.readdirSync(w.socketDir).filter((n) => n.startsWith('fwd-') || n.startsWith('kfw-')) : []);
+
+test('a redis target through a cluster: the trial and the calls go over pod streams; nothing of the entry reaches the agent', async () => {
+  const w = await world();
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  await ready(run);
+  try {
+    const err = run.proc.stderr.text;
+    assert.equal(/SKIPPED/.test(err), false, err);
+    assert.match(err, /rds +cache +OPENING +.*, through the cluster k8s-dev$/m);
+    assert.match(err, /rds +cache +WARN +the servers on the route can read and change the traffic/);
+    assert.doesNotMatch(err, /move the service/);
+    assert.deepEqual(w.service.commands, [['AUTH', PASSWORD], ['PING']]);
+    const answer = await callTool('redis_command', { target: 'cache', command: 'get k1' }, w.agentEnv);
+    assert.deepEqual(answer, { text: 'exit code: 0\n--- stdout ---\n"value-of-k1"', isError: false });
+    const texts = [answer.text, (await callTool('list_targets', {}, w.agentEnv)).text];
+    for (const name of ['session.json', 'AGENT.md']) texts.push(fs.readFileSync(path.join(w.sessionDir, name), 'utf8'));
+    texts.push(JSON.stringify(fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.event === 'call')));
+    for (const text of texts) {
+      for (const part of [...PARTS, PASSWORD]) assert.ok(!text.includes(part), `${part} in ${text}`);
+    }
+    assert.ok(fs.existsSync(path.join(w.sessionDir, 'fwd-k8s-dev.log')));
+    assert.equal(leftovers(w).length, 2, 'the socket file and the pid file of the proxy of the forwards');
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+  assert.deepEqual(leftovers(w), []);
+});
+
+test('a cluster whose rules write: the warning of a moved service; a cluster not picked, and a login that fails, skip the target', async () => {
+  const w = await world({ allow: ['get pods', 'delete pod *'] });
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  await ready(run);
+  assert.match(run.proc.stderr.text, /rds +cache +WARN +the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password$/m);
+  assert.equal(await stopWith(run), 0);
+
+  const alone = launch(w, { redis: ['cache'] });
+  assert.equal(await alone.done, 1);
+  assert.match(alone.proc.stderr.text, /rds +cache +SKIPPED +its cluster k8s-dev is not picked$/m);
+
+  const login = await world({ objects: { [`${NS}/services/cache`]: [401, { kind: 'Status' }] } });
+  const denied = launch(login, { kube: ['k8s-dev'], redis: ['cache'] });
+  await ready(denied);
+  assert.match(denied.proc.stderr.text, /rds +cache +SKIPPED +the forwards of k8s-dev: the login of the cluster was refused or failed$/m);
+  assert.equal(await stopWith(denied), 0);
+  assert.deepEqual(leftovers(login), []);
+});
+
+test('the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back', async () => {
+  const w = await world();
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  await ready(run);
+  try {
+    process.kill(forwardPid(w), 'SIGKILL');
+    await waitFor(() => /rds +cache +DOWN +its cluster k8s-dev is down: run ksproxy reconnect k8s-dev$/m.test(run.proc.stderr.text), 10000, 'the DOWN line');
+    const proc = fakeProcess();
+    const ctx = { proc, out: (text) => proc.stdout.write(`${text}\n`), err: (text) => proc.stderr.write(`${text}\n`) };
+    assert.equal(await reconnectCommand({ project: null, named: false, rest: ['k8s-dev'] }, w.env, ctx), 0, proc.stderr.text);
+    await waitFor(() => /rds +cache +UP/m.test(run.proc.stderr.text.split('DOWN').at(-1)), 10000, 'the target to come back');
+    const answer = await callTool('redis_command', { target: 'cache', command: 'get k2' }, w.agentEnv);
+    assert.equal(answer.isError, false, answer.text);
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+  assert.deepEqual(leftovers(w), []);
+});
+
+test('ksproxy doctor of a target through a cluster opens only the proxy of the forwards, and passes', async () => {
+  const w = await world();
+  const proc = fakeProcess();
+  const code = await main(['doctor', '--redis', 'cache'], w.env, { process: proc });
+  assert.equal(code, 0, proc.stdout.text);
+  assert.match(proc.stdout.text, /rds +cache +OK/m);
+  assert.deepEqual(w.service.commands.at(-1), ['PING']);
+});
+
+test('ksproxy doctor of a target through a cluster with an ssh tunnel opens that tunnel too, and says when it cannot', async () => {
+  const w = await world({ tunnel: {} });
+  w.env[key('FAKE_SSH_LOG')] = path.join(w.base, 'ssh.log');
+  const proc = fakeProcess();
+  assert.equal(await main(['doctor', '--redis', 'cache'], w.env, { process: proc }), 0, proc.stdout.text);
+  const masters = fs.readFileSync(w.env[key('FAKE_SSH_LOG')], 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    .filter((argv) => argv.includes('-M'));
+  assert.equal(masters.length, 1);
+  assert.ok(masters[0].includes('-L'));
+
+  const gone = await world({ tunnel: { identityFile: path.join(w.base, 'no-such-key') } });
+  const bad = fakeProcess();
+  assert.equal(await main(['doctor', '--redis', 'cache'], gone.env, { process: bad }), 1);
+  assert.match(bad.stdout.text, /rds +cache +FAIL +the forwards of k8s-dev: ssh tunnel: identity file not found: /m);
+});
+
+test('a cluster that does not open skips its targets; a reconnect of a cluster that fails leaves them down; a failed reopen of the forwards is a WARN', async () => {
+  const shut = await world();
+  fs.rmSync(shut.kubeconfig);
+  const run = launch(shut, { kube: ['k8s-dev'], redis: ['cache'] });
+  assert.equal(await run.done, 1);
+  assert.match(run.proc.stderr.text, /rds +cache +SKIPPED +its cluster k8s-dev is not open$/m);
+
+  const w = await world();
+  w.env.KSPROXY_FAKE_KUBECTL_API_FILE = path.join(w.base, 'api.json');
+  writeApi(w);
+  const live = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  await ready(live);
+  try {
+    // The forwards do not open again: the login of the second proxy fails now.
+    writeApi(w, { [`${NS}/services/cache`]: [401, { kind: 'Status' }] });
+    const again = await reconnect(w, 'k8s-dev');
+    assert.equal(again.out, 'kube k8s-dev WARN the forwards of k8s-dev: the login of the cluster was refused or failed\n');
+    await waitFor(() => /rds +cache +DOWN +its cluster k8s-dev is down: run ksproxy reconnect k8s-dev$/m.test(live.proc.stderr.text), 10000, 'the DOWN line');
+    writeApi(w);
+    assert.match((await reconnect(w, 'cache')).out, /^rds cache UP/);
+    // Now the cluster itself cannot open again: its target stays down, and no proxy of the forwards is left.
+    fs.rmSync(w.kubeconfig);
+    assert.match((await reconnect(w, 'k8s-dev')).out, /^kube k8s-dev SKIPPED kubeconfig not found/);
+    assert.deepEqual(leftovers(w), []);
+  } finally {
+    assert.equal(await stopWith(live), 0);
+  }
+});
+
+test('ksproxy check warns at a target through a cluster on which an agent may move its service, not at one that checks the certificate', async () => {
+  const w = await world({ allow: ['get pods', 'label pods *'] });
+  const proc = fakeProcess();
+  await main(['check', 'redis', 'cache', 'GET', 'k1'], w.env, { process: proc });
+  assert.match(proc.stderr.text, /^WARNING: redis "cache": the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password$/m);
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  raw.redis[0].tls = true;
+  fs.writeFileSync(file, JSON.stringify(raw));
+  const checked = fakeProcess();
+  await main(['check', 'redis', 'cache', 'GET', 'k1'], w.env, { process: checked });
+  assert.doesNotMatch(checked.stderr.text, /move the service/);
+});

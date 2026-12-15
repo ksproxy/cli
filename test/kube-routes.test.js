@@ -1,0 +1,262 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {
+  clusterDown, clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, notOpen, notPicked,
+  placesThrough, routeMasters,
+} from '../src/kinds/kubernetes/routes.js';
+import { clusterHost } from '../src/portforward.js';
+
+// The proxies of the forwards of the clusters of one start, with a stand-in for the proxy, its health and its streams,
+// and the calls of sharedMasters that send a route through a cluster to them.
+
+const ROUTE = Object.freeze({
+  host: clusterHost('k8s-dev'),
+  jumps: [],
+  kubernetes: 'k8s-dev',
+  namespace: 'billing',
+  service: 'cache',
+  port: 6379,
+  forward: 'cache-k8s',
+  expect: 'cache.billing.svc:6379',
+});
+const TARGET = { name: 'k8s-dev', kubeconfig: '/k.yaml' };
+
+// A stand-in io: open gives what next gives (a handle by default), health what healthy says, stream a record.
+function world({ picked = true, open = true } = {}) {
+  const log = [];
+  const state = {
+    picked, open, healthy: null, next: null, wait: null, healthWait: null,
+  };
+  let made = 0;
+  const io = {
+    async open(target, places, options) {
+      log.push(['open', target.name, places.length, options]);
+      if (state.wait !== null) await state.wait;
+      if (state.next !== null) return state.next;
+      made += 1;
+      return { ok: true, handle: { socket: `/s/kfw-${made}` }, problem: null };
+    },
+    async close(handle) {
+      log.push(['close', handle.socket]);
+    },
+    async health(handle, place) {
+      log.push(['health', handle.socket, place.service]);
+      if (state.healthWait !== null) await state.healthWait;
+      if (state.answers !== undefined && state.answers.length > 0) return state.answers.shift();
+      return state.healthy;
+    },
+    stream(socket, place) {
+      return { socket, place };
+    },
+  };
+  const clusters = clusterForwards({
+    env: { KSPROXY_STATE_DIR: '/st' },
+    sessionDir: '/st/session',
+    cluster: (name) => (state.picked ? { target: { ...TARGET, name }, open: state.open } : null),
+    places: () => [ROUTE],
+    io,
+  });
+  return { clusters, state, log };
+}
+
+test('open: a cluster that is not picked or not open is said each time; then one proxy, its result kept', async () => {
+  const w = world({ picked: false });
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: notPicked('k8s-dev') });
+  w.state.picked = true;
+  w.state.open = false;
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: notOpen('k8s-dev') });
+  w.state.open = true;
+  const [a, b] = await Promise.all([w.clusters.open('k8s-dev'), w.clusters.open('k8s-dev')]);
+  assert.deepEqual(a, { ok: true });
+  assert.equal(a, b);
+  assert.deepEqual(w.log, [['open', 'k8s-dev', 1, { sessionDir: '/st/session', ownTunnel: false }]]);
+  assert.equal(w.clusters.socketFor('k8s-dev'), path.join('/st', 's', 'kfw-k8s-dev'));
+});
+
+test('open: a failure, and a first answer with a problem, are kept until openAgain; the problem closes the proxy', async () => {
+  const w = world();
+  w.state.next = { ok: false, error: 'the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log' };
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: 'the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log' });
+  w.state.next = { ok: true, handle: { socket: '/s/bad' }, problem: 'the login of the cluster was refused or failed' };
+  assert.equal((await w.clusters.open('k8s-dev')).ok, false, 'kept');
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: false, error: 'the forwards of k8s-dev: the login of the cluster was refused or failed' });
+  assert.deepEqual(w.log.at(-1), ['close', '/s/bad']);
+  w.state.next = null;
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: true });
+});
+
+test('connector: the address must be "to"; a stream needs a proxy that is open and well, else the cluster is down', async () => {
+  const w = world();
+  assert.throws(() => w.clusters.connector(ROUTE, 'other.billing.svc:6379'), { message: 'its address is not the one of portforward cache-k8s' });
+  const connect = w.clusters.connector(ROUTE, 'CACHE.billing.svc:6379');
+  assert.throws(connect, { message: clusterDown('k8s-dev') });
+  await w.clusters.open('k8s-dev');
+  assert.deepEqual(connect(), {
+    socket: '/s/kfw-1',
+    place: {
+      namespace: 'billing', service: 'cache', port: 6379,
+    },
+  });
+  const podRoute = { ...ROUTE, pod: 'cache-0' };
+  assert.deepEqual(w.clusters.connector(podRoute, ROUTE.expect)().place, {
+    namespace: 'billing', service: 'cache', pod: 'cache-0', port: 6379,
+  });
+  w.state.healthy = 'the kubectl proxy of the forwards does not answer';
+  assert.equal(await w.clusters.check('k8s-dev'), false);
+  assert.throws(connect, { message: clusterDown('k8s-dev') });
+  assert.equal(await w.clusters.answers('k8s-dev'), false);
+  w.state.healthy = null;
+  assert.equal(await w.clusters.answers('k8s-dev'), true);
+  assert.equal(await w.clusters.check('k8s-dev'), true);
+  assert.equal(connect().socket, '/s/kfw-1');
+});
+
+test('check and answers: false with no proxy; a check that a reopen overtook keeps what the reopen set', async () => {
+  const w = world();
+  assert.equal(await w.clusters.check('k8s-dev'), false);
+  assert.equal(await w.clusters.answers('k8s-dev'), false);
+  await w.clusters.open('k8s-dev');
+  let answer;
+  w.state.healthWait = new Promise((resolve) => {
+    answer = resolve;
+  });
+  w.state.healthy = 'the kubectl proxy of the forwards does not answer';
+  const checking = w.clusters.check('k8s-dev');
+  await w.clusters.closeCluster('k8s-dev');
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: true });
+  answer();
+  assert.equal(await checking, true);
+  assert.equal(w.clusters.connector(ROUTE, ROUTE.expect)().socket, '/s/kfw-2');
+});
+
+test('openAgain: a proxy that answers is kept; one that does not is closed and opened again; a stop or closeAll opens nothing', async () => {
+  const w = world();
+  await w.clusters.open('k8s-dev');
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: true });
+  assert.equal(w.log.filter(([what]) => what === 'open').length, 1);
+  w.state.healthy = 'gone';
+  const stop = new AbortController();
+  stop.abort();
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev', stop.signal), { ok: false, error: 'the forwards are closed' });
+  assert.deepEqual(w.log.at(-1), ['close', '/s/kfw-1']);
+  w.state.healthy = null;
+  // Two at once share one open.
+  const [a, b] = [w.clusters.openAgain('k8s-dev'), w.clusters.openAgain('k8s-dev')];
+  assert.equal(a, b);
+  assert.deepEqual(await a, { ok: true });
+  assert.equal(w.clusters.connector(ROUTE, ROUTE.expect)().socket, '/s/kfw-2');
+});
+
+test('closeCluster: ends the proxy and says the cluster is down until openAgain; false for a cluster with none', async () => {
+  const w = world();
+  assert.equal(await w.clusters.closeCluster('k8s-dev'), false);
+  await w.clusters.open('k8s-dev');
+  assert.equal(await w.clusters.closeCluster('k8s-dev'), true);
+  assert.deepEqual(w.log.at(-1), ['close', '/s/kfw-1']);
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: clusterDown('k8s-dev') });
+  assert.equal(await w.clusters.check('k8s-dev'), false);
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: true });
+});
+
+test('closeAll: waits for an open, closes every proxy, and nothing opens or connects after it', async () => {
+  const w = world();
+  let go;
+  w.state.wait = new Promise((resolve) => {
+    go = resolve;
+  });
+  const opening = w.clusters.open('k8s-dev');
+  const closing = w.clusters.closeAll();
+  go();
+  assert.deepEqual(await opening, { ok: false, error: 'the forwards are closed' });
+  await closing;
+  assert.deepEqual(w.log.at(-1), ['close', '/s/kfw-1']);
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: 'the forwards are closed' });
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: false, error: 'the forwards are closed' });
+  assert.equal(await w.clusters.check('k8s-dev'), false);
+  assert.throws(w.clusters.connector(ROUTE, ROUTE.expect), { message: clusterDown('k8s-dev') });
+  // An openAgain whose health check ends after closeAll keeps nothing.
+  const late = world();
+  await late.clusters.open('k8s-dev');
+  let answer;
+  late.state.healthWait = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const health = late.clusters.openAgain('k8s-dev');
+  const shutting = late.clusters.closeAll();
+  answer();
+  assert.deepEqual(await health, { ok: false, error: 'the forwards are closed' });
+  await shutting;
+});
+
+test('routeMasters: a host of a cluster goes to the forwards, every other to the ssh connections; closeAll closes both', async () => {
+  const calls = [];
+  const side = (who) => new Proxy({}, {
+    get: (_, method) => (...args) => {
+      calls.push([who, method, ...args.filter((a) => typeof a === 'string')]);
+      return method === 'closeCluster' ? true : `${who}:${method}`;
+    },
+  });
+  const m = routeMasters(side('ssh'), side('kube'));
+  const kube = clusterHost('k8s-dev');
+  assert.equal(m.socketFor(kube), 'kube:socketFor');
+  assert.equal(m.socketFor('bastion1'), 'ssh:socketFor');
+  assert.equal(m.open(kube, {}), 'kube:open');
+  assert.equal(m.open('bastion1', {}), 'ssh:open');
+  assert.equal(m.openAgain(kube, undefined, undefined), 'kube:openAgain');
+  assert.equal(m.openAgain('bastion1', {}, undefined), 'ssh:openAgain');
+  assert.equal(m.check(kube), 'kube:check');
+  assert.equal(m.check('bastion1'), 'ssh:check');
+  assert.equal(m.answers(kube), 'kube:answers');
+  assert.equal(m.answers('bastion1'), 'ssh:answers');
+  assert.equal(m.connector(ROUTE, 'x'), 'kube:connector');
+  assert.equal(m.connector({ host: 'bastion1' }, 'x'), 'ssh:connector');
+  assert.equal(m.runner({ host: 'bastion1' }), 'ssh:runner');
+  assert.equal(m.closeCluster('k8s-dev'), true);
+  assert.equal(m.closeForwards(), 'kube:closeAll');
+  await m.closeAll();
+  assert.deepEqual(calls.slice(-2), [['kube', 'closeAll'], ['ssh', 'closeAll']]);
+  assert.deepEqual(calls.filter(([, method]) => method === 'open'), [['kube', 'open', 'k8s-dev'], ['ssh', 'open', 'bastion1']]);
+});
+
+test('the texts of a route through a cluster, its places, and the warning of a cluster on which an agent may move it', () => {
+  assert.equal(clusterGoneText(clusterHost('k8s-dev')), 'its cluster k8s-dev is down: run ksproxy reconnect k8s-dev');
+  assert.equal(clusterGoneText('bastion1'), null);
+  assert.equal(clusterRouteText(ROUTE), 'through the cluster k8s-dev');
+  assert.equal(clusterRouteText({ host: 'bastion1', jumps: [] }), null);
+  const routes = new Map([['redis:a', ROUTE], ['redis:b', { host: 'bastion1', jumps: [] }], ['redis:c', { ...ROUTE, kubernetes: 'k8s-prod' }]]);
+  assert.deepEqual(placesThrough(routes, 'k8s-dev'), [ROUTE]);
+  const inventory = (allow, extra = {}) => ({ kubernetes: [{ name: 'k8s-dev', allow, ...extra }] });
+  assert.equal(movedWarning(inventory(['get pods'], {}), undefined), null);
+  assert.equal(movedWarning(inventory(['get pods']), { host: 'bastion1', jumps: [] }), null);
+  assert.equal(movedWarning(inventory(['get pods', 'logs *', ' describe svc']), ROUTE), null);
+  const text = 'the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password';
+  assert.equal(movedWarning(inventory(['get pods', 'delete pod *']), ROUTE), text);
+  assert.equal(movedWarning(inventory(['regex(^get .*)']), ROUTE), text);
+  assert.equal(movedWarning(inventory('any'), ROUTE), text);
+  assert.equal(movedWarning(inventory(['get pods'], { review: { reviewer: 'r1' } }), ROUTE), text);
+});
+
+test('forwardsAgain: the result of a reconnect of a cluster, and a WARN when its forwards did not open again', () => {
+  const earlier = [];
+  assert.equal(forwardsAgain(earlier, 'UP', { ok: true }), 'UP');
+  assert.equal(forwardsAgain(earlier, 'UP', { ok: false, error: 'the forwards of k8s-dev: x' }), 'WARN the forwards of k8s-dev: x');
+  assert.deepEqual(earlier, []);
+  assert.equal(forwardsAgain(earlier, 'WARN first', { ok: false, error: 'second' }), 'WARN second');
+  assert.deepEqual(earlier, ['first']);
+});
+
+test('openAgain that keeps a proxy that answers wins over a check that began before it', async () => {
+  const w = world();
+  await w.clusters.open('k8s-dev');
+  let late;
+  // The first answer, of the check, comes last and is bad; the second, of the openAgain, is good at once.
+  w.state.answers = [new Promise((resolve) => {
+    late = resolve;
+  }), null];
+  const checking = w.clusters.check('k8s-dev');
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: true });
+  late('the kubectl proxy of the forwards does not answer');
+  assert.equal(await checking, true);
+  assert.equal(w.clusters.connector(ROUTE, ROUTE.expect)().socket, '/s/kfw-1');
+});

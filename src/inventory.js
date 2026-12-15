@@ -165,14 +165,17 @@ function checkSharedRoute(route, where, seen) {
 
 // The frozen route that tunnelRoute gives: host and jumps, and identityFile and options only when they are given. For
 // a target that uses a portforward entry, forward, the name of the entry, and expect, its "to", which the connector
-// compares with the address of the target.
+// compares with the address of the target; through a cluster also its place: kubernetes, namespace, service, pod and
+// port.
 function frozenRoute(route, forward = null) {
+  const { cluster = null } = forward ?? {};
   return Object.freeze({
     host: route.host,
     jumps: Object.freeze([...route.jumps]),
     ...(route.identityFile === undefined ? {} : { identityFile: route.identityFile }),
     ...(route.options === undefined ? {} : { options: Object.freeze([...route.options]) }),
     ...(forward === null ? {} : { forward: forward.name, expect: forward.to }),
+    ...cluster,
   });
 }
 
@@ -202,7 +205,7 @@ export function validateInventory(raw) {
   // "portforward:NAME", for its key files and the same-server rule.
   const forwards = checkForwards(raw[FORWARD_KEY], { seenNames, seenPorts: ctx.seenPorts, clusters: clusterNames(raw) });
   for (const forward of forwards.values()) {
-    if (forward.route === null) continue;
+    if (forward.cluster !== null) continue;
     checkSharedRoute(forward.route, `${FORWARD_KEY} "${forward.name}"`, shared);
     routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route));
   }
@@ -229,7 +232,7 @@ export function validateInventory(raw) {
         // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
         const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
         if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
-        checkSharedRoute(route, where, shared);
+        if (forward === null || forward.cluster === null) checkSharedRoute(route, where, shared);
         routes.set(`${kind.key}:${target.name}`, frozenRoute(route, forward));
       }
       return target;

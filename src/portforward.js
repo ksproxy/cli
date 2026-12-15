@@ -16,6 +16,9 @@ const ADDRESS_KINDS = ['postgres', 'mysql', 'redis'];
 
 const NEEDS_TUNNEL = 'tunnel: needed: {"kubernetes": NAME}, or "host" with optional "jumps", "identityFile" and "options"';
 const KUBE_ALONE = 'tunnel: "kubernetes" stands alone: the route to the cluster is in the tunnel of its kubernetes target';
+// The host of the route through a cluster: no ssh host has a ":" (HOST_RE), so none is ever taken for one.
+export const CLUSTER_HOST = 'kubernetes:';
+export const clusterHost = (name) => `${CLUSTER_HOST}${name}`;
 export const BAD_CLUSTER_TO = 'through a cluster it must be SERVICE.NAMESPACE.svc:PORT or POD.SERVICE.NAMESPACE.svc:PORT';
 
 // A part of a name in a cluster (an RFC 1123 label): small letters, digits and "-", not at either end, at most 63. So
@@ -44,7 +47,8 @@ export function clusterTo(to) {
 
 // One entry, after checkCommon: { name, description, to, localPort, cluster, route }. cluster is the name of the
 // kubernetes target and its place ({ kubernetes, namespace, service, pod?, port }), or null; route is the ssh route that
-// checkTunnel gives, or null. clusters holds the names of the kubernetes targets of the file.
+// checkTunnel gives or, through a cluster, the place with the host clusterHost(NAME) and no jumps. clusters holds the
+// names of the kubernetes targets of the file.
 function checkEntry(entry, where, { clusters, seenPorts }) {
   checkKeys(entry, FORWARD_KEYS, where);
   const { tunnel } = entry;
@@ -65,6 +69,7 @@ function checkEntry(entry, where, { clusters, seenPorts }) {
     } catch (err) {
       throw new InventoryError(`${where}: to: ${err.message}`);
     }
+    route = { host: clusterHost(tunnel.kubernetes), jumps: [], ...cluster };
   } else {
     route = checkTunnel(tunnel, where);
     try {
@@ -113,9 +118,6 @@ export function takeForward(kind, entry, where, forwards) {
   }
   const forward = forwards.get(portforward);
   if (forward === undefined) throw new InventoryError(`${where}: portforward: there is no portforward "${portforward}" in this file`);
-  if (forward.cluster !== null) {
-    throw new InventoryError(`${where}: portforward ${portforward} goes through a cluster, which a target cannot use yet`);
-  }
   if (!ADDRESS_KINDS.includes(kind.key)) return { own, forward };
   if (own.host !== undefined || own.port !== undefined) {
     throw new InventoryError(`${where}: host and port come from portforward ${portforward}; leave them out`);

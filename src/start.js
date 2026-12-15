@@ -12,6 +12,10 @@ import {
   InventoryError, credentialVariables, loadInventory, tunnelRoute,
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
+import {
+  clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, placesThrough, routeMasters,
+} from './kinds/kubernetes/routes.js';
+import { clusterHost } from './portforward.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { OPENING_MS, openingNotice } from './opening-line.js';
 import { clip } from './text.js';
@@ -462,7 +466,7 @@ const ADDRESS_FAILED = 'the address of the service could not be found';
 // runs start again. The text names the first server, host, and the target of its line, name, for the reconnect.
 const TUNNEL_GONE = 'tunnel gone';
 export function tunnelGoneText(host, name) {
-  return `the shared connection to ${host} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+  return clusterGoneText(host) ?? `the shared connection to ${host} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
 }
 export const NO_CERTIFICATE_WHY = 'the servers on the route can read and change the traffic: this target does not check the certificate of the service';
 
@@ -499,6 +503,8 @@ export async function openFirstServers(routes, masters, stopped) {
 
 // What the OPENING line adds for a route: the first server, and the number of jumps when there are some.
 export function routeText(route) {
+  const through = clusterRouteText(route);
+  if (through !== null) return through;
   const count = route.jumps.length;
   if (count === 0) return `through ${route.host}`;
   return `through ${route.host}, then ${count} ${count === 1 ? 'jump' : 'jumps'}`;
@@ -677,7 +683,7 @@ export async function openTunnel(kind, t, secrets, {
   route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
 }) {
   const first = await masters.open(route.host, route);
-  if (!first.ok) return { skipped: first.error, firstServer: route.host };
+  if (!first.ok) return { skipped: first.error, ...(route.kubernetes === undefined ? { firstServer: route.host } : {}) };
   const watch = { seen: null };
   const control = {
     host: route.host, down: false, closed: false, check: () => masters.check(route.host),
@@ -718,7 +724,7 @@ export async function openTunnel(kind, t, secrets, {
   // No reason from the route: its streams may still have ended because the shared connection stopped answering, which
   // one check of that connection tells, so that the service is not blamed for a failure of the route. The check only
   // asks (answers): its answer is not kept, so the targets after this one are not refused for it.
-  if (reason === null && !signal.aborted && !(await masters.answers(route.host))) reason = `the shared connection to ${route.host} does not answer`;
+  if (reason === null && !signal.aborted && !(await masters.answers(route.host))) reason = clusterGoneText(route.host) ?? `the shared connection to ${route.host} does not answer`;
   await control.close();
   // A stop during the wait for the reason: nothing more is said.
   if (signal.aborted) return { late: true };
@@ -809,7 +815,11 @@ export async function openTarget(kind, t, {
   // An open that may start an ssh that can ask its own question: the line at once, before that ssh starts.
   if (route !== undefined || kind.sshMayAsk?.(t) === true) await notice.now();
   // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
-  if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) line('target_warn', NO_CERTIFICATE_WHY);
+  if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) {
+    line('target_warn', NO_CERTIFICATE_WHY);
+    // A route through a cluster on which an agent may move the service: moved, the text of movedWarning.
+    if (typeof route.moved === 'string') line('target_warn', route.moved);
+  }
   const blocked = portProblem(kind, t, ports);
   if (blocked !== null) {
     line('target_skipped', blocked);
@@ -1185,8 +1195,9 @@ export async function start(options, startEnv = process.env, host = {}) {
         }
       }
       if (reviewStart) await bounded(reviewStart.then((server) => server.close()), 2000);
-      // Each target's kind, then its tunnel; then the shared connections, after their opens ended, before the
-      // socket folder is emptied.
+      // The proxies of the forwards first, so that no stream outlives the cluster it goes through; then each target's
+      // kind, then its tunnel; then the shared connections, after their opens ended, before the socket folder is emptied.
+      if (masters !== null) await masters.closeForwards();
       await Promise.all(slots.filter((slot) => slot.state === 'open' && (slot.kind.close !== undefined || slot.opened.tunnel !== undefined))
         .map((slot) => closeOne(slot.kind, slot.opened)));
       if (masters !== null) await masters.closeAll();
@@ -1551,7 +1562,16 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     // The routes of the service tunnels, and the sockets of their shared connections, checked before anything opens.
     const routes = routesOf(inventory, selection);
-    masters = sharedMasters(env);
+    // The routes through a cluster go to the proxy of its forwards, while that kubernetes target is open.
+    masters = routeMasters(sharedMasters(env), clusterForwards({
+      env,
+      sessionDir,
+      places: (name) => placesThrough(routes, name),
+      cluster: (name) => {
+        const slot = slots.find((one) => one.kind.key === 'kubernetes' && one.target.name === name);
+        return slot === undefined ? null : { target: slot.target, open: slot.state === 'open' };
+      },
+    }));
     try {
       checkRouteSockets(routes, masters);
     } catch (err) {
@@ -1593,7 +1613,9 @@ export async function start(options, startEnv = process.env, host = {}) {
       const refusal = refusalFor(kind, t);
       const signal = signals.signal();
       return {
-        tunnel: slot.route === undefined ? undefined : { route: slot.route, masters, stepMs: limits.tunnelStepMs },
+        tunnel: slot.route === undefined ? undefined : {
+          route: slot.route, masters, stepMs: limits.tunnelStepMs, moved: movedWarning(inventory, slot.route),
+        },
         lookup,
         ports,
         context: {
@@ -2182,6 +2204,8 @@ export async function start(options, startEnv = process.env, host = {}) {
           writeSessionFiles({ kinds: [] });
           if (calling !== undefined) await endCalls(calling);
           unended = undefined;
+          // A cluster ends the proxy of its forwards first, and opens it again once it is open again.
+          const forwarded = kind.key === 'kubernetes' && await masters.closeCluster(t.name);
           await closeHeld(kind, hold);
           if (stopping) {
             // A stop came while the calls or the close were awaited: nothing is opened, and nothing stays open.
@@ -2189,6 +2213,7 @@ export async function start(options, startEnv = process.env, host = {}) {
             said = `SKIPPED ${STOPPED_WHY}`;
           } else {
             said = await openAgain(slot, hold, send);
+            if (forwarded && slot.state === 'open') said = forwardsAgain(slot.earlier, said, await masters.openAgain(clusterHost(t.name), undefined, slot.signal));
             writeSessionFiles({ kinds: [kind] });
           }
         } catch {

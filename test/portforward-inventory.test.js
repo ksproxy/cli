@@ -150,8 +150,6 @@ test('every refusal of the field in a target, with its exact text', () => {
       name: 'crm', portforward: 'f', database: 'crm', user: 'u', passwordEnv: 'CRM_PASSWORD', tls: 'verify', allow: ['select 1'],
     }],
   }), /^mysql "crm": tunnel: "tls": "verify" cannot be used through a tunnel/);
-  // An entry through a cluster is checked, but no target may use one yet.
-  assert.equal(refused({ kubernetes: [KUBE], portforward: [KUBE_FWD], postgres: [{ ...PG, portforward: 'billing-k8s' }] }), 'postgres "billing-db": portforward billing-k8s goes through a cluster, which a target cannot use yet');
 });
 
 test('every refusal of the section and of an entry, with its exact text', () => {
@@ -178,6 +176,31 @@ test('every refusal of the section and of an entry, with its exact text', () => 
   }
   assert.equal(one({ ...SSH_FWD, localPort: 8011 }), 'kubernetes "k8s-dev": proxyPort: port 8011 is already used elsewhere in the inventory');
   assert.equal(refused({ portforward: [{ ...SSH_FWD, localPort: 3000 }, { ...SSH_FWD, name: 'f2', localPort: 3000 }] }), 'portforward "f2": localPort: port 3000 is already used elsewhere in the inventory');
+});
+
+test('a target through a cluster: host and port from "to", and a route with the place of the entry, which no other route shares', () => {
+  const pod = { ...KUBE_FWD, name: 'pod-k8s', to: 'postgres-0.postgres.billing.svc.cluster.local:5432' };
+  const inventory = validateInventory({
+    kubernetes: [KUBE],
+    portforward: [KUBE_FWD, pod],
+    postgres: [{ ...PG, portforward: 'billing-k8s' }, { ...PG, name: 'billing-pod', portforward: 'pod-k8s' }],
+  });
+  assert.equal(inventory.postgres[0].host, 'postgres.billing.svc');
+  assert.equal(inventory.postgres[0].port, 5432);
+  const route = tunnelRoute(inventory, 'postgres', 'billing-db');
+  assert.ok(Object.isFrozen(route));
+  assert.deepEqual({ ...route, jumps: [...route.jumps] }, {
+    host: 'kubernetes:k8s-dev',
+    jumps: [],
+    forward: 'billing-k8s',
+    expect: 'postgres.billing.svc:5432',
+    kubernetes: 'k8s-dev',
+    namespace: 'billing',
+    service: 'postgres',
+    port: 5432,
+  });
+  assert.equal(tunnelRoute(inventory, 'postgres', 'billing-pod').pod, 'postgres-0');
+  assert.deepEqual(routeKeyFiles(inventory), []);
 });
 
 test('"to" through a cluster: a service or a pod by the name it has in the cluster, and every refusal', () => {

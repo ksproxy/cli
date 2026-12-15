@@ -1,0 +1,224 @@
+import { isRegexRule } from '../../allowlist.js';
+import { socketPath } from '../../paths.js';
+import { CLUSTER_HOST } from '../../portforward.js';
+import { READ_VERBS } from './cluster.js';
+import { podStream } from '../engines/pod-stream.js';
+import { closeForwardProxy, forwardHealth, openForwardProxy } from './forward.js';
+
+// The routes through a cluster: a target whose portforward entry names a kubernetes target reaches its service over a
+// pod stream, through the second kubectl proxy of that cluster (src/kinds/kubernetes/forward.js). clusterForwards keeps
+// that proxy, one per cluster, as sharedMasters keeps the ssh connections, and routeMasters puts both behind the one
+// set of calls that start and doctor make, by the host of a route.
+
+const isCluster = (host) => host.startsWith(CLUSTER_HOST);
+const nameOf = (host) => host.slice(CLUSTER_HOST.length);
+
+export const notPicked = (name) => `its cluster ${name} is not picked`;
+export const notOpen = (name) => `its cluster ${name} is not open`;
+export const clusterDown = (name) => `its cluster ${name} is down: run ksproxy reconnect ${name}`;
+const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
+
+// The proxies of the forwards of one start (or one doctor run), one per cluster:
+//   cluster(name): null when the kubernetes target is not in the selection, else { target, open }: open is true while
+//     its own proxy is open.
+//   places(name): the places of the routes through it, for its --accept-paths.
+//   ownTunnel: for ksproxy doctor, the proxy opens the ssh tunnel of its cluster itself (openForwardProxy).
+//   io: the open, close, health and stream of src/kinds/kubernetes/forward.js and pod-stream.js; a test gives its own.
+// open(name) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to every
+// later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the error.
+// A cluster that is not picked or not open is said at each call, and nothing is kept for it.
+// openAgain(name, signal) keeps a proxy that answers well, else closes it and opens a new one; two calls at once share
+// one. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
+// whether there was one to open again; its targets are down until an openAgain. check(name) asks the proxy (forwardHealth) and keeps the answer: connect throws while
+// it failed; answers(name) only asks. closeAll() closes them all and opens nothing more.
+export function clusterForwards({
+  env, sessionDir, cluster, places, ownTunnel = false, io = {
+    open: openForwardProxy, close: (handle) => closeForwardProxy(handle, {}, env), health: forwardHealth, stream: podStream,
+  },
+}) {
+  const proxies = new Map();
+  let shut = false;
+
+  const entryOf = (name) => {
+    if (!proxies.has(name)) {
+      proxies.set(name, {
+        opening: null, busy: false, handle: null, ok: false, round: 0,
+      });
+    }
+    return proxies.get(name);
+  };
+
+  // The cluster of name when it can take a proxy now, or the result that says why not.
+  const reach = (name) => {
+    if (shut) return { result: CLOSED };
+    const found = cluster(name);
+    if (found === null) return { result: { ok: false, error: notPicked(name) } };
+    if (!found.open) return { result: { ok: false, error: notOpen(name) } };
+    return { found, proxy: entryOf(name) };
+  };
+
+  const opened = async (name, proxy, found) => {
+    const r = await io.open(found.target, places(name), { sessionDir, ownTunnel }, env);
+    proxy.round += 1;
+    if (!r.ok) return { ok: false, error: `the forwards of ${name}: ${r.error}` };
+    if (r.problem !== null) {
+      await io.close(r.handle);
+      return { ok: false, error: `the forwards of ${name}: ${r.problem}` };
+    }
+    if (shut) {
+      await io.close(r.handle);
+      return CLOSED;
+    }
+    proxy.handle = r.handle;
+    proxy.ok = true;
+    return { ok: true };
+  };
+
+  // Ends the proxy of an entry, if it has one; its streams end with it.
+  const ended = async (proxy) => {
+    const { handle } = proxy;
+    Object.assign(proxy, { handle: null, ok: false });
+    proxy.round += 1;
+    if (handle !== null) await io.close(handle);
+  };
+
+  const begin = (proxy, work) => {
+    proxy.busy = true;
+    proxy.opening = work().finally(() => {
+      proxy.busy = false;
+    });
+    return proxy.opening;
+  };
+
+  // The answer of the proxy of name, or false when it has none; and its entry, its handle and its round before it.
+  const asked = async (name) => {
+    const proxy = proxies.get(name);
+    if (shut || proxy === undefined || proxy.handle === null) return { proxy: null, ok: false };
+    const { round } = proxy;
+    const ok = (await io.health(proxy.handle, places(name)[0])) === null;
+    return { proxy, round, ok };
+  };
+
+  return {
+    socketFor(name) {
+      return socketPath('kfw', name, env);
+    },
+    open(name) {
+      const { found, proxy, result } = reach(name);
+      if (result !== undefined) return Promise.resolve(result);
+      if (proxy.opening === null) begin(proxy, () => opened(name, proxy, found));
+      return proxy.opening;
+    },
+    openAgain(name, signal) {
+      const { found, proxy, result } = reach(name);
+      if (result !== undefined) return Promise.resolve(result);
+      if (proxy.busy) return proxy.opening;
+      return begin(proxy, async () => {
+        if (proxy.handle !== null && (await io.health(proxy.handle, places(name)[0])) === null) {
+          proxy.ok = !shut;
+          proxy.round += 1;
+          return shut ? CLOSED : { ok: true };
+        }
+        await ended(proxy);
+        if (shut || signal?.aborted) return CLOSED;
+        return opened(name, proxy, found);
+      });
+    },
+    async closeCluster(name) {
+      const proxy = proxies.get(name);
+      if (proxy === undefined) return false;
+      await proxy.opening;
+      await ended(proxy);
+      proxy.opening = Promise.resolve({ ok: false, error: clusterDown(name) });
+      return true;
+    },
+    connector({
+      kubernetes: name, namespace, service, pod, port, expect, forward,
+    }, to) {
+      if (to.toLowerCase() !== expect.toLowerCase()) throw new Error(`its address is not the one of portforward ${forward}`);
+      const place = {
+        namespace, service, ...(pod === undefined ? {} : { pod }), port,
+      };
+      return () => {
+        const proxy = proxies.get(name);
+        if (shut || proxy === undefined || !proxy.ok) throw new Error(clusterDown(name));
+        return io.stream(proxy.handle.socket, place);
+      };
+    },
+    async check(name) {
+      const { proxy, round, ok } = await asked(name);
+      if (proxy === null) return false;
+      if (proxy.round === round) proxy.ok = ok && !shut;
+      return proxy.ok;
+    },
+    async answers(name) {
+      return (await asked(name)).ok;
+    },
+    async closeAll() {
+      shut = true;
+      for (const proxy of proxies.values()) {
+        await proxy.opening;
+        await ended(proxy);
+      }
+    },
+  };
+}
+
+// The calls of sharedMasters for the routes of a start or a doctor run: those to a host of clusterHost go to clusters,
+// every other to masters. closeForwards closes the proxies of the forwards alone, which start does before it closes
+// its targets, a cluster among them; closeAll closes them too, then the ssh connections, on which a cluster may depend.
+export function routeMasters(masters, clusters) {
+  const by = (host, cluster, ssh) => (isCluster(host) ? cluster(nameOf(host)) : ssh(host));
+  return {
+    socketFor: (host) => by(host, clusters.socketFor, masters.socketFor),
+    open: (host, setting) => by(host, clusters.open, (h) => masters.open(h, setting)),
+    openAgain: (host, setting, signal) => by(host, (n) => clusters.openAgain(n, signal), (h) => masters.openAgain(h, setting, signal)),
+    check: (host) => by(host, clusters.check, masters.check),
+    answers: (host) => by(host, clusters.answers, masters.answers),
+    connector: (route, to) => (isCluster(route.host) ? clusters.connector(route, to) : masters.connector(route, to)),
+    runner: (route) => masters.runner(route),
+    closeCluster: (name) => clusters.closeCluster(name),
+    closeForwards: () => clusters.closeAll(),
+    async closeAll() {
+      await clusters.closeAll();
+      await masters.closeAll();
+    },
+  };
+}
+
+// The result of a reconnect of a cluster once the proxy of its forwards was opened again (again): said as it was, or,
+// when that failed, a WARN with its reason; an earlier WARN text goes to earlier, which the command gets first.
+export function forwardsAgain(earlier, said, again) {
+  if (again.ok) return said;
+  if (said.startsWith('WARN ')) earlier.push(said.slice('WARN '.length));
+  return `WARN ${again.error}`;
+}
+
+// The places of the routes through the cluster name, among routes (a Map of "KIND:NAME" to the route).
+export function placesThrough(routes, name) {
+  return [...routes.values()].filter((route) => route.kubernetes === name);
+}
+
+// Whether the shared connection of a host is a cluster's, and its text when it is down: the one of the cluster, or null
+// for the host of an ssh connection.
+export function clusterGoneText(host) {
+  return isCluster(host) ? clusterDown(nameOf(host)) : null;
+}
+
+// What the OPENING line says of a route through a cluster, or null for another route.
+export function clusterRouteText(route) {
+  return route.kubernetes === undefined ? null : `through the cluster ${route.kubernetes}`;
+}
+
+// The warning of a target whose route goes through a cluster on which an agent may do more than read: a rule whose verb
+// is not one of READ_VERBS, a regex rule, allow "any", or a reviewer, as the plan asks (a reviewer of a cluster is
+// asked only about reading verbs today, but that may change). Such an agent may change
+// the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. The
+// caller shows it only for a target that does not check the certificate of its service. Null when there is none.
+export function movedWarning(inventory, route) {
+  if (route?.kubernetes === undefined) return null;
+  const cluster = inventory.kubernetes.find((k) => k.name === route.kubernetes);
+  const reads = Array.isArray(cluster.allow) && cluster.allow.every((rule) => !isRegexRule(rule) && READ_VERBS.has(rule.trim().split(/\s+/)[0]));
+  if (reads && !cluster.review) return null;
+  return `the rules of ${cluster.name} let an agent move the service of portforward ${route.forward} to a pod of its own, which then gets the password`;
+}
