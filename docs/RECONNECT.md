@@ -14,6 +14,7 @@ ksproxy reconnect [--project NAME] TARGET
 - [What it prints, and the exit code](#what-it-prints-and-the-exit-code)
 - [What `start` does](#what-start-does)
 - [Where the credential comes from](#where-the-credential-comes-from)
+- [A target through a cluster](#a-target-through-a-cluster)
 - [What the agent sees](#what-the-agent-sees)
 - [What it never does](#what-it-never-does)
 
@@ -143,6 +144,17 @@ mcp cloudflare UP
   - When, during a login, you reconnect another target that needs the passphrase of the store, its command prints `waiting for the passphrase of the store in the terminal of start` at once, but `start` asks for the passphrase only once the login ended. Until then the terminal of `start` shows the question for the address the browser ended on: a passphrase typed there goes into that question, is never shown, and is answered `that address is not the answer of this login`, after which the question is asked again.
   - Ctrl-C at the question for the address the browser ended on ends only that question: the login still waits for the browser and keeps the terminal, so the other reconnects still wait.
   - So finish the login in the browser first, then the next one. Or wait: each login ends at the latest when its wait of 5 minutes runs out.
+
+## A target through a cluster
+
+A service target can reach its service through a cluster, with a `portforward` entry whose `tunnel` is `{ "kubernetes": "k8s-dev" }` (see [The portforward section](TUNNELS.md#the-portforward-section)). `start` then runs a second `kubectl proxy` for the cluster. Every health round asks it. When the proxy is gone, or the login has ended, each target through it is `DOWN`:
+
+```text
+its cluster k8s-dev is down: run ksproxy reconnect k8s-dev
+```
+
+- **`ksproxy reconnect k8s-dev`** (the cluster) first ends the second proxy, so its streams end. It then reconnects the cluster, as [kubernetes.md](kinds/kubernetes.md#at-a-reconnect) says, and opens the second proxy again. Each target through it comes back `UP` at its next health check.
+- **`ksproxy reconnect billing-db`** (one target) opens the second proxy again when it does not answer.
 
 ## What the agent sees
 

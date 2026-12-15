@@ -14,6 +14,7 @@
 - [What the encrypted store changes](#what-the-encrypted-store-changes)
 - [What one MCP entry for every project changes](#what-one-mcp-entry-for-every-project-changes)
 - [What the interactive mode changes](#what-the-interactive-mode-changes)
+- [What a portforward through a cluster changes](#what-a-portforward-through-a-cluster-changes)
 - [What is not in scope](#what-is-not-in-scope)
 - [Hardening the agent](#hardening-the-agent)
 
@@ -162,6 +163,17 @@ ksproxy can remember a secret in a private encrypted store, the folder `vault` i
 - **The check for a terminal is no wall.** A program can make a terminal, so an agent with a shell of the user who runs ksproxy could open the screen, as it could run the commands. As [Hardening the agent](#hardening-the-agent) says, the agent must not have a shell of the user who runs ksproxy.
 - **All text an agent wrote is shown cleaned.** Names, commands, reasons and `session.json` can hold what an agent wrote. No text can move the cursor, colour a cell or write over the next row.
 - **Extra CA files:** in the screen one process runs every project, so once a later project adds its extra CA files, every TLS connection of the process trusts them, also those of projects that started earlier. Start such projects with `ksproxy start` if that matters to you. See [Trust and extra CA files](docs/INTERACTIVE.md#trust-and-extra-ca-files).
+
+## What a portforward through a cluster changes
+
+A service target can reach its service through a Kubernetes cluster, with a `portforward` entry whose `tunnel` is `{ "kubernetes": "NAME" }` (see [docs/TUNNELS.md](docs/TUNNELS.md#the-portforward-section)):
+
+- **A moved service can give the password to a pod of the agent.** The traffic goes to the pod that the service names. An agent that may change the service can point it at a pod of its own, and that pod then gets what the client sends, the password too. `ksproxy start` warns for a target through a cluster that does not check the certificate of its service, when the rules of the cluster let an agent do more than read (a verb that is not one of `get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events` and `cluster-info`, any `regex(...)` rule, or `"allow": "any"`) or the cluster has a reviewer: `the rules of k8s-dev let an agent move the service of portforward NAME to a pod of its own, which then gets the password`. Check the certificate of the service (`"tls": "verify"` for postgres, `tls` for redis, an `https` URL for http, elasticsearch and rabbitmq; a mysql target never silences it), or give the cluster only read rules. `ksproxy check` of such a target gives the same warning. Read rules bind only an agent without a shell: an agent with a shell can send any call to the API server through the kubectl proxy of its own cluster target, so with such an agent only the certificate check keeps the password from a moved service.
+- **Who can read the traffic.** The traffic passes the API server and the kubelet, so a target that does not check the certificate gets the `NO_CERTIFICATE` warning, as a target behind a server does. TLS stays your choice. With an ssh route, every server on it can read and change the traffic, as [docs/TUNNELS.md](docs/TUNNELS.md#who-can-read-the-traffic) says.
+- **The second proxy is narrow.** The streams go through a second `kubectl proxy`, which is not the proxy of the agent. It listens on a socket file in the private socket folder of the session, not on a port, and it runs with `KUBERC` off. Its `--accept-paths` let through only, for a service entry, a GET of the service, the list of the pods of its namespace and the port-forward of a pod of that namespace, and, for a pod entry, a GET of that pod and its port-forward (no pod list). `POST`, `PUT`, `PATCH` and `DELETE` are refused. The agent never reaches it, its own proxy is unchanged, and `port-forward` stays refused for the agent. A process that runs as the same user is outside what ksproxy protects against (see "What is not in scope").
+- **The login of the cluster can do more than the route needs.** The second proxy limits the paths, not the login. The rights of the kubeconfig stay the boundary: give it the role in [docs/kinds/kubernetes.md](docs/kinds/kubernetes.md#the-role-that-the-forwards-need) and nothing wider than you accept.
+- **An open stream outlives the token.** A stream that is open keeps working after the token of the login ends. New streams then fail.
+- **The agent learns nothing of the route.** The table of `start` does not show the `to` of an entry or the host, port, user, database or URL of a target. `list_targets` and the session files show what a target with that host and port would show (for postgres and mysql the host, port, database and user, for http the `baseUrl`; for postgres, mysql and redis the host and port come from `to`). The route itself is never shown: not the ssh host, the jumps, the identity file or the options, and, through a cluster, nothing of the place beyond what the target shows. The reasons of a failed route are fixed texts, never the text of the cluster.
 
 ## What is not in scope
 
