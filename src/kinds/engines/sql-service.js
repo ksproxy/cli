@@ -24,8 +24,12 @@ const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 const MAX_HOST = 253;
 const DB_NAME = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,62}$/;
 const TLS_MODES = ['verify', 'require', 'prefer'];
-// The time limit of the TLS check when a target opens; a check that ends at it opens the target, as before.
+// The time limit of the question at open (the version, and the TLS check); one that ends at it opens the target.
 const TLS_CHECK_MS = 5000;
+// The question at open: every server here answers it, with its name in the text.
+const VERSION_QUERY = 'select version()';
+// The warning for a read-only target on a server that takes the read-only setting and writes all the same.
+export const NOT_HELD = 'this server does not hold read-only: use an account that may only read';
 // What the clients print when TLS fails: libpq older than 16 reads PGSSLROOTCERT=system as a file name; psql, the
 // MariaDB client and the MySQL client each say the server does not support TLS; every check of a certificate names it.
 const OLD_LIBPQ = /root certificate file "system" does not exist/;
@@ -148,25 +152,37 @@ export function tlsFailure(text, target, caBundle = null) {
   return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle) };
 }
 
-// The TLS check when a target opens: select 1 through the client and the settings of a call, with the bundle caBundle
-// or null. Gives what tlsFailure gives for a failure; any answer, any other failure, the time limit and a stop give
-// null: the text of a client that ran into the time limit or was stopped is never read.
-async function tlsCheck(spec, target, program, {
+// The question at open, asked once for every tls mode: select version() through the client and the settings of a
+// call (probe: true, so that psql reads the answer without a cursor), with the bundle caBundle or null. It is the TLS
+// check of verify and require too. Gives { failure, server }: failure is what tlsFailure gives for a failed check, else
+// null; server is what spec.serverOf reads in the answer, or undefined. A failure that is not about TLS, a client that
+// could not run at all (its folder cannot be made), the time limit and a stop give neither, so the target opens as before: the text of a client that ran into the time limit or was
+// stopped is never read.
+async function askServer(spec, target, program, {
   env, secrets, signal, tunnel, caBundle,
 }) {
   const {
     fixedArgs, words, childEnv, folderPaths,
-  } = spec.invocation(target, 'select 1', {
-    password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle,
+  } = spec.invocation(target, VERSION_QUERY, {
+    password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true,
   });
-  const result = await runClient({
-    program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
-  });
-  return result.exitCode === 0 || result.timedOut ? null : tlsFailure(result.stderr, target, caBundle);
+  let result;
+  try {
+    result = await runClient({
+      program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
+    });
+  } catch {
+    return { failure: null, server: undefined };
+  }
+  if (result.timedOut) return { failure: null, server: undefined };
+  if (result.exitCode === 0) return { failure: null, server: spec.serverOf((result.stdout.split('\n')[1] ?? '').trim()) };
+  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle), server: undefined };
 }
 
-// What open learned about the client and every call needs: the mysql family, when there is one.
-const learnedOf = (opened) => (opened.family === undefined ? {} : { family: opened.family });
+// What open learned about the client and the server and every call needs: the mysql family and the server, when known.
+const learnedOf = (opened) => ({
+  ...(opened.family === undefined ? {} : { family: opened.family }), ...(opened.server === undefined ? {} : { server: opened.server }),
+});
 
 // What the doctor check needs and the opened entry may lack: the trial of a tunnelled target runs before open, so the
 // entry has no program and no family. Finds them as open does: { program, learned } (learned holds the family, or
@@ -307,8 +323,10 @@ function address(target) {
 
 // spec: key, flag, label, word, noun, countNoun, title, dialect, defaultPort, sample, extraKeys, extra(entry, where),
 // findings(words), the findings of the fixed lists (judgeFindings), program(target, env), invocation(target, statement,
-// { password, timeoutMs, tunnel, caBundle, run }), where run is what the decision of a call gave runOf (an empty object
-// for every other run), notes, tool, and optionally runOf(passed), what a call that passed these findings needs at its
+// { password, timeoutMs, tunnel, caBundle, run, probe }), where run is what the decision of a call gave runOf (an empty
+// object for every other run) and probe is true for the question at open, serverOf(value), the name of the server
+// that the answer to select version() gives, or undefined, notHolding, the servers that take the read-only setting and
+// write all the same, notes, tool, and optionally runOf(passed), what a call that passed these findings needs at its
 // run, clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
 // TLS check, tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real
 // host name even through a tunnel. The invocation puts the loopback address and port of the tunnel (when it is given)
@@ -395,10 +413,11 @@ export function sqlServiceKind(spec) {
       const tls = tlsText(target, bundleOf(target, ctx.extraCaBundle));
       return `${address(target)}, ${target.readOnly === false ? 'read-write' : 'read-only'}, ${tls}`;
     },
-    // The program and what the kind learns about its client, for every mode; for verify and require also the CA file
-    // and the TLS check, with the bundle of the extra CAs for a target that uses it, which the extras keep for every
-    // call and the doctor check. prefer checks no TLS. A failure skips the target, and the way out is said on a line
-    // of its own, which is never cut.
+    // The program and what the kind learns about its client, for every mode, then the question at open (askServer)
+    // once: the server, and for verify and require the TLS check, with the bundle of the extra CAs for a target that
+    // uses it, which the extras keep for every call and the doctor check. prefer checks no TLS. A failure skips the
+    // target, and the way out is said on a line of its own, which is never cut. A read-only target on a server of
+    // spec.notHolding opens with the warning NOT_HELD, a WARN line of start and doctor that no agent sees.
     async open(target, ctx) {
       const resolved = resolveProgram(spec.program(target, ctx.env), ctx.env);
       if (resolved.error !== undefined) return { ok: false, error: resolved.error };
@@ -408,13 +427,18 @@ export function sqlServiceKind(spec) {
       }
       const caBundle = bundleOf(target, ctx.extraCaBundle);
       const learned = spec.clientFamily === undefined ? {} : await spec.clientFamily(target, program, ctx);
-      if (learned.error === undefined && target.tls === 'prefer') return { ok: true, extras: { program, ...learned } };
-      const failure = learned.error === undefined
-        ? await tlsCheck(spec, { ...target, ...learned }, program, { ...ctx, caBundle })
-        : learned;
-      if (failure === null) return { ok: true, extras: { program, ...(caBundle === null ? {} : { caBundle }), ...learned } };
-      ctx.say(failure.wayOut);
-      return { ok: false, error: failure.error };
+      const asked = learned.error === undefined
+        ? await askServer(spec, { ...target, ...learned }, program, { ...ctx, caBundle })
+        : { failure: learned };
+      if (asked.failure !== null) {
+        ctx.say(asked.failure.wayOut);
+        return { ok: false, error: asked.failure.error };
+      }
+      const server = asked.server === undefined ? {} : { server: asked.server };
+      const warned = target.readOnly !== false && spec.notHolding.includes(asked.server);
+      return {
+        ok: true, extras: { program, ...(caBundle === null ? {} : { caBundle }), ...learned, ...server }, ...(warned ? { notes: [NOT_HELD] } : {}),
+      };
     },
     // The target as start recorded it; an empty block list is left out, as on the other kinds.
     record(opened, { reviewed }) {

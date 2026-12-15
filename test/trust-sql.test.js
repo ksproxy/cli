@@ -234,7 +234,7 @@ test('open: only a verify target without a caFile checks TLS with the bundle and
   assert.deepEqual(await postgres.open(onePg({ tls: 'require' }), ctx), { ok: true, extras: { program: w.psql } });
   assert.deepEqual(w.files(), [null]);
   assert.deepEqual(await postgres.open(onePg(), ctx), { ok: true, extras: { program: w.psql } });
-  assert.deepEqual(w.files(), [], 'prefer runs nothing, as before');
+  assert.deepEqual(w.files(), [null], 'prefer asks the version once, with no CA file');
   assert.deepEqual(await mysql.open(oneMy({ tls: 'verify' }), ctx), { ok: true, extras: { program: w.my, family: 'mysql', caBundle: w.bundle } });
   assert.deepEqual(w.files(), [w.bundle]);
   assert.deepEqual(await mysql.open(oneMy({ caFile: w.ca }), ctx), { ok: true, extras: { program: w.my, family: 'mysql' } });

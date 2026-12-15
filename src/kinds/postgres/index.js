@@ -100,15 +100,24 @@ export function postgresFindings(words) {
 }
 
 
+// The server that the answer to select version() names: CrateDB says CrateDB first, QuestDB says PostgreSQL 12.3 and
+// QuestDB last, PostgreSQL itself says PostgreSQL and its version. Any other answer names none.
+export function postgresServer(value) {
+  if (/^CrateDB\b/.test(value)) return 'cratedb';
+  if (/\bQuestDB$/.test(value)) return 'questdb';
+  return /^PostgreSQL \d/.test(value) ? 'postgres' : undefined;
+}
+
 // psql with fixed options, the statement as the one argument after the last --command, the password in the
 // environment. The settings ride on the startup options and are set again inside the one transaction that wraps
 // every --command, because a connection pooler may drop the startup options without an error. TLS is set in the
 // environment too: PGSSLMODE, and for verify PGSSLROOTCERT, the CA file, else the bundle of the extra CAs (caBundle),
 // which holds the default CAs of the process, the system's CAs and the extra ones, else system for the CAs of this
-// system. Through a tunnel the port is the tunnel's and PGHOSTADDR is its loopback address, while --host stays the
+// system. The question at open (probe) has no FETCH_COUNT: psql 16 reads a select through a cursor with it, which
+// QuestDB refuses. Through a tunnel the port is the tunnel's and PGHOSTADDR is its loopback address, while --host stays the
 // real name, which libpq checks the certificate against.
 export function psqlInvocation(target, statement, {
-  password, timeoutMs, tunnel, caBundle,
+  password, timeoutMs, tunnel, caBundle, probe = false,
 }) {
   const readOnly = target.readOnly !== false;
   const options = [
@@ -123,7 +132,7 @@ export function psqlInvocation(target, statement, {
   ];
   return {
     fixedArgs: [
-      '--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', '--set', 'FETCH_COUNT=1000', '--pset', 'footer=off',
+      '--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', ...(probe ? [] : ['--set', 'FETCH_COUNT=1000']), '--pset', 'footer=off',
       '--single-transaction', '--host', target.host, '--port', String(tunnel === undefined ? target.port : tunnel.port), '--dbname', target.database,
       '--username', target.user, '--no-password', ...settings.flatMap((setting) => ['--command', setting]), '--command',
     ],
@@ -165,6 +174,8 @@ export default sqlServiceKind({
   findings: postgresFindings,
   program: (target, env) => psqlBin(env),
   invocation: psqlInvocation,
+  serverOf: postgresServer,
+  notHolding: ['cratedb', 'questdb'],
   checksCertificate: true,
   // psql prints a text value as it is, but the server writes a json, jsonb or array value with a quote and a backslash
   // escaped: the password as JSON writes it covers those.

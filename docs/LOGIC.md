@@ -15014,9 +15014,7 @@ flowchart TD
     B1 -->|"no"| B3["null: the target gets exactly what it got before"]
     A1["address"] --> A2["USER at HOST colon PORT slash DATABASE"]
     R1["record"] --> R2["the validated target without its review settings, block only when the list is not empty, the program,<br/>learnedOf the opened, state up, review true when reviewed"]
-    L1["learnedOf of the opened"] --> L2{"open learned a family?"}
-    L2 -->|"yes"| L3["the family, which every call and the doctor check need"]
-    L2 -->|"no"| L4["nothing"]
+    L1["learnedOf of the opened"] --> L2["the family, when open learned one, and the server, when the version answer named one: every call and the doctor check need them"]
     H1["hint"] --> H2{"a description?"}
     H2 -->|"yes"| H3["address, a dash and the description"]
     H2 -->|"no"| H4["address"]
@@ -15037,7 +15035,7 @@ flowchart TD
 
 The warnings of `block` come after all those of `allow`, so a target without a list warns as before. The cover test judges word rules only; two rules with the same text always cover, a regex one too, since a regex block rule matches all that the same allow rule matches and more. `agentSection` puts the line of `blockedLine` right after the line of the allowed statements.
 
-### open: the program, the CA file, the client family and the TLS check
+### open: the program, the CA file, the client family, and the version question that is the TLS check
 
 ```mermaid
 flowchart TD
@@ -15047,33 +15045,39 @@ flowchart TD
     O4 -->|"yes"| F2["FAIL: caFile PATH is not a file that can be read"]
     O4 -->|"no"| O4b["caBundle: bundleOf the target and ctx.extraCaBundle, the bundle only for verify without a caFile, else null"]
     O4b --> O5{"the kind has clientFamily?"}
-    O5 -->|"no, postgres"| O3{"tls is prefer?"}
+    O5 -->|"no, postgres"| C1["askServer of the target with its family when there is one, with caBundle, for every tls mode, once"]
     O5 -->|"yes, mysql, for every tls mode"| O6["clientFamily of the target, the program and the context"]
-    O6 -->|"a family"| O3
+    O6 -->|"a family"| C1
     O6 -->|"an error and a way out"| S1["say the way out, on a line of its own that is never cut"]
-    O3 -->|"yes"| K1["OK: the program and the family when there is one, as extras, and no TLS check runs"]
-    O3 -->|"no"| C1["tlsCheck of the target with its family when there is one, with caBundle"]
     C1 --> C3{"a failure?"}
-    C3 -->|"no"| K2["OK: the program, caBundle when it is not null, and the family when there is one, as extras"]
+    C3 -->|"no"| K2["OK: the program, caBundle when it is not null, the family and the server when there are, as extras"]
+    K2 --> K3{"the target is read-only and the server is one of notHolding: cratedb, questdb, tidb, vitess?"}
+    K3 -->|"yes"| K4["notes: NOT_HELD, this server does not hold read-only: use an account that may only read, a WARN line of start and doctor"]
+    K3 -->|"no"| K5["no notes"]
     C3 -->|"yes"| S1
     S1 --> F3["FAIL: the short reason, the target is skipped: SKIPPED at start, FAIL in doctor"]
 ```
 
-With a tunnel the context of `open` holds `tunnel`, and the TLS check goes through it: `tlsCheck` gives the tunnel to the invocation, so the client of the check connects to the loopback port as a call does. Without one nothing changes.
+With a tunnel the context of `open` holds `tunnel`, and the question goes through it: `askServer` gives the tunnel to the invocation, so the client of the check connects to the loopback port as a call does. Without one nothing changes.
 
 `isReadableFile` is true for a regular file, or a link to one, that this user can read. The way out is said through `ctx.say`, because start cuts a log line to the width of the terminal and a said line is never cut.
 
 `ctx.extraCaBundle` is the bundle of the extra CAs that `start` or `doctor` wrote, or null. Only a target with `"tls": "verify"` and no `caFile` uses it, and then psql gets it as `PGSSLROOTCERT` and the MySQL and MariaDB clients as `--ssl-ca`, so such a target trusts the default CAs of the process, the system's CAs and the extra ones, and psql 16 is not needed, since `system` is not used. The system's CAs are those that Node reads from the operating system's store, such as the macOS keychain or `/etc/ssl/certs`, so a database whose CA is only there keeps working when extra CAs are set. A target with its own `caFile` still trusts only that CA, `require` and `prefer` still check no certificate, and without any extra CA every target gets what it got before: the extras gain `caBundle` only when it is not null.
 
-### tlsCheck, tlsFailure and certificateWayOut
+### askServer, tlsFailure and certificateWayOut
 
 ```mermaid
 flowchart TD
-    C1["tlsCheck of the spec, the target, the program, env, secrets, signal, tunnel and caBundle"] --> C2["the invocation of the kind for select 1, with the password from the secrets, TLS_CHECK_MS, 5 seconds, the tunnel when there is one, and caBundle"]
+    C1["askServer of the spec, the target, the program, env, secrets, signal, tunnel and caBundle"] --> C2["the invocation of the kind for VERSION_QUERY, select version(), with probe true, the password from the secrets, TLS_CHECK_MS, 5 seconds, the tunnel when there is one, and caBundle"]
     C2 --> C3["runClient with the program, at most 16 KiB and the signal of the context"]
-    C3 --> C4{"exit code 0, or the time limit, or a stop?"}
-    C4 -->|"yes"| N1["null: the target opens, and the text of a client that was stopped is never read"]
-    C4 -->|"no"| F1["tlsFailure of the standard error, the target and caBundle, null when not given"]
+    C3 -->|"it throws, the client cannot run at all"| N0["no failure and no server: the target opens"]
+    C3 --> C4{"the time limit or a stop?"}
+    C4 -->|"yes"| N1["no failure and no server: the target opens, and the text of a client that was stopped is never read"]
+    C4 -->|"no"| C5{"exit code 0?"}
+    C5 -->|"yes"| V1["no failure; the server is serverOf of the kind on the second line of the answer, the first being the name of the column"]
+    C5 -->|"no"| C6{"tls is prefer?"}
+    C6 -->|"yes"| N1
+    C6 -->|"no"| F1["the failure is tlsFailure of the standard error, the target and caBundle, null when not given"]
     F1 --> F2{"root certificate file system does not exist?"}
     F2 -->|"yes"| R1["this psql cannot use the system's CAs, way out: that needs libpq 16 or later, name the CA in caFile"]
     F2 -->|"no"| F3{"does not support SSL, does not support it, or doesn't support it?"}
@@ -15088,7 +15092,8 @@ flowchart TD
     F5 -->|"yes"| R4["the same reason, way out: checked against the CA in caFile and the host name HOST, check caFile and the names in the certificate"]
 ```
 
-- The check goes through the same client, settings and invocation as a call, so what it shows is what a call would do. It runs only for `verify` and `require`; a `prefer` target opens without contacting the server, as before.
+- The question goes through the same client, settings and invocation as a call, so what it shows is what a call would do; only psql gets no `FETCH_COUNT` for it (`probe`), since psql 16 then reads a select through a cursor, which QuestDB refuses. It runs once for every mode; only `verify` and `require` read a failure as a TLS failure. A `prefer` target, which before opened without contacting the server, now asks too, but no answer and no failure skips it.
+- The server's name is read from its answer (see postgresServer and mysqlServer). An answer that names none, a failure, the time limit and a stop leave it unknown, and the target opens as before: then the warning is not given, and mysql sets no time limit on the server.
 - Only a failure about TLS skips the target. A wrong password or a server that is down opens it as before, and the first call shows the error; so does a check that reaches its time limit or is stopped, whose text is never read. With `require` an error that names a certificate, such as `connection requires a valid client certificate`, is not a TLS failure, since nothing checks the certificate there.
 - The word certificate is looked for only after each of the host, the user and the database of the target that holds the word and is longer than it was taken out of the text, as plain text and in any case (a short name such as `a` or `cert`, and a name that is exactly `certificate`, stay in the text: for a target with such a name, a failure whose text shows the name is read as a certificate failure), so that a host such as `certificate-db.internal` with a wrong password is not a TLS failure, while a certificate text that also names the host still is one, except when the client's own word is part of a longer name written in the text.
 - The texts are those of psql 17 (`SSL error: certificate verify failed`, `server certificate for ... does not match host name`, `server does not support SSL, but SSL was required`), of the MariaDB client (`TLS/SSL error: ...`) and of the MySQL client (`SSL connection error: ...`). A libpq older than 16 reads `PGSSLROOTCERT=system` as a file name and says that it does not exist; with the bundle of the extra CAs `PGSSLROOTCERT` is that file, so this text never comes and such a psql is enough. The reason and the way out are fixed texts and the host name; nothing of the client's output is shown.
@@ -15214,16 +15219,31 @@ flowchart TD
 
 A function name is compared by `plainName`, alone and with its schema, so `pg_catalog."pg_read_file" (` and `"cron"."schedule" (` are caught too. A setting word is compared by `plainName` as well, so `set "role" = x` is refused like `set role x`. To name a word, a rule writes it as the reader gives it: `set "role" = x` is passed by a rule with `"role"`, not by one with `role`.
 
+### postgresServer
+
+```mermaid
+flowchart TD
+    P1["postgresServer of the second line of the answer to select version()"] --> P2{"starts with the word CrateDB?"}
+    P2 -->|"yes"| P3["cratedb"]
+    P2 -->|"no"| P4{"ends with the word QuestDB?"}
+    P4 -->|"yes"| P5["questdb: QuestDB answers PostgreSQL 12.3, compiled by Visual C++ build 1914, 64-bit, QuestDB"]
+    P4 -->|"no"| P6{"starts with PostgreSQL and a digit?"}
+    P6 -->|"yes"| P7["postgres"]
+    P6 -->|"no"| P8["none"]
+```
+
+`notHolding` of postgres is `cratedb` and `questdb`: both take `SET TRANSACTION READ ONLY` and write all the same.
+
 ### psqlInvocation
 
 ```mermaid
 flowchart TD
-    I1["psqlInvocation of the target, the statement, password, timeoutMs, tunnel and caBundle"] --> I4{"readOnly is false?"}
+    I1["psqlInvocation of the target, the statement, password, timeoutMs, tunnel, caBundle and probe"] --> I4{"readOnly is false?"}
     I4 -->|"no"| I5["PGOPTIONS: -c default_transaction_read_only=on, -c statement_timeout=MS, -c standard_conforming_strings=on"]
     I4 -->|"no"| S1["settings: SET TRANSACTION READ ONLY, SET LOCAL statement_timeout = MS, SET LOCAL standard_conforming_strings = on"]
     I4 -->|"yes"| I6["PGOPTIONS: -c statement_timeout=MS, -c standard_conforming_strings=on"]
     I4 -->|"yes"| S2["settings: SET LOCAL statement_timeout = MS, SET LOCAL standard_conforming_strings = on"]
-    S1 --> I2["fixed arguments: --no-psqlrc --quiet --no-align, --set ON_ERROR_STOP=1, --set FETCH_COUNT=1000, --pset footer=off, --single-transaction, --host HOST, --port PORT, --dbname DATABASE, --username USER, --no-password"]
+    S1 --> I2["fixed arguments: --no-psqlrc --quiet --no-align, --set ON_ERROR_STOP=1, --set FETCH_COUNT=1000 but for probe, --pset footer=off, --single-transaction, --host HOST, --port PORT, --dbname DATABASE, --username USER, --no-password"]
     S2 --> I2
     I2 --> I8["then --command and one setting, for each setting in order, then a last --command"]
     I8 --> I3["words: the statement, one argument, so it is always the value of the last --command"]
@@ -15285,6 +15305,23 @@ flowchart TD
 `set @@global.x` is caught because `global` is a word of it, and `set @x = 1, global y = 2` too. A quoted name counts by its plain name, so ``set `transaction_read_only` = 0`` is refused as well.
 
 `WAIT_FUNCTIONS` are `sleep`, `benchmark`, `get_lock`, `release_lock`, `release_all_locks`, `is_free_lock`, `is_used_lock`, `master_pos_wait`, `source_pos_wait`, `wait_for_executed_gtid_set` and `wait_until_sql_thread_after_gtids`. The kind sets no time limit on the server, because `max_execution_time` (MySQL) and `max_statement_time` (MariaDB) are each unknown to the other server and would stop every connection. When the call's time limit stops the client, the server may go on with the statement; these functions are the ones that can wait without end.
+
+### mysqlServer
+
+```mermaid
+flowchart TD
+    M1["mysqlServer of the second line of the answer to select version()"] --> M2{"starts with a version number such as 8.4?"}
+    M2 -->|"no"| M3["none"]
+    M2 -->|"yes"| M4{"-MariaDB in it?"}
+    M4 -->|"yes"| M5["mariadb"]
+    M4 -->|"no"| M6{"-TiDB- in it?"}
+    M6 -->|"yes"| M7["tidb: TiDB answers 8.0.11-TiDB-v and its release"]
+    M6 -->|"no"| M8{"-Vitess in it?"}
+    M8 -->|"yes"| M9["vitess: vtgate answers its mysql-server-version, by default a version and -Vitess"]
+    M8 -->|"no"| M10["mysql: MySQL and Percona Server write no name"]
+```
+
+`notHolding` of mysql is `tidb` and `vitess`: both take `SET SESSION TRANSACTION READ ONLY` and write all the same (TiDB only with `tidb_enable_noop_functions` on; without it every call fails). A Vitess whose `mysql-server-version` was set without `-Vitess` reads as `mysql` and gets no warning.
 
 ### checkClient, mysqlInvocation and mysqlTunnelProblem
 

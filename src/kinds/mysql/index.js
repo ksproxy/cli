@@ -145,6 +145,16 @@ function tlsArgs(target, caBundle) {
   return [`--ssl-mode=${target.tls === 'verify' ? 'VERIFY_IDENTITY' : 'REQUIRED'}`, ...ca];
 }
 
+// The server that the answer to select version() names, which starts with a version number: MariaDB, TiDB and Vitess
+// write their name after it (11.4.2-MariaDB, 8.0.11-TiDB-v8.5.0, 8.4.6-Vitess), MySQL and Percona Server none. Any
+// other answer names none.
+export function mysqlServer(value) {
+  if (!/^\d+\.\d+/.test(value)) return undefined;
+  if (/-MariaDB/i.test(value)) return 'mariadb';
+  if (/-TiDB-/i.test(value)) return 'tidb';
+  return /-Vitess/i.test(value) ? 'vitess' : 'mysql';
+}
+
 // The client with fixed options, the statement glued to --execute= as one argument, the password in the environment.
 // utf8mb4 keeps the client from reading a backtick as part of a multi-byte character of the machine's locale; the
 // login file named inside the empty working folder does not exist, so no stored login replaces the password.
@@ -209,6 +219,8 @@ export default sqlServiceKind({
   runOf: mysqlRunOf,
   program: (target, env) => mysqlBin(env, target.client),
   invocation: mysqlInvocation,
+  serverOf: mysqlServer,
+  notHolding: ['tidb', 'vitess'],
   printedForms: batchForms,
   clientFamily,
   tunnelProblem: mysqlTunnelProblem,

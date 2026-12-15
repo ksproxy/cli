@@ -130,10 +130,10 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
   assert.match(err, /pg +rw +OPENING +agent_ro@db\.internal:5433\/shop2, read-write, TLS verify\n/);
   assert.match(err, /my +crm +OPENING +agent_ro@db\.internal:3306\/crm, read-only, TLS verify\n/);
   assert.match(err, /my +maria +UP\n/);
-  // Opening checked TLS: select 1 for each target with verify, after --version for each mysql target; none for shop,
-  // which is prefer.
+  // Opening asked each server its version, which is the TLS check of a verify target, after --version for each mysql
+  // target.
   const atOpen = world.starts().length;
-  assert.equal(atOpen, 5);
+  assert.equal(atOpen, 6);
   const replies = [];
   const ask = async (tool, args) => {
     const reply = await callTool(tool, args, world.agentEnv);
@@ -426,4 +426,33 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
   assert.deepEqual(await cli(['check', 'local', 'beside', 'ls'], world.env), {
     code: 1, stdout: `DENIED: ${HOLDS}\n`, stderr: '',
   });
+});
+
+test('a server that takes read-only and writes all the same: start and doctor warn the owner, the agent never sees it', async () => {
+  const NOT_HELD = 'this server does not hold read-only: use an account that may only read';
+  const world = await sqlWorld({
+    postgres: [pgTarget({ name: 'crate', host: 'cratedb.internal' }), pgTarget({ name: 'plain', host: 'postgres.internal' }),
+      pgTarget({ name: 'quest', host: 'questdb.internal', readOnly: false })],
+    mysql: [myTarget({ name: 'ti', host: 'tidb.internal' }), myTarget({ name: 'maria', host: 'mariadb-srv.internal' })],
+  });
+  const run = launch(world, { pg: ['crate', 'plain', 'quest'], mysql: ['ti', 'maria'] });
+  await ready(run);
+  const err = run.proc.stderr.text;
+  assert.match(err, new RegExp(`pg +crate +WARN +${escaped(NOT_HELD)}\\n`));
+  assert.match(err, new RegExp(`my +ti +WARN +${escaped(NOT_HELD)}\\n`));
+  assert.equal(err.match(/does not hold read-only/g).length, 2, 'only the read-only targets on such a server');
+  for (const line of err.split('\n').filter((text) => text.includes(NOT_HELD))) assert.ok(!/internal|agent_ro|5433|3306/.test(line), line);
+  const listed = (await callTool('list_targets', {}, world.agentEnv)).text;
+  const notes = fs.readFileSync(path.join(world.sessionDir, 'AGENT.md'), 'utf8');
+  const answer = (await callTool('mysql_query', { target: 'ti', query: 'select 1' }, world.agentEnv)).text;
+  for (const text of [listed, notes]) assert.ok(!/hold read-only|cratedb|tidb/i.test(text), text);
+  // The stand-in echoes its arguments, so the answer holds the host; it holds no warning.
+  assert.ok(answer.startsWith('exit code: 0') && !answer.includes('hold read-only'), answer);
+  assert.equal(await stopWith(run), 0);
+
+  const doctor = await cli(['doctor', '--pg', 'crate,plain,quest', '--mysql', 'ti,maria'], world.env);
+  assert.equal(doctor.code, 0, doctor.stdout);
+  assert.match(doctor.stdout, new RegExp(`pg +crate +WARN +${escaped(NOT_HELD)}\\n`));
+  assert.match(doctor.stdout, new RegExp(`my +ti +WARN +${escaped(NOT_HELD)}\\n`));
+  assert.equal(doctor.stdout.match(/does not hold read-only/g).length, 2);
 });
