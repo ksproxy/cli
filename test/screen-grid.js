@@ -25,7 +25,8 @@ const textOf = (row) => row.join('').trimEnd();
 
 // The output: write plays the codes onto the cells of the normal or the alternate screen. unsure is the number of
 // cells that a sign followed by the variation selector U+FE0F takes, 1 or 2, as terminals differ there. Anything it does
-// not know is kept in unknown, and every sign that does not fit in its row is kept in overflows.
+// not know is kept in unknown, and every sign that does not fit in its row is kept in overflows, with the screen it
+// was written on: a long line of a start or of doctor wraps on the normal screen, as on any terminal.
 export function makeGrid({ columns = 80, rows = 24, unsure = 1 } = {}) {
   const grid = new EventEmitter();
   Object.assign(grid, {
@@ -76,7 +77,9 @@ export function makeGrid({ columns = 80, rows = 24, unsure = 1 } = {}) {
       return;
     }
     if (cursor.col + width > grid.columns) {
-      grid.overflows.push({ row: cursor.row, col: cursor.col, sign });
+      grid.overflows.push({
+        row: cursor.row, col: cursor.col, sign, screen: grid.alternate ? 'alternate' : 'normal',
+      });
       if (grid.wrap) lineFeed();
       else cursor.col = Math.max(grid.columns - width, 0);
     }
@@ -93,7 +96,9 @@ export function makeGrid({ columns = 80, rows = 24, unsure = 1 } = {}) {
     join(String.fromCodePoint(VARIATION));
     if (unsure !== 2 || lastWidth !== 1) return;
     if (cursor.col + 1 > grid.columns) {
-      grid.overflows.push({ row: cursor.row, col: cursor.col, sign: 'U+FE0F' });
+      grid.overflows.push({
+        row: cursor.row, col: cursor.col, sign: 'U+FE0F', screen: grid.alternate ? 'alternate' : 'normal',
+      });
       return;
     }
     cells()[cursor.row][cursor.col] = '';
@@ -135,6 +140,18 @@ export function makeGrid({ columns = 80, rows = 24, unsure = 1 } = {}) {
       if (final === 'J' && params === '2') {
         if (grid.alternate) screens.alternate = blank();
         else screens.normal = blank();
+        return true;
+      }
+      // The picker of start (src/select.js) draws itself again: the cursor up N rows, then the screen cleared from the
+      // cursor to its end.
+      if (final === 'A' && /^\d*$/.test(params)) {
+        cursor = { row: clamp(cursor.row - Number(params || 1), grid.rows), col: cursor.col };
+        return true;
+      }
+      if (final === 'J' && (params === '' || params === '0')) {
+        const screen = cells();
+        for (let col = cursor.col; col < grid.columns; col += 1) screen[cursor.row][col] = ' ';
+        for (let row = cursor.row + 1; row < grid.rows; row += 1) screen[row] = blankRow(grid.columns);
         return true;
       }
       return false;
@@ -292,5 +309,5 @@ export function cameBack(t) {
   assert.deepEqual(listeners(t.input, t.output, t.proc), t.before, 'no listener left');
   assert.equal(t.clock.pending, 0, 'no timer left');
   assert.deepEqual(t.output.unknown, [], 'only known codes');
-  assert.deepEqual(t.output.overflows, [], 'nothing past the edge of a row');
+  assert.deepEqual(t.output.overflows.filter((o) => o.screen === 'alternate'), [], 'nothing past the edge of a row of the full screen');
 }

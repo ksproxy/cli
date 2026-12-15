@@ -6,6 +6,7 @@ import {
 import { allowWarnings } from './allowlist.js';
 import { absolutePath } from './checks.js';
 import { doctor } from './doctor.js';
+import { NOTHING_AFTER, interactive } from './interactive/index.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
 } from './inventory.js';
@@ -115,6 +116,7 @@ ${DESCRIPTION_INDENT}say whether a command would be allowed
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 `;
 
@@ -613,6 +615,14 @@ export async function main(argv, env = process.env, host = {}) {
   if (command === '--version') {
     ctx.out(SERVER_INFO.version);
     return 0;
+  }
+  // The flag counts only as the first word, and nothing may follow it.
+  if (command === '--interactive') {
+    if (args.length > 0) {
+      ctx.err(NOTHING_AFTER);
+      return 2;
+    }
+    return interactive(withProject(env, null), host);
   }
   if (command === 'token') return token(args, withProject(env, null), ctx);
   if (command === 'secrets') {

@@ -938,10 +938,15 @@ export async function start(options, startEnv = process.env, host = {}) {
   const say = (text) => write('stderr', `${text}\n`);
   const out = (text) => write('stdout', text);
   // ctx.say of the open of one target: a line about it on stderr, said of the printer, never clipped and never in the
-  // audit log. The kind may keep it and call it later.
-  const sayAbout = (kind, t) => (text) => write('stderr', `${printer.said({
-    ts: new Date().toISOString(), kind: kind.label, target: t.name, text,
-  })}\n`, true);
+  // audit log. The kind may keep it and call it later. host.said, which only the interactive screen gives, is told each
+  // such line first, as { ts, kind, target, text }: the screen keeps the last ones of each project for its Log screen.
+  const sayAbout = (kind, t) => (text) => {
+    const said = {
+      ts: new Date().toISOString(), kind: kind.label, target: t.name, text,
+    };
+    host.said?.(said);
+    write('stderr', `${printer.said(said)}\n`, true);
+  };
 
   const onSigint = () => requestStop('Ctrl-C');
   const onSigterm = () => requestStop('terminated');
