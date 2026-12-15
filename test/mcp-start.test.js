@@ -87,7 +87,8 @@ test('a full call through start in each era: the tools exported, the call audite
   await ready(run);
   const err = run.proc.stderr.text;
   // The connection is not on the screen any more: the audit log keeps it, and the OPENING row is not shown for a fast open.
-  assert.deepEqual(openingsOf(world.auditLog, 'jm'), [`${shownCommand(modern, 120)}, 1 variable`]);
+  // The log cuts a message at 120 signs, so a long path of the checkout cuts the count of variables off too.
+  assert.deepEqual(openingsOf(world.auditLog, 'jm'), [clip(`${shownCommand(modern, 120)}, 1 variable`, 120)]);
   assert.doesNotMatch(err, /mcp +jm +OPENING/);
   assert.match(err, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
   assert.match(err, rowRe('mcp', 'WARN', 'jl', ' *allow\\[1\\]: the MCP server does not list the tool missing'));
