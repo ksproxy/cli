@@ -1,0 +1,173 @@
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import {
+  ensureDir, kubectlBin, socketDir as socketDirOf, socketPath, writeFileAtomic,
+} from '../../paths.js';
+import { processStartTime } from '../../session.js';
+import { REASONS, apiGet } from '../engines/pod-stream.js';
+
+// The second kubectl proxy of a cluster: the one of its port forwards. It listens on a socket file in the private
+// folder of the session, not on a port, and lets through only what the pod streams need (forwardAcceptPaths): the
+// named services, the pods of their namespaces and their port-forward, and nothing that writes.
+
+// The limit of a close: SIGTERM to its process group, then SIGKILL, all within it.
+export const FORWARD_CLOSE_MS = 5000;
+const KILL_MS = 1000;
+// The limit of the start: the socket file, then the first answer of the API.
+const START_MS = 10000;
+const PROBE_MS = 4000;
+export const FORWARD_REJECT_METHODS = '^(POST|PUT|PATCH|DELETE)$';
+// A pod name, as a service may pick any pod of its namespace.
+const POD_NAME = '[a-z0-9]([-a-z0-9.]*[a-z0-9])?';
+
+// The --accept-paths of the forwards of one cluster, each a place { namespace, service, pod? } of an entry, whose
+// labels the inventory checked (letters, digits and "-"): for a service, GET of it, the list of the pods of its
+// namespace and the port-forward of any pod there, since its selector may pick any; for a pod, GET of that pod and
+// its port-forward only. Each once, in the order of the places.
+export function forwardAcceptPaths(places) {
+  const paths = [];
+  for (const place of places) {
+    const ns = `^/api/v1/namespaces/${place.namespace}`;
+    const pod = place.pod ?? POD_NAME;
+    if (place.pod === undefined) paths.push(`${ns}/services/${place.service}$`, `${ns}/pods$`);
+    else paths.push(`${ns}/pods/${pod}$`);
+    paths.push(`${ns}/pods/${pod}/portforward$`);
+  }
+  return [...new Set(paths)].join(',');
+}
+
+// The path that the start and the health check ask for: the service, or the pod, of a place.
+export function probePath(place) {
+  const ns = `/api/v1/namespaces/${place.namespace}`;
+  return place.pod === undefined ? `${ns}/services/${place.service}` : `${ns}/pods/${place.pod}`;
+}
+
+export function forwardProxyArgs(kubeconfig, socket, places) {
+  return ['--kubeconfig', kubeconfig, 'proxy', `--unix-socket=${socket}`, `--accept-paths=${forwardAcceptPaths(places)}`,
+    `--reject-methods=${FORWARD_REJECT_METHODS}`];
+}
+
+// Whether something answers on the socket file.
+function socketAnswers(socket) {
+  return new Promise((resolve) => {
+    const s = net.connect(socket);
+    s.once('connect', () => {
+      s.destroy();
+      resolve(true);
+    });
+    s.once('error', () => resolve(false));
+  });
+}
+
+const alive = (child) => child.exitCode === null && child.signalCode === null;
+
+function waitForExit(child, ms) {
+  return new Promise((resolve) => {
+    if (!alive(child)) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+// A signal to the process group of the proxy, or to the proxy alone when the group is gone.
+function signalGroup(child, signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+}
+
+// What the proxy says about a place: null when it works (a service that is not there yet counts, as each stream asks
+// again), else a fixed reason of REASONS.
+async function placeProblem(socket, place, timeoutMs, signal) {
+  try {
+    await apiGet(socket, probePath(place), timeoutMs, signal);
+    return null;
+  } catch (err) {
+    return err.message === REASONS.notFound ? null : err.message;
+  }
+}
+
+// Stops the proxy of the forwards: SIGTERM to its process group, SIGKILL after closeMs less KILL_MS, then removes its
+// socket file, which kubectl leaves, and its pid file. A group whose proxy is gone already is not signalled: its pid
+// may belong to another process by then. Never throws.
+export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } = {}) {
+  const { child, socket, pidFile } = handle ?? {};
+  if (child && Number.isInteger(child.pid) && alive(child)) {
+    signalGroup(child, 'SIGTERM');
+    await waitForExit(child, closeMs - KILL_MS);
+    if (alive(child)) {
+      signalGroup(child, 'SIGKILL');
+      await waitForExit(child, KILL_MS);
+    }
+  }
+  for (const file of [socket, pidFile]) {
+    try {
+      if (file) fs.rmSync(file, { force: true });
+    } catch {
+      // never throws
+    }
+  }
+}
+
+// Starts the proxy of the forwards of a cluster target { name, kubeconfig } for its places (at least one), after its
+// own proxy and tunnel are open. Gives { ok: true, handle: { child, socket, pidFile }, problem } where problem is null
+// or the fixed reason of the first answer (the login failed, the role is short), or { ok: false, error }: then nothing
+// is left running, also when a step throws (a socket path too long, a session folder that is gone).
+export async function openForwardProxy(cluster, places, { sessionDir, startMs = START_MS }, env = process.env) {
+  const logName = `fwd-${cluster.name}.log`;
+  const handle = { child: null, socket: null, pidFile: null };
+  try {
+    const socket = socketPath('kfw', cluster.name, env);
+    const dir = socketDirOf(env);
+    ensureDir(dir);
+    fs.rmSync(socket, { force: true });
+    handle.socket = socket;
+    const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
+    try {
+      handle.child = spawn(kubectlBin(env), forwardProxyArgs(cluster.kubeconfig, socket, places), {
+        stdio: ['ignore', logFd, logFd],
+        env: { ...env, KUBERC: 'off', KUBECTL_KUBERC: 'false' },
+        detached: true,
+      });
+    } finally {
+      fs.closeSync(logFd);
+    }
+    const { child } = handle;
+    child.on('error', () => {});
+    if (Number.isInteger(child.pid)) {
+      const pidFile = path.join(dir, `fwd-${cluster.name}.pid`);
+      handle.pidFile = pidFile;
+      const record = { pid: child.pid, startedAt: processStartTime(child.pid), program: path.basename(kubectlBin(env)) };
+      writeFileAtomic(pidFile, `${JSON.stringify(record)}\n`);
+    }
+    const deadline = Date.now() + startMs;
+    let up = false;
+    while (!up && Number.isInteger(child.pid) && alive(child) && Date.now() < deadline) {
+      up = await socketAnswers(socket);
+      if (!up) await new Promise((r) => setTimeout(r, 100));
+    }
+    const problem = up ? await placeProblem(socket, places[0], PROBE_MS) : REASONS.proxyGone;
+    if (problem === REASONS.proxyGone) throw new Error(`the kubectl proxy of the forwards did not start; see ${logName}`);
+    return { ok: true, handle, problem };
+  } catch (err) {
+    await closeForwardProxy(handle);
+    return { ok: false, error: err.message };
+  }
+}
+
+// The health of the proxy of the forwards: null, or a fixed reason (the proxy is gone, the login expired). Asks the
+// API for the first place, as the start did, so that a login that ran out shows.
+export async function forwardHealth(handle, place, { timeoutMs = PROBE_MS, signal } = {}) {
+  if (!alive(handle.child)) return REASONS.proxyGone;
+  return placeProblem(handle.socket, place, timeoutMs, signal);
+}
