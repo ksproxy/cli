@@ -112,16 +112,20 @@ function bundleOf(target, bundle) {
   return target.tls === 'verify' && target.caFile === null && typeof bundle === 'string' ? bundle : null;
 }
 
+// The host a certificate was checked against, in a way out: its name, or for a host from a connection string the name
+// of the variable, since the host of a string is never shown.
+const checkedHost = (target) => (target.uriEnv === undefined ? `the host name ${target.host}` : `the host in ${target.uriEnv}`);
+
 // The way out of a certificate that did not verify, by what it was checked against: the CA in caFile, the bundle of
 // the extra CAs, or the system's CAs.
 function certificateWayOut(target, caBundle) {
   if (target.caFile !== null) {
-    return `the certificate was checked against the CA in "caFile" and the host name ${target.host}; check that "caFile" names the CA that signed it, and that the certificate names this host`;
+    return `the certificate was checked against the CA in "caFile" and ${checkedHost(target)}; check that "caFile" names the CA that signed it, and that the certificate names this host`;
   }
   if (caBundle !== null) {
-    return `the certificate was checked against the CAs that Node trusts, the extra CAs and the host name ${target.host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+    return `the certificate was checked against the CAs that Node trusts, the extra CAs and ${checkedHost(target)}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
   }
-  return `the certificate was checked against the system's CAs and the host name ${target.host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+  return `the certificate was checked against the system's CAs and ${checkedHost(target)}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
 }
 
 // Why a failed TLS check skips the target, from the client's standard error: { error, wayOut }, or null when the
@@ -519,5 +523,5 @@ export function sqlServiceKind(spec) {
         },
       },
     },
-  });
+  }, spec);
 }

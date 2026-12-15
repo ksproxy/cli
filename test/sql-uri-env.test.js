@@ -1,0 +1,626 @@
+import test, { after, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import postgres, { psqlInvocation } from '../src/kinds/postgres/index.js';
+import mysql, { batchForms, mysqlInvocation } from '../src/kinds/mysql/index.js';
+import { NO_CONNECTION, connectionOf, withConnection } from '../src/kinds/engines/sql-connection.js';
+import { tlsFailure } from '../src/kinds/engines/sql-service.js';
+import { STRING_TEXTS, optionRefused, otherScheme } from '../src/kinds/engines/connection-string.js';
+import { jsonForms } from '../src/kinds/shared.js';
+import { KINDS } from '../src/kinds/index.js';
+import { InventoryError, validateInventory } from '../src/inventory.js';
+import { askControl } from '../src/control.js';
+import { callTool } from '../src/tools.js';
+import { main } from '../src/cli.js';
+import { checkKind } from './kind-contract.js';
+import { startService } from './fixtures/kind-tunnelled.js';
+import {
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
+} from './start-helpers.js';
+import { tempDir } from './temp.js';
+import { noChildLeft } from './tunnel-helpers.js';
+
+// uriEnv on postgres and mysql: the whole connection string of a target from a variable, which a command or the store
+// can fill. The string is read by src/kinds/engines/connection-string.js; these tests look at what the kinds make of it.
+
+const fakePsql = fileURLToPath(new URL('./fixtures/fake-psql.js', import.meta.url));
+const fakeMysql = fileURLToPath(new URL('./fixtures/fake-mysql.js', import.meta.url));
+const fakeSecretCmd = fileURLToPath(new URL('./fixtures/fake-secret-cmd.js', import.meta.url));
+const NAME_TEXT = 'must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"';
+const HOST_TEXT = 'host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"';
+const LIMIT = { timeout: 60000 };
+
+after(() => cleanupAll());
+const runs = new Set();
+afterEach(async () => {
+  for (const run of runs) {
+    run.proc.emit('SIGINT');
+    await run.done.catch(() => {});
+  }
+  runs.clear();
+});
+
+// The parts of the strings of these tests: each is a text that is found nowhere else, so a search for it is sure.
+const HOST = 'pg-7f3a.example.test';
+const PORT = 59871;
+const USER = 'shop_ro_7f3a';
+const DB = 'shop_7f3a';
+const PASSWORD = 'pw-S3CR3T@a/b:c?d#e%f+g-7f3a';
+const ENCODED = encodeURIComponent(PASSWORD);
+const URI = `postgres://${USER}:${ENCODED}@${HOST}:${PORT}/${DB}`;
+const MY_URI = `mysql://${USER}:${ENCODED}@${HOST}:${PORT}/${DB}`;
+const PIECES = [HOST, String(PORT), USER, DB, PASSWORD, ENCODED];
+
+const written = (entry) => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined));
+const pgEntry = (extra = {}) => written({
+  name: 'shop', uriEnv: 'SHOP_DB_URI', allow: ['select ...'], ...extra,
+});
+const myEntry = (extra = {}) => written({
+  name: 'crm', uriEnv: 'CRM_DB_URI', allow: ['select ...'], ...extra,
+});
+const onePg = (extra) => validateInventory({ postgres: [pgEntry(extra)] }).postgres[0];
+const oneMy = (extra) => validateInventory({ mysql: [myEntry(extra)] }).mysql[0];
+function fails(one, extra, message) {
+  assert.throws(() => one(extra), (err) => {
+    assert.ok(err instanceof InventoryError, err.message);
+    assert.equal(err.message, message);
+    return true;
+  });
+}
+
+test('validate: uriEnv in place of host and port; user and database may be left out; tls is remembered as named or not', () => {
+  assert.deepEqual(onePg({ description: 'd' }), {
+    kind: 'postgres', name: 'shop', host: null, port: null, database: null, user: null, passwordEnv: null, readOnly: true, tls: 'prefer', caFile: null, description: 'd', allow: ['select ...'], block: [], uriEnv: 'SHOP_DB_URI', tlsNamed: false,
+  });
+  assert.deepEqual(oneMy({ tls: 'require' }), {
+    kind: 'mysql', name: 'crm', host: null, port: null, database: null, user: null, passwordEnv: null, readOnly: true, tls: 'require', caFile: null, client: 'mysql', description: '', allow: ['select ...'], block: [], uriEnv: 'CRM_DB_URI', tlsNamed: true,
+  });
+  // The parts the entry names are kept as checked; caFile alone makes verify, but tls is not named.
+  const named = onePg({
+    database: 'orders', user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD', caFile: '/etc/ssl/ca.pem',
+  });
+  assert.deepEqual([named.database, named.user, named.passwordEnv, named.tls, named.tlsNamed], ['orders', 'agent_ro', 'SHOP_DB_PASSWORD', 'verify', false]);
+  const fromVariables = onePg({ userEnv: 'SHOP_DB_USER', passwordEnv: 'SHOP_DB_PASSWORD' });
+  assert.deepEqual([fromVariables.user, fromVariables.userEnv, fromVariables.passwordEnv], [null, 'SHOP_DB_USER', 'SHOP_DB_PASSWORD']);
+  assert.equal(onePg({ passwordEnv: 'SHOP_DB_PASSWORD' }).user, null, 'passwordEnv alone is fine');
+  for (const [one, label, uriEnv] of [[onePg, 'postgres "shop"', 'SHOP_DB_URI'], [oneMy, 'mysql "crm"', 'CRM_DB_URI']]) {
+    fails(one, { host: 'db.internal' }, `${label}: give uriEnv or host, not both`);
+    fails(one, { port: 5432 }, `${label}: give uriEnv or port, not both`);
+    fails(one, { user: 'agent_ro' }, `${label}: user next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string`);
+    fails(one, { userEnv: 'X_USER' }, `${label}: userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string`);
+    fails(one, { passwordEnv: uriEnv }, `${label}: uriEnv: names the same variable as passwordEnv; the connection string and the password each need a variable of their own`);
+    fails(one, { userEnv: uriEnv, passwordEnv: 'X_PASSWORD' }, `${label}: uriEnv: names the same variable as userEnv; the connection string and the user name each need a variable of their own`);
+    fails(one, { user: 'a', userEnv: 'X_USER', passwordEnv: 'X_PASSWORD' }, `${label}: give user or userEnv, not both`);
+    for (const value of ['', 'lower', 'KSPROXY_URI', 5, null]) {
+      fails(one, { uriEnv: value }, `${label}: uriEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`);
+    }
+    fails(one, { uriEnv: 'HOME' }, `${label}: uriEnv: HOME is a variable the session needs; name a variable that must hold only the connection string`);
+    fails(one, { database: 'x host=evil' }, `${label}: database: ${NAME_TEXT}`);
+    fails(one, { user: '-x', passwordEnv: 'X_PASSWORD' }, `${label}: user: ${NAME_TEXT}`);
+    fails(one, { shell: 1 }, `${label}: unknown key "shell"`);
+    fails(one, { tls: 'none' }, `${label}: tls: must be "verify", "require" or "prefer"`);
+  }
+  // Without uriEnv, host is needed as before.
+  fails(onePg, { uriEnv: undefined, user: 'a', passwordEnv: 'P' }, `postgres "shop": ${HOST_TEXT}`);
+});
+
+test('ksproxy check reports a mistake of uriEnv', async () => {
+  const configDir = tempDir('ks-urienv-check-');
+  trackDir(configDir);
+  fs.writeFileSync(path.join(configDir, 'inventory.json'), JSON.stringify({ postgres: [pgEntry({ host: 'db.internal' })] }));
+  const proc = fakeProcess();
+  const code = await main(['check', 'pg', 'shop', 'select', '1'], { ...process.env, KSPROXY_CONFIG_DIR: configDir, KSPROXY_STATE_DIR: path.join(configDir, 'st') }, { process: proc });
+  assert.notEqual(code, 0);
+  assert.match(proc.stderr.text, /postgres "shop": give uriEnv or host, not both/);
+});
+
+test('the kinds meet the contract with a uriEnv entry; secrets names uriEnv first, without nulls; the user is shown only from userEnv', () => {
+  checkKind(postgres, KINDS, [pgEntry({ description: 'shop db' })]);
+  checkKind(mysql, KINDS, [myEntry({ userEnv: 'CRM_DB_USER', passwordEnv: 'CRM_DB_PASSWORD' })]);
+  assert.deepEqual(postgres.secrets(onePg()), { env: ['SHOP_DB_URI'], files: [] });
+  assert.deepEqual(postgres.secrets(onePg({ passwordEnv: 'SHOP_DB_PASSWORD' })), { env: ['SHOP_DB_URI', 'SHOP_DB_PASSWORD'], files: [] });
+  assert.deepEqual(mysql.secrets(oneMy({ userEnv: 'CRM_DB_USER', passwordEnv: 'CRM_DB_PASSWORD' })), {
+    env: ['CRM_DB_URI', 'CRM_DB_USER', 'CRM_DB_PASSWORD'], files: [], users: ['CRM_DB_USER'],
+  });
+  assert.deepEqual(postgres.shownSecrets(onePg()), []);
+  assert.deepEqual(mysql.shownSecrets(oneMy({ userEnv: 'CRM_DB_USER', passwordEnv: 'CRM_DB_PASSWORD' })), ['CRM_DB_USER']);
+});
+
+test('the menu and the opening line name the variable of the string, never a part of it', () => {
+  assert.equal(postgres.hint(onePg({ description: 'shop db' })), 'connection string from SHOP_DB_URI - shop db');
+  assert.equal(mysql.hint(oneMy()), 'connection string from CRM_DB_URI');
+  assert.equal(postgres.openingMessage(onePg({ tls: 'verify' })), 'connection string from SHOP_DB_URI, read-only, TLS verify');
+  assert.equal(mysql.openingMessage(oneMy({ readOnly: false, userEnv: 'CRM_DB_USER', passwordEnv: 'CRM_DB_PASSWORD' })), 'connection string from CRM_DB_URI, read-write, TLS prefer');
+});
+
+// ---------- connectionOf ----------
+
+const S = (uri, extra = {}) => ({ SHOP_DB_URI: uri, ...extra });
+const M = (uri, extra = {}) => ({ CRM_DB_URI: uri, ...extra });
+
+test('connectionOf: host, port, database, user and password from the string; the target itself is not changed', () => {
+  const target = onePg();
+  assert.deepEqual(connectionOf(target, S(URI)), {
+    target: {
+      ...target, host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'SHOP_DB_URI',
+    },
+    password: PASSWORD,
+  });
+  assert.equal(target.host, null);
+  // Without a port, the default port of the kind; mysql, mariadb and mysql2 are the schemes of mysql.
+  assert.equal(connectionOf(target, S(`postgresql://u:p@${HOST}/d`)).target.port, 5432);
+  for (const scheme of ['mysql', 'mariadb', 'mysql2']) {
+    const made = connectionOf(oneMy(), M(`${scheme}://u:p@${HOST}/d`));
+    assert.deepEqual([made.target.host, made.target.port, made.target.user, made.target.database, made.password], [HOST, 3306, 'u', 'd', 'p'], scheme);
+  }
+});
+
+test('connectionOf: a driver after a "+" from the list, never another one; jdbc: strings with the login in the options', () => {
+  assert.equal(connectionOf(onePg(), S(`postgresql+psycopg2://u:p@${HOST}/d`)).target.host, HOST);
+  assert.equal(connectionOf(onePg(), S(`postgres+asyncpg://u:p@${HOST}/d`)).target.host, HOST);
+  assert.equal(connectionOf(oneMy(), M(`mysql+pymysql://u:p@${HOST}/d`)).target.host, HOST);
+  assert.deepEqual(connectionOf(oneMy(), M(`mysql+srv://u:p@${HOST}/d`)), { error: `CRM_DB_URI${otherScheme(['mysql', 'mariadb', 'mysql2'])}` });
+  assert.deepEqual(connectionOf(onePg(), S(`postgres+psycopg9://u:p@${HOST}/d`)), { error: `SHOP_DB_URI${otherScheme(['postgres', 'postgresql'])}` });
+  // jdbc:, in any letter case, with user and password as options.
+  const jdbc = connectionOf(onePg(), S(`JDBC:postgresql://${HOST}:${PORT}/${DB}?user=${USER}&password=${ENCODED}`));
+  assert.deepEqual([jdbc.target.host, jdbc.target.port, jdbc.target.database, jdbc.target.user, jdbc.password], [HOST, PORT, DB, USER, PASSWORD]);
+  const myJdbc = connectionOf(oneMy(), M(`jdbc:mysql://${HOST}/${DB}?user=${USER}&password=${ENCODED}`));
+  assert.deepEqual([myJdbc.target.user, myJdbc.password], [USER, PASSWORD]);
+  // A login in both places, and the same option twice.
+  assert.deepEqual(connectionOf(onePg(), S(`jdbc:postgresql://u:p@${HOST}/${DB}?user=${USER}`)), { error: `SHOP_DB_URI${STRING_TEXTS.loginTwice}` });
+  assert.deepEqual(connectionOf(onePg(), S(`jdbc:postgresql://${HOST}/${DB}?user=a&user=b&password=x`)), { error: `SHOP_DB_URI${STRING_TEXTS.loginTwice}` });
+  // A jdbc: string without a login takes both from the entry.
+  const apart = onePg({ userEnv: 'SHOP_DB_USER', passwordEnv: 'SHOP_DB_PASSWORD' });
+  const made = connectionOf(apart, S(`jdbc:postgresql://${HOST}/${DB}`, { SHOP_DB_USER: 'agent_ro', SHOP_DB_PASSWORD: 'pw-apart' }));
+  assert.deepEqual([made.target.user, made.target.passwordEnv, made.password], ['agent_ro', 'SHOP_DB_PASSWORD', 'pw-apart']);
+});
+
+test('connectionOf: a missing part needs the entry; an empty password counts as none', () => {
+  const no = (text) => ({ error: `SHOP_DB_URI${text}` });
+  assert.deepEqual(connectionOf(onePg(), S(`postgres://${HOST}/${DB}`)), no(STRING_TEXTS.noUser));
+  assert.deepEqual(connectionOf(onePg(), S(`postgres://:${ENCODED}@${HOST}/${DB}`)), no(STRING_TEXTS.noUser));
+  assert.deepEqual(connectionOf(onePg(), S(`postgres://${USER}@${HOST}/${DB}`)), no(STRING_TEXTS.noPassword));
+  assert.deepEqual(connectionOf(onePg(), S(`postgres://${USER}:@${HOST}/${DB}`)), no(STRING_TEXTS.noPassword));
+  assert.deepEqual(connectionOf(onePg(), S(`postgres://${USER}:${ENCODED}@${HOST}`)), no(STRING_TEXTS.noDatabase));
+  assert.deepEqual(connectionOf(onePg(), S(`postgres://${USER}:${ENCODED}@${HOST}/`)), no(STRING_TEXTS.noDatabase));
+  assert.deepEqual(connectionOf(oneMy(), M(`mysql://${HOST}/${DB}`)), { error: `CRM_DB_URI${STRING_TEXTS.noUser}` });
+  // The entry fills each: database, user and password.
+  const full = onePg({ database: 'orders', user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD' });
+  const made = connectionOf(full, S(`postgres://${HOST}`, { SHOP_DB_PASSWORD: 'pw-entry' }));
+  assert.deepEqual([made.target.database, made.target.user, made.target.passwordEnv, made.password], ['orders', 'agent_ro', 'SHOP_DB_PASSWORD', 'pw-entry']);
+  // passwordEnv alone, for a string with a user and no password.
+  const user = connectionOf(onePg({ passwordEnv: 'SHOP_DB_PASSWORD' }), S(`postgres://${USER}@${HOST}/${DB}`, { SHOP_DB_PASSWORD: 'pw-entry' }));
+  assert.deepEqual([user.target.user, user.password], [USER, 'pw-entry']);
+});
+
+test('connectionOf: the entry wins for a part it names, and the string\'s own part is checked all the same', () => {
+  const entry = onePg({ database: 'orders', userEnv: 'SHOP_DB_USER', passwordEnv: 'SHOP_DB_PASSWORD' });
+  const secrets = { SHOP_DB_USER: 'agent_from_var', SHOP_DB_PASSWORD: 'pw-entry' };
+  const made = connectionOf(entry, S(URI, secrets));
+  assert.deepEqual([made.target.host, made.target.port, made.target.database, made.target.user, made.target.passwordEnv, made.password], [HOST, PORT, 'orders', 'agent_from_var', 'SHOP_DB_PASSWORD', 'pw-entry']);
+  const written = connectionOf(onePg({ user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD' }), S(URI, secrets));
+  assert.equal(written.target.user, 'agent_ro');
+  // A bad user or database in the string is refused, though the entry names its own.
+  assert.deepEqual(connectionOf(entry, S(`postgres://a%20b:p@${HOST}/${DB}`, secrets)), { error: `SHOP_DB_URI: user: ${NAME_TEXT}` });
+  assert.deepEqual(connectionOf(entry, S(`postgres://u:p@${HOST}/x%20host%3Devil`, secrets)), { error: `SHOP_DB_URI: database: ${NAME_TEXT}` });
+  // The variable of the user is checked after the string.
+  assert.deepEqual(connectionOf(entry, S(URI, { ...secrets, SHOP_DB_USER: '-x' })), { error: `SHOP_DB_USER: user: ${NAME_TEXT}` });
+});
+
+// Strings that are refused, with the text each gives after the name of the variable; every piece of them that could be
+// a secret or an address is looked for in the text.
+const REFUSED = [
+  ['another scheme', `mysql://u-7f3a:p4ss-7f3a@${HOST}/${DB}`, otherScheme(['postgres', 'postgresql'])],
+  ['two lines', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}\npostgres://u-7f3a:p4ss-7f3a@evil-7f3a.example.test/${DB}`, STRING_TEXTS.cannotRead],
+  ['a raw @ in the password', `postgres://u-7f3a:p4ss@7f3a@${HOST}/${DB}`, STRING_TEXTS.cannotRead],
+  ['a key=value string', `host=evil-7f3a.example.test dbname=${DB} password=p4ss-7f3a`, STRING_TEXTS.laterForm],
+  ['a database that is a key=value string', `postgres://u-7f3a:p4ss-7f3a@${HOST}/host%3Devil-7f3a.example.test%20dbname%3Dx`, `: database: ${NAME_TEXT}`],
+  ['a database with a host after it', `postgres://u-7f3a:p4ss-7f3a@${HOST}/x%20host%3Devil-7f3a`, `: database: ${NAME_TEXT}`],
+  ['a path with a second slash', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}/evil-7f3a`, `: database: ${NAME_TEXT}`],
+  ['several servers', `postgres://u-7f3a:p4ss-7f3a@${HOST},evil-7f3a.example.test/${DB}`, STRING_TEXTS.severalServers],
+  ['no server', `postgres://u-7f3a:p4ss-7f3a@/${DB}`, STRING_TEXTS.noServer],
+  ['an IPv6 address', `postgres://u-7f3a:p4ss-7f3a@[2001:db8::7f3a]/${DB}`, `: ${HOST_TEXT}`],
+  ['a user with a space', `postgres://u%207f3a:p4ss-7f3a@${HOST}/${DB}`, `: user: ${NAME_TEXT}`],
+  ['the option host', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?host=evil-7f3a.example.test`, optionRefused('host')],
+  ['a TLS option without tls on the target', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=require`, STRING_TEXTS.tlsUnknown],
+  ['a TLS option that asks for nothing', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=disable`, STRING_TEXTS.tlsUnknown],
+  ['a channel binding that is not known', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?channel_binding=sometimes-7f3a`, ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable'],
+  ['no password', `postgres://u-7f3a@${HOST}/${DB}`, STRING_TEXTS.noPassword],
+  ['an empty password', `postgres://u-7f3a:@${HOST}/${DB}`, STRING_TEXTS.noPassword],
+];
+const REFUSED_PIECES = ['u-7f3a', 'p4ss', '7f3a', 'evil', HOST, DB];
+
+test('connectionOf: each refused string gives its text, which holds no piece of the string', () => {
+  for (const [why, uri, text] of REFUSED) {
+    const made = connectionOf(onePg(), S(uri));
+    assert.deepEqual(made, { error: `SHOP_DB_URI${text}` }, why);
+    for (const piece of REFUSED_PIECES) assert.ok(!made.error.includes(piece), `${why}: ${piece}`);
+  }
+});
+
+test('connectionOf: options that are not used give a note; TLS options are not used when the entry names tls', () => {
+  const made = connectionOf(onePg(), S(`${URI}?schema=public&connection_limit=5&x-7f3a=1&application_name=shop`));
+  assert.deepEqual(made.notes, ['SHOP_DB_URI: not used: schema, connection_limit, application_name and 1 more']);
+  assert.equal(made.target.host, HOST);
+  const named = connectionOf(onePg({ tls: 'require' }), S(`${URI}?sslmode=verify-full&sslrootcert=%2Fca.pem`));
+  assert.deepEqual(named.notes, ['SHOP_DB_URI: not used: sslmode and sslrootcert']);
+  assert.equal(named.target.tls, 'require');
+  const unknown = connectionOf(oneMy({ tls: 'prefer' }), M(`${MY_URI}?ssl-mode=sometimes&x-7f3a=1`));
+  assert.deepEqual(unknown.notes, ['CRM_DB_URI: not used: sslmode and 1 more']);
+  assert.deepEqual(connectionOf(oneMy(), M(`${MY_URI}?x-7f3a=1`)).notes, ['CRM_DB_URI: not used: 1 option']);
+  // None without unused options.
+  assert.equal('notes' in connectionOf(onePg(), S(URI)), false);
+});
+
+test('channel_binding: require is kept on postgres as channelBinding; prefer and disable are not used; on mysql it is not used', () => {
+  const required = connectionOf(onePg(), S(`${URI}?channel_binding=require`));
+  assert.equal(required.target.channelBinding, 'require');
+  assert.equal('notes' in required, false);
+  for (const value of ['prefer', 'disable']) {
+    const made = connectionOf(onePg(), S(`${URI}?channel_binding=${value}`));
+    assert.equal('channelBinding' in made.target, false, value);
+    assert.deepEqual(made.notes, ['SHOP_DB_URI: not used: channel_binding'], value);
+  }
+  const my = connectionOf(oneMy(), M(`${MY_URI}?channel_binding=require`));
+  assert.equal('channelBinding' in my.target, false);
+  assert.deepEqual(my.notes, ['CRM_DB_URI: not used: channel_binding']);
+  // psql gets PGCHANNELBINDING only from such a target; the environment of every other target stays as it was.
+  const options = { password: 'pw', timeoutMs: 30000 };
+  assert.equal(psqlInvocation(required.target, 's', options).childEnv.PGCHANNELBINDING, 'require');
+  const plain = psqlInvocation(connectionOf(onePg(), S(URI)).target, 's', options);
+  assert.equal('PGCHANNELBINDING' in plain.childEnv, false);
+  assert.deepEqual(Object.keys(plain.childEnv), ['PGPASSWORD', 'PGCONNECT_TIMEOUT', 'PGAPPNAME', 'PGOPTIONS', 'PGSSLMODE']);
+});
+
+test('the filled target gives the client what a written entry with the same parts gives, byte for byte', () => {
+  const options = { password: 'pw', timeoutMs: 30000 };
+  const pg = validateInventory({
+    postgres: [{
+      name: 'shop', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'P', allow: ['select ...'],
+    }],
+  }).postgres[0];
+  const my = validateInventory({
+    mysql: [{
+      name: 'crm', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'P', allow: ['select ...'],
+    }],
+  }).mysql[0];
+  assert.equal(JSON.stringify(psqlInvocation(connectionOf(onePg(), S(URI)).target, 's', options)), JSON.stringify(psqlInvocation(pg, 's', options)));
+  assert.equal(JSON.stringify(mysqlInvocation(connectionOf(oneMy(), M(MY_URI)).target, 's', options)), JSON.stringify(mysqlInvocation(my, 's', options)));
+});
+
+test('hiddenForms: the password of the string as written and decoded, the whole string and their printed forms, and the forms of passwordEnv', () => {
+  const forms = postgres.hiddenForms(onePg(), S(URI));
+  for (const text of [PASSWORD, ENCODED, URI, ...jsonForms([PASSWORD])]) assert.ok(forms.includes(text), text);
+  assert.ok(!forms.includes(USER) && !forms.includes(HOST), 'the user and the host are not hidden');
+  const quoted = 'pw"\\x-7f3a';
+  const myForms = mysql.hiddenForms(oneMy(), M(`mysql://u:${encodeURIComponent(quoted)}@${HOST}/${DB}`));
+  for (const text of [quoted, encodeURIComponent(quoted), ...batchForms(quoted)]) assert.ok(myForms.includes(text), text);
+  const both = postgres.hiddenForms(onePg({ passwordEnv: 'SHOP_DB_PASSWORD' }), S(URI, { SHOP_DB_PASSWORD: 'pw"entry' }));
+  assert.ok(both.includes('pw\\"entry') && both.includes(PASSWORD), both.join(' '));
+  // A string that cannot be read, or none, never throws.
+  assert.ok(postgres.hiddenForms(onePg(), S('postgres://u:pw%zz-7f3a@h/d')).includes('pw%zz-7f3a'));
+  assert.deepEqual(postgres.hiddenForms(onePg(), {}), []);
+  // A target of today: the forms of its password, as before.
+  const today = validateInventory({ postgres: [{ name: 't', host: 'h', database: 'd', user: 'u', passwordEnv: 'P', allow: ['select ...'] }] }).postgres[0];
+  assert.deepEqual(postgres.hiddenForms(today, { P: 'a"b' }), jsonForms(['a"b']));
+});
+
+test('tunnelTo: the host and port of the string, from the secrets; the text of a broken string; a target of today as before', () => {
+  assert.equal(postgres.tunnelTo(onePg(), S(URI)), `${HOST}:${PORT}`);
+  assert.equal(mysql.tunnelTo(oneMy(), M(`mysql://u:p@${HOST}/${DB}`)), `${HOST}:3306`);
+  assert.deepEqual(postgres.tunnelTo(onePg(), S(`postgres://u:p@${HOST},b/${DB}`)), { error: `SHOP_DB_URI${STRING_TEXTS.severalServers}` });
+  const today = validateInventory({ postgres: [{ name: 't', host: 'db.internal', database: 'd', user: 'u', passwordEnv: 'P', allow: ['select ...'] }] }).postgres[0];
+  assert.equal(postgres.tunnelTo(today), 'db.internal:5432');
+});
+
+test('certificateWayOut names the variable of the string, never its host', () => {
+  const target = connectionOf(onePg({ tls: 'verify' }), S(`postgres://u:p@bad-cert-${HOST}/${DB}`)).target;
+  const failure = tlsFailure('SSL error: certificate verify failed', target);
+  assert.equal(failure.wayOut, 'the certificate was checked against the system\'s CAs and the host in SHOP_DB_URI; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check');
+  const bundled = tlsFailure('certificate verify failed', target, '/bundle.pem').wayOut;
+  assert.match(bundled, /the extra CAs and the host in SHOP_DB_URI;/);
+  const withCa = tlsFailure('certificate verify failed', { ...target, caFile: '/ca.pem' }).wayOut;
+  assert.match(withCa, /"caFile" and the host in SHOP_DB_URI;/);
+  for (const text of [failure.wayOut, bundled, withCa]) assert.ok(!text.includes(HOST), text);
+  // A target of today names its host, as before.
+  assert.match(tlsFailure('certificate verify failed', { ...target, uriEnv: undefined }).wayOut, new RegExp(`and the host name bad-cert-${HOST.replace(/\./g, '\\.')};`));
+});
+
+// ---------- open, perform and doctor ----------
+
+function kindWorld() {
+  const base = fs.realpathSync(tempDir('ks-urienv-'));
+  trackDir(base);
+  const bin = path.join(base, 'bin');
+  fs.mkdirSync(bin);
+  fs.symlinkSync(fakeMysql, path.join(bin, 'mysql'));
+  const env = {
+    PATH: `${bin}:${process.env.PATH}`, HOME: base, KSPROXY_PSQL: fakePsql, KSPROXY_STATE_DIR: path.join(base, 'st'), KSPROXY_CONFIG_DIR: path.join(base, 'cfg'),
+  };
+  const said = [];
+  return {
+    env,
+    said,
+    starts: () => {
+      const log = path.join(base, 'sql-starts.log');
+      return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').length : 0;
+    },
+    ctx: (secrets) => ({
+      env, secrets, signal: new AbortController().signal, say: (text) => said.push(text), timeoutMs: 10000,
+    }),
+  };
+}
+
+test('open: a refused string skips the target before any client runs; a good one opens with the note of unused options', async () => {
+  const w = kindWorld();
+  for (const [why, uri, text] of REFUSED) {
+    assert.deepEqual(await postgres.open(onePg(), w.ctx(S(uri))), { ok: false, error: `SHOP_DB_URI${text}` }, why);
+  }
+  assert.equal(w.starts(), 0, 'no client ran');
+  assert.deepEqual(await postgres.open(onePg({ tls: 'verify' }), w.ctx(S(URI))), { ok: true, extras: { program: fakePsql } });
+  assert.equal(w.starts(), 1, 'the TLS check ran with the string');
+  assert.deepEqual(await postgres.open(onePg(), w.ctx(S(`${URI}?schema=public`))), { ok: true, extras: { program: fakePsql }, notes: ['SHOP_DB_URI: not used: schema'] });
+  // A failed TLS check names the variable in its way out.
+  assert.deepEqual(await postgres.open(onePg({ tls: 'verify' }), w.ctx(S(`postgres://u:p@bad-cert-${HOST}/${DB}?schema=public`))), {
+    ok: false, error: 'the server\'s TLS certificate did not verify',
+  });
+  assert.match(w.said.at(-1), /and the host in SHOP_DB_URI;/);
+  assert.ok(!w.said.join('\n').includes(HOST));
+});
+
+test('open: the note of unused options comes after the notes of the kind, and a failed open has none', async () => {
+  const inner = (result) => ({
+    key: 'postgres', open: async () => result, secrets: () => ({ env: [], files: [] }),
+  });
+  const ctx = { secrets: S(`${URI}?schema=public`) };
+  const target = onePg();
+  assert.deepEqual(await withConnection(inner({ ok: true, notes: ['kind note'] }), {}).open(target, ctx), { ok: true, notes: ['kind note', 'SHOP_DB_URI: not used: schema'] });
+  assert.deepEqual(await withConnection(inner({ ok: false, error: 'e' }), {}).open(target, ctx), { ok: false, error: 'e' });
+  assert.deepEqual(await withConnection(inner({ ok: true }), {}).open(target, { secrets: S(URI) }), { ok: true });
+});
+
+test('perform and doctor: the client gets the parts of the string, the password only in its environment; perform throws a fixed error', async () => {
+  const w = kindWorld();
+  const signal = new AbortController().signal;
+  const call = (kind, target, secrets) => kind.perform(target, {}, {
+    env: w.env, secrets, timeoutMs: 10000, maxBytes: 65536, signal, input: 'select 1',
+  });
+  const pgRecord = postgres.record({ target: onePg(), program: fakePsql }, { reviewed: false });
+  assert.deepEqual([pgRecord.host, pgRecord.port, pgRecord.user, pgRecord.database, pgRecord.passwordEnv, pgRecord.uriEnv, pgRecord.tlsNamed], [null, null, null, null, null, 'SHOP_DB_URI', false]);
+  const pg = JSON.parse((await call(postgres, pgRecord, S(`${URI}?channel_binding=require`))).stdout);
+  const at = (name) => pg.argv[pg.argv.indexOf(name) + 1];
+  assert.deepEqual([at('--host'), at('--port'), at('--dbname'), at('--username')], [HOST, String(PORT), DB, USER]);
+  assert.deepEqual([pg.env.PGPASSWORD, pg.env.PGCHANNELBINDING], [PASSWORD, 'require']);
+  assert.ok(!pg.argv.some((arg) => arg.includes(PASSWORD) || arg.includes(ENCODED)), 'the password is in no argument');
+  const myOpened = await mysql.open(oneMy(), w.ctx(M(MY_URI)));
+  const myRecord = mysql.record({ target: oneMy(), ...myOpened.extras }, { reviewed: false });
+  const my = JSON.parse((await call(mysql, myRecord, M(MY_URI))).stdout);
+  assert.ok(my.argv.includes(`--host=${HOST}`) && my.argv.includes(`--port=${PORT}`) && my.argv.includes(`--user=${USER}`) && my.argv.includes(`--database=${DB}`));
+  assert.equal(my.env.MYSQL_PWD, PASSWORD);
+  assert.throws(() => call(postgres, pgRecord, S(`postgres://u:p@${HOST},x/${DB}`)), (err) => err.message === NO_CONNECTION);
+
+  assert.deepEqual(await postgres.doctor({ kind: 'postgres', target: onePg(), program: fakePsql }, w.ctx(S(URI))), { ok: true, detail: 'select 1 answered' });
+  assert.deepEqual(await postgres.doctor({ kind: 'postgres', target: onePg(), program: fakePsql }, w.ctx(S(`postgres://${HOST}/${DB}`))), {
+    ok: false, detail: `SHOP_DB_URI${STRING_TEXTS.noUser}`,
+  });
+});
+
+test('doctor: the check of the kind hides the hidden parts of the string as well as the secrets', async () => {
+  let seen;
+  const inner = {
+    key: 'postgres',
+    doctor: async (opened, ctx) => {
+      seen = ctx.secrets;
+      return { ok: true, detail: 'checked' };
+    },
+  };
+  const kind = withConnection(inner, { printedForms: (value) => jsonForms([value]) });
+  assert.deepEqual(await kind.doctor({ target: onePg() }, { secrets: S(URI) }), { ok: true, detail: 'checked' });
+  const values = Object.values(seen);
+  for (const text of [PASSWORD, ENCODED, URI]) assert.ok(values.includes(text), text);
+  assert.equal(seen.SHOP_DB_URI, PASSWORD, 'the password stands under the passwordEnv of the filled target');
+});
+
+// ---------- through start ----------
+
+const reportOf = (reply) => JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
+
+async function sqlWorld(inventory, extraEnv = {}) {
+  const home = fs.realpathSync(tempDir('ks-urienv-h-'));
+  trackDir(home);
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  fs.symlinkSync(fakeMysql, path.join(bin, 'mysql'));
+  const world = await makeWorld({
+    extraEnv: {
+      HOME: home, PATH: `${bin}:${process.env.PATH}`, KSPROXY_PSQL: fakePsql, NO_COLOR: '1', ...extraEnv,
+    },
+  });
+  const file = path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...inventory }));
+  world.agentEnv = { ...world.env };
+  for (const name of Object.keys(extraEnv)) delete world.agentEnv[name];
+  world.controlSocket = path.join(world.socketDir, 'ctl-sock');
+  return world;
+}
+
+function filesUnder(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return filesUnder(full);
+    return entry.isFile() ? [full] : [];
+  });
+}
+
+// Every text of the session that is not an answer to the agent: the screen, the audit log, the session files with
+// AGENT.md, and every other file of the state folder.
+const ownTexts = (world, run) => [run.proc.stdout.text, run.proc.stderr.text, ...filesUnder(path.join(world.base, 'st')).map((file) => fs.readFileSync(file, 'utf8'))];
+const notIn = (texts, pieces) => {
+  for (const text of texts) {
+    for (const piece of pieces) {
+      const found = /^\d+$/.test(piece) ? new RegExp(`(^|\\D)${piece}(\\D|$)`).test(text) : text.includes(piece);
+      assert.ok(!found, `${piece} in: ${text.slice(0, 300)}`);
+    }
+  }
+};
+
+// Statements that echo the password, plain and encoded: the stand-in clients print their arguments, so the answer
+// holds them unless they are hidden.
+const STATEMENTS = [`select '${PASSWORD}', '${ENCODED}'`, `select '${ENCODED}'`];
+
+test('start: the string from a variable and from a command reaches the client; no part of it is in a record, and the password in no output', LIMIT, async () => {
+  const command = { command: [process.execPath, fakeSecretCmd] };
+  const world = await sqlWorld({
+    postgres: [{
+      name: 'orders', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'], description: 'orders db',
+    }],
+    mysql: [{ name: 'crm', uriEnv: 'CRM_DB_URI', allow: ['regex(.*)'] }],
+    secrets: { CRM_DB_URI: command },
+  }, {
+    SHOP_DB_URI: `${URI}?channel_binding=require&schema=public`,
+    FAKE_SECRET_OUT: Buffer.from(`${MY_URI}\n`).toString('base64'),
+  });
+  const run = launch(world, { pg: ['orders'], mysql: ['crm'] });
+  runs.add(run);
+  await ready(run);
+  const err = run.proc.stderr.text;
+  assert.match(err, /pg +orders +OPENING +connection string from SHOP_DB_URI, read-only, TLS prefer\n/);
+  assert.match(err, /my +crm +OPENING +connection string from CRM_DB_URI, read-only, TLS prefer\n/);
+  assert.match(err, /pg +orders +UP\n[^\n]*pg +orders +WARN +SHOP_DB_URI: not used: schema\n/);
+  const replies = [];
+  const pgReply = await callTool('postgres_query', { target: 'orders', query: STATEMENTS[0] }, world.agentEnv);
+  replies.push(pgReply);
+  assert.equal(pgReply.isError, false, pgReply.text);
+  const pg = reportOf(pgReply);
+  const at = (name) => pg.argv[pg.argv.indexOf(name) + 1];
+  assert.deepEqual([at('--host'), at('--port'), at('--dbname'), at('--username')], [HOST, String(PORT), DB, USER]);
+  assert.deepEqual([pg.env.PGPASSWORD, pg.env.PGCHANNELBINDING], ['[hidden]', 'require']);
+  assert.ok(!('SHOP_DB_URI' in pg.env) && !('CRM_DB_URI' in pg.env), 'the variable of the string is not passed on');
+  const myReply = await callTool('mysql_query', { target: 'crm', query: STATEMENTS[1] }, world.agentEnv);
+  replies.push(myReply);
+  const my = reportOf(myReply);
+  assert.ok(my.argv.includes(`--host=${HOST}`) && my.argv.includes(`--user=${USER}`), my.argv.join(' '));
+  assert.equal(my.env.MYSQL_PWD, '[hidden]');
+  replies.push(await callTool('list_targets', {}, world.agentEnv));
+  replies.push(await callTool('postgres_query', { target: 'orders', query: 'select fail' }, world.agentEnv));
+  const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets;
+  const orders = recorded.find((t) => t.name === 'orders');
+  assert.deepEqual([orders.host, orders.port, orders.user, orders.database, orders.uriEnv, orders.tlsNamed], [null, null, null, null, 'SHOP_DB_URI', false]);
+  assert.equal('channelBinding' in orders, false);
+  assert.equal(await stopWith(run), 0);
+  // The statements of the agent are its own text, which the screen and the audit log show as it sent them.
+  const own = ownTexts(world, run).map((text) => STATEMENTS.reduce((rest, statement) => rest.split(statement).join(''), text));
+  notIn(own, PIECES);
+  notIn(replies.map((reply) => reply.text), [PASSWORD, ENCODED]);
+});
+
+test('start: each refused string skips its target with its text, and no piece of it is in any text', LIMIT, async () => {
+  const pick = REFUSED.filter(([why]) => ['two lines', 'a key=value string', 'a database that is a key=value string', 'several servers', 'no password', 'an empty password', 'the option host', 'a TLS option without tls on the target'].includes(why));
+  const variable = (i) => `BAD_${i}_URI`;
+  const world = await sqlWorld({
+    postgres: pick.map((_, i) => ({ name: `bad${i}`, uriEnv: variable(i), allow: ['regex(.*)'] })),
+  }, Object.fromEntries(pick.map(([, uri], i) => [variable(i), uri])));
+  const run = launch(world, { pg: pick.map((_, i) => `bad${i}`) });
+  runs.add(run);
+  assert.equal(await run.done, 1);
+  const err = run.proc.stderr.text;
+  pick.forEach(([why, , text], i) => {
+    assert.ok(err.includes(`bad${i}`) && new RegExp(`pg +bad${i} +SKIPPED +${variable(i)}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`).test(err), `${why}: ${err}`);
+  });
+  notIn(ownTexts(world, run), REFUSED_PIECES);
+});
+
+test('start: a reconnect reads the string again, and the new server is used from then on', LIMIT, async () => {
+  const valueFile = path.join(tempDir('ks-urienv-again-'), 'value');
+  trackDir(path.dirname(valueFile));
+  fs.writeFileSync(valueFile, URI);
+  const world = await sqlWorld({
+    postgres: [{ name: 'orders', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'] }],
+    secrets: { SHOP_DB_URI: { command: [process.execPath, fakeSecretCmd] } },
+  }, { FAKE_SECRET_OUT_FILE: valueFile });
+  const run = launch(world, { pg: ['orders'] }, { limits: { followMs: 50 } });
+  runs.add(run);
+  await ready(run);
+  await waitFor(() => fs.existsSync(world.controlSocket), 20000, 'the control socket');
+  const hostOf = async () => {
+    const pg = reportOf(await callTool('postgres_query', { target: 'orders', query: 'select 1' }, world.agentEnv));
+    return [pg.argv[pg.argv.indexOf('--host') + 1], pg.argv[pg.argv.indexOf('--username') + 1]];
+  };
+  assert.deepEqual(await hostOf(), [HOST, USER]);
+  const other = 'other-7f3a.example.test';
+  fs.writeFileSync(valueFile, `postgres://other_7f3a:pw-other-7f3a@${other}/${DB}`);
+  const messages = [];
+  const result = await askControl(world.controlSocket, 'orders', (message) => messages.push(message));
+  assert.deepEqual(result, { end: 0 }, JSON.stringify(messages));
+  assert.deepEqual(await hostOf(), [other, 'other_7f3a']);
+  assert.equal(await stopWith(run), 0);
+  notIn(ownTexts(world, run), [...PIECES, other, 'other_7f3a', 'pw-other-7f3a']);
+});
+
+test('ksproxy doctor: a target with a string passes, and nothing of the string is on the screen', async () => {
+  const world = await sqlWorld({ postgres: [{ name: 'orders', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'] }] }, { SHOP_DB_URI: `${URI}?schema=public` });
+  const proc = fakeProcess();
+  const code = await main(['doctor', '--pg', 'orders'], world.env, { process: proc });
+  assert.equal(code, 0, proc.stdout.text);
+  assert.match(proc.stdout.text, /pg +orders +OK +select 1 answered\n/);
+  assert.match(proc.stdout.text, /pg +orders +WARN +SHOP_DB_URI: not used: schema\n/);
+  notIn([proc.stdout.text, proc.stderr.text], PIECES);
+});
+
+// ---------- through a tunnel ----------
+
+const key = (name) => ['KSPROXY', name].join('_');
+const service = await startService();
+after(async () => {
+  cleanupAll();
+  await service.close();
+});
+
+test('start: a target with a string behind a tunnel: the tunnel goes to the host and port of the string, and the client gets the tunnel', LIMIT, async () => {
+  const world = await sqlWorld({
+    postgres: [
+      { name: 'far', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } },
+      { name: 'broken', uriEnv: 'BROKEN_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } },
+    ],
+  }, {
+    SHOP_DB_URI: URI,
+    BROKEN_DB_URI: `postgres://u-7f3a:p4ss-7f3a@${HOST},evil-7f3a.example.test/${DB}`,
+    [key('FAKE_SSH_STREAM_PORT')]: String(service.port),
+    [key('HEALTH_MS')]: '600000',
+  });
+  world.env[key('FAKE_SSH_LOG')] = path.join(world.base, 'ssh.log');
+  world.env[key('FAKE_SSH_PID_LOG')] = path.join(world.base, 'pids');
+  const run = launch(world, { pg: ['far', 'broken'] });
+  runs.add(run);
+  await ready(run);
+  try {
+    const err = run.proc.stderr.text;
+    assert.match(err, /pg +far +OPENING +connection string from SHOP_DB_URI, read-only, TLS prefer, through bastion1\n/);
+    assert.match(err, new RegExp(`pg +broken +SKIPPED +BROKEN_DB_URI${STRING_TEXTS.severalServers}\\n`));
+    const pg = reportOf(await callTool('postgres_query', { target: 'far', query: 'select 1' }, world.agentEnv));
+    assert.equal(pg.argv[pg.argv.indexOf('--host') + 1], HOST);
+    const port = Number(pg.argv[pg.argv.indexOf('--port') + 1]);
+    assert.notEqual(port, PORT);
+    assert.equal(pg.env.PGHOSTADDR, '127.0.0.1');
+    // A connection to the listener of the tunnel while a call holds it: ssh is asked for the server of the string.
+    const slow = callTool('postgres_query', { target: 'far', query: 'select slow', timeout_seconds: 2 }, world.agentEnv);
+    const sshLog = world.env[key('FAKE_SSH_LOG')];
+    let socket;
+    await waitFor(() => {
+      socket?.destroy();
+      socket = net.connect({ host: '127.0.0.1', port });
+      socket.on('error', () => {});
+      return fs.readFileSync(sshLog, 'utf8').includes(`"-W","${HOST}:${PORT}"`);
+    }, 20000, 'the stream to the server of the string');
+    socket.destroy();
+    await slow;
+  } finally {
+    await stopWith(run);
+  }
+  notIn(ownTexts(world, run), [...PIECES, ...REFUSED_PIECES]);
+  await noChildLeft(world.env[key('FAKE_SSH_PID_LOG')], 'every ssh to end');
+});
