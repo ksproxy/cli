@@ -295,19 +295,20 @@ function saidColumns({ kind, target, text }) {
   };
 }
 
-// The text with each sign outside plain ASCII written as \uXXXX, one for each UTF-16 unit, as sanitizeForTerminal writes
-// a control sign. The agent chooses the target of a refused call, and a wide sign (Chinese, an emoji, U+3000) takes two
-// places on the terminal while it counts one, which would push the status of the line out of its column.
+// The text with each space and each sign outside plain ASCII written as \uXXXX, one for each UTF-16 unit, as
+// sanitizeForTerminal writes a control sign. The agent chooses the target of a refused call: a wide sign (Chinese, an
+// emoji, U+3000) takes two places on the terminal, and spaces inside the name can pass for the columns that follow, such
+// as a status.
 function plainAscii(text) {
-  return text.replace(/[^\u0020-\u007e]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return text.replace(/[^!-~]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 // The cleaned text of every field of a log line, or null for an event that has no line. project is the project of the
 // entry, null for the default one; several says that the run has several projects. name is PROJECT/TARGET with several
 // projects, the project alone for a line that belongs to no target or whose target is empty, and the target with one
-// project. The target has every sign outside plain ASCII written as \uXXXX; a real target name is plain ASCII. said
-// reads entry as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an event field
-// plays no part in it, and an entry that names the event said gives null as any other unknown event.
+// project. The target has every space and sign outside plain ASCII written as \uXXXX; a real target name is plain
+// ASCII. said reads entry as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an
+// event field plays no part in it, and an entry that names the event said gives null as any other unknown event.
 export function logFields(entry, {
   project = null, several = false, verbose = false, said = false,
 } = {}) {

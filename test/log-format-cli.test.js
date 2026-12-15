@@ -209,5 +209,5 @@ test('log at 80 columns: a made-up target with a fake status inside keeps the re
   proc.stdout.columns = 80;
   const code = await main(['log'], { ...env, TERM: 'dumb' }, { process: proc });
   assert.equal(code, 0);
-  assert.equal(proc.stdout.text, `${time}  ssh   web1     …  DENIED            reboot  [not on allowlist]\n`);
+  assert.equal(proc.stdout.text, `${time}  ssh   web1\\u002…  DENIED            reboot  [not on allowlist]\n`);
 });

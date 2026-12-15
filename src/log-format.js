@@ -93,8 +93,9 @@ function widthsOf(list, several, maxName) {
 
 // The name of a line in a column of width characters; it is never wider, because the agent chooses the target of a
 // refused call, and a name that pushes the status out of its place can pass for the status of a call that ran. The
-// target of logFields is plain ASCII, so a cut never leaves half of a sign. A name that fits stays whole. A name PROJECT/TARGET whose target passes the rule for target names is cut in its project part,
-// down to the ellipsis alone, so that the target stays whole. Any other name is cut at its end.
+// target of logFields is plain ASCII, so a cut never leaves half of a sign. A name that fits stays whole. A name
+// PROJECT/TARGET whose target passes the rule for target names is cut in its project part, down to the ellipsis alone,
+// so that the target stays whole. Any other name is cut at its end.
 function fitName({ name, project, target }, width) {
   const room = width - target.length - 1;
   if (name.length <= width) return name;
@@ -116,25 +117,43 @@ function piecesOf(parts, fields, widths, name) {
     let value = fields[field];
     if (field === 'name') value = name ?? fitName(fields, widths.name);
     if (field === 'target') value = clip(value, widths.target);
-    let whole = value;
-    if (i !== last) whole = field === 'duration' ? value.padStart(FIXED.duration) : value.padEnd(FIXED[field] ?? widths[field]);
-    if (field === 'status') pieces.push({ text: value, status: true }, { text: whole.slice(value.length) });
-    else pieces.push({ text: whole });
+    let padded = value;
+    if (i !== last) padded = field === 'duration' ? value.padStart(FIXED.duration) : value.padEnd(FIXED[field] ?? widths[field]);
+    if (field === 'status') pieces.push({ text: value, status: true }, { text: padded.slice(value.length) });
+    else pieces.push({ text: padded });
   });
   return pieces;
 }
 
-// The line of the pieces: the spaces at the end removed, cut to max code points with an ellipsis, so that a cut never
-// leaves half of a sign of two UTF-16 units, and with color each status that stands whole before the cut in the ANSI
-// colour that statusColor gives it. whole, the place of the cut, counts UTF-16 units, as the places of the pieces do.
+// The signs that take two places on a terminal: Hangul Jamo, symbols and arrows, CJK, Hangul, compatibility and
+// full-width forms, and everything from U+10000 (emoji among them). A range is narrow in part, so a line is sometimes
+// cut a little early, which is safe. Not "from U+1100 up": that would count Vietnamese letters, the ellipsis and dashes
+// as wide.
+const WIDE = /[\u1100-\u115f\u2300-\u2bff\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{10000}-\u{10ffff}]/u;
+
+function placesOf(sign) {
+  return WIDE.test(sign) ? 2 : 1;
+}
+
+// The line of the pieces: the spaces at the end removed, cut to max places with an ellipsis, so that the line, the
+// ellipsis too, is never wider than the terminal. A wide sign counts 2 places, any other sign 1, and a cut never leaves
+// half of a sign. With color each status that stands whole before the cut is written in the ANSI colour that
+// statusColor gives it. keptUnits, the place of the cut, counts UTF-16 units, as the places of the pieces do.
 function render(pieces, max, color) {
   const plain = pieces.map((piece) => piece.text).join('').trimEnd();
-  const signs = [...plain];
-  const cut = signs.length > max;
-  const kept = cut ? signs.slice(0, max - 1).join('') : plain;
+  let places = 0;
+  let units = 0;
+  let cutUnits = -1;
+  for (const sign of plain) {
+    if (cutUnits === -1 && places + placesOf(sign) > max - 1) cutUnits = units;
+    places += placesOf(sign);
+    units += sign.length;
+  }
+  const cut = places > max;
+  const kept = cut ? plain.slice(0, cutUnits) : plain;
   const line = cut ? `${kept}…` : plain;
   if (!color) return line;
-  const whole = kept.length;
+  const keptUnits = kept.length;
   let out = '';
   let from = 0;
   let end = 0;
@@ -142,7 +161,7 @@ function render(pieces, max, color) {
     const start = end;
     end += piece.text.length;
     const code = piece.status ? statusColor(piece.text) : undefined;
-    if (code === undefined || end > whole) continue;
+    if (code === undefined || end > keptUnits) continue;
     out += `${line.slice(from, start)}\u001b[${code}m${piece.text}\u001b[0m`;
     from = end;
   }

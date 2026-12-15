@@ -385,22 +385,80 @@ test('a narrow terminal cuts the line at its width, and a width that is no integ
   assert.equal(one.line(long, { width: Number.MAX_SAFE_INTEGER }).length, 1000 + 46);
 });
 
-test('a line is cut by code points, so that a cut never leaves half of a sign that takes two UTF-16 units', () => {
+// The places of a line on a terminal, counted apart from the code: a table of wide ranges with numbers, no regular expression.
+const WIDE_RANGES = [
+  [0x1100, 0x115f], [0x2300, 0x2bff], [0x2e80, 0xa4cf], [0xa960, 0xa97f], [0xac00, 0xd7a3], [0xf900, 0xfaff],
+  [0xfe10, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6], [0x10000, 0x10ffff],
+];
+
+function places(text) {
+  let total = 0;
+  for (const sign of text.replace(/\u001b\[\d+m/g, '')) {
+    const code = sign.codePointAt(0);
+    total += WIDE_RANGES.some(([low, high]) => code >= low && code <= high) ? 2 : 1;
+  }
+  return total;
+}
+
+test('a line is cut by places: a wide sign takes two, and a cut never leaves half of a sign', () => {
   const one = printer();
   const smiles = { ...OK, command: '\u{1F600}'.repeat(30) };
   const head = '19:00:59  ssh   web1        ok          0.1s  ';
-  // UTF-16 units would keep the first unit of the fourth smile: 46 + 3 whole smiles is 49 code points.
+  // 46 places of head, then 3 places are left before the ellipsis: one smile.
   const cut = one.line(smiles, { width: 50 });
-  assert.equal(cut, `${head}${'\u{1F600}'.repeat(3)}…`);
-  assert.equal([...cut].length, 50);
+  assert.equal(cut, `${head}\u{1F600}…`);
+  assert.equal(places(cut), 49);
   assert.ok(cut.isWellFormed());
-  assert.equal(one.line(smiles, { width: 76 }), `${head}${'\u{1F600}'.repeat(30)}`);
-  assert.equal(one.line(smiles, { width: 75 }), `${head}${'\u{1F600}'.repeat(28)}…`);
-  // A status after signs of two units, whole before the cut, keeps its colour: 35 code points are kept, 45 units.
-  const before = { ...OK, command: 'x', exitCode: 3 };
-  const coloured = one.line(before, { width: 36, color: true, name: '\u{1F600}'.repeat(10) });
-  assert.equal(coloured, `19:00:59  ssh   ${'\u{1F600}'.repeat(10)}  \u001b[33mexit 3\u001b[0m …`);
-  assert.ok(coloured.isWellFormed());
+  assert.equal(one.line(smiles, { width: 106 }), `${head}${'\u{1F600}'.repeat(30)}`);
+  assert.equal(one.line(smiles, { width: 105 }), `${head}${'\u{1F600}'.repeat(29)}…`);
+  assert.equal(one.line(smiles, { width: 51 }), `${head}${'\u{1F600}'.repeat(2)}…`);
+  // A wide sign exactly at the last place before the ellipsis stays; one that would pass it goes.
+  const edge = (command, width) => one.line({ ...OK, command }, { width });
+  assert.equal(edge('a　bc', 50), `${head}a　…`);
+  assert.equal(places(edge('a　bc', 50)), 50);
+  assert.equal(edge('a　b', 50), `${head}a　b`);
+  assert.equal(edge('ab　c', 50), `${head}ab…`);
+  // A width of 2: a wide sign alone fits, two do not and leave the ellipsis alone, a narrow one keeps one sign.
+  const bare = makeLogPrinter({ format: pattern('{command}') });
+  assert.equal(bare.line({ ...OK, command: '\u91cd' }, { width: 2 }), '\u91cd');
+  assert.equal(bare.line({ ...OK, command: '\u91cd\u542f' }, { width: 2 }), '…');
+  assert.equal(bare.line({ ...OK, command: 'abc' }, { width: 2 }), 'a…');
+  // The narrow signs of other scripts and the ellipsis and dashes count 1: a line of them that fits is not cut.
+  const narrow = 'ệạ…—é'.repeat(8);
+  assert.equal(edge(narrow, 86), `${head}${narrow}`);
+  assert.equal(edge(narrow, 85), `${head}${narrow.slice(0, 38)}…`);
+  // A status after wide signs, whole before the cut, keeps its colour; one that the cut takes does not.
+  const status = { ...OK, command: 'x'.repeat(20), exitCode: 3 };
+  const name = '\u{1F600}'.repeat(5);
+  const first = '19:00:59  ssh   ';
+  assert.equal(one.line(status, { width: 35, color: true, name }), `${first}${name}  \u001b[33mexit 3\u001b[0m…`);
+  assert.equal(one.line(status, { width: 34, color: true, name }), `${first}${name}  exit …`);
+});
+
+test('refused calls with wide signs never pass the width of the terminal, plain or coloured', () => {
+  const one = printer();
+  const commands = {
+    'U+3000': `reboot　　now　${'　'.repeat(40)}`,
+    Chinese: '重启服务器'.repeat(30),
+    Hangul: '한글명령'.repeat(30),
+    'full-width letters': 'ｒｅｂｏｏｔ'.repeat(30),
+    emoji: '\u{1F600}\u{1F4A5}'.repeat(60),
+    'emoji of several parts': '\u{1F468}‍\u{1F469}‍\u{1F467}\u{1F3FD}'.repeat(40),
+    mixed: 'a　b\u{1F600}c重'.repeat(40),
+  };
+  for (const [what, command] of Object.entries(commands)) {
+    for (const width of [60, 80, 120, 160]) {
+      for (const color of [false, true]) {
+        const line = one.line({ ...REFUSED, command }, { width, color });
+        assert.ok(places(line) <= width, `${what} ${width} ${color}: ${places(line)}`);
+        assert.ok(places(line) >= width - 2, `${what} ${width} ${color}: cut too early at ${places(line)}`);
+        assert.ok(line.includes('DENIED'), what);
+        assert.ok(line.isWellFormed(), what);
+        assert.ok(line.endsWith('…'), what);
+        assert.equal(line.includes('\u001b['), color, what);
+      }
+    }
+  }
 });
 
 test('the name column: names of 9, 10, 40, 41 and 56 characters with several projects', () => {
@@ -563,7 +621,7 @@ test('a name that the agent chose never passes its column: the status stays at i
   const refused = { ...REFUSED, target: fake };
   for (const [format, expected] of [
     ['{name}|{status}', 'shop/web1…|DENIED'],
-    ['{target} {status}', 'web1  … DENIED'],
+    ['{target} {status}', 'web1\\u… DENIED'],
     ['{name}  {status}  {command}', 'shop/web1…  DENIED    reboot  [not on allowlist]'],
   ]) {
     const p = makeLogPrinter({ format: pattern(format), project: 'shop', several: true });
@@ -573,7 +631,20 @@ test('a name that the agent chose never passes its column: the status stays at i
   // One project: the same cut, and no ok before the status.
   const one = makeLogPrinter({ format: pattern('{name}|{status}') });
   one.setNames([{ project: null, target: 'web1' }]);
-  assert.equal(one.line(refused), 'web1     …|DENIED');
+  assert.equal(one.line(refused), 'web1\\u002…|DENIED');
+});
+
+test('a made-up target with spaces never reads as a status, with a name column of 40 at 60 columns', () => {
+  const p = makeLogPrinter({ project: 'shop', several: true, format: DEFAULT_FORMAT });
+  p.setNames([{ project: 'shop-prod', target: 't'.repeat(31) }]);
+  const fake = 'web1  ok          1.5s  uptime';
+  const line = p.line({ ...REFUSED, target: fake }, { width: 60 });
+  assert.equal(line, '19:00:59  ssh   shop/web1\\u0020\\u0020ok\\u0020\\u0020\\u00…  D…');
+  assert.ok(!line.includes(' ok '), line);
+  assert.equal(line.length, 60);
+  const wide = p.line({ ...REFUSED, target: fake }, { width: 120 });
+  assert.equal(wide.slice(16, 56), 'shop/web1\\u0020\\u0020ok\\u0020\\u0020\\u00…');
+  assert.ok(wide.endsWith('  DENIED            reboot  [not on allowlist]'), wide);
 });
 
 test('a chosen target of 31 characters under a project of 24 stays whole; a valid target that was not chosen is cut', () => {

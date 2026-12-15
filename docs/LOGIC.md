@@ -2201,7 +2201,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each sign of a target outside plain ASCII as `\uXXXX`, so that a wide sign never moves a status. The functions of version 0.15.0 that joined the fields into a line, `formatLogLine`, `formatAuditLine` and `formatSaidLine`, are gone: their checks of the detail, the cleaning, `from` and the review are tests of `logFields` and of the printer. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2279,7 +2279,7 @@ flowchart TD
     L5 -->|"yes"| L6["OK: null"]
     L5 -->|"no"| L7
     L3 --> L7["project: the project, or default for null, sanitized.<br/>target: the target sanitized, then plainAscii of it"]
-    L7 --> L14["plainAscii of text: every sign outside the space to the tilde<br/>written as backslash u and 4 hex digits of its UTF-16 unit, one for each unit,<br/>so a wide sign never moves the status; real target names are plain ASCII"]
+    L7 --> L14["plainAscii of text: every sign outside the exclamation mark to the tilde, so the space too,<br/>written as backslash u and 4 hex digits of its UTF-16 unit, one for each unit,<br/>so a wide sign never moves the status and spaces in a name never read as columns;<br/>real target names are plain ASCII"]
     L14 --> L8{"several?"}
     L8 -->|"no"| L9["name is the target"]
     L8 -->|"yes"| L10{"the line belongs to a target, and the target is not empty?"}
@@ -2543,21 +2543,24 @@ flowchart TD
 
 ### render
 
+`placesOf` of a sign gives 2 when the constant `WIDE` matches it and 1 otherwise. `WIDE` is one regular expression with the flag u: U+1100 to U+115F, U+2300 to U+2BFF, U+2E80 to U+A4CF, U+A960 to U+A97F, U+AC00 to U+D7A3, U+F900 to U+FAFF, U+FE10 to U+FE6F, U+FF00 to U+FF60, U+FFE0 to U+FFE6, and everything from U+10000. It is not "from U+1100 up", which would count Vietnamese letters, the ellipsis and dashes as wide. Some signs in these ranges are narrow on a terminal: the line is then cut a little earlier, which is safe. The line with its ellipsis is never wider than max places.
+
 ```mermaid
 flowchart TD
     R1["render of pieces, max and color"] --> R2["the texts joined, the spaces at the end removed"]
-    R2 --> R3{"more than max code points?"}
-    R3 -->|"yes"| R3a["cut: the first max minus 1 code points kept, then an ellipsis,<br/>so a sign of two UTF-16 units, such as an emoji, is never cut in half"]
-    R3 -->|"no"| R3b["the whole text kept"]
-    R3a --> R4{"color?"}
-    R3b --> R4
-    R4 -->|"no"| R5["OK: the line"]
-    R4 -->|"yes"| R6["whole: the length of the part kept in UTF-16 units, as the places of the pieces are counted"]
-    R6 --> R7{"each piece: a status that statusColor gives a colour, ending at or before whole?"}
-    R7 -->|"no"| R8["left as it is: a status cut off, or cut by the removal of the spaces, has no colour"]
-    R7 -->|"yes"| R9["wrapped in its ANSI colour and the reset"]
-    R8 --> R10["OK: the line, each status of the pattern coloured in its place, first, in the middle, last or twice"]
-    R9 --> R10
+    R2 --> R3["each code point in turn: places so far plus its places, by placesOf, 2 for a wide sign and 1 for any other.<br/>The first sign that would pass max minus 1 places marks the cut, in UTF-16 units"]
+    R3 --> R4{"more than max places in all?"}
+    R4 -->|"yes"| R5["cut: the text before the marked sign kept, then an ellipsis of one place,<br/>so a sign is never cut in half and the line is never wider than max"]
+    R4 -->|"no"| R6["the whole text kept"]
+    R5 --> R7{"color?"}
+    R6 --> R7
+    R7 -->|"no"| R8["OK: the line"]
+    R7 -->|"yes"| R9["keptUnits: the length of the part kept in UTF-16 units, as the places of the pieces are counted"]
+    R9 --> R10{"each piece: a status that statusColor gives a colour, ending at or before keptUnits?"}
+    R10 -->|"no"| R11["left as it is: a status cut off, or cut by the removal of the spaces, has no colour"]
+    R10 -->|"yes"| R12["wrapped in its ANSI colour and the reset"]
+    R11 --> R13["OK: the line, each status of the pattern coloured in its place, first, in the middle, last or twice"]
+    R12 --> R13
 ```
 
 ## src/broker.js
