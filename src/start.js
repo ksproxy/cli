@@ -74,6 +74,8 @@ const RECONNECT_STOP_MS = 30000;
 const CALLS_OFF = 'calls are off: could not start the call service';
 const REVIEW_NOT_RUNNING = 'review is off: the review service is not running';
 const noReviewerKey = (name) => `review is off: the running start holds no key of the reviewer ${name}`;
+// The last [trust] line of a start of the interactive screen that trusted extra CA files (host.extraCasMore).
+const SCREEN_TRUST = 'these CAs count for every project that runs in this screen';
 
 export function bounded(promise, ms, onTimeout) {
   return new Promise((resolve) => {
@@ -839,11 +841,17 @@ export async function openTarget(kind, t, {
 }
 
 // The extra CA files of start, startMany and doctor: applyExtraCas of entries, the extra CA files of the inventories
-// and of --extra-ca-file, with tlsModule, say for each line, and now. Gives { result }, what applyExtraCas gave, null
-// with no entry, or { error }, the text of a TrustError. Any other error is thrown.
-export function trustCas(entries, { tlsModule, say, now }) {
+// and of --extra-ca-file, with tlsModule, say for each line, now, and more, which only a start of the interactive screen
+// gives. Gives { result }, what applyExtraCas gave, null with no entry, or { error }, the text of a TrustError. Any other
+// error is thrown.
+export function trustCas(entries, {
+  tlsModule, say, now, more,
+}) {
   try {
-    return { result: applyExtraCas(entries, { tlsModule, say, now }) };
+    const result = applyExtraCas(entries, {
+      tlsModule, say, now, more,
+    });
+    return { result };
   } catch (err) {
     if (err instanceof TrustError) return { error: err.message };
     throw err;
@@ -1344,16 +1352,22 @@ export async function start(options, startEnv = process.env, host = {}) {
     // touched, each line said as [trust] LINE, cleaned by sanitizeForTerminal: the name of a certificate comes from its
     // file. startMany has already trusted those of all its projects once, and gives the result as host.extraCaResult.
     // trusted.result is null without any file, else the default CAs of before, the system's CAs and the certificates
-    // added.
+    // added. host.extraCasMore, which only the interactive screen gives: its starts run in one process at different
+    // times, and each adds the CAs of its files to those that are there, which then count for every project that runs
+    // in the screen, as a last [trust] line says.
     const extraCaFiles = host.extraCaFiles ?? [];
+    const more = host.extraCasApplied !== true && host.extraCasMore === true;
     const trusted = host.extraCasApplied === true ? { result: host.extraCaResult } : trustCas(
       [...inventory.extraCaFiles, ...extraCaFiles],
-      { tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date() },
+      {
+        tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date(), more,
+      },
     );
     if (trusted.error !== undefined) {
       say(trusted.error);
       return 1;
     }
+    if (more && trusted.result !== null) say(`[trust] ${SCREEN_TRUST}`);
     owns = true;
     clearSession(sessionDir);
     // What a killed ksproxy doctor left in the root state folder goes first, with the lines of the kinds, as below.
