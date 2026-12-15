@@ -35,11 +35,19 @@ export function reasonOf(text) {
 // The answer of a call that was stopped: the time limit, or Ctrl-C.
 export const stopped = (signal) => (signal.aborted ? 'stopped' : 'timed out');
 
+// Why an http check failed, by its status: a 401 is a login that failed or is missing; a 403 is a login that worked,
+// or none was sent, but the right for the request is missing. credential says whether a credential was sent.
+function statusWhy(status, credential) {
+  if (status === '401') return ': authentication failed';
+  if (status === '403') return credential ? ': logged in, but not allowed' : ': not allowed';
+  return '';
+}
+
 // The answer of an http check. result is the result of send. request names the request, for example GET /api/whoami.
 // describe(body) gives the detail of a good answer from the parsed JSON body, or null when the answer is not the
-// one expected.
+// one expected. credential: whether the request carried a credential.
 export function httpVerdict(result, {
-  request, describe, hidden, signal,
+  request, describe, hidden, signal, credential,
 }) {
   const say = answer(hidden);
   if (result.timedOut) return say(false, stopped(signal));
@@ -49,8 +57,7 @@ export function httpVerdict(result, {
       const { reason } = result;
       return say(false, typeof reason === 'string' && reason !== '' ? `could not connect: ${reason}` : 'could not connect');
     }
-    const why = status === '401' || status === '403' ? ': authentication failed' : '';
-    return say(false, `HTTP ${status} from ${request}${why}`);
+    return say(false, `HTTP ${status} from ${request}${statusWhy(status, credential)}`);
   }
   let detail = null;
   try {
