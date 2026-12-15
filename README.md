@@ -68,18 +68,29 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
 | `ksproxy doctor` | Check every target with the arguments of `start`, without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
-| `ksproxy log [-n N] [--denied] [--json] [--from ADDRESS]` | The history of calls and events. |
+| `ksproxy log [-n N] [--denied] [--json] [--log-format FORMAT] [--from ADDRESS]` | The history of calls and events. |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME`, `ksproxy secrets forget NAME` | List, set (typed hidden) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
 
 Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor` and `mcp` also take `--all-projects`, in place of `--project`.
+
+`start` and `ksproxy log` print the log in columns that line up: time, kind, name, status, duration and command. With several projects the name is `PROJECT/TARGET`, as the agent of an all-projects entry names it:
+
+```text
+19:00:52  --    shop           LIST              list_targets
+19:00:59  ssh   shop/web-prod  ok          1.5s  uptime
+19:01:01  kube  ops/lab        exit 127   1m02s  get pods
+19:01:20  ssh   ops/web1       DENIED            reboot  [not on allowlist]
+```
+
+`--log-format` takes a pattern of fields, for example `--log-format '{time} {status} {name} {duration} {command}'`, or the word `json`. Put `{status}` before `{command}` and `{target}`, because they hold text that the agent chose. A program should read `ksproxy log --log-format json`. See [docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md).
 
 ## Targets and rules
 

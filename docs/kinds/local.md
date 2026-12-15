@@ -216,13 +216,13 @@ The list is a best effort. A program that is not on it can still act as you in w
 When the target opens, `ksproxy start` logs a `WARN` line after its `UP` line that names the programs and the paths in full:
 
 ```text
-14:02:11 loc  docs       WARN     programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png
+14:02:11  loc   docs        WARN              programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png
 ```
 
 When a listed program can act as you, `ksproxy start` also logs a `WARN` line before the `OPENING` line, and `ksproxy check` prints it as `WARNING: local "docs": ...`:
 
 ```text
-14:02:11 loc  docs       WARN     programs that can act as you: python3, ps; the agent can use them with your whole account
+14:02:11  loc   docs        WARN              programs that can act as you: python3, ps; the agent can use them with your whole account
 ```
 
 `AGENT.md` and the tool notes tell the agent the listed programs, that they take any flags, that every path must be inside the `paths` shown, to give a path as its own word (a value glued to a short flag is checked whole), the options that are refused unless a command above writes them out, and that the other checks apply as before. `ksproxy check local NAME COMMAND` explains a refusal as it does for every local target, and prints `ALLOWED by rule: programs: cat` for a call that a listed program allows. The log shows the same rule.
@@ -281,7 +281,7 @@ The check judges each part of a path by its name, without regard to letter case 
 The name check does not look below a folder that you pass. So `ksproxy start` lists the names at the top of each local folder. It logs one `WARN` line for each local target, not one for each name. The line names up to three of the names that look secret and are not an entry of `protect`, then `and N more`:
 
 ```text
-14:02:11 loc  infra      WARN     holds .env, server.pem: list them in "protect" to also refuse commands given the whole folder
+14:02:11  loc   infra       WARN              holds .env, server.pem: list them in "protect" to also refuse commands given the whole folder
 ```
 
 A folder that cannot be listed gives no line.

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`--log-format FORMAT` on `ksproxy start` and `ksproxy log`.** `FORMAT` is a pattern of fields in braces with any other text between them, such as `'{time} {status} {name} {duration} {command}'`, or the word `json`. The fields are `{time}`, `{date}`, `{kind}`, `{project}`, `{target}`, `{name}`, `{status}`, `{duration}` and `{command}`; `{{` and `}}` give a brace. A wrong pattern (an unknown or empty field, a brace without its partner, a pattern without a field, a sign that a terminal does not show as it is) is a usage error with exit code 2 before anything opens. `{command}` and `{target}` hold text that the agent chose, so put `{status}` before them. On `start`, `json` prints each log line as one JSON object, the entry as the audit file holds it with `"project"` first (`"default"` for the default project); the other lines of `start` stay text, so a program should read `ksproxy log --log-format json`. On `ksproxy log`, `json` is exactly `--json`, with no `project` added, and the two flags together are a usage error. `doctor` takes no `--log-format`. The audit file does not change.
+
+### Changed
+
+- **The log lines of `ksproxy start` and `ksproxy log` line up.** The columns are time, kind, name, status, duration and command, two spaces apart, with fixed widths for all of them but the name. The name is no longer cut at 10 characters. With several projects it is `PROJECT/TARGET` (`default/web1` for the default project) and the line has no `[NAME] ` in front; a line that belongs to no target shows the project alone. The name column is as wide as the longest name of the chosen targets, at least 10 and at most 40 characters; a longer name is cut in its project part, and no name is wider than its column, so a made-up target of a refused call is cut with an ellipsis. Every other line of `start` (questions, `Session folder:`, the `claude mcp add` lines, errors, `[shop] already running (pid N): skipped`) keeps `[NAME] `.
+- **`ksproxy doctor` with several projects prints the same columns, with no `[NAME] ` in front.** A target is `PROJECT/TARGET`, a check of one project is the project, a space and the check (`shop session`), and a check of the whole run is the check alone. The name column is as wide as the longest of these names, and a name is never cut. With one project only the widths change.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added

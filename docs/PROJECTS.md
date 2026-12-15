@@ -36,7 +36,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 
 - Each project runs as a separate `start` would: its own inventory file, state folder, session, log and health checks.
 - Before anything opens, `start` checks every project. If one check fails, nothing opens, and `start` exits 1 with the message of the first failure.
-- With several projects, every output line starts with `[NAME] `, such as `[shop] `.
+- With several projects, the log lines have no `[NAME] ` in front. They have columns that line up, and the name column holds `PROJECT/TARGET`, such as `shop/web1` (`default/web1` for the default project). A line that belongs to no target shows the project alone. Every other line that `start` prints, such as a question, `Session folder:`, a `claude mcp add` line, an error or `[shop] already running (pid N): skipped`, still starts with `[NAME] `, such as `[shop] `. `--log-format` changes the log lines: see [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
 - The kind flags, such as `--ssh a,b`, need a single project.
 - Without `--all`, the picker runs once per project in a terminal. Outside a terminal, several projects need `--all`.
 - When one project stops, all of them stop, and `start` exits 1.
