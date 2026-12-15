@@ -88,6 +88,7 @@ How to read the diagrams:
 - [src/kinds/engines/resp.js](#srckindsenginesrespjs)
 - [src/kinds/redis/words.js](#srckindsrediswordsjs)
 - [src/kinds/redis/index.js](#srckindsredisindexjs)
+- [src/kinds/redis/connection.js](#srckindsredisconnectionjs)
 - [src/kinds/kafka/index.js](#srckindskafkaindexjs)
 - [src/kinds/mongodb/document.js](#srckindsmongodbdocumentjs)
 - [src/kinds/mongodb/script.js](#srckindsmongodbscriptjs)
@@ -13389,7 +13390,7 @@ flowchart TD
 
 ## src/kinds/redis/index.js
 
-The redis kind, brokered: `ksproxy start` holds the password and speaks the protocol through the resp engine. Its tool is `redis_command { target, command, timeout_seconds? }`, its label `rds`, its flag `redis`.
+The redis kind, brokered: `ksproxy start` holds the password and speaks the protocol through the resp engine. Its tool is `redis_command { target, command, timeout_seconds? }`, its label `rds`, its flag `redis`. The kind object is returned through `withUri` of `src/kinds/redis/connection.js`, which adds `uriEnv`; the diagrams here are of an entry without it.
 
 ### validate, checkHostName, checkTls and checkCredentials
 
@@ -13502,6 +13503,88 @@ flowchart TD
     D2 --> D3["respVerdict with the secret values and their escaped forms hidden"]
     D3 --> D4["OK: PONG, or FAIL: authentication failed, the server answered with an error, the server did not answer PONG, a connection reason, timed out or stopped"]
 ```
+
+## src/kinds/redis/connection.js
+
+The connection string of a `redis` target from a variable, `uriEnv`: `redis://` or `rediss://`, with the user, the password, the server and the database. The kind object of `src/kinds/redis/index.js` is returned through `withUri(kind, checkHost)`, which changes `validate`, `secrets`, `hint`, `openingMessage`, `record`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, and leaves every other part as it is. A target without `uriEnv` goes to the kind as it is, so an entry of today gives the same target, record, texts and commands. `checkHost` is `checkHostName` of the kind, given as an argument so that this file does not import the file that imports it. The target that the inventory, `start` and `session.json` hold keeps `uriEnv` and `tlsNamed`, with `host`, `port` and, when the entry leaves it out, `db` as null; only the target that `redisConnection` makes each time, which nothing keeps, has the parts. `TLS_ASKED` and `NO_CONNECTION` are the texts of a string that asks for TLS and of a target whose secrets no longer make a connection. `named` gives `connection string from SHOP_CACHE_URI`; `escapedForms` is `escapeText` as the printed forms that `hiddenParts` takes. The redis kind has no `shownSecrets`: the user name, of `userEnv` or of the string, stays hidden.
+
+### The entry: validate and checkUriEnv
+
+```mermaid
+flowchart TD
+    V1["validate of an entry"] --> V2{"uriEnv given?"}
+    V2 -->|"no"| V3["validate of the kind, as before"]
+    V2 -->|"yes"| U1{"checkUriEnv: host or port too?"}
+    U1 -->|"yes"| E1["ERROR: give uriEnv or host, not both; give uriEnv or port, not both"]
+    U1 -->|"no"| U2{"uriEnv a good name of a variable?"}
+    U2 -->|"no"| E2["ERROR: uriEnv: must be the name of an environment variable, or a variable the session needs"]
+    U2 -->|"yes"| U3{"the same variable as passwordEnv or userEnv?"}
+    U3 -->|"yes"| E3["ERROR: uriEnv: names the same variable as FIELD; each needs a variable of its own"]
+    U3 -->|"no"| U4{"userEnv without passwordEnv?"}
+    U4 -->|"yes"| E4["ERROR: userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string"]
+    U4 -->|"no"| U5["uriEnv, and tlsNamed: whether the entry names tls"]
+    U5 --> V4["validate of the kind without uriEnv and with STAND_IN_HOST, so that every other check runs as before"]
+    V4 --> V5["then host and port null, db as checked or null when left out, uriEnv and tlsNamed"]
+```
+
+### redisConnection and stringChecks
+
+```mermaid
+flowchart TD
+    C1["redisConnection of a target, its secrets and checkHost"] --> C2{"uriEnv?"}
+    C2 -->|"no"| C3["the same target, no values, no notes"]
+    C2 -->|"yes"| C4["readConnectionString with REDIS_STRINGS and stringChecks: host by checkHost, port 1 to 65535,<br/>the path as db: 1 to 5 digits, then 0 to 65535; every part is checked, also one the entry overrides"]
+    C4 -->|"error"| E1["ERROR: the variable, then the text of the reader"]
+    C4 --> T1{"the entry names tls?"}
+    T1 -->|"yes"| P1
+    T1 -->|"no"| T2{"tlsAsked: unknown?"}
+    T2 -->|"yes"| E2["ERROR: sets a TLS option that ksproxy cannot read; name tls on the target"]
+    T2 -->|"no"| T3{"asks for anything: rediss, or an option that asks?"}
+    T3 -->|"yes"| E3["ERROR: TLS_ASKED: asks for TLS; set tls true on the target, or name tls yourself to accept less"]
+    T3 -->|"no"| P1{"passwordEnv null, and a password in the string?"}
+    P1 -->|"yes"| P2["passwordEnv uriEnv, the password in values under it"]
+    P1 -->|"no"| P3
+    P2 --> P3{"userEnv null, and a user in the string?"}
+    P3 -->|"yes, and still no password"| E4["ERROR: names a user without a password; add passwordEnv to the target"]
+    P3 -->|"yes"| P4["userEnv: the variable and the word user, the user in values under it"]
+    P3 -->|"no: none, or an empty one, never sent empty"| N1
+    P4 --> N1["notes: unusedNote of unusedOptions, the TLS options used unless the entry names tls;<br/>then holds no login when there is no password"]
+    N1 --> N2["OK: the target with the host, the port or 6379, the db of the entry, else of the path, else 0, userEnv and passwordEnv; values; notes"]
+```
+
+### hiddenForms, userForms, stringForms and innerOf
+
+```mermaid
+flowchart TD
+    H1["hiddenForms of a target and its secrets"] --> H2["hiddenForms of the kind: escapeText of each value"]
+    H2 --> H3{"uriEnv?"}
+    H3 -->|"no"| H4["those, as before"]
+    H3 -->|"yes"| H5["and stringForms: hiddenParts of the string with escapedForms, then userForms"]
+    F1["userForms of a target and its secrets"] --> F2{"userEnv null, the string read, and a user in it?"}
+    F2 -->|"yes"| F3["the user, and escapeText of it"]
+    F2 -->|"no"| F4["none"]
+    I1["innerOf of a target, its secrets and checkHost"] --> I2["redisConnection"]
+    I2 -->|"error"| I3["the error"]
+    I2 --> I4{"the same target?"}
+    I4 -->|"yes"| I5["the target and the secrets as they are, no notes"]
+    I4 -->|"no"| I6["the filled target; the secrets with each text of stringForms under a name that is no variable, and the values; the notes"]
+```
+
+### The kind: secrets, texts, record, tunnelTo, open, perform, doctor
+
+```mermaid
+flowchart TD
+    K0{"the target has uriEnv?"} -->|"no"| K1["each hook of the kind, as before"]
+    K0 -->|"yes"| S1["secrets: uriEnv first, then the env of the kind, which leaves out nulls, and users as the kind gives them"]
+    K0 -->|"yes"| S2["hint: named, then the description; openingMessage: named, over TLS, a db that is not null or 0,<br/>then loginText: the passwordEnv, or userEnv and passwordEnv, of the entry; never a part of the string"]
+    K0 -->|"yes"| S3["record of the kind, then uriEnv and tlsNamed"]
+    K0 -->|"yes"| S4["tunnelTo: redisConnection, then tunnelTo of the kind on the filled target, an IPv6 host in brackets; or the error, so start skips the target before a tunnel"]
+    K0 -->|"yes"| S5["open: innerOf first, an error is a failed open, so a broken string never opens UP; else open of the kind with the notes of the string"]
+    K0 -->|"yes"| S6["perform: innerOf; an error THROWS NO_CONNECTION; else perform of the kind with the filled target and secrets"]
+    K0 -->|"yes"| S7["doctor: innerOf, an error is the detail; else doctor of the kind on withTarget: a copy with the filled target,<br/>the tunnel kept not enumerable; it hides every value of the inner secrets, so every text of stringForms"]
+```
+
+With `tls`, `exchange` of `src/kinds/engines/resp.js` sends the host of the filled target as the server name, so `rediss` through a tunnel checks the certificate against the real host of the string.
 
 ## src/kinds/kafka/index.js
 
@@ -14476,7 +14559,7 @@ flowchart TD
 
 ### tlsAsked and optionAsks
 
-`tlsAsked` returns an object, `{ level, caFile, clientCertificate }`, not a plain string: `level` is `nothing`, `require`, `verify` or `unknown`; `caFile` says that an option names a CA file, so the entry needs `caFile`; `clientCertificate` says that `sslcert`, `sslkey` or the like is set. `trusted` says that `trustServerCertificate` has a yes value in the string. `isCaFileOption` tells `src/kinds/engines/sql-connection.js` which options name a CA file.
+`tlsAsked` returns an object, `{ level, caFile, clientCertificate }`, not a plain string: `level` is `nothing`, `require`, `verify` or `unknown`; `caFile` says that an option names a CA file, so the entry needs `caFile`; `clientCertificate` says that `sslcert`, `sslkey` or the like is set. `trusted` (`trustedServer`) says that the string is of the `mariadb` scheme and that every `trustServerCertificate` in it has a yes value: only MariaDB Connector/J lowers `useSsl` so, and a later `false` is never passed over. `isCaFileOption` tells `src/kinds/engines/sql-connection.js` which options name a CA file.
 
 ```mermaid
 flowchart TD
@@ -14492,7 +14575,7 @@ flowchart TD
     A8 -->|"yes"| U2["unknown"]
     A8 -->|"no"| A9{"a yes value, or empty in a jdbc: string, of a switch?"}
     A9 -->|"ssl or tls"| V1
-    A9 -->|"useSsl"| A11{"trusted?"}
+    A9 -->|"useSsl"| A11{"trusted: mariadb scheme, and every trustServerCertificate yes?"}
     A11 -->|"yes"| Q1["require"]
     A11 -->|"no"| V1
     A9 -->|"no"| A3{"the value by optionKey: disable, allow, prefer, false, 0, no, off or empty?"}
@@ -14506,7 +14589,7 @@ flowchart TD
     A6 -->|"no"| U2
 ```
 
-`stronger` then takes the strongest level of all the options, in the order nothing, require, verify, unknown, and `caFile` or `clientCertificate` when any option has it. A yes value of `ssl` or `tls` checks the certificate in the drivers that read them (PgJDBC, node-postgres, go-sql-driver, the node mariadb driver), in every scheme; `tls=skip-verify` does not, and stays require. `useSsl` of MariaDB Connector/J and `useSSL` of Connector/J check the certificate unless `trustServerCertificate` is yes. In a `jdbc:` string an empty switch is not nothing: PgJDBC takes `ssl=` as verify-full, and MariaDB Connector/J reads an empty boolean as true. `isTlsOption` errs on the safe side: `trustServerCertificate`, `verifyServerCertificate`, `trustCertificateKeyStoreUrl`, `clientCertificateKeyStoreUrl` and the other names of Connector/J, MariaDB Connector/J and PgJDBC count as TLS options, and one that cannot be read is refused unless the entry names `tls`.
+`stronger` then takes the strongest level of all the options, in the order nothing, require, verify, unknown, and `caFile` or `clientCertificate` when any option has it. A yes value of `ssl` or `tls` checks the certificate in the drivers that read them (PgJDBC, node-postgres, go-sql-driver, the node mariadb driver), in every scheme; `tls=skip-verify` does not, and stays require. `useSsl` of MariaDB Connector/J and `useSSL` of Connector/J check the certificate unless `trustServerCertificate` is yes in a `mariadb` string. In a `jdbc:` string an empty switch is not nothing: PgJDBC takes `ssl=` as verify-full, and MariaDB Connector/J reads an empty boolean as true. `isTlsOption` errs on the safe side: `trustServerCertificate`, `verifyServerCertificate`, `trustCertificateKeyStoreUrl`, `clientCertificateKeyStoreUrl` and the other names of Connector/J, MariaDB Connector/J and PgJDBC count as TLS options, and one that cannot be read is refused unless the entry names `tls`.
 
 ### channelBinding, unusedOptions and unusedNote
 

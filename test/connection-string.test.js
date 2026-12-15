@@ -419,6 +419,13 @@ test('tlsAsked follows the whole table of section 3', () => {
   assert.equal(level('jdbc:mariadb://db.example.test/shop?trustServerCertificate=1&useSSL=yes', MY), 'require');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=false', MY), 'verify');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=false&trustServerCertificate=true', MY), 'require');
+  // A repeated trustServerCertificate trusts only when every value is yes.
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true&trustServerCertificate=false', MY), 'verify');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true&trust_server_certificate=yes', MY), 'require');
+  // trustServerCertificate lowers useSsl only for MariaDB Connector/J: Connector/J still checks with useSSL.
+  assert.equal(level('jdbc:mysql://db.example.test/shop?useSSL=true&trustServerCertificate=true', MY), 'verify');
+  assert.equal(level('mariadb://shop:Zq7-made-up@db.example.test/shop?useSsl=true&trustServerCertificate=true', MY), 'require');
+  assert.equal(level('mysql://shop:Zq7-made-up@db.example.test/shop?useSSL=true&trustServerCertificate=true', MY), 'verify');
   // In a jdbc: string an empty switch is not nothing: PgJDBC takes ssl= as verify-full, MariaDB Connector/J an empty
   // boolean as true. An empty file option is nothing there too, and an empty switch is nothing elsewhere.
   assert.equal(level('jdbc:postgresql://db.example.test/shop?user=u&password=p&ssl='), 'verify');
