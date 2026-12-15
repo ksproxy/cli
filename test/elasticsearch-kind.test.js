@@ -54,11 +54,42 @@ const deeperBody = (() => {
   return value;
 })();
 const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license', '_xpack'];
+// The OpenSearch plugins that change the cluster, run code, send data out or start jobs, and its older prefix.
+const OPENSEARCH = [
+  '_opendistro', '_ism', '_sm', '_ml', '_sql', '_ppl', '_async_query', '_datasources', '_alerting', '_notifications', '_replication',
+  '_rollup', '_transform', '_security_analytics', '_anomaly_detection', '_flow_framework', '_knn', '_reports', '_performanceanalyzer',
+  '_ltr', '_search_relevance', '_remotestore', '_wlm',
+];
 const REFUSALS = [
-  ...BANNED.flatMap((word) => [
+  ...[...BANNED, ...OPENSEARCH].flatMap((word) => [
     ['POST', `/${word}`, undefined, `${word} refused`],
     ['GET', `/logs/${word}/x`, undefined, `${word} refused`],
+    ['PUT', `/_plugins/${word}/x`, { a: 1 }, `${word} refused`],
   ]),
+  // F16: the OpenSearch admin paths under "allow": "any", each in odd spellings: capitals, %5f for _, an index in front.
+  ['PUT', '/_plugins/_ism/policies/p', { policy: {} }, '_ism refused'],
+  ['POST', '/_plugins/_sm/policies/daily', { a: 1 }, '_sm refused'],
+  ['POST', '/_plugins/_ml/models/_register', { a: 1 }, '_ml refused'],
+  ['POST', '/_plugins/_sql', { query: 'DELETE FROM logs' }, '_sql refused'],
+  ['POST', '/_PLUGINS/_ISM/add/logs', undefined, '_ism refused'],
+  ['POST', '/_plugins/%5fml/connectors/_create', undefined, '_ml refused'],
+  ['POST', '/_plugins/%5Fsql', undefined, '_sql refused'],
+  ['POST', '/logs/_plugins/_sm/x', undefined, '_sm refused'],
+  ['POST', '/_opendistro/_ism/add/logs', undefined, '_opendistro refused'],
+  ['POST', '/_OpenDistro/_security/api/internalusers/eve', undefined, '_opendistro refused'],
+  ['POST', '/_plugins/_query/_datasources', { name: 'x' }, '_datasources refused'],
+  ['PUT', '/_search/pipeline/p', { request_processors: [] }, 'search pipeline refused'],
+  ['GET', '/_search/pipeline', undefined, 'search pipeline refused'],
+  ['PUT', '/_SEARCH/Pipeline/p', undefined, 'search pipeline refused'],
+  ['PUT', '/_plugins/geospatial/ip2geo/datasource/d', { endpoint: 'https://example.com/x' }, 'ip2geo refused'],
+  ['PUT', '/_plugins/%67eospatial/ip2geo/datasource/d', undefined, 'ip2geo refused'],
+  ['PUT', '/_cluster/decommission/awareness/zone/zone-a', undefined, 'cluster decommission refused'],
+  ['DELETE', '/_cluster/decommission/awareness', undefined, 'cluster decommission refused'],
+  ['PUT', '/_cluster/routing/awareness/zone/weights', { weights: {} }, 'cluster routing change refused'],
+  ['PUT', '/_plugins/_query/settings', { transient: {} }, 'query settings change refused'],
+  ['POST', '/_Plugins/_Query/Settings', undefined, 'query settings change refused'],
+  ['POST', '/logs/_search', { search_pipeline: { response_processors: [{ ml_inference: { model_id: 'm' } }] } }, 'search pipeline refused'],
+  ['POST', '/logs/_msearch', [{}, { query: {}, Search_Pipeline: {} }], 'search pipeline refused'],
   ['POST', '/_b%75lk', undefined, '_bulk refused'],
   ['POST', '/_BULK', undefined, '_bulk refused'],
   ['POST', '/_nodes/shutdown', undefined, 'node shutdown refused'],
@@ -223,6 +254,49 @@ test('every fixed refusal is refused under rules that do not name it, with its o
   assert.equal(decideOf({ method: 'DELETE', path: '/logs' }).reason, sentence('DELETE on an index'));
 });
 
+test('F16: a double slash, an encoded slash or a slash at the end never reaches an OpenSearch admin path', () => {
+  const cases = [
+    ['//_plugins/_ism/add/logs', 'empty segment'],
+    ['/_plugins//_ml/models/_register', 'empty segment'],
+    ['/_plugins/_sql/', 'empty segment'],
+    ['/_plugins%2F_ism/add/logs', 'encoded separator'],
+    ['/_plugins%2f_sm/policies/p', 'encoded separator'],
+    ['/_plugins/%2e%2e/_ml', 'encoded separator'],
+    ['/_plugins/%255fml', 'encoded separator'],
+  ];
+  for (const [requestPath, short] of cases) {
+    for (const allow of ['any', WIDE]) assert.equal(decideOf({ method: 'POST', path: requestPath }, allow).short, short, requestPath);
+  }
+});
+
+test('F16: an OpenSearch admin path opens only under a rule that names its segments, as its neighbours do', () => {
+  const allowed = (input, allow) => decideOf(input, allow).allowed;
+  assert.equal(allowed({ method: 'POST', path: '/_plugins/_sql', body: { query: 'select 1' } }, ['POST /_plugins/_sql +body']), true);
+  assert.equal(allowed({ method: 'POST', path: '/_plugins/_sql', body: { query: 'select 1' } }, ['POST /_plugins/* +body']), false);
+  assert.equal(allowed({ method: 'GET', path: '/_plugins/_ism/explain/logs' }, ['GET /_plugins/_ism/...']), true);
+  assert.equal(allowed({ method: 'GET', path: '/_opendistro/_ism/explain/logs' }, ['GET /_opendistro/_ism/...']), true);
+  assert.equal(allowed({ method: 'GET', path: '/_opendistro/_ism/explain/logs' }, ['GET /_opendistro/...']), false, '... names nothing');
+  assert.equal(allowed({ method: 'GET', path: '/_search/pipeline/p' }, ['GET /_search/pipeline/*']), true);
+  assert.equal(allowed({ method: 'GET', path: '/_search/pipeline/p' }, ['GET /_search/*/*']), false);
+  assert.equal(allowed({ method: 'PUT', path: '/_cluster/decommission/awareness/zone/a' }, ['PUT /_cluster/decommission/...']), true);
+  assert.equal(allowed({ method: 'PUT', path: '/_cluster/decommission/awareness/zone/a' }, ['* /_cluster/decommission/...']), false);
+  assert.equal(allowed({ method: 'PUT', path: '/_plugins/_query/settings', body: {} }, ['PUT /_plugins/_query/settings +body']), true);
+  assert.equal(allowed({ method: 'PUT', path: '/_plugins/geospatial/ip2geo/datasource/d' }, ['PUT /_plugins/geospatial/...']), true);
+  assert.equal(allowed({ method: 'PUT', path: '/_plugins/geospatial/ip2geo/datasource/d' }, ['PUT /*/geospatial/...']), false);
+  const reason = (method, requestPath) => decideOf({ method, path: requestPath }, 'any').reason;
+  const sentence = (what) => `${what} is not allowed here: no rule of this target matches this request and names it`;
+  assert.equal(reason('POST', '/_plugins/_ml/models/_register'), sentence('_ml'));
+  assert.equal(reason('PUT', '/_search/pipeline/p'), sentence('search pipelines'));
+  assert.equal(reason('PUT', '/_plugins/geospatial/ip2geo/datasource/d'), sentence('IP2Geo data sources'));
+  assert.equal(reason('PUT', '/_cluster/decommission/awareness/zone/a'), sentence('decommissioning a zone'));
+  assert.equal(reason('PUT', '/_cluster/routing/awareness/zone/weights'), sentence('changing the weights of shard routing'));
+  assert.equal(reason('PUT', '/_plugins/_query/settings'), sentence('changing the settings of the query plugin'));
+  const inline = { method: 'POST', path: '/logs/_search', body: { search_pipeline: {} } };
+  assert.equal(decideOf(inline, 'any').reason, sentence('a "search_pipeline" key in the body, a search pipeline,'));
+  assert.equal(allowed(inline, ['POST /logs/_search +body']), false);
+  assert.equal(allowed(inline, ['POST /logs/_search +body +key:search_pipeline']), true);
+});
+
 test('a body sent in the query as source is refused, and so is a method override in the query', () => {
   for (const name of ['source', 'SOURCE', 'source_content_type', 'Source_Content_Type']) {
     for (const allow of [['GET /logs/_search'], 'any', WIDE]) {
@@ -262,6 +336,14 @@ test('what is near a fixed refusal but is not one is decided by the rules', () =
   ok({ method: 'PUT', path: '/logs/_doc/1', body: { field: 1 } });
   ok({ method: 'GET', path: '/logs/_bulkx' });
   ok({ method: 'GET', path: '/_cat/indices', query: { v: true } });
+  ok({ method: 'GET', path: '/_cluster/decommission/awareness/zone/_status' });
+  ok({ method: 'GET', path: '/_cluster/routing/awareness/zone/weights' });
+  ok({ method: 'GET', path: '/_plugins/_query/settings' });
+  ok({ method: 'GET', path: '/_plugins/_list/indices' });
+  ok({ method: 'POST', path: '/logs/_search', query: { search_pipeline: 'p' }, body: {} });
+  ok({ method: 'GET', path: '/logs/_doc/pipeline' });
+  ok({ method: 'GET', path: '/geospatial/_search' });
+  ok({ method: 'GET', path: '/_plugins/_asynchronous_search/stats' });
   assert.deepEqual(decideOf({ method: 'GET', path: '/a/../b' }), {
     allowed: false, reason: 'path may not contain a "." or ".." segment', short: 'dot segment',
   });
@@ -337,12 +419,13 @@ test('the agent notes say how a rule is written, that the query is not matched a
   assert.match(notes, /^### Elasticsearch target `e` - logs\n\n- Tool: `elasticsearch_request` with `target: "e"`\. The user fixed the host/);
   assert.ok(notes.includes('- Allowed requests: GET /_cat/...\n'));
   assert.ok(notes.includes('A rule is the method, then one word per path segment: `GET /_cat/indices` is `GET`, `/_cat`, `/indices`.'));
-  assert.ok(notes.includes('`*` matches one path segment and `...` the rest of the path. A rule that ends in `+body` allows, and needs, a JSON body. `+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime` or `runtime_mappings`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.'));
+  assert.ok(notes.includes('`*` matches one path segment and `...` the rest of the path. A rule that ends in `+body` allows, and needs, a JSON body. `+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings` or `search_pipeline`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.'));
   assert.ok(notes.includes('The query is not checked against the rules.'));
-  assert.ok(notes.includes('`_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license` or `_xpack`'));
+  assert.ok(notes.includes('`_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, `_opendistro`, `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore` or `_wlm` segment'));
+  assert.ok(notes.includes('`_nodes` with `shutdown` or `reload_secure_settings`, `_search` with `pipeline`, `_plugins` with `geospatial`; with any method but GET: `_cluster` with `settings`, `reroute`, `decommission` or `routing`, `_query` with `settings`; DELETE on an index'));
   assert.ok(notes.includes('DELETE on an index, on `_all` or on a path with a `_data_stream` segment'));
   assert.ok(notes.includes('any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it'));
-  assert.ok(notes.includes('a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime` or `remove_index`'));
+  assert.ok(notes.includes('a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index` or `search_pipeline`'));
   assert.ok(notes.includes('These are refused unless a rule names each word that they test, and a reviewer cannot allow them.'));
   assert.ok(notes.includes('the query names `source` and `source_content_type`, which carry a request body'));
   assert.ok(notes.includes('You cannot set headers'));
