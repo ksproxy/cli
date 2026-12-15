@@ -20,10 +20,10 @@ const selects = (session, name) => Array.isArray(session.selected) && session.se
 
 // The one live session that the request goes to, as { live }, or the text to print, as { problem }. named is whether
 // --project was given: then only that project is looked at, else every live session is. It never guesses: more than
-// one session that selects the name is a problem, and so is a lone session that cannot tell what it selects. live is
-// the check of a live session of liveSessions: isLive when not given.
-function findSession(project, named, name, env, live) {
-  const found = liveSessions(env, live);
+// one session that selects the name is a problem, and so is a lone session that cannot tell what it selects.
+// isRunning is the check of a live session of liveSessions: isLive when not given.
+function findSession(project, named, name, env, isRunning) {
+  const found = liveSessions(env, isRunning);
   const pool = named ? found.filter((live) => live.project === project) : found;
   if (pool.length === 0) return { problem: `no session — run: ${startCommand(withProject(env, named ? project : null))}` };
   const holders = pool.filter((live) => selects(live.session, name));
@@ -63,11 +63,11 @@ function showLogin(address, env, ctx, openBrowser, quiet) {
 // interactive screen alone gives live, a check of signal 0 that runs no ps, and signal, whose abort, a Ctrl-C there,
 // drops the connection and ends with 1 without a line.
 export async function reconnectCommand(taken, env, ctx, {
-  openBrowser, quietLogin = false, live, signal,
+  openBrowser, quietLogin = false, live: isRunning, signal,
 } = {}) {
   if (taken.rest.length !== 1 || !NAME_RE.test(taken.rest[0])) return ctx.usage(RECONNECT_USAGE);
   const [name] = taken.rest;
-  const found = findSession(taken.project, taken.named, name, env, live);
+  const found = findSession(taken.project, taken.named, name, env, isRunning);
   if (found.problem !== undefined) {
     ctx.err(found.problem);
     return 1;

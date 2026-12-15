@@ -29,6 +29,8 @@ export const STOPPED_HERE = 'stopped on the screen';
 export const openingQuestion = (name) => `${name} may be opening in another terminal. Start it here too? y/n`;
 // The words of a project that runs, or may run, in another terminal: the screen does not stop it.
 const ELSEWHERE = new Set([WORDS.elsewhere, WORDS.noRequests, WORDS.closing, WORDS.opening]);
+// The reasons that the screen ends with on its own (onEnd of src/interactive/screen.js). Any other value is an error.
+const SCREEN_ENDS = new Set(['SIGTERM', 'SIGHUP', 'input ended']);
 
 // The screen opens only in a real terminal: stdin, stdout and stderr each a terminal, stdin with raw mode, and a TERM
 // that is not dumb.
@@ -74,6 +76,9 @@ export async function interactive(env, host = {}) {
   let current = null;
   // The question on the message line: what yes does, and whether a Ctrl-C counts as yes.
   let pending = null;
+  // s reads the session of its project afresh: the keys that come meanwhile are dropped, as those after a key that
+  // steps aside are.
+  let checking = false;
   // The promises of the actions, waited for at the end.
   const actions = new Set();
 
@@ -224,13 +229,21 @@ export async function interactive(env, host = {}) {
     refresh();
   }
 
-  function startOne(project) {
+  // The word of the last round may be up to REFRESH_MS old: another start of the project may have written its OPENING
+  // line since. So the session of this one project is read again first, as a round reads it.
+  async function startOne(project) {
     const name = nameOf(project);
     if (own.has(project)) {
       say(`${name} runs here already.`);
       return;
     }
-    if (state.sessions.get(name)?.word !== WORDS.opening) {
+    checking = true;
+    const view = await sessionView(env, state.projects.find((p) => p.name === project), {
+      here: new Set(own.keys()), last: views.get(project), waitMs: host.controlWaitMs,
+    });
+    checking = false;
+    if (closed) return;
+    if (view.word !== WORDS.opening) {
       startHere(project);
       return;
     }
@@ -304,7 +317,7 @@ export async function interactive(env, host = {}) {
   }
 
   const ACTIONS = {
-    start: ({ project }) => startOne(project),
+    start: ({ project }) => track(startOne(project)),
     stop: ({ project }) => stopOne(project),
     doctor: ({ project }) => doctorOf(project),
     reconnect: reconnectOne,
@@ -314,6 +327,7 @@ export async function interactive(env, host = {}) {
   // A key: the answer to the question on the message line (y yes, also Ctrl-C for a quit; any other key no), else
   // what reduce makes of it.
   function onKey(key) {
+    if (checking) return;
     if (pending !== null) {
       const { yes, ctrlC } = pending;
       pending = null;
@@ -343,7 +357,7 @@ export async function interactive(env, host = {}) {
         state = putData(state, { size });
         changed();
       },
-      onEnd: (reason) => (reason instanceof Error ? fail(reason) : finish(reason)),
+      onEnd: (reason) => (SCREEN_ENDS.has(reason) ? finish(reason) : fail(reason)),
     });
     // After the screen's own listener: an error of its output closes it first.
     for (const [name, fn] of outErrors) real[name].on('error', fn);
