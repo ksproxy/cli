@@ -16,9 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The log lines of `ksproxy start` and `ksproxy log` line up.** The columns are two spaces apart. The name column is as wide as the longest name, from 10 to 40 characters, and a target name is no longer cut at 10.
 - **With several projects, a log line of `start` shows `PROJECT/TARGET`** (`default/web1` for the default project) and has no `[NAME] ` in front. The other lines of a project, such as `Session folder:`, keep it.
 - **`ksproxy doctor` with several projects prints the same columns, with no `[NAME] ` in front.** A target is `PROJECT/TARGET`. A check of one project is the project and the check, such as `shop session`. A long name is no longer cut. With one project, `doctor` has the new columns too and no longer cuts a name at 10 characters.
-- **`ksproxy start` no longer prints `[shop] ` in front of its log lines.** A script that looks for `[shop] ` in the output of `start` finds nothing now; use `ksproxy log --project shop`.
+- **A script that looks for `[shop] ` in the output of `start` no longer finds the log lines;** use `ksproxy log --project shop`.
 - **In the target of a refused call, each space and each sign outside plain ASCII is written as `\uXXXX`**, so that a made-up name cannot pass for a status.
-- **A line with wide signs, such as Chinese or emoji, is cut so that it stays on one row of the terminal.** A wide sign counts as two places.
+- **A log line of `ksproxy start` or `ksproxy log` with wide signs, such as Chinese or emoji, is cut so that it stays on one row of the terminal.** A wide sign counts as two places. A line that a target says, a line of `ksproxy doctor` and a JSON line are never cut.
 
 ## [0.15.0] - 2026-12-14
 
