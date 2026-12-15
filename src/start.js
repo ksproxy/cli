@@ -1134,7 +1134,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (cleanupPromise) return cleanupPromise;
     requestStop(undefined, true);
     // A run that ended before its summary: its own table ends without one; its part of a shared table is done, so that
-    // no other project waits for it, and startMany has ended that table when this run failed.
+    // no other project waits for it (startMany holds it until the left out line of a project left out), and startMany
+    // has ended that table when this run failed.
     if (host.table === undefined) table?.close();
     else finishTable();
     cleanupPromise = (async () => {
