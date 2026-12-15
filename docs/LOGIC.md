@@ -460,13 +460,12 @@ flowchart TD
     W10 --> W11["record session_start in logs/audit.log, with project NAME for a project only, not printed yet"]
     W11 --> W12["mcp.json atomically, then writeSessionFiles with every kind of KINDS: sessionFiles of each kind in list order that has it,<br/>given the entries of its open slots, also none: ssh_config, then kubeconfig, then AGENT.md, each atomically"]
     W12 --> W13["session.json last, so its presence means ready, then firstWritten.<br/>A stop asked by now: writeSessionFiles writes nothing"]
-    W13 --> W14["print on stdout: session folder, then connectHint: the hint to run ksproxy mcp-template claude, with --project NAME for a project,<br/>no hint when host.several is true (startMany prints one for all), an empty line, leave this running, an empty line"]
-    W14 --> W15["READY line on stdout"]
-    W15 --> W16["start the audit follower: new call and list lines print live"]
+    W13 --> W14["lastLines, once the table is finished, the summary written, and with no stop: on stdout the session folder, connectHint,<br/>with --project NAME for a project, none when host.several, an empty line, leave this running, READY, then one DOWN line for each refusal kept"]
+    W14 --> W16["at once, not waiting for lastLines: start the audit follower: new call and list lines print live"]
     W16 --> W17["startHealth, diagram 5"]
-    W17 --> WD["sessionLive: from now on a refusal is shown and written at once. When stale, a record made down after the first write,<br/>writeSessionFiles with no kind writes AGENT.md and session.json again, then one DOWN line for each refusal kept, see refusalFor"]
+    W17 --> WD["sessionLive: from now on a refusal is shown and written at once. When stale, a record made down after the first write,<br/>writeSessionFiles with no kind writes AGENT.md and session.json again, see refusalFor"]
     WD --> WC["the control socket of the reconnect requests, diagram 9.4: when it cannot be opened,<br/>reconnect is off: the control socket could not be opened, on stderr, and start goes on"]
-    WC --> WR["host.ready, when startMany gave it: called once, the session is ready"]
+    WC --> WR["await lastLines, then host.ready, when startMany gave it: called once, the session is ready"]
     WR --> W18["wait until a stop is requested, diagram 3"]
 ```
 
@@ -5024,7 +5023,6 @@ flowchart TD
     P3 -->|"yes"| P4["thrown: start prints the error, exit 1"]
     P3 -->|"no"| P5["OK: nothing prepared"]
     M1["openingMessage of a target"] --> M2["port PORT"]
-    Q1["sshMayAsk of a target"] --> Q2["true when it has a tunnel: its ssh can ask its own question, so start shows the OPENING line at once"]
     O1["open of a target, the session folder and env"] --> O2["openCluster, see src/kinds/kubernetes/cluster.js,<br/>with the signal of the open and batch only when ctx.reconnect is true"]
     O2 --> O3{"ok?"}
     O3 -->|"no"| O4["not ok, with the error"]
@@ -5039,10 +5037,17 @@ flowchart TD
     H2 -->|"auth"| H3["token rejected by the cluster, used only by the WARN when the cluster is opened"]
     H2 -->|"fail"| H4["cluster did not answer, see kube-NAME.log, used only by the WARN when the cluster is opened"]
     H2 -->|"anything else"| H5["proxy is not answering, the only message the health loop gives for a cluster"]
-    B1["backMessage"] --> B2["connection is back"]
+    B1["backMessage: connection is back"]
 ```
 
 A cluster that opened with auth or fail starts as down, so the health loop raises no DOWN for it, and it raises UP never.
+
+`sshMayAsk` tells `start` whether the open of a target can start an ssh that asks its own question on the terminal:
+
+```mermaid
+flowchart TD
+    Q1["sshMayAsk of a target"] --> Q2["true when it has a tunnel: its ssh can ask its own question, so start shows the OPENING line at once"]
+```
 
 ### record, forCheck and filesOf
 
@@ -9606,12 +9611,12 @@ With the default format, `start` shows the opening part as a table (`makeStartTa
 ```mermaid
 flowchart TD
     T1["the table: host.table, else one made after the choice from chosenNames, for the project alone. None with --log-format"] --> T2["before the first target opens: header of the table, written once for every project"]
-    T2 --> T3["show of an entry: while the table runs, a line of TABLE_EVENTS, a target opening, up, skipped, warn or review,<br/>is a row of the table with the project and logOptionsFor. Else a log line of the printer"]
+    T2 --> T3["show of an entry: tableRows, the table runs and this project has not opened its targets yet: a line of TABLE_EVENTS,<br/>a target opening, up, skipped, warn or review, is a row of the table with the project and logOptionsFor. Else a log line"]
     T3 --> T4["lifecycle: record, then show, but for target_opening, which goes to the log file only"]
     T4 --> T5["openingOf, the opening of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal. At a reconnect: nothing once quiet"]
-    T5 --> T6["sayAbout: while the table runs, said of the table, else said of the printer"]
+    T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer"]
     T6 --> T7["finishTable: finish of the table with the project, its open slots as up and the others as skipped,<br/>and a write of the summary to stderr, whole"]
-    T7 --> T8["after the session files are written: finishTable raced with the stop. A stop: CLOSING, clean-up, CLOSED"]
+    T7 --> T8["after the session files are written: ownRowsDone, then lastLines, finishTable raced with the stop.<br/>Only the last lines wait for it, see W14. A stop: they are not printed"]
     T8 --> T9["the clean-up calls finishTable too, so that no project of startMany waits for one that ended"]
     T9 --> T10["requestStop of a stop, not of a run that ended on its own: close of the table, no summary"]
 ```

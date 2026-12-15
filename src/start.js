@@ -976,11 +976,15 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   const say = (text) => write('stderr', `${text}\n`);
   const out = (text) => write('stdout', text);
+  // The lines of this project are rows of the table while it runs and until this project has opened its targets; with
+  // startMany the table runs on for the other projects, and the later lines of this one are log lines.
+  let ownRowsDone = false;
+  const tableRows = () => table?.running === true && !ownRowsDone;
   // ctx.say of the open of one target: a line about it on stderr, said of the printer, never clipped and never in the
   // audit log. The kind may keep it and call it later.
   const sayAbout = (kind, t) => (text) => {
     const said = { kind: kind.label, target: t.name, text };
-    const line = table?.running ? table.said(said, { project: ownProject }) : printer.said({ ts: new Date().toISOString(), ...said });
+    const line = tableRows() ? table.said(said, { project: ownProject }) : printer.said({ ts: new Date().toISOString(), ...said });
     write('stderr', `${line}\n`, true);
   };
 
@@ -1064,7 +1068,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   // while it runs, for a line of a target, else a log line.
   const show = (full, stream = 'stderr') => {
     const shape = logOptionsFor(proc[stream], env);
-    const line = table?.running && TABLE_EVENTS.has(full.event)
+    const line = tableRows() && TABLE_EVENTS.has(full.event)
       ? table.row(full, { project: ownProject, ...shape })
       : printer.line(full, shape);
     if (line !== null) write(stream, `${line}\n`, true);
@@ -1781,33 +1785,30 @@ export async function start(options, startEnv = process.env, host = {}) {
       writeFileAtomic(path.join(sessionDir, 'mcp.json'), configText);
       writeSessionFiles({ kinds: KINDS });
       firstWritten = true;
+      ownRowsDone = true;
       // The summary of the table comes before the last lines: with startMany, once every project has opened its targets.
-      // The session works meanwhile; a stop ends the wait.
-      await Promise.race([finishTable(), stopRequested]);
-      if (stopping) {
-        announceClosing();
-        await cleanup();
-        announceClosed();
-        return exitCode;
-      }
+      // Only these lines wait: the session works meanwhile, with its calls, its health check and its control socket. A
+      // stop ends the wait, and the lines are then not printed. The DOWN line of each refusal kept comes after them.
+      const lastLines = Promise.race([finishTable(), stopRequested]).then(() => {
+        if (stopping) return;
+        out([
+          `Session folder: ${sessionDir}`,
+          ...(host.several === true ? [] : [connectHint({ project })]),
+          '',
+          'Leave this running. Ctrl-C closes every connection.',
+          '',
+        ].join('\n'));
+        show(ready, 'stdout');
+        for (const { refusal } of open) {
+          if (refusal.reason !== null) showRefused(refusal);
+        }
+      });
 
-      out([
-        `Session folder: ${sessionDir}`,
-        ...(host.several === true ? [] : [connectHint({ project })]),
-        '',
-        'Leave this running. Ctrl-C closes every connection.',
-        '',
-      ].join('\n'));
-
-      show(ready, 'stdout');
       follower = follow(auditFile, onEntry, followFrom, limits.followMs, limits.logBytes);
       startHealth();
       sessionLive = true;
-      // A record made down after the first write is written now; then one DOWN line for each refusal kept.
+      // A record made down after the first write is written now.
       if (stale) writeSessionFiles({ kinds: [] });
-      for (const { refusal } of open) {
-        if (refusal.reason !== null) showRefused(refusal);
-      }
 
       // A reconnect: the handle of the control socket, for one request of the owner. A name is one target of the session
       // (the inventory allows a name once), so byName gives its one slot.
@@ -2139,7 +2140,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       // says so and runs on without it.
       controlStart = Promise.resolve().then(() => openControl({ socket: controlSocketPath(env), handle: reconnectRequest }));
       if (!(await controlStart.then(() => true, () => false))) say(CONTROL_OFF);
-      // startMany starts its listener once every session it runs has come this far.
+      // startMany starts its listener once every session it runs has come this far, its last lines printed.
+      await lastLines;
       if (host.ready !== undefined) host.ready();
       await stopRequested;
       announceClosing();
