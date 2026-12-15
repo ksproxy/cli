@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { doctor } from './doctor.js';
-import { startPlain } from './session.js';
+import { auditEntries, startPlain } from './session.js';
 
 const HOME = os.homedir();
 export const CA_FILE = path.join(HOME, 'certs', 'db-ca.pem');
@@ -50,7 +50,7 @@ const PROJECT_INVENTORY = {
     },
   ],
 };
-// Each target without tls and without caFile: its label, its name and the text of its OPENING line.
+// Each target without tls and without caFile: its label, its name and the text of its OPENING entry in the audit log.
 const PREFER = [
   ['pg', 'pg-prefer', 'agent_ro@db:5432/shop, read-only, TLS prefer'],
   ['my', 'my-prefer', 'agent_ro@crm-db:3306/crm, read-only, TLS prefer'],
@@ -69,8 +69,10 @@ export function installCaFile() {
 }
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A line of the target with the status, or a said line (no status) with the text.
+// A line of doctor with the status, or a said line (no status) with the text.
 const lineOf = (label, name, status, text) => new RegExp(`${label} +${escaped(name)} +${status === null ? '' : `${status} +`}${escaped(text)}\n`);
+// A row of the table of start with the status: the label, the status, the name, then the rest, which ends with text.
+const rowOf = (label, name, status, text = '') => new RegExp(`(^|\n)${label} +${status} +${escaped(name)}( [^\n]*)?${text === '' ? '' : ` +${escaped(text)}`}\n`);
 
 // Gives the output of doctor and of start, for the leak check.
 export async function sqlTlsScenario({ checks, env }) {
@@ -93,13 +95,14 @@ export async function sqlTlsScenario({ checks, env }) {
   checks.begin('sql tls: start, targets without caFile');
   const started = await startPlain(env, ['--project', PROJECT]);
   const text = started.output();
-  checks.check('pg-require opens without caFile', /pg +pg-require +UP\n/.test(text), text);
+  checks.check('pg-require opens without caFile', rowOf('pg', 'pg-require', 'UP').test(text), text);
+  const openings = auditEntries(PROJECT).filter((entry) => entry.event === 'target_opening');
   for (const [label, name, opening] of PREFER) {
-    checks.check(`${name}: opens with TLS prefer`, lineOf(label, name, 'OPENING', opening).test(text)
-      && new RegExp(`${label} +${escaped(name)} +UP\n`).test(text), text);
+    checks.check(`${name}: opens with TLS prefer`, openings.some((entry) => entry.target === name && entry.message === opening)
+      && rowOf(label, name, 'UP').test(text), text);
   }
   for (const [label, name, reason, wayOut] of FAILING) {
-    checks.check(`${name}: SKIPPED, ${reason}`, lineOf(label, name, 'SKIPPED', reason).test(text), text);
+    checks.check(`${name}: SKIPPED, ${reason}`, rowOf(label, name, 'SKIPPED', reason).test(text), text);
     checks.check(`${name}: the way out is said before it`, lineOf(label, name, null, wayOut).test(text), text);
   }
   const how = await started.stop();

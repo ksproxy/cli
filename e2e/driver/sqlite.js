@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { clip, stdoutOf, waitFor } from './lib.js';
-import { lineRe, runSsh } from './tunnels.js';
+import { lineRe, openingMatches, runSsh } from './tunnels.js';
 
 const TOOL = 'sqlite_query';
 const SHOP_FILE = '/srv/shop/shop.db';
@@ -219,9 +219,9 @@ export async function sqliteScenario({ checks, agent, session }) {
   checks.begin('sqlite: sq-tunnel, a file on app1, through web1 and one jump');
   const text = session.output();
   checks.check(
-    'sq-tunnel: OPENING names the file and the route (through web1, then 1 jump), then UP, and no WARN',
-    lineRe('sqlt', 'sq-tunnel', 'OPENING', '/srv/shop/data\\.db, read-only, through web1, then 1 jump').test(text)
-      && lineRe('sqlt', 'sq-tunnel', 'UP').test(text) && !/(^|\s)sqlt +sq-tunnel +WARN\b/.test(text),
+    'sq-tunnel: the OPENING entry of the log names the file and the route (through web1, then 1 jump), then UP, and no WARN',
+    openingMatches('sq-tunnel', '/srv/shop/data\\.db, read-only, through web1, then 1 jump')
+      && lineRe('sqlt', 'sq-tunnel', 'UP').test(text) && !lineRe('sqlt', 'sq-tunnel', 'WARN').test(text),
     text,
   );
   const mode = await onApp1(['stat', '-c', '%U:%a', SERVER_FILE]);

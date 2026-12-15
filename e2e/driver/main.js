@@ -144,7 +144,9 @@ const session = await startSession(ownerEnv).catch((err) => {
   process.exit(1);
 });
 const opened = Object.values(inventory).flat().map((target) => target.name);
-const upLines = session.output().split('\n').filter((line) => / UP$/.test(line)).length;
+// The UP rows of the table of start: the kind, then the status, with no time before them.
+const upRow = (line) => /^[a-z]+ +UP +\S/.test(line);
+const upLines = session.output().split('\n').filter(upRow).length;
 checks.check('the terminal shows every target UP', upLines === opened.length, session.output());
 checks.check('the network token is shown once on the terminal', session.output().split(session.token).length === 2, 'shown more than once');
 
@@ -239,7 +241,7 @@ if (group.kinds.includes('kubernetes')) {
   const closed = new RegExp(`closed ${opened.length} proxy process\\(es\\) left by an earlier run`);
   checks.check('the next start closes the proxies the killed one left', closed.test(next.output()), next.output());
   checks.check('the old proxies are gone', before.every((pid) => !proxyPids().includes(pid)), `still: ${proxyPids().join(', ')}`);
-  const ups = next.output().split('\n').filter((line) => / UP$/.test(line)).length;
+  const ups = next.output().split('\n').filter(upRow).length;
   checks.check('the next start opens every target again', ups === opened.length, next.output());
   const how = await next.stop();
   checks.check('SIGINT stops the next start', how.code === 0, JSON.stringify(how));
