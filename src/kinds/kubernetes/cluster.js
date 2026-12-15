@@ -1195,17 +1195,27 @@ function waitForExit(child, ms) {
   });
 }
 
-// Stops the proxy (SIGTERM, then SIGKILL after graceMs, whose exit is waited for up to killMs, so that its port is free
-// for a new proxy of a reconnect), then closes its own ssh connection (closeMaster, which waits a bounded time for that
-// process to be gone, so that its local port is free too), then removes the pid file. Never throws.
+// A signal to the proxy and to what it started, such as the credential plugin of a kubeconfig: to the process group of
+// its own that openCluster gave it. A child that leads no group, which only a test gives, gets the signal alone.
+function signalProxy(child, signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+}
+
+// Stops the proxy with its process group (SIGTERM, then SIGKILL after graceMs, whose exit is waited for up to killMs, so
+// that its port is free for a new proxy of a reconnect), then closes its own ssh connection (closeMaster, which waits a
+// bounded time for that process to be gone, so that its local port is free too), then removes the pid file. Never throws.
 export async function closeCluster(handle, env = process.env, { graceMs = 2000, killMs = 1000 } = {}) {
   const { child, tunnel, pidFile } = handle ?? {};
   try {
     if (child && child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM');
+      signalProxy(child, 'SIGTERM');
       await waitForExit(child, graceMs);
       if (child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGKILL');
+        signalProxy(child, 'SIGKILL');
         await waitForExit(child, killMs);
       }
     }
@@ -1233,7 +1243,8 @@ function isProxyCommand(command, program) {
 // Stop proxies left behind by a start that died without cleaning up.
 // Kills a recorded pid only when it is still the same process (start time within 5 s) and it is a proxy: its command
 // line contains " proxy ", or, for a kubectl that hides its arguments (the one in k3s shows only its name), the command
-// line is exactly the program name the record holds. Removes every pid file it reads.
+// line is exactly the program name the record holds. Only that pid is signalled, as the record names only it, although a
+// proxy leads a process group of its own. Removes every pid file it reads.
 export async function reapStaleProxies(socketDir, {
   kill = (pid, signal) => process.kill(pid, signal), deadlineMs = 2000,
 } = {}) {
@@ -1325,9 +1336,12 @@ export async function openCluster(target, { sessionDir, signal, batch }, env = p
     const logName = `kube-${target.name}.log`;
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
     try {
+      // In a process group of its own, as a tunnel and an mcp server: a Ctrl-C meant for something else, such as a start
+      // of the interactive screen, which runs in the same process, never reaches it. closeCluster ends it.
       child = spawn(kubectlBin(env), proxyArgs(target.kubeconfig, target.proxyPort, rejectPaths(target.allow, target.block)), {
         stdio: ['ignore', logFd, logFd],
         env,
+        detached: true,
       });
     } finally {
       fs.closeSync(logFd);

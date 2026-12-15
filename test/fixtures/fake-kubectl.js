@@ -27,6 +27,9 @@ if (argv.includes('proxy')) {
     res.end(req.url === '/version' ? '{"major":"1","minor":"31","gitVersion":"v1.31.2"}' : '{}');
   });
   server.listen(port, '127.0.0.1');
+  // The proxy runs in a process group of its own, which the end of a test run does not reach: it ends by itself after
+  // 10 minutes, so that a test that fails can never leave it behind for good.
+  setTimeout(() => process.exit(0), 600000).unref();
   // With KSPROXY_FAKE_KUBECTL_IGNORE_TERM the proxy is one that is slow to close: it stays up after SIGTERM, so a
   // test that kills it at a close limit kills a running proxy, never one that is writing its coverage file as it exits.
   process.on('SIGTERM', () => {
