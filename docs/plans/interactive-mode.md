@@ -169,7 +169,7 @@ Every other command keeps each output, file and exit code byte for byte, but for
 | # | Task | Files | Model | After | State |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Move the reading helpers of the log and the sessions out of `cli.js` (`logRows`, `sessionEntries`, `lastCallSummary`, `selectionOf`, `lineSubjects`), nothing else | new `src/log-read.js`, `src/cli.js`, tests | Sonnet | - | done, 4c9f7c2 |
-| 2 | Kubernetes proxies in their own process group; extra CA files in more than one step | `src/kinds/kubernetes/cluster.js`, `src/trust.js`, tests | Opus (ends of programs, trust) | - | open |
+| 2 | Kubernetes proxies in their own process group; extra CA files in more than one step | `src/kinds/kubernetes/cluster.js`, `src/trust.js`, tests | Opus (ends of programs, trust) | - | done, 5a9e518..702041e |
 | 3 | The terminal: keys, full screen, stepping aside, coming back, a terminal for each start | new `src/interactive/keys.js`, `screen.js`, `terminals.js`, tests | Opus (a mistake leaves the terminal broken) | - | open |
 | 4 | The data | new `src/interactive/data.js`, tests | Opus (a wrong state misleads the user) | 1 | open |
 | 5 | The screens, as pure functions from state to lines | new `src/interactive/views.js`, `fields.js`, `src/audit.js` and `src/log-format.js` (export `plainAscii` and the counting of places), tests | Opus (the list of fields decides what is shown) | 4 | open |
@@ -227,4 +227,7 @@ terminal; an error in the screen stops every project cleanly; extra CA files in 
 
 ## Open points
 
-None yet.
+- **Task 2, proxies:** `kubectl proxy` now runs with `setsid`, so it and the credential plugins of its kubeconfig have no controlling terminal. Its input was `/dev/null` already, so only a plugin that opens `/dev/tty` itself would see a change. Not tried with a real plugin.
+- **Task 2, proxies:** the clean-up of a proxy that a killed run left, and the SIGKILL after the close limit, still signal the proxy's pid alone, not its group: only that pid is checked by its start time and program. A plugin that such a proxy left would not be stopped by the next start.
+- **Task 2, proxies:** a stop of `start` now ends a proxy that is still starting at once, as a Ctrl-C did before. A stop that is not a Ctrl-C (SIGTERM to ksproxy alone, a stop of another project of `startMany`, a closed output) that comes during the wait for the proxy's port now prints `SKIPPED kubectl proxy did not start; see kube-NAME.log`; before, the proxy came up and was closed without a line. Left so, since the proxy then never runs on after the stop.
+- **Task 2, trust:** in the screen, once a later project adds its CA files, every TLS connection of the process trusts them, also those of projects that started earlier. A project without extra CA files says no `[trust]` line. The bundle of psql and mysql of each project holds only the system CAs and its own, as a start of that project alone. Task 7 says this once in `docs/INTERACTIVE.md`.
