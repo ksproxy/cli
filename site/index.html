@@ -251,9 +251,9 @@ footer li { margin: 0; }
 
 <section aria-labelledby="log">
   <h2 id="log">You see everything</h2>
-  <p><code>ksproxy start</code> prints one line per call. <code>ksproxy log</code> shows the same lines later, and every call is kept in an audit file.</p>
+  <p><code>ksproxy start</code> prints a table of the targets it opened, then one line per call. <code>ksproxy log</code> shows the lines later, and every call is kept in an audit file.</p>
   <div class="codeblock">
-    <pre tabindex="0"><code>12:18:41  ssh   web1        UP
+    <pre tabindex="0"><code>12:18:41  ssh   web1        UP                Shop web server, 2 rules
 12:19:19  ssh   web1        ok          0.1s  uptime
 12:19:20  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]
 12:19:23  kube  lab         DENIED            get secrets -A  [secret resource]

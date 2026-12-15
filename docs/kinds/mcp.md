@@ -110,7 +110,7 @@ Each target has exactly one of `command` and `url`.
 
 ### `command` and `url` are not secret fields
 
-- Both are written to `session.json`, and the `OPENING` line (the terminal and the log) shows the command and the URL without its query.
+- Both are written to `session.json`, and the `OPENING` entry of the log shows the command and the URL without its query. The terminal shows neither: its `OPENING` row has the description of the target.
 - Put a key in `env` with `fromEnv` for a local server, or use `login` for a remote one.
 - `start` and `check` warn when a query name of `url` looks like a secret, and when a word of `command` does: an option such as `--token`, a setting such as `-e GH_TOKEN=...` (write `-e GH_TOKEN` and set it in `env` instead), a header such as `Authorization: Bearer ...`, or a URL with a password.
 - A remote server that only takes its key in the URL cannot be given one safely.

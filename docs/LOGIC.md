@@ -5225,7 +5225,7 @@ The real messages put a colon after the field (`WHERE: programs: ...`, `WHERE: p
 
 ### ruleWarnings
 
-What `ksproxy start` prints as a `WARN` line before the `OPENING` line of the target, and `ksproxy check` as `WARNING: local "NAME": ...` before its answer.
+What `ksproxy start` prints as a `WARN` line before the target opens, and `ksproxy check` as `WARNING: local "NAME": ...` before its answer.
 
 ```mermaid
 flowchart TD
@@ -10532,8 +10532,8 @@ flowchart TD
     R6 --> R15{"which of them, and stopping?"}
     R15 -->|"none, only with --all-projects"| R16["failed, NOTHING_ANYWHERE on stderr: no line, no listener, no token"]
     R15 -->|"stopping"| R10["wait until every session has ended"]
-    R15 -->|"more than one"| R17["announce connectHint with everyProject on stdout, once, without a prefix, with a list too: the sessions then print no hint of their own"]
-    R15 -->|"one"| R18{"a --listen value, and not stopping?"}
+    R15 -->|"one or more, with several projects"| R17["announce connectHint with everyProject on stdout, once, without a prefix, with a list too: the sessions print no hint of their own"]
+    R15 -->|"one, with one project"| R18{"a --listen value, and not stopping?"}
     R17 --> R18
     R16 --> R10
     R18 -->|"yes"| R8["openListener, see the listener: failed and stopAll with NO_LISTENER, the listener could not start, when it gives null"]
@@ -16538,10 +16538,10 @@ flowchart TD
 |---|---|
 | `env.NAME: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it` | a local target, a text value, a name that holds one of the five words |
 | `url.query[N]: its name looks like a secret; the url is written whole to session.json, so give the secret through login "token" or "basic" with tokenEnv, which start holds and hides` | a remote target whose query name N, from 0, holds one of the seven words. A remote target has no `env`, so the advice is its login |
-| `command[N]: holds a URL with a user name and a password; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N holds such a URL |
-| `command[N]: looks like an option that gives a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N is such an option, with or without `=VALUE` |
-| `command[N]: looks like a header that gives a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is a header line whose name holds a secret word (`Authorization: Bearer ...`, `X-Api-Key: ...`) |
-| `command[N]: sets a variable whose name looks like a secret; the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is `NAME=VALUE` with a value and a name that holds one of the five words (`-e GH_TOKEN=...`; `-e GH_TOKEN` alone passes the variable on and is fine) |
+| `command[N]: holds a URL with a user name and a password; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N holds such a URL |
+| `command[N]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N is such an option, with or without `=VALUE` |
+| `command[N]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is a header line whose name holds a secret word (`Authorization: Bearer ...`, `X-Api-Key: ...`) |
+| `command[N]: sets a variable whose name looks like a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is `NAME=VALUE` with a value and a name that holds one of the five words (`-e GH_TOKEN=...`; `-e GH_TOKEN` alone passes the variable on and is fine) |
 | `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to HOST can read them; use https when the server has it` | a remote target whose url is http and whose host is not localhost, 127.0.0.1 or the IPv6 loopback |
 | `allow[N].arguments.NAME: this pattern can be very slow on some inputs` | a regex value of a rule that `ruleWarning` finds slow |
 | `block[N].arguments.NAME: this pattern can be very slow on some inputs` | the same, for a block rule |
