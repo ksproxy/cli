@@ -40,6 +40,10 @@ export async function redisScenario({ checks, agent }) {
     clip(page.text),
   );
 
+  checks.begin('redis: cache-uri, the whole connection string from CACHE_URI (e2e-cache-reader)');
+  await allowed('cache-uri', 'GET session:7f3a', (text) => text.includes('"user:42"'), 'cache-uri: GET session:7f3a over rediss://');
+  await refused('cache-uri', 'DEL session:7f3a', 'no rule allows DEL', 'not on the allowlist');
+
   checks.begin('redis: cache-ops, may clear pages and switch new-checkout (e2e-cache-ops)');
   await allowed('cache-ops', 'GET feature:new-checkout', (text) => text.includes('"off"'));
   await allowed('cache-ops', 'SET feature:new-checkout on', (text) => text.includes('--- stdout ---\nOK'));

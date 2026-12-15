@@ -47,6 +47,12 @@ export async function mysqlScenario({ checks, agent }) {
   await allowed('crm-db', 'select * from customers where id = 7', (text) => text.includes(`id\tname\temail\tcity\n${customerLine(7)}`));
   await refused('crm-db', 'select * from customers where id = 7 or 1 = 1', 'the statement has more words than the rule', 'not on the allowlist');
 
+  checks.begin('mysql: crm-db-uri and crm-db-user, the login from variables (agent_ro)');
+  // The whole connection string is in CRM_DB_URI; the user name of the second target is in CRM_DB_USER.
+  await allowed('crm-db-uri', 'select * from customers where id = 7', (text) => text.includes(`id\tname\temail\tcity\n${customerLine(7)}`), 'crm-db-uri: select * from customers where id = 7');
+  await allowed('crm-db-user', 'select * from customers where id = 7', (text) => text.includes(`id\tname\temail\tcity\n${customerLine(7)}`), 'crm-db-user: select * from customers where id = 7');
+  await refused('crm-db-uri', 'select * from customers where id = 7 or 1 = 1', 'the statement has more words than the rule', 'not on the allowlist');
+
   checks.begin('mysql: crm-db-rw, may assign and close tickets, client mariadb (agent_rw)');
   const seven = ticket(7);
   await allowed('crm-db-rw', 'select * from tickets where id = 7', (text) => text.includes(`${TICKET_HEAD}\n${ticketLine(seven)}`));

@@ -45,6 +45,7 @@ export const NO_CERTIFICATE = 'the servers on the route can read and change the 
 // port (the kinds with a client program).
 const TUNNELLED = [
   ['postgres', 'pg', 'pg-tunnel', true, true],
+  ['postgres', 'pg', 'pg-tunnel-uri', true, true],
   ['mysql', 'my', 'my-tunnel', false, true],
   ['mongodb', 'mgo', 'mgo-tunnel', false, true],
   ['redis', 'rds', 'rds-tunnel', true, false],
@@ -72,6 +73,7 @@ const target = (kind, name) => inventory[kind].find((t) => t.name === name);
 export const PROJECT_INVENTORY = {
   postgres: [
     target('postgres', 'pg-tunnel'),
+    target('postgres', 'pg-tunnel-uri'),
     {
       name: 'pg-nofwd',
       host: 'inner-db',
@@ -325,7 +327,7 @@ export async function tunnelScenario(context) {
   checks.check('one shared connection for the tunnels per first server: web1, web1-fwd and web1-jmp', JSON.stringify(firstServers) === '["web1","web1-fwd","web1-jmp"]', shared.join('\n'));
   const ports = startLoopbackPorts();
   context.tunnelPorts = ports;
-  checks.check('start listens on one loopback port for each of pg-tunnel, my-tunnel and mgo-tunnel, and none for rds-tunnel, gf-tunnel, gf-plain and mq-tunnel', ports.length === 3, `ports: ${ports.join(', ')}`);
+  checks.check('start listens on one loopback port for each of pg-tunnel, pg-tunnel-uri, my-tunnel and mgo-tunnel, and none for rds-tunnel, gf-tunnel, gf-plain and mq-tunnel', ports.length === 4, `ports: ${ports.join(', ')}`);
 
   checks.begin('tunnels: a read through each tunnelled target');
   // inner-db and inner-mongo have the seed of db and mongo, unchanged by the other scenarios: order 41 belongs to
@@ -334,6 +336,9 @@ export async function tunnelScenario(context) {
   checks.check('pg-tunnel: select * from orders where id = 41', !pgRow.isError && pgRow.text.startsWith('exit code: 0') && pgRow.text.includes('41|6|paid|297.25'), clip(pgRow.text));
   const pgTls = await call('postgres_query', { target: 'pg-tunnel', query: 'select ssl, version from pg_stat_ssl where pid = pg_backend_pid()' });
   checks.check('pg-tunnel: the call runs over TLS checked against caFile and the name inner-db (pg_stat_ssl says ssl t)', !pgTls.isError && /ssl\|version\nt\|TLSv1\.[23]/.test(pgTls.text), clip(pgTls.text));
+  const pgUri = await call('postgres_query', { target: 'pg-tunnel-uri', query: 'select * from orders where id = 41' });
+  checks.check('pg-tunnel-uri: the host of the connection string is reached through the tunnel: select * from orders where id = 41', !pgUri.isError
+    && pgUri.text.startsWith('exit code: 0') && pgUri.text.includes('41|6|paid|297.25'), clip(pgUri.text));
   const myRow = await call('mysql_query', { target: 'my-tunnel', query: 'select * from customers where id = 3' });
   checks.check('my-tunnel: select * from customers where id = 3', !myRow.isError && myRow.text.startsWith('exit code: 0')
     && myRow.text.includes('id\tname\temail\tcity\n3\tCustomer 3\tcustomer3@example.com\tLakeside'), clip(myRow.text));
@@ -613,7 +618,7 @@ export async function tunnelProjectScenario({ checks, env }) {
     checks.check(`${name}: SKIPPED, ${said}`, lineRe(label, name, 'SKIPPED', reason).test(text), text);
   }
   const ports = startLoopbackPorts();
-  checks.check('the skipped targets keep no loopback port: start listens on one for each of pg-tunnel, my-tunnel and mgo-tunnel', ports.length === 3, `ports: ${ports.join(', ')}`);
+  checks.check('the skipped targets keep no loopback port: start listens on one for each of pg-tunnel, pg-tunnel-uri, my-tunnel and mgo-tunnel', ports.length === 4, `ports: ${ports.join(', ')}`);
   const how = await started.stop();
   checks.check('SIGINT stops start', how.code === 0, JSON.stringify(how));
   const left = await waitFor(() => (tunnelSsh().length === 0 ? [] : null), { ms: 10000, what: 'the ssh of the tunnels to end' }).catch(tunnelSsh);
