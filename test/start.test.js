@@ -168,10 +168,10 @@ test('start --all opens the targets, serves the session and shuts down cleanly',
     await waitFor(() => run.out.stdout.includes('Ctrl-C'), 10000, 'the summary');
 
     assert.ok(run.out.stdout.includes('Session folder:'));
-    assert.ok(run.out.stdout.includes('"ksproxy"'));
-    assert.ok(run.out.stdout.includes('claude mcp add ksproxy --'));
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/m);
-    assert.match(run.out.stderr, /^\d\d:\d\d:\d\d {2}kube {2}lab {9}UP$/m);
+    assert.ok(run.out.stdout.includes('Connect your agent (once): ksproxy mcp-template claude\n'));
+    assert.ok(!run.out.stdout.includes('mcpServers'));
+    assert.match(run.out.stderr, /^ssh +UP +web1 +web box +3 rules$/m);
+    assert.match(run.out.stderr, /^kube +UP +lab +lab cluster +1 rule$/m);
 
     const session = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
     assert.equal(session.pid, run.child.pid);

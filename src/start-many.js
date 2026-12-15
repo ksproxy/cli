@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
-import { claudeCodeLine } from './agent-md.js';
+import { connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
@@ -15,7 +15,7 @@ import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
 import { makeStartTable } from './start-table.js';
 import {
-  BIN_PATH, chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
+  chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
 import {
@@ -557,6 +557,7 @@ export async function startMany(plan, env, host) {
       let nothingOpened = false;
       return start(own, withProject(env, project), {
         ...host,
+        several: picked.chosen.length > 1,
         process: wrapper,
         stop: stopped,
         secretFiles,
@@ -602,7 +603,7 @@ export async function startMany(plan, env, host) {
       announce(proc.stderr, NOTHING_ANYWHERE);
     }
     if (!stopping && opened.length > 1) {
-      announce(proc.stdout, claudeCodeLine(proc.execPath, BIN_PATH, { everyProject: true }));
+      announce(proc.stdout, connectHint({ everyProject: true }));
     }
     if (!stopping && opened.length > 0 && listen.length > 0) {
       listenerOpened = true;

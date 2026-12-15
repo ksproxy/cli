@@ -143,7 +143,7 @@ function tree(dir, skip = []) {
   return out;
 }
 
-const mcpLine = (args) => `Claude Code: claude mcp add ksproxy -- ${[process.execPath, ...NODE_FLAGS, BIN, ...args].join(' ')}\n`;
+const mcpLine = (args) => `Connect your agent (once): ksproxy mcp-template claude${args.length > 1 ? ` ${args.slice(1).join(' ')}` : ''}\n`;
 
 // One world for tests 1 to 5: shop, ops and the default share one root state folder and one config folder.
 let main;

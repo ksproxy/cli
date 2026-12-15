@@ -34,7 +34,7 @@ KINDS.push(vault);
 
 const BIN = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 // The line of a start that opened more than one project.
-const ADD_EVERY = `Claude Code, one entry for every project: claude mcp add -s user ksproxy -- ${process.execPath} --disable-sigusr1 ${BIN} mcp --all-projects`;
+const ADD_EVERY = 'Connect your agent (once): ksproxy mcp-template claude --all-projects';
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const HEALTH_KEY = ['KSPROXY', 'HEALTH', 'MS'].join('_');
@@ -1109,6 +1109,8 @@ test('--all-projects opens the default and every project by name, whatever proje
   }
   assert.deepEqual(ownLines(run.proc.stdout.text), [ADD_EVERY]);
   assert.deepEqual(ownLines(run.proc.stderr.text), []);
+  // The sessions of the projects print no hint of their own.
+  assert.equal(run.proc.stdout.text.split('mcp-template').length, 2);
   // It comes after the lines of every project.
   const lines = linesOf(run.proc.stdout.text);
   for (const name of ['default', 'shop', 'ops']) {

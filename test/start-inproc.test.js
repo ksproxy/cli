@@ -20,10 +20,10 @@ test('a full session: opens ssh, a tunnelled cluster and writes the session fold
   await ready(run);
 
   const out = run.proc.stdout.text;
-  assert.ok(out.startsWith(`Session folder: ${world.sessionDir}\nMCP config (add once to your agent):\n`));
-  assert.ok(out.includes(`Claude Code: claude mcp add ksproxy -- ${process.execPath} --disable-sigusr1 `));
+  assert.ok(out.startsWith(`Session folder: ${world.sessionDir}\nConnect your agent (once): ksproxy mcp-template claude\n\nLeave this running. Ctrl-C closes every connection.\n\n`));
+  assert.ok(!out.includes('mcpServers'));
   assert.match(out, /READY +2 targets, pid \d+/);
-  const config = JSON.parse(out.slice(out.indexOf('{'), out.indexOf('\n}\n') + 2));
+  const config = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'mcp.json'), 'utf8'));
   assert.equal(config.mcpServers.ksproxy.command, process.execPath);
   assert.equal(config.mcpServers.ksproxy.args[0], '--disable-sigusr1');
   assert.equal(config.mcpServers.ksproxy.args[2], 'mcp');

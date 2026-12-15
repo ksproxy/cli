@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import {
   adoptOldLogs, appendAudit, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
-import { agentMdText, claudeCodeLine, mcpConfig } from './agent-md.js';
+import { agentMdText, connectHint, mcpConfig } from './agent-md.js';
 import { allowWarnings } from './allowlist.js';
 import { reapDoctorFolders } from './doctor-folder.js';
 import {
@@ -1793,9 +1793,7 @@ export async function start(options, startEnv = process.env, host = {}) {
 
       out([
         `Session folder: ${sessionDir}`,
-        'MCP config (add once to your agent):',
-        configText.trimEnd(),
-        claudeCodeLine(proc.execPath, BIN_PATH, { project }),
+        ...(host.several === true ? [] : [connectHint({ project })]),
         '',
         'Leave this running. Ctrl-C closes every connection.',
         '',

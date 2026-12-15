@@ -5,6 +5,7 @@ import {
 } from './audit.js';
 import { allowWarnings } from './allowlist.js';
 import { NAME_RE, absolutePath, isObject } from './checks.js';
+import { claudeCommand, mcpConfig } from './agent-md.js';
 import { doctor } from './doctor.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
@@ -26,7 +27,7 @@ import {
 import {
   everyCredential, everySecretFile, liveSessions, otherInventories, projectFileNames, projectNames, usedPorts,
 } from './projects.js';
-import { start, withoutVariables } from './start.js';
+import { BIN_PATH, start, withoutVariables } from './start.js';
 import { startMany } from './start-many.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
@@ -105,6 +106,8 @@ ${LOG_FORMAT_USAGE}
 ${checkUsage()}
 ${DESCRIPTION_INDENT}say whether a command would be allowed
   mcp [--project NAME | ${ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | ${ALL_PROJECTS}]
+${DESCRIPTION_INDENT}print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers
@@ -712,7 +715,7 @@ export async function main(argv, env = process.env, host = {}) {
     list: START_LIKE.includes(command),
     env,
     named: command === 'list' || command === 'reconnect',
-    allProjects: START_LIKE.includes(command) || command === 'mcp',
+    allProjects: START_LIKE.includes(command) || command === 'mcp' || command === 'mcp-template',
   });
   if (taken.error) return usageError(ctx, taken.error);
   const projectEnv = withProject(env, taken.project);
@@ -765,6 +768,18 @@ export async function main(argv, env = process.env, host = {}) {
       // process alive. At the end of the input every answer is written by now.
       proc.exit(code);
       return code;
+    }
+    case 'mcp-template': {
+      const [agent, ...more] = taken.rest;
+      const wrong = agent !== 'claude' && agent !== 'json'
+        ? (agent === undefined ? 'no agent given' : `unknown agent: ${sanitizeForTerminal(agent)}`)
+        : (more.length > 0 ? `unexpected word: ${sanitizeForTerminal(more[0])}` : null);
+      if (wrong !== null) return usageError(ctx, `${wrong}: use claude or json`);
+      const every = taken.allProjects === true;
+      ctx.out(agent === 'claude'
+        ? claudeCommand(proc.execPath, BIN_PATH, { project: taken.project, everyProject: every })
+        : JSON.stringify(mcpConfig(proc.execPath, BIN_PATH, taken.project, every), null, 2));
+      return 0;
     }
     default:
       return usageError(ctx, `unknown command: ${command}`);
