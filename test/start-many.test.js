@@ -1576,6 +1576,7 @@ test('the name column is as wide as the longest chosen target of the projects th
   assert.equal(await widthOf(['--project', 'ops', '--ssh', 'web1']), 10);
   // The picker: default/web1 is left out as nothing is picked, and web1 alone is picked of ops and of shop.
   assert.equal(await widthOf(['--all-projects'], picking([[], [0], [0], [0], [0]])), 10);
+  assert.equal(await widthOf(['--all-projects'], picking([[], [1], [1], [1], [0]])), `ops/${long}`.length);
   // A project that runs already does not count, with --all: only default/web1 is left.
   for (const who of ['shop', 'ops']) runningElsewhere(w, who);
   assert.equal(await widthOf(['--all-projects', '--all']), 'default/web1'.length);

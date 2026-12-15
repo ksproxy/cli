@@ -184,16 +184,6 @@ export function chosenNames(project, selection) {
   return KINDS.flatMap((kind) => selection[kind.key].map((t) => ({ project, target: t.name })));
 }
 
-// The project of env for the printer of the log lines, or null for a value that breaks the rule: the run rejects with
-// that error then, before any line is printed.
-function shownProject(env) {
-  try {
-    return projectOf(env);
-  } catch {
-    return null;
-  }
-}
-
 const logKind = (key) => kindByKey(key).label;
 
 // A target as its kind recorded it, with the maxOutputKiB of its inventory entry when it has one: the same for every
@@ -895,7 +885,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   // startMany: several, and logNames, the chosen targets of every project of the start, known before any of them
   // starts; a start of its own sets the names of its own targets once it has chosen them (setNames, in the run).
   const printer = makeLogPrinter({
-    format: options?.logFormat ?? DEFAULT_FORMAT, project: shownProject(startEnv), several: host.several === true, verbose,
+    format: options?.logFormat ?? DEFAULT_FORMAT, project: projectOf(startEnv), several: host.several === true, verbose,
   });
   if (host.logNames !== undefined) printer.setNames(host.logNames);
   const alive = { stdout: true, stderr: true };
