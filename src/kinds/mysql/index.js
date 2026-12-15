@@ -30,8 +30,10 @@ const TRANSACTION_WORDS = [
   'begin', 'commit', 'rollback', 'savepoint', 'release', 'lock', 'unlock', 'prepare', 'execute', 'deallocate', 'xa',
 ];
 // CONFIG and BINDING of TiDB change the cluster; ROLE changes the roles of the account (SET DEFAULT ROLE is kept).
+// The time limit of the server too, so that the agent cannot lift it for its statement (SET STATEMENT ... FOR).
 const SETTING_WORDS = [
   'global', 'persist', 'persist_only', 'password', 'transaction', 'transaction_read_only', 'tx_read_only', 'config', 'binding', 'role',
+  'max_execution_time', 'max_statement_time',
 ];
 const SERVER_FUNCTIONS = ['load_file', 'sys_exec', 'sys_eval', 'sys_get', 'sys_set'];
 // Functions that wait, repeat work or take a lock; the server may go on with them after the client is stopped.
@@ -146,13 +148,35 @@ function tlsArgs(target, caBundle) {
 }
 
 // The server that the answer to select version() names, which starts with a version number: MariaDB, TiDB and Vitess
-// write their name after it (11.4.2-MariaDB, 8.0.11-TiDB-v8.5.0, 8.4.6-Vitess), MySQL and Percona Server none. Any
-// other answer names none.
+// write their name after it (11.4.2-MariaDB, 8.0.11-TiDB-v8.5.0, 8.4.6-Vitess), MySQL and Percona Server none, or only
+// a build mark (8.4.6-log, 8.0.36-28, 8.0.39-0ubuntu0.22.04.1). Any other answer names none, and so do MySQL before
+// 5.7.8 and MariaDB before 10.1, which do not know the time limit of serverLimit.
 export function mysqlServer(value) {
-  if (!/^\d+\.\d+/.test(value)) return undefined;
-  if (/-MariaDB/i.test(value)) return 'mariadb';
-  if (/-TiDB-/i.test(value)) return 'tidb';
-  return /-Vitess/i.test(value) ? 'vitess' : 'mysql';
+  if (/-MariaDB/i.test(value)) return atLeast(value.match(/(\d+)\.(\d+)\.\d+-MariaDB/i), [10, 1, 0]) ? 'mariadb' : undefined;
+  if (/^\d+\.\d+\.\d+-TiDB-/i.test(value)) return 'tidb';
+  if (/^\d+\.\d+\.\d+-Vitess/i.test(value)) return 'vitess';
+  const mysql = value.match(/^(\d+)\.(\d+)\.(\d+)((-(\d[\w.~+]*|log|debug|valgrind|commercial|enterprise))*)$/i);
+  return atLeast(mysql, [5, 7, 8]) ? 'mysql' : undefined;
+}
+
+// Whether the version in the groups 1 to 3 of a match, the third 0 when not matched, is the least one or later.
+function atLeast(match, least) {
+  if (match === null) return false;
+  const version = [1, 2, 3].map((i) => Number(match[i] ?? 0));
+  const at = version.findIndex((part, i) => part !== least[i]);
+  return at === -1 || version[at] > least[at];
+}
+
+// The time limit of the server, a session setting, by the server that the question at open named: MariaDB knows
+// max_statement_time, in seconds, for every statement; MySQL, Percona Server and TiDB know max_execution_time, in
+// milliseconds, which stops only a SELECT. Each refuses the other's name, and a refused setting would stop every call,
+// so a server that is not known gets none, as before; so does Vitess, which takes the name and does not pass it on.
+// The setting keeps a smaller limit that the owner set on the server or the account; 0 there means none.
+function serverLimit(server, timeoutMs) {
+  const least = (name, value) => `SET SESSION ${name}=IF(@@${name}=0,${value},LEAST(@@${name},${value}))`;
+  if (timeoutMs === undefined) return [];
+  if (server === 'mariadb') return [least('max_statement_time', timeoutMs / 1000)];
+  return server === 'mysql' || server === 'tidb' ? [least('max_execution_time', timeoutMs)] : [];
 }
 
 // The client with fixed options, the statement glued to --execute= as one argument, the password in the environment.
@@ -160,11 +184,15 @@ export function mysqlServer(value) {
 // login file named inside the empty working folder does not exist, so no stored login replaces the password.
 // Through a tunnel the client connects to the tunnel's loopback address and port over TCP, never a socket. caBundle is
 // the bundle of the extra CAs, or null, for tlsArgs. The client reads no file of this machine for LOAD DATA LOCAL
-// (--local-infile=0), but in the run of a call whose decision said localInfile (mysqlRunOf).
+// (--local-infile=0), but in the run of a call whose decision said localInfile (mysqlRunOf). The server gets the time
+// limit of the call too (serverLimit); the statement is never changed or wrapped.
 export function mysqlInvocation(target, statement, {
-  password, tunnel, caBundle, run = {},
+  password, timeoutMs, tunnel, caBundle, run = {},
 }) {
-  const init = [`SET SESSION sql_select_limit=${ROW_LIMIT}`, ...(target.readOnly === false ? [] : ['SET SESSION TRANSACTION READ ONLY'])];
+  const init = [
+    `SET SESSION sql_select_limit=${ROW_LIMIT}`, ...serverLimit(target.server, timeoutMs),
+    ...(target.readOnly === false ? [] : ['SET SESSION TRANSACTION READ ONLY']),
+  ];
   return {
     fixedArgs: [
       '--no-defaults', '--batch', '--quick', '--default-character-set=utf8mb4', `--local-infile=${run.localInfile === true ? 1 : 0}`, '--connect-timeout=10',
@@ -226,7 +254,7 @@ export default sqlServiceKind({
   tunnelProblem: mysqlTunnelProblem,
   notes: [
     '- Double quotes make a string here; quote a name with backticks. A backslash is refused inside a string too, and `#` starts a comment.',
-    `- At most ${ROW_LIMIT} rows per result. LOAD DATA, INTO OUTFILE and INTO DUMPFILE, commands of the mysql client, server commands, global settings, users and other server objects, transaction control, LOAD_FILE, and SLEEP, BENCHMARK and the lock and wait functions: refused unless a rule of this target writes out the word that does it; a word that \`*\` or \`...\` matched, or a part of a regex that is not written out, does not count. The time limit stops the client; the server may go on with the statement until it ends.`,
+    `- At most ${ROW_LIMIT} rows per result. LOAD DATA, INTO OUTFILE and INTO DUMPFILE, commands of the mysql client, server commands, global settings, users and other server objects, transaction control, LOAD_FILE, and SLEEP, BENCHMARK and the lock and wait functions: refused unless a rule of this target writes out the word that does it; a word that \`*\` or \`...\` matched, or a part of a regex that is not written out, does not count. The time limit stops the client, and on most servers it also stops a SELECT at the server (on MariaDB every statement); another statement may go on at the server until it ends.`,
   ],
   tool: { name: 'mysql_query' },
 });

@@ -292,6 +292,35 @@ test('the client is called with fixed options, the statement as one argument and
   assert.equal(mysqlInvocation({ ...target, readOnly: false }, 's', { password: 'pw' }).fixedArgs.at(-1), '--init-command=SET SESSION sql_select_limit=1000');
 });
 
+test('mysql: the server stops a statement at the time limit too, by the name its version takes; an unknown server gets none', () => {
+  const target = oneMy();
+  const init = (server, timeoutMs, readOnly = true) => mysqlInvocation({ ...target, readOnly, ...(server === undefined ? {} : { server }) }, 'select 1', {
+    password: 'pw', timeoutMs,
+  }).fixedArgs.at(-1);
+  const RO = 'SET SESSION TRANSACTION READ ONLY';
+  const ms = (n) => `SET SESSION max_execution_time=IF(@@max_execution_time=0,${n},LEAST(@@max_execution_time,${n}))`;
+  const s = (n) => `SET SESSION max_statement_time=IF(@@max_statement_time=0,${n},LEAST(@@max_statement_time,${n}))`;
+  for (const server of ['mysql', 'tidb']) {
+    assert.equal(init(server, 60000), `--init-command=SET SESSION sql_select_limit=1000; ${ms(60000)}; ${RO}`, server);
+    assert.equal(init(server, 1000, false), `--init-command=SET SESSION sql_select_limit=1000; ${ms(1000)}`, server);
+  }
+  assert.equal(init('mariadb', 60000), `--init-command=SET SESSION sql_select_limit=1000; ${s(60)}; ${RO}`);
+  assert.equal(init('mariadb', 1500, false), `--init-command=SET SESSION sql_select_limit=1000; ${s(1.5)}`);
+  // Vitess takes the name and does not pass it on, and no time limit given: no setting.
+  assert.equal(init('vitess', 60000), `--init-command=SET SESSION sql_select_limit=1000; ${RO}`);
+  assert.equal(init('mysql', undefined), `--init-command=SET SESSION sql_select_limit=1000; ${RO}`);
+  // Not known (the question at open failed, or the target opened before this version): no setting, as before.
+  assert.equal(init(undefined, 60000), `--init-command=SET SESSION sql_select_limit=1000; ${RO}`);
+  // The statement is never changed or wrapped: it is still the one argument --execute.
+  assert.deepEqual(mysqlInvocation({ ...target, server: 'mariadb' }, 'select sleep(5)', { password: 'pw', timeoutMs: 1000 }).words, ['--execute=select sleep(5)']);
+  // The agent cannot lift the limit for its own statement unless a rule names the setting.
+  for (const text of ['set statement max_statement_time = 0 for select benchmark(1, 1)', 'set session max_execution_time = 0',
+    'set @@session.`MAX_STATEMENT_TIME` = 0']) {
+    assert.equal(mysql.decide({ allow: ['regex(.*)'], readOnly: false }, text).short, 'server setting', text);
+  }
+  assert.equal(mysql.decide({ allow: ['set session max_execution_time = *'], readOnly: false }, 'set session max_execution_time = 0').allowed, true);
+});
+
 test('the menu, the opening line, the secrets, open, the record and the notes', async () => {
   const target = onePg({ description: 'shop db', allow: ['select ...'] });
   assert.equal(postgres.hint(target), 'agent_ro@db.internal:5432/shop - shop db');
@@ -599,9 +628,15 @@ test('open asks the server for its version once; a read-only target on a server 
   assert.deepEqual(await postgres.open(onePg({ tls: 'prefer' }), w.ctx({ KSPROXY_PSQL: certText })), { ok: true, extras: { program: certText } });
   // Odd answers: MariaDB behind the old 5.5.5- prefix, Aurora and Percona read as their families; CockroachDB as none.
   assert.equal(mysqlServer('5.5.5-10.11.6-MariaDB-log'), 'mariadb');
-  assert.equal(mysqlServer('8.0.mysql_aurora.3.05.2'), 'mysql');
   assert.equal(mysqlServer('8.0.36-28'), 'mysql');
-  assert.equal(mysqlServer('version()'), undefined);
+  assert.equal(mysqlServer('8.0.39-0ubuntu0.22.04.1'), 'mysql');
+  assert.equal(mysqlServer('8.4.6-log'), 'mysql');
+  assert.equal(mysqlServer('5.7.8'), 'mysql');
+  assert.equal(mysqlServer('10.1.0-MariaDB'), 'mariadb');
+  // Servers that do not know the time limit, or that write another name, name none, so they get no setting.
+  for (const value of ['5.7.7', '5.6.51-log', '5.5.68-MariaDB', '10.0.38-MariaDB', '24.8.1-ClickHouse', '8.0.mysql_aurora.3.05.2', 'version()']) {
+    assert.equal(mysqlServer(value), undefined, value);
+  }
   assert.equal(postgresServer('CockroachDB CCL v26.4.0 (x86_64-pc-linux-gnu)'), undefined);
   assert.equal(postgresServer('PostgreSQL 11.2-YB-2026.1.0.0-b0 on x86_64-pc-linux-gnu'), 'postgres');
   const empty = w.script('psql-empty', 'exit 0');

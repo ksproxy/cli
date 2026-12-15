@@ -15293,7 +15293,7 @@ flowchart TD
     F2 --> F3["pairsAt into then outfile or dumpfile, and data or index then directory, both words: they write files on the database server, short server file"]
     F3 --> F4["first word handler, install, uninstall, shutdown, restart, reset, purge, change, start, stop, kill,<br/>flush, grant, revoke, clone, binlog, import,<br/>and of TiDB backup, restore, flashback, admin, cancel, traffic, plan, query or recommend: WORD acts on the server, short server command"]
     F4 --> F5["first word begin, commit, rollback, savepoint, release, lock, unlock, prepare, execute, deallocate or xa: WORD controls the transaction, short transaction control"]
-    F5 --> F6["first word set: withFirst, each of global, persist, persist_only, password, transaction, transaction_read_only, tx_read_only, config, binding, role by plainName: not allowed, no rule of this target names it, short server setting"]
+    F5 --> F6["first word set: withFirst, each of global, persist, persist_only, password, transaction, transaction_read_only, tx_read_only, config, binding, role, max_execution_time, max_statement_time by plainName: not allowed, no rule of this target names it, short server setting"]
     F6 --> F7["first word create, alter, drop or rename: withFirst of headWords, each server object word: WORD of this object can run code, short server object"]
     F7 --> F8["calledFunctions of load_file, sys_exec, sys_eval, sys_get, sys_set: short server function"]
     F8 --> F9["calledFunctions of WAIT_FUNCTIONS: short waiting function"]
@@ -15304,24 +15304,44 @@ flowchart TD
 
 `set @@global.x` is caught because `global` is a word of it, and `set @x = 1, global y = 2` too. A quoted name counts by its plain name, so ``set `transaction_read_only` = 0`` is refused as well.
 
-`WAIT_FUNCTIONS` are `sleep`, `benchmark`, `get_lock`, `release_lock`, `release_all_locks`, `is_free_lock`, `is_used_lock`, `master_pos_wait`, `source_pos_wait`, `wait_for_executed_gtid_set` and `wait_until_sql_thread_after_gtids`. The kind sets no time limit on the server, because `max_execution_time` (MySQL) and `max_statement_time` (MariaDB) are each unknown to the other server and would stop every connection. When the call's time limit stops the client, the server may go on with the statement; these functions are the ones that can wait without end.
+`WAIT_FUNCTIONS` are `sleep`, `benchmark`, `get_lock`, `release_lock`, `release_all_locks`, `is_free_lock`, `is_used_lock`, `master_pos_wait`, `source_pos_wait`, `wait_for_executed_gtid_set` and `wait_until_sql_thread_after_gtids`. When the call's time limit stops the client, the server may go on with a statement that serverLimit does not cover; these functions are the ones that can wait without end.
 
 ### mysqlServer
 
 ```mermaid
 flowchart TD
-    M1["mysqlServer of the second line of the answer to select version()"] --> M2{"starts with a version number such as 8.4?"}
-    M2 -->|"no"| M3["none"]
-    M2 -->|"yes"| M4{"-MariaDB in it?"}
-    M4 -->|"yes"| M5["mariadb"]
-    M4 -->|"no"| M6{"-TiDB- in it?"}
+    M1["mysqlServer of the second line of the answer to select version()"] --> M4{"-MariaDB in it?"}
+    M4 -->|"yes"| M5{"the version just before it 10.1 or later?"}
+    M5 -->|"yes"| M2["mariadb"]
+    M5 -->|"no"| M3["none"]
+    M4 -->|"no"| M6{"a version, then -TiDB-?"}
     M6 -->|"yes"| M7["tidb: TiDB answers 8.0.11-TiDB-v and its release"]
-    M6 -->|"no"| M8{"-Vitess in it?"}
+    M6 -->|"no"| M8{"a version, then -Vitess?"}
     M8 -->|"yes"| M9["vitess: vtgate answers its mysql-server-version, by default a version and -Vitess"]
-    M8 -->|"no"| M10["mysql: MySQL and Percona Server write no name"]
+    M8 -->|"no"| M10{"only a version 5.7.8 or later and build marks such as -log, -28 or -0ubuntu0.22.04.1?"}
+    M10 -->|"yes"| M11["mysql: MySQL and Percona Server write no name"]
+    M10 -->|"no"| M3
 ```
 
+atLeast compares the three numbers of a version with the least one. Servers named none get no time limit on the server, since they may not know its name.
+
 `notHolding` of mysql is `tidb` and `vitess`: both take `SET SESSION TRANSACTION READ ONLY` and write all the same (TiDB only with `tidb_enable_noop_functions` on; without it every call fails). A Vitess whose `mysql-server-version` was set without `-Vitess` reads as `mysql` and gets no warning.
+
+### serverLimit
+
+```mermaid
+flowchart TD
+    L1["serverLimit of the server that open named and timeoutMs"] --> L0{"timeoutMs given?"}
+    L0 -->|"no"| L4
+    L0 -->|"yes"| L5{"which server?"}
+    L5 -->|"mariadb"| L2["SET SESSION max_statement_time to SECONDS, timeoutMs divided by 1000, for every statement"]
+    L5 -->|"mysql or tidb"| L3["SET SESSION max_execution_time to MS, which stops only a SELECT that reads"]
+    L5 -->|"vitess or not known"| L4["no setting, as before: a name the server does not know would stop every call, and Vitess does not pass it on"]
+```
+
+Each setting is `IF(@@name=0, value, LEAST(@@name, value))`, so a smaller limit that the owner set on the server or the account stays; 0 there means no limit.
+
+mysqlInvocation puts the setting of serverLimit after `sql_select_limit` in `--init-command`. The statement itself is never changed or wrapped.
 
 ### checkClient, mysqlInvocation and mysqlTunnelProblem
 
@@ -15335,9 +15355,9 @@ flowchart TD
     TP1["mysqlTunnelProblem of the target"] --> TP2{"tls is verify, also the verify a caFile gives?"}
     TP2 -->|"yes"| TP3["REFUSE: verify cannot be used through a tunnel, the clients check the name against the address they connect to, 127.0.0.1, write tls prefer and leave out caFile"]
     TP2 -->|"no"| TP4["null: the route is allowed"]
-    I1["mysqlInvocation of the target, the statement, the password, the tunnel, caBundle and run"] --> I2{"readOnly is false?"}
-    I2 -->|"no"| I3["init: SET SESSION sql_select_limit=1000, then SET SESSION TRANSACTION READ ONLY, joined by a semicolon"]
-    I2 -->|"yes"| I4["init: SET SESSION sql_select_limit=1000"]
+    I1["mysqlInvocation of the target, the statement, the password, timeoutMs, the tunnel, caBundle and run"] --> I2{"readOnly is false?"}
+    I2 -->|"no"| I3["init: SET SESSION sql_select_limit=1000, the limit setting when there is one, then SET SESSION TRANSACTION READ ONLY, joined by a semicolon"]
+    I2 -->|"yes"| I4["init: SET SESSION sql_select_limit=1000, and the limit setting when there is one"]
     I3 --> I5["fixed arguments: --no-defaults --batch --quick, --default-character-set=utf8mb4, --local-infile=1 when run says localInfile, else 0, --connect-timeout=10, the address, --database=DATABASE, --user=USER, the tlsArgs of the target and caBundle, --init-command=INIT"]
     I5 --> I9{"a tunnel is given?"}
     I9 -->|"yes"| I10["the address is --host=127.0.0.1, --port=the tunnel's port and --protocol=TCP"]
