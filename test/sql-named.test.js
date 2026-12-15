@@ -96,6 +96,10 @@ test('never wider: postgres and mysql refuse every fixed refusal under rules tha
     ['regex(select .*)', 'select pg_sleep(1)', 'waiting function'],
     ['copy orders to *', "copy orders to '/tmp/x'", 'copy with a file or program'],
     ['copy orders to ...', 'copy orders to program', 'copy with a file or program'],
+    ['copy orders to ...', "copy orders to directory '/tmp/x'", 'copy with a file or program'],
+    ['copy orders from ...', "copy orders from concat('/tmp/', 'x')", 'copy with a file or program'],
+    ['regex(copy orders to \\S+ .*)', "copy orders to directory '/tmp/x'", 'copy with a file or program'],
+    ['regex(\\S+ all)', 'kill all', 'server command'],
     ['regex(create \\S+ .*)', 'create extension dblink', 'server object'],
   ]) {
     assert.equal(postgres.decide(pgTarget([rule], false), text).short, short, rule);
@@ -150,6 +154,10 @@ test('postgres: a rule that writes the word out passes the fixed list that tests
   allowed('set role ...', 'SET ROLE appuser');
   allowed("copy orders to '/tmp/x'", "copy orders to '/tmp/x'");
   allowed('copy orders to program ...', "copy orders to program 'gzip > /tmp/x'");
+  allowed('copy orders to directory *', "copy orders to directory '/tmp/x'");
+  allowed("copy orders from ['/tmp/x']", "copy orders from ['/tmp/x']");
+  allowed('kill all', 'KILL ALL');
+  allowed('cancel query *', 'cancel query 42');
   allowed('begin', 'begin');
   allowed('select pg_catalog.pg_sleep(*)', 'select pg_catalog.pg_sleep(1)');
   allowed('select cron.schedule(*)', "select cron.schedule('x')");

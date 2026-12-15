@@ -32,17 +32,25 @@ const OLD_LIBPQ = /root certificate file "system" does not exist/;
 const NO_TLS = /does not support SSL|does not support it|doesn't support it/i;
 const BAD_CERT = /certificate/i;
 // First words that change data, the schema or the server's statistics, in postgres or in mysql; refused on a
-// read-only target before the rules. A word of one dialect only is not a statement in the other.
+// read-only target before the rules. A word of one dialect only is not a statement in the other. Some servers that speak
+// these protocols have their own: RESTORE and DENY of CrateDB, BATCH (of DML), RECOVER, SPLIT and DISTRIBUTE of TiDB,
+// REVERT of Vitess.
 const WRITE_WORDS = [
   'insert', 'update', 'delete', 'merge', 'truncate', 'create', 'alter', 'drop', 'grant', 'revoke', 'comment', 'refresh',
   'reindex', 'cluster', 'call', 'replace', 'rename', 'vacuum', 'analyze', 'reassign', 'security', 'optimize', 'repair',
-  'checksum', 'cache', 'load',
+  'checksum', 'cache', 'load', 'restore', 'deny', 'batch', 'recover', 'split', 'distribute', 'revert',
 ];
 // What a rule for a statement that a read-only target refuses needs.
 export const READ_ONLY_NEEDS = 'set "readOnly": false on the target';
 // A statement that starts with one of these can hold a statement that writes.
-const WRAPPERS = ['with', 'explain'];
-const NESTED_WRITES = ['insert', 'update', 'delete', 'merge'];
+const WRAPPERS = ['with', 'explain', 'trace', 'vexplain'];
+// REPLACE writes without INTO in mysql; followed by "(" it is the function.
+const NESTED_WRITES = ['insert', 'update', 'delete', 'merge', 'replace'];
+// TRACE of TiDB and VEXPLAIN of Vitess run the statement they hold, after their own options; one that starts so reads.
+const RUNNERS = ['trace', 'vexplain'];
+const READ_HEADS = ['select', 'with', 'values', 'table', '('];
+// The words that start a statement, read or not, after the options of a runner.
+const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'call', 'show', 'kill', 'admin'];
 
 function checkDbHost(value, where) {
   if (typeof value !== 'string' || value.length > MAX_HOST || !HOST.test(value)) {
@@ -248,12 +256,14 @@ export function blockedLine(target) {
     : [];
 }
 
-// Whether a read-only target refuses the words: a first word that writes, a wrapper that holds one, or into followed
-// by a name, which makes a new table (into followed by @ fills a mysql variable).
+// Whether a read-only target refuses the words: a first word that writes, into followed by a name, which makes a new
+// table (into followed by @ fills a mysql variable), a runner whose statement does not start as a read (or that holds
+// none), or a wrapper that holds a write.
 export function writesData(words) {
   if (WRITE_WORDS.includes(words[0])) return true;
   if (words.some((word, i) => word === 'into' && words[i + 1] !== '@')) return true;
-  return WRAPPERS.includes(words[0]) && words.some((word) => NESTED_WRITES.includes(word));
+  if (RUNNERS.includes(words[0]) && !READ_HEADS.includes(words.slice(1).find((word) => HEADS.includes(word)))) return true;
+  return WRAPPERS.includes(words[0]) && words.some((word, i) => NESTED_WRITES.includes(word) && words[i + 1] !== '(');
 }
 
 // The decision of a SQL kind on the words of a statement, after its reader, through decideNamed: for each rule that
