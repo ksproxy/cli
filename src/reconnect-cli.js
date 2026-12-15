@@ -40,15 +40,17 @@ function findSession(project, named, name, env) {
 // lines of the browser login, and given to the opener (openBrowser of a test, else the one of the browser login) with
 // the environment of env without any credential variable of any valid inventory file. The opener runs after this
 // returns and is never waited for: what it, or the making of its environment, throws or rejects is dropped. Plain
-// http is printed and opened: TLS is never required.
-function showLogin(address, env, ctx, openBrowser) {
+// http is printed and opened: TLS is never required. quiet prints none of the three lines: the interactive screen
+// gives it for a start that runs in it, which says the same address on the same terminal itself, before its question.
+function showLogin(address, env, ctx, openBrowser, quiet) {
   if (loginUrlProblem(address) !== null) return false;
   const { href } = new URL(address);
-  ctx.err(SHOW_LOGIN);
-  ctx.err(href);
+  const say = quiet ? () => {} : ctx.err;
+  say(SHOW_LOGIN);
+  say(href);
   const opener = openBrowser ?? openOfLogin;
   Promise.resolve().then(() => opener(href, { env: withoutVariables(env, everyCredential(env)) })).catch(() => {});
-  ctx.err(WAIT_LOGIN);
+  say(WAIT_LOGIN);
   return true;
 }
 
@@ -56,8 +58,8 @@ function showLogin(address, env, ctx, openBrowser) {
 // taken is what takeProject gave, with named. Lines of the answer go to stdout, errors and the wait to stderr, each
 // with every control character written out. A login address is shown and opened by showLogin, and the request goes
 // on, with no time limit, to its end; an address that showLogin refuses ends the request at once, as a start that
-// stopped. Exit 0 or 1 as the running start ends it; 1 for every problem found here.
-export async function reconnectCommand(taken, env, ctx, { openBrowser } = {}) {
+// stopped. Exit 0 or 1 as the running start ends it; 1 for every problem found here. quietLogin: see showLogin.
+export async function reconnectCommand(taken, env, ctx, { openBrowser, quietLogin = false } = {}) {
   if (taken.rest.length !== 1 || !NAME_RE.test(taken.rest[0])) return ctx.usage(RECONNECT_USAGE);
   const [name] = taken.rest;
   const found = findSession(taken.project, taken.named, name, env);
@@ -76,7 +78,7 @@ export async function reconnectCommand(taken, env, ctx, { openBrowser } = {}) {
     if (Object.hasOwn(message, 'line')) ctx.out(sanitizeForTerminal(message.line));
     else if (Object.hasOwn(message, 'error')) ctx.err(sanitizeForTerminal(message.error));
     else if (Object.hasOwn(message, 'wait')) ctx.err(WAITING);
-    else return showLogin(message.login, env, ctx, openBrowser);
+    else return showLogin(message.login, env, ctx, openBrowser, quietLogin);
     return true;
   });
   if (Object.hasOwn(result, 'end')) return result.end;

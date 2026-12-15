@@ -78,6 +78,8 @@ How to read the diagrams:
 - [src/interactive/data.js](#srcinteractivedatajs)
 - [src/interactive/views.js](#srcinteractiveviewsjs)
 - [src/interactive/fields.js](#srcinteractivefieldsjs)
+- [src/interactive/actions.js](#srcinteractiveactionsjs)
+- [src/interactive/index.js](#srcinteractiveindexjs)
 - [src/text.js](#srctextjs)
 - [src/token.js](#srctokenjs)
 - [src/tools.js](#srctoolsjs)
@@ -3001,7 +3003,7 @@ flowchart TD
 
 ## src/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `--interactive` is a flag, not a command, and counts only as the first word: alone it opens the screen of `src/interactive/index.js`, with anything after it the answer is `NOTHING_AFTER` of that file and exit 2; after a command or after `--project` it is the error of today (an unknown option, or `unknown command: --project`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project and no `--listen` runs `start` of `src/start.js` exactly as before; a list of projects, `--all-projects`, or `--listen`, runs `startMany` of `src/start-many.js`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js` as before. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 ### main
 
@@ -3011,7 +3013,9 @@ flowchart TD
     M2 -->|"yes"| M3["OK: print usage, 0"]
     M2 -->|"no"| M4{"--version?"}
     M4 -->|"yes"| M5["OK: print the package version, 0"]
-    M4 -->|"no"| MT{"token? It takes no --project, so it comes before takeProject"}
+    M4 -->|"no"| MI{"--interactive, as the first word?"}
+    MI -->|"yes"| MK["alone: interactive of src/interactive/index.js with withProject of the environment and null, and the host,<br/>with more words after it: NOTHING_AFTER on stderr, 2, no usage"]
+    MI -->|"no"| MT{"token? It takes no --project, so it comes before takeProject"}
     MT -->|"yes"| MU["token with the words after it and withProject of the environment and null, see token"]
     MT -->|"no"| MQ{"secrets? It takes no --project either"}
     MQ -->|"yes"| MR["secretsCommand with the words after it and the terminal and the store of the host,<br/>else makeTerminal on stdin, stderr and the process, and vaultAccess of withProject of the environment and null<br/>without everyCredential of it, every valid inventory file, and the name after set when it is a secret name, nameOfSet, see src/secrets-cli.js"]
@@ -3020,13 +3024,11 @@ flowchart TD
     P2 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
     P2 -->|"no"| P3["withProject of the environment and the project: a copy without any inherited project, then the flag value when given"]
     P3 --> M6{"command?"}
-    M6 -->|"init"| M7["init with the project environment"]
+    M6 -->|"init, status or check"| M7["init, status or check with the project environment"]
     M6 -->|"start or doctor"| M8["continues in: main, start"]
-    M6 -->|"status"| M11["status with the project environment"]
     M6 -->|"list"| ML["list with the result of takeProject and withProject of the environment and null, see list"]
     M6 -->|"reconnect"| MC["reconnectCommand with the result of takeProject, withProject of the environment and null, the writers and a usage function that is usageError, and the openBrowser of the host, see src/reconnect-cli.js"]
     M6 -->|"log"| M12["parseLogArgs of the arguments left: an error is a usageError, else showLog with the project environment"]
-    M6 -->|"check"| M15["check with the project environment"]
     M6 -->|"mcp"| M16["continues in: main, mcp"]
     M6 -->|"mcp-template"| M17["continues in: main, mcp-template"]
     M6 -->|"anything else"| U2["usage error: unknown command: NAME, 2"]
@@ -8452,7 +8454,7 @@ The real text is `port N is also used by project NAME; give each project its own
 
 ## src/reconnect-cli.js
 
-Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts.
+Runs `ksproxy reconnect [--project NAME] TARGET` (`reconnectCommand`), for the owner's terminal only. It finds the one running session that the request is for (`findSession`), sends one request on the control socket of that session (`askControl` of `src/control.js`, at `controlSocketPath`) and prints the answer. It reads `selected` of `session.json` and nothing else of the session file, and sends only the name of the target. It reads no inventory and no secret and talks only to that local socket. `main` of `src/cli.js` calls it with the result of `takeProject` (with `named`), the environment without a project, the writers and a `usage` function, and with the host's `openBrowser`, the opener of a test, undefined in a real run. A `login` message of a browser login that `start` does again is shown and opened by `showLogin`: it reads the inventory files only to know the credential variables that the opener must not get (`everyCredential` of `src/projects.js`). `RECONNECT_USAGE`, `NO_REQUESTS`, `STOPPED`, `WAITING`, `SHOW_LOGIN` and `WAIT_LOGIN` are its fixed texts. The interactive screen runs it too, through `runReconnect` of `src/interactive/actions.js`, with `quietLogin` true for a project that runs in the screen: that start says the address of its login on the same terminal, before its paste question, so the three lines of the login would only come twice, the second time in the middle of that question.
 
 ### selects and findSession
 
@@ -8507,11 +8509,14 @@ A text of the answer, a `line` or an `error`, goes through `sanitizeForTerminal`
 
 ```mermaid
 flowchart TD
-    S1["showLogin of the address of a login message, env, ctx and openBrowser"] --> S2{"loginUrlProblem of the address: not an absolute http or https address of printable ASCII,<br/>or one with a user, a password or a fragment?"}
+    S1["showLogin of the address of a login message, env, ctx, openBrowser and quiet, the quietLogin of the options"] --> S2{"loginUrlProblem of the address: not an absolute http or https address of printable ASCII,<br/>or one with a user, a password or a fragment?"}
     S2 -->|"yes"| S3["false: nothing is printed or opened, and askControl ends the request as closed, so STOPPED"]
-    S2 -->|"no"| S4["the href of new URL of the address: SHOW_LOGIN, the href, on stderr"]
+    S2 -->|"no"| SQ{"quiet?"}
+    SQ -->|"no"| S4["the href of new URL of the address: SHOW_LOGIN, the href, on stderr"]
+    SQ -->|"yes: the interactive screen, for a start that runs in it and says the address itself"| SR["no line of the login is printed"]
     S4 --> S5["after this returns: the opener, openBrowser of the host, else openBrowser of the browser login,<br/>with the href alone and env without everyCredential of env, never waited for, what it throws is dropped"]
-    S5 --> S6["WAIT_LOGIN on stderr, then true: the request goes on. Plain http is printed and opened, TLS is never required"]
+    SR --> S5
+    S5 --> S6["WAIT_LOGIN on stderr unless quiet, then true: the request goes on. Plain http is printed and opened, TLS is never required"]
 ```
 
 | Text | Where |
@@ -8925,7 +8930,7 @@ flowchart TD
     R4 --> R5["redraw in place"]
     R5 --> R6{"done or cancelled?"}
     R6 -->|"no"| R2
-    R6 -->|"yes"| R7["remove listeners, raw mode off, pause input, show the cursor"]
+    R6 -->|"yes"| R7["remove every listener, the one of an input error too, as the interactive screen runs many pickers on one input:<br/>raw mode off, pause input, show the cursor"]
     R2 -->|"end of input, SIGTERM or SIGHUP"| R8["cancelled"]
     R8 --> R7
     R1 -->|"setRawMode throws"| R9["input error, a key handler throws, or setting raw mode throws: clean up the same way, then reject"]
@@ -9670,8 +9675,8 @@ flowchart TD
     P7 -->|"no"| P8["nothing: an event that has no line"]
     P7 -->|"yes"| P9["write of the line and its newline with whole, one write"]
     A1["sayAbout of kind and target: said of the printer with now, the label, the name and the text,<br/>never cut but a line of output while the table runs, see sayAbout"] --> P9
-    P9 --> P10{"the stream has writeWhole: a LineStream of startMany?"}
-    P10 -->|"yes"| P11["writeWhole: to the real stream at once, without the prefix of the project, which the line names itself"]
+    P9 --> P10{"the stream has writeWhole: a LineStream of startMany, or a ScreenStream of the interactive screen?"}
+    P10 -->|"yes"| P11["writeWhole: to the real stream at once, without the prefix of the project, which the line names itself.<br/>A ScreenStream drops it while the screen is full: it is in the log file and on the Log screen"]
     P10 -->|"no"| P12["write, as any other line"]
     P11 --> P13["inside the try of write: a throw marks the stream dead and stops the run with output closed"]
     P12 --> P13
@@ -9938,7 +9943,8 @@ flowchart TD
     G1 --> G3["fire: remembers that it fired and aborts every controller kept"]
     G1 --> GD["drop of a signal: its controller is no longer kept, so fire leaves it alone"]
     G3 --> G4["start calls it in requestStop, doctor in its own requestStop, each at the first stop only"]
-    A1["sayAbout of kind and target, given to open as say"] --> A2["say of a text and how: the width of logOptionsFor of stderr when how.output is true and the table runs,<br/>also for the other projects of startMany once the rows of this one are done; else none, never cut.<br/>While the table runs for this project, said of the table with the project and that width;<br/>else said of the printer with that width, see The printer of the log lines,<br/>with now, the label of the kind, the name of the target and the text"]
+    A1["sayAbout of kind and target, given to open as say"] --> AH["say of a text and how: host.said, which only the interactive screen gives, is told ts, kind, target and the whole text first,<br/>so that the screen keeps the last lines of each project for its Log screen"]
+    AH --> A2["the width of logOptionsFor of stderr when how.output is true and the table runs,<br/>also for the other projects of startMany once the rows of this one are done; else none, never cut.<br/>While the table runs for this project, said of the table with the project and that width;<br/>else said of the printer with that width, see The printer of the log lines,<br/>with now, the label of the kind, the name of the target and the text"]
     A2 --> A3["written to stderr with a newline through write, as a log line, so a dead stream drops it, never recorded in the audit log,<br/>never clipped but a line of output while the table runs, cut at the width so that it cannot wrap into a row"]
     A3 --> A4["the kind may keep say and call it later, after open, for this target"]
 ```
@@ -11957,6 +11963,222 @@ flowchart TD
 ```
 
 Names of the plan that differ in the code: `postgres` has no `client`, only `mysql` has; `elasticsearch` and `rabbitmq` take `url` in the file and validate it to `baseUrl`; the address of a `kubernetes` target is `tunnel.remote`, its first server `tunnel.host`; a tunnel of every other kind is the `tunnel` of `readProjects`; the reviewer is `review.reviewer`; the program of a `command` target is `program`, of an `mcp` target the first word of `command`.
+
+## src/interactive/actions.js
+
+The actions of `ksproxy --interactive`, each on its own: a start of one project inside the process of the screen (`startProject`), the one store that those starts share (`screenStore`), doctor as a program of its own (`runDoctor`) and a reconnect as `ksproxy reconnect` does it (`runReconnect`). The main loop of `src/interactive/index.js` asks its questions first and then calls them. `STOP_ELSEWHERE` is the text of `x` on a project that runs in another terminal, and `quitQuestion` the question of a quit while projects of the screen run: `This stops shop. Quit? y/n`, with the names in the order of the alphabet as `listed` joins them (`a`, `a and b`, `a, b and c`). The file imports `start` of `src/start.js`, `nameOf` of `src/start-many.js`, `reconnectCommand` of `src/reconnect-cli.js`, `checkbox` of `src/select.js`, `vaultAccess` and `LOCKED` of `src/vault-access.js`, `terminalFor` of `src/interactive/terminals.js`, `withProject` of `src/paths.js` and `openBrowser` of `src/kinds/mcp/browser-login.js`. None of them imports this file.
+
+A start of the screen gets the hooks of `startMany` (`several`, a stop as a promise, `ready`, `everyReady`, a terminal of its own, `terminalLabel`, the credentials of every project) and those of the screen alone: `extraCasMore`, so that its extra CA files add to those of the others (`src/trust.js`); `said`, so that the lines a session says and does not log are kept for the Log screen; `checkbox`, the picker of the targets on the real input, run as a question of its thin terminal; and `vault`, the store of `screenStore`.
+
+### ScreenStream and standIn
+
+```mermaid
+flowchart TD
+    S1["standIn of the real process, the prefix NAME in brackets and the options shown and keep"] --> S2["an EventEmitter for the signals and crashes that the main loop gives this start alone,<br/>stdout and stderr each a ScreenStream, and the real stdin, pid and execPath"]
+    W1["write of text"] --> W2["whole lines only: the rest waits for its end"]
+    W2 --> W3{"shown: the screen is not full?"}
+    W3 -->|"yes"| W4["each line with the prefix on the real stream"]
+    W3 -->|"no"| W5["each line that is not blank to keep, without the prefix: the Log screen shows it"]
+    H1["writeWhole of a log line"] --> H2{"shown?"}
+    H2 -->|"yes"| H3["as it is on the real stream: the printer of start put the label of the project in it"]
+    H2 -->|"no"| H4["dropped: it is in the log file and on the Log screen"]
+    F1["flush, at the end of the start"] --> F2["the line still without its end, as a whole line"]
+    E1["fail of an error of the real stream"] --> E2{"a listener of error?"}
+    E2 -->|"yes"| E3["emit error: start stops writing to it and stops with output closed"]
+    E2 -->|"no"| E4["nothing"]
+```
+
+`isTTY` and `columns` are those of the real stream, so a start writes and cuts its lines as on the terminal.
+
+### readyGate
+
+```mermaid
+flowchart TD
+    G1["readyGate"] --> G2["held: 0"]
+    H1["hold, by a start until it is ready or ended, by doctor while it runs"] --> H2["held plus 1, and a release that counts once"]
+    R1["release"] --> R2{"released before?"}
+    R2 -->|"yes"| R3["nothing"]
+    R2 -->|"no"| R4["held minus 1"]
+    R4 --> R5{"held is 0?"}
+    R5 -->|"yes"| R6["every wait settles"]
+    R5 -->|"no"| R7["the waits go on"]
+    A1["wait, the everyReady of each start, read again at each of its reconnects"] --> A2{"held is 0?"}
+    A2 -->|"yes"| A3["settled at once"]
+    A2 -->|"no"| A4["settles at the release that brings held to 0"]
+```
+
+So the first entry of the session file of a start waits until no other start of the screen is still opening and no doctor runs, as `startMany` waits for all its projects: a call never finds a session that is half open.
+
+### screenStore
+
+One store for the whole screen, made at its first use with `envOf()` of that moment: the environment without the credential variables of every project. `forStart(thin)` gives the store of one start, with the methods of `vaultAccess`. Each use runs with `callers`, an `AsyncLocalStorage`, set to the thin terminal of that start, and the terminal of the store is `routed`: its question goes through the terminal of the start that uses the store, so a Ctrl-C there reaches that start alone, and `stopped` and `canAsk` are those of that start. `asker` is the start whose terminal the last block of questions went to.
+
+```mermaid
+flowchart TD
+    U1["a use of read, write, remove, list or itemPath by one start"] --> U2["the use, run as the call of that start"]
+    U2 --> U3{"the store is locked?"}
+    U3 -->|"no"| U4["OK: the result"]
+    U3 -->|"yes"| U5{"the last question was its own, or one before was?"}
+    U5 -->|"yes"| U6["refused, as in ksproxy start: it is not asked again until its forgetLock, at a reconnect"]
+    U5 -->|"no"| U7{"this start stopped?"}
+    U7 -->|"yes"| U8["the store is locked"]
+    U7 -->|"no: the lock came from the question of another start, that stopped or gave up"| U9["forgetLock of the store, and the use once more: this start asks its own question"]
+    U9 --> U10["the result, refused when locked again after its own question"]
+    F1["forgetLock of one start"] --> F2["its refusal ends, and the store forgets a kept lock"]
+    K1["a key that another start unlocked"] --> K2["serves every start: the store asks no more"]
+```
+
+`exists` and `needsPassphrase` ask nothing and go to the store as they are; a `forgetLock` before any use reads nothing.
+
+### runDoctor and runReconnect
+
+```mermaid
+flowchart TD
+    D1["runDoctor of a project, null for the default"] --> D2["spawn of execPath with bin/ksproxy.js doctor, and --project NAME unless the default,<br/>stdio of the screen's process, env without a project"]
+    D2 --> D3{"how does it end?"}
+    D3 -->|"it cannot run"| D4["cannot run ksproxy doctor: the reason, on stderr, and 1"]
+    D3 -->|"exit"| D5["its code, 1 for a signal"]
+    D6["interrupt, a Ctrl-C while it runs"] --> D7["SIGINT to doctor alone: a cluster of a start of the screen goes on"]
+    R1["runReconnect of a project and a target"] --> R2["reconnectCommand with the project as named, the target,<br/>out and err of the normal screen, openBrowser, and quietLogin for a project of the screen"]
+    R2 --> R3["done: the code of the command"]
+    R4["interrupt, a Ctrl-C while it waits"] --> R5["done is 1 at once, and nothing more of it is written or opened"]
+    R5 --> R6["the running start goes on with the reconnect, as when ksproxy reconnect gets a Ctrl-C"]
+```
+
+A usage error of the command, such as a target name it refuses, is written to err and gives 2, as on the command line.
+
+### startProject
+
+```mermaid
+flowchart TD
+    P1["startProject of a project, null for the default"] --> P2["wrapper: standIn with the prefix of its name, shown while the screen is not full"]
+    P2 --> P3["thin: terminalFor with the wrapper as its signals, picker: its own signals, a hold of the gate"]
+    P3 --> P4["start of the env of the project, with the hooks of startMany and of the screen"]
+    P4 --> P5{"how does it go?"}
+    P5 -->|"ready"| P6["release of the gate, opened gives true"]
+    P5 -->|"it throws"| P7["ksproxy: the message, on its stderr, code 1"]
+    P5 -->|"it ends"| P8["the code of start"]
+    P7 --> P9["flush of both streams, stop of its thin terminal, SIGHUP to its picker, release of the gate"]
+    P8 --> P9
+    P9 --> P10["done gives the code, opened gives false when it was never ready"]
+    C1["the picker of the targets"] --> C2["exclusive of its thin terminal: one question at a time over all starts"]
+    C2 --> C3{"this start stopped at its turn?"}
+    C3 -->|"yes"| C4["null: nothing selected, nothing drawn"]
+    C3 -->|"no"| C5["checkbox on the real input and stderr"]
+```
+
+`stop(reason)` stops the start with that reason, as its CLOSING line says it. A said line is kept with its time, kind, target and text; a line of the start itself written while the screen was full is kept with an empty kind and target.
+
+## src/interactive/index.js
+
+The main loop of `ksproxy --interactive`: `interactive(env, host)` joins the screen (`src/interactive/screen.js`), the terminals (`src/interactive/terminals.js`), the data (`src/interactive/data.js`), the views (`src/interactive/views.js`) and the actions (`src/interactive/actions.js`), and gives the exit code. `main` of `src/cli.js` calls it with the environment without a project and the host, and answers `NOTHING_AFTER` itself when a word follows the flag. `canOpen` says whether the process has a real terminal: stdin, stdout and stderr each a terminal, stdin with raw mode, and a `TERM` that is not `dumb`; else the answer is `NEEDS_TERMINAL` on stderr and 1, before anything is drawn. The host gives, for the tests, `process`, `clock`, `refreshMs` (`REFRESH_MS`, 2 seconds), `followMs`, `controlWaitMs`, `keptSaid` (`KEPT_SAID`, 200 lines of each project), `spawn` for doctor, and `openBrowser`, `tlsModule` and `limits` for each start and reconnect.
+
+The screen is drawn on stderr. The data is read again every `REFRESH_MS` by `refresh`, which runs one `round` at a time, and drawn by `render` at most once a turn of the event loop (`changed`); the entries of the logs come from `followLogs`, and `keep` keeps the last `KEPT_SAID` said lines of each project. A key goes to `onKey`, a SIGINT to `onSignal`, and the end of the screen to `finish`, or to `fail` for an error. `STOPPED_HERE`, `stopped on the screen`, is the reason of a stop of `x`, as the CLOSING line of that start says it.
+
+### opening the screen
+
+```mermaid
+flowchart TD
+    O1["interactive of env and host"] --> O2{"canOpen: a real terminal, TERM not dumb?"}
+    O2 -->|"no"| O3["NEEDS_TERMINAL on stderr, 1"]
+    O2 -->|"yes"| O4["makeScreen on stdin and stderr, makeShared, one screenStore, one readyGate"]
+    O4 --> O5["uncaughtException and unhandledRejection: fail first, so the screen closes,<br/>then each start of the screen is told, as start listens to them"]
+    O5 --> O6["open of the screen, then the errors of stdout and stderr go to the streams of each start"]
+    O6 --> O7["followLogs of the projects, the first draw"]
+    O7 --> O8{"the screen still open? The first paint may find the terminal gone"}
+    O8 -->|"yes"| O9["the timer of REFRESH_MS and the first round"]
+    O8 -->|"no"| O10["no timer is left behind"]
+    O4 --> O11{"open or the first draw throws?"}
+    O11 -->|"yes"| O12["fail of the error"]
+```
+
+### a key and a signal
+
+```mermaid
+flowchart TD
+    K1["onKey of a key"] --> K2{"a question on the message line?"}
+    K2 -->|"yes"| K3["the question goes away"]
+    K3 --> K4{"y or Y, or Ctrl-C at the quit question?"}
+    K4 -->|"yes"| K5["what yes does"]
+    K4 -->|"no: any other key"| K6["nothing more: no"]
+    K2 -->|"no"| K7["reduce of the views: the next state, drawn, and at most one action"]
+    K7 --> K8["start, stop, doctor, reconnect or quit, next diagram"]
+    S1["onSignal, a SIGINT"] --> S2{"the screen is full?"}
+    S2 -->|"yes"| S3["onKey of ctrl-c: as the key"]
+    S2 -->|"no: aside"| S4{"something runs aside?"}
+    S4 -->|"a start before it is ready"| S5["SIGINT to that start alone: it stops"]
+    S4 -->|"doctor or a reconnect"| S6["its interrupt"]
+    S4 -->|"no: the wait for Enter"| S7["dropped"]
+```
+
+### the actions
+
+```mermaid
+flowchart TD
+    A1["start of a project"] --> A2{"it runs in the screen already?"}
+    A2 -->|"yes"| A3["NAME runs here already."]
+    A2 -->|"no"| A4["startProject, aside until it is ready or ended, then the full screen after Enter"]
+    B1["stop of a project"] --> B2{"it runs in the screen?"}
+    B2 -->|"yes"| B3["Stop NAME? y/n, and yes: stop with stopped on the screen, without stepping aside"]
+    B2 -->|"no, it runs, closes or opens elsewhere"| B4["STOP_ELSEWHERE, nothing is sent"]
+    B2 -->|"no, it is stopped"| B5["NAME is not running."]
+    C1["doctor of a project"] --> C2["a hold of the gate, runDoctor aside, the release when it ends"]
+    D1["reconnect of a target"] --> D2["Reconnect TARGET of NAME? This ends its running calls. y/n"]
+    D2 --> D3["yes: runReconnect aside, quietLogin when the project runs in the screen"]
+    Q1["quit, by q or Ctrl-C"] --> Q2{"projects run in the screen?"}
+    Q2 -->|"no"| Q3["finish of quit"]
+    Q2 -->|"yes"| Q4["quitQuestion: yes, also a second Ctrl-C, is finish of quit or Ctrl-C"]
+```
+
+A project of another terminal is never stopped from the screen, but `r` reconnects one of its targets after the same question, as `ksproxy reconnect --project NAME TARGET` would. One thing runs aside at a time, as the keys are not read meanwhile.
+
+### finish and the exit code
+
+```mermaid
+flowchart TD
+    F1["finish of a reason: quit, Ctrl-C, SIGTERM, SIGHUP, input ended or an error"] --> F2{"finished before?"}
+    F2 -->|"yes"| F3["nothing"]
+    F2 -->|"no"| F4["no question, no timer, no follower, the screen closes, the real terminal stops"]
+    F4 --> F5["doctor or a reconnect that runs aside is interrupted"]
+    F5 --> F6["from now on a SIGINT, SIGTERM or SIGHUP of the process goes to every start that has not ended"]
+    F6 --> F7{"for each start of the screen: the reason?"}
+    F7 -->|"an error"| F8["stop with error: the message"]
+    F7 -->|"SIGTERM"| F9["SIGTERM to that start"]
+    F7 -->|"SIGHUP or input ended"| F10["SIGHUP to that start"]
+    F7 -->|"quit or Ctrl-C"| F11["stop with that reason"]
+    F8 --> F12["each start ends as start ends, its lines on the normal screen"]
+    F9 --> F12
+    F10 --> F12
+    F11 --> F12
+    F12 --> F13["the waits of the actions and the last round, the listeners of the screen go"]
+    F13 --> F14{"an error of the screen, or a start that ended with a code that is not 0?"}
+    F14 -->|"yes"| F15["ksproxy: the error, if one, and 1"]
+    F14 -->|"no"| F16["0"]
+```
+
+`fail` keeps the first error and finishes with it. A start that failed or ended before the quit does not count in the code: its lines said why.
+
+### round, refresh and keep
+
+```mermaid
+flowchart TD
+    R1["refresh, every REFRESH_MS and after each action"] --> R2{"finished?"}
+    R2 -->|"yes"| R3["nothing"]
+    R2 -->|"no"| R4{"a round runs?"}
+    R4 -->|"yes"| R5["again: one more round right after it"]
+    R4 -->|"no"| R6["round"]
+    R6 --> R7["readProjects with the result before, a follower for each new project"]
+    R7 --> R8["sessionView of each project, here the projects of the screen, last the view before"]
+    R8 --> R9{"finished meanwhile?"}
+    R9 -->|"yes"| R10["nothing is drawn"]
+    R9 -->|"no"| R11["putData of the projects, the problem and the sessions, changed"]
+    R11 --> R12{"again?"}
+    R12 -->|"yes"| R7
+    R12 -->|"no"| R13["the round ends. An error of it is fail"]
+    K1["keep of a said line"] --> K2["the list of its project, at most KEPT_SAID, the oldest goes"]
+    K2 --> K3["putData of the said lines of all projects, by time, changed"]
+    C1["changed"] --> C2["render once at the next turn: the entries of the logs if new, then draw of the view"]
+```
 
 ## src/text.js
 

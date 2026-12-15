@@ -997,16 +997,18 @@ export async function start(options, startEnv = process.env, host = {}) {
   let ownRowsDone = false;
   const tableRows = () => table?.running === true && !ownRowsDone;
   // ctx.say of the open of one target: a line about it on stderr, said of the printer, never clipped and never in the
-  // audit log. The kind may keep it and call it later. While the table runs, also for the other projects of startMany
-  // once the rows of this one are done, a line that the kind marks as the output of another program (how.output, such
-  // as the stderr of an MCP server) is cut at the width of stderr, so that it cannot wrap among the rows; every other
-  // line, which the owner may have to act on, is never cut.
+  // audit log. The kind may keep it and call it later. host.said, which only the interactive screen gives, is told each
+  // such line first and whole, as { ts, kind, target, text }: the screen keeps the last ones of each project for its Log
+  // screen. While the table runs, also for the other projects of startMany once the rows of this one are done, a line
+  // that the kind marks as the output of another program (how.output, such as the stderr of an MCP server) is cut at the
+  // width of stderr, so that it cannot wrap among the rows; every other line, which the owner may have to act on, is
+  // never cut.
   const sayAbout = (kind, t) => (text, how) => {
     const said = { kind: kind.label, target: t.name, text };
+    const ts = new Date().toISOString();
+    host.said?.({ ts, ...said });
     const width = how?.output === true && table?.running === true ? logOptionsFor(proc.stderr, env).width : undefined;
-    const line = tableRows()
-      ? table.said(said, { project: ownProject, width })
-      : printer.said({ ts: new Date().toISOString(), ...said }, { width });
+    const line = tableRows() ? table.said(said, { project: ownProject, width }) : printer.said({ ts, ...said }, { width });
     write('stderr', `${line}\n`, true);
   };
 

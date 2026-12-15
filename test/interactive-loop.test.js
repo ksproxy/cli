@@ -1,0 +1,440 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { interactive } from '../src/interactive/index.js';
+import { withProject } from '../src/paths.js';
+import { callTool } from '../src/tools.js';
+import { cameBack, listeners } from './screen-grid.js';
+import {
+  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+} from './start-helpers.js';
+import {
+  CTRL_C, GO_BACK, choose, closeScreens, goBack, later, onNormal, openScreen, pickAll, screenProcess, showing, shown, timesOnNormal, type,
+  writeProject,
+} from './interactive-run.js';
+import { caOf, fakeTls } from './trust-helpers.js';
+
+// The main loop of ksproxy --interactive, in this process, on the model terminal of test/screen-grid.js: real starts of
+// made-up projects with the stand-ins of test/fixtures/ (fake ssh, fake kubectl, the MCP stand-in), and doctor with a
+// spawn of the test. Every wait is for a condition, with a deadline.
+
+after(async () => {
+  await closeScreens();
+  cleanupAll();
+});
+
+const LIMIT = { timeout: 120000 };
+const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
+const SHOP = {
+  ssh: [{
+    name: 'web1', host: 'web1.example.com', description: 'web box', allow: ['uptime'],
+  }],
+};
+const rowOf = (t, name) => t.grid.screenRows('alternate').find((line) => line.slice(1).trimStart().startsWith(`${name} `)) ?? '';
+const rowShows = (t, name, text, ms = 20000) => waitFor(() => rowOf(t, name).includes(text), ms, later(() => `the row of ${name} to show ${text}:\n${shown(t)}`));
+const count = (text, part) => text.split(part).length - 1;
+const finished = (t) => t.done.then((code) => code);
+
+// A world with shop (one ssh target) next to the default project of makeWorld.
+async function shopWorld(more = {}) {
+  const world = await makeWorld();
+  writeProject(world.env, 'shop', SHOP);
+  for (const [name, inventory] of Object.entries(more)) writeProject(world.env, name, inventory);
+  return world;
+}
+
+// A project started on the screen (shop by default): s on its row, every target in the picker, ready, and the full
+// screen again. Each wait counts from what the normal screen showed before.
+async function startShop(t, name = 'shop') {
+  const pickers = timesOnNormal(t, 'targets?');
+  const readies = timesOnNormal(t, `[${name}] Leave this running`);
+  const backs = timesOnNormal(t, GO_BACK);
+  await choose(t, name);
+  type(t, 's');
+  await pickAll(t, pickers + 1);
+  await onNormal(t, `[${name}] Leave this running`, 30000, readies + 1);
+  await goBack(t, backs + 1);
+  await rowShows(t, name, 'running here');
+}
+
+const back = (t) => cameBack({
+  output: t.grid, input: t.input, proc: t.proc, clock: { pending: 0 }, before: t.before,
+});
+
+test('the life of a project: start with the questions of today, a call while the screen draws, stop after a question, start again, quit', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await startShop(t);
+  // The agent's call is answered while the screen runs and draws; its row shows the call.
+  const shopEnv = withProject(world.env, 'shop');
+  assert.equal((await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, shopEnv)).isError, false);
+  await waitFor(() => /running here.* 1 +\d\d:\d\d:\d\d/.test(rowOf(t, 'shop')), 20000, later(() => `the call on the row of shop:\n${shown(t)}`));
+  // x asks first: n, any other key and a Ctrl-C keep it; y stops it.
+  type(t, 'x');
+  await showing(t, 'Stop shop? y/n');
+  type(t, 'n');
+  await waitFor(() => !shown(t).includes('Stop shop?'), 10000, 'the question to go');
+  type(t, 'x');
+  await showing(t, 'Stop shop? y/n');
+  type(t, CTRL_C);
+  await waitFor(() => !shown(t).includes('Stop shop?'), 10000, 'the question to go');
+  assert.equal(t.code, null, 'a Ctrl-C at the question of a stop does not quit');
+  assert.match(rowOf(t, 'shop'), /running here/);
+  type(t, 'x');
+  await showing(t, 'Stop shop? y/n');
+  type(t, 'Y');
+  await rowShows(t, 'shop', 'stopped');
+  assert.equal(t.grid.alternate, true, 'a stop does not step aside');
+  // Started again: the same questions, ready again.
+  await startShop(t);
+  assert.equal(count(t.grid.normalText(), '[shop] Leave this running'), 2);
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  assert.match(t.grid.normalText(), /CLOSING/);
+  assert.match(t.grid.normalText(), /CLOSED/);
+  back(t);
+});
+
+test('quit: q and Ctrl-C ask while a project of the screen runs; n keeps it, and a second Ctrl-C counts as yes', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await startShop(t);
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'n');
+  await waitFor(() => !shown(t).includes('Quit?'), 10000, 'the question to go');
+  type(t, CTRL_C);
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, CTRL_C);
+  assert.equal(await finished(t), 0);
+  assert.match(t.grid.normalText(), /CLOSING +Ctrl-C/);
+  assert.match(t.grid.normalText(), /CLOSED/);
+  back(t);
+});
+
+test('quit without a project of the screen asks nothing: a SIGINT on the full screen is a Ctrl-C', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await showing(t, 'PROJECT');
+  t.proc.emit('SIGINT');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+test('a closed terminal, the end of the input or a kill stops the projects of the screen without a question', LIMIT, async () => {
+  for (const end of ['input', 'SIGHUP', 'SIGTERM']) {
+    // eslint-disable-next-line no-await-in-loop
+    const world = await shopWorld();
+    const t = openScreen(world.env);
+    // eslint-disable-next-line no-await-in-loop
+    await startShop(t);
+    if (end === 'input') t.input.end();
+    else t.proc.emit(end);
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal(await finished(t), 0, end);
+    assert.doesNotMatch(t.grid.text, /Quit\?/, end);
+    assert.match(t.grid.normalText(), /CLOSED/, end);
+    assert.equal(fs.existsSync(path.join(world.env.KSPROXY_STATE_DIR, 'p', 'shop', 'session', 'session.json')), false, end);
+    if (end !== 'input') back(t);
+  }
+});
+
+test('an error of the screen stops every project of the screen cleanly, says why and gives 1', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await startShop(t);
+  await startShop(t, 'default');
+  t.grid.failNext(new Error('EIO: the terminal is gone'));
+  type(t, 'j');
+  assert.equal(await finished(t), 1);
+  const text = t.grid.normalText();
+  assert.match(text, /shop +CLOSING +error: EIO: the terminal is gone/);
+  assert.match(text, /default +CLOSING +error: EIO: the terminal is gone/);
+  assert.equal(count(text, 'CLOSED'), 2);
+  assert.ok(text.endsWith('ksproxy: EIO: the terminal is gone'), text);
+  back(t);
+});
+
+test('a crash in the process of the screen reaches every start, and the screen ends with 1; a stream error too', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await startShop(t);
+  t.proc.emit('uncaughtException', new Error('a made-up crash'));
+  t.proc.emit('unhandledRejection', new Error('a second one'));
+  assert.equal(await finished(t), 1);
+  assert.match(t.grid.normalText(), /CLOSING +error: a made-up crash/);
+  assert.ok(t.grid.normalText().endsWith('ksproxy: a made-up crash'), t.grid.normalText());
+  back(t);
+
+  const again = openScreen(world.env);
+  await startShop(again);
+  again.grid.emit('error', new Error('EPIPE'));
+  assert.equal(await finished(again), 1);
+  // The output that failed gets nothing more from the start: its end is in its log.
+  assert.ok(again.grid.normalText().endsWith('Press Enter to go back\nksproxy: EPIPE'), again.grid.normalText());
+  const log = fs.readFileSync(path.join(world.env.KSPROXY_STATE_DIR, 'p', 'shop', 'logs', 'audit.log'), 'utf8');
+  assert.match(log.split('\n').filter((line) => line.includes('session_closing')).at(-1), /output closed/);
+});
+
+test('a screen that cannot open says why and gives 1, also when the terminal is gone for the message too', LIMIT, async () => {
+  const world = await shopWorld();
+  const env = { ...world.env, TERM: 'xterm' };
+  const gone = screenProcess();
+  gone.grid.failNext(new Error('EIO: no terminal'), 3);
+  assert.equal(await interactive(env, { process: gone.proc }), 1);
+  assert.equal(gone.grid.text, '');
+  assert.deepEqual(listeners(gone.input, gone.grid, gone.proc), gone.before);
+  const raw = screenProcess();
+  raw.input.rawFail = new Error('raw mode refused');
+  raw.input.rawFailWhen = true;
+  assert.equal(await interactive(env, { process: raw.proc }), 1);
+  assert.ok(raw.grid.normalText().endsWith('ksproxy: raw mode refused'), raw.grid.normalText());
+  assert.deepEqual(listeners(raw.input, raw.grid, raw.proc), raw.before);
+});
+
+test('a terminal that is gone at the first paint: 1, and no timer of the screen is left to keep the process alive', LIMIT, async () => {
+  const world = await shopWorld();
+  const env = { ...world.env, TERM: 'xterm' };
+  const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length;
+  const before = timers();
+  const gone = screenProcess();
+  const write = gone.grid.write;
+  let writes = 0;
+  // The first write, of the full screen, goes; the second, the first paint, finds the terminal gone.
+  gone.grid.write = (chunk) => {
+    writes += 1;
+    if (writes === 2) throw new Error('EIO: gone at the first paint');
+    return write(chunk);
+  };
+  assert.equal(await interactive(env, { process: gone.proc, refreshMs: 100, followMs: 50 }), 1);
+  assert.ok(gone.grid.normalText().endsWith('ksproxy: EIO: gone at the first paint'), gone.grid.normalText());
+  assert.equal(timers(), before);
+  assert.deepEqual(listeners(gone.input, gone.grid, gone.proc), gone.before);
+});
+
+test('a project of another terminal is not stopped but is reconnected after a question; the texts of x and s', LIMIT, async () => {
+  const world = await shopWorld({ billing: SHOP });
+  const elsewhere = launch({ env: withProject(world.env, 'billing') }, { all: true });
+  await ready(elsewhere);
+  const t = openScreen(world.env);
+  await rowShows(t, 'billing', 'running elsewhere');
+  await choose(t, 'billing');
+  type(t, 'x');
+  await showing(t, 'Stop it with Ctrl-C in its terminal.');
+  await choose(t, 'default');
+  type(t, 'x');
+  await showing(t, 'default is not running.');
+  await startShop(t);
+  type(t, 's');
+  await showing(t, 'shop runs here already.');
+  // r on a target of billing: the question, then ksproxy reconnect on the normal screen.
+  await choose(t, 'billing');
+  type(t, '\r');
+  await showing(t, 'web1');
+  type(t, 'r');
+  await showing(t, 'Reconnect web1 of billing? This ends its running calls. y/n');
+  type(t, 'y');
+  await onNormal(t, 'ssh web1 UP');
+  await goBack(t, 2);
+  assert.equal(await stopWith(elsewhere), 0);
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+// A spawn for doctor: a child that ends at a signal, as doctor ends at Ctrl-C.
+function fakeDoctor() {
+  const runs = [];
+  const spawn = (command, args) => {
+    const child = new EventEmitter();
+    child.kills = [];
+    child.kill = (signal) => {
+      child.kills.push(signal);
+      setImmediate(() => child.emit('exit', null, signal));
+      return true;
+    };
+    runs.push({ command, args, child });
+    return child;
+  };
+  return { runs, spawn };
+}
+
+test('Ctrl-C during doctor goes to doctor only: the cluster of a project of the screen stays up; a kill ends doctor too', LIMIT, async () => {
+  const world = await makeWorld({ kubernetes: [{}] });
+  writeProject(world.env, null, SHOP);
+  writeProject(world.env, 'shop', SHOP);
+  writeProject(world.env, 'billing', { kubernetes: world.kube });
+  const doctor = fakeDoctor();
+  const t = openScreen(world.env, { host: { spawn: doctor.spawn } });
+  await startShop(t, 'billing');
+  const record = JSON.parse(fs.readFileSync(path.join(world.env.KSPROXY_STATE_DIR, 'p', 'billing', 's', 'kube-lab.pid'), 'utf8'));
+  assert.equal(alive(record.pid), true);
+  await choose(t, 'shop');
+  type(t, 'd');
+  await waitFor(() => doctor.runs.length === 1 && !t.grid.alternate, 10000, 'doctor aside');
+  assert.deepEqual(doctor.runs[0].args.slice(1), ['doctor', '--project', 'shop']);
+  t.proc.emit('SIGINT');
+  await goBack(t, 2);
+  assert.deepEqual(doctor.runs[0].child.kills, ['SIGINT']);
+  await rowShows(t, 'billing', 'running here');
+  assert.equal(alive(record.pid), true, 'the proxy of billing is up');
+  // A kill while doctor runs ends doctor and stops billing.
+  await choose(t, 'default');
+  type(t, 'd');
+  await waitFor(() => doctor.runs.length === 2 && !t.grid.alternate, 10000, 'doctor aside');
+  assert.deepEqual(doctor.runs[1].args.slice(1), ['doctor']);
+  t.proc.emit('SIGTERM');
+  assert.equal(await finished(t), 0);
+  assert.deepEqual(doctor.runs[1].child.kills, ['SIGINT']);
+  await waitFor(() => !alive(record.pid), 10000, 'the proxy of billing to end');
+  back(t);
+});
+
+test('a doctor that cannot run and a reconnect of a project that is not running say why on the normal screen', LIMIT, async () => {
+  const world = await shopWorld();
+  const spawn = () => {
+    const child = new EventEmitter();
+    setImmediate(() => child.emit('error', new Error('spawn EACCES')));
+    return child;
+  };
+  const t = openScreen(world.env, { host: { spawn } });
+  await choose(t, 'shop');
+  type(t, 'd');
+  await onNormal(t, 'cannot run ksproxy doctor: spawn EACCES');
+  await goBack(t, 1);
+  type(t, '\r');
+  await showing(t, 'web1');
+  type(t, 'r');
+  await showing(t, 'Reconnect web1 of shop? This ends its running calls. y/n');
+  type(t, 'y');
+  await onNormal(t, 'no session — run: ksproxy start --project shop');
+  await goBack(t, 2);
+  type(t, 'q');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+test('a kill before the first round of the data is read: the round ends without drawing, 0', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  t.proc.emit('SIGTERM');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+test('without a process in the host the screen is that of this process, which has no terminal here', LIMIT, async () => {
+  const write = process.stderr.write;
+  const written = [];
+  process.stderr.write = (chunk) => {
+    written.push(String(chunk));
+    return true;
+  };
+  try {
+    assert.equal(await interactive({ TERM: 'xterm' }), 1);
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.deepEqual(written, ['--interactive needs a terminal\n']);
+});
+
+test('extra CA files in two projects of the screen: the second adds its CAs to the first, and says that they count for both', LIMIT, async () => {
+  const world = await makeWorld();
+  const certs = path.join(world.base, 'certs');
+  fs.mkdirSync(certs);
+  const files = {};
+  for (const name of ['shop', 'billing']) {
+    files[name] = path.join(certs, `${name}-root.pem`);
+    fs.writeFileSync(files[name], caOf(`${name} CA`));
+    const cwd = path.join(world.base, `proj-${name}`);
+    fs.mkdirSync(cwd);
+    writeProject(world.env, name, { local: [{ name: 'infra', cwd, allow: ['cat *'] }], extraCaFiles: [files[name]] });
+  }
+  const tls = fakeTls();
+  const t = openScreen(world.env, { host: { tlsModule: tls } });
+  await startShop(t);
+  await startShop(t, 'billing');
+  const text = t.grid.normalText();
+  assert.match(text, /\[shop\] \[trust\] these CAs count for every project that runs in this screen/);
+  assert.match(text, /\[billing\] \[trust\] these CAs count for every project that runs in this screen/);
+  assert.equal(tls.sets.length, 2);
+  assert.deepEqual(tls.sets[1], ['DEFAULT CA', ...[files.shop, files.billing].map((file) => fs.readFileSync(file, 'utf8'))]);
+  type(t, 'q');
+  await showing(t, 'This stops billing and shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
+
+test('a start that fails or is stopped before it is ready: shown on the normal screen; the screen still quits with 0', LIMIT, async () => {
+  const world = await shopWorld({ broken: { ssh: 5 } });
+  const record = path.join(world.base, 'notes.record');
+  writeProject(world.env, 'slow', {
+    mcp: [{
+      name: 'notes', command: [process.execPath, STAND_IN, JSON.stringify({ tools: 1, slowListMs: 60000, record })], allow: ['tool_1'],
+    }],
+  });
+  const t = openScreen(world.env);
+  await choose(t, 'broken');
+  type(t, 's');
+  await onNormal(t, '[broken] ');
+  // A Ctrl-C at the wait for Enter, when nothing runs aside, does nothing.
+  await onNormal(t, GO_BACK);
+  t.proc.emit('SIGINT');
+  await goBack(t);
+  assert.equal(t.code, null);
+  // A Ctrl-C while the start opens stops that start.
+  await choose(t, 'slow');
+  type(t, 's');
+  await pickAll(t);
+  await waitFor(() => fs.existsSync(record) && fs.readFileSync(record, 'utf8').includes('tools/list'), 20000, 'the list of tools to be asked');
+  t.proc.emit('SIGINT');
+  await onNormal(t, 'CLOSING');
+  await goBack(t, 2);
+  await rowShows(t, 'slow', 'stopped');
+  type(t, 'q');
+  assert.equal(await finished(t), 0);
+  assert.match(t.grid.normalText(), /slow +CLOSING +Ctrl-C/);
+  back(t);
+});
+
+test('a kill while the picker of a start is open ends the picker, and that start gives 1', LIMIT, async () => {
+  const world = await shopWorld();
+  const t = openScreen(world.env);
+  await choose(t, 'shop');
+  type(t, 's');
+  await onNormal(t, 'targets?');
+  t.proc.emit('SIGTERM');
+  assert.equal(await finished(t), 1);
+  assert.match(t.grid.normalText(), /\[shop\] nothing selected/);
+  back(t);
+});
+
+test('what a session says and does not log is kept for the Log screen, the last ones of each project; a new size draws again', LIMIT, async () => {
+  const world = await makeWorld();
+  const server = (name, options) => ({ name, command: [process.execPath, STAND_IN, JSON.stringify(options)], allow: ['tool_1'] });
+  // Two MCP servers that end at their first request: the open of each says why, then the last line of its stderr.
+  const ended = { stderrText: 'a made-up line\n', exitAt: 1 };
+  writeProject(world.env, 'shop', { mcp: [server('live', { tools: 1 }), server('notes', ended), server('wiki', ended)] });
+  const t = openScreen(world.env, { host: { keptSaid: 1 } });
+  await startShop(t);
+  assert.equal(timesOnNormal(t, 'stderr: a made-up line'), 2);
+  type(t, 'l');
+  await showing(t, '* ');
+  const marked = t.grid.screenRows('alternate').filter((line) => line.startsWith('* '));
+  assert.equal(marked.length, 1, shown(t));
+  assert.match(marked[0], /mcp +wiki +stderr: a made-up line/);
+  t.grid.resize(70, 12);
+  await waitFor(() => t.grid.screenRows('alternate')[0].length > 0 && t.grid.screenRows('alternate').length === 12, 10000, 'the new size');
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
