@@ -14,7 +14,6 @@ import { kindByKey } from '../src/kinds/index.js';
 import { handleMessage } from '../src/mcp.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { agentMdText } from '../src/agent-md.js';
-import { formatLogLine } from '../src/audit.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from '../src/log-format.js';
 import { main } from '../src/cli.js';
 import { buildRequest } from '../src/review.js';
@@ -933,15 +932,9 @@ function logEntries() {
   return rows;
 }
 
-test('golden: the log line for every kind of entry, verbose and not, in the old format and in the new default', () => {
+test('golden: the log line for every kind of entry, verbose and not, in the default format', () => {
   const lines = [];
-  for (const [label, entry] of logEntries()) {
-    for (const verbose of [false, true]) {
-      lines.push(`${label} | ${verbose ? 'verbose' : 'plain'} | ${formatLogLine(entry, { color: false, verbose })}`);
-    }
-  }
-  lines.push(`narrow | ${formatLogLine(logEntries()[0][1], { width: 30 })}`);
-  // The new default: one project, plain and verbose, and several projects, the name column as wide as the longest of
+  // The default format: one project, plain and verbose, and several projects, the name column as wide as the longest of
   // the chosen names web1, lab and infra.
   const chosen = ['web1', 'lab', 'infra'];
   const printers = [

@@ -2201,7 +2201,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and turns each entry into the line of version 0.15.0 with `formatLogLine` (also exported as `formatAuditLine`). No code of `src/` calls `formatLogLine`, `formatAuditLine` or `formatSaidLine` any more: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, and the three functions are kept, with their tests, for the line of version 0.15.0. `src/log-format.js` builds the new lines from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2, which `formatLogLine` uses too. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. The functions of version 0.15.0 that joined the fields into a line, `formatLogLine`, `formatAuditLine` and `formatSaidLine`, are gone: their checks of the detail, the cleaning, `from` and the review are tests of `logFields` and of the printer. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2262,7 +2262,7 @@ flowchart TD
     E5 -->|"no"| E7["kept with its raw line"]
 ```
 
-### Audit entry types, logFields and formatLogLine
+### Audit entry types and logFields
 
 A `call_start` entry is written just before an allowed call runs (see `auditStart` in the `src/tools.js` section). It has the fields of the call before the run and no outcome, so `logFields` gives it as a call with the status `STARTED` and no duration. `STARTED` has no colour. `ksproxy log` shows it only when the call has no end in the log (`logRows` in the `src/cli.js` section), and `start` never prints it.
 
@@ -2336,26 +2336,6 @@ flowchart TD
     J0a --> J0b["OK: kind, target, status, duration, the detail as the command, and whether the line belongs to a target"]
 ```
 
-#### formatLogLine, the line layout and color
-
-This diagram shows how the line of version 0.15.0 pads the fields that `logFields` gives, clips the line and colours the status.
-
-```mermaid
-flowchart TD
-    F0["formatLogLine of entry, width, color, verbose"] --> F1{"logFields of entry and verbose, one project, null?"}
-    F1 -->|"yes"| F2["OK: null"]
-    F1 -->|"no"| J1["time, then pad fills each column with spaces: kind to 4, target clipped to 10 and padded to 10,<br/>status to 8, duration to 6, then the command, one space apart"]
-    J1 --> J2{"width an integer of at least 2?"}
-    J2 -->|"yes"| J3["trim the end, clip to width"]
-    J2 -->|"no"| J4["trim the end, clip to DEFAULT_WIDTH, 240"]
-    J3 --> J5{"color?"}
-    J4 --> J5
-    J5 -->|"no"| O1["OK: the plain line"]
-    J5 -->|"yes"| J6{"statusColor of the status gives a color, and the status stands intact at column 25?"}
-    J6 -->|"no"| O1
-    J6 -->|"yes"| O2["OK: status wrapped in an ANSI color: green ok OK UP READY REVIEW,<br/>yellow exit N TIMEOUT ERROR WARN SKIPPED, red DENIED DOWN FAIL"]
-```
-
 ### callStatus and callDetail
 
 #### callStatus
@@ -2422,20 +2402,6 @@ flowchart TD
     G1["logOptionsFor of stream and env"] --> G2{"stream is a TTY?"}
     G2 -->|"no"| G3["width 240, no color"]
     G2 -->|"yes"| G4["width: columns when a positive integer, else 120.<br/>color: NO_COLOR unset and TERM not dumb"]
-```
-
-### formatSaidLine
-
-This diagram shows the line of version 0.15.0 that a kind says about one of its targets through `ctx.say` of its `open`; `start` and `ksproxy doctor` build it with `said` of the printer, see `src/log-format.js`. It is never an audit entry.
-
-```mermaid
-flowchart TD
-    S1["formatSaidLine of ts, kind label, target name and text"] --> S2["logFields of it with said: the label and the name cleaned by sanitizeForTerminal"]
-    S2 --> S3["the time, the label padded to 4, the name clipped and padded to 10"]
-    S3 --> S4["the status column of 8 and the duration column of 6, both empty, so the text stands where a detail stands"]
-    S4 --> S5["the text, any value made a text, cleaned by sanitizeForTerminal: a newline or an escape character becomes a backslash, u and four hex digits, so it stays one line"]
-    S5 --> S6["joined by spaces, the spaces at the end dropped"]
-    S6 --> S7["never clipped to the width of the terminal and never coloured"]
 ```
 
 ## src/log-format.js

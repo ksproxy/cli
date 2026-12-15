@@ -112,10 +112,6 @@ export function readAuditEntries(file) {
   return entries;
 }
 
-function pad(text, width) {
-  return String(text).padEnd(width);
-}
-
 const two = (n) => String(n).padStart(2, '0');
 
 export function clock(ts) {
@@ -154,9 +150,8 @@ export function logOptionsFor(stream, env = process.env) {
   return { width, color };
 }
 
-// The width of a line when the one given is no integer of at least 2, here and in src/log-format.js.
+// The width of a line when the one given is no integer of at least 2, in src/log-format.js.
 export const DEFAULT_WIDTH = 240;
-const STATUS_AT = 8 + 1 + 4 + 1 + 10 + 1;
 const LIFECYCLE_STATUS = {
   target_opening: 'OPENING',
   target_reconnect: 'REOPEN',
@@ -325,42 +320,4 @@ export function logFields(entry, {
     duration: columns.duration,
     command: columns.command,
   };
-}
-
-// The line of version 0.15.0: the columns one space apart, the target cut to 10 characters.
-export function formatLogLine(entry, { width = DEFAULT_WIDTH, color = false, verbose = false } = {}) {
-  const fields = logFields(entry, { verbose });
-  if (fields === null) return null;
-  const { status } = fields;
-  const plain = [
-    fields.time,
-    pad(fields.kind, 4),
-    pad(clip(fields.target, 10), 10),
-    pad(status, 8),
-    pad(fields.duration, 6),
-    fields.command,
-  ].join(' ');
-  const max = Number.isInteger(width) && width >= 2 ? width : DEFAULT_WIDTH;
-  const line = clip(plain.trimEnd(), max);
-  if (!color) return line;
-  const code = statusColor(status);
-  if (code === undefined || line.slice(STATUS_AT, STATUS_AT + status.length) !== status) return line;
-  return `${line.slice(0, STATUS_AT)}\u001b[${code}m${status}\u001b[0m${line.slice(STATUS_AT + status.length)}`;
-}
-
-export const formatAuditLine = formatLogLine;
-
-// A line that a kind says about one of its targets through ctx.say: the time, kind and target columns of a log line,
-// the status and duration columns left empty, then the text, cleaned of control characters, so that it stays one line.
-// It is never clipped and never coloured, and it is never an audit entry.
-export function formatSaidLine(said) {
-  const fields = logFields(said, { said: true });
-  return [
-    fields.time,
-    pad(fields.kind, 4),
-    pad(clip(fields.target, 10), 10),
-    pad('', 8),
-    pad('', 6),
-    fields.command,
-  ].join(' ').trimEnd();
 }

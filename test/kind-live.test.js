@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import live, { control, resetControl } from './fixtures/kind-live.js';
 import { checkKind } from './kind-contract.js';
-import { formatSaidLine } from '../src/audit.js';
 import { main } from '../src/cli.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByFlag, kindByKey,
 } from '../src/kinds/index.js';
 import { start, stopSignals } from '../src/start.js';
+import { saidLine } from './log-line.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
@@ -19,10 +19,7 @@ KINDS.push(live);
 after(() => cleanupAll());
 beforeEach(() => resetControl());
 
-// A said line of formatSaidLine, the line of version 0.15.0, which no command prints any more: the time, the kind column, the target column of 10, the empty
-// status and duration columns, then the text.
-const saidLine = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d live ${target} {${27 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
-// A said line of start, in the default format of src/log-format.js: the name column 10 wide here, as no chosen name is
+// A said line in the default format of src/log-format.js: the name column 10 wide here, as no chosen name is
 // longer, two spaces between the columns.
 const startSaid = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d  live  ${target} {${30 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
 
@@ -81,18 +78,18 @@ test('the lookups: no kind without a flag is found by a flag, check finds it by 
   assert.equal(flaggedKinds().length, KINDS.length - 3);
 });
 
-test('formatSaidLine: the columns of a log line, no status, the text cleaned and never clipped', () => {
+test('the said line: the columns of a log line, no status, the text cleaned and never clipped', () => {
   const ts = '2026-11-25T10:00:01.000Z';
   const text = `the server said ${'word '.repeat(60)}\u001b[31mred\u001b[0m\nnext`;
-  const line = formatSaidLine({
+  const line = saidLine({
     ts, kind: 'live', target: 'a-very-long-target-name', text,
   });
   assert.equal(line.split('\n').length, 1);
   assert.ok(line.endsWith(`${'word '.repeat(60)}\\u001b[31mred\\u001b[0m\\u000anext`), line);
-  assert.match(line, /^\d\d:\d\d:\d\d live a-very-lo… {17}the server said /);
+  assert.match(line, /^\d\d:\d\d:\d\d {2}live {2}a-very-lo… {20}the server said /);
   assert.ok(line.length > 300);
-  assert.match(formatSaidLine({ ts, kind: 'loc', target: 't', text: '' }), /^\d\d:\d\d:\d\d loc +t$/);
-  assert.match(formatSaidLine({ ts, kind: 'live', target: 'h1', text: 42 }), saidLine('h1', '42'));
+  assert.match(saidLine({ ts, kind: 'loc', target: 't', text: '' }), /^\d\d:\d\d:\d\d {2}loc {3}t$/);
+  assert.match(saidLine({ ts, kind: 'live', target: 'h1', text: 42 }), startSaid('h1', '42'));
 });
 
 test('stopSignals: fire aborts every signal given so far, and a signal given after it is aborted already', () => {

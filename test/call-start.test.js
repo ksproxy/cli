@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { KINDS } from '../src/kinds/index.js';
 import { decide, tokenizeSshCommand } from '../src/allowlist.js';
-import { clock, formatLogLine } from '../src/audit.js';
+import { clock } from '../src/audit.js';
 import { answerCall, callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { writeSession } from '../src/session.js';
+import { logLine } from './log-line.js';
 import { fakeProcess, waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
@@ -367,26 +368,26 @@ test('a brokered call that has not ended shows STARTED in ksproxy log, and one l
 
 // The log lines of call_start, written by hand.
 const TS = '2026-11-20T12:19:19.000Z';
-const fmt = (entry, opts = { width: 240 }) => formatLogLine({ ts: TS, ...entry }, opts).slice(9);
+const fmt = (entry, opts = { width: 240 }) => logLine({ ts: TS, ...entry }, opts).slice(10);
 const START = {
   event: 'call_start', tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime', callId: 'aaaaaaaaaaaaaaaa', decision: 'allowed', rule: 'uptime',
 };
 
-test('formatLogLine shows a call_start as a call with the status STARTED and no duration', () => {
-  assert.equal(fmt(START), 'ssh  web1       STARTED         uptime');
-  assert.equal(fmt(START, { verbose: true }), 'ssh  web1       STARTED         uptime  (rule: uptime)');
-  assert.equal(fmt({ ...START, durationMs: 1500, exitCode: 3 }), 'ssh  web1       STARTED         uptime');
+test('the log line shows a call_start as a call with the status STARTED and no duration', () => {
+  assert.equal(fmt(START), 'ssh   web1        STARTED           uptime');
+  assert.equal(fmt(START, { verbose: true }), 'ssh   web1        STARTED           uptime  (rule: uptime)');
+  assert.equal(fmt({ ...START, durationMs: 1500, exitCode: 3 }), 'ssh   web1        STARTED           uptime');
   assert.equal(
     fmt({
       ...START, rule: 'review', review: { certainty: 'sure', reason: 'only reads' }, from: '192.0.2.7', client: 'claude-code',
     }, { verbose: true }),
-    'ssh  web1       STARTED         from 192.0.2.7  uptime  (rule: review, model: only reads)',
+    'ssh   web1        STARTED           from 192.0.2.7  uptime  (rule: review, model: only reads)',
   );
   assert.equal(fmt({
     event: 'call_start', tool: 'kubectl', kind: 'kube', target: 'lab', args: ['get', 'pods'], decision: 'allowed', rule: 'get ...',
-  }), 'kube lab        STARTED         get pods');
+  }), 'kube  lab         STARTED           get pods');
   // STARTED is not coloured.
-  assert.equal(formatLogLine({ ts: TS, ...START }, { width: 240, color: true }).slice(9), 'ssh  web1       STARTED         uptime');
+  assert.equal(logLine({ ts: TS, ...START }, { width: 240, color: true }).slice(10), 'ssh   web1        STARTED           uptime');
 });
 
 const ID = (letter) => letter.repeat(16);

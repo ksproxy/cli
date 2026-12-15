@@ -10,7 +10,7 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, toolDefinitions } from '../src/tools.js';
 import { handleMessage } from '../src/mcp.js';
 import { agentMdText } from '../src/agent-md.js';
-import { formatLogLine } from '../src/audit.js';
+import { logLine } from './log-line.js';
 import { main } from '../src/cli.js';
 import { askCall } from '../src/broker.js';
 import {
@@ -294,14 +294,14 @@ test('the audit keeps the method, the path and whether a body was sent, and the 
   assert.equal(detailText({ method: 'GET', path: '/q', body: false }), 'GET /q');
   assert.equal(detailText({ method: null, path: '/q' }), '(invalid)');
   assert.equal(detailText({ method: 'GET' }), '(invalid)');
-  const line = formatLogLine({
+  const line = logLine({
     ts: '2026-11-21T09:00:00.000Z', event: 'call', tool: 'http_request', kind: 'http', target: 'g1', request: { method: 'POST', path: '/api/ds/query', body: true }, decision: 'refused', short: 'not on allowlist',
   });
   assert.match(line, /http +g1 +DENIED +POST \/api\/ds\/query \+body {2}\[not on allowlist\]/);
-  assert.match(formatLogLine({
+  assert.match(logLine({
     ts: '2026-11-21T09:00:00.000Z', event: 'call', tool: 'http_request', kind: 'http', target: 'g1', request: null, decision: 'refused', short: 'invalid arguments',
   }), /\(invalid\) {2}\[invalid arguments\]/);
-  assert.match(formatLogLine({
+  assert.match(logLine({
     ts: '2026-11-21T09:00:00.000Z', event: 'call', tool: 'ssh_exec', kind: 'ssh', target: 'w', command: { x: 1 }, decision: 'refused', short: 's',
   }), /\(invalid\) {2}\[s\]/);
 });

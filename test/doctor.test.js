@@ -6,7 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import vault, { control as vaultControl } from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
-import { clock, formatLogLine } from '../src/audit.js';
+import { clock } from '../src/audit.js';
 import { main } from '../src/cli.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { listenPath } from '../src/listen.js';
@@ -20,6 +20,7 @@ import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, fakeProcess, freePorts, listenerTotal, makeWorld, waitFor,
 } from './start-helpers.js';
+import { logLine } from './log-line.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
@@ -233,15 +234,15 @@ test('the state folder of a run can be moved: what is built on it follows, the r
   assert.equal(child.stdout.includes('doctor-x'), false, 'a child process never gets it');
 });
 
-test('formatLogLine, the line of version 0.15.0, shows OK in green and FAIL in red, with two dashes for a check that is not a target', () => {
+test('the log line shows OK in green and FAIL in red, with two dashes for a check that is not a target', () => {
   const ts = '2026-11-24T10:00:01.000Z';
   const at = clock(ts);
-  assert.equal(formatLogLine({
+  assert.equal(logLine({
     ts, event: 'doctor_ok', kind: 'ssh', target: 'web1', message: 'opened',
-  }), `${at} ssh  web1       OK              opened`);
-  assert.equal(formatLogLine({ ts, event: 'doctor_fail', target: 'inventory', message: 'not found' }), `${at} --   inventory  FAIL            not found`);
-  assert.equal(formatLogLine({ ts, event: 'doctor_ok', target: 'token', message: 'fine' }, { color: true }), `${at} --   token      \u001b[32mOK\u001b[0m              fine`);
-  assert.equal(formatLogLine({ ts, event: 'doctor_fail', target: 'token', message: 'bad' }, { color: true }), `${at} --   token      \u001b[31mFAIL\u001b[0m            bad`);
+  }), `${at}  ssh   web1        OK                opened`);
+  assert.equal(logLine({ ts, event: 'doctor_fail', message: 'not found' }, { name: 'inventory' }), `${at}  --    inventory   FAIL              not found`);
+  assert.equal(logLine({ ts, event: 'doctor_ok', message: 'fine' }, { color: true, name: 'token' }), `${at}  --    token       \u001b[32mOK\u001b[0m                fine`);
+  assert.equal(logLine({ ts, event: 'doctor_fail', message: 'bad' }, { color: true, name: 'token' }), `${at}  --    token       \u001b[31mFAIL\u001b[0m              bad`);
 });
 
 test('doctor with no selection checks every target, each in a temporary folder that goes, and writes nothing of a session', async () => {

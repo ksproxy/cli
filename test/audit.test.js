@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  appendAudit, formatAuditLine, formatDuration, formatLogLine, logOptionsFor,
+  appendAudit, formatDuration, logOptionsFor,
   readAuditEntries, sanitizeForTerminal,
 } from '../src/audit.js';
 import { clip } from '../src/text.js';
+import { logLine } from './log-line.js';
 import { tempDir } from './temp.js';
 
 const TS = '2026-11-20T12:18:40.000Z';
@@ -88,37 +89,37 @@ test('readAuditEntries skips lines that are not JSON objects', () => {
 const EXAMPLE_ROWS = [
   [
     { event: 'target_opening', kind: 'ssh', target: 'web1', message: 'web1' },
-    'ssh  web1       OPENING         web1',
+    'ssh   web1        OPENING           web1',
   ],
   [
     { event: 'target_up', kind: 'ssh', target: 'web1' },
-    'ssh  web1       UP',
+    'ssh   web1        UP',
   ],
   [
     { event: 'target_skipped', kind: 'kube', target: 'staging', message: 'port 8002 is already in use' },
-    'kube staging    SKIPPED         port 8002 is already in use',
+    'kube  staging     SKIPPED           port 8002 is already in use',
   ],
   [
     { event: 'session_start', target: 'session', message: '3 targets, pid 31973' },
-    '--   session    READY           3 targets, pid 31973',
+    '--    session     READY             3 targets, pid 31973',
   ],
   [
     call({
       tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime', decision: 'allowed', exitCode: 0, durationMs: 100,
     }),
-    'ssh  web1       ok       0.1s   uptime',
+    'ssh   web1        ok          0.1s  uptime',
   ],
   [
     call({
       tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'cat /etc/shadow', decision: 'refused', reason: 'long', short: 'not on allowlist',
     }),
-    'ssh  web1       DENIED          cat /etc/shadow  [not on allowlist]',
+    'ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]',
   ],
   [
     call({
       tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime; id', decision: 'refused', reason: 'long', short: 'character ";" not allowed',
     }),
-    'ssh  web1       DENIED          uptime; id  [character ";" not allowed]',
+    'ssh   web1        DENIED            uptime; id  [character ";" not allowed]',
   ],
   [
     call({
@@ -130,7 +131,7 @@ const EXAMPLE_ROWS = [
       exitCode: 1,
       durationMs: 300,
     }),
-    'kube lab        exit 1   0.3s   auth can-i delete pods -n web',
+    'kube  lab         exit 1      0.3s  auth can-i delete pods -n web',
   ],
   [
     call({
@@ -143,101 +144,101 @@ const EXAMPLE_ROWS = [
       timedOut: true,
       durationMs: 59960,
     }),
-    'kube lab        TIMEOUT  60.0s  logs -f api-1',
+    'kube  lab         TIMEOUT    60.0s  logs -f api-1',
   ],
   [
     call({
       tool: 'kubectl', kind: 'kube', target: 'lab', args: ['get', 'secrets', '-A'], decision: 'refused', reason: 'long', short: 'secret resource',
     }),
-    'kube lab        DENIED          get secrets -A  [secret resource]',
+    'kube  lab         DENIED            get secrets -A  [secret resource]',
   ],
   [
     { event: 'list' },
-    '--   agent      LIST            list_targets',
+    '--    agent       LIST              list_targets',
   ],
   [
     { event: 'target_down', kind: 'ssh', target: 'web2', message: 'connection lost' },
-    'ssh  web2       DOWN            connection lost',
+    'ssh   web2        DOWN              connection lost',
   ],
   [
     { event: 'target_recovered', kind: 'ssh', target: 'web2', message: 'connection is back' },
-    'ssh  web2       UP              connection is back',
+    'ssh   web2        UP                connection is back',
   ],
   [
     { event: 'session_closing', message: 'Ctrl-C' },
-    '--   session    CLOSING         Ctrl-C',
+    '--    session     CLOSING           Ctrl-C',
   ],
   [
     { event: 'session_end', message: '23 calls: 17 ok, 2 failed, 4 denied' },
-    '--   session    CLOSED          23 calls: 17 ok, 2 failed, 4 denied',
+    '--    session     CLOSED            23 calls: 17 ok, 2 failed, 4 denied',
   ],
 ];
 
 for (const [entry, body] of EXAMPLE_ROWS) {
-  test(`formatLogLine row: ${body.slice(0, 60)}`, () => {
-    assert.equal(formatLogLine({ ts: TS, ...entry }), `${hms()} ${body}`);
+  test(`the log line, row: ${body.slice(0, 60)}`, () => {
+    assert.equal(logLine({ ts: TS, ...entry }), `${hms()}  ${body}`);
   });
 }
 
-test('formatLogLine shows ERROR when the command could not start, and WARN', () => {
-  const error = formatLogLine(call({
+test('the log line shows ERROR when the command could not start, and WARN', () => {
+  const error = logLine(call({
     tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime', decision: 'allowed', exitCode: null, spawnError: 'ENOENT', durationMs: 5,
   }));
-  assert.equal(error, `${hms()} ssh  web1       ERROR    0.0s   uptime`);
-  const warn = formatLogLine({
+  assert.equal(error, `${hms()}  ssh   web1        ERROR       0.0s  uptime`);
+  const warn = logLine({
     ts: TS, event: 'target_warn', kind: 'kube', target: 'lab', message: 'token rejected by the cluster',
   });
-  assert.equal(warn, `${hms()} kube lab        WARN            token rejected by the cluster`);
+  assert.equal(warn, `${hms()}  kube  lab         WARN              token rejected by the cluster`);
 });
 
-test('formatLogLine prints (invalid) for a call whose arguments were not usable', () => {
-  const ssh = formatLogLine(call({
+test('the log line prints (invalid) for a call whose arguments were not usable', () => {
+  const ssh = logLine(call({
     tool: 'ssh_exec', kind: 'ssh', target: 'x', command: null, decision: 'refused', reason: 'r', short: 'invalid arguments',
   }));
-  assert.equal(ssh, `${hms()} ssh  x          DENIED          (invalid)  [invalid arguments]`);
-  const kube = formatLogLine(call({
+  assert.equal(ssh, `${hms()}  ssh   x           DENIED            (invalid)  [invalid arguments]`);
+  const kube = logLine(call({
     tool: 'kubectl', kind: 'kube', target: 'x', args: null, decision: 'refused', reason: 'r', short: 'invalid arguments',
   }));
   assert.ok(kube.endsWith('(invalid)  [invalid arguments]'));
 });
 
-test('formatLogLine formats an entry without event as a call', () => {
-  const line = formatLogLine({
+test('the log line formats an entry without event as a call', () => {
+  const line = logLine({
     ts: TS, tool: 'ssh_exec', target: 'web1', command: 'systemctl status myapp', decision: 'allowed', exitCode: 0, durationMs: 400,
   });
-  assert.equal(line, `${hms()} ssh  web1       ok       0.4s   systemctl status myapp`);
-  const kube = formatLogLine({
+  assert.equal(line, `${hms()}  ssh   web1        ok          0.4s  systemctl status myapp`);
+  const kube = logLine({
     ts: TS, tool: 'kubectl', target: 'lab', args: ['get', 'pods'], decision: 'refused', reason: 'secret resources are never allowed',
   });
-  assert.ok(kube.startsWith(`${hms()} kube lab        DENIED`));
+  assert.ok(kube.startsWith(`${hms()}  kube  lab         DENIED`));
 });
 
-test('formatLogLine cuts a target to 10 characters ending with an ellipsis', () => {
-  const line = formatLogLine(call({
+test('the log line cuts a target to 10 characters ending with an ellipsis', () => {
+  const line = logLine(call({
     tool: 'ssh_exec', target: 'abcdefghijklmno', command: 'uptime', decision: 'allowed', exitCode: 0, durationMs: 100,
   }));
-  assert.equal(line, `${hms()} ssh  abcdefghi… ok       0.1s   uptime`);
+  assert.equal(line, `${hms()}  ssh   abcdefghi…  ok          0.1s  uptime`);
 });
 
-test('formatLogLine cuts to exactly the width and ends with an ellipsis', () => {
+test('the log line cuts to exactly the width and ends with an ellipsis', () => {
   const entry = call({
     tool: 'ssh_exec', target: 'web1', command: 'x'.repeat(10000), decision: 'allowed', exitCode: 0, durationMs: 1,
   });
   for (const width of [60, 120, 240]) {
-    const line = formatLogLine(entry, { width });
+    const line = logLine(entry, { width });
     assert.equal(line.length, width);
     assert.ok(line.endsWith('…'));
   }
-  assert.equal(formatLogLine(entry).length, 240);
-  const short = formatLogLine(call({
+  assert.equal(logLine(entry).length, 240);
+  const short = logLine(call({
     tool: 'ssh_exec', target: 'web1', command: 'uptime', decision: 'allowed', exitCode: 0, durationMs: 1,
   }), { width: 60 });
   assert.ok(!short.endsWith('…'));
 });
 
-test('formatLogLine without color contains no escape character', () => {
+test('the log line without color contains no escape character', () => {
   for (const [entry] of EXAMPLE_ROWS) {
-    assert.ok(!formatLogLine({ ts: TS, ...entry }, { color: false }).includes('\u001b'));
+    assert.ok(!logLine({ ts: TS, ...entry }, { color: false }).includes('\u001b'));
   }
 });
 
@@ -259,15 +260,15 @@ const COLORS = [
   [null, { event: 'list' }, 'LIST'],
 ];
 
-test('formatLogLine with color wraps only the status column', () => {
+test('the log line with color wraps only the status column', () => {
   for (const [code, entry, word] of COLORS) {
-    const plain = formatLogLine({ ts: TS, ...entry }, { color: false });
-    const colored = formatLogLine({ ts: TS, ...entry }, { color: true });
+    const plain = logLine({ ts: TS, ...entry }, { color: false });
+    const colored = logLine({ ts: TS, ...entry }, { color: true });
     assert.equal(colored.replace(/\u001b\[\d+m/g, ''), plain, word);
     if (code === null) {
       assert.equal(colored, plain, word);
     } else {
-      const start = 8 + 1 + 4 + 1 + 10 + 1;
+      const start = 8 + 2 + 4 + 2 + 10 + 2;
       assert.equal(
         colored,
         `${plain.slice(0, start)}\u001b[${code}m${word}\u001b[0m${plain.slice(start + word.length)}`,
@@ -277,16 +278,16 @@ test('formatLogLine with color wraps only the status column', () => {
   }
 });
 
-test('formatLogLine never colours a status that the width cut into', () => {
+test('the log line never colours a status that the width cut into', () => {
   const entry = { ts: TS, event: 'target_up', kind: 'ssh', target: 'a' };
-  const line = formatLogLine(entry, { color: true, width: 26 });
-  assert.equal(line.length, 26);
+  const line = logLine(entry, { color: true, width: 29 });
+  assert.equal(line.length, 29);
   assert.ok(!line.includes('\u001b'));
 });
 
 const BAD = '\u001b[31m\u0007\r\u202e\u200f';
 
-test('formatLogLine escapes ESC, BEL, CR, U+202E and U+200F in every field', () => {
+test('the log line escapes ESC, BEL, CR, U+202E and U+200F in every field', () => {
   const entries = [
     call({
       tool: 'ssh_exec', kind: 'ssh', target: `t${BAD}`, command: `c${BAD}`, decision: 'refused', reason: `r${BAD}`, short: `s${BAD}`,
@@ -312,12 +313,12 @@ test('formatLogLine escapes ESC, BEL, CR, U+202E and U+200F in every field', () 
   const unsafe = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
   for (const entry of entries) {
     for (const options of [{}, { color: true }, { verbose: true }, { color: true, verbose: true, width: 40 }]) {
-      const line = formatLogLine(entry, options);
+      const line = logLine(entry, options);
       const visible = line.replace(/\u001b\[\d+m/g, '');
       assert.ok(!unsafe.test(visible), JSON.stringify(line));
     }
   }
-  const line = formatLogLine(entries[0]);
+  const line = logLine(entries[0]);
   assert.ok(line.includes('\\u001b'));
   assert.ok(line.includes('\\u202e'));
   assert.ok(line.includes('\\u200f'));
@@ -325,36 +326,32 @@ test('formatLogLine escapes ESC, BEL, CR, U+202E and U+200F in every field', () 
   assert.ok(line.includes('\\u000d'));
 });
 
-test('formatLogLine escapes before it cuts, so the width counts the escaped text', () => {
-  const line = formatLogLine(call({
+test('the log line escapes before it cuts, so the width counts the escaped text', () => {
+  const line = logLine(call({
     tool: 'ssh_exec', target: 'a', command: '\u001b'.repeat(100), decision: 'allowed', exitCode: 0, durationMs: 1,
   }), { width: 70 });
   assert.equal(line.length, 70);
   assert.ok(!line.includes('\u001b'));
 });
 
-test('formatLogLine verbose adds the rule and the byte counts to an allowed call only', () => {
+test('the log line verbose adds the rule and the byte counts to an allowed call only', () => {
   const allowed = call({
     tool: 'ssh_exec', target: 'web1', command: 'uptime', decision: 'allowed', rule: 'uptime', exitCode: 0, durationMs: 100, stdoutBytes: 12, stderrBytes: 0,
   });
   assert.equal(
-    formatLogLine(allowed, { verbose: true }),
-    `${hms()} ssh  web1       ok       0.1s   uptime  (rule: uptime, out 12B, err 0B)`,
+    logLine(allowed, { verbose: true }),
+    `${hms()}  ssh   web1        ok          0.1s  uptime  (rule: uptime, out 12B, err 0B)`,
   );
-  assert.ok(!formatLogLine(allowed).includes('rule'));
+  assert.ok(!logLine(allowed).includes('rule'));
   const refused = call({
     tool: 'ssh_exec', target: 'web1', command: 'id', decision: 'refused', reason: 'r', short: 'not on allowlist', rule: 'x',
   });
-  assert.ok(!formatLogLine(refused, { verbose: true }).includes('(rule'));
+  assert.ok(!logLine(refused, { verbose: true }).includes('(rule'));
 });
 
-test('formatLogLine gives a placeholder time for a bad timestamp and null for an unknown event', () => {
-  assert.ok(formatLogLine({ ts: 'nope', event: 'list' }).startsWith('--:--:-- '));
-  assert.equal(formatLogLine({ ts: TS, event: 'something_new' }), null);
-});
-
-test('formatAuditLine is the same function as formatLogLine', () => {
-  assert.equal(formatAuditLine, formatLogLine);
+test('the log line gives a placeholder time for a bad timestamp and null for an unknown event', () => {
+  assert.ok(logLine({ ts: 'nope', event: 'list' }).startsWith('--:--:-- '));
+  assert.equal(logLine({ ts: TS, event: 'something_new' }), null);
 });
 
 test('formatDuration', () => {

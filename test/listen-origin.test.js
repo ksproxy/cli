@@ -5,7 +5,7 @@ import path from 'node:path';
 import vault from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
 import { callTool } from '../src/tools.js';
-import { formatLogLine } from '../src/audit.js';
+import { logLine } from './log-line.js';
 import { askCall, startCallServer } from '../src/broker.js';
 import { main } from '../src/cli.js';
 import { callSocketPath } from '../src/paths.js';
@@ -135,21 +135,21 @@ test('the call socket request carries origin only when given, and a server accep
   ]);
 });
 
-test('formatLogLine shows from after the target, and leaves a line without from as it was', () => {
+test('the log line shows from after the target, and leaves a line without from as it was', () => {
   const entry = {
     ts: '2026-11-20T12:00:00.000Z', event: 'call', tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime', decision: 'allowed', rule: 'uptime', exitCode: 0,
   };
-  const plain = formatLogLine(entry);
-  const shown = formatLogLine({ ...entry, from: '192.0.2.7', client: 'agent-one' });
+  const plain = logLine(entry);
+  const shown = logLine({ ...entry, from: '192.0.2.7', client: 'agent-one' });
   assert.match(shown, /ssh +web1 +ok +from 192\.0\.2\.7 {2}uptime$/);
-  assert.equal(formatLogLine({ ...entry, client: 'agent-one' }), plain);
-  assert.equal(formatLogLine({ ...entry, from: 7 }), plain);
-  assert.match(formatLogLine({ ...entry, from: 'a\u001b[31mb'.repeat(30) }), /from a\\u001b\[31mb/);
-  const clipped = /from (x+\S*) {2}uptime$/.exec(formatLogLine({ ...entry, from: 'x'.repeat(100) }, { width: 400 }));
+  assert.equal(logLine({ ...entry, client: 'agent-one' }), plain);
+  assert.equal(logLine({ ...entry, from: 7 }), plain);
+  assert.match(logLine({ ...entry, from: 'a\u001b[31mb'.repeat(30) }), /from a\\u001b\[31mb/);
+  const clipped = /from (x+\S*) {2}uptime$/.exec(logLine({ ...entry, from: 'x'.repeat(100) }, { width: 400 }));
   assert.equal(clipped[1].length, 64);
-  const list = formatLogLine({ ts: entry.ts, event: 'list', from: '192.0.2.7' });
+  const list = logLine({ ts: entry.ts, event: 'list', from: '192.0.2.7' });
   assert.match(list, /LIST +from 192\.0\.2\.7 {2}list_targets$/);
-  const lifecycle = formatLogLine({ ts: entry.ts, event: 'session_start', from: '192.0.2.7' });
+  const lifecycle = logLine({ ts: entry.ts, event: 'session_start', from: '192.0.2.7' });
   assert.match(lifecycle, /READY +from 192\.0\.2\.7$/);
 });
 
