@@ -463,7 +463,7 @@ test('--all-projects: the passphrase is asked once for every project, also when 
   const proc = fakeProcess({ stdin: ttyStdin() });
   const events = answering(proc, [PASS]);
   const run = runMany(w, proc, ['start', '--all-projects', '--all']);
-  await waitFor(() => proc.stdout.text.includes('one entry for every project'), 20000, 'every project');
+  await waitFor(() => proc.stdout.text.includes('mcp-template claude --all-projects'), 20000, 'every project');
   assert.match(proc.stderr.text, /^\[default\] nothing to open: left out\n/);
   assert.match(proc.stderr.text, /^\[ops\] nothing could be opened\n(.*\n)*\[ops\] nothing to open: left out$/m);
   for (const p of ['shop', 'jira']) assert.ok(proc.stdout.text.includes(`[${p}] Leave this running`), p);

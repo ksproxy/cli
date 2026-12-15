@@ -122,7 +122,7 @@ test('--all-projects: a reconnect that waits for every project goes on once the 
   await waitFor(() => proc.stdout.text.includes('[shop] Leave this running') && fs.existsSync(controlSocketPath(shop)), 20000, 'shop to be ready');
   const messages = [];
   const going = askControl(controlSocketPath(shop), 's1', (message) => messages.push(message));
-  assert.ok(!proc.stdout.text.includes('one entry for every project'), 'ops still opens');
+  assert.ok(!proc.stdout.text.includes('mcp-template claude --all-projects'), 'ops still opens');
   againControl.letOpen();
   assert.deepEqual(await going, { end: 0 });
   assert.deepEqual(messages, [{ line: 'agn s1 UP' }]);
@@ -130,7 +130,7 @@ test('--all-projects: a reconnect that waits for every project goes on once the 
   assert.doesNotMatch(proc.stderr.text, /CLOSING/);
   // ops never ran: its control socket is gone, and shop is the one project of this start.
   assert.equal(fs.existsSync(controlSocketPath(w.of('ops'))), false);
-  assert.ok(!proc.stdout.text.includes('one entry for every project'));
+  assert.ok(!proc.stdout.text.includes('mcp-template claude --all-projects'));
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
 });

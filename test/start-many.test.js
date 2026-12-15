@@ -1589,7 +1589,7 @@ test('a line of startMany itself that cannot be written stops every session: out
   const [port] = await freePorts(1);
   const proc = ttyProcess();
   proc.stdout.onWrite = (text) => {
-    if (text.includes('one entry for every project')) throw new Error('the terminal is gone');
+    if (text.includes('mcp-template')) throw new Error('the terminal is gone');
   };
   const run = startRun(['--project', 'shop,ops', '--all', '--listen', `127.0.0.1:${port}`], w, { process: proc });
   assert.equal(await run.done, 1);
