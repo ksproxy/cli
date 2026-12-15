@@ -4,6 +4,9 @@ import { StringDecoder } from 'node:string_decoder';
 const ESC = '\u001b';
 const CTRL_C = '\u0003';
 
+// The text of the error of a block, a hidden exclusive, that a stop ended.
+export const QUESTIONS_STOPPED = 'the questions were stopped';
+
 // Typing that is never shown. One state per read: the characters kept so far,
 // the bytes they take, whether the limit was passed, and where an escape
 // sequence stands (0 none, 1 after ESC, 2 inside ESC [, 3 after ESC O).
@@ -268,7 +271,7 @@ export function makeTerminal({ input, output, signals }) {
     const end = ending(undefined, scope);
     let onStop;
     const stoppedHere = new Promise((resolve, reject) => {
-      onStop = () => reject(new Error('the questions were stopped'));
+      onStop = () => reject(new Error(QUESTIONS_STOPPED));
       if (end.signal.aborted) onStop();
       else end.signal.addEventListener('abort', onStop, { once: true });
     });

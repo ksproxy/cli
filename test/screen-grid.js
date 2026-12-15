@@ -1,9 +1,10 @@
+import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 
 // Stand-ins of a terminal for the tests of src/interactive: a small model that plays the codes written to it onto a
-// grid of cells, an input in the way of the fake terminals of test/select.test.js, a process, a clock, and a count of
-// listeners.
+// grid of cells, an input in the way of the fake terminals of test/select.test.js, a process, a clock, a count of
+// listeners, and the check that the terminal came back.
 
 const ESC = '\u001b';
 const VARIATION = 0xfe0f;
@@ -213,7 +214,8 @@ export function fakeInput() {
   input.isRaw = false;
   input.rawCalls = [];
   input.setRawMode = (on) => {
-    if (input.rawFail !== undefined) throw input.rawFail;
+    // rawFail is thrown by every call, or with rawFailWhen only by the calls with that value.
+    if (input.rawFail !== undefined && (input.rawFailWhen === undefined || input.rawFailWhen === on)) throw input.rawFail;
     input.isRaw = on;
     input.rawCalls.push(on);
     return input;
@@ -274,4 +276,21 @@ export async function until(predicate, what, ms = 5000) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((resolve) => { setImmediate(resolve); });
   }
+}
+
+// The terminal came back: the normal screen, the cursor, the wrapping, no paste mode, the normal input, which no longer
+// flows (a flowing input keeps the process alive); no listener and no timer of the screen is left, and nothing was
+// written that the model does not know or that went past the edge of a row. t holds output, input, proc, clock and
+// before, the listeners before the screen was made.
+export function cameBack(t) {
+  assert.equal(t.output.alternate, false, 'the normal screen');
+  assert.equal(t.output.cursorShown, true, 'the cursor');
+  assert.equal(t.output.wrap, true, 'the wrapping');
+  assert.equal(t.output.paste, false, 'paste mode off');
+  assert.equal(t.input.isRaw, false, 'the normal input');
+  assert.notEqual(t.input.readableFlowing, true, 'the input does not flow');
+  assert.deepEqual(listeners(t.input, t.output, t.proc), t.before, 'no listener left');
+  assert.equal(t.clock.pending, 0, 'no timer left');
+  assert.deepEqual(t.output.unknown, [], 'only known codes');
+  assert.deepEqual(t.output.overflows, [], 'nothing past the edge of a row');
 }

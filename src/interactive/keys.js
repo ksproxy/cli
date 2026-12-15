@@ -2,6 +2,7 @@
 // two chunks and owns the timer of a lone esc.
 
 const ESC = '\u001b';
+const CTRL_C = '\u0003';
 
 // The state before the first chunk: nothing waits, no paste is open. pending is the start of an escape sequence that
 // waits for its next sign; paste is true between the start and the end mark of a bracketed paste.
@@ -20,7 +21,7 @@ const NAMED = {
   '\t': 'tab',
   '\u007f': 'backspace',
   '\b': 'backspace',
-  '\u0003': 'ctrl-c',
+  [CTRL_C]: 'ctrl-c',
   ' ': 'space',
 };
 
@@ -82,10 +83,13 @@ function keyOf(sign) {
   return sign;
 }
 
-// The keys of text, read after state: { keys, state }. A key is the name of a key (up, down, left, right, home, end,
-// pageup, pagedown, delete, enter, esc, tab, backspace, space, ctrl-c) or a typed sign itself, one code point. Inside
-// a bracketed paste nothing is a key. state is never changed: a new one is given.
+// The keys of text, one chunk of the input, read after state: { keys, state }. A key is the name of a key (up, down,
+// left, right, home, end, pageup, pagedown, delete, enter, esc, tab, backspace, space, ctrl-c) or a typed sign itself,
+// one code point. Inside a bracketed paste nothing is a key, but for a chunk that is one Ctrl-C alone: a terminal sends
+// the bytes of a paste together with its marks, so that Ctrl-C was typed. It ends a paste whose end mark never came,
+// so that no paste makes the screen deaf for ever. state is never changed: a new one is given.
 export function readKeys(text, state = KEYS_START) {
+  if (state.paste && text === CTRL_C) return { keys: ['ctrl-c'], state: { pending: '', paste: false } };
   const all = state.pending + text;
   const keys = [];
   let { paste } = state;

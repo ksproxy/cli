@@ -11,8 +11,12 @@ const ENTER_FULL = `${CSI}?1049h${CSI}?25l${CSI}?7l${CSI}?2004h`;
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen. It is
 // written only after ENTER_FULL: the normal screen puts the cursor back where it was at ENTER_FULL.
 const LEAVE_FULL = `${CSI}0m${CSI}?2004l${CSI}?7h${CSI}?25h${CSI}?1049l`;
-// A colour code, the one code that a row may hold. The parentheses keep it in the parts of split.
-const COLOUR = /(\u001b\[[0-9;]*m)/;
+// Any sequence of ESC and a left bracket, a CSI, whole. The parentheses keep it in the parts of split.
+const CSI_CODE = /(\u001b\[[0-?]*[ -/]*[@-~])/;
+// The only codes that a row may hold: the reset and the three colours that statusColor of src/audit.js gives a status,
+// which makeLogPrinter of src/log-format.js writes with color on. Any other CSI is dropped whole: one that conceals,
+// blinks or paints a cell in the colour of its background could hide a word such as DENIED.
+const COLOURS = new Set(['0', '31', '32', '33'].map((code) => `${CSI}${code}m`));
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 export const GO_BACK = 'Press Enter to go back';
@@ -29,17 +33,18 @@ const noop = () => {};
 const sizeOr = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
 
 // One row as it is written: at most columns places, a wide sign counting 2 (placesOf of src/log-format.js) and cut
-// before the first sign that does not fit whole. Colour codes are kept and take no place; every other sign that a
-// terminal does not show as it is, the escape of any other code too, is written out by sanitizeForTerminal, so no text
-// can move the cursor or write over the next row. A sign of unsure width, such as one with the variation selector
-// U+FE0F, is counted with that selector as one more place, never fewer than a terminal gives it.
+// before the first sign that does not fit whole. The codes of COLOURS are kept and take no place, any other CSI is
+// dropped whole, and every other sign that a terminal does not show as it is, a lone ESC too, is written out by
+// sanitizeForTerminal: so no text can move the cursor, hide a word or write over the next row. A sign of unsure width,
+// such as one with the variation selector U+FE0F, is counted with that selector as one more place, never fewer than a
+// terminal gives it. This is the last net only: a producer cleans every untrusted text before it goes into a line.
 function fitRow(line, columns) {
-  const parts = String(line).split(COLOUR);
+  const parts = String(line).split(CSI_CODE);
   let row = '';
   let places = 0;
   for (let i = 0; i < parts.length; i += 1) {
     if (i % 2 === 1) {
-      row += parts[i];
+      if (COLOURS.has(parts[i])) row += parts[i];
       continue;
     }
     for (const sign of sanitizeForTerminal(parts[i])) {
@@ -120,6 +125,9 @@ export function makeScreen({
     safely(paint);
   }
 
+  // lines: the rows of the screen, from the views. Every untrusted text in them (names, commands, reasons, anything read
+  // from a file or a session) must be cleaned by its producer first, with sanitizeForTerminal or plainAscii; the only
+  // codes a line may hold are those of COLOURS. fitRow is the last net, not the cleaning.
   function draw(lines) {
     latest = lines;
     if (state !== 'full' || drawTimer !== null) return;
@@ -163,19 +171,41 @@ export function makeScreen({
     reading = false;
   }
 
+  // The wait reads in raw mode: a Ctrl-D is then a byte that is dropped, not the end of the input, and a Ctrl-C is
+  // onSignal, as one typed while an aside runs.
+  function readWait() {
+    rawOn = true;
+    input.setRawMode(true);
+    reading = true;
+    input.resume();
+  }
+
   function startWait() {
     waiting = true;
     output.write(`${GO_BACK}\n`);
-    if (lent) return;
-    reading = true;
-    input.resume();
+    if (!lent) readWait();
   }
 
   function stopWait() {
     waiting = false;
     if (lent) return;
-    reading = false;
+    input.setRawMode(false);
+    rawOn = false;
     input.pause();
+    reading = false;
+  }
+
+  // A chunk read at the wait: Enter, a carriage return or a line feed, goes back to the full screen, and the rest of
+  // the chunk is dropped; a Ctrl-C is told to onSignal; every other byte is dropped.
+  function readAtWait(chunk) {
+    for (const sign of String(chunk)) {
+      if (!waiting) return;
+      if (sign === '\r' || sign === '\n') {
+        safely(back);
+        return;
+      }
+      if (sign === '\u0003') call('onSignal', 'SIGINT');
+    }
   }
 
   function back() {
@@ -194,7 +224,7 @@ export function makeScreen({
   const onData = (chunk) => {
     if (lent) return;
     if (state === 'full') readChunk(chunk);
-    else if (waiting && /[\r\n]/.test(String(chunk))) safely(back);
+    else readAtWait(chunk);
   };
   const onInputEnd = () => end('input ended');
   const onStreamError = (err) => end(err);
@@ -216,8 +246,9 @@ export function makeScreen({
   ];
 
   // Everything comes back, each step in its own try, and only what this screen did: from the full screen its codes,
-  // raw mode and the reading of the input. Aside, a question may hold raw mode and the input: they stay its own. final,
-  // at the exit of the process or a crash, also turns raw mode off and pauses the input then.
+  // and from the full screen or the wait for Enter raw mode and the reading of the input. Aside, a question may hold
+  // raw mode and the input: they stay its own. final, at the exit of the process or a crash, also turns raw mode off
+  // and pauses the input then.
   function close({ final = false } = {}) {
     if (state === 'closed') return;
     state = 'closed';
@@ -251,13 +282,14 @@ export function makeScreen({
       onKey: noop, onResize: noop, onSignal: noop, onEnd: noop, ...given,
     };
     state = 'full';
+    // A listener of data makes the input flow: reading is set first, so that close pauses it also when open fails.
+    reading = true;
     for (const [emitter, name, fn] of listening) emitter.on(name, fn);
     try {
       fullOn = true;
       output.write(ENTER_FULL);
       rawOn = true;
       input.setRawMode(true);
-      reading = true;
       input.resume();
     } catch (err) {
       close();
@@ -278,17 +310,19 @@ export function makeScreen({
     }
   }
 
-  // The holder of the input for lendInput of src/terminal.js: a question takes the input from the wait for Enter, and
-  // gives it back, which the question paused.
+  // The holder of the input for lendInput of src/terminal.js: a question takes the input, with raw mode, from the wait
+  // for Enter; they are the question's until it gives them back, and close leaves them to it. Then the wait reads
+  // again in raw mode, which the question turned off, and the input resumed, which it paused. again never throws: a
+  // terminal that is gone ends the screen.
   const reader = {
     stop() {
       lent = true;
+      rawOn = false;
+      reading = false;
     },
     again() {
       lent = false;
-      if (!waiting) return;
-      reading = true;
-      input.resume();
+      if (waiting) safely(readWait);
     },
   };
 

@@ -124,6 +124,18 @@ test('readKeys: a paste gives no keys, also when its marks come in pieces', () =
   assert.deepEqual(flushKeys(read.state), { keys: [], state: { pending: '', paste: true } });
 });
 
+test('readKeys: a chunk of one Ctrl-C alone ends a paste without its end mark, and is ctrl-c', () => {
+  const open = readKeys('\u001b[200~abc').state;
+  assert.deepEqual(readKeys('\u0003', open), { keys: ['ctrl-c'], state: { pending: '', paste: false } });
+  const waiting = readKeys('\u001b[200~abc\u001b[2').state;
+  assert.deepEqual(waiting, { pending: '\u001b[2', paste: true });
+  assert.deepEqual(readKeys('\u0003', waiting), { keys: ['ctrl-c'], state: { pending: '', paste: false } });
+  assert.deepEqual(keysOf('\u001b[200~abc', '\u0003', 'q'), ['ctrl-c', 'q']);
+  // A Ctrl-C among other bytes is pasted text, as the bytes of a paste come with its marks.
+  assert.deepEqual(readKeys('a\u0003', open), { keys: [], state: { pending: '', paste: true } });
+  assert.deepEqual(readKeys('\u0003\u0003', open).keys, []);
+});
+
 test('readKeys and flushKeys do not change the state given', () => {
   const state = { pending: '\u001b[', paste: false };
   const copy = { ...state };

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { makeScreen, GO_BACK } from '../src/interactive/screen.js';
 import { makeShared, terminalFor } from '../src/interactive/terminals.js';
+import { QUESTIONS_STOPPED } from '../src/terminal.js';
 import {
-  makeGrid, fakeInput, fakeProcess, fakeClock, listeners, until,
+  makeGrid, fakeInput, fakeProcess, fakeClock, listeners, until, cameBack,
 } from './screen-grid.js';
 
 // An open screen on the model terminal, the shared part of its terminals, and what the screen told its caller.
@@ -60,15 +61,7 @@ async function goBack(t) {
 function finish(t) {
   t.shared.terminal.stop();
   t.screen.close();
-  assert.equal(t.output.alternate, false, 'the normal screen');
-  assert.equal(t.output.cursorShown, true, 'the cursor');
-  assert.equal(t.output.wrap, true, 'the wrapping');
-  assert.equal(t.output.paste, false, 'paste mode off');
-  assert.equal(t.input.isRaw, false, 'the normal input');
-  assert.deepEqual(listeners(t.input, t.output, t.proc), t.before, 'no listener left');
-  assert.equal(t.clock.pending, 0, 'no timer left');
-  assert.deepEqual(t.output.unknown, [], 'only known codes');
-  assert.deepEqual(t.output.overflows, [], 'nothing past the edge of a row');
+  cameBack(t);
 }
 
 test('exclusive of a thin terminal steps aside when it takes the terminal: the address, then the question', async () => {
@@ -175,7 +168,7 @@ test('an open question ends at the stop of the real terminal, and stopped of eac
   // After the stop nothing steps aside: no question, no note, a block is refused, other work runs.
   assert.deepEqual(await billing.ask('Token: '), { cancelled: true });
   billing.note('nothing');
-  await assert.rejects(billing.exclusive(() => 'never', { hidden: true }), /^Error: the questions were stopped$/);
+  await assert.rejects(billing.exclusive(() => 'never', { hidden: true }), { message: QUESTIONS_STOPPED });
   assert.equal(await billing.exclusive(() => 'ran'), 'ran');
   assert.equal(t.screen.state, 'full');
   assert.doesNotMatch(t.output.normalText(), /Token|nothing/);
@@ -198,7 +191,7 @@ test('the own stop: a block ends at once, its notes write nothing; a stopped ter
   await answer(t, 'Passphrase for shop:', 'p\r');
   await until(() => answered, 'the first answer');
   shop.stop();
-  await assert.rejects(block, /^Error: the questions were stopped$/);
+  await assert.rejects(block, { message: QUESTIONS_STOPPED });
   computing();
   await goBack(t);
   assert.doesNotMatch(t.output.normalText(), /wrong passphrase/);
@@ -208,7 +201,7 @@ test('the own stop: a block ends at once, its notes write nothing; a stopped ter
   const queued = shop.exclusive(() => shop.ask('Never: '), { hidden: true });
   await answer(t, 'Token for billing:', 'tok\r');
   assert.deepEqual(await first, { value: 'tok' });
-  await assert.rejects(queued, /^Error: the questions were stopped$/);
+  await assert.rejects(queued, { message: QUESTIONS_STOPPED });
   await goBack(t);
   assert.deepEqual(await shop.ask('Never: '), { cancelled: true });
   shop.note('never');
