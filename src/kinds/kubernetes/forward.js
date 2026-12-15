@@ -6,6 +6,7 @@ import {
   ensureDir, kubectlBin, socketDir as socketDirOf, socketPath, writeFileAtomic,
 } from '../../paths.js';
 import { processStartTime } from '../../session.js';
+import { closeMaster, openMaster } from '../ssh/master.js';
 import { REASONS, apiGet } from '../engines/pod-stream.js';
 
 // The second kubectl proxy of a cluster: the one of its port forwards. It listens on a socket file in the private
@@ -100,8 +101,10 @@ async function placeProblem(socket, place, timeoutMs, signal) {
 // Stops the proxy of the forwards: SIGTERM to its process group, SIGKILL after closeMs less KILL_MS, then removes its
 // socket file, which kubectl leaves, and its pid file. A group whose proxy is gone already is not signalled: its pid
 // may belong to another process by then. Never throws.
-export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } = {}) {
-  const { child, socket, pidFile } = handle ?? {};
+export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } = {}, env = process.env) {
+  const {
+    child, socket, pidFile, tunnel,
+  } = handle ?? {};
   if (child && Number.isInteger(child.pid) && alive(child)) {
     signalGroup(child, 'SIGTERM');
     await waitForExit(child, closeMs - KILL_MS);
@@ -117,19 +120,36 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
       // never throws
     }
   }
+  if (tunnel) await closeMaster(tunnel, env);
 }
 
 // Starts the proxy of the forwards of a cluster target { name, kubeconfig } for its places (at least one), after its
 // own proxy and tunnel are open. Gives { ok: true, handle: { child, socket, pidFile }, problem } where problem is null
 // or the fixed reason of the first answer (the login failed, the role is short), or { ok: false, error }: then nothing
-// is left running, also when a step throws (a socket path too long, a session folder that is gone).
-export async function openForwardProxy(cluster, places, { sessionDir, startMs = START_MS }, env = process.env) {
+// is left running, also when a step throws (a socket path too long, a session folder that is gone). With ownTunnel
+// (ksproxy doctor, which does not keep the cluster open), the ssh tunnel of a cluster that has one is opened first, as
+// openCluster opens it, and closed with the proxy; the proxy of the agent is not started.
+export async function openForwardProxy(cluster, places, { sessionDir, startMs = START_MS, ownTunnel = false }, env = process.env) {
   const logName = `fwd-${cluster.name}.log`;
-  const handle = { child: null, socket: null, pidFile: null };
+  const handle = {
+    child: null, socket: null, pidFile: null, tunnel: null,
+  };
   try {
     const socket = socketPath('kfw', cluster.name, env);
     const dir = socketDirOf(env);
     ensureDir(dir);
+    if (ownTunnel && cluster.tunnel) {
+      const tunnelSocket = socketPath('tun', cluster.name, env);
+      const opened = await openMaster({
+        socket: tunnelSocket,
+        host: cluster.tunnel.host,
+        extra: ['-L', `127.0.0.1:${cluster.tunnel.localPort}:${cluster.tunnel.remote}`],
+        identityFile: cluster.tunnel.identityFile,
+        options: cluster.tunnel.options,
+      }, env);
+      if (!opened.ok) throw new Error(`ssh tunnel: ${opened.error}`);
+      handle.tunnel = { host: cluster.tunnel.host, socket: tunnelSocket, pid: opened.pid };
+    }
     fs.rmSync(socket, { force: true });
     handle.socket = socket;
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
@@ -160,7 +180,7 @@ export async function openForwardProxy(cluster, places, { sessionDir, startMs = 
     if (problem === REASONS.proxyGone) throw new Error(`the kubectl proxy of the forwards did not start; see ${logName}`);
     return { ok: true, handle, problem };
   } catch (err) {
-    await closeForwardProxy(handle);
+    await closeForwardProxy(handle, {}, env);
     return { ok: false, error: err.message };
   }
 }

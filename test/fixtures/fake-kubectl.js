@@ -17,7 +17,10 @@ if (argv.includes('proxy') && unixArg !== undefined) {
   if (process.env.KSPROXY_FAKE_KUBECTL_EXIT) process.exit(Number(process.env.KSPROXY_FAKE_KUBECTL_EXIT));
   const { serveFakeApi } = await import('./fake-kube-api.js');
   const value = (name) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-  const config = JSON.parse(process.env.KSPROXY_FAKE_KUBECTL_API ?? '{}');
+  // KSPROXY_FAKE_KUBECTL_API_FILE, when set, names a file of that JSON, read when the proxy starts, so that a test can
+  // change it between two starts of the proxy.
+  const file = process.env.KSPROXY_FAKE_KUBECTL_API_FILE;
+  const config = JSON.parse(file === undefined ? process.env.KSPROXY_FAKE_KUBECTL_API ?? '{}' : fs.readFileSync(file, 'utf8'));
   const accept = value('accept-paths');
   const reject = value('reject-methods');
   await new Promise((resolve) => setTimeout(resolve, Number(process.env.KSPROXY_FAKE_KUBECTL_SLOW ?? 0)));

@@ -19,6 +19,7 @@ import {
   tokenProblem,
 } from './start-many.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
+import { clusterForwards, placesThrough, routeMasters } from './kinds/kubernetes/routes.js';
 import {
   checkRouteSockets, chooseTargets, chosenNames, closeTarget, namesByKind, openFirstServers, openTarget,
   prepareTargets, routesOf, stopSignals, trustCas, withoutVariables,
@@ -309,15 +310,26 @@ export async function doctor(plan, env, host) {
     } catch (err) {
       report(project, false, { message: err.message }, heldValues, 'sockets');
     }
+    const places = (name) => placesThrough(routes, name);
+    const cluster = (name) => ({ target: inventory.kubernetes.find((k) => k.name === name), open: true });
     // The shared connection of a first server, in the state folder that start will use: opens nothing here.
     try {
-      checkRouteSockets(routes, sharedMasters(bare));
+      checkRouteSockets(routes, routeMasters(sharedMasters(bare), clusterForwards({
+        env: bare, sessionDir: sessionDir(bare), places, cluster,
+      })));
     } catch (err) {
       report(project, false, { message: err.message }, heldValues, 'sockets');
     }
     const folder = makeDoctorFolder(env, proc.pid);
     const openEnv = { ...bare, [STATE_FOLDER]: folder };
-    const masters = sharedMasters(openEnv);
+    // A route through a cluster opens only the ssh tunnel of that cluster and the proxy of its forwards.
+    const masters = routeMasters(sharedMasters(openEnv), clusterForwards({
+      env: openEnv,
+      sessionDir: sessionDir(openEnv),
+      ownTunnel: true,
+      places,
+      cluster,
+    }));
     try {
       ensureDir(socketDir(openEnv));
       ensureDir(sessionDir(openEnv));
