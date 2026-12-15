@@ -1,0 +1,211 @@
+import test, { after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import live, { control, liveKind, resetControl } from './fixtures/kind-live.js';
+import { main } from '../src/cli.js';
+import { KINDS } from '../src/kinds/index.js';
+import { PROJECT_KEY } from '../src/paths.js';
+import {
+  cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
+} from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
+
+// The lines of the opening part of ksproxy start: the table, its OPENING rows (late, or at once for the kinds that may
+// ask through ssh), its summary, and the log lines with --log-format.
+
+// A live kind whose open waits until the test lets it go: its OPENING row comes once openingMs has passed.
+const slow = liveKind('slow');
+const openSlow = slow.open;
+const gate = { open: false, waiting: 0 };
+slow.open = async (target, ctx) => {
+  gate.waiting += 1;
+  await waitFor(() => gate.open, 20000, 'the gate to open');
+  return openSlow(target, ctx);
+};
+KINDS.push(live, slow);
+
+after(() => cleanupAll());
+beforeEach(() => {
+  resetControl();
+  gate.open = false;
+  gate.waiting = 0;
+});
+
+const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
+
+function writeProject(w, project, inventory) {
+  const dir = path.join(w.env[CONFIG_KEY], 'projects');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(dir, `${project}.json`), JSON.stringify(inventory));
+}
+
+// A world whose default inventory is inventory (makeWorld's ssh web1 is given back with ssh: true).
+async function world(inventory, { ssh = false, kubernetes = [] } = {}) {
+  const w = await makeWorld({ kubernetes, extraEnv: { NO_COLOR: '1' } });
+  delete w.env[PROJECT_KEY];
+  const file = path.join(w.env[CONFIG_KEY], 'inventory.json');
+  const base = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...(ssh ? { ssh: base.ssh } : {}), kubernetes: base.kubernetes, ...inventory }));
+  return w;
+}
+
+function runMain(w, argv, host = {}) {
+  const proc = host.process ?? fakeProcess();
+  const run = {
+    proc,
+    done: main(argv, w.env, { ...host, limits: { followMs: 50, ...host.limits }, process: proc }),
+  };
+  registerRun(run);
+  return run;
+}
+
+const readyIn = (run, text = 'Leave this running') => waitFor(() => run.proc.stdout.text.includes(text), 20000, 'the session to be ready');
+
+test('the table: a header, one row for each line of a target, a late OPENING row, and the summary before the session lines', async () => {
+  const w = await world({
+    live: [
+      { name: 'l1', description: 'shop live', allow: ['ping', 'pong'] },
+      { name: 'l2', description: 'no token', allow: ['ping'], tokenEnv: 'LIVE_MISSING_TOKEN' },
+      { name: 'l3', allow: [], say: 'hello from l3' },
+    ],
+    slow: [{ name: 's1', description: 'slow box', allow: ['ping'] }],
+  });
+  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 20 } });
+  await waitFor(() => rowRe('slow', 'OPENING', 's1', 'slow box').test(run.proc.stderr.text), 20000, 'the late OPENING row');
+  gate.open = true;
+  await readyIn(run);
+  const err = run.proc.stderr.text;
+  const lines = err.split('\n');
+  assert.equal(lines[0], 'KIND  STATUS   NAME  DESCRIPTION  ALLOWED');
+  assert.match(err, rowRe('live', 'UP', 'l1', 'shop live +2 rules'));
+  assert.match(err, rowRe('live', 'SKIPPED', 'l2', 'no token +LIVE_MISSING_TOKEN is not set'));
+  // A said line: an empty status, its text where the description begins.
+  assert.ok(lines.includes('live           l3    hello from l3'), err);
+  assert.ok(lines.includes('live  WARN     l3                 allowlist is empty, every command will be refused'), err);
+  assert.ok(lines.includes('live  UP       l3                 no rules'), err);
+  assert.ok(lines.includes('slow  OPENING  s1    slow box'), err);
+  assert.match(err, rowRe('slow', 'UP', 's1', 'slow box +1 rule'));
+  // A quick open has no OPENING row, and no row names the connection.
+  assert.doesNotMatch(err, /live +OPENING/);
+  assert.ok(!err.includes('a live object'));
+  // The summary comes after the last row, between empty lines, before the session lines.
+  const summary = '\n\n4 targets: 3 up, 1 skipped\n\n';
+  assert.ok(err.includes(summary), err);
+  assert.ok(err.indexOf(summary) > err.indexOf('slow  UP'));
+  assert.equal(err.split('KIND  STATUS').length, 2);
+  // The audit log keeps the connection of every target, written at once.
+  assert.deepEqual(openingsOf(w.auditLog, 'l1'), ['a live object']);
+  assert.deepEqual(openingsOf(w.auditLog, 's1'), ['a live object']);
+  const up = fs.readFileSync(w.auditLog, 'utf8').split('\n').filter((raw) => raw.includes('"target_up"')).map((raw) => JSON.parse(raw));
+  assert.deepEqual(up.map(({ target, description, count }) => ({ target, description, count })), [
+    { target: 'l1', description: 'shop live', count: '2 rules' },
+    { target: 'l3', description: undefined, count: 'no rules' },
+    { target: 's1', description: 'slow box', count: '1 rule' },
+  ]);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+  // After the table every line is a log line, with its time.
+  assert.match(run.proc.stderr.text, /\n\n4 targets: 3 up, 1 skipped\n\n\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSING {11}Ctrl-C\n/);
+});
+
+test('a target that opens before openingMs has no OPENING row, and no description means no DESCRIPTION column', async () => {
+  const w = await world({ live: [{ name: 'l1', allow: ['ping'] }] });
+  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 60000 } });
+  await readyIn(run);
+  assert.equal(run.proc.stderr.text.split('\n\n')[0], [
+    'KIND  STATUS   NAME  ALLOWED',
+    'live  UP       l1    1 rule',
+  ].join('\n'));
+  assert.ok(run.proc.stderr.text.includes('\n\n1 target: 1 up\n\n'));
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('an ssh target and a Kubernetes target with a tunnel show their OPENING rows at once; one without a tunnel does not', async () => {
+  const w = await world({}, { ssh: true, kubernetes: [{ name: 'lab' }, { name: 'tun', description: 'tunnelled', tunnel: {} }] });
+  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 60000 } });
+  await readyIn(run);
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('ssh', 'OPENING', 'web1', 'web box'));
+  assert.match(err, rowRe('kube', 'OPENING', 'tun', 'tunnelled'));
+  assert.doesNotMatch(err, /kube +OPENING +lab/);
+  assert.ok(err.indexOf('ssh   OPENING') < err.indexOf('ssh   UP'));
+  assert.match(err, rowRe('ssh', 'UP', 'web1', 'web box +3 rules'));
+  assert.match(err, rowRe('kube', 'UP', 'lab', 'lab cluster +1 rule'));
+  assert.ok(!err.includes('web1.example.com'), err);
+  assert.ok(err.includes('\n\n3 targets: 3 up\n\n'), err);
+  assert.equal(openingsOf(w.auditLog, 'web1').length, 1);
+  assert.match(openingsOf(w.auditLog, 'web1')[0], /web1\.example\.com/);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('with --log-format there is no table: log lines, OPENING without the connection, UP with the description and the count', async () => {
+  const w = await world({ live: [{ name: 'l1', description: 'shop live', allow: ['ping'] }, { name: 'l2', allow: ['ping', 'pong'] }] }, { ssh: true });
+  const run = runMain(w, ['start', '--all', '--log-format', '{status} {name} {command}'], { limits: { openingMs: 60000 } });
+  await readyIn(run);
+  const lines = run.proc.stderr.text.split('\n');
+  assert.ok(!run.proc.stderr.text.includes('KIND  STATUS'));
+  assert.ok(!/ targets?: /.test(run.proc.stderr.text));
+  assert.deepEqual(lines.filter((line) => /^(OPENING|UP) /.test(line)).map((line) => line.replace(/ +/g, ' ')), [
+    'OPENING web1 web box',
+    'UP web1 web box, 3 rules',
+    'UP l1 shop live, 1 rule',
+    'UP l2 2 rules',
+  ]);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+
+  const json = runMain(w, ['start', '--all', '--log-format', 'json'], { limits: { openingMs: 60000 } });
+  await readyIn(json);
+  const entries = json.proc.stderr.text.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
+  const opening = entries.filter((entry) => entry.event === 'target_opening');
+  assert.deepEqual(opening.map(({ target, message }) => ({ target, message })), [{ target: 'web1', message: 'web box' }]);
+  const up = entries.find((entry) => entry.event === 'target_up' && entry.target === 'l1');
+  assert.equal(up.description, 'shop live');
+  assert.equal(up.count, '1 rule');
+  json.proc.emit('SIGINT');
+  assert.equal(await json.done, 0);
+});
+
+test('several projects: one table with PROJECT/TARGET names, one summary for the whole run, before the session lines', async () => {
+  const w = await world({});
+  writeProject(w, 'shop', { live: [{ name: 'l1', description: 'shop live', allow: ['ping'] }] });
+  writeProject(w, 'ops', {
+    live: [{ name: 'l1', description: 'ops live', allow: ['ping'] }, { name: 'l2', allow: ['ping'], tokenEnv: 'LIVE_MISSING_TOKEN' }],
+  });
+  const run = runMain(w, ['start', '--project', 'shop,ops', '--all'], { limits: { openingMs: 60000 } });
+  await waitFor(() => ['shop', 'ops'].every((name) => run.proc.stdout.text.includes(`[${name}] Leave this running`)), 20000, 'both projects');
+  const err = run.proc.stderr.text;
+  assert.equal(err.split('KIND  STATUS').length, 2);
+  assert.ok(err.startsWith('KIND  STATUS   NAME     DESCRIPTION  ALLOWED\n'), err);
+  assert.match(err, rowRe('live', 'UP', 'shop/l1', 'shop live +1 rule'));
+  assert.match(err, rowRe('live', 'UP', 'ops/l1', 'ops live +1 rule'));
+  assert.match(err, rowRe('live', 'SKIPPED', 'ops/l2', 'LIVE_MISSING_TOKEN is not set'));
+  assert.equal(err.split(' targets: ').length, 2);
+  assert.ok(err.includes('\n\n3 targets: 2 up, 1 skipped\n\n'), err);
+  // Every row of both projects comes before the summary, and the summary before the session lines of each.
+  const at = err.indexOf('3 targets:');
+  assert.ok(err.lastIndexOf('live  ') < at);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('a stop while a target opens ends the table without a summary, and nothing opened keeps its old text', async () => {
+  const w = await world({ live: [{ name: 'h1', description: 'held', allow: ['ping'], hold: true }] });
+  const run = runMain(w, ['start', '--all'], { limits: { openingMs: 20 } });
+  await waitFor(() => rowRe('live', 'OPENING', 'h1', 'held').test(run.proc.stderr.text), 20000, 'the OPENING row');
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+  const err = run.proc.stderr.text;
+  assert.ok(!/ targets?: /.test(err), err);
+  assert.match(err, /^live  OPENING  h1    held\n\d\d:\d\d:\d\d {2}live {2}h1 {10}SKIPPED {11}stopped$/m);
+
+  const none = await world({ live: [{ name: 'l2', allow: ['ping'], tokenEnv: 'LIVE_MISSING_TOKEN' }] });
+  const empty = runMain(none, ['start', '--all']);
+  assert.equal(await empty.done, 1);
+  assert.match(empty.proc.stderr.text, rowRe('live', 'SKIPPED', 'l2', 'LIVE_MISSING_TOKEN is not set'));
+  assert.match(empty.proc.stderr.text, /nothing could be opened/);
+  assert.ok(!/ targets?: /.test(empty.proc.stderr.text));
+});

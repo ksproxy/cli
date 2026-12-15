@@ -241,10 +241,12 @@ A tool name with spaces around it or another character is refused before the blo
 Starting a local server can take a while, because the first `uvx` run downloads the package. The wait is up to 120 seconds for a local server and 30 seconds for a remote one. Ctrl-C ends the wait. A server whose list of tools takes more than 16 MiB over all its pages is skipped.
 
 ```text
-10:00:01  mcp   jira        OPENING           uvx mcp-atlassian@0.24.8, 3 variables
-10:00:09  mcp   jira                          41 tools listed, 3 exported
-10:00:09  mcp   jira        UP
+KIND  STATUS   NAME  DESCRIPTION               ALLOWED
+mcp   OPENING  jira  Jira of jira.example.com
+mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 ```
+
+`3 of 41 tools`: the target exports 3 of the 41 tools that its server lists. The `OPENING` line shows only when the start takes more than 2 seconds. The audit log keeps the command and the number of variables in its `OPENING` entry.
 
 - **Warnings.** `start` warns when a rule names a tool the server does not list (also a block rule), when a tool is not exported, and for the secret-looking plain values of `env`. It also warns when a secret is shorter than 8 characters, or, for a local server, when a part of it is that short once the spaces and line ends at its ends are taken off: hiding it in output can give it away.
 - **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden, also a secret that spans lines) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token. A few cut or escaped pieces of a secret can still show there; see [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
@@ -283,14 +285,13 @@ Some remote MCP servers take no token that you make yourself: you log in to them
 **The first start.** Run `ksproxy start` in a terminal. ksproxy asks the server without a login, reads where its authorization server is, registers itself there as a client (dynamic registration, a public client with no secret; the client is kept for that authorization server and that answer address, so with a fixed `callbackPort` it is used again), then prints the address of the login, one whole line, and opens it in your browser on macOS or on a Linux desktop:
 
 ```text
-10:00:01  mcp   cloudflare  OPENING           https://mcp.example.com/mcp, browser login
-10:00:02  mcp   cloudflare                    open this address in a browser to log in:
+KIND  STATUS   NAME        ALLOWED
+mcp            cloudflare  open this address in a browser to log in:
 https://auth.example.com/authorize?response_type=code&client_id=...
-10:00:02  mcp   cloudflare                    waiting for the login in the browser
+mcp            cloudflare  waiting for the login in the browser
 or paste here the address the browser ended on (hidden): 
-10:00:30  mcp   cloudflare                    logged in
-10:00:31  mcp   cloudflare                    12 tools listed, 1 exported
-10:00:31  mcp   cloudflare  UP
+mcp            cloudflare  logged in
+mcp   UP       cloudflare  1 of 12 tools
 ```
 
 Log in and allow ksproxy in the browser. The browser then comes back to ksproxy on `127.0.0.1` and shows `ksproxy: the browser's part of the login is done; you can close this tab.` When the browser runs on another machine (you reached this one over ssh), copy the address it ended on, the one that starts with `http://127.0.0.1`, and paste it at the question `or paste here the address the browser ended on (hidden): `. The wait lasts at most 5 minutes, and Ctrl-C ends it. Once the target is `UP`, the login is remembered in the store (see [Logins](../SECRETS.md#logins)). The address holds no token, and it is never written to the audit log.

@@ -13,6 +13,7 @@ import {
 import { checkbox } from './select.js';
 import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
+import { makeStartTable } from './start-table.js';
 import {
   BIN_PATH, chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
 } from './start.js';
@@ -352,6 +353,11 @@ export async function startMany(plan, env, host) {
   // The chosen targets of every project that starts, for the widths of the log lines of each one: a project that runs
   // already, or that was left out before it starts, is not among them.
   const logNames = picked.chosen.flatMap(({ names }) => names);
+  // One table of the opening part for the whole run, in the default format: every project writes its rows into it, and
+  // the project that finishes last writes the summary. None with --log-format.
+  const table = options.logFormat === undefined
+    ? makeStartTable({ targets: logNames, projects: picked.chosen.map(({ project }) => project), several })
+    : null;
   const inventories = checked.loaded.map(({ inventory }) => inventory);
   const served = servedEnvs(projects, inventories, env);
   const secretFiles = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
@@ -564,6 +570,7 @@ export async function startMany(plan, env, host) {
         terminalLabel: label(project),
         several,
         logNames,
+        ...(table === null ? {} : { table }),
         allCredentials,
         // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
         // one with no target open stops nobody: it was never ready, and it is left out below, once its clean-up is done.

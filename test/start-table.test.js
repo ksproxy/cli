@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeStartTable } from '../src/start-table.js';
+import './guard.js';
+
+const TS = '2026-11-20T12:18:40.000Z';
+const TARGETS = [
+  {
+    project: null, target: 'shop-live', kind: 'my', description: 'Shop database, read only',
+  },
+  {
+    project: null, target: 'jira', kind: 'mcp', description: 'Jira',
+  },
+  {
+    project: null, target: 'confluence', kind: 'mcp', description: 'Confluence',
+  },
+  {
+    project: null, target: 'grafana', kind: 'http', description: 'Dashboards',
+  },
+];
+const entry = (event, kind, target, extra = {}) => ({
+  ts: TS, event, kind, target, ...extra,
+});
+
+test('the table of the opening: a header, a row for each target, the summary with an empty line before and after', async () => {
+  const table = makeStartTable({ targets: TARGETS, projects: [null] });
+  assert.equal(table.header({}), 'KIND  STATUS   NAME        DESCRIPTION               ALLOWED');
+  // The header is given once.
+  assert.equal(table.header({}), null);
+  assert.equal(table.running, true);
+  assert.equal(table.row(entry('target_up', 'mysql', 'shop-live', { description: 'Shop database, read only', count: '6 rules' })), 'my    UP       shop-live   Shop database, read only  6 rules');
+  assert.equal(table.row(entry('target_up', 'mcp', 'jira', { description: 'Jira', count: '10 of 63 tools' })), 'mcp   UP       jira        Jira                      10 of 63 tools');
+  assert.equal(table.row(entry('target_skipped', 'http', 'grafana', { message: 'SHOP_GRAFANA_TOKEN is not set' })), 'http  SKIPPED  grafana     Dashboards                SHOP_GRAFANA_TOKEN is not set');
+  // WARN and REVIEW: the text in the last column, no description.
+  assert.equal(table.row(entry('target_warn', 'mcp', 'jira', { message: 'allow[1]: the MCP server does not list the tool missing' })), 'mcp   WARN     jira' + ' '.repeat(34) + 'allow[1]: the MCP server does not list the tool missing');
+  assert.equal(table.row(entry('target_review', 'mcp', 'jira', { message: 'reviewer ops, accepts low' })), 'mcp   REVIEW   jira' + ' '.repeat(34) + 'reviewer ops, accepts low');
+  // OPENING: the description, the last column empty, so the line ends after the description.
+  assert.equal(table.row(entry('target_opening', 'mcp', 'confluence', { message: 'Confluence' })), 'mcp   OPENING  confluence  Confluence');
+  // A line that a target says: an empty status, the text where the description begins, never cut.
+  assert.equal(table.said({ kind: 'mcp', target: 'jira', text: `open this address in a browser to log in: ${'x'.repeat(300)}` }), `mcp            jira        open this address in a browser to log in: ${'x'.repeat(300)}`);
+  const written = [];
+  await table.finish(null, { up: 3, skipped: 1 }, (text) => written.push(text));
+  assert.deepEqual(written, ['\n4 targets: 3 up, 1 skipped\n\n']);
+  assert.equal(table.running, false);
+});
+
+test('the summary: one target, no skipped part, nothing when nothing is up', async () => {
+  const one = makeStartTable({ targets: TARGETS.slice(0, 1), projects: [null] });
+  const written = [];
+  one.header({});
+  await one.finish(null, { up: 1, skipped: 0 }, (text) => written.push(text));
+  assert.deepEqual(written, ['\n1 target: 1 up\n\n']);
+  const none = makeStartTable({ targets: TARGETS.slice(0, 2), projects: [null] });
+  none.header({});
+  await none.finish(null, { up: 0, skipped: 2 }, (text) => written.push(text));
+  assert.equal(written.length, 1, 'no summary when nothing opened: the text of today stays');
+});
+
+test('no description on any target: no DESCRIPTION column, and a said line begins where ALLOWED does', () => {
+  const table = makeStartTable({ targets: [{ project: null, target: 'web1', kind: 'ssh' }], projects: [null] });
+  assert.equal(table.header({}), 'KIND  STATUS   NAME  ALLOWED');
+  assert.equal(table.row(entry('target_up', 'ssh', 'web1', { count: 'everything allowed' })), 'ssh   UP       web1  everything allowed');
+  assert.equal(table.row(entry('target_opening', 'ssh', 'web1', { message: '' })), 'ssh   OPENING  web1');
+  assert.equal(table.said({ kind: 'ssh', target: 'web1', text: 'hello' }), 'ssh            web1  hello');
+});
+
+test('the widths: a long name and a long description are cut at 40 with an ellipsis, a wide sign counts two places', () => {
+  const name = `n${'a'.repeat(50)}`;
+  const description = `${'d'.repeat(45)}`;
+  const table = makeStartTable({ targets: [{ project: null, target: name, kind: 'loc', description }, { project: null, target: 'x', kind: 'loc', description: '数据库' }], projects: [null] });
+  const header = table.header({});
+  assert.equal(header, `KIND  STATUS   NAME${' '.repeat(38)}DESCRIPTION${' '.repeat(31)}ALLOWED`);
+  assert.equal(table.row(entry('target_up', 'local', name, { count: '1 rule' })), `loc   UP       ${'n'}${'a'.repeat(38)}…  ${'d'.repeat(39)}…  1 rule`);
+  // 数据库 takes six places: the column after it stays in its place.
+  const wide = table.row(entry('target_up', 'local', 'x', { count: '2 rules' }));
+  assert.equal(wide, `loc   UP       x${' '.repeat(41)}数据库${' '.repeat(36)}2 rules`);
+});
+
+test('a row is cleaned, cut at the width with an ellipsis and coloured as a log line; the header never is coloured', () => {
+  const table = makeStartTable({ targets: [{ project: null, target: 'web1', kind: 'ssh', description: 'Web\u001b[31m' }], projects: [null] });
+  assert.equal(table.header({ width: 20 }), 'KIND  STATUS   NAME…');
+  const row = table.row(entry('target_up', 'ssh', 'web1', { count: '1\u0007 rule' }), { color: true });
+  assert.equal(row, 'ssh   \u001b[32mUP\u001b[0m       web1  Web\\u001b[31m  1\\u0007 rule');
+  assert.equal(table.row(entry('target_skipped', 'ssh', 'web1', { message: 'x'.repeat(100) }), { width: 40 }), `ssh   SKIPPED  web1  Web\\u001b[31m  ${'x'.repeat(3)}…`);
+});
+
+test('several projects: the name is PROJECT/TARGET, the summary counts every project and waits for all of them', async () => {
+  const table = makeStartTable({
+    targets: [{ project: 'shop', target: 'db', kind: 'pg' }, { project: null, target: 'web1', kind: 'ssh', description: 'Web' }],
+    projects: ['shop', null],
+    several: true,
+  });
+  assert.equal(table.header({}), 'KIND  STATUS   NAME          DESCRIPTION  ALLOWED');
+  assert.equal(table.row(entry('target_up', 'postgres', 'db', { count: '2 rules' }), { project: 'shop' }), 'pg    UP       shop/db' + ' '.repeat(20) + '2 rules');
+  assert.equal(table.row(entry('target_up', 'ssh', 'web1', { description: 'Web', count: '1 rule' }), { project: null }), 'ssh   UP       default/web1  Web' + ' '.repeat(10) + '1 rule');
+  assert.equal(table.said({ kind: 'ssh', target: 'web1', text: 'hi' }, { project: null }), 'ssh            default/web1  hi');
+  const written = [];
+  let firstDone = false;
+  const first = table.finish('shop', { up: 1, skipped: 0 }, (text) => written.push(text)).then(() => { firstDone = true; });
+  await Promise.resolve();
+  assert.equal(firstDone, false, 'a project waits for the others');
+  assert.equal(table.running, true);
+  await table.finish(null, { up: 1, skipped: 1 }, (text) => written.push(text));
+  await first;
+  assert.deepEqual(written, ['\n3 targets: 2 up, 1 skipped\n\n']);
+  // A second finish of a project changes nothing.
+  await table.finish('shop', { up: 5, skipped: 5 }, (text) => written.push(text));
+  assert.equal(written.length, 1);
+});
+
+test('close ends the table without a summary and frees every project that waits', async () => {
+  const table = makeStartTable({ targets: TARGETS, projects: ['a', 'b'], several: true });
+  table.header({});
+  const written = [];
+  const waiting = table.finish('a', { up: 1, skipped: 0 }, (text) => written.push(text));
+  table.close();
+  await waiting;
+  assert.equal(table.running, false);
+  await table.finish('b', { up: 1, skipped: 0 }, (text) => written.push(text));
+  assert.deepEqual(written, []);
+  // A table closed before its header gives no header.
+  const early = makeStartTable({ targets: TARGETS, projects: [null] });
+  early.close();
+  assert.equal(early.header({}), null);
+  assert.equal(early.running, false);
+});

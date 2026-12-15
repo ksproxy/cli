@@ -440,6 +440,11 @@ export default {
   prepare(targets, { env }) {
     return new Map(targets.map((t) => [t.name, socketPath('ssh', t.name, env)]));
   },
+  // The open starts an ssh that can ask its own question on the terminal (a host key, a passphrase): start shows the
+  // OPENING line of the target at once, before it.
+  sshMayAsk() {
+    return true;
+  },
   openingMessage(t) {
     return t.jumps ? `${t.host}, then ${t.jumps.length} jump${t.jumps.length === 1 ? '' : 's'}` : t.host;
   },

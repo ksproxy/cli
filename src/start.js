@@ -13,6 +13,7 @@ import {
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
+import { OPENING_MS, openingNotice } from './opening-line.js';
 import { clip } from './text.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
@@ -21,7 +22,7 @@ import {
 import { startCallServer } from './broker.js';
 import { startControlServer } from './control.js';
 import {
-  KINDS, cliName, flaggedKinds, kindByKey,
+  KINDS, cliName, countOf, flaggedKinds, kindByKey,
 } from './kinds/index.js';
 import { openBrowser } from './kinds/mcp/browser-login.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
@@ -31,6 +32,7 @@ import {
 import { startReviewServer } from './review.js';
 import { secretSources } from './secret-sources.js';
 import { checkbox } from './select.js';
+import { makeStartTable } from './start-table.js';
 import {
   clearSession, liveSession, processStartTime, writeSession,
 } from './session.js';
@@ -177,14 +179,20 @@ export async function chooseTargets(inventory, options, proc, pick) {
   return { selection };
 }
 
-// The chosen targets of a selection, as setNames of a printer of src/log-format.js takes them: { project, target } for
-// each, project null for the default, in selection order. start gives them to its printer; startMany gathers those of
-// every project for each of its starts.
+// The chosen targets of a selection, as setNames of a printer of src/log-format.js and makeStartTable of
+// src/start-table.js take them: { project, target, kind, description } for each, project null for the default, kind the
+// label of the kind, description that of the target or undefined, in selection order. start gives them to its printer
+// and its table; startMany gathers those of every project for each of its starts and for the one table of the run.
 export function chosenNames(project, selection) {
-  return KINDS.flatMap((kind) => selection[kind.key].map((t) => ({ project, target: t.name })));
+  return KINDS.flatMap((kind) => selection[kind.key].map((t) => ({
+    project, target: t.name, kind: kind.label, description: t.description,
+  })));
 }
 
 const logKind = (key) => kindByKey(key).label;
+
+// The lines of a target that are rows of the table of the opening part while it runs.
+const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', 'target_warn', 'target_review']);
 
 // A target as its kind recorded it, with the maxOutputKiB of its inventory entry when it has one: the same for every
 // kind, so that no kind's record has to copy it.
@@ -738,6 +746,27 @@ export function stopSignals() {
   };
 }
 
+// The OPENING line of a target on the screen, for openTarget: opening is { show(entry), ms, exclusive } of the caller,
+// or undefined for a caller that shows none (doctor). The line shows the description of the target, never the
+// connection, which only the OPENING entry of the log file holds.
+function noticeOf(kind, t, opening) {
+  if (opening === undefined) return { now: async () => {}, start() {}, end() {} };
+  const description = typeof t.description === 'string' ? t.description : '';
+  return openingNotice({
+    show: () => opening.show({
+      event: 'target_opening', kind: kind.label, target: t.name, message: description,
+    }),
+    ms: opening.ms,
+    exclusive: opening.exclusive,
+  });
+}
+
+// The fields of the UP entry of an opened target: its description when it has one, and what it allows (countOf).
+export function upFields(kind, t, opened) {
+  const description = typeof t.description === 'string' && t.description !== '' ? { description: t.description } : {};
+  return { ...description, count: countOf(kind, t, opened) };
+}
+
 // Opens one selected target as start opens it, and prints start's lines for it through lifecycle, which gets one
 // entry at a time: the warnings of its rules, OPENING with the openingMessage of the target and the context, then
 // SKIPPED for a port another file names or for a secret that cannot be read, else open. lookup gives the value of a
@@ -751,7 +780,7 @@ export function stopSignals() {
 // secrets in the order written (names of variables or files, never a value), { skipped } with the text of the SKIPPED
 // line, or { late }.
 export async function openTarget(kind, t, {
-  lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route,
+  lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening,
 }) {
   const line = (event, message) => lifecycle({
     event, kind: kind.label, target: t.name, message,
@@ -761,8 +790,11 @@ export async function openTarget(kind, t, {
   for (const warning of kind.ruleWarnings === undefined ? allowWarnings(t.allow) : kind.ruleWarnings(t)) {
     line('target_warn', warning);
   }
-  const opening = kind.openingMessage(t, context);
-  line('target_opening', route === undefined ? opening : `${opening}, ${routeText(route.route)}`);
+  const connection = kind.openingMessage(t, context);
+  line('target_opening', route === undefined ? connection : `${connection}, ${routeText(route.route)}`);
+  const notice = noticeOf(kind, t, opening);
+  // An open that may start an ssh that can ask its own question: the line at once, before that ssh starts.
+  if (route !== undefined || kind.sshMayAsk?.(t) === true) await notice.now();
   // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
   if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) line('target_warn', NO_CERTIFICATE_WHY);
   const blocked = portProblem(kind, t, ports);
@@ -802,12 +834,16 @@ export async function openTarget(kind, t, {
   const ctx = tunnel === undefined ? { ...context, secrets: secrets.secrets } : { ...context, secrets: secrets.secrets, tunnel };
   const release = control === undefined ? () => {} : control.hold();
   let r;
+  // The timer of the OPENING line runs only while the kind opens the target, and ends with the open, however it ends.
+  notice.start();
   try {
     r = await open(() => kind.open(t, ctx), secrets.secrets);
   } catch (err) {
     release();
     await shut();
     throw err;
+  } finally {
+    notice.end();
   }
   release();
   if (r.late) {
@@ -823,7 +859,9 @@ export async function openTarget(kind, t, {
   if (tunnel !== undefined) withTunnel(opened, tunnel);
   onOpened(opened, secrets.secrets);
   if (r.warn === undefined) {
-    lifecycle({ event: 'target_up', kind: kind.label, target: t.name });
+    lifecycle({
+      event: 'target_up', kind: kind.label, target: t.name, ...upFields(kind, t, opened),
+    });
   } else {
     line('target_warn', r.warn);
   }
@@ -875,6 +913,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     healthWaitMs: 6000,
     logBytes: MAX_LOG_BYTES,
     followMs: FOLLOW_INTERVAL_MS,
+    openingMs: OPENING_MS,
     callWaitMs: CALL_WAIT_MS,
     reconnectStopMs: RECONNECT_STOP_MS,
     ...host.limits,
@@ -884,10 +923,15 @@ export async function start(options, startEnv = process.env, host = {}) {
   // it, in the handler of the crash, which must never throw. The format is options.logFormat, else DEFAULT_FORMAT. From
   // startMany: several, and logNames, the chosen targets of every project of the start, known before any of them
   // starts; a start of its own sets the names of its own targets once it has chosen them (setNames, in the run).
+  const ownProject = projectOf(startEnv);
   const printer = makeLogPrinter({
-    format: options?.logFormat ?? DEFAULT_FORMAT, project: projectOf(startEnv), several: host.several === true, verbose,
+    format: options?.logFormat ?? DEFAULT_FORMAT, project: ownProject, several: host.several === true, verbose,
   });
   if (host.logNames !== undefined) printer.setNames(host.logNames);
+  // The table of the opening part, only in the default format (no --log-format): the one of startMany, shared by its
+  // projects, else one of this start, made once its targets are chosen. null with --log-format: no table then.
+  const tabled = options?.logFormat === undefined;
+  let table = tabled ? host.table ?? null : null;
   const alive = { stdout: true, stderr: true };
   let stopping = false;
   let closeReason = null;
@@ -907,6 +951,9 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (stopping) return;
     stopping = true;
     signals.fire();
+    // A stop ends the table without a summary: every line after it is a log line. A run that ended on its own leaves it
+    // to the other projects of startMany; its clean-up finishes its own part (finishTable).
+    if (!ended) table?.close();
     if (ended) host.ended?.(slots.some((slot) => slot.state === 'open'));
     else terminal.stop();
     wake();
@@ -931,9 +978,11 @@ export async function start(options, startEnv = process.env, host = {}) {
   const out = (text) => write('stdout', text);
   // ctx.say of the open of one target: a line about it on stderr, said of the printer, never clipped and never in the
   // audit log. The kind may keep it and call it later.
-  const sayAbout = (kind, t) => (text) => write('stderr', `${printer.said({
-    ts: new Date().toISOString(), kind: kind.label, target: t.name, text,
-  })}\n`, true);
+  const sayAbout = (kind, t) => (text) => {
+    const said = { kind: kind.label, target: t.name, text };
+    const line = table?.running ? table.said(said, { project: ownProject }) : printer.said({ ts: new Date().toISOString(), ...said });
+    write('stderr', `${line}\n`, true);
+  };
 
   const onSigint = () => requestStop('Ctrl-C');
   const onSigterm = () => requestStop('terminated');
@@ -1011,12 +1060,37 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     return full;
   };
-  // The line of an entry, as wide and coloured as the stream it goes to allows, read for each line.
+  // The line of an entry, as wide and coloured as the stream it goes to allows, read for each line: a row of the table
+  // while it runs, for a line of a target, else a log line.
   const show = (full, stream = 'stderr') => {
-    const line = printer.line(full, logOptionsFor(proc[stream], env));
+    const shape = logOptionsFor(proc[stream], env);
+    const line = table?.running && TABLE_EVENTS.has(full.event)
+      ? table.row(full, { project: ownProject, ...shape })
+      : printer.line(full, shape);
     if (line !== null) write(stream, `${line}\n`, true);
   };
-  const lifecycle = (entry, stream = 'stderr') => show(record(entry), stream);
+  // The OPENING entry goes to the log file only: its line on the screen is the one of openTarget's opening.
+  const lifecycle = (entry, stream = 'stderr') => {
+    const full = record(entry);
+    if (entry.event !== 'target_opening') show(full, stream);
+  };
+  // opening of openTarget: the OPENING line of a target on the screen, as a row of the table or a log line, its time
+  // the time it is shown, never in the log file; exclusive keeps it out of a question of the terminal. quietOnce, for a
+  // reconnect: nothing once the stop no longer waits for the reconnect.
+  const openingOf = (quietOnce) => ({
+    show: (entry) => {
+      if (!(quietOnce && quiet)) show({ ts: new Date().toISOString(), ...entry });
+    },
+    ms: limits.openingMs,
+    exclusive: (fn) => terminal.exclusive(fn),
+  });
+  // This project's part of the table is done: up and skipped are its open and its skipped targets. The project of
+  // startMany that finishes last writes the summary. Gives the wait until every project finished, or the table ended.
+  const finishTable = () => {
+    if (table === null) return Promise.resolve();
+    const up = slots.filter((slot) => slot.state === 'open').length;
+    return table.finish(ownProject, { up, skipped: slots.length - up }, (text) => write('stderr', text, true));
+  };
 
   const announceClosing = () => {
     if (closingShown) return;
@@ -1054,6 +1128,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   const cleanup = () => {
     if (cleanupPromise) return cleanupPromise;
     requestStop(undefined, true);
+    // A run that ended before its summary: its part of a shared table is done, so that no other project waits for it.
+    finishTable();
     cleanupPromise = (async () => {
       // Once the stop is asked, the control socket before the other steps: no reconnect request is taken from now on.
       // Then the health round and the call service, as before: no new call is taken, and a call in flight is ended by the
@@ -1373,6 +1449,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const { selection } = chosen;
     // The widths of the log lines: the names that startMany gave stay, else those of the targets chosen here.
     if (host.logNames === undefined) printer.setNames(chosenNames(project, selection));
+    if (tabled && table === null) table = makeStartTable({ targets: chosenNames(project, selection), projects: [project] });
     // Every other inventory file is read once, before any target opens: for the files that hold credentials in each of
     // them, and with every other live session for the ports.
     const inventories = otherInventories(env);
@@ -1493,6 +1570,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           ...(reconnecting ? { reconnect: true } : {}),
         },
         lifecycle: reconnecting ? reconnectLine : lifecycle,
+        opening: openingOf(reconnecting),
         // At a reconnect, an open that failed once its stop signal fired ended at the stop, whatever its text: it is late,
         // as one that opened during the stop, so the result is SKIPPED stopped for every kind, and no line or audit entry
         // of it comes after CLOSING. In the open loop a failed open is SKIPPED with its own text, also at a stop.
@@ -1514,6 +1592,9 @@ export async function start(options, startEnv = process.env, host = {}) {
     let firstServers = false;
 
     try {
+      // The header of the table, before the first target opens: once for every project of startMany.
+      const header = table?.header(logOptionsFor(proc.stderr, env)) ?? null;
+      if (header !== null) write('stderr', `${header}\n`, true);
       for (const slot of slots) {
         if (stopping) break;
         // Before the first target with a route, every first server of this start, once.
@@ -1700,6 +1781,15 @@ export async function start(options, startEnv = process.env, host = {}) {
       writeFileAtomic(path.join(sessionDir, 'mcp.json'), configText);
       writeSessionFiles({ kinds: KINDS });
       firstWritten = true;
+      // The summary of the table comes before the last lines: with startMany, once every project has opened its targets.
+      // The session works meanwhile; a stop ends the wait.
+      await Promise.race([finishTable(), stopRequested]);
+      if (stopping) {
+        announceClosing();
+        await cleanup();
+        announceClosed();
+        return exitCode;
+      }
 
       out([
         `Session folder: ${sessionDir}`,

@@ -96,7 +96,7 @@ function widthsOf(list, several, maxName) {
 // target of logFields is plain ASCII, so a cut never leaves half of a sign. A name that fits stays whole. A name
 // PROJECT/TARGET whose target passes the rule for target names is cut in its project part, down to the ellipsis alone,
 // so that the target stays whole. Any other name is cut at its end.
-function fitName({ name, project, target }, width) {
+export function fitName({ name, project, target }, width) {
   const room = width - target.length - 1;
   if (name.length <= width) return name;
   if (name !== `${project}/${target}` || !NAME_RE.test(target) || room < 1) return clip(name, width);
@@ -131,7 +131,7 @@ function piecesOf(parts, fields, widths, name) {
 // as wide.
 const WIDE = /[\u1100-\u115f\u2300-\u2bff\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{10000}-\u{10ffff}]/u;
 
-function placesOf(sign) {
+export function placesOf(sign) {
   return WIDE.test(sign) ? 2 : 1;
 }
 
@@ -139,7 +139,7 @@ function placesOf(sign) {
 // ellipsis too, is never wider than the terminal. A wide sign counts 2 places, any other sign 1, and a cut never leaves
 // half of a sign. With color each status that stands whole before the cut is written in the ANSI colour that
 // statusColor gives it. keptUnits, the place of the cut, counts UTF-16 units, as the places of the pieces do.
-function render(pieces, max, color) {
+export function render(pieces, max, color) {
   const plain = pieces.map((piece) => piece.text).join('').trimEnd();
   let places = 0;
   let units = 0;
