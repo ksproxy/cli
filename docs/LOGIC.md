@@ -12883,7 +12883,9 @@ The `elasticsearch` kind: key `elasticsearch`, flag `es`, label `es`, tool `elas
 | a refused key of the body | the exact key, by `+key:` |
 | a body nested more than 32 levels | closed: a limit |
 
-### segmentRefusals and laterAt
+### segmentRefusals, laterAt and pairsText
+
+`pairsText` writes a list of pairs for the agent notes: each first segment once, with its later segments joined by commas and a last `or`, such as `` `_cluster` with `settings`, `reroute`, `decommission` or `routing` ``.
 
 ```mermaid
 flowchart TD
