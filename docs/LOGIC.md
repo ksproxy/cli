@@ -10617,12 +10617,15 @@ flowchart TD
     E3 --> E5["flush both of its streams"]
     E4 --> E5
     E5 --> E6{"nothingOpened?"}
-    E6 -->|"yes"| E9["left out, its clean-up is done: announce PREFIX nothing to open: left out on stderr, add it to leftOut,<br/>then checkReady, the others do not wait for it any longer. Its code counts as 0"]
+    E6 -->|"yes"| E9["left out, its clean-up is done: announce PREFIX nothing to open: left out on stderr, release its part of the table, HP3,<br/>add it to leftOut, then checkReady, the others do not wait for it any longer. Its code counts as 0"]
     E6 -->|"no"| E8["endedAlone, then wake the main flow"]
     N1["announce of a stream and a text"] --> N2["write the line"]
     N2 -->|"it throws: the output is gone"| N3["failed, stopAll with OUTPUT_CLOSED"]
     D1["ready of one session"] --> D2["checkReady"]
     E9 --> D2
+    HP1["holdPart: the table each session gets, the shared one"] --> HP2{"finish of the session, while nothingOpened?"}
+    HP2 -->|"no"| HP4["finish of the shared table, as it is"]
+    HP2 -->|"yes, it is being left out"| HP3["wait for the release after its left out line, then finish of the shared table;<br/>a summary it writes is announced on stderr. So the count line comes after every left out line"]
     D2 --> D3{"as many sessions ready as projects that are not left out?"}
     D3 -->|"yes"| D4["settle everyReady, which only this settles, so a reconnect waits on until a stop when a session ended first.<br/>Then wake the main flow"]
     D3 -->|"no"| D5["nothing"]
