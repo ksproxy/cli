@@ -77,10 +77,12 @@ export async function elasticsearchScenario({ checks, agent }) {
   });
   await forbidden('es-logs', 'POST', '/products/_search', { query: { match_all: {} } }, 'the API key may read logs-* only');
   await forbidden('es-logs', 'POST', '/.security/_search', { query: { match_all: {} } }, 'the rule allows it, and the API key may not read it');
-  await refused('es-logs', 'DELETE', '/logs-2026.11', undefined, 'deleting an index is never allowed', 'DELETE on an index is refused for every elasticsearch target');
+  await refused('es-logs', 'DELETE', '/logs-2026.11', undefined, 'deleting an index needs a rule that names it',
+    'DELETE on an index is not allowed here: no rule of this target matches this request and names it');
   await refused('es-logs', 'POST', '/logs-2026.10/_search', {
     query: { match_all: {} }, script_fields: { twice: { script: { source: "doc['level'].value + doc['level'].value" } } },
-  }, 'a body key that runs a script is never allowed', 'a "script_fields" key in the body is refused for every elasticsearch target');
+  }, 'a body key that runs a script needs a rule that names it',
+    'a "script_fields" key in the body is not allowed here: the rule POST /*/_search +body matches this request and does not name it');
   await allowed('es-logs', 'GET', '/_cat/indices', {
     query: cat,
     expect: (body, text) => bodyText(text).includes('logs-2026.11 3'),
@@ -98,10 +100,11 @@ export async function elasticsearchScenario({ checks, agent }) {
     body: { query: { match: { name: 'lamp' } } },
     expect: (body) => total(body) === 1 && body.hits.hits[0]._id === 'sku-1042',
   });
-  await refused('search-rw', 'POST', '/products/_delete_by_query', { query: { match_all: {} } }, '_delete_by_query is never allowed',
-    '_delete_by_query is refused for every elasticsearch target');
+  await refused('search-rw', 'POST', '/products/_delete_by_query', { query: { match_all: {} } }, '_delete_by_query needs a rule that names it',
+    '_delete_by_query is not allowed here: no rule of this target matches this request and names it');
   await refused('search-rw', 'POST', '/products/_update/sku-7', { script: { source: 'ctx._source.stock = 0' } },
-    'a body key that runs a script is never allowed', 'a "script" key in the body is refused for every elasticsearch target');
+    'a body key that runs a script needs a rule that names it',
+    'a "script" key in the body is not allowed here: the rule POST /products/_update/* +body matches this request and does not name it');
   await refused('search-rw', 'DELETE', '/products/_doc/sku-7', undefined, 'no rule allows DELETE', 'not on the allowlist');
   await allowed('search-rw', 'GET', '/products/_doc/sku-7', {
     expect: (body) => body?._source?.stock === 40 && body?._version === 1, name: 'the refused calls changed nothing: sku-7 is still there, stock 40',

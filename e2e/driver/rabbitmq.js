@@ -53,8 +53,8 @@ export async function rabbitmqScenario({ checks, agent }) {
   checks.check(`allowed: GET /api/queues/%2F/orders, with the ${SEEDED} seeded messages`, before === SEEDED, `messages: ${before}`);
   reached.push(call(users['mq-prod'], 'GET', '/api/queues/%2F/orders'));
   await allowed('mq-prod', 'GET', '/api/exchanges/%2F/orders', { expect: (body) => body?.name === 'orders' && body?.type === 'direct' });
-  await refused('mq-prod', 'DELETE', '/api/queues/%2F/orders/contents', undefined, 'purging a queue is never allowed',
-    'purging a queue is refused for every rabbitmq target');
+  await refused('mq-prod', 'DELETE', '/api/queues/%2F/orders/contents', undefined, 'purging a queue needs a rule that names it',
+    'purging a queue is not allowed here: no rule of this target matches this request and names it');
 
   checks.begin('rabbitmq: mq-ops, may set up orders-retry (e2e-mq-ops, tag management)');
   await allowed('mq-ops', 'GET', '/api/overview', { expect: (body) => typeof body?.cluster_name === 'string' });
@@ -76,7 +76,8 @@ export async function rabbitmqScenario({ checks, agent }) {
   });
   await refused('mq-ops', 'POST', '/api/exchanges/%2F/orders/publish', {
     properties: {}, routing_key: 'orders', payload: '{"order": 99}', payload_encoding: 'string',
-  }, 'publishing a message is never allowed', 'publishing a message is refused for every rabbitmq target');
+  }, 'publishing a message needs a rule that names it',
+    'publishing a message is not allowed here: no rule of this target matches this request and names it');
   const after = await messages('mq-ops');
   checks.check(`the refused purge and publish changed nothing: orders still holds ${SEEDED} messages`, after === SEEDED, `messages: ${after}`);
   reached.push(call(users['mq-ops'], 'GET', '/api/queues/%2F/orders'));

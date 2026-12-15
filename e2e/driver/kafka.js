@@ -65,7 +65,7 @@ export async function kafkaScenario({ checks, agent }) {
   await refused('kafka-prod', 'topics --create --topic orders-retry --partitions 6 --replication-factor 1', 'writes is off',
     '"--create" is a write flag and writes are off for this target', decision('topics --create --topic orders-retry', 'kafka-prod', 'CREATE', 'Topic:LITERAL:orders-retry', ANY));
   await refused('kafka-prod', 'topics --list --bootstrap-server kafka:9093', 'the user fixes the server',
-    '"--bootstrap-server" changes the server or the client configuration');
+    'the option --bootstrap-server is set by ksproxy for this target and cannot be given');
 
   checks.begin('kafka: kafka-ops, may create orders-retry and reset billing (e2e-kafka-ops)');
   await group('kafka-ops', 'billing', (rows) => sum(rows, 'lag') === 6, 'allowed: groups --describe --group billing (lag 6)');
