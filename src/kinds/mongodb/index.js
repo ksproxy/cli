@@ -211,6 +211,16 @@ function runRefusal(judged, target, rule) {
   return decision.allowed || decision.unmatched ? null : decision;
 }
 
+// The read commands that read data or collections, and so go by the read preference of the connection string. The
+// other commands of the read list ask about one server (serverStatus, ping, hello, buildInfo and the like) and stay on
+// the primary, as the doctor check does.
+const DATA_READS = ['find', 'aggregate', 'count', 'distinct', 'listCollections', 'listIndexes', 'collStats', 'dbStats'];
+
+// Whether a judged command goes by the read preference of the connection string: a command of DATA_READS (the one
+// inside explain) without $out or $merge, which write. ksproxy decides it, never the agent, and the document is not
+// changed for it; everything else goes to the primary.
+const isRead = (judged) => DATA_READS.includes(judged.name) && !judged.keys.some((key) => WRITING_KEYS.includes(key));
+
 // Runs one allowed call. The input is read and judged again (a decision after review keeps only the words), with the
 // rule that allowed it, and that judged copy is bounded and sent as data in the client's environment, with the fixed
 // arguments. Without a tunnel the result is the client's as it is; with one, tunnelHidden is hidden in both streams.
@@ -220,6 +230,7 @@ async function performMongo(target, decision, {
   const document = readCommand(input);
   const refusal = runRefusal(judgeCommand(document), target, decision.rule);
   if (refusal !== null) throw new AllowError(refusal.reason, refusal.short);
+  const read = isRead(judgeCommand(document));
   boundCommand(document, timeoutMs);
   const tunnel = opened?.tunnel;
   const uri = clientUri(tunnel, secrets[target.uriEnv]);
@@ -227,7 +238,9 @@ async function performMongo(target, decision, {
     program: target.program,
     fixedArgs: CLIENT_ARGS,
     env,
-    childEnv: { MGO_URI: uri, MGO_DB: target.database, MGO_DOC: JSON.stringify(document) },
+    childEnv: {
+      MGO_URI: uri, MGO_DB: target.database, MGO_DOC: JSON.stringify(document), ...(read ? { MGO_READ: '1' } : {}),
+    },
     homeInWorkFolder: true,
     timeoutMs,
     maxBytes,
