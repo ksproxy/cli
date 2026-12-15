@@ -80,10 +80,10 @@ When I ask for access to something:
    write each single quote inside as '\'' (so it's becomes 'it'\''s').
    I must add the entry to my inventory before these lines work.
 5. Give me the commands to run: `ksproxy doctor` first, then
-   `ksproxy start`. `doctor` takes the same arguments as `start`, but not
-   `--log-format` (the kind flags, `--all`, `--project NAME`), or target
-   names as plain words. Use the flag of the kind and the target name. The flag of a
-   kind is `--` followed by its KIND word from item 4, for example
+   `ksproxy start`. `doctor` takes the arguments of `start`
+   (the kind flags, `--all`, `--project NAME`) except `--log-format`, or
+   target names as plain words. Use the flag of the kind and the target
+   name. The flag of a kind is `--` followed by its KIND word from item 4, for example
    `ksproxy doctor --ssh web1`, `--kube` for kubernetes, `--pg` for
    postgres; mcp has none, and sqlite has none. For an `mcp` or a
    `sqlite` target: `ksproxy doctor NAME`,
