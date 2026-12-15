@@ -52,7 +52,7 @@ a:focus-visible, button:focus-visible, pre:focus-visible {
   outline-offset: 2px;
   border-radius: 3px;
 }
-.wrap { max-width: 46rem; margin: 0 auto; padding: 0 16px; }
+.wrap { max-width: 48rem; margin: 0 auto; padding: 0 16px; }
 header { padding: 56px 0 24px; border-bottom: 1px solid var(--line); }
 h1 { font: 700 2.4rem/1.1 var(--mono); margin: 0 0 16px; letter-spacing: -0.02em; }
 h2 { font-size: 1.4rem; line-height: 1.3; margin: 0 0 16px; }
@@ -208,7 +208,7 @@ footer li { margin: 0; }
       <thead><tr><th scope="col">Target</th><th scope="col">What a call is</th></tr></thead>
       <tbody>
         <tr><td>ssh servers</td><td>One command, with no shell syntax. A server behind another server works too.</td></tr>
-        <tr><td>Kubernetes clusters</td><td>One <code>kubectl</code> call through a local proxy. <code>exec</code>, <code>port-forward</code> and secrets are always refused.</td></tr>
+        <tr><td>Kubernetes clusters</td><td>One <code>kubectl</code> call through a local proxy. <code>exec</code>, <code>port-forward</code> and secrets are refused unless a rule names them.</td></tr>
         <tr><td>Local folders</td><td>One listed command inside a folder on your machine.</td></tr>
         <tr><td>Databases</td><td><code>postgres</code>, <code>mysql</code>, <code>sqlite</code>, <code>mongodb</code>, <code>redis</code>: one statement or command, read-only by default where the kind has it. A <code>sqlite</code> file can be on a server too, read by the <code>sqlite3</code> that runs there.</td></tr>
         <tr><td>Queues and search</td><td><code>kafka</code>, <code>rabbitmq</code>, <code>elasticsearch</code>.</td></tr>
@@ -242,7 +242,7 @@ footer li { margin: 0; }
     <li><code>*</code> matches one argument that is not a flag: <code>systemctl status *</code> allows <code>systemctl status nginx</code>.</li>
     <li><code>...</code> at the end matches any further arguments.</li>
   </ul>
-  <p>Fixed checks run before any rule and cannot be lifted by one. Try a rule without opening anything:</p>
+  <p>No rule can lift the checks of shape and size. The other fixed refusals open only when a rule names the word; a wildcard does not open them. Try a rule without opening anything:</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>ksproxy check ssh web1 systemctl status nginx</code></pre>
   </div>
@@ -281,8 +281,8 @@ ksproxy log --log-format json</code></pre>
     </li>
     <li>Add the MCP server to your agent once. <code>start</code> prints the exact line for it.</li>
   </ol>
-  <p>If <code>start</code> fails, run <code>ksproxy doctor</code> with the same arguments: it checks every target and shows every problem in one run. The <a href="https://github.com/ksproxy/cli#quick-start">README</a> has the full steps.</p>
-  <p>To keep a credential in the encrypted store, run <code>ksproxy secrets set NAME</code>. It asks for the value, hidden, and shows a hint such as <code>ab***z</code>.</p>
+  <p>If <code>start</code> fails, run <code>ksproxy doctor</code> with the same arguments, without <code>--log-format</code>: it checks every target and shows every problem in one run. The <a href="https://github.com/ksproxy/cli#quick-start">README</a> has the full steps.</p>
+  <p>To keep a token or a password in the encrypted store, run <code>ksproxy secrets set NAME</code>, with the name that your target uses. It asks for the value, hidden, and shows a hint such as <code>ab***z</code>. See <a href="https://github.com/ksproxy/cli/blob/main/docs/SECRETS.md">Secrets</a>.</p>
 </section>
 
 <section aria-labelledby="limits">

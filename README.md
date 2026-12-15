@@ -76,7 +76,7 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
 | `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events. |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
-| `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
+| `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
 
 Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor` and `mcp` also take `--all-projects`, in place of `--project`.
