@@ -31,7 +31,7 @@ How to read the examples:
 
 ## A service behind a server and a service in a cluster
 
-The `portforward` section of an inventory names a route once. A target then uses it with `"portforward": "NAME"` and writes no `host`, `port` or `tunnel`. This inventory has one route through the server `bastion1` and one through the cluster `k8s-dev` (see [The portforward section](TUNNELS.md#the-portforward-section)):
+The `portforwards` section of an inventory names a way to a service once. A target then uses it with `"portforward": "NAME"` and writes no `host`, `port` or `tunnel`. This inventory has one way through the server `bastion1`, one through the cluster of the target `k8s-dev`, and one through a cluster that only you use (see [The portforwards section](TUNNELS.md#the-portforwards-section)):
 
 ```json
 {
@@ -43,20 +43,31 @@ The `portforward` section of an inventory names a route once. A target then uses
       "allow": ["get ...", "logs ..."]
     }
   ],
-  "portforward": [
-    {
-      "name": "orders-route",
-      "to": "192.0.2.20:5432",
-      "tunnel": { "host": "bastion1" },
-      "description": "orders database, seen from bastion1"
-    },
-    {
-      "name": "billing-route",
-      "to": "billing-db.billing.svc:5432",
-      "tunnel": { "kubernetes": "k8s-dev" },
-      "description": "billing database inside the cluster"
-    }
-  ],
+  "portforwards": {
+    "ssh": [
+      {
+        "name": "orders-route",
+        "host": "bastion1",
+        "to": "192.0.2.20:5432",
+        "description": "orders database, seen from bastion1"
+      }
+    ],
+    "kubernetes": [
+      {
+        "name": "billing-route",
+        "target": "k8s-dev",
+        "to": "billing-db.billing.svc:5432",
+        "description": "billing database inside the cluster"
+      },
+      {
+        "name": "reports-ui",
+        "kubeconfig": "~/.kube/reports.yaml",
+        "to": "reports.reports.svc:8080",
+        "localPort": 18080,
+        "description": "the reports page"
+      }
+    ]
+  },
   "postgres": [
     {
       "name": "orders-db",
@@ -82,6 +93,6 @@ The `portforward` section of an inventory names a route once. A target then uses
 }
 ```
 
-- **The cluster must be picked and open.** `billing-db` goes through `k8s-dev`, so `k8s-dev` opens first. Its login needs the role in [kubernetes.md](kinds/kubernetes.md#the-role-that-the-forwards-need).
+- **The cluster need not be picked.** `billing-db` goes through `k8s-dev`. When `k8s-dev` is picked, it opens first, as a target. When it is not, it opens for the port forwards only, and the agent gets nothing of it. Its login needs the role in [kubernetes.md](kinds/kubernetes.md#the-role-that-the-forwards-need).
 - **Both targets check the certificate.** With `"tls": "verify"` no server on the route can read the traffic, and no `NO_CERTIFICATE` warning is given.
-- **A port for yourself.** Add `"localPort": 15432` to `orders-route`, and `ksproxy start --portforward orders-route` opens only `127.0.0.1:15432`, for your own database client, with no gate (see [A port for yourself](TUNNELS.md#a-port-for-yourself-localport)).
+- **A port for yourself.** `reports-ui` has a `localPort`. `ksproxy start --portforward reports-ui` opens only `127.0.0.1:18080`, for your browser, with no gate (see [A port for yourself](TUNNELS.md#a-port-for-yourself-localport)). Its cluster is a new one: it opens for this port only, and no agent gets a proxy, a kubeconfig or a tool of it.

@@ -35,7 +35,7 @@ A target whose server was down needs only `ksproxy reconnect`, once the server i
 
 The screen of `ksproxy --interactive` has the same action: `r` on a target asks, then connects it again, also for a project of another terminal. See [INTERACTIVE.md](INTERACTIVE.md).
 
-The command works for a port for yourself too (a `portforward` entry with a `localPort`): `ksproxy reconnect web1-ui` closes the port, opens its route again and then the port.
+The command works for a port for yourself too (a port forward with a `localPort`): `ksproxy reconnect web1-ui` closes the port, opens its route again and then the port.
 
 The command takes one target name, of any kind, and `--project NAME` as the other commands do (`default` is the default inventory). The name is a target name as the inventory rule allows it: lower case letters, digits and `-`, 1 to 31 characters, the first one a letter or a digit. Any other line of arguments (no name, two names, a word that starts with `-`) is a usage error: the text `usage: ksproxy reconnect [--project NAME] TARGET`, then the usage of ksproxy, and exit code 2. A list of projects such as `--project a,b` is refused, as for every command but `start` and `doctor`.
 
@@ -149,7 +149,7 @@ mcp cloudflare UP
 
 ## A target through a cluster
 
-A service target can reach its service through a cluster, with a `portforward` entry whose `tunnel` is `{ "kubernetes": "k8s-dev" }` (see [The portforward section](TUNNELS.md#the-portforward-section)). `start` then runs a second `kubectl proxy` for the cluster. Every health round asks it. When the proxy is gone, or the login has ended, each target through it is `DOWN`:
+A service target can reach its service through a cluster, with a port forward of the list `kubernetes` of the section `portforwards` (see [The portforwards section](TUNNELS.md#the-portforwards-section)). `start` then runs a second `kubectl proxy` for the cluster. Every health round asks it. When the proxy is gone, or the login has ended, each target through it is `DOWN`:
 
 ```text
 its cluster k8s-dev is down: run ksproxy reconnect k8s-dev
@@ -157,6 +157,7 @@ its cluster k8s-dev is down: run ksproxy reconnect k8s-dev
 
 - **`ksproxy reconnect k8s-dev`** (the cluster) first ends the second proxy, so its streams end. It then reconnects the cluster, as [kubernetes.md](kinds/kubernetes.md#at-a-reconnect) says, and opens the second proxy again. Each target through it comes back `UP` at its next health check.
 - **`ksproxy reconnect billing-db`** (one target) opens the second proxy again when it does not answer, and asks the namespace of the target again.
+- **A cluster that is open for the port forwards only** (a new cluster, or a kubernetes target that is not picked) has no line of its own. When it does not answer, each target and port through it is `DOWN` with `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. `ksproxy reconnect NAME` of one of them opens the cluster again: its ssh tunnel, when it has one, and its second proxy. `ksproxy reconnect k8s-dev` of a kubernetes target that is not picked is refused, as it is no target of this start.
 
 ## What the agent sees
 
