@@ -6,7 +6,7 @@ import { DEFAULT_FORMAT, makeLogPrinter, placesOf } from '../log-format.js';
 import { PROJECT_DEFAULT } from '../paths.js';
 import { WORDS } from './data.js';
 import {
-  fieldsOf, leadsTo, rulesOf, warningsOf,
+  fieldsOf, rulesOf,
 } from './fields.js';
 
 // The screens of ksproxy --interactive as pure functions: view gives the lines of the state, reduce the next state and at
@@ -87,7 +87,7 @@ const TARGET_COLUMNS = [
   {
     title: 'BLOCK', min: 5, max: 5, right: true,
   },
-  { title: 'LEADS TO', min: 8, max: 8 },
+  { title: 'DESCRIPTION', min: 11, max: 11 },
 ];
 const FOOTERS = {
   projects: ['enter targets', 's start', 'x stop', 'l log', 'd doctor', '? help', 'q quit'],
@@ -403,10 +403,17 @@ function errorLines(state, columns) {
   return [...lines.slice(0, ERROR_LINES - 1), cut(`${lines[ERROR_LINES - 1]}${ELLIPSIS}`, columns)];
 }
 
+// The description of the Target of a row, or an empty text: none for a row without one, an entry of a file that is not
+// valid, or a description that is no text.
+function descriptionOf(item) {
+  const description = item?.target?.description;
+  return typeof description === 'string' ? description : '';
+}
+
 function targetsScreen(state, size, color) {
   const rows = targetRows(state, state.project);
   const cells = rows.map((row) => [{ text: row.name ?? '-' }, { text: row.kind }, stateCell(row.live), ...ruleCounts(row),
-    { text: row.item === null ? '' : leadsTo(row.item) }]);
+    { text: descriptionOf(row.item) }]);
   const shape = layout(TARGET_COLUMNS, cells, size.columns);
   const fixed = [...errorLines(state, size.columns), tableLine(' ', titleCells(TARGET_COLUMNS), shape, TARGET_COLUMNS, size.columns, color)];
   const selected = indexOfKey(rows.map((row) => row.key), state.chosen.target);
@@ -422,8 +429,9 @@ function targetsScreen(state, size, color) {
 }
 
 // The lines of the screen of one target, in sections apart by an empty line: what it is when it is no target of a
-// valid file, its state, the sentence of other rules, its fields, its rules whole and the warnings of check. The row is
-// found by its key, else by its kind and name, as when the file became valid or not valid while it was shown.
+// valid file, its state, the sentence of other rules, its fields and its rules whole. No warning of ksproxy check: one
+// can name the host of the target, and the screens show no connection. The row is found by its key, else by its kind
+// and name, as when the file became valid or not valid while it was shown.
 function targetLines(state, columns) {
   const rows = targetRows(state, state.project);
   const { key, kind, name } = state.target;
@@ -439,8 +447,6 @@ function targetLines(state, columns) {
     const rules = rulesOf(row.item);
     const section = (title, list) => (list.length === 0 ? [` ${title}: none`] : [` ${title}`, ...indented(list, columns)]);
     if (rules !== null) sections.push([...section('allow', rules.allow), ...section('block', rules.block)]);
-    const warnings = warningsOf(row.item);
-    if (warnings.length > 0) sections.push([' warnings of ksproxy check', ...indented(warnings, columns)]);
   }
   return sections.flatMap((lines, i) => (i === 0 ? lines : ['', ...lines]));
 }
@@ -478,6 +484,14 @@ function attempt(fn) {
   }
 }
 
+// An entry of the log as the Log screen shows it: an OPENING line without its text, which says where the target leads,
+// so that the screen shows no connection, and a search does not find one. Every other entry as it is.
+function bare(entry) {
+  if (entry.event !== 'target_opening') return entry;
+  const { message, ...rest } = entry;
+  return rest;
+}
+
 // The lines of the log, newest last, at most need of them: the entries and the said lines of the project, or of every
 // project, held or as they come, that pass refused only and the search. An entry is the line of ksproxy log, by
 // makeLogPrinter of src/log-format.js with the names of the targets of the inventory files; a said line has a mark.
@@ -498,9 +512,10 @@ function logRows(state, need, { columns, color }) {
     return printers.get(owner);
   };
   const shows = (owner) => log.all || owner === log.project;
-  const entryLine = ({ project, entry }) => {
+  const entryLine = ({ project, entry: written }) => {
     const owner = keyOf(project);
-    if (!shows(owner) || (log.refused && !(isCall(entry) && entry.decision === 'refused'))) return null;
+    if (!shows(owner) || (log.refused && !(isCall(written) && written.decision === 'refused'))) return null;
+    const entry = bare(written);
     const whole = attempt(() => printerOf(owner).line(entry, { width: WHOLE_LINE }));
     if (whole === null || !whole.toLowerCase().includes(search)) return null;
     return `  ${printerOf(owner).line(entry, { width: columns - 2, color })}`;

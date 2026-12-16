@@ -50,10 +50,24 @@ The `>` marks the chosen row. The last line shows the keys of the screen. The qu
 | Screen | Shows | Keys of its own |
 | --- | --- | --- |
 | Projects | Every inventory file and its session. | `s` start, `x` stop, `d` doctor |
-| Targets of a project | Name, kind, state, where it leads, and the number of `allow` and `block` rules. | `r` reconnect |
-| One target | Its settings, its `allow` and `block` rules, and the warnings of `ksproxy check`. | none |
+| Targets of a project | Name, kind, state, the number of `allow` and `block` rules, and the description. | `r` reconnect |
+| One target | Its state, a few settings and its `allow` and `block` rules. See [What a target shows](#what-a-target-shows). | none |
 | Log | The lines of `ksproxy log`, as they grow. | `f` refused only, `/` search, `a` all projects, `space` hold |
 | Help | All keys. | none |
+
+The targets of a project:
+
+```text
+ ksproxy  shop                                                      running here
+ NAME        KIND      STATE       ALLOW  BLOCK  DESCRIPTION
+>web1        ssh       up              2      1  web servers of the shop
+ api         http      down            1      0
+ db1         postgres  up              1      0  orders database
+
+ enter settings   r reconnect   l log   esc back   ? help   q quit
+```
+
+The screens show no connection: no host, port, address, URL, user, database, folder, file, program or tunnel. A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
 
 Keys of every screen:
 
@@ -88,26 +102,39 @@ Other texts you may see:
 
 ## What a target shows
 
-The screen of one target shows only the fields of the table below with their value. Any other field that is set, also one that a later version adds, is shown as its name and `set`. A field that has its default is left out.
+```text
+ ksproxy  shop / postgres db1                                       running here
+ state                  up
 
-| Kind | Shown with its value |
+ passwordEnv            PG_PASS
+ readOnly               false
+ description            orders database
+
+ allow
+   select *
+ block: none
+
+ l log   esc back   ? help   q quit
+```
+
+The screen of one target shows its state, then only the fields of the table below, with their value, then its rules. It shows no connection: no host, port, user, database, URL, bootstrap server, tunnel, address, folder or file, and no program. No other field is shown, also none that a later version adds. A field that has its default is left out. In a file that is not valid, a field of the table that an entry has is shown as `set`.
+
+| Kind | Shown |
 | --- | --- |
-| every kind | `name`, `description`, `maxOutputKiB`, `fileRoots`, the names of credential variables, the name of the reviewer; a tunnel as its first server and the number of jumps |
-| `ssh` | `host`, the number of `jumps` |
-| `kubernetes` | `proxyPort`, `manifestRoots`, the host and port of the address |
-| `local` | `cwd`, `paths`, `programs`, `protect` |
-| `postgres` | `host`, `port`, `database`, `user`, `readOnly`, `tls`, `caFile` |
-| `mysql` | the same, and `client` |
-| `sqlite` | `file`, `readOnly` |
-| `mongodb` | `database`, `writes`, `joins` |
-| `redis` | `host`, `port`, `db`, `tls` |
-| `kafka` | `bootstrap`, `writes` |
-| `http`, `elasticsearch`, `rabbitmq`, `mcp` with a URL | the protocol, host and port of the URL, never its path or query |
-| `command`, `mcp` with a command | the name of the program, never its words |
+| every kind | `description`, `maxOutputKiB` |
+| `ssh`, `kubernetes`, `local` | nothing more |
+| `http`, `elasticsearch`, `rabbitmq` | the names of the credential variables in `auth` |
+| `command` | the names of the variables of `env` |
+| `redis` | `tls`, `userEnv`, `passwordEnv` |
+| `postgres`, `mysql` | `passwordEnv`, `readOnly`, `tls` |
+| `sqlite` | `readOnly` |
+| `mongodb` | `uriEnv`, `writes` |
+| `kafka` | `writes` |
+| `mcp` | the names of the variables of `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` |
 
-**Never shown:** the plain `env` values, the words of an `mcp` target, the words of a `command` target, and the commands under `secrets`. The rules are shown whole, since the agent sees them too.
+**Never shown:** a credential (only the name of the variable that holds it), the plain `env` values, the commands under `secrets`, and the warnings of `ksproxy check`, as one can name the host. The rules are shown whole, since the agent sees them too. The state of a `down` or `skipped` target comes with its reason, as the log has it: that text comes from the program or the server, and it can name a host.
 
-The Log screen shows what `ksproxy log` shows. That includes the command of an `mcp` target in its `OPENING` line.
+The Log screen shows what `ksproxy log` shows, but an `OPENING` line ends at the word `OPENING`: the host, address, folder, file, program or tunnel that follows it in the log is left out, and a search does not find it. The log file and `ksproxy log` keep the whole line. A `WARN`, `SKIPPED` or `DOWN` line shows its text as the log has it, so it can name a host.
 
 All text is cleaned before it is drawn. A name, a command or a reason that an agent wrote cannot move the cursor, colour a cell or write over the next row.
 

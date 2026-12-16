@@ -37,8 +37,7 @@ import { readLimitedFile } from '../trust.js';
 //       target    the target as validateInventory gave it, or null when the file is not valid
 //       raw       null, or the entry as the file has it when the file is JSON but not a valid inventory (at most
 //                 MAX_TARGETS of them; error then says why the file is not valid)
-//       tunnel    null, or { host, jumps, identityFile, options }: the first server of its tunnel, the number of jumps,
-//                 and the other fields of the route when they are given
+//       tunnel    whether the target opens through a tunnel; false for a raw entry. Never where the tunnel leads
 //   With last, the result of the call before, a file whose stamp did not change keeps its Project object, and when
 //   nothing changed last itself is given: the caller compares with ===.
 //
@@ -129,15 +128,8 @@ function rawTargets(file) {
   const listOf = (kind) => (isObject(raw) && Array.isArray(raw[kind.key]) ? raw[kind.key].slice(0, MAX_TARGETS) : []);
   const nameOf = (entry) => (typeof entry.name === 'string' ? clip(entry.name, MAX_NAME) : null);
   return KINDS.flatMap((kind) => listOf(kind).filter(isObject).map((entry) => ({
-    kind: kind.key, name: nameOf(entry), target: null, raw: entry, tunnel: null,
+    kind: kind.key, name: nameOf(entry), target: null, raw: entry, tunnel: false,
   }))).slice(0, MAX_TARGETS);
-}
-
-// The tunnel of a target, or null: the route of tunnelRoute with the number of its jumps in place of the jumps, never
-// the jumps themselves; its other fields, such as identityFile and options, as they are. The screen shows them as set.
-export function tunnelOf(inventory, kind, target) {
-  const route = tunnelRoute(inventory, kind.key, target.name);
-  return route === null ? null : { ...route, jumps: route.jumps.length };
 }
 
 // One Project: previous, the Project of the same name of the last result, when the stamp of its file is the same.
@@ -157,7 +149,7 @@ function readProject(env, name, previous) {
     return { ...base, error: err.message, targets: rawTargets(file) };
   }
   const targets = KINDS.flatMap((kind) => inventory[kind.key].map((target) => ({
-    kind: kind.key, name: target.name, target, raw: null, tunnel: tunnelOf(inventory, kind, target),
+    kind: kind.key, name: target.name, target, raw: null, tunnel: tunnelRoute(inventory, kind.key, target.name) !== null,
   })));
   return { ...base, error: null, targets };
 }
@@ -270,7 +262,7 @@ const attemptEnded = (tally) => tally.attempt.size > 0 && [...tally.attempt.valu
 // line. So when no target of the attempt has a tunnel and the inventory file has one, or is not valid and may have had
 // one when the start read it.
 function mayTunnelLater(tally, project) {
-  const tunnelled = project.targets.filter((t) => t.tunnel !== null).map((t) => `${kindByKey(t.kind).label}:${t.name}`);
+  const tunnelled = project.targets.filter((t) => t.tunnel).map((t) => `${kindByKey(t.kind).label}:${t.name}`);
   if (project.error === null && tunnelled.length === 0) return false;
   return !tunnelled.some((key) => tally.attempt.has(key));
 }

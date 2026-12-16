@@ -165,7 +165,7 @@ test('readProjects: no project at all is a valid answer', () => {
   assert.deepEqual(readProjects(env), { projects: [], problem: null });
 });
 
-test('readProjects: every inventory file, with its targets and the first server of a tunnel', () => {
+test('readProjects: every inventory file, with its targets and whether each has a tunnel', () => {
   const env = world({ default: { ssh: [web1] }, shop: { ssh: [web1], http: [api] } });
   // default.json is no project, and a name that breaks the project rule is no project file.
   writeInventory(env, null, { ssh: [web1] });
@@ -187,23 +187,18 @@ test('readProjects: every inventory file, with its targets and the first server 
     kind, name, raw, tunnel,
   })), [
     {
-      kind: 'ssh', name: 'web1', raw: null, tunnel: null,
+      kind: 'ssh', name: 'web1', raw: null, tunnel: false,
     },
     {
-      kind: 'http',
-      name: 'api',
-      raw: null,
-      tunnel: {
-        host: 'bastion1', jumps: 1, identityFile: '/home/someone/.ssh/id_bastion', options: ['ServerAliveInterval=30'],
-      },
+      kind: 'http', name: 'api', raw: null, tunnel: true,
     },
   ]);
   // The target as validateInventory gives it, which the screens of a target read.
   assert.equal(shop.targets[0].target.host, 'web1.example.com');
   assert.deepEqual(shop.targets[0].target.block, []);
   assert.equal(shop.targets[1].target.baseUrl, 'https://web1.example.com/');
-  // The commands of the jumps are never in the data.
-  assert.ok(!JSON.stringify(projects).includes('ssh bastion2'));
+  // Nothing of the tunnel is in the data: no server, no jump, no key file, no option.
+  for (const piece of ['bastion', 'id_bastion', 'ServerAliveInterval']) assert.ok(!JSON.stringify(projects).includes(piece), piece);
 });
 
 test('readProjects: a broken inventory has the error of ksproxy list in place of its targets', async () => {
@@ -237,13 +232,13 @@ test('readProjects: a broken inventory has the error of ksproxy list in place of
     // A file that is JSON but not a valid inventory gives its entries as they are, never validated.
     assert.deepEqual(byName.ops.targets, [
       {
-        kind: 'ssh', name: 'web1', target: null, raw: web1, tunnel: null,
+        kind: 'ssh', name: 'web1', target: null, raw: web1, tunnel: false,
       },
       {
-        kind: 'ssh', name: null, target: null, raw: { name: 42 }, tunnel: null,
+        kind: 'ssh', name: null, target: null, raw: { name: 42 }, tunnel: false,
       },
       {
-        kind: 'ssh', name: `${'x'.repeat(63)}…`, target: null, raw: { name: 'x'.repeat(200) }, tunnel: null,
+        kind: 'ssh', name: `${'x'.repeat(63)}…`, target: null, raw: { name: 'x'.repeat(200) }, tunnel: false,
       },
     ]);
     for (const name of ['billing', 'lists', 'folder', 'locked']) assert.deepEqual(byName[name].targets, [], name);
