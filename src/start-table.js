@@ -87,16 +87,18 @@ function piecesOf(widths, {
 // the label of the kind and project null for the default; projects are the projects that each finish once; several
 // says that the run has several projects.
 // header({ width }) gives the header the first time, else null, and null once the table was closed. row(entry, { project,
-// width, color }) gives the row of a lifecycle entry of a target, cut at width and coloured as a log line. said({ kind,
-// target, text }, { project }) gives a line that a target says: an empty status, the text where the description begins,
-// never cut. finish(project, { up, skipped }, write) waits until every project finished, or the table was closed: the
-// project that finishes last writes the summary through write when anything is up, an empty line before and after it.
-// close() ends the table without a summary and frees every wait. running is true from the header until the end.
+// width, color }) gives the row of a lifecycle entry of a target, cut at width and coloured as a log line, and counts it
+// for the summary (stateOf). said({ kind, target, text }, { project }) gives a line that a target says: an empty status,
+// the text where the description begins, never cut. finish(project, write) waits until every project finished, or the
+// table was closed: the project that finishes last writes the summary of the rows through write when a target is open
+// (up or with a warning), an empty line before and after it. close() ends the table without a summary and frees every
+// wait. running is true from the header until the end.
 export function makeStartTable({ targets, projects, several = false }) {
   const widths = widthsOf(targets, several);
   const descriptions = new Map(targets.map((item) => [nameOf(item.project, item.target, several), descriptionOf(item)]));
   const left = new Set(projects);
-  const counts = { up: 0, skipped: 0 };
+  // The state of each target that has a row, by project and target: what the summary counts.
+  const states = new Map();
   let started = false;
   let ended = false;
   let release;
@@ -116,6 +118,9 @@ export function makeStartTable({ targets, projects, several = false }) {
       return render(piecesOf(widths, { ...HEADER, last: HEADER.last }), width ?? Infinity, false);
     },
     row(entry, { project = null, width, color = false } = {}) {
+      const key = JSON.stringify([project, entry.target]);
+      const state = stateOf(entry.event, states.get(key));
+      if (state !== undefined) states.set(key, state);
       const got = fields(entry, project);
       const name = fitName(got, widths.name);
       const description = WITH_DESCRIPTION.has(entry.event) ? descriptions.get(got.name) ?? '' : '';
@@ -132,14 +137,12 @@ export function makeStartTable({ targets, projects, several = false }) {
         kind: got.kind, status: '', name: fitName(got, widths.name), last: got.command,
       }), Infinity, false);
     },
-    async finish(project, { up, skipped }, write) {
-      if (!ended && left.delete(project)) {
-        counts.up += up;
-        counts.skipped += skipped;
-        if (left.size === 0) {
-          if (counts.up > 0) write(`\n${summaryText(counts)}\n\n`);
-          end();
-        }
+    async finish(project, write) {
+      if (!ended && left.delete(project) && left.size === 0) {
+        const counts = { up: 0, warned: 0, skipped: 0 };
+        for (const state of states.values()) counts[state] += 1;
+        if (counts.up + counts.warned > 0) write(`\n${summaryText(counts)}\n\n`);
+        end();
       }
       await done;
     },
@@ -149,10 +152,23 @@ export function makeStartTable({ targets, projects, several = false }) {
   };
 }
 
-// The summary of the table: N targets: U up, and S skipped when any was.
-function summaryText({ up, skipped }) {
-  const total = up + skipped;
-  const parts = [`${up} up`];
-  if (skipped > 0) parts.push(`${skipped} skipped`);
+// The state of a target after one more row of it, from its state before (undefined before its first counted row): UP
+// makes it up and SKIPPED skipped, whatever came before; a WARN makes a target without a state warned, so that a target
+// that opened with a warning in place of UP is counted, and a warning of a rule before UP or SKIPPED is not. OPENING
+// and REVIEW change nothing.
+function stateOf(event, before) {
+  if (event === 'target_up') return 'up';
+  if (event === 'target_skipped') return 'skipped';
+  if (event === 'target_warn') return before ?? 'warned';
+  return before;
+}
+
+// The summary of the table: N targets: U up, W with a warning, S skipped, each part left out when it is 0. N counts the
+// targets that have a row that counts.
+function summaryText({ up, warned, skipped }) {
+  const total = up + warned + skipped;
+  const parts = [[up, 'up'], [warned, 'with a warning'], [skipped, 'skipped']]
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}`);
   return `${total} ${total === 1 ? 'target' : 'targets'}: ${parts.join(', ')}`;
 }
