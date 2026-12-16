@@ -329,7 +329,7 @@ test('a reconnect of a port reads the ports of the other projects again: one tha
   }
 });
 
-test('a reconnect of a port through a new cluster reads the ports again: a tunnel port that another file names since the start is SKIPPED', async () => {
+test('a reconnect of a port through a new cluster: one that answers keeps its tunnel; one whose proxy is gone reads the ports again, and a tunnel port that another file names since the start is SKIPPED', async () => {
   const w = await world();
   const run = launch(w, { portforward: ['reports'] });
   await ready(run);
@@ -338,6 +338,12 @@ test('a reconnect of a port through a new cluster reads the ports again: a tunne
     const projects = path.join(w.env[key('CONFIG', 'DIR')], 'projects');
     fs.mkdirSync(projects, { recursive: true });
     fs.writeFileSync(path.join(projects, 'ops.json'), JSON.stringify({ kubernetes: [{ tunnel: { localPort: w.ports[5] } }] }));
+    const kept = await reconnect(w, 'reports');
+    assert.equal(kept.code, 0, kept.out);
+    assert.equal(kept.out, `fwd reports UP on 127.0.0.1:${w.ports[3]}\n`);
+    const { pid } = JSON.parse(fs.readFileSync(path.join(w.socketDir, 'fwd-reports.pid'), 'utf8'));
+    process.kill(pid, 'SIGKILL');
+    await waitFor(() => / fwd +reports +DOWN /.test(run.proc.stderr.text), 10000, 'the DOWN line of reports');
     const again = await reconnect(w, 'reports');
     assert.equal(again.code, 1, again.out);
     assert.equal(again.out, `fwd reports SKIPPED the forwards of reports: port ${w.ports[5]} is also used by project ops; give each project its own port\n`);

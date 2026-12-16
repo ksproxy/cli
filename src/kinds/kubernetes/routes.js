@@ -28,7 +28,7 @@ const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
 export const ASK_REUSE_MS = 2000;
 
 // The proxies of the forwards of one start (or one doctor run, or one ksproxy portforward), one per cluster:
-//   cluster(name, again): { target, open, own, problem }; again is true when openAgain asks. target is the kubernetes target of that name, or the new cluster
+//   cluster(name, again): { target, open, own, problem }; again is true when openAgain asks, before the proxy opens again. target is the kubernetes target of that name, or the new cluster
 //     (forwardCluster of src/portforward.js); open is true while the cluster can take the proxy: for a target of the
 //     selection, while its own proxy is open. own: the cluster is open for the port forwards only (a kubernetes target
 //     that is not in the selection, or a new cluster): its proxy opens the ssh tunnel of the cluster itself, lets GET
@@ -72,11 +72,10 @@ export function clusterForwards({
     return proxies.get(name);
   };
 
-  // The cluster of name when it can take a proxy now, or the result that says why not. again: for a reconnect, so that
-  // the problem of a cluster for the port forwards only is found with the ports that the other projects name then.
-  const reach = (name, again = false) => {
+  // The cluster of name when it can take a proxy now, or the result that says why not.
+  const reach = (name) => {
     if (shut) return { result: CLOSED };
-    const found = cluster(name, again);
+    const found = cluster(name);
     if (found.problem !== undefined) return { result: { ok: false, error: `the forwards of ${name}: ${found.problem}` } };
     if (!found.open) return { result: { ok: false, error: notOpen(name) } };
     return { found, proxy: entryOf(name) };
@@ -185,7 +184,7 @@ export function clusterForwards({
       return forRoute(proxy.opening, name, proxy, route);
     },
     openAgain(name, signal, route) {
-      const { found, proxy, result } = reach(name, true);
+      const { found, proxy, result } = reach(name);
       if (result !== undefined) return Promise.resolve(result);
       if (proxy.busy) return forRoute(proxy.opening, name, proxy, route);
       return forRoute(begin(proxy, async () => {
@@ -198,6 +197,11 @@ export function clusterForwards({
         }
         await ended(proxy);
         if (shut || signal?.aborted) return CLOSED;
+        // The proxy opens again: the cluster is asked again first, with again, so that the problem of a cluster for the
+        // port forwards only is found with the ports that the other projects name now. A proxy that answers well keeps
+        // its tunnel and is never refused so.
+        const now = cluster(name, true);
+        if (now.problem !== undefined) return { ok: false, error: `the forwards of ${name}: ${now.problem}` };
         return opened(name, proxy, found, signal, true);
       }), name, proxy, route);
     },
