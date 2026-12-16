@@ -712,6 +712,18 @@ export function withFirst(words, fn) {
   return words.flatMap((word, i) => (fn(word) ? [[0, i]] : []));
 }
 
+// SET STATEMENT name = value [, ...] FOR statement, of MariaDB and Percona Server, runs the statement after FOR with
+// the settings before it. The index of the first word of that statement; -1 when the words are no SET STATEMENT; null
+// when its FOR cannot be found for certain: a bracket comes before the first FOR (a value in brackets can hold a FOR
+// of its own, as in FOR UPDATE or SUBSTRING(a FROM 1 FOR 2)), that FOR follows VALUE (NEXT VALUE FOR and PREVIOUS VALUE
+// FOR name a sequence in a value), or no statement follows it.
+export function heldStart(words) {
+  if (words[0] !== 'set' || words[1] !== 'statement') return -1;
+  const at = words.indexOf('for');
+  if (at === -1 || at === words.length - 1 || words[at - 1] === 'value') return null;
+  return words.slice(0, at).some((word) => word === '(' || word === ')') ? null : at + 1;
+}
+
 // The indexes [i, i + 1] of each word of firsts that a word of seconds directly follows.
 export function pairsAt(words, firsts, seconds) {
   return words.flatMap((word, i) => (firsts.includes(word) && seconds.includes(words[i + 1]) ? [[i, i + 1]] : []));

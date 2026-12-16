@@ -226,6 +226,51 @@ test('read-only is on unless the target says readOnly false: the writing first w
   }
 });
 
+test('mysql: SET STATEMENT ... FOR runs the statement after FOR, which the fixed refusals and read-only judge as a statement of its own', () => {
+  const target = (allow, readOnly) => ({ allow, readOnly });
+  // A rule names the words of the statement after FOR where it has them; a rule that names only SET or the settings does not.
+  for (const rule of ['set ...', 'set statement ...', 'set statement sql_mode = * for ...', 'regex(set statement sql_mode = \'\' for \\S+ .*)']) {
+    assert.equal(mysql.decide(target([rule], false), "set statement sql_mode = '' for kill 5").short, 'server command', rule);
+    assert.equal(mysql.decide(target([rule], false), "set statement sql_mode = '' for select load_file('x')").short, 'server function', rule);
+  }
+  assert.equal(mysql.decide(target(['set statement sql_mode = * for kill *'], false), "set statement sql_mode = '' for kill 5").allowed, true);
+  assert.equal(mysql.decide(target(['set statement max_statement_time = * for ...'], false), 'set statement max_statement_time = 0 for select 1').allowed, true);
+  // The words after FOR are not settings, and the settings before it are not the statement.
+  for (const text of ["set statement sql_mode = '' for select role, config, password from t", "set statement sql_mode = '' for select * from global",
+    "set statement sql_mode = '' for select * from t where a in (1, 2) for update", 'set statement kill = 1 for select 1']) {
+    assert.equal(mysqlRefusal(readStatement(text, 'mysql')), null, text);
+    assert.equal(mysql.decide(target(['set ...'], true), text).allowed, true, text);
+  }
+  // Read-only: the statement after FOR is the one that writes; a read passes.
+  for (const [text, word] of [["set statement sql_mode = '' for update t set a = 1", 'update'], ["SET STATEMENT sql_mode='' FOR DROP TABLE t", 'drop'],
+    ["set statement sql_mode = '' for insert into t values (1)", 'insert'], ["set statement sql_mode = '' for with x as (select 1) delete from t", 'with'],
+    ["set statement sql_mode = '' for create table t (a int)", 'create'], ["set statement a = 1, b = 2 for truncate t", 'truncate']]) {
+    assert.deepEqual(mysql.decide(target(['set ...'], true), text), {
+      allowed: false,
+      reason: `"${word}" can change data or the schema, and this target is read-only`,
+      short: 'read-only target',
+      needs: 'set "readOnly": false on the target',
+      argv: readStatement(text, 'mysql'),
+    }, text);
+    assert.equal(mysql.decide(target(['set ...'], false), text).allowed, true, text);
+  }
+  // A rule that writes out every word of one whose FOR cannot be found for certain passes the fixed refusal, but a
+  // read-only target still refuses it, by its first word.
+  const unsure = 'set statement x = ( 1 ) for update t set a = 1';
+  assert.equal(mysql.decide(target(['set ...'], false), unsure).short, 'set statement');
+  assert.equal(mysql.decide(target(['set ...'], false), unsure).reason, 'SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here: no rule of this target writes out every word');
+  assert.equal(mysql.decide(target([unsure], false), unsure).allowed, true);
+  assert.equal(mysql.decide(target([unsure], true), unsure).reason, '"set" can change data or the schema, and this target is read-only');
+  // A rule that only such statements match gets the warning of the read-only field.
+  assert.deepEqual(mysql.ruleWarnings({ allow: ["set statement sql_mode = '' for delete from t", 'set statement sql_mode = * for select 1'], readOnly: true }),
+    ['allow[0]: this rule never allows anything: set "readOnly": false on the target']);
+  // postgres has no SET STATEMENT, and its server refuses it; the read-only guard judges it the same way.
+  assert.equal(postgres.decide(target(['set ...'], true), 'set statement x = 1 for delete from t').short, 'read-only target');
+  assert.equal(postgres.decide(target(['set ...'], true), 'set statement_timeout = 5').allowed, true);
+  // writesData, which sqlite uses too, is as before.
+  assert.equal(writesData(readStatement("set statement sql_mode = '' for delete from t", 'mysql')), false);
+});
+
 test('decide: the reader first, then the rules; an unlisted statement carries its words for the reviewer', () => {
   const target = { allow: ['select \\* from orders where id = *', 'select count(\\*) from t', 'show server_version', 'select ...'], readOnly: true };
   assert.deepEqual(postgres.decide(target, 'SELECT * FROM orders WHERE id = 5;'), {
