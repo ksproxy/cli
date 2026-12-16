@@ -273,10 +273,8 @@ test('the client is called with fixed options, the statement as one argument and
   assert.equal(mysqlInvocation({ ...target, readOnly: false }, 's', { password: 'pw' }).fixedArgs.at(-1), '--init-command=SET SESSION sql_select_limit=1000');
 });
 
-test('the menu, the opening line, the secrets, open, the record and the notes', async () => {
+test('the opening line, the secrets, open, the record and the notes', async () => {
   const target = onePg({ description: 'shop db', allow: ['select ...'] });
-  assert.equal(postgres.hint(target), 'agent_ro@db.internal:5432/shop - shop db');
-  assert.equal(postgres.hint({ ...target, description: '' }), 'agent_ro@db.internal:5432/shop');
   assert.equal(postgres.openingMessage(target), 'agent_ro@db.internal:5432/shop, read-only, TLS prefer');
   assert.equal(postgres.openingMessage(onePg({ tls: 'verify' })), 'agent_ro@db.internal:5432/shop, read-only, TLS verify');
   assert.equal(postgres.openingMessage(onePg({ caFile: '/ca/db.pem' })), 'agent_ro@db.internal:5432/shop, read-only, TLS verify with caFile');

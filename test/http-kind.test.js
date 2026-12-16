@@ -233,12 +233,10 @@ test('decide: the rules, a body that needs +body, and a body that is never sent 
   assert.deepEqual(httpKind.decide({ allow: 'any' }, { method: 'DELETE', path: '/x', body: {} }).rule, 'any');
 });
 
-test('the target in the menu, the opening line, the session record, the secrets and the notes', () => {
+test('the opening line, the session record, the secrets and the notes', () => {
   const target = (auth, extra = {}) => ({
     kind: 'http', name: 'g', baseUrl: 'https://grafana.example.com:8443/base/', auth, description: 'dash', allow: ['GET /x'], ...extra,
   });
-  assert.equal(httpKind.hint(target(null)), 'grafana.example.com:8443 - dash');
-  assert.equal(httpKind.hint(target(null, { description: '' })), 'grafana.example.com:8443');
   assert.equal(httpKind.openingMessage(target(null)), 'https://grafana.example.com:8443/base/, no auth');
   assert.equal(httpKind.openingMessage(target({ bearerEnv: 'T' })), 'https://grafana.example.com:8443/base/, bearer token from T');
   assert.equal(httpKind.openingMessage(target({ basicUserEnv: 'U', basicPasswordEnv: 'P' })), 'https://grafana.example.com:8443/base/, basic auth from U and P');

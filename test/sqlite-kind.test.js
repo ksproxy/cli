@@ -769,7 +769,7 @@ test('probe: select 1 on this machine or on the server; anything but exit code 0
   assert.equal(sqlite.backMessage, 'select 1 answers again');
 });
 
-test('the session: record, hint, opening line, rule warnings, the tool and the agent notes', () => {
+test('the session: record, opening line, rule warnings, the tool and the agent notes', () => {
   const target = one();
   const w = sqliteWorld();
   const secretFiles = [path.join(w.base, 'kube.yaml')];
@@ -789,8 +789,6 @@ test('the session: record, hint, opening line, rule warnings, the tool and the a
   assert.deepEqual(sqlite.record(remote, { env: w.env, secretFiles, reviewed: true }), {
     ...bare, onServer: true, state: 'up', review: true,
   });
-  assert.equal(sqlite.hint(target), '/srv/shop/shop.db - shop data');
-  assert.equal(sqlite.hint({ ...target, description: '' }), '/srv/shop/shop.db');
   assert.equal(sqlite.openingMessage(target), '/srv/shop/shop.db, read-only');
   assert.equal(sqlite.openingMessage(one({ readOnly: false })), '/srv/shop/shop.db, read-write');
   assert.deepEqual(sqlite.ruleWarnings(one({ allow: ['select * from t', 'select 1'] })), [

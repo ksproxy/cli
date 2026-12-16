@@ -8,7 +8,7 @@ const OPTIONAL_NAMES = ['flag'];
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const RESERVED_FLAGS = ['all', 'verbose', 'help', 'version'];
 const MAX_LABEL = 4;
-const FUNCTIONS = ['decide', 'agentSection', 'validate', 'hint', 'openingMessage', 'open', 'record', 'downMessage'];
+const FUNCTIONS = ['decide', 'agentSection', 'validate', 'openingMessage', 'open', 'record', 'downMessage'];
 const OPTIONAL_FUNCTIONS = [
   'wordsNotForReview', 'notForReview', 'reviewServerCheck', 'scrubDirs', 'scrubText', 'forCheck', 'checkExtra', 'secretFiles',
   'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ruleWarnings', 'hiddenForms',
@@ -30,7 +30,7 @@ const identifiers = (kind) => [kind.key, kind.label, kind.tool.name];
 const ONE_LINE = /^[^\n]+$/;
 
 // Throws an assertion error when the kind breaks the contract; list is every kind in the list, the kind included.
-// entries are entries of the kind that validate takes, for the checks of the hint: the sample by default. A kind may
+// entries are entries of the kind that validate takes, for the check of validate: the sample by default. A kind may
 // have an empty sample (ksproxy init writes nothing for it, as for sqlite); its test then gives the entries.
 export function checkKind(kind, list, entries = kind.sample) {
   const at = (what) => `${kind.key}: ${what}`;
@@ -117,8 +117,4 @@ export function checkKind(kind, list, entries = kind.sample) {
   assert.ok(Array.isArray(entries) && entries.length > 0, at('entries to validate: the sample, or the entries the test gives'));
   const inventory = validateInventory({ [kind.key]: structuredClone(entries) });
   assert.deepEqual(inventory[kind.key].map((t) => t.kind), entries.map(() => kind.key), at('validate sets kind'));
-  const [target] = inventory[kind.key];
-  assert.equal(typeof kind.hint(target), 'string', at('hint'));
-  assert.ok(kind.hint({ ...target, description: '' }).length > 0, at('hint without a description'));
-  assert.ok(kind.hint(target).endsWith(target.description), at('hint ends with the description'));
 }

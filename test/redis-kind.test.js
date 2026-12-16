@@ -345,12 +345,10 @@ test('decide: the rules of every form, the words given to the reviewer, and the 
   assert.equal(redisKind.decide({ allow: 'any' }, 'DEL x').rule, 'any');
 });
 
-test('the target in the menu, the opening line, the secrets, the session record and the notes', () => {
+test('the opening line, the secrets, the session record and the notes', () => {
   const target = (extra = {}) => ({
     kind: 'redis', name: 'c', host: 'cache.internal', port: 6379, tls: false, db: 0, userEnv: null, passwordEnv: null, description: 'sessions', allow: ['GET *'], ...extra,
   });
-  assert.equal(redisKind.hint(target()), 'cache.internal:6379 - sessions');
-  assert.equal(redisKind.hint(target({ description: '' })), 'cache.internal:6379');
   assert.equal(redisKind.openingMessage(target()), 'cache.internal:6379, no password');
   assert.equal(redisKind.openingMessage(target({ tls: true, db: 3, passwordEnv: 'P' })), 'cache.internal:6379 over TLS, database 3, password from P');
   assert.equal(redisKind.openingMessage(target({ userEnv: 'U', passwordEnv: 'P' })), 'cache.internal:6379, user from U and password from P');

@@ -402,9 +402,6 @@ export default {
       allow: ['systemctl status *', 'journalctl -u myapp ...', 'df -h'],
     },
   ],
-  hint(target) {
-    return target.description ? `${target.host} — ${target.description}` : target.host;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, SSH_KEYS, where);
     checkHost(entry.host, `${where}: host`);

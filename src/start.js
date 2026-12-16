@@ -32,7 +32,7 @@ import {
 import { startReviewServer } from './review.js';
 import { secretSources } from './secret-sources.js';
 import { checkbox } from './select.js';
-import { makeStartTable } from './start-table.js';
+import { makeStartTable, shownDescription } from './start-table.js';
 import {
   clearSession, liveSession, processStartTime, writeSession,
 } from './session.js';
@@ -171,7 +171,8 @@ export async function chooseTargets(inventory, options, proc, pick) {
   const selection = NOTHING().selection;
   for (const kind of chosenKinds) {
     const targets = inventory[kind.key];
-    const choices = targets.map((t) => ({ label: t.name, hint: kind.hint(t) }));
+    // Beside the name only the description, as the table shows it: never a host, port, user or database.
+    const choices = targets.map((t) => ({ label: t.name, hint: shownDescription(t.description) }));
     const picked = await pick({ title: `Which ${kind.key} targets?`, items: choices });
     if (picked === null) return NOTHING();
     selection[kind.key] = picked.map((i) => targets[i]);

@@ -4383,7 +4383,7 @@ flowchart TD
 
 The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
-The kind also holds `sample` (the entry written by `ksproxy init`), `hint` (the text beside the name in the menu: the host, then a dash and the description when there is one), `validate` (the checks of one ssh entry, below, with the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
+The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
 ```mermaid
 flowchart TD
@@ -4885,7 +4885,7 @@ The text of a check that did not run reads `init did not run the check command; 
 
 The Kubernetes kind as a plain object: key `kubernetes`, flag `kube`, log label `kube`, word `kube`, noun `cluster`, count noun `cluster(s)`, and the tool `kubectl` with the argument names `cluster` and `args` (an array) and its definition. The mechanics are in `src/kinds/kubernetes/cluster.js`.
 
-The kind also holds `sample`, `hint` (the kubeconfig path, then a dash and the description) and `validate` (the checks of one cluster entry, below). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets. For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
+The kind also holds `sample` and `validate` (the checks of one cluster entry, below). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets. For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
 
 ```mermaid
 flowchart TD
@@ -5112,7 +5112,7 @@ flowchart TD
 
 The local kind as a plain object: key `local`, flag `local`, log label `loc`, word `local`, noun `local target`, count noun `folder(s)`, and the tool `local_exec` with the argument names `target` and `command` and its definition. The mechanics are in `src/kinds/local/folder.js`.
 
-The kind also holds `sample`, `hint` (the folder, then a dash and the description), `validate` (the checks of one local entry, below) and `ruleWarnings`; `entryParts`, `checkProtect`, `checkPaths`, `checkPrograms` and `checkRegexRules` are private to this file. For a call it holds `decide` (the function `decideLocal`, with `usableRule`, `ruleProblem`, `unlisted`, `regexProgram` and `regexProblem`), `reviewServerCheck`, `command`, `state`, `scrubDirs` and `forCheck`, and for a session `openingMessage`, `open` (with `named`), `record`, `downMessage` and `backMessage`, each drawn below. What the `programs` and `paths` lists add to a call is in `src/kinds/local/scope.js`, and the `paths` check itself in `src/kinds/local/folder.js`.
+The kind also holds `sample`, `validate` (the checks of one local entry, below) and `ruleWarnings`; `entryParts`, `checkProtect`, `checkPaths`, `checkPrograms` and `checkRegexRules` are private to this file. For a call it holds `decide` (the function `decideLocal`, with `usableRule`, `ruleProblem`, `unlisted`, `regexProgram` and `regexProblem`), `reviewServerCheck`, `command`, `state`, `scrubDirs` and `forCheck`, and for a session `openingMessage`, `open` (with `named`), `record`, `downMessage` and `backMessage`, each drawn below. What the `programs` and `paths` lists add to a call is in `src/kinds/local/scope.js`, and the `paths` check itself in `src/kinds/local/folder.js`.
 
 ```mermaid
 flowchart TD
@@ -7231,7 +7231,7 @@ flowchart TD
     D5 -->|"no, refused with a body"| D7["OK: the refusal with argv and notReviewed: a request with a body is not sent to the reviewer, who cannot see the body"]
 ```
 
-### The session: secrets, openingMessage, open, record and hint
+### The session: secrets, openingMessage, open and record
 
 ```mermaid
 flowchart TD
@@ -7241,9 +7241,6 @@ flowchart TD
     P2 -->|"yes"| P3["FAIL: VAR holds a character that is not allowed, the target is skipped"]
     P2 -->|"no"| P4["OK: nothing to hold open"]
     R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>baseUrl, auth with the variable names only, state up, review true when reviewed"]
-    H1["hint"] --> H2{"a description?"}
-    H2 -->|"yes"| H3["the host of the base URL, a dash and the description"]
-    H2 -->|"no"| H4["the host of the base URL"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
     W1["ruleWarnings of a target, for start and check"] --> W2["httpRuleWarnings of the target, see the http-block section, then plainHttpWarnings of baseUrl at the field baseUrl, in the src/checks.js section"]
 ```
@@ -9888,7 +9885,7 @@ flowchart TD
     C14 -->|"yes"| C15["NOTHING: OK, an empty selection of every kind"]
     C14 -->|"no"| C16["next chosen kind"]
     C12 -->|"one, chosen without asking"| C16
-    C16 --> C17["picker: Which KEY targets? Each item is the name with the hint of the kind:<br/>the host, kubeconfig or folder, then a dash and the description when there is one"]
+    C16 --> C17["picker: Which KEY targets? Each item is the name with shownDescription of its description as the hint:<br/>cleaned by sanitizeForTerminal and cut to 40 places, as in the table, nothing when there is none.<br/>Never a host, port, user, database, path or command"]
     C17 --> C18{"cancelled?"}
     C18 -->|"yes"| C15
     C18 -->|"no"| C19{"more kinds?"}
@@ -10430,7 +10427,7 @@ flowchart TD
 
 ## src/start-table.js
 
-The table of the opening part of `ksproxy start` in the default format: a header, one row for each line of a target while the targets open, and a summary. Every text goes through `logFields` of `src/audit.js`, so it is cleaned as a log line is; a row is cut and coloured by `render` of `src/log-format.js`, the name column by `fitName`. `makeStartTable` gives `header`, `row`, `said`, `finish`, `close` and `running`. The helpers are private: `placesIn` and `padPlaces` count and pad by places on a terminal (`placesOf`: a wide sign counts 2), `cutPlaces` cuts a text to some places with an ellipsis, `nameOf` gives PROJECT/TARGET with several projects, `descriptionOf` the cleaned description cut to 40 places, `widthsOf` the widths of the columns, `piecesOf` the pieces of one line, and `summaryText` the summary.
+The table of the opening part of `ksproxy start` in the default format: a header, one row for each line of a target while the targets open, and a summary. Every text goes through `logFields` of `src/audit.js`, so it is cleaned as a log line is; a row is cut and coloured by `render` of `src/log-format.js`, the name column by `fitName`. `makeStartTable` gives `header`, `row`, `said`, `finish`, `close` and `running`. `shownDescription` gives a description as the table shows it, cleaned and cut to 40 places, `''` without one; the picker of `chooseTargets` in `src/start.js` shows the same text beside the name of a target. The helpers are private: `placesIn` and `padPlaces` count and pad by places on a terminal (`placesOf`: a wide sign counts 2), `cutPlaces` cuts a text to some places with an ellipsis, `nameOf` gives PROJECT/TARGET with several projects, `descriptionOf` the shown description of a target or a line, `widthsOf` the widths of the columns, `piecesOf` the pieces of one line, and `summaryText` the summary.
 
 ```mermaid
 flowchart TD
@@ -12603,7 +12600,7 @@ A regex rule allows a word that starts with `-` when the pattern writes it whole
 
 `matchNamed` and the helpers it needs live in `src/allowlist.js`: see its diagrams there. A flag inside a group that the match may skip, such as `( --json)?`, is not written whole but is named when the match used the group, so `regex(stats( --json)?)` allows `stats --json`. A flag that the pattern writes whole passes wherever it stands, as on main: `regex(r -x \S+|r \S+ -y)` allows `r -x -y`. A flag that only `.*` or `\S+` matched and that the pattern writes nowhere is refused, and so is a flag that touches an open part of the pattern, as in `regex(r -x.*)`: it is neither written whole nor named, since `matchNamed` names only a word that stands alone. A word rule needs no text test: `*` and `...` never take a flag. A pattern with a lookaround, `\b`, `\B`, a backreference or a group whose flags turn on `m` names nothing, so it allows only the flags it writes whole. A flag may be written with its regex characters escaped: `regex(run --tag=v1\.2)` allows `run --tag=v1.2`.
 
-### The session: secrets, reapStale, openingMessage, open, record, forCheck and hint
+### The session: secrets, reapStale, openingMessage, open, record and forCheck
 
 ```mermaid
 flowchart TD
@@ -12621,9 +12618,6 @@ flowchart TD
     C1["forCheck"] --> C2{"resolveProgram gives an error?"}
     C2 -->|"yes"| C3["refusal: the error"]
     C2 -->|"no"| C4["the target with the resolved program"]
-    H1["hint"] --> H2{"a description?"}
-    H2 -->|"yes"| H3["the program, a dash and the description"]
-    H2 -->|"no"| H4["the program"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
 ```
 
@@ -12829,7 +12823,6 @@ flowchart TD
     O2 -->|"yes"| O3["FAIL: VAR holds a character that is not allowed, the target is skipped"]
     O2 -->|"no"| O4["OK: nothing to hold open"]
     R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>baseUrl, auth with the variable names only, state up, review true when reviewed"]
-    H1["hint"] --> H2["the host of the base URL, and a dash and the description when there is one"]
     U1["tunnelTo of a target"] --> U2["urlAddress of baseUrl, in the engine section: host and port, 80 or 443 when none is written"]
     C1["tunnelChecksCertificate of a target"] --> C2{"baseUrl is https?"}
     C2 -->|"yes"| C3["true: the certificate is always checked, against the real host"]
@@ -13664,7 +13657,6 @@ flowchart TD
     T1["tunnelTo of target"] --> T2["host:port of the target, an IPv6 host in brackets. The kind takes the stream, so it has no tunnelListener"]
     T3["tunnelChecksCertificate of target"] --> T4["true exactly when tls is on: the certificate is then always checked against the real host, with the system authorities"]
     K12["record"] --> K13["kind, name, description, allow, block only when it is not empty, host, port, tls, db, the two variable names, state up, review when reviewed"]
-    K14["hint"] --> K15["host:port, then the description"]
     K16["agentSection"] --> K17["the heading with the target name and, only when there is a description, a dash and the description, the tool and an example, the allowed commands, one line of the blocked commands only when the block list is not empty (describeBlock), how rules and the case of a to z work unless allow is any,<br/>the word characters and the space characters no word rule can write, the closed commands, as refused unless a rule names the word or, for any, as refused,<br/>the commands never allowed because they send no single reply, how a reply is shown, REVIEWED when reviewed. Never the host"]
 ```
 
@@ -13921,13 +13913,10 @@ flowchart TD
     Q2 -->|"no"| Q4["looksLikePath of the word, or of the text after its first equals sign"]
 ```
 
-### The session: hint, openingMessage, secretFiles, open, record, forCheck and the messages
+### The session: openingMessage, secretFiles, open, record, forCheck and the messages
 
 ```mermaid
 flowchart TD
-    H1["hint"] --> H2{"a description?"}
-    H2 -->|"yes"| H3["the bootstrap, a dash and the description"]
-    H2 -->|"no"| H4["the bootstrap"]
     O1["openingMessage"] --> O2["the bootstrap, then no client configuration or with a client configuration file, then writes on or off. The path is never shown"]
     S1["secretFiles of the inventory entries"] --> S2["the clientConfig of each entry that has one, so local targets refuse a folder that holds it"]
     P1["open of the target with the env of start"] --> P2["locate"]
@@ -14418,7 +14407,7 @@ A rule that starts with `regex(` has no endings: `regex(aggregate .*) +key:$out`
 | --- |
 | `/` `\` `.` `"` `$` `*` `<` `>` `:` `\|` `?`, a space, a control character |
 
-### The session: secrets, openingMessage, open with uriProblem, record and hint
+### The session: secrets, openingMessage, open with uriProblem and record
 
 ```mermaid
 flowchart TD
@@ -14434,9 +14423,6 @@ flowchart TD
     O3 -->|"yes"| E2["FAIL: the error, for example program mongosh was not found on PATH"]
     O3 -->|"no"| O4["OK: the absolute program as an extra"]
     R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, database, uriEnv, writes, joins, program, state up, review true when reviewed"]
-    H1["hint"] --> H2{"a description?"}
-    H2 -->|"yes"| H3["database NAME, a dash and the description"]
-    H2 -->|"no"| H4["database NAME"]
     D1["downMessage and backMessage"] --> D2["the call service is not answering, the call service is back"]
 ```
 
@@ -15175,7 +15161,7 @@ flowchart TD
 
 None of these refusals has `unmatched`, so no reviewer gets past them. A rule passes an item of the fixed list only by naming every word that it tests; read-only is the field `readOnly`, which no rule opens. The read-only transaction of the database is the second layer.
 
-### The session: secrets, secretFiles, ruleWarnings, openingMessage, tlsText, bundleOf, record, learnedOf, hint and address
+### The session: secrets, secretFiles, ruleWarnings, openingMessage, tlsText, bundleOf, record, learnedOf and address
 
 ```mermaid
 flowchart TD
@@ -15195,9 +15181,6 @@ flowchart TD
     L1["learnedOf of the opened"] --> L2{"open learned a family?"}
     L2 -->|"yes"| L3["the family, which every call and the doctor check need"]
     L2 -->|"no"| L4["nothing"]
-    H1["hint"] --> H2{"a description?"}
-    H2 -->|"yes"| H3["address, a dash and the description"]
-    H2 -->|"no"| H4["address"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
 ```
 
@@ -15776,7 +15759,7 @@ flowchart TD
 
 `select 1` fails on a missing file of a read-only target and on a file that is not a database, so the check proves that `sqlite3` can read the file. There is no secret, so a detail hides nothing; it is cleaned by `shown` of `src/kinds/engines/doctor.js`.
 
-### The session: record, forCheck, hint, openingMessage, ruleWarnings, the tool and agentSection
+### The session: record, forCheck, openingMessage, ruleWarnings, the tool and agentSection
 
 ```mermaid
 flowchart TD
@@ -15786,9 +15769,6 @@ flowchart TD
     C2 -->|"no"| C4{"secretFilesProblem is set?"}
     C4 -->|"yes"| C5["refusal: the problem, cannot read FILE to protect the files it names"]
     C4 -->|"no"| C6["the target with protected: sessionProtected of the secretFiles and env, the list of record"]
-    H1["hint"] --> H2{"a description?"}
-    H2 -->|"yes"| H3["the file, a dash and the description"]
-    H2 -->|"no"| H4["the file"]
     O1["openingMessage"] --> O2["the file, then read-only, or read-write when readOnly is false. start adds the route"]
     W1["ruleWarnings"] --> W2["sqlRuleWarnings of the allow list with the sqlite dialect, then statementFieldWarnings with sqliteFindings and writeWord, then blockRuleWarnings of sql-service"]
     T1["tool: sqlite_query, nameKey target, detailKey query, a string"] --> T2["toolBullet: run one allowlisted SQL statement on a SQLite target, and the cutHint of postgres and mysql"]
@@ -16557,8 +16537,6 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    H1["hint"] --> H2["serverText: commandText of the command, the base name of the program then its words, clipped to 80, or the host of the url"]
-    H2 --> H3["then a dash and the description when there is one"]
     O1["openingMessage"] --> O2{"url?"}
     O2 -->|"yes"| O3["its origin and path, never the query, then loginText: no login, token from TOKENENV, basic auth from USERENV and TOKENENV, browser login"]
     O2 -->|"no"| O4["commandText clipped to 120, then N variables"]

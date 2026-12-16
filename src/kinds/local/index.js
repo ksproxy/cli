@@ -305,9 +305,6 @@ export default {
       allow: ['git status', 'git log --oneline -n * ...', 'terraform plan', 'ls -l ...'],
     },
   ],
-  hint(target) {
-    return target.description ? `${target.cwd} — ${target.description}` : target.cwd;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, LOCAL_KEYS, where);
     const cwd = path.resolve(absolutePath(entry.cwd, `${where}: cwd`));

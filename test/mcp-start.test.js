@@ -440,7 +440,7 @@ test('several projects: the picker offers mcp targets, and each project reaches 
   registerRun(run);
   await waitFor(() => ['shop', 'ops'].every((p) => proc.stdout.text.includes(`[${p}] Leave this running`)), 20000, 'both sessions');
   assert.deepEqual(asked.map(([title]) => title), ['[shop] Which mcp targets?', '[ops] Which mcp targets?']);
-  assert.equal(asked[0][1][0], `jira ${shownCommand(servers.shop, 80)} - shop`);
+  assert.deepEqual(asked.map(([, items]) => items), [['jira shop'], ['jira ops']]);
   for (const project of ['shop', 'ops']) {
     const answer = await callTool('mcp_call', { target: 'jira', tool: 'get_issue', arguments: { issue_key: `${project}-1` } }, withProject(world.env, project));
     assert.equal(answer.text, `exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"${project}-1"}`);

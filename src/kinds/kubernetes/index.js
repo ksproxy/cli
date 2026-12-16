@@ -123,9 +123,6 @@ export default {
       tunnel: { ...entry.tunnel, localPort: nextFree(entry.tunnel.localPort, used) },
     }));
   },
-  hint(target) {
-    return target.description ? `${target.kubeconfig} — ${target.description}` : target.kubeconfig;
-  },
   validate(entry, where, { reviewers, seenPorts }) {
     checkKeys(entry, KUBE_KEYS, where);
     const kubeconfig = absolutePath(entry.kubeconfig, `${where}: kubeconfig`);

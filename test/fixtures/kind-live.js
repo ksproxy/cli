@@ -36,9 +36,6 @@ export const liveKind = (key) => ({
   countNoun: `${key} target(s)`,
   brokered: true,
   sample: [{ name: 'l1', description: `a ${key} target`, allow: ['ping'] }],
-  hint(target) {
-    return target.description ? `${key} - ${target.description}` : key;
-  },
   validate(entry, where) {
     checkKeys(entry, LIVE_KEYS, where);
     if (entry.tokenEnv !== undefined) checkSecretVariable(entry.tokenEnv, `${where}: tokenEnv`, 'the token');

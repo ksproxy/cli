@@ -26,9 +26,6 @@ export default {
   sample: [{
     name: 'v1', tokenEnv: 'VAULT_TEST_TOKEN', description: 'a test vault', allow: ['read *'],
   }],
-  hint(target) {
-    return target.description ? `vault - ${target.description}` : 'vault';
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, VAULT_KEYS, where);
     checkSecretVariable(entry.tokenEnv, `${where}: tokenEnv`, 'the token');

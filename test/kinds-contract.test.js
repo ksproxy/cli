@@ -13,7 +13,7 @@ const OPTIONAL = [
   'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ports', 'freeSample', 'listFields', 'count', 'sshMayAsk',
 ];
 
-// The entries of a kind whose sample is empty, for the checks of its hint.
+// The entries of a kind whose sample is empty, for the check of its validate.
 const ENTRIES = {
   sqlite: [{ name: 'shop', file: '/srv/shop/shop.db', description: 'shop data' }],
 };

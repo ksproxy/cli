@@ -13,9 +13,6 @@ export default {
   noun: 'echo target',
   countNoun: 'echo target(s)',
   sample: [{ name: 'say', description: 'prints the words it is given', allow: ['say *'] }],
-  hint(target) {
-    return target.description ? `echo - ${target.description}` : 'echo';
-  },
   validate(entry, where) {
     checkKeys(entry, ECHO_KEYS, where);
     return {

@@ -199,10 +199,6 @@ function engineAuth(target) {
 
 const commandText = (command) => [path.basename(command[0]), ...command.slice(1)].join(' ');
 
-function serverText(target) {
-  return target.url === undefined ? clip(commandText(target.command), 80) : new URL(target.url).host;
-}
-
 function loginText(target) {
   if (target.login === 'token') return `token from ${target.tokenEnv}`;
   if (target.login === 'basic') return `basic auth from ${target.userEnv} and ${target.tokenEnv}`;
@@ -571,9 +567,6 @@ export default {
     description: 'Jira of jira.example.com',
     allow: ['jira_get_issue', 'jira_search', { tool: 'jira_add_comment', arguments: { issue_key: 'regex(SHOP-[0-9]+)' } }],
   }],
-  hint(target) {
-    return target.description ? `${serverText(target)} - ${target.description}` : serverText(target);
-  },
   validate(entry, where) {
     checkKeys(entry, MCP_KEYS, where);
     if (entry.review !== undefined) throw new InventoryError(`${where}: review: is not supported for mcp targets in this version`);
