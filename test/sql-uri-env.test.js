@@ -486,6 +486,8 @@ test('certificateWayOut names the variable of the string, never its host', () =>
   const withCa = tlsFailure('certificate verify failed', { ...target, caFile: '/ca.pem' }).wayOut;
   assert.match(withCa, /"caFile" and the host in SHOP_DB_URI;/);
   for (const text of [failure.wayOut, bundled, withCa]) assert.ok(!text.includes(HOST), text);
+  // The string names the host also for a target with a portforward.
+  assert.equal(tlsFailure('certificate verify failed', target, null, 'shop-way').wayOut, failure.wayOut);
   // A target without a string names the field "host" and shows no host either.
   const plain = tlsFailure('certificate verify failed', { ...target, uriEnv: undefined }).wayOut;
   assert.match(plain, /and the "host" of this target;/);

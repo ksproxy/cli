@@ -619,8 +619,8 @@ const nothing = () => {};
 const oneLine = (text) => clip(text.trim().replace(/\s*\n\s*/g, '; '), REASON_MAX);
 
 // The tunnel of a service target: tunnelTo, the connector, and the listener for a kind with tunnelListener. Gives
-// { skipped } or { tunnel, hold, end }: the tunnel is { connect } or { host, port, hold }, whose streams never throw an
-// unhandled error; hold is the gate of the listener, nothing while control is down, or a gate that does nothing; end
+// { skipped } or { tunnel, hold, end }: the tunnel is { connect } or { host, port, hold }, the second with forward, the
+// name of the portforward entry of the target, when it uses one, for its texts; the streams never throw an unhandled error; hold is the gate of the listener, nothing while control is down, or a gate that does nothing; end
 // closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's
 // ssh is gone. A throw of the connector and the reason of each stream are seen by the trial while watch.seen is set.
 async function streamTunnel(kind, t, secrets, {
@@ -664,7 +664,8 @@ async function streamTunnel(kind, t, secrets, {
     return { skipped: `the loopback port could not be opened: ${err.message}` };
   }
   const hold = () => (control.down ? () => {} : listener.hold());
-  return { tunnel: Object.freeze({ host: listener.host, port: listener.port, hold }), hold, end: () => end(listener) };
+  const named = route.forward === undefined ? {} : { forward: route.forward };
+  return { tunnel: Object.freeze({ host: listener.host, port: listener.port, hold, ...named }), hold, end: () => end(listener) };
 }
 
 // The tunnel of a kind whose client runs on the last server of its route (tunnelRuns): { tunnel, hold, end }. The

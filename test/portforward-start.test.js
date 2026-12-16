@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { main } from '../src/cli.js';
 import { callTool } from '../src/tools.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
-  cleanupAll, launch, makeWorld, ready, stopWith, trackDir,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
@@ -82,5 +83,22 @@ test('two postgres targets through one ssh entry open through one shared connect
   } finally {
     assert.equal(await stopWith(run), 0);
   }
+  await noChildLeft(w.env[key('FAKE_SSH_PID_LOG')]);
+});
+
+test('a certificate that does not verify: the way out names the "to" of the portforward, not a "host" that the target does not have, at start and in doctor', async () => {
+  const w = await world({
+    portforward: [{ ...FORWARD, to: 'bad-cert.example.com:5433' }], postgres: [{ ...pg('billing-db'), tls: 'verify' }],
+  });
+  const WAY = 'the certificate was checked against the system\'s CAs and the host in "to" of portforward billing-pg; name the CA that signed it in "caFile"';
+  const run = launch(w, { pg: ['billing-db'] });
+  assert.equal(await run.done, 1);
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('pg', 'SKIPPED', 'billing-db', 'the server\'s TLS certificate did not verify'));
+  assert.ok(err.includes(WAY), err);
+  const proc = fakeProcess();
+  assert.equal(await main(['doctor', '--pg', 'billing-db'], w.env, { process: proc }), 1);
+  assert.ok(proc.stdout.text.includes(WAY), proc.stdout.text);
+  for (const text of [err, proc.stdout.text]) assert.ok(!text.includes('bad-cert'), text);
   await noChildLeft(w.env[key('FAKE_SSH_PID_LOG')]);
 });

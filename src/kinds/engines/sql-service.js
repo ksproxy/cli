@@ -129,29 +129,35 @@ function bundleOf(target, bundle) {
   return target.tls === 'verify' && target.caFile === null && typeof bundle === 'string' ? bundle : null;
 }
 
-// The host a certificate was checked against, in a way out: never its name, since no host is shown; the field "host"
-// for a target of its own, or for a host from a connection string the name of the variable.
-const checkedHost = (target) => (target.uriEnv === undefined ? 'the "host" of this target' : `the host in ${target.uriEnv}`);
+// The host a certificate was checked against, in a way out: never its name, since no host is shown; for a host from a
+// connection string the name of the variable, for one from a portforward entry (forward, its name) the "to" of that
+// entry, else the field "host" of the target.
+function checkedHost(target, forward) {
+  if (target.uriEnv !== undefined) return `the host in ${target.uriEnv}`;
+  return forward === undefined ? 'the "host" of this target' : `the host in "to" of portforward ${forward}`;
+}
 
 // The way out of a certificate that did not verify, by what it was checked against: the CA in caFile, the bundle of
 // the extra CAs, or the system's CAs.
-function certificateWayOut(target, caBundle) {
+function certificateWayOut(target, caBundle, forward) {
+  const host = checkedHost(target, forward);
   if (target.caFile !== null) {
-    return `the certificate was checked against the CA in "caFile" and ${checkedHost(target)}; check that "caFile" names the CA that signed it, and that the certificate names this host`;
+    return `the certificate was checked against the CA in "caFile" and ${host}; check that "caFile" names the CA that signed it, and that the certificate names this host`;
   }
   if (caBundle !== null) {
-    return `the certificate was checked against the CAs that Node trusts, the extra CAs and ${checkedHost(target)}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+    return `the certificate was checked against the CAs that Node trusts, the extra CAs and ${host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
   }
-  return `the certificate was checked against the system's CAs and ${checkedHost(target)}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+  return `the certificate was checked against the system's CAs and ${host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
 }
 
 // Why a failed TLS check skips the target, from the client's standard error: { error, wayOut }, or null when the
 // failure is not about TLS. error is the short reason of the SKIPPED line; wayOut names the fields that fix it, and
-// the extra CAs when the client got their bundle, caBundle. A text
+// the extra CAs when the client got their bundle, caBundle; forward is the name of the portforward entry of the target,
+// which the tunnel carries, or not given. A text
 // that names a certificate counts only for verify: with require nothing checks one, so such a text (a client
 // certificate the server asks for, for example) is not a TLS failure. The word is looked for only after the names of the
 // target that hold the word and are longer than it (host, user, database) were taken out of the text, so that a host such as certificate-db.internal is not one.
-export function tlsFailure(text, target, caBundle = null) {
+export function tlsFailure(text, target, caBundle = null, forward = undefined) {
   if (OLD_LIBPQ.test(text)) {
     return { error: 'this psql cannot use the system\'s CAs', wayOut: 'using the system\'s CAs needs libpq 16 or later; name the CA that signed the server\'s certificate in "caFile"' };
   }
@@ -159,7 +165,7 @@ export function tlsFailure(text, target, caBundle = null) {
     return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS; set "tls" to "prefer" to connect without it` };
   }
   if (target.tls !== 'verify' || !BAD_CERT.test(withoutNames(text, target))) return null;
-  return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle) };
+  return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle, forward) };
 }
 
 // Whether a run of the client failed because a connection pooler refused the startup options (PGOPTIONS):
@@ -203,7 +209,7 @@ async function askServer(spec, target, program, {
   }
   if (result.timedOut) return { failure: null, server: undefined, learned };
   if (result.exitCode === 0) return { failure: null, server: spec.serverOf((result.stdout.split('\n')[1] ?? '').trim()), learned };
-  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle), server: undefined, learned };
+  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, tunnel?.forward), server: undefined, learned };
 }
 
 // What open learned about the client and the server and every call needs: the mysql family and the server, when known.
@@ -585,7 +591,7 @@ export function sqlServiceKind(spec) {
       const startupOptions = opened.startupOptions !== false;
       const first = await check(startupOptions);
       const result = startupOptions && startupRefused(spec, first) ? await check(false) : first;
-      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle);
+      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, opened.tunnel?.forward);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
       const verdict = clientVerdict(result, {
         name: spec.word, describe: () => 'select 1 answered', hidden: hiddenOf(secrets, spec.printedForms(secrets[target.passwordEnv])), signal,
