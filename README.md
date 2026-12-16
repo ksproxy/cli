@@ -25,8 +25,8 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 
 ## New in 0.17.0
 
-- **A table at start.** `ksproxy start` shows each target with its kind, status, description and rules, and no host or address ([example](https://ksproxy.github.io/cli/#log)).
-- **One screen for your projects.** `ksproxy --interactive` shows every project, its targets and the log, and starts, stops and reconnects them ([interactive screen](docs/INTERACTIVE.md)).
+- **A table at start.** `ksproxy start` shows each target with its kind, status, description and rules, with no column for the host or address ([example](https://ksproxy.github.io/cli/#log)).
+- **One screen for your projects.** `ksproxy --interactive` shows every project, its targets and the log, starts and stops the projects, and reconnects their targets ([interactive screen](docs/INTERACTIVE.md)).
 - **Port forwards.** Write a route through an ssh server or a Kubernetes cluster once, in `portforwards`, and let several targets use it ([port forwards](docs/TUNNELS.md#the-portforwards-section)).
 - **Ports for yourself.** A port forward with a `localPort` gives your own programs `127.0.0.1:PORT`, with `ksproxy start --portforward` or alone with `ksproxy portforward` ([a port for yourself](docs/TUNNELS.md#a-port-for-yourself-localport)).
 - **Connection strings from a variable.** `uriEnv` on `postgres`, `mysql` and `redis`, and `userEnv` on `postgres` and `mysql`, so the inventory holds no login ([which field takes a variable](docs/SECRETS.md#which-field-takes-a-variable)).
