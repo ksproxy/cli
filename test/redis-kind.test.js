@@ -195,6 +195,8 @@ test('a redis entry is validated into a target, and every mistake is an inventor
   fails({ passwordEnv: 'KSPROXY_X' }, 'redis "c": passwordEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
   fails({ userEnv: 'HOME', passwordEnv: 'P' }, 'redis "c": userEnv: HOME is a variable the session needs; name a variable that must hold only the user name');
   fails({ userEnv: 'U' }, 'redis "c": userEnv: needs passwordEnv as well');
+  // redis takes any name in userEnv, as before: the guard against a swapped variable is only on postgres and mysql.
+  assert.equal(one({ userEnv: 'REDIS_PASSWORD_USER', passwordEnv: 'P' }).userEnv, 'REDIS_PASSWORD_USER');
   fails({ allow: 5 }, 'redis "c": allow: must be "any" or an array of rule strings');
   fails({ allow: ['GET ... x'] }, 'redis "c": allow[0]: "..." is only allowed as the last token: GET ... x');
   fails({ allow: ['GET regex(x)'] }, 'redis "c": allow[0]: regex(...) must be the whole rule');

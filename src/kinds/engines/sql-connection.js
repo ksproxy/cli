@@ -1,7 +1,7 @@
 import { InventoryError, checkInteger, checkSecretVariable } from '../../checks.js';
 import {
-  MYSQL_STRINGS, POSTGRES_STRINGS, STRING_TEXTS, channelBinding, describe, hiddenParts, isCaFileOption, isTlsOption,
-  readConnectionString, tlsAsked,
+  MYSQL_STRINGS, POSTGRES_STRINGS, STRING_TEXTS, channelBinding, describe, gssRequired, hiddenParts, isCaFileOption, isTlsOption,
+  readConnectionString, requireAuth, tlsAsked,
   unusedNote, unusedOptions,
 } from './connection-string.js';
 import { checkDbHost, checkDbName } from './sql-service.js';
@@ -23,17 +23,21 @@ const STAND_IN_USER = 'user';
 // string-target.js); the target gets null there at once.
 const STAND_IN_DATABASE = 'database';
 
-// What each kind reads in a string: its schemes and drivers, its default port, whether it keeps channel_binding, and
-// whether the host localhost means the local socket file: the mysql client then uses the socket and drops the port, and
-// a string never names a socket. The ports are those of the kinds (defaultPort of their spec); connectionOf is called
-// with a target alone.
+// What each kind reads in a string: its schemes and drivers, its default port, whether it reads the login options of
+// libpq (channel_binding, require_auth and gssencmode), and whether the host localhost means the local socket file:
+// the mysql client then uses the socket and drops the port, and a string never names a socket; through a tunnel the
+// client gets the loopback address of the tunnel over TCP, and localhost is then the host of the route. The ports are
+// those of the kinds (defaultPort of their spec); connectionOf is called with a target alone.
 const KIND_STRINGS = {
-  postgres: { strings: POSTGRES_STRINGS, port: 5432, channelBinding: true, socketLocalhost: false },
-  mysql: { strings: MYSQL_STRINGS, port: 3306, channelBinding: false, socketLocalhost: true },
+  postgres: { strings: POSTGRES_STRINGS, port: 5432, loginOptions: true, socketLocalhost: false },
+  mysql: { strings: MYSQL_STRINGS, port: 3306, loginOptions: false, socketLocalhost: true },
 };
 
 // Whether a host is localhost, in any letter case, also with a trailing dot.
 const isLocalhost = (host) => /^localhost\.?$/i.test(host);
+
+// The parts of a variable's name between "_" that make it a name of a password, which never belongs in userEnv.
+const SECRET_NAME_PARTS = new Set(['PASS', 'PASSWORD', 'PWD', 'SECRET', 'TOKEN']);
 
 // The checks of the written fields, which every part of a string passes, also one that the entry overrides. Each
 // throws with the text of the field after a colon and no value: ": host: must be ...", "user: must be ...".
@@ -44,8 +48,11 @@ const STRING_CHECKS = {
   database: (value) => checkDbName(value, 'database'),
 };
 
-// The text, after the name of the variable, of a channel_binding that is neither require, prefer nor disable.
+// The texts, after the name of the variable, of a channel_binding that is neither require, prefer nor disable, of a
+// require_auth that requireAuth cannot read, and of gssencmode=require. Each holds fixed words only.
 const CHANNEL_BINDING_UNKNOWN = ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable';
+const REQUIRE_AUTH_UNKNOWN = ' sets the option require_auth to a value that ksproxy does not know; list password, md5, gss, sspi, scram-sha-256 or none, each once, with a "!" in front of all of them or of none';
+const GSS_REQUIRED = ' sets the option gssencmode to require, which ksproxy does not take from a string; for an encrypted connection set "tls" on the target';
 
 // The texts, after the name of the variable, of a string that asks for more TLS than an entry gives that does not name
 // tls. The client of mysql is not known when the string is read, so its texts are fixed by the kind and the tunnel:
@@ -64,13 +71,18 @@ export const TLS_ASKED = Object.freeze({
 const TLS_LEVELS = { prefer: 'nothing', require: 'require', verify: 'verify' };
 const RANKS = ['nothing', 'require', 'verify'];
 
-// The user of an entry that takes it from a variable: { userEnv } after the rules of the entry, else null.
+// The user of an entry that takes it from a variable: { userEnv } after the rules of the entry, else null. A name with
+// one of SECRET_NAME_PARTS is refused, so that a password swapped into userEnv never goes to the client as the user
+// name, on its command line and in its error.
 function checkUserEnv(entry, where) {
   if (entry.userEnv === undefined) return null;
   if (entry.user !== undefined) throw new InventoryError(`${where}: give user or userEnv, not both`);
   const userEnv = checkSecretVariable(entry.userEnv, `${where}: userEnv`, 'the user name');
   if (userEnv === entry.passwordEnv) {
     throw new InventoryError(`${where}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
+  }
+  if (userEnv.split('_').some((part) => SECRET_NAME_PARTS.has(part))) {
+    throw new InventoryError(`${where}: userEnv: ${userEnv} is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name`);
   }
   return { userEnv };
 }
@@ -102,16 +114,23 @@ function withoutUsedTls(read, target) {
 }
 
 // The parts of a string that connectionOf takes, or an error: the options. An entry that names tls wins, also a weaker
-// one, and the TLS options are then not used; else they are compared with its tls (tlsRefusal). channel_binding=require
-// is kept on postgres; prefer and disable are not used, any other value is refused. tunnel: the target has a tunnel,
-// for the texts of mysql. -> { channelBinding, notes } or { error }.
+// one, and the TLS options are then not used; else they are compared with its tls (tlsRefusal). On postgres
+// channel_binding=require is kept, prefer and disable are not used, any other value is refused; require_auth is kept
+// when requireAuth reads it, not used when empty, else refused; gssencmode=require is refused, as ksproxy does not pass
+// it on, and any other gssencmode is not used. On mysql these three are not used. tunnel: the target has a tunnel, for
+// the texts of mysql. -> { channelBinding, requireAuth, notes } or { error }; requireAuth is null when not kept.
 function stringOptions(read, target, name, tunnel) {
   const refused = target.tlsNamed ? null : tlsRefusal(tlsAsked(read), target, tunnel);
   if (refused !== null) return { error: describe(name, refused) };
-  const binding = KIND_STRINGS[target.kind].channelBinding ? channelBinding(read) : 'nothing';
+  const libpq = KIND_STRINGS[target.kind].loginOptions;
+  const binding = libpq ? channelBinding(read) : 'nothing';
   if (binding === 'unknown') return { error: describe(name, CHANNEL_BINDING_UNKNOWN) };
-  const note = unusedNote(unusedOptions(withoutUsedTls(read, target), { channelBinding: binding === 'require' }));
-  return { channelBinding: binding === 'require', notes: note === null ? [] : [describe(name, note)] };
+  const auth = libpq ? requireAuth(read) : { level: 'nothing' };
+  if (auth.level === 'unknown') return { error: describe(name, REQUIRE_AUTH_UNKNOWN) };
+  if (libpq && gssRequired(read)) return { error: describe(name, GSS_REQUIRED) };
+  const used = { channelBinding: binding === 'require', requireAuth: auth.level === 'require' };
+  const note = unusedNote(unusedOptions(withoutUsedTls(read, target), used));
+  return { channelBinding: used.channelBinding, requireAuth: auth.methods ?? null, notes: note === null ? [] : [describe(name, note)] };
 }
 
 // The host, port, database and user from uriEnv, and the password: { parts, password, notes } or { error }, whose text
@@ -125,7 +144,7 @@ function uriPart(target, secrets, { tunnel = false }) {
   const own = KIND_STRINGS[target.kind];
   const read = readConnectionString(secrets[name], { ...own.strings, check: STRING_CHECKS });
   if (read.error !== undefined) return { error: describe(name, read) };
-  if (own.socketLocalhost && isLocalhost(read.host)) return { error: describe(name, STRING_TEXTS.noServer) };
+  if (own.socketLocalhost && isLocalhost(read.host) && !tunnel) return { error: describe(name, STRING_TEXTS.noServer) };
   const options = stringOptions(read, target, name, tunnel);
   if (options.error !== undefined) return options;
   const userNamed = target.user !== null || target.userEnv !== undefined;
@@ -142,6 +161,7 @@ function uriPart(target, secrets, { tunnel = false }) {
       ...(userNamed ? {} : { user: read.user }),
       passwordEnv: target.passwordEnv ?? name,
       ...(options.channelBinding ? { channelBinding: 'require' } : {}),
+      ...(options.requireAuth === null ? {} : { requireAuth: options.requireAuth }),
     },
     password,
     notes: options.notes,
@@ -292,7 +312,7 @@ export function withConnection(kind, spec) {
       return withNotes(await kind.open(inner.target, { ...ctx, secrets: inner.secrets }), inner.notes);
     },
     perform(target, decision, ctx) {
-      const inner = innerOf(target, ctx.secrets, spec.printedForms, {});
+      const inner = innerOf(target, ctx.secrets, spec.printedForms, { tunnel: ctx.opened?.tunnel !== undefined });
       if (inner.error !== undefined) throw new Error(NO_CONNECTION);
       return kind.perform(inner.target, decision, { ...ctx, secrets: inner.secrets });
     },

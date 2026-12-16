@@ -401,8 +401,8 @@ test('tlsAsked follows the whole table of section 3', () => {
   assert.equal(level(`${base}?ssl_verify_cert=skip-verify`), 'require');
   assert.equal(level('jdbc:mysql://db.example.test/shop?verifyServerCertificate=true', MY), 'verify');
   assert.equal(level('jdbc:mysql://db.example.test/shop?verifyServerCertificate=false', MY), 'nothing');
-  // A yes value of the switches ssl and tls checks the certificate in the drivers that read them, in every scheme;
-  // tls=skip-verify does not, and tls=preferred asks nothing.
+  // A yes value of the switches ssl and tls is read as a checked certificate, the stricter reading, in every scheme;
+  // tls=skip-verify is not, and tls=preferred asks nothing.
   assert.equal(level('jdbc:postgresql://db.example.test/shop?ssl=true'), 'verify');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?ssl=true', MY), 'verify');
   assert.equal(level('jdbc:mysql://db.example.test/shop?ssl=true', MY), 'verify');
@@ -412,7 +412,7 @@ test('tlsAsked follows the whole table of section 3', () => {
   assert.equal(level('mysql://shop:Zq7-made-up@db.example.test/shop?tls=skip-verify', MY), 'require');
   assert.equal(level('mysql://shop:Zq7-made-up@db.example.test/shop?tls=preferred', MY), 'nothing');
   assert.equal(level('jdbc:postgresql://db.example.test/shop?ssl=false'), 'nothing');
-  // useSsl of MariaDB Connector/J and useSSL of Connector/J check the certificate unless trustServerCertificate is yes.
+  // useSsl and useSSL are read as a checked certificate unless trustServerCertificate is set in a mariadb string.
   assert.equal(level('jdbc:mysql://db.example.test/shop?useSSL=true&requireSSL=true', MY), 'verify');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true', MY), 'verify');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true', MY), 'require');
@@ -421,13 +421,21 @@ test('tlsAsked follows the whole table of section 3', () => {
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=false&trustServerCertificate=true', MY), 'require');
   // A repeated trustServerCertificate trusts only when every value is yes.
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true&trustServerCertificate=false', MY), 'verify');
-  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true&trust_server_certificate=yes', MY), 'require');
-  // trustServerCertificate lowers useSsl only for MariaDB Connector/J: Connector/J still checks with useSSL.
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true&trust_server_certificate=1', MY), 'require');
+  // trustServerCertificate counts as set only with true or 1 as written: any other value, also one that is yes elsewhere,
+  // leaves the check of useSsl.
+  for (const value of ['yes', 'on', 'TRUE', 'True']) {
+    assert.equal(level(`jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=${value}`, MY), 'verify', value);
+    assert.equal(level(`mariadb://shop:Zq7-made-up@db.example.test/shop?useSsl=true&trustServerCertificate=${value}`, MY), 'verify', value);
+  }
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true&trust_server_certificate=yes', MY), 'verify');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=1', MY), 'require');
+  // trustServerCertificate lowers useSsl only in a mariadb string: in jdbc:mysql and mysql:// useSSL is still read as a check.
   assert.equal(level('jdbc:mysql://db.example.test/shop?useSSL=true&trustServerCertificate=true', MY), 'verify');
   assert.equal(level('mariadb://shop:Zq7-made-up@db.example.test/shop?useSsl=true&trustServerCertificate=true', MY), 'require');
   assert.equal(level('mysql://shop:Zq7-made-up@db.example.test/shop?useSSL=true&trustServerCertificate=true', MY), 'verify');
-  // In a jdbc: string an empty switch is not nothing: PgJDBC takes ssl= as verify-full, MariaDB Connector/J an empty
-  // boolean as true. An empty file option is nothing there too, and an empty switch is nothing elsewhere.
+  // In a jdbc: string an empty switch is not nothing: a jdbc driver may take an empty value as true, so ssl= and useSsl=
+  // are read as yes. An empty file option is nothing there too, and an empty switch is nothing elsewhere.
   assert.equal(level('jdbc:postgresql://db.example.test/shop?user=u&password=p&ssl='), 'verify');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=', MY), 'verify');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=&trustServerCertificate=', MY), 'unknown');
@@ -453,8 +461,12 @@ test('tlsAsked follows the whole table of section 3', () => {
   assert.equal(level(`${base}?sslmode=disable&sslmode=verify-full`), 'verify');
   assert.equal(level(`${base}?sslmode=verify-full&sslmode=require`), 'verify');
   assert.equal(level(`${base}?sslmode=bogus&sslmode=verify-full`), 'unknown');
-  // Options that are not about TLS ask nothing.
+  // Options that are not about TLS ask nothing, also sslsni, sslcompression and gsslib, whose names hold ssl.
   assert.equal(level(`${base}?connect_timeout=10&application_name=on`), 'nothing');
+  for (const option of ['sslsni=1', 'sslsni=0', 'ssl_sni=bogus', 'sslcompression=1', 'SSLCompression=on', 'gsslib=gssapi', 'gsslib=sspi', 'gsslib=']) {
+    assert.equal(level(`${base}?${option}`), 'nothing', option);
+  }
+  assert.equal(level(`${base}?sslmode=verify-full&sslsni=0`), 'verify');
   // rediss asks for a checked certificate; redis options count as everywhere.
   assert.equal(level('rediss://cache.example.test', RD), 'verify');
   assert.equal(level('redis://cache.example.test', RD), 'nothing');
@@ -475,6 +487,8 @@ test('isTlsOption: names that hold ssl, tls, cert, keystore or truststore, and t
   }
   assert.equal(isTlsOption('connecttimeout'), false);
   assert.equal(isTlsOption('currentschema'), false);
+  // libpq options whose names hold ssl, but which ask for no TLS.
+  for (const name of ['sslsni', 'ssl_sni', 'sslcompression', 'gsslib']) assert.equal(isTlsOption(optionKey(name)), false, name);
 });
 
 test('tlsAsked: the store options of the jdbc drivers are unknown when set; trustServerCertificate asks for TLS without a check', () => {
@@ -520,6 +534,8 @@ test('unusedOptions and unusedNote: names from the fixed list, the others counte
   assert.deepEqual(unused('sslmode=require&sslcert=/x&channel_binding=require'), { known: ['sslmode', 'sslcert', 'channel_binding'], others: 0 });
   assert.deepEqual(unused('sslmode=require&sslcert=/x&channel_binding=require', { tls: true }), { known: ['channel_binding'], others: 0 });
   assert.deepEqual(unused('sslmode=require&channel_binding=require', { tls: true, channelBinding: true }), { known: [], others: 0 });
+  // sslsni, sslcompression and gsslib are no TLS options: named, also when the kind uses the TLS options.
+  assert.deepEqual(unused('sslmode=require&sslsni=0&sslcompression=1&gsslib=gssapi', { tls: true }), { known: ['sslsni', 'sslcompression', 'gsslib'], others: 0 });
 });
 
 // The forms that hiddenParts must give for a password: as written, decoded, and the printed forms of both.
@@ -561,16 +577,38 @@ test('hiddenParts: Neon, jdbc options, option names spelled with escapes, and ot
   assert.ok(!hiddenParts('postgres://shop@db.example.test/shop?application_name=Zq7-name').includes('Zq7-name'));
 });
 
-test('hiddenParts: a string that the reader accepts gives only the passwords it reads, no guess from other options', () => {
+test('hiddenParts: a string that the reader accepts gives the passwords it reads and the secret options, no guess from other options', () => {
   const mysql = 'mysql://shop:Zq7-made-up@db.example.test/shop?passwordCharacterEncoding=UTF-8&sslpassword=Zq7-key&api_token=Zq7-tok';
   const parts = hiddenParts(mysql);
-  assertHides(parts, ['Zq7-made-up', mysql]);
-  for (const value of ['UTF-8', 'Zq7-key', 'Zq7-tok']) assert.ok(!parts.includes(value), value);
+  assertHides(parts, ['Zq7-made-up', 'Zq7-key', mysql]);
+  for (const value of ['UTF-8', 'Zq7-tok']) assert.ok(!parts.includes(value), value);
   const jdbc = 'jdbc:mysql://db.example.test/shop?user=shop&password=Zq7-made-up&passwordCharacterEncoding=UTF-8';
   assertHides(hiddenParts(jdbc), ['Zq7-made-up']);
   assert.ok(!hiddenParts(jdbc).includes('UTF-8'));
   // A string that the reader refuses keeps the guesses: here a raw "#".
   assertHides(hiddenParts(`${mysql}#`), ['UTF-8', 'Zq7-key', 'Zq7-tok']);
+});
+
+test('hiddenParts: the value of each option that holds a secret, as written and decoded, at any length, in a string the reader accepts', () => {
+  const options = ['sslpassword', 'trustCertificateKeyStorePassword', 'clientCertificateKeyStorePassword', 'keyStorePassword',
+    'trustStorePassword', 'password1', 'password2', 'password3'];
+  options.forEach((name, index) => {
+    const text = `jdbc:mysql://db.example.test/shop?user=shop&password=Zq7-made-up&${name}=Zq7%2B${index}%40k`;
+    assert.equal(readConnectionString(text, { ...MYSQL_STRINGS, jdbc: true }).error, undefined, name);
+    assertHides(hiddenParts(text), ['Zq7-made-up', `Zq7%2B${index}%40k`, `Zq7+${index}@k`]);
+  });
+  // Every spelling of the name, as optionKey compares them; a value of one or two characters too; an empty one is not a part.
+  for (const name of ['SSLPassword', 'ssl_password', 'trust-store-password', 'Password_1']) {
+    assert.ok(hiddenParts(`postgres://shop:Zq7-made-up@db.example.test/shop?${name}=k9`).includes('k9'), name);
+  }
+  assertHides(hiddenParts('postgres://shop:Zq7-made-up@db.example.test/shop?sslpassword=%41'), ['%41', 'A']);
+  // A raw "+", which some drivers read as a space: both readings are hidden.
+  assertHides(hiddenParts('jdbc:mysql://db.example.test/shop?user=shop&password=Zq7-made-up&trustStorePassword=ab+cd%2B7f'), ['ab+cd%2B7f', 'ab+cd+7f', 'ab cd+7f']);
+  assertHides(hiddenParts('postgresql+psycopg2://shop:Zq7-made-up@db.example.test/shop?sslpassword=kx+7f3a'), ['kx+7f3a', 'kx 7f3a']);
+  assert.ok(!hiddenParts('postgres://shop:Zq7-made-up@db.example.test/shop?sslpassword=&&sslmode=require').includes(''));
+  // A name that is not on the list stays as it is: passwordCharacterEncoding, and an option that only ends in a digit.
+  const other = hiddenParts('jdbc:mysql://db.example.test/shop?user=shop&password=Zq7-made-up&passwordCharacterEncoding=UTF-8&password4=Zq7-four&keyStoreType=PKCS12');
+  for (const value of ['UTF-8', 'Zq7-four', 'PKCS12']) assert.ok(!other.includes(value), value);
 });
 
 test('hiddenParts: an encoded ";" is split after decoding, in the login and in a password option', () => {
