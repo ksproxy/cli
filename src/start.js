@@ -945,8 +945,9 @@ export async function start(options, startEnv = process.env, host = {}) {
   });
   if (host.logNames !== undefined) printer.setNames(host.logNames);
   // The table of the opening part, only in the default format (no --log-format): the one of startMany, shared by its
-  // projects, else one of this start, made once its targets are chosen. null with --log-format: no table then.
-  const tabled = options?.logFormat === undefined;
+  // projects, else one of this start, made once its targets are chosen. null with --log-format and inside the interactive
+  // screen (host.inScreen), whose Log screen shows log lines: no table then, and each line is a log line.
+  const tabled = options?.logFormat === undefined && host.inScreen !== true;
   let table = tabled ? host.table ?? null : null;
   const alive = { stdout: true, stderr: true };
   let stopping = false;
@@ -1847,7 +1848,8 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (stopping) return;
         out([
           `Session folder: ${sessionDir}`,
-          ...(host.several === true ? [] : [connectHint({ project })]),
+          // startMany says one hint for all its projects; a start of the interactive screen says its own.
+          ...(host.several === true && host.inScreen !== true ? [] : [connectHint({ project })]),
           '',
           'Leave this running. Ctrl-C closes every connection.',
           '',

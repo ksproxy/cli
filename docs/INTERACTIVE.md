@@ -190,7 +190,7 @@ When a project is stopped from the screen, its `CLOSING` line says `stopped on t
 
 For everything that asks or talks, the screen steps aside: the normal screen and the normal input come back, with the same questions as `ksproxy start` asks. Then the screen says `Press Enter to go back`.
 
-- **A start that is opening** keeps the normal screen until it is ready, or has failed.
+- **A start that is opening** keeps the normal screen until it is ready, or has failed. It writes lines as `ksproxy log` does, not the table of `ksproxy start`.
 - **A question of a session** (a passphrase, a login at a reconnect) makes the screen step aside when the session takes the terminal. The address of a login is printed before it.
 - **The wait for Enter** holds up nobody. The start or the reconnect goes on at once, and a question that arrives meanwhile takes the input first. An Enter that you type early ends the wait at once. Text that you paste there does not end the wait, and none of it counts as a key, apart from the two cases under [Known limits](#known-limits).
 - **While the screen is aside for one project,** only the lines of that project show. The lines of the others wait: they are in the log file, and the lines a session said are on the Log screen. They are not shown later on the normal screen.
