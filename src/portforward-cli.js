@@ -14,7 +14,7 @@ import { ownerForwards, ownerPorts, portBusy } from './owner-ports.js';
 import {
   STATE_FOLDER, auditLogPath, ensureDir, logDir, sessionDir, socketDir, withProject,
 } from './paths.js';
-import { FORWARD_KEY, forwardCluster } from './portforward.js';
+import { FORWARD_KEY, forwardCluster, hideRoute } from './portforward.js';
 import {
   everyCredential, otherInventories, portTaken, usedPorts,
 } from './projects.js';
@@ -244,10 +244,11 @@ export async function portforwardCommand(plan, env, host = {}) {
   const onSigterm = () => requestStop('terminated');
   const onSighup = () => requestStop('terminal closed');
   // An error that nothing caught ends the run as a stop does, with exit code 1, so that every port and route closes.
+  // Its text is shown with each host, address and path hidden, as every text that a route may give.
   let failed = false;
   const onFatal = (err) => {
     failed = true;
-    requestStop(`error: ${err instanceof Error ? err.message : err}`);
+    requestStop(`error: ${hideRoute(err instanceof Error ? err.message : err)}`);
   };
   const onError = (name) => () => {
     alive[name] = false;

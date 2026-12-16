@@ -2,6 +2,7 @@ import net from 'node:net';
 import { PORT_KIND } from './audit.js';
 import { tunnelRoute } from './inventory.js';
 import { MAX_LISTENER_CONNECTIONS, join } from './kinds/engines/tunnel.js';
+import { portHeld } from './kinds/kubernetes/cluster.js';
 import { openMayAsk } from './kinds/kubernetes/routes.js';
 import { REASONS } from './kinds/engines/pod-stream.js';
 import { noticeOf } from './opening-line.js';
@@ -95,16 +96,7 @@ export const portAnswers = (port) => new Promise((resolve) => {
   socket.once('close', () => resolve(answered));
 });
 
-// Whether a bind of 127.0.0.1 at port fails because something holds it: a promise of true or false. The bind is
-// closed again at once. It makes no connection, so a program that holds the port, such as a start or a ksproxy
-// portforward, is not reached. Any other error gives false: the listen says it.
-export const portHeld = (port) => new Promise((resolve) => {
-  const server = net.createServer();
-  server.once('error', (err) => resolve(err.code === 'EADDRINUSE'));
-  server.listen({ port, host: '127.0.0.1', exclusive: true }, () => server.close(() => resolve(false)));
-});
-
-// Whether port is in use at 127.0.0.1: held, as portHeld finds, else answering a connection (portAnswers), as a
+// Whether port is in use at 127.0.0.1: held, as portHeld of src/kinds/kubernetes/cluster.js finds, else answering a connection (portAnswers), as a
 // program on 0.0.0.0 does on macOS. Only a port whose bind works is tried with a connection.
 export const portBusy = async (port) => await portHeld(port) || portAnswers(port);
 

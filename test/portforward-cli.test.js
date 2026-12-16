@@ -390,10 +390,11 @@ test('an error that nothing caught ends the run as a stop does, with exit code 1
   const w = await world({ forwards: reportsOnly });
   const run = portforward(w, ['--all']);
   await opened(run);
-  run.proc.emit('uncaughtException', new Error('boom'));
+  run.proc.emit('uncaughtException', new Error('getaddrinfo ENOTFOUND bastion2.example.com'));
   run.proc.emit('unhandledRejection', 'later');
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, / -- +session +CLOSING +error: boom\n.* -- +session +CLOSED +1 port closed\n$/);
+  assert.match(run.proc.stderr.text, / -- +session +CLOSING +error: getaddrinfo ENOTFOUND <hidden>\n.* -- +session +CLOSED +1 port closed\n$/);
+  assert.doesNotMatch(run.proc.stderr.text, /bastion2/);
   assert.deepEqual(folders(w), []);
   assert.deepEqual(portEntries(w), [`${PORT_OPEN_EVENT} reports`, `${PORT_CLOSE_EVENT} reports`]);
   for (const name of ['uncaughtException', 'unhandledRejection', 'SIGINT']) assert.equal(run.proc.listenerCount(name), 0, name);

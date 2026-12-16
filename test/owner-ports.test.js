@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { PassThrough } from 'node:stream';
+import { portHeld } from '../src/kinds/kubernetes/cluster.js';
 import { validateInventory } from '../src/inventory.js';
 import {
-  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, portAnswers, portBusy, portHeld,
+  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, portAnswers, portBusy,
   sharedWarning,
 } from '../src/owner-ports.js';
 import { chooseTargets, chosenNames, routesOf } from '../src/start.js';

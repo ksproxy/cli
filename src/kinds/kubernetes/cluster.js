@@ -1112,6 +1112,17 @@ export function hardRefusal(args, manifestRoots, options) {
   return hardRefusalDetail(args, manifestRoots, options)?.reason ?? null;
 }
 
+// Whether a bind of 127.0.0.1 at port fails because something holds it: a promise of true or false. The bind is
+// closed again at once. It makes no connection, so a program that holds the port, such as a start, a ksproxy
+// portforward or the ssh tunnel of either, is not reached. Any other error gives false: the listen, or the connection
+// that follows, says it. A program on 0.0.0.0 holds the port on Linux; on macOS the bind works, and only a connection
+// tells (portListening, portAnswers of src/owner-ports.js).
+export const portHeld = (port) => new Promise((resolve) => {
+  const server = net.createServer();
+  server.once('error', (err) => resolve(err.code === 'EADDRINUSE'));
+  server.listen({ port, host: '127.0.0.1' }, () => server.close(() => resolve(false)));
+});
+
 export function portListening(port, timeoutMs = 500, connect = net.connect) {
   return new Promise((resolve) => {
     const socket = connect({ port, host: '127.0.0.1' });

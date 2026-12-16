@@ -385,8 +385,12 @@ test('openForwardProxy gives a failure, and leaves nothing, when a step throws; 
   assert.equal(fs.existsSync(pidFile), false);
 });
 
-test('with its own tunnel, a port of the tunnel that something holds already stops the open before ssh runs', async () => {
-  const held = net.createServer();
+test('with its own tunnel, a port of the tunnel that something holds already stops the open before ssh runs, and gets no connection', async () => {
+  let asked = 0;
+  const held = net.createServer((socket) => {
+    asked += 1;
+    socket.destroy();
+  });
   await new Promise((resolve) => { held.listen(0, '127.0.0.1', resolve); });
   const { port } = held.address();
   try {
@@ -401,6 +405,7 @@ test('with its own tunnel, a port of the tunnel that something holds already sto
     const opened = await openForwardProxy(cluster, [svc], { sessionDir: w.sessionDir, ownTunnel: true }, { ...w.env, KSPROXY_SSH: fake });
     assert.deepEqual(opened, { ok: false, error: `port ${port} of its tunnel is already in use` });
     assert.equal(fs.existsSync(ssh), false);
+    assert.equal(asked, 0);
   } finally {
     await new Promise((resolve) => { held.close(resolve); });
   }
