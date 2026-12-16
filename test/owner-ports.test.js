@@ -4,7 +4,7 @@ import net from 'node:net';
 import { PassThrough } from 'node:stream';
 import { validateInventory } from '../src/inventory.js';
 import {
-  OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, sharedWarning,
+  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, sharedWarning,
 } from '../src/owner-ports.js';
 import { chooseTargets, chosenNames, routesOf } from '../src/start.js';
 import { MAX_LISTENER_CONNECTIONS } from '../src/kinds/engines/tunnel.js';
@@ -211,6 +211,34 @@ test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect tha
   await assert.rejects(connectTo(port, keep), { code: 'ECONNREFUSED' });
 });
 
+test('listenOwner tells the fixed reason of a stream that failed, and null for one that did not', async (t) => {
+  const keep = keeper(t);
+  const port = await freePort();
+  const ended = [];
+  let reason = null;
+  const listener = await listenOwner(port, 2, () => {
+    const stream = echo();
+    if (reason !== null) {
+      setImmediate(() => {
+        stream.reason = reason;
+        stream.destroy(new Error(reason));
+      });
+    }
+    return stream;
+  }, (sizes, why) => ended.push(why), []);
+  keep(() => listener.close());
+  const good = await connectTo(port, keep);
+  good.end();
+  await closedOf(good);
+  await until(() => ended.length === 1, 'the end of the first connection');
+  reason = 'the service has no ready pod';
+  const bad = await connectTo(port, keep);
+  await closedOf(bad);
+  await until(() => ended.length === 2, 'the end of the second connection');
+  assert.deepEqual(ended, [null, 'the service has no ready pod']);
+  await within(listener.close(), 'the close of the listener');
+});
+
 test('listenOwner holds the port of each guard address the machine has, closes each connection to it, and passes over one it has not', async (t) => {
   const keep = keeper(t);
   // A second loopback address of this machine, and one that no machine has on its loopback (TEST-NET-1).
@@ -272,13 +300,13 @@ const fakeListen = (state) => async (port, max, connect, ended) => {
   state.ended = ended;
   return { close: async () => { state.closed += 1; } };
 };
-function ports(forwards, masterState = {}, listenState = {}) {
+function ports(forwards, masterState = {}, listenState = {}, extra = {}) {
   const lines = [];
   const records = [];
   const masters = fakeMasters(masterState);
   const listen = { listened: [], closed: 0, ...listenState };
   const made = ownerPorts(forwards, {
-    masters, lifecycle: (entry) => lines.push(entry), record: (entry) => records.push(entry), listen: fakeListen(listen),
+    masters, lifecycle: (entry) => lines.push(entry), record: (entry) => records.push(entry), listen: fakeListen(listen), ...extra,
   });
   return {
     made, lines, records, masters, listen,
@@ -320,6 +348,35 @@ test('ownerPorts: openAll says OPENING, UP and the warning of an open port; at m
   // Nothing opens after closeAll.
   await p.made.openAll(() => false);
   assert.equal(p.listen.listened.length, 2);
+});
+
+test('ownerPorts: a stream that fails says one WARN with its fixed reason; the same reason within a minute is not said again', async () => {
+  const [admin] = ownerForwards(inventory);
+  let clock = 1000;
+  const p = ports([admin], {}, {}, { now: () => clock });
+  await p.made.openAll(() => false);
+  const warned = () => texts(p.lines).filter((line) => line.includes('a connection failed'));
+  const sizes = { ms: 1, bytesIn: 0, bytesOut: 0 };
+  p.listen.ended(sizes, null);
+  assert.deepEqual(warned(), []);
+  p.listen.ended(sizes, 'the service has no ready pod');
+  assert.deepEqual(warned(), ['fwd admin-ui target_warn a connection failed: the service has no ready pod']);
+  clock += 59999;
+  p.listen.ended(sizes, 'the service has no ready pod');
+  assert.equal(warned().length, 1, 'not again within a minute');
+  p.listen.ended(sizes, 'the pod refused the connection on that port');
+  assert.equal(warned().length, 2, 'another reason is said');
+  clock += 1;
+  p.listen.ended(sizes, 'the service has no ready pod');
+  assert.deepEqual(warned().slice(2), ['fwd admin-ui target_warn a connection failed: the service has no ready pod']);
+  // Each connection is logged by its sizes alone, also one that failed.
+  assert.equal(p.records.length, 5);
+  assert.ok(p.records.every((r) => !JSON.stringify(r).includes('pod')));
+  assert.equal(OWNER_FAILED_MS, 60000);
+  await p.made.closeAll();
+  // A stream that ends at the close says nothing.
+  p.listen.ended(sizes, 'the cluster broke the stream protocol');
+  assert.equal(warned().length, 3);
 });
 
 test('ownerPorts: a route that fails, a connector that throws, a port that is taken and a stop skip the port', async () => {

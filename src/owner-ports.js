@@ -20,6 +20,10 @@ export const ownerWarning = (port) => `port ${port} is open to every program on 
 export const sharedWarning = (forward) => `while ${forward} has a localPort, these rules bind no agent with a shell`;
 const goneText = (host, name) => clusterGoneText(host) ?? `its route does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
 const BACK = 'its route answers again';
+// A stream of a port that failed with a fixed reason is said once; the same reason of the same port again within this
+// time is not said again.
+export const OWNER_FAILED_MS = 60000;
+const failedText = (reason) => `a connection failed: ${reason}`;
 const STOPPED = 'stopped';
 
 // The entries of an inventory that validateInventory gave that have a localPort, in the order of the section: { name,
@@ -59,7 +63,8 @@ const shutOf = (server) => new Promise((resolve) => {
 
 // The listener of one port: 127.0.0.1 only, at port. Each accepted connection is joined to connect(), while fewer
 // than max are open; any other, and one whose connect throws, is closed at once. Each one that ends is told to
-// ended({ ms, bytesIn, bytesOut }). The same port of each address of guards is held too, and each connection to it is
+// ended({ ms, bytesIn, bytesOut }, reason), reason the fixed text of a stream that failed (stream.reason of a pod
+// stream), else null. The same port of each address of guards is held too, and each connection to it is
 // closed at once; an address that this machine does not have is passed over. Gives a promise of { close }, rejected
 // when the port, or the port of a guard that the machine has, cannot be opened (nothing stays open then); close ends
 // the port, the guards and every connection, and is fulfilled once they are all gone.
@@ -82,7 +87,7 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
     live.add(pair);
     pair.done.then(() => {
       live.delete(pair);
-      ended({ ms: Date.now() - began, bytesIn: socket.bytesRead, bytesOut: socket.bytesWritten });
+      ended({ ms: Date.now() - began, bytesIn: socket.bytesRead, bytesOut: socket.bytesWritten }, stream.reason ?? null);
     });
   });
   await bound(server, port, '127.0.0.1');
@@ -115,9 +120,10 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 
 // The ports of the owner of one start. forwards is what ownerForwards gave for the selection; masters the routes of
 // start (routeMasters); lifecycle prints and logs a line; record only logs an entry; signal() gives a stop signal, as
-// stopSignals does. listen is listenOwner (a test gives another).
+// stopSignals does. listen is listenOwner (a test gives another), now the clock of OWNER_FAILED_MS.
 //   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
-//     with the reason. A port whose route is not open, or that is taken, is skipped.
+//     with the reason. A port whose route is not open, or that is taken, is skipped. A connection whose stream fails
+//     with a fixed reason gets a WARN with it, once for each reason of a port within OWNER_FAILED_MS.
 //   opened(name): whether that port is open; list(): { name, state } of each, for session.json, state up, down or
 //     skipped; has(name): whether name is a port of this start.
 //   check(): one health round: each open port asks its route (masters.check), and says DOWN or UP when that changed.
@@ -126,15 +132,25 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 //     port is open; while a reconnect of it runs already, an error and end 1.
 //   closeAll(): closes every port and opens none from then on.
 export function ownerPorts(forwards, {
-  masters, lifecycle, record, listen = listenOwner,
+  masters, lifecycle, record, listen = listenOwner, now = Date.now,
 }) {
   const ports = new Map(forwards.map((f) => [f.name, {
-    forward: f, state: 'skipped', port: null, up: true, busy: false,
+    forward: f, state: 'skipped', port: null, up: true, busy: false, said: new Map(),
   }]));
   let shut = false;
   const line = (event, name, message) => lifecycle({
     event, kind: OWNER_LABEL, target: name, ...(message === undefined ? {} : { message }),
   });
+
+  // The WARN of a stream of one that failed with reason, unless that reason was said for it within OWNER_FAILED_MS, or
+  // the ports are closing.
+  const failed = (one, reason) => {
+    const at = now();
+    const last = one.said.get(reason);
+    if (shut || last !== undefined && at - last < OWNER_FAILED_MS) return;
+    one.said.set(reason, at);
+    line('target_warn', one.forward.name, failedText(reason));
+  };
 
   // The port of one entry: its route, then its listener. Gives null, or the reason it did not open.
   const openOne = async (one, first, stopped) => {
@@ -148,9 +164,12 @@ export function ownerPorts(forwards, {
       return err.message;
     }
     const max = route.jumps.length > 0 ? OWNER_JUMP_CONNECTIONS : MAX_LISTENER_CONNECTIONS;
-    const ended = (sizes) => record({
-      event: 'forward_connection', kind: OWNER_LABEL, target: forward.name, ...sizes,
-    });
+    const ended = (sizes, reason) => {
+      record({
+        event: 'forward_connection', kind: OWNER_LABEL, target: forward.name, ...sizes,
+      });
+      if (reason !== null) failed(one, reason);
+    };
     try {
       one.port = await listen(forward.localPort, max, connect, ended);
     } catch (err) {

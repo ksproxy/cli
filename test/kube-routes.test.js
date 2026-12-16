@@ -25,7 +25,7 @@ const TARGET = { name: 'k8s-dev', kubeconfig: '/k.yaml' };
 // A stand-in io: open gives what next gives (a handle by default), health what healthy says, stream a record. The
 // clock moves ASK_REUSE_MS at each reading unless clock is given, so that each check asks again.
 function world({
-  picked = true, open = true, clock, byFlags,
+  picked = true, open = true, clock, byFlags, places = [ROUTE],
 } = {}) {
   let moving = 0;
   const log = [];
@@ -47,6 +47,7 @@ function world({
     async health(handle, place) {
       log.push(['health', handle.socket, place.service]);
       if (state.healthWait !== null) await state.healthWait;
+      if (state.byNamespace?.[place.namespace] !== undefined) return state.byNamespace[place.namespace];
       if (state.answers !== undefined && state.answers.length > 0) return state.answers.shift();
       return state.healthy;
     },
@@ -58,7 +59,7 @@ function world({
     env: { KSPROXY_STATE_DIR: '/st' },
     sessionDir: '/st/session',
     cluster: (name) => (state.picked ? { target: { ...TARGET, name }, open: state.open } : null),
-    places: () => [ROUTE],
+    places: () => places,
     io,
     ...(byFlags === undefined ? {} : { byFlags }),
     now: clock ?? (() => {
@@ -67,6 +68,15 @@ function world({
     }),
   });
   return { clusters, state, log };
+}
+
+// Waits until check() is true, within 3 s: never a fixed pause that a slow machine could outrun.
+async function until(check) {
+  const deadline = Date.now() + 3000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('not within 3000 ms');
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+  }
 }
 
 test('a cluster that is not picked, in a start of the flags, says which flag to add; else the old text', async () => {
@@ -103,6 +113,62 @@ test('open: a failure, and a first answer with a problem, are kept until openAga
   assert.deepEqual(w.log.at(-1), ['close', '/s/bad']);
   w.state.next = null;
   assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: true });
+});
+
+// A route through the same cluster in another namespace, and a second one there.
+const WEB = Object.freeze({
+  ...ROUTE, namespace: 'web', service: 'web1', port: 80, forward: 'web-ui', expect: 'web1.web.svc:80',
+});
+const WEB2 = Object.freeze({ ...WEB, service: 'web2', forward: 'web2-ui', expect: 'web2.web.svc:80' });
+const FORBIDDEN = 'the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md';
+
+test('open asks each namespace of the cluster once: a route whose namespace has a problem gets it, the others open', async () => {
+  const w = world({ places: [ROUTE, WEB, WEB2] });
+  w.state.byNamespace = { web: FORBIDDEN };
+  const opened = await w.clusters.open('k8s-dev', ROUTE);
+  assert.deepEqual(opened, { ok: true });
+  assert.deepEqual(await w.clusters.open('k8s-dev', WEB), { ok: false, error: `the forwards of k8s-dev: ${FORBIDDEN}` });
+  assert.deepEqual(await w.clusters.open('k8s-dev', WEB2), { ok: false, error: `the forwards of k8s-dev: ${FORBIDDEN}` });
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: true }, 'without a route, the proxy alone');
+  // The first namespace was asked by the open of the proxy; web once, for both of its routes.
+  assert.deepEqual(w.log.filter(([what]) => what === 'health'), [['health', '/s/kfw-1', 'web1']]);
+  // A reconnect that keeps the proxy asks the namespaces again: the role was fixed meanwhile.
+  w.state.byNamespace = {};
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev', undefined, WEB), { ok: true });
+  assert.deepEqual(await w.clusters.open('k8s-dev', WEB2), { ok: true });
+  // And one that opens a new proxy asks them anew too.
+  w.state.byNamespace = { web: FORBIDDEN };
+  w.state.healthy = 'gone';
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev', undefined, WEB), { ok: false, error: `the forwards of k8s-dev: ${FORBIDDEN}` });
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev', undefined, ROUTE), { ok: true });
+});
+
+test('a stop while the namespaces are asked closes the new proxy and keeps nothing', async () => {
+  const w = world({ places: [ROUTE, WEB] });
+  let answer;
+  w.state.healthWait = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const opening = w.clusters.open('k8s-dev', WEB);
+  await until(() => w.log.some(([what]) => what === 'health'));
+  const closing = w.clusters.closeAll();
+  answer();
+  assert.deepEqual(await opening, { ok: false, error: 'the forwards are closed' });
+  await closing;
+  assert.deepEqual(w.log.filter(([what]) => what === 'close'), [['close', '/s/kfw-1']]);
+});
+
+test('routeMasters gives the route to the open and the openAgain of a cluster', async () => {
+  const seen = [];
+  const kube = {
+    open: (...args) => seen.push(['open', ...args]),
+    openAgain: (...args) => seen.push(['openAgain', ...args]),
+  };
+  const m = routeMasters({}, kube);
+  const signal = new AbortController().signal;
+  m.open(clusterHost('k8s-dev'), WEB);
+  m.openAgain(clusterHost('k8s-dev'), WEB, signal);
+  assert.deepEqual(seen, [['open', 'k8s-dev', WEB], ['openAgain', 'k8s-dev', signal, WEB]]);
 });
 
 test('connector: the address must be "to"; a stream needs a proxy that is open and well, else the cluster is down', async () => {

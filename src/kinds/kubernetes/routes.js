@@ -32,11 +32,13 @@ export const ASK_REUSE_MS = 2000;
 //   byFlags: start chose its targets by the flags of its command line: a cluster that is not picked names its flag.
 //   io: the open, close, health and stream of src/kinds/kubernetes/forward.js and pod-stream.js; a test gives its own.
 //   now: the clock of the reuse of a health answer (ASK_REUSE_MS); a test gives its own.
-// open(name) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to every
-// later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the error.
+// open(name, route) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to
+// every later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the
+// error. Each other namespace of its routes is asked once too, by the GET of its first place: a route whose namespace
+// has a problem (the role is short there) gets it as its error, while the routes of the other namespaces open.
 // A cluster that is not picked or not open is said at each call, and nothing is kept for it.
-// openAgain(name, signal) keeps a proxy that answers well, else closes it and opens a new one; two calls at once share
-// one. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
+// openAgain(name, signal, route) keeps a proxy that answers well, and asks its other namespaces again, else closes it
+// and opens a new one; two calls at once share one. Without a route, the result is the one of the proxy alone. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
 // whether there was one to open again; its targets are down until an openAgain. check(name) asks the proxy (forwardHealth) and keeps the answer: connect throws while
 // it failed; answers(name) only asks. An answer, or a question still waiting, serves every check and answers of the
 // same proxy for ASK_REUSE_MS, while no open or close came between. closeAll() closes them all and opens nothing more.
@@ -51,7 +53,7 @@ export function clusterForwards({
   const entryOf = (name) => {
     if (!proxies.has(name)) {
       proxies.set(name, {
-        opening: null, busy: false, handle: null, ok: false, round: 0, last: null,
+        opening: null, busy: false, handle: null, ok: false, round: 0, last: null, problems: new Map(),
       });
     }
     return proxies.get(name);
@@ -66,6 +68,21 @@ export function clusterForwards({
     return { found, proxy: entryOf(name) };
   };
 
+  // The namespaces of the routes through name after the first, which the open or the health check of the proxy asks,
+  // each asked once by the GET of its first place: a Map of each one that has a problem to its fixed reason.
+  const askNamespaces = async (name, handle) => {
+    const [first, ...rest] = places(name);
+    const asked = new Set([first.namespace]);
+    const problems = new Map();
+    for (const place of rest) {
+      if (asked.has(place.namespace)) continue;
+      asked.add(place.namespace);
+      const problem = await io.health(handle, place);
+      if (problem !== null) problems.set(place.namespace, problem);
+    }
+    return problems;
+  };
+
   const opened = async (name, proxy, found) => {
     const r = await io.open(found.target, places(name), { sessionDir, ownTunnel }, env);
     proxy.round += 1;
@@ -74,13 +91,23 @@ export function clusterForwards({
       await io.close(r.handle);
       return { ok: false, error: `the forwards of ${name}: ${r.problem}` };
     }
+    const problems = await askNamespaces(name, r.handle);
     if (shut) {
       await io.close(r.handle);
       return CLOSED;
     }
-    proxy.handle = r.handle;
-    proxy.ok = true;
+    Object.assign(proxy, { handle: r.handle, ok: true, problems });
     return { ok: true };
+  };
+
+  // The result of an open of the proxy of name for route: the problem of the namespace of the route, when it had one at
+  // the last ask; without a route, the promise of the proxy as it is.
+  const forRoute = (promise, name, proxy, route) => {
+    if (route === undefined) return promise;
+    return promise.then((result) => {
+      const problem = result.ok ? proxy.problems.get(route.namespace) : undefined;
+      return problem === undefined ? result : { ok: false, error: `the forwards of ${name}: ${problem}` };
+    });
   };
 
   // Ends the proxy of an entry, if it has one; its streams end with it.
@@ -116,18 +143,19 @@ export function clusterForwards({
     socketFor(name) {
       return socketPath('kfw', name, env);
     },
-    open(name) {
+    open(name, route) {
       const { found, proxy, result } = reach(name);
       if (result !== undefined) return Promise.resolve(result);
       if (proxy.opening === null) begin(proxy, () => opened(name, proxy, found));
-      return proxy.opening;
+      return forRoute(proxy.opening, name, proxy, route);
     },
-    openAgain(name, signal) {
+    openAgain(name, signal, route) {
       const { found, proxy, result } = reach(name);
       if (result !== undefined) return Promise.resolve(result);
-      if (proxy.busy) return proxy.opening;
-      return begin(proxy, async () => {
+      if (proxy.busy) return forRoute(proxy.opening, name, proxy, route);
+      return forRoute(begin(proxy, async () => {
         if (proxy.handle !== null && (await io.health(proxy.handle, places(name)[0])) === null) {
+          proxy.problems = await askNamespaces(name, proxy.handle);
           proxy.ok = !shut;
           proxy.round += 1;
           return shut ? CLOSED : { ok: true };
@@ -135,7 +163,7 @@ export function clusterForwards({
         await ended(proxy);
         if (shut || signal?.aborted) return CLOSED;
         return opened(name, proxy, found);
-      });
+      }), name, proxy, route);
     },
     async closeCluster(name) {
       const proxy = proxies.get(name);
@@ -184,8 +212,8 @@ export function routeMasters(masters, clusters) {
   const by = (host, cluster, ssh) => (isCluster(host) ? cluster(nameOf(host)) : ssh(host));
   return {
     socketFor: (host) => by(host, clusters.socketFor, masters.socketFor),
-    open: (host, setting) => by(host, clusters.open, (h) => masters.open(h, setting)),
-    openAgain: (host, setting, signal) => by(host, (n) => clusters.openAgain(n, signal), (h) => masters.openAgain(h, setting, signal)),
+    open: (host, setting) => by(host, (n) => clusters.open(n, setting), (h) => masters.open(h, setting)),
+    openAgain: (host, setting, signal) => by(host, (n) => clusters.openAgain(n, signal, setting), (h) => masters.openAgain(h, setting, signal)),
     check: (host) => by(host, clusters.check, masters.check),
     answers: (host) => by(host, clusters.answers, masters.answers),
     connector: (route, to) => (isCluster(route.host) ? clusters.connector(route, to) : masters.connector(route, to)),
