@@ -30,6 +30,13 @@ export function ownerForwards(inventory) {
   }));
 }
 
+// The refusal of the first of names that is an entry of the section without localPort, or null: such an entry is no
+// port of the owner, it opens with the target that uses it.
+export function withoutLocalPort(inventory, names) {
+  const plain = names.find((name) => forwardsOf(inventory).some((f) => f.name === name && f.localPort === null));
+  return plain === undefined ? null : `${FORWARD_KEY} "${plain}" has no localPort, so it opens with the target that uses it`;
+}
+
 // The loopback addresses that are held at the port too, with no connection ever joined: so that no other program can
 // listen there and get what a browser sends to localhost, which it may try as ::1 first.
 export const GUARDS = Object.freeze(['::1']);

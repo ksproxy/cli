@@ -1,6 +1,7 @@
 import { isRegexRule } from '../../allowlist.js';
 import { socketPath } from '../../paths.js';
 import { CLUSTER_HOST } from '../../portforward.js';
+import { kindByKey } from '../index.js';
 import { READ_VERBS } from './cluster.js';
 import { podStream } from '../engines/pod-stream.js';
 import { closeForwardProxy, forwardHealth, openForwardProxy } from './forward.js';
@@ -13,7 +14,9 @@ import { closeForwardProxy, forwardHealth, openForwardProxy } from './forward.js
 const isCluster = (host) => host.startsWith(CLUSTER_HOST);
 const nameOf = (host) => host.slice(CLUSTER_HOST.length);
 
-export const notPicked = (name) => `its cluster ${name} is not picked`;
+// byFlags: the start chose its targets by the flags of its command line, so the text names the flag that picks the
+// cluster too. In the picker, or with the picks of several projects, no flag helps, and the text is the short one.
+export const notPicked = (name, byFlags = false) => `its cluster ${name} is not picked${byFlags ? `: add --${kindByKey('kubernetes').flag} ${name}` : ''}`;
 export const notOpen = (name) => `its cluster ${name} is not open`;
 export const clusterDown = (name) => `its cluster ${name} is down: run ksproxy reconnect ${name}`;
 const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
@@ -26,6 +29,7 @@ export const ASK_REUSE_MS = 2000;
 //     its own proxy is open.
 //   places(name): the places of the routes through it, for its --accept-paths.
 //   ownTunnel: for ksproxy doctor, the proxy opens the ssh tunnel of its cluster itself (openForwardProxy).
+//   byFlags: start chose its targets by the flags of its command line: a cluster that is not picked names its flag.
 //   io: the open, close, health and stream of src/kinds/kubernetes/forward.js and pod-stream.js; a test gives its own.
 //   now: the clock of the reuse of a health answer (ASK_REUSE_MS); a test gives its own.
 // open(name) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to every
@@ -37,7 +41,7 @@ export const ASK_REUSE_MS = 2000;
 // it failed; answers(name) only asks. An answer, or a question still waiting, serves every check and answers of the
 // same proxy for ASK_REUSE_MS, while no open or close came between. closeAll() closes them all and opens nothing more.
 export function clusterForwards({
-  env, sessionDir, cluster, places, ownTunnel = false, io = {
+  env, sessionDir, cluster, places, ownTunnel = false, byFlags = false, io = {
     open: openForwardProxy, close: (handle) => closeForwardProxy(handle, {}, env), health: forwardHealth, stream: podStream,
   }, now = Date.now,
 }) {
@@ -57,7 +61,7 @@ export function clusterForwards({
   const reach = (name) => {
     if (shut) return { result: CLOSED };
     const found = cluster(name);
-    if (found === null) return { result: { ok: false, error: notPicked(name) } };
+    if (found === null) return { result: { ok: false, error: notPicked(name, byFlags) } };
     if (!found.open) return { result: { ok: false, error: notOpen(name) } };
     return { found, proxy: entryOf(name) };
   };

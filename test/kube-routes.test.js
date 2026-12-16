@@ -24,7 +24,9 @@ const TARGET = { name: 'k8s-dev', kubeconfig: '/k.yaml' };
 
 // A stand-in io: open gives what next gives (a handle by default), health what healthy says, stream a record. The
 // clock moves ASK_REUSE_MS at each reading unless clock is given, so that each check asks again.
-function world({ picked = true, open = true, clock } = {}) {
+function world({
+  picked = true, open = true, clock, byFlags,
+} = {}) {
   let moving = 0;
   const log = [];
   const state = {
@@ -58,6 +60,7 @@ function world({ picked = true, open = true, clock } = {}) {
     cluster: (name) => (state.picked ? { target: { ...TARGET, name }, open: state.open } : null),
     places: () => [ROUTE],
     io,
+    ...(byFlags === undefined ? {} : { byFlags }),
     now: clock ?? (() => {
       moving += ASK_REUSE_MS;
       return moving;
@@ -65,6 +68,16 @@ function world({ picked = true, open = true, clock } = {}) {
   });
   return { clusters, state, log };
 }
+
+test('a cluster that is not picked, in a start of the flags, says which flag to add; else the old text', async () => {
+  assert.equal(notPicked('k8s-dev'), 'its cluster k8s-dev is not picked');
+  assert.equal(notPicked('k8s-dev', true), 'its cluster k8s-dev is not picked: add --kube k8s-dev');
+  const flags = world({ picked: false, byFlags: true });
+  assert.deepEqual(await flags.clusters.open('k8s-dev'), { ok: false, error: 'its cluster k8s-dev is not picked: add --kube k8s-dev' });
+  assert.deepEqual(await flags.clusters.openAgain('k8s-dev'), { ok: false, error: 'its cluster k8s-dev is not picked: add --kube k8s-dev' });
+  const picker = world({ picked: false, byFlags: false });
+  assert.deepEqual(await picker.clusters.open('k8s-dev'), { ok: false, error: 'its cluster k8s-dev is not picked' });
+});
 
 test('open: a cluster that is not picked or not open is said each time; then one proxy, its result kept', async () => {
   const w = world({ picked: false });

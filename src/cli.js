@@ -9,7 +9,7 @@ import { doctor } from './doctor.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
 } from './inventory.js';
-import { forwardWarnings } from './portforward.js';
+import { FORWARD_KEY, forwardWarnings } from './portforward.js';
 import { movedWarning } from './kinds/kubernetes/routes.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
@@ -62,14 +62,14 @@ const NAMES_OF_ONE = 'target names belong to one project; use them with a single
 const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 
 // The start line of the usage, from the list of kinds: the flag of each kind that is not brokered, then --all and
-// --verbose, then the flags of the brokered kinds, --project and --extra-ca-file on lines of their own, wrapped at
-// USAGE_WIDTH. A kind without a flag shows none.
+// --verbose, then the flags of the brokered kinds and --portforward, --project and --extra-ca-file on lines of their
+// own, wrapped at USAGE_WIDTH. A kind without a flag shows none.
 function startUsage() {
   const shown = flaggedKinds().map((kind, i) => ({ brokered: kind.brokered === true, text: `[--${kind.flag} ${i % 2 === 0 ? 'a,b' : 'x,y'}]` }));
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
   const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]'].join(' ')}`];
   let line = '';
-  for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), PROJECT_USAGE, EXTRA_CA_USAGE]) {
+  for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
       lines.push(START_INDENT + line);
       line = '';
@@ -232,20 +232,22 @@ function setLogFormat(options, value) {
 // The arguments of start: options, the object start takes as before, and for the listener the --listen values, whether
 // --new-token was given, and the TLS files or null. count is the number of projects: a kind flag names targets of one.
 // command is start or doctor: doctor takes the same arguments, and a word that does not start with a dash is a target
-// name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option.
+// name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option, and
+// --portforward, which names ports of the owner, read as their flags are; doctor checks no port of the owner, so it
+// takes no --portforward.
 // --log-format puts the format that parseLogFormat reads into options.logFormat, only when given: a pattern that it
 // refuses is an error here, before anything opens.
 function parseStartArgs(args, count, command = 'start') {
-  const flagged = flaggedKinds();
+  const flags = [...flaggedKinds().map((kind) => kind.flag), ...(command === 'start' ? [FORWARD_KEY] : [])];
   const options = {
-    ...Object.fromEntries(flagged.map((kind) => [kind.flag, null])), all: false, verbose: false,
+    ...Object.fromEntries(flags.map((flag) => [flag, null])), all: false, verbose: false,
   };
   const listen = [];
   const plain = [];
   const extraCaFiles = [];
   const files = { '--tls-cert': null, '--tls-key': null };
   let newToken = false;
-  const flagPattern = new RegExp(`^(--(?:${flagged.map((kind) => kind.flag).join('|')}))(?:=(.*))?$`);
+  const flagPattern = new RegExp(`^(--(?:${flags.join('|')}))(?:=(.*))?$`);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--all') {
@@ -307,8 +309,8 @@ function parseStartArgs(args, count, command = 'start') {
     return { error: '--new-token, --tls-cert and --tls-key work only with --listen' };
   }
   if ((cert === null) !== (key === null)) return { error: '--tls-cert and --tls-key go together' };
-  const named = count > 1 ? flagged.find((kind) => options[kind.flag] !== null) : undefined;
-  if (named !== undefined) return { error: `--${named.flag} names targets of one project; use it with a single --project` };
+  const named = count > 1 ? flags.find((flag) => options[flag] !== null) : undefined;
+  if (named !== undefined) return { error: `--${named} names targets of one project; use it with a single --project` };
   if (count > 1 && plain.length > 0) return { error: NAMES_OF_ONE };
   return {
     options, listen, newToken, tls: cert === null ? null : { cert, key }, names: plain, extraCaFiles,

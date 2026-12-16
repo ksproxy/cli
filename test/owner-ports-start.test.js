@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { main } from '../src/cli.js';
 import { reconnectCommand } from '../src/reconnect-cli.js';
 import { callTool } from '../src/tools.js';
 import { ownerWarning, sharedWarning } from '../src/owner-ports.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { noChildLeft } from './tunnel-helpers.js';
@@ -197,4 +198,50 @@ test('a project with only ports of the owner starts; a port that is taken is ski
   const none = launch(w, { named: { portforward: [] } });
   assert.equal(await none.done, 1);
   assert.match(none.proc.stderr.text, /nothing selected/);
+});
+
+test('ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open', async () => {
+  const [adminPort, otherPort] = [await freePort(), await freePort()];
+  const w = await world({
+    portforward: [
+      { name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: adminPort },
+      { name: 'other-ui', to: 'db1.example.com:5434', tunnel: { host: 'bastion1' }, localPort: otherPort },
+    ],
+    postgres: [{
+      name: 'billing-db', portforward: 'admin-ui', database: 'billing', user: 'agent_ro', passwordEnv: VAR, allow: ['select ...'],
+    }],
+  });
+  const viaMain = (argv) => {
+    const proc = fakeProcess({ stdin: { isTTY: true } });
+    const run = { proc, done: main(argv, w.env, { process: proc }) };
+    registerRun(run);
+    return run;
+  };
+  const alone = viaMain(['start', '--portforward', 'admin-ui']);
+  await ready(alone);
+  try {
+    const err = alone.proc.stderr.text;
+    assert.match(err, new RegExp(`fwd +admin-ui +UP +on 127\\.0\\.0\\.1:${adminPort}$`, 'm'));
+    assert.doesNotMatch(err, /other-ui|billing-db/);
+    const socket = await connectTo(adminPort);
+    assert.equal(await answerOf(socket, 'PING'), 'PONG\n');
+    socket.destroy();
+    await assert.rejects(connectTo(otherPort), { code: 'ECONNREFUSED' });
+    const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
+    assert.deepEqual(session.forwards, [{ name: 'admin-ui', state: 'up' }]);
+  } finally {
+    assert.equal(await stopWith(alone), 0);
+  }
+
+  const both = viaMain(['start', '--pg', 'billing-db', '--portforward=other-ui']);
+  await ready(both);
+  try {
+    const err = both.proc.stderr.text;
+    assert.match(err, / pg +billing-db +UP/);
+    assert.match(err, new RegExp(`fwd +other-ui +UP +on 127\\.0\\.0\\.1:${otherPort}$`, 'm'));
+    assert.doesNotMatch(err, /admin-ui +(OPENING|UP)/);
+  } finally {
+    assert.equal(await stopWith(both), 0);
+  }
+  await noChildLeft(w.env[key('FAKE_SSH_PID_LOG')]);
 });

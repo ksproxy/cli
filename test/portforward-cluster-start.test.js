@@ -115,7 +115,7 @@ test('a cluster whose rules write: the warning of a moved service; a cluster not
 
   const alone = launch(w, { redis: ['cache'] });
   assert.equal(await alone.done, 1);
-  assert.match(alone.proc.stderr.text, /rds +cache +SKIPPED +its cluster k8s-dev is not picked$/m);
+  assert.match(alone.proc.stderr.text, /rds +cache +SKIPPED +its cluster k8s-dev is not picked: add --kube k8s-dev$/m);
 
   const login = await world({ objects: { [`${NS}/services/cache`]: [401, { kind: 'Status' }] } });
   const denied = launch(login, { kube: ['k8s-dev'], redis: ['cache'] });
