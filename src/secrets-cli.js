@@ -203,9 +203,12 @@ async function forgetLogin(name, ctx, { vault, fetchImpl, lockLimits }) {
   return typeof done === 'number' ? done : rest();
 }
 
+const HELP_WORDS = ['--help', '-h'];
+
 // args are the words after secrets. ctx has out, err and usage(message), which prints the message and the usage text and
-// gives 2. Resolves with the exit code. Set takes a name and at most one word more, its value; forget takes the name
-// alone. The name is checked first, before the store is touched. The first word of the text of a malformed name is the
+// gives 2. Resolves with the exit code. Set takes a name and at most one word more, its value, which is not --help or
+// -h (a value typed at the question may be); forget takes the name alone. The name is checked first, before the store
+// is touched. The first word of the text of a malformed name is the
 // word NAME, never the name that was given, since a mistyped value or a control sequence could stand there; the value
 // is in no text but its hint after a write, except a swapped value that is a well formed name (see the top of the file).
 export async function secretsCommand(args, ctx, {
@@ -213,7 +216,8 @@ export async function secretsCommand(args, ctx, {
 }) {
   const [word, name, ...more] = args;
   const form = args.length === 0 ? 'list' : (['set', 'forget'].includes(word) && name !== undefined && more.length <= (word === 'set' ? 1 : 0) && word);
-  if (!form) return ctx.usage(SECRETS_USAGE);
+  // --help or -h after the name asks for help, never for a value: it is the usage error, and nothing is stored.
+  if (!form || HELP_WORDS.includes(more[0])) return ctx.usage(SECRETS_USAGE);
   if (form === 'list') return listCommand(ctx, vault, hints);
   // One slash makes the name of a login, PROJECT/TARGET, when both parts follow their rules.
   const [project, target, ...rest] = name.split('/');

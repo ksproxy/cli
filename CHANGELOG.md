@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`ksproxy secrets set NAME --help` no longer stores `--help` as the value.** `--help` or `-h` as the value now stores nothing, asks nothing, opens no store and prints the usage, with the exit code of a wrong call. Any other value that starts with `-` is stored as before; a value that really is `--help` is typed at the question of `ksproxy secrets set NAME`.
 - **A read-only target refuses more writes held inside another statement.** `mysql`: `explain analyze update (t) set a = 1` and `describe update t set a = 1` passed, and TiDB's `EXPLAIN ANALYZE` and `DESC ANALYZE` run the write; only `REPLACE(`, the function, is still let through. `postgres`: `copy (update t set a = 1 returning a) to stdout` and `explain analyze create table x as select 1` passed; PostgreSQL's read-only transaction stopped them, but servers that do not hold read-only did not.
 - **`postgres`: PgBouncer no longer refuses every call.** `statement_timeout` is no longer a startup option in `PGOPTIONS`, which PgBouncer refuses; the time limit is set with `SET LOCAL statement_timeout` inside the transaction of every call, the question at open and the check of `doctor`, as before.
 - **`postgres`: the server's time limit is now 1 second below the call's**, so the server usually stops a slow statement first and says why, as in the `mongodb` kind. It is never 0, which would mean no limit.
