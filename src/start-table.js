@@ -45,8 +45,12 @@ function padPlaces(text, width) {
 // The text of the name column of a target: PROJECT/TARGET with several projects, the target alone with one.
 const nameOf = (project, target, several) => (several ? `${project ?? PROJECT_DEFAULT}/${target}` : target);
 
-// The cleaned description of a target, cut to MAX_DESCRIPTION places; '' without one.
-const descriptionOf = (item) => (typeof item.description === 'string' ? cutPlaces(sanitizeForTerminal(item.description), MAX_DESCRIPTION) : '');
+// A description as the table and the picker of ksproxy start show it: cleaned for the terminal and cut to
+// MAX_DESCRIPTION places; '' without one.
+export const shownDescription = (description) => (typeof description === 'string' ? cutPlaces(sanitizeForTerminal(description), MAX_DESCRIPTION) : '');
+
+// The shown description of a target or of a line.
+const descriptionOf = (item) => shownDescription(item.description);
 
 // The widths of the columns: each at least its header, the kind and the name and the description as long as the
 // longest of the chosen targets, the name and the description at most 40. withDescription is false when no target

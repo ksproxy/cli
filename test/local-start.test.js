@@ -264,8 +264,8 @@ test('on a terminal the three kinds are offered, in the order ssh, kubernetes, l
     { key: 'local', label: 'local', hint: '2 folder(s)' },
   ]);
   assert.deepEqual(asked[1].items, [
-    { label: 'infra', hint: `${world.proj} — a repo` },
-    { label: 'other', hint: world.proj },
+    { label: 'infra', hint: 'a repo' },
+    { label: 'other', hint: '' },
   ]);
   assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['other']);
   assert.equal(await stopWith(run), 0);

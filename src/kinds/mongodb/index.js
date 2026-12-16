@@ -371,9 +371,6 @@ export default {
     joins: false,
     allow: ['find orders', 'count *', 'aggregate orders', 'listCollections'],
   }],
-  hint(target) {
-    return target.description ? `database ${target.database} - ${target.description}` : `database ${target.database}`;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, MONGODB_KEYS, where);
     const uriEnv = checkSecretVariable(entry.uriEnv, `${where}: uriEnv`, 'the connection string');

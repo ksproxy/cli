@@ -96,10 +96,6 @@ export default {
     description: 'dashboards, read only',
     allow: ['GET /api/search', 'GET /api/dashboards/uid/*'],
   }],
-  hint(target) {
-    const { host } = new URL(target.baseUrl);
-    return target.description ? `${host} - ${target.description}` : host;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, HTTP_KEYS, where);
     const baseUrl = validateBaseUrl(entry.baseUrl, `${where}: baseUrl`);

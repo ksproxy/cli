@@ -442,10 +442,8 @@ test('mysql: the server stops a statement at the time limit too, by the name its
   assert.equal(mysql.decide({ allow: ['set session max_execution_time = *'], readOnly: false }, 'set session max_execution_time = 0').allowed, true);
 });
 
-test('the menu, the opening line, the secrets, open, the record and the notes', async () => {
+test('the opening line, the secrets, open, the record and the notes', async () => {
   const target = onePg({ description: 'shop db', allow: ['select ...'] });
-  assert.equal(postgres.hint(target), 'agent_ro@db.internal:5432/shop - shop db');
-  assert.equal(postgres.hint({ ...target, description: '' }), 'agent_ro@db.internal:5432/shop');
   assert.equal(postgres.openingMessage(target), 'agent_ro@db.internal:5432/shop, read-only, TLS prefer');
   assert.equal(postgres.openingMessage(onePg({ tls: 'verify' })), 'agent_ro@db.internal:5432/shop, read-only, TLS verify');
   assert.equal(postgres.openingMessage(onePg({ caFile: '/ca/db.pem' })), 'agent_ro@db.internal:5432/shop, read-only, TLS verify with caFile');

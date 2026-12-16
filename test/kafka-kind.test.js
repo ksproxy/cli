@@ -476,10 +476,8 @@ test('resolving the clients: the bare name, then name.sh, on PATH or in binDir, 
   assert.deepEqual(kafkaKind.forCheck(target({ binDir: both, clientConfig: missing }), { env }), { refusal: `clientConfig ${missing} is not a regular file that exists` });
 });
 
-test('the target in the menu, the opening line, the record, the messages and the secret file', () => {
+test('the opening line, the record, the messages and the secret file', () => {
   const target = (extra = {}) => decideTarget({ description: 'prod', bootstrap: 'a:1,b:2', ...extra });
-  assert.equal(kafkaKind.hint(target()), 'a:1,b:2 - prod');
-  assert.equal(kafkaKind.hint(target({ description: '' })), 'a:1,b:2');
   assert.equal(kafkaKind.openingMessage(target()), 'a:1,b:2, no client configuration, writes off');
   assert.equal(kafkaKind.openingMessage(target({ clientConfig: '/s/k.properties', writes: true })), 'a:1,b:2, with a client configuration file, writes on');
   assert.ok(!kafkaKind.openingMessage(target({ clientConfig: '/s/k.properties' })).includes('/s/k.properties'));

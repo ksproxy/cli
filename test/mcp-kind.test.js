@@ -215,8 +215,6 @@ test('the names, the secrets, their hidden forms, the warnings and the agent not
     description: 'Jira',
     allow: ['get_issue', { tool: 'add', arguments: { k: 'regex((a+)+)' } }],
   });
-  assert.equal(mcp.hint(local), 'uvx mcp-atlassian@0.24.8 - Jira');
-  assert.equal(mcp.hint({ ...local, description: '' }), 'uvx mcp-atlassian@0.24.8');
   assert.equal(mcp.openingMessage(local), 'uvx mcp-atlassian@0.24.8, 4 variables');
   assert.equal(mcp.openingMessage({ ...local, env: { A: 'b' } }), 'uvx mcp-atlassian@0.24.8, 1 variable');
   assert.deepEqual(mcp.secrets(local), { env: ['JIRA_TOKEN'], files: [] });
@@ -241,7 +239,6 @@ test('the names, the secrets, their hidden forms, the warnings and the agent not
   const remote = validated({
     url: 'https://api.example.com/mcp/x/issues?tools=all', login: 'basic', userEnv: 'JIRA_USER', tokenEnv: 'JIRA_TOKEN', description: 'GitHub',
   });
-  assert.equal(mcp.hint(remote), 'api.example.com - GitHub');
   assert.equal(mcp.openingMessage(remote), 'https://api.example.com/mcp/x/issues, basic auth from JIRA_USER and JIRA_TOKEN');
   assert.equal(mcp.openingMessage({ ...remote, login: 'token' }), 'https://api.example.com/mcp/x/issues, token from JIRA_TOKEN');
   assert.equal(mcp.openingMessage({ ...remote, login: 'none' }), 'https://api.example.com/mcp/x/issues, no login');

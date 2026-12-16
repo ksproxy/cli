@@ -414,9 +414,6 @@ export function sqlServiceKind(spec) {
     },
     ...(spec.tunnelProblem === undefined ? {} : { tunnelProblem: spec.tunnelProblem }),
     sample: spec.sample,
-    hint(target) {
-      return target.description ? `${address(target)} - ${target.description}` : address(target);
-    },
     validate(entry, where, { reviewers }) {
       checkKeys(entry, [...BASE_KEYS, ...spec.extraKeys], where);
       const host = checkDbHost(entry.host, where);

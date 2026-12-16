@@ -176,8 +176,6 @@ test('the session pieces and the agent notes', () => {
     kind: 'rabbitmq', name: 'm', baseUrl: 'https://mq.internal.example.com:15671/', auth: null, description: 'prod', allow: ['GET /api/overview'], ...extra,
   });
   const basic = { basicUserEnv: 'U', basicPasswordEnv: 'P' };
-  assert.equal(rabbitmq.hint(make()), 'mq.internal.example.com:15671 - prod');
-  assert.equal(rabbitmq.hint(make({ description: '' })), 'mq.internal.example.com:15671');
   assert.equal(rabbitmq.openingMessage(make()), 'https://mq.internal.example.com:15671/, no auth');
   assert.equal(rabbitmq.openingMessage(make({ auth: basic })), 'https://mq.internal.example.com:15671/, basic auth from U and P');
   assert.deepEqual(rabbitmq.secrets(make({ auth: basic })), { env: ['U', 'P'], files: [], users: ['U'] });

@@ -423,12 +423,10 @@ test('decide: one allowed read for each rule of the example, a body that needs +
   assert.equal(decideOf({ method: 'GET', path: '/x' }, 'any').rule, 'any');
 });
 
-test('the session pieces: hint, opening line, secrets, open, record, messages and the agent notes', () => {
+test('the session pieces: opening line, secrets, open, record, messages and the agent notes', () => {
   const make = (auth, extra = {}) => ({
     kind: 'elasticsearch', name: 'e', baseUrl: 'https://es.internal.example.com:9200/', auth, description: 'logs', allow: ['GET /_cat/...'], ...extra,
   });
-  assert.equal(elasticsearch.hint(make(null)), 'es.internal.example.com:9200 - logs');
-  assert.equal(elasticsearch.hint(make(null, { description: '' })), 'es.internal.example.com:9200');
   const basic = { basicUserEnv: 'U', basicPasswordEnv: 'P' };
   assert.equal(elasticsearch.openingMessage(make(null)), 'https://es.internal.example.com:9200/, no auth');
   assert.equal(elasticsearch.openingMessage(make(basic)), 'https://es.internal.example.com:9200/, basic auth from U and P');

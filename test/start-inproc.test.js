@@ -172,19 +172,22 @@ test('on a terminal the kind and the targets are asked for, and the answers deci
     { key: 'ssh', label: 'ssh', hint: '2 server(s)' },
     { key: 'kubernetes', label: 'kubernetes', hint: '1 cluster(s)' },
   ]);
-  assert.deepEqual(asked[1].items, [{ label: 'lab', hint: `${world.kubeconfig} — lab cluster` }]);
+  assert.deepEqual(asked[1].items, [{ label: 'lab', hint: 'lab cluster' }]);
   assert.match(proc.stderr.text, rowRe('kube', 'UP', 'lab', 'lab cluster +1 rule'));
   assert.ok(!/ssh {3}web/.test(proc.stderr.text));
   assert.equal(await stopWith(run), 0);
 });
 
-test('on a terminal the ssh choices show the host, with the description when there is one', async () => {
+test('on a terminal the ssh choices show the description as the table does, and never the host', async () => {
   const world = await makeWorld({
     ssh: [
       {
         name: 'web1', host: 'web1.example.com', description: 'web box', allow: ['uptime'],
       },
       { name: 'web2', host: 'web2.example.com', allow: ['uptime'] },
+      {
+        name: 'web3', host: 'web3.example.com', description: `red \u001b[31m${'x'.repeat(50)}`, allow: ['uptime'],
+      },
     ],
   });
   const asked = [];
@@ -198,10 +201,13 @@ test('on a terminal the ssh choices show the host, with the description when the
   await ready(run);
   assert.equal(asked.length, 1);
   assert.equal(asked[0].title, 'Which ssh targets?');
+  // Cleaned for the terminal and cut to 40 places as in the table, nothing without a description.
   assert.deepEqual(asked[0].items, [
-    { label: 'web1', hint: 'web1.example.com — web box' },
-    { label: 'web2', hint: 'web2.example.com' },
+    { label: 'web1', hint: 'web box' },
+    { label: 'web2', hint: '' },
+    { label: 'web3', hint: `red \\u001b[31m${'x'.repeat(25)}…` },
   ]);
+  assert.ok(!JSON.stringify(asked).includes('example.com'));
   assert.match(proc.stderr.text, rowRe('ssh', 'UP', 'web2', '1 rule'));
   assert.ok(!/web1/.test(proc.stderr.text));
   assert.equal(await stopWith(run), 0);

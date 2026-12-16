@@ -225,9 +225,6 @@ export default {
     description: 'disk usage report',
     allow: ['usage *', 'summary'],
   }],
-  hint(target) {
-    return target.description ? `${target.program} - ${target.description}` : target.program;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, COMMAND_KEYS, where);
     const program = checkProgram(entry.program, where);

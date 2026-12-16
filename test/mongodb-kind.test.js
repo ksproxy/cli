@@ -570,10 +570,8 @@ test('the fixed script is short, fixed and holds no way to run other code', () =
   assert.ok(Object.isFrozen(CLIENT_ARGS));
 });
 
-test('the session functions: hint, opening line, secrets, open with the checks of the connection string, record, notes', async () => {
+test('the session functions: opening line, secrets, open with the checks of the connection string, record, notes', async () => {
   const env = { KSPROXY_MONGOSH: fake, PATH: '/usr/bin', KSPROXY_STATE_DIR: '/nonexistent-ks/st', KSPROXY_CONFIG_DIR: '/nonexistent-ks/cfg' };
-  assert.equal(mongodb.hint(target({ description: 'orders' })), 'database shop - orders');
-  assert.equal(mongodb.hint(target()), 'database shop');
   assert.equal(mongodb.openingMessage(target()), `database shop, connection string from ${URI_VAR}, read only`);
   assert.equal(mongodb.openingMessage(target({ writes: true })), `database shop, connection string from ${URI_VAR}, writes allowed by rule`);
   assert.deepEqual(mongodb.secrets(target()), { env: [URI_VAR], files: [] });

@@ -228,7 +228,6 @@ test('no copy, text or listing of the inventory or of its targets holds the rout
     JSON.stringify(toolDefinitions(inventory)),
     routed.agentSection(target),
     JSON.stringify(routed.record({ target }, { reviewed: false })),
-    routed.hint(target),
     routed.openingMessage(target),
   ];
   for (const text of texts) {

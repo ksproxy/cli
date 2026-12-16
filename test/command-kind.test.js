@@ -301,12 +301,10 @@ test('a flag in a group that allows zero times is named only when the group was 
   }
 });
 
-test('the target in the menu, the opening line, the secrets, open, the record, the notes and the clean-up', async () => {
+test('the opening line, the secrets, open, the record, the notes and the clean-up', async () => {
   const target = (extra = {}) => ({
     kind: 'command', name: 'rep', program: 'fake-client.js', args: ['--format', 'text'], env: { REPORT_TOKEN: 'SRC', OTHER: 'OTHER' }, description: 'reports', allow: ['usage *'], ...extra,
   });
-  assert.equal(commandKind.hint(target()), 'fake-client.js - reports');
-  assert.equal(commandKind.hint(target({ description: '' })), 'fake-client.js');
   assert.equal(commandKind.openingMessage(target()), 'fake-client.js, 2 fixed arguments, secrets REPORT_TOKEN from SRC, OTHER');
   assert.equal(commandKind.openingMessage(target({ args: [], env: {} })), 'fake-client.js, 0 fixed arguments, no secrets');
   assert.deepEqual(commandKind.secrets(target({ env: { A: 'S', B: 'S', C: 'T' } })), { env: ['S', 'T'], files: [] });

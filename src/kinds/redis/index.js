@@ -123,10 +123,6 @@ export default {
     description: 'cache, read only',
     allow: ['GET *', 'TTL *', 'HGETALL *', 'KEYS user:*', 'INFO ...'],
   }],
-  hint(target) {
-    const at = `${target.host}:${target.port}`;
-    return target.description ? `${at} - ${target.description}` : at;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, REDIS_KEYS, where);
     const host = checkHostName(entry.host, where);
