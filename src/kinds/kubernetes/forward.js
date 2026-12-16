@@ -234,19 +234,20 @@ export async function openForwardProxy(cluster, places, {
       const { localPort } = cluster.tunnel;
       if (await portHeld(localPort) || await portListening(localPort)) throw new Error(tunnelPortInUse(localPort));
       const tunnelSocket = socketPath('tun', cluster.name, env);
-      const open = (askpass) => openMaster({
+      const open = (askpass, batch = again) => openMaster({
         socket: tunnelSocket,
         host: cluster.tunnel.host,
         extra: ['-L', `127.0.0.1:${cluster.tunnel.localPort}:${cluster.tunnel.remote}`],
         identityFile: cluster.tunnel.identityFile,
         options: cluster.tunnel.options,
         signal,
-        ...(askpass === undefined ? { batch: again } : { askpass }),
+        ...(askpass === undefined ? { batch } : { askpass }),
       }, env);
       const saved = password !== undefined && cluster.tunnel.passwordEnv !== undefined;
-      // At a reconnect a tunnel with an identityFile whose value is not found opens with the key alone, batch.
+      // A tunnel with an identityFile whose value is not found (a reconnect, or a start that cannot ask) opens with the key
+      // alone, batch.
       const keyAlone = async (missing) => {
-        const r = await open();
+        const r = await open(undefined, true);
         return r.ok ? r : { ...r, error: keyAloneText(r.error, missing) };
       };
       const opened = saved ? await lookedUpLogin({
@@ -255,7 +256,7 @@ export async function openForwardProxy(cluster, places, {
         lookup: password.lookup,
         reconnect: again,
         signal,
-        ...(again && cluster.tunnel.identityFile !== undefined ? { withoutValue: keyAlone } : {}),
+        ...(cluster.tunnel.identityFile !== undefined ? { withoutValue: keyAlone } : {}),
       }, open) : await open();
       const { from, gaveSecret, unusedSecrets } = opened;
       login = {

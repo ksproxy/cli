@@ -286,6 +286,28 @@ test('open at a reconnect: with an identityFile and no value, the key alone is t
   assert.equal(v.asked(), 0);
 });
 
+test('open at a start that could not ask: with an identityFile and no value, the key alone is tried with BatchMode=yes, no helper and no value', async (t) => {
+  const w = await world(t, { steps: null });
+  const keyFile = path.join(w.root, 'id_web1');
+  fs.writeFileSync(keyFile, 'not a key\n');
+  const withKey = check({ ...base, passwordEnv: NAME, identityFile: keyFile });
+  const missing = { [NAME]: `${NAME} is not set` };
+  const r = await ssh.open(withKey, w.ctx({ secrets: {}, missingSecrets: missing }));
+  assert.equal(r.ok, true);
+  assert.equal('warn' in r, false);
+  assert.equal('unusedSecrets' in r, false);
+  const [words] = w.master();
+  assert.ok(words.includes('BatchMode=yes'));
+  assert.equal(words.includes('BatchMode=no') || words.includes('NumberOfPasswordPrompts=1'), false);
+  const [env] = masterEnvs(w);
+  assert.equal(env.SSH_ASKPASS, '/usr/bin/false');
+  assert.equal('KSPROXY_ASK_TOKEN' in env, false);
+  const v = await world(t, { steps: 'password' });
+  const failed = await ssh.open(withKey, v.ctx({ secrets: {}, missingSecrets: missing }));
+  assert.deepEqual(failed, { ok: false, error: `ssh exited with code 255; the key alone was tried: ${NAME} is not set` });
+  assert.equal(v.asked(), 0);
+});
+
 test('open at a reconnect: with an identityFile and the value, the helper is used and the key comes first', async (t) => {
   const w = await world(t);
   const keyFile = path.join(w.root, 'id_web1');

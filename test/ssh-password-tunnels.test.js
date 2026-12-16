@@ -192,6 +192,166 @@ test('start: a target behind a first server whose value is missing is skipped wi
   assert.equal(masters(w).length, 0);
 });
 
+// An identityFile that these entries name: a file that the fake ssh never reads, put where the placeholder stood.
+const KEY = '/placeholder-key';
+function putKey(w) {
+  const keyFile = path.join(w.base, 'id_bastion1');
+  fs.writeFileSync(keyFile, 'not a key\n');
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split(KEY).join(keyFile));
+  return keyFile;
+}
+// The first ssh -M of the run was the key alone: BatchMode=yes, no helper, no question to the helper.
+function assertKeyAlone(w) {
+  assert.ok(masters(w).length > 0);
+  for (const words of masters(w)) {
+    assert.ok(words.includes('BatchMode=yes'));
+    assert.equal(words.includes('BatchMode=no') || words.includes('NumberOfPasswordPrompts=1'), false);
+  }
+  for (const one of lines(w.logs.env).filter((item) => item.argv.includes('-M'))) {
+    assert.equal(one.env.SSH_ASKPASS, '/usr/bin/false');
+    assert.equal('KSPROXY_ASK_TOKEN' in one.env, false);
+  }
+  assert.equal(asked(w).length, 0);
+}
+
+test('start: the first server of a service tunnel with an identityFile and no value, and no terminal, is tried with the key alone', LIMIT, async () => {
+  const w = await world({ targets: [tvs('a', { identityFile: KEY }), tvs('b', { identityFile: KEY })], value: null });
+  delete w.env[key('FAKE', 'SSH', 'ASK')];
+  putKey(w);
+  const run = await begin(w);
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('tvs', 'UP', 'a', '.*'));
+  assert.match(err, rowRe('tvs', 'UP', 'b', '.*'));
+  assert.doesNotMatch(err, /is not set|was not needed/);
+  assert.equal(masters(w).length, 1);
+  assertKeyAlone(w);
+  assertNoLeak(w, [err]);
+});
+
+test('start: the first server of a service tunnel whose key is refused says the key alone was tried and the variable', LIMIT, async () => {
+  const w = await world({ targets: [tvs('a', { identityFile: KEY })], value: null });
+  putKey(w);
+  const run = await begin(w);
+  assert.equal(said(w, 'target_skipped', 'a'), `ssh exited with code 255; the key alone was tried: ${NAME} is not set`);
+  assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'infra', '.*'));
+  assertKeyAlone(w);
+  assertNoLeak(w, [run.proc.stderr.text]);
+});
+
+test('start: the first server of a service tunnel without an identityFile and no value is skipped, and a terminal that can ask still asks', LIMIT, async () => {
+  const w = await world({ targets: [tvs('a')], value: null });
+  const run = await begin(w);
+  assert.equal(said(w, 'target_skipped', 'a'), `${NAME} is not set`);
+  assert.equal(masters(w).length, 0);
+  run.proc.emit('SIGINT');
+  await run.done;
+  runs.delete(run);
+  const keyed = await world({ targets: [tvs('a', { identityFile: KEY })], value: null });
+  putKey(keyed);
+  const terminal = fakeTerminal([]);
+  await begin(keyed, { terminal, vault: storeVault(null) });
+  assert.deepEqual(terminal.questions, [`${NAME} for the tunnel of a (hidden, Enter to skip): `]);
+  assert.equal(said(keyed, 'target_skipped', 'a'), `${NAME} is not set`);
+  assert.equal(masters(keyed).length, 0);
+});
+
+test('start: the tunnel of a cluster with an identityFile and no value, and no terminal, opens with the key alone; a refused key says why', LIMIT, async () => {
+  const tunnel = { host: 'bastion1', passwordEnv: NAME, identityFile: KEY };
+  const w = await world({ kubernetes: [{ name: 'lab', tunnel }], value: null });
+  delete w.env[key('FAKE', 'SSH', 'ASK')];
+  putKey(w);
+  const run = await begin(w);
+  assert.match(run.proc.stderr.text, rowRe('kube', 'UP', 'lab', '.*'));
+  assert.doesNotMatch(run.proc.stderr.text, /is not set|was not needed/);
+  assertKeyAlone(w);
+  assertNoLeak(w, [run.proc.stderr.text]);
+  const v = await world({ kubernetes: [{ name: 'lab', tunnel }], value: null });
+  putKey(v);
+  const refused = await begin(v);
+  assert.equal(said(v, 'target_skipped', 'lab'), `ssh tunnel: ssh exited with code 255; the key alone was tried: ${NAME} is not set`);
+  assertKeyAlone(v);
+  assertNoLeak(v, [refused.proc.stderr.text]);
+});
+
+test('start: a port forward through a new server with an identityFile and no value, and no terminal, opens with the key alone', LIMIT, async () => {
+  const free = async () => (await new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve([port]));
+    });
+  }))[0];
+  const forward = (port) => ({
+    name: 'orders', to: 'db1.example.com:5432', host: 'bastion1', passwordEnv: NAME, identityFile: KEY, localPort: port,
+  });
+  const w = await world({ portforwards: { ssh: [forward(await free())] }, value: null });
+  delete w.env[key('FAKE', 'SSH', 'ASK')];
+  putKey(w);
+  const run = await begin(w);
+  assert.match(run.proc.stderr.text, rowRe('fwd', 'UP', 'orders', '.*'));
+  assert.doesNotMatch(run.proc.stderr.text, /is not set/);
+  assertKeyAlone(w);
+  const v = await world({ portforwards: { ssh: [forward(await free())] }, value: null });
+  putKey(v);
+  const refused = await begin(v);
+  assert.equal(said(v, 'target_skipped', 'orders'), `ssh exited with code 255; the key alone was tried: ${NAME} is not set`);
+  assertKeyAlone(v);
+  assertNoLeak(v, [refused.proc.stderr.text]);
+});
+
+test('ksproxy portforward: a new server with an identityFile and no value opens with the key alone, never asks, and a refused key says why', LIMIT, async () => {
+  const free = () => new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+  const forward = async () => ({
+    ssh: [{
+      name: 'orders', to: 'db1.example.com:5432', host: 'bastion1', passwordEnv: NAME, identityFile: KEY, localPort: await free(),
+    }],
+  });
+  const w = await world({ portforwards: await forward(), local: false, value: null });
+  delete w.env[key('FAKE', 'SSH', 'ASK')];
+  putKey(w);
+  const proc = fakeProcess({ stdin: { isTTY: true } });
+  const terminal = fakeTerminal([VALUE]);
+  const done = main(['portforward', '--all'], w.env, { process: proc, terminal, vault: storeVault(null) });
+  try {
+    await waitFor(() => proc.stdout.text.includes('Leave this running'), 20000, 'the ports to be open');
+    assert.match(proc.stderr.text, rowRe('fwd', 'UP', 'orders', '.*'));
+    assert.deepEqual(terminal.questions, []);
+    assertKeyAlone(w);
+  } finally {
+    proc.emit('SIGTERM');
+  }
+  assert.equal(await done, 0);
+  const v = await world({ portforwards: await forward(), local: false, value: null });
+  putKey(v);
+  const refused = fakeProcess({ stdin: { isTTY: true } });
+  assert.equal(await main(['portforward', '--all'], v.env, { process: refused, terminal: fakeTerminal([VALUE]), vault: storeVault(null) }), 1);
+  assert.match(refused.stderr.text, new RegExp(`SKIPPED +orders +ssh exited with code 255; the key alone was tried: ${NAME} is not set`));
+  assertKeyAlone(v);
+  assertNoLeak(v, [refused.stderr.text]);
+});
+
+test('doctor: a target behind a first server with an identityFile and no value is checked with the key alone; a refused key says why', LIMIT, async () => {
+  const w = await world({ targets: [tvs('a', { identityFile: KEY })], value: null, local: false });
+  delete w.env[key('FAKE', 'SSH', 'ASK')];
+  putKey(w);
+  const proc = fakeProcess();
+  assert.equal(await main(['doctor'], w.env, { process: proc, vault: storeVault(null) }), 0, proc.stdout.text);
+  assert.match(proc.stdout.text, /tvs +a +OK/);
+  assertKeyAlone(w);
+  const v = await world({ targets: [tvs('a', { identityFile: KEY })], value: null, local: false });
+  putKey(v);
+  const second = fakeProcess();
+  assert.equal(await main(['doctor'], v.env, { process: second, vault: storeVault(null) }), 1);
+  assert.match(second.stdout.text, new RegExp(`its first server failed: ssh exited with code 255; the key alone was tried: ${NAME} is not set`));
+  assertKeyAlone(v);
+  assertNoLeak(v, [second.stdout.text]);
+});
+
 test('start: a wrong value goes to one server once, whether an ssh target, the tunnel of a cluster or a service tunnel uses it', LIMIT, async () => {
   const w = await world({
     ssh: [web], kubernetes: [{ name: 'lab' }], targets: [tvs('a')], value: WRONG,

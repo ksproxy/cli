@@ -4568,7 +4568,7 @@ flowchart TD
 
 #### checkPasswordEnv and secrets
 
-This diagram shows the check of the optional `passwordEnv` of an ssh target: the name of the variable that holds the password of the login, which `start` looks up as any secret (the variable, the command of the inventory, the store, one hidden question) and gives only to the ssh that logs in. `checkSecretVariable` of `src/checks.js` gives the same rule of the name as for the password of a database target. With the field, the `StrictHostKeyChecking` of `options` may only be `yes`, `true` or `ask`, in any letter case: with another value ssh would give the password to any server that answers at that address. `secrets` of the kind gives the variable as its only secret, and none without the field; it is the first kind that has secrets and is not brokered. With an `identityFile` too it names the variable in `optionalAtReconnect`: a reconnect that finds no value tries the key alone, as before the field, so a key that works never fails for want of a password it does not need (`readSecrets` in the section of `src/start.js`).
+This diagram shows the check of the optional `passwordEnv` of an ssh target: the name of the variable that holds the password of the login, which `start` looks up as any secret (the variable, the command of the inventory, the store, one hidden question) and gives only to the ssh that logs in. `checkSecretVariable` of `src/checks.js` gives the same rule of the name as for the password of a database target. With the field, the `StrictHostKeyChecking` of `options` may only be `yes`, `true` or `ask`, in any letter case: with another value ssh would give the password to any server that answers at that address. `secrets` of the kind gives the variable as its only secret, and none without the field; it is the first kind that has secrets and is not brokered. With an `identityFile` too it names the variable in `optionalAtReconnect`: a reconnect, or a `start` that cannot ask (`unasked` of `src/secret-sources.js`), that finds no value tries the key alone, as before the field, so a key that works never fails for want of a password it does not need (`readSecrets` in the section of `src/start.js`).
 
 ```mermaid
 flowchart TD
@@ -4581,7 +4581,7 @@ flowchart TD
     X1["secrets of a target"] --> X2{"passwordEnv?"}
     X2 -->|"yes"| X5{"identityFile?"}
     X5 -->|"no"| X3["env: the name, files: none"]
-    X5 -->|"yes"| X6["env: the name, files: none, optionalAtReconnect: the name"]
+    X5 -->|"yes"| X6["env: the name, files: none, optionalAtReconnect: the name, the key alone when no value is found at a reconnect or where nothing can ask"]
     X2 -->|"no"| X4["env: none, files: none"]
     Y1["passwordWay of a target"] --> Y2{"passwordEnv?"}
     Y2 -->|"yes"| Y3["the target itself: its name, host, options and passwordEnv"]
@@ -4900,14 +4900,14 @@ flowchart TD
     H3["backMessage"] --> H4["connection is back"]
 ```
 
-`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`. A target with `passwordEnv` opens through the helper of the run (`ctx.askpass`, see `openAskpass` in the section of `src/start.js`): it gets a login of the helper with the password, named by the field, and the stop signal, and the ssh asks through the helper (`openMaster`, `askpass`). At the begin of start and in doctor every other question of ssh goes to the owner's terminal (`other` of the helper); at a reconnect `other` is null, so any other question (a host key, a one-time code, a jump) ends the login with `ssh asked a question that a reconnect cannot answer`, and the ssh gets no `BatchMode=yes`, which would switch the password off. The value of a reconnect was looked up again by `openFresh` of `start` just before. Without the helper it opens as a target without the field does. At a reconnect, a target with an `identityFile` whose value was not found (`ctx.missingSecrets`, by `optionalAtReconnect` of `secrets`) opens with the key alone, as a target without the field (batch, no helper); when that fails, its error gets `; the key alone was tried: ` and the error of the lookup, such as `NAME is not set`. A login that gave the value and failed says so with `gaveSecret`, the name of the secret, so that `start` can say how to replace it, and its server is not tried again with it in this start (a reconnect asks the memory only whether ssh is too old), unless a stop ended the login; both are done by `savedPasswordLogin` of `src/kinds/ssh/password-login.js`, which every login with a saved password uses, only for the two texts that say the server may have refused the value (the second password question, or an ssh that ended after it got it), never for a question that was not answered, no terminal or a helper without an answer, which say nothing of the value and get no way out; a login that gave the value and opened tells the memory that the server works. A login that never asked for the password (a key was enough) opens with a WARN, and gives `unusedSecrets`, so that a typed value is not remembered.
+`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`. A target with `passwordEnv` opens through the helper of the run (`ctx.askpass`, see `openAskpass` in the section of `src/start.js`): it gets a login of the helper with the password, named by the field, and the stop signal, and the ssh asks through the helper (`openMaster`, `askpass`). At the begin of start and in doctor every other question of ssh goes to the owner's terminal (`other` of the helper); at a reconnect `other` is null, so any other question (a host key, a one-time code, a jump) ends the login with `ssh asked a question that a reconnect cannot answer`, and the ssh gets no `BatchMode=yes`, which would switch the password off. The value of a reconnect was looked up again by `openFresh` of `start` just before. Without the helper it opens as a target without the field does. At a reconnect, or at a start that cannot ask, a target with an `identityFile` whose value was not found (`ctx.missingSecrets`, by `optionalAtReconnect` of `secrets`) opens with the key alone, as a target without the field (batch, no helper); when that fails, its error gets `; the key alone was tried: ` and the error of the lookup, such as `NAME is not set`. A login that gave the value and failed says so with `gaveSecret`, the name of the secret, so that `start` can say how to replace it, and its server is not tried again with it in this start (a reconnect asks the memory only whether ssh is too old), unless a stop ended the login; both are done by `savedPasswordLogin` of `src/kinds/ssh/password-login.js`, which every login with a saved password uses, only for the two texts that say the server may have refused the value (the second password question, or an ssh that ended after it got it), never for a question that was not answered, no terminal or a helper without an answer, which say nothing of the value and get no way out; a login that gave the value and opened tells the memory that the server works. A login that never asked for the password (a key was enough) opens with a WARN, and gives `unusedSecrets`, so that a typed value is not remembered.
 
 ```mermaid
 flowchart TD
     O1["open of a target, with its prepared socket"] --> O1a{"passwordEnv, the helper in the context, and its value not in ctx.missingSecrets?"}
     O1a -->|"yes"| O1b["savedPasswordLogin of src/kinds/ssh/password-login.js, the target as the way: login of the helper with the target name, the password name and value,<br/>and other: the one of the helper, null at a reconnect. It throws when the value is not one line of at most 1023 bytes, or the helper is closed: not ok, with its text, no ssh starts"]
     O1a -->|"no"| O2
-    O1b --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and with the login: the signal and the login as askpass, never batch; without it the signal of the open and batch only when ctx.reconnect is true"]
+    O1b --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and with the login: the signal and the login as askpass, never batch; without it the signal of the open and batch when ctx.reconnect is true or the value is in ctx.missingSecrets"]
     O2 --> O3{"ok?"}
     O3 -->|"no"| O3m{"the value in ctx.missingSecrets: the key alone was tried?"}
     O3m -->|"yes"| O3n["not ok: the ssh error, then ; the key alone was tried: and the error of its lookup"]
@@ -5241,7 +5241,7 @@ flowchart TD
     O1["open of a target, the session folder and env"] --> O1a{"tunnel.passwordEnv, the helper in ctx.askpass, and its value not in ctx.missingSecrets?"}
     O1a -->|"yes"| O1b["password: the helper, the way, the tunnel named by the target, its value of ctx.secrets, and reconnect"]
     O1a -->|"no"| O2
-    O1b --> O2["openCluster, see src/kinds/kubernetes/cluster.js, with group true and the signal of the open as stop only when ctx.inScreen is true;<br/>with the password: the signal and the password; else the signal with batch, for the tunnel, only when ctx.reconnect is true"]
+    O1b --> O2["openCluster, see src/kinds/kubernetes/cluster.js, with group true and the signal of the open as stop only when ctx.inScreen is true;<br/>with the password: the signal and the password; else the signal with batch, for the tunnel, when ctx.reconnect is true or the value is in ctx.missingSecrets"]
     O2 --> O3{"ok?"}
     O3 -->|"no"| O3m{"the value in ctx.missingSecrets: the key alone was tried?"}
     O3m -->|"yes"| O3n["not ok: the error, then ; the key alone was tried: and the error of its lookup"]
@@ -5259,7 +5259,7 @@ This diagram shows the saved password of the tunnel of a cluster: `secrets` and 
 flowchart TD
     S1["secrets of a target"] --> S2{"tunnel.passwordEnv?"}
     S2 -->|"no"| S3["env: none, files: none"]
-    S2 -->|"yes"| S4["env: the name, files: none, and optionalAtReconnect: the name when the tunnel has an identityFile"]
+    S2 -->|"yes"| S4["env: the name, files: none, and optionalAtReconnect: the name when the tunnel has an identityFile, so the key alone is tried when no value is found at a reconnect or where nothing can ask"]
     W1["passwordWay of a target"] --> W2{"tunnel.passwordEnv?"}
     W2 -->|"yes"| W3["the tunnel with the name of the target"]
     W2 -->|"no"| W4["null"]
@@ -6093,7 +6093,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["openCluster of target, sessionDir, signal and batch, only at a reconnect, or signal and password for a tunnel with passwordEnv,<br/>and group and stop, the stop signal of the run, only inside the interactive screen"] --> O2{"kubeconfig file exists?"}
+    O1["openCluster of target, sessionDir, signal and batch, only at a reconnect or for the key alone, or signal and password for a tunnel with passwordEnv,<br/>and group and stop, the stop signal of the run, only inside the interactive screen"] --> O2{"kubeconfig file exists?"}
     O2 -->|"no"| X1["FAIL: kubeconfig not found: PATH"]
     O2 -->|"yes"| O3{"portListening on the proxy port already?"}
     O3 -->|"yes"| X2["FAIL: port PORT is already in use"]
@@ -6258,7 +6258,7 @@ flowchart TD
     K -->|"no"| R0
     K -->|"yes"| T{"ownTunnel, and the cluster has an ssh tunnel?"}
     T -->|"no"| B
-    T -->|"yes"| T2["ownTunnel: tunnel.localPort held, by portHeld, or answering, by portListening? Else openMaster of the ssh tunnel of the cluster first,<br/>with the signal, and batch when again, kept in handle.tunnel; with password and tunnel.passwordEnv through lookedUpLogin of src/kinds/ssh/password-login.js:<br/>the memory, the value looked up now, the login as askpass, never batch, with again as reconnect; at a reconnect with an identityFile and no value found, the key alone with batch, and keyAloneText of its error.<br/>Its from, gaveSecret and unusedSecrets go with the result, ok or not"]
+    T -->|"yes"| T2["ownTunnel: tunnel.localPort held, by portHeld, or answering, by portListening? Else openMaster of the ssh tunnel of the cluster first,<br/>with the signal, and batch when again, kept in handle.tunnel; with password and tunnel.passwordEnv through lookedUpLogin of src/kinds/ssh/password-login.js:<br/>the memory, the value looked up now, the login as askpass, never batch, with again as reconnect; with an identityFile and no value found, at a reconnect or when the lookup could not ask, the key alone with batch, and keyAloneText of its error.<br/>Its from, gaveSecret and unusedSecrets go with the result, ok or not"]
     T2 -->|"it failed"| R0["closeForwardProxy; FAIL: its kubeconfig file is not found, port PORT of its tunnel is already in use, or ssh tunnel: the error"]
     T2 -->|"opened"| B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs and version;<br/>write the pid file at once, then again with the start time of ps"]
     B --> C{"socketAnswers within startMs, 10 s, while the process lives?"}
@@ -10223,8 +10223,8 @@ flowchart TD
     L2 -->|"a text"| L3["FAIL: that text, nothing is looked up"]
     L2 -->|"null"| L4["await lookup of the name"]
     L4 --> L5{"an error?"}
-    L5 -->|"yes"| L5a{"withoutValue given, a reconnect of a connection with an identityFile?"}
-    L5a -->|"yes"| L5b["withoutValue of that error: the open with the key alone, batch, no helper"]
+    L5 -->|"yes"| L5a{"withoutValue given for a connection with an identityFile, and a reconnect or an error marked unasked?"}
+    L5a -->|"yes"| L5b["withoutValue of that error: the open with the key alone, batch, no helper, no password"]
     L5a -->|"no"| L6["FAIL: that error"]
     L5 -->|"no"| L7{"the signal fired, or stopped?"}
     L7 -->|"yes"| L8["FAIL: stopped"]
@@ -10514,7 +10514,7 @@ This diagram shows the open of a first server whose route has `passwordEnv` (`sa
 flowchart TD
     S1["savedLogin of the entry, setting, again, access and label"] --> S2{"access given, and passwords gives the helper of the run?"}
     S2 -->|"no"| S3["FAIL: notLookedUp of the name, nothing runs"]
-    S2 -->|"yes"| S4["lookedUpLogin of src/kinds/ssh/password-login.js: the way is the label, the host, the options and the name;<br/>the lookup of access, about the label; reconnect from openAgain; stopped once closeAll was called or, at the begin, passwords.stopped;<br/>at a reconnect of a route with an identityFile, withoutValue: openMaster with again, the key alone and batch, and keyAloneText of its error when it fails"]
+    S2 -->|"yes"| S4["lookedUpLogin of src/kinds/ssh/password-login.js: the way is the label, the host, the options and the name;<br/>the lookup of access, about the label; reconnect from openAgain; stopped once closeAll was called or, at the begin, passwords.stopped;<br/>for a route with an identityFile, withoutValue: openMaster with again and batch, the key alone, and keyAloneText of its error when it fails"]
     S4 --> S5["the open of that login: openMaster with the identityFile and options, the signal of again and the login as askpass, never batch"]
     S5 --> S6{"the result?"}
     S6 -->|"gaveSecret"| S7["access.say of wayOutOf of the name and where its value came from, and the label"]
@@ -10814,8 +10814,8 @@ flowchart TD
     S1["readSecrets of kind, target, lookup and reconnect, after the OPENING line"] --> S2{"the kind has secrets?"}
     S2 -->|"no"| S3["OK: no secrets, missing empty"]
     S2 -->|"yes"| S4{"each env name in order, awaited: lookup gives a value?"}
-    S4 -->|"no"| S4a{"a reconnect, and the name in optionalAtReconnect of secrets?"}
-    S4a -->|"yes"| S4b["missing gets the name with the error of lookup, and the next name is looked up"]
+    S4 -->|"no"| S4a{"a reconnect or an error marked unasked, and the name in optionalAtReconnect of secrets?"}
+    S4a -->|"yes"| S4b["missing gets the name with the error of lookup, and the next name is looked up: the key alone is tried"]
     S4b --> S4
     S4a -->|"no"| S5["ERROR: the error of lookup, VAR is not set or a text of the command or of the store, no later name is looked up"]
     S4 -->|"yes"| S6{"each file: it can be read?"}
@@ -14720,7 +14720,7 @@ flowchart TD
     L20 -->|"yes"| L12["OK: the value, from store"]
     L20 -->|"no"| L21["ERROR: NAME: the remembered value cannot be read,<br/>replace it with ksproxy secrets set NAME. Nothing asked"]
     L10 -->|"missing"| L13{"ask and terminal canAsk?"}
-    L13 -->|"no"| L14
+    L13 -->|"no"| L28["ERROR: NAME is not set, marked unasked: nothing could ask"]
     L13 -->|"yes"| L16{"inside terminal exclusive: signal aborted?"}
     L16 -->|"yes"| L14
     L16 -->|"no"| L17["ask: LABEL NAME for ABOUT, hidden, Enter to skip"]

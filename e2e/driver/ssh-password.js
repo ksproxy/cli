@@ -15,6 +15,8 @@ import { pidsOf, startPlain } from './session.js';
 const HOME = os.homedir();
 const PROJECT = 'ssh-password';
 const WRONG = 'WEB1_WRONG_PASSWORD';
+// A name that main.js never gives to start: no source holds it.
+const UNSET = 'WEB1_UNSET_PASSWORD';
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The project: one login with a wrong password, and one with the right one, which must open as if nothing had failed.
@@ -32,6 +34,16 @@ export const PROJECT_INVENTORY = {
       host: 'pwuser@web1',
       passwordEnv: 'WEB1_PASSWORD',
       description: 'web1 with the right password',
+      allow: ['uptime'],
+    },
+    {
+      // The key of the runner (its ssh configuration names the same file) and a variable that nothing sets, in a start with
+      // no terminal: docs/kinds/ssh.md, "A key and no value": the key alone opens it, in batch mode, with no helper.
+      name: 'web1-key-nopw',
+      host: 'web1',
+      identityFile: '/secrets/id_ed25519',
+      passwordEnv: UNSET,
+      description: 'web1 with the key, and a password variable that is not set',
       allow: ['uptime'],
     },
   ],
@@ -58,6 +70,11 @@ export async function sshPasswordProjectScenario({ checks, env }) {
   checks.check('web1-pw-bad: the way out is named, and it is the variable, not a value', text.includes(WAY_OUT), text);
   checks.check('web1-pw-good: UP, the wrong value of the other login does not touch it',
     lineRe('ssh', 'web1-pw-good', 'UP').test(text), text);
+  checks.check('web1-key-nopw: UP with the key alone, and no text about the variable that is not set',
+    lineRe('ssh', 'web1-key-nopw', 'UP').test(text) && !text.includes(UNSET), text);
+  const alone = pidsOf((cmd) => /^(\S*\/)?ssh\b/.test(cmd) && cmd.includes('ControlPath=') && cmd.includes('-i /secrets/id_ed25519')
+    && cmd.includes('BatchMode=yes') && !cmd.includes('BatchMode=no') && !cmd.includes('NumberOfPasswordPrompts'));
+  checks.check('web1-key-nopw: its ssh runs with BatchMode=yes, no password question and no helper of ksproxy', alone.length > 0, `pids: ${alone.join(', ')}`);
   // ssh writes its own lines, such as "pwuser@web1: Permission denied (password).", so only the rows of ksproxy are looked at.
   const own = text.split('\n').filter((line) => /^ssh +(SKIPPED|UP) /.test(line) || line.includes(WAY_OUT)).join('\n');
   checks.check('the rows and the way out of ksproxy name no password value and no login', !/pwuser/.test(own) && !text.includes(secretValue), own);

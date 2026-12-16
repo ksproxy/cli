@@ -522,7 +522,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
   // reconnect), the memory of the run first, and nothing once stopped; then one login of the helper (lookedUpLogin). The
   // way out of a value that the server may have refused, or the note that it was not needed, goes to access.say; at the
   // begin a value that logged in is remembered. Gives what openMaster gives, with the fields of that login. At a
-  // reconnect (reconnect, with again its signal and batch) a route with an identityFile whose value is not found opens as
+  // reconnect (reconnect, with again its signal and batch), or at a begin that could not ask, a route with an identityFile whose value is not found opens as
   // one without the field, the key alone and batch, so it cannot send a password; its failure says why (keyAloneText).
   const savedLogin = async (master, { identityFile, options, passwordEnv }, again, access, label, reconnect) => {
     const askpass = passwords?.askpass() ?? null;
@@ -532,7 +532,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
     }, env);
     const keyAlone = async (missing) => {
       const r = await openMaster({
-        socket: master.socket, host: master.host, identityFile, options, ...again,
+        socket: master.socket, host: master.host, identityFile, options, ...again, batch: true,
       }, env);
       return r.ok ? r : { ...r, error: keyAloneText(r.error, missing) };
     };
@@ -545,7 +545,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
       reconnect,
       signal: again.signal,
       stopped: () => shut || (!reconnect && passwords.stopped()),
-      ...(reconnect && identityFile !== undefined ? { withoutValue: keyAlone } : {}),
+      ...(identityFile !== undefined ? { withoutValue: keyAlone } : {}),
     }, open);
     if (r.gaveSecret !== undefined) access.say(wayOutOf(r.gaveSecret, r.from), label);
     else if (r.unusedSecrets !== undefined) access.say(`${label}: ${notNeeded(passwordEnv)}`, label);

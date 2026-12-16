@@ -25,8 +25,11 @@ test('the e2e inventory loads, at the top level and under "targets"', () => {
 test('the projects of the e2e driver load', () => {
   validateInventory(structuredClone(TUNNEL_PROJECT));
   const checked = validateInventory(structuredClone(PASSWORD_PROJECT));
-  assert.deepEqual(checked.ssh.map((t) => t.name), ['web1-pw-bad', 'web1-pw-good']);
-  assert.deepEqual(checked.ssh.map((t) => t.passwordEnv), ['WEB1_WRONG_PASSWORD', 'WEB1_PASSWORD']);
+  assert.deepEqual(checked.ssh.map((t) => t.name), ['web1-pw-bad', 'web1-pw-good', 'web1-key-nopw']);
+  assert.deepEqual(checked.ssh.map((t) => t.passwordEnv), ['WEB1_WRONG_PASSWORD', 'WEB1_PASSWORD', 'WEB1_UNSET_PASSWORD']);
+  // The key alone: an identityFile, and a variable that no source gives.
+  assert.equal(checked.ssh[2].identityFile, '/secrets/id_ed25519');
+  assert.equal(checked.ssh.filter((t) => t.identityFile !== undefined).length, 1);
 });
 
 test('the ssh targets with a saved password: the login, the ProxyJump and the variable', () => {
@@ -47,8 +50,11 @@ test('every password variable of the e2e servers is given by the driver, and its
     ...validateInventory(structuredClone(inventory)).ssh,
     ...validateInventory(structuredClone(PASSWORD_PROJECT)).ssh,
   ].map((t) => t.passwordEnv).filter((name) => name !== undefined);
-  assert.deepEqual([...new Set(named)].sort(), ['APP1_PASSWORD', 'WEB1_PASSWORD', 'WEB1_WRONG_PASSWORD']);
-  for (const name of new Set(named)) {
+  assert.deepEqual([...new Set(named)].sort(), ['APP1_PASSWORD', 'WEB1_PASSWORD', 'WEB1_UNSET_PASSWORD', 'WEB1_WRONG_PASSWORD']);
+  // WEB1_UNSET_PASSWORD is the one that no source holds: the driver never gives it, and there is no file for it.
+  assert.equal(main.includes('WEB1_UNSET_PASSWORD'), false);
+  assert.equal(script.includes('web1_unset_password'), false);
+  for (const name of new Set(named).difference(new Set(['WEB1_UNSET_PASSWORD']))) {
     const file = name.toLowerCase();
     assert.ok(main.includes(`${name}: secretFile('${file}')`), `${name} is not given by main.js`);
     assert.ok(script.includes(`runner/${file}`), `${name} has no file in secrets.sh`);

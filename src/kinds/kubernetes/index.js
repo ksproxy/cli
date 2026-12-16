@@ -192,7 +192,7 @@ export default {
   },
   // The saved password of the login of its tunnel (tunnel.passwordEnv), when it has one: the value is looked up and
   // asked for by start as any other secret, and goes only to the ssh of that tunnel, never to kubectl. With an
-  // identityFile too, a reconnect may go without it (optionalAtReconnect), as for an ssh target.
+  // identityFile too, a reconnect, or a start that cannot ask, may go without it (optionalAtReconnect), as for an ssh target.
   secrets(target) {
     const name = target.tunnel?.passwordEnv;
     if (name === undefined) return { env: [], files: [] };
@@ -239,8 +239,8 @@ export default {
   // A tunnel with passwordEnv (ctx.askpass, the helper of the project; the value in ctx.secrets): its ssh logs in through
   // one login of the helper, as an ssh target (savedPasswordLogin), with the stop signal; at a reconnect it cannot ask
   // any other question. A login that the server may have refused fails with gaveSecret; one that never asked for the
-  // value opens with a WARN and unusedSecrets. At a reconnect a tunnel with an identityFile whose value was not found
-  // (ctx.missingSecrets) opens with the key alone, as without the field.
+  // value opens with a WARN and unusedSecrets. At a reconnect, or at a start that cannot ask, a tunnel with an identityFile
+  // whose value was not found (ctx.missingSecrets) opens with the key alone, as without the field.
   async open(t, {
     sessionDir, env, signal, reconnect, secretFilesProblem, inScreen, askpass, secrets, missingSecrets,
   }) {
@@ -256,7 +256,7 @@ export default {
     const r = await openCluster(t, {
       sessionDir,
       ...(inScreen === true ? { group: true, stop: signal } : {}),
-      ...(reconnect === true && !saved ? { signal, batch: true } : {}),
+      ...((reconnect === true || missing !== undefined) && !saved ? { signal, batch: true } : {}),
       ...(saved ? { signal, password } : {}),
     }, env);
     if (!r.ok && missing !== undefined) return { ok: false, error: keyAloneText(r.error, missing) };

@@ -7,6 +7,7 @@ const JIRA = 'JIRA_TOKEN';
 const LOCKED = 'the store is locked';
 const DAMAGED = `${CF}: the remembered value cannot be read; replace it with ksproxy secrets set ${CF}`;
 const notSet = (name) => ({ error: `${name} is not set` });
+const unasked = (name) => ({ error: `${name} is not set`, unasked: true });
 const VALUES = ['cf-from-env-1111', 'cf-from-cmd-2222', 'cf-from-store-3333', 'cf-typed-4444', 'jira-typed-5555'];
 
 // A terminal whose answers are queued: a string is typed, null is a cancel. It records every question, and whether a
@@ -225,6 +226,31 @@ test('the question names the project and the target', async () => {
   assert.deepEqual(r.terminal.asked, ['REVIEW_KEY for the reviewer strict (hidden, Enter to skip): ']);
 });
 
+test('only a name that could not be asked for is marked unasked: an answer, a stop and a failed source are not', async () => {
+  const asked = setup({ answers: [''] });
+  assert.equal('unasked' in await asked.sources.lookup(CF, 'cloudflare'), false);
+  const none = setup({ canAsk: false, answers: [] });
+  assert.deepEqual(await none.sources.lookup(CF, 'cloudflare'), unasked(CF));
+  // A stop asked before the question: not set, never unasked, so no key alone is tried after a stop.
+  const stop = new AbortController();
+  stop.abort();
+  const stopped = setup({ canAsk: false, signal: stop.signal });
+  assert.deepEqual(await stopped.sources.lookup(CF, 'cloudflare'), notSet(CF));
+  // A stop during the store read, as the store gives its answer.
+  const during = new AbortController();
+  const late = setup({ canAsk: false, signal: during.signal });
+  const read = late.vault.read;
+  late.vault.read = async (...args) => {
+    during.abort();
+    return read(...args);
+  };
+  assert.deepEqual(await late.sources.lookup(CF, 'cloudflare'), notSet(CF));
+  const failing = setup({ commands: cfCommand, exitCode: 3, canAsk: false });
+  assert.equal('unasked' in await failing.sources.lookup(CF, 'cloudflare'), false);
+  const locked = setup({ readResult: { error: LOCKED }, canAsk: false });
+  assert.equal('unasked' in await locked.sources.lookup(CF, 'cloudflare'), false);
+});
+
 test('an empty or cancelled answer is not set, and is not asked again', async () => {
   for (const answer of ['', null]) {
     const s = setup({ answers: [answer, VALUES[3]] });
@@ -236,11 +262,11 @@ test('an empty or cancelled answer is not set, and is not asked again', async ()
 
 test('without a terminal, or for doctor, nothing is asked', async () => {
   const s = setup({ canAsk: false, answers: [VALUES[3]] });
-  assert.deepEqual(await s.sources.lookup(CF, 'cloudflare'), notSet(CF));
+  assert.deepEqual(await s.sources.lookup(CF, 'cloudflare'), unasked(CF));
   assert.deepEqual(s.terminal.asked, []);
   assert.equal(s.terminal.entered, 0);
   const d = setup({ ask: false, answers: [VALUES[3]], items: { [JIRA]: 'jira-from-store-8888' } });
-  assert.deepEqual(await d.sources.lookup(CF, 'cloudflare'), notSet(CF));
+  assert.deepEqual(await d.sources.lookup(CF, 'cloudflare'), unasked(CF));
   assert.deepEqual(await d.sources.lookup(JIRA, 'jira'), { value: 'jira-from-store-8888', from: 'store' });
   assert.deepEqual(d.terminal.asked, []);
 });

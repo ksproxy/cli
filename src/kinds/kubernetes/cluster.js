@@ -1334,7 +1334,7 @@ export async function reapStaleProxies(socketDir, {
 // The text of a port of a tunnel that something holds already, as ksproxy portforward says it.
 export const tunnelPortInUse = (port) => `port ${port} of its tunnel is already in use`;
 
-// signal and batch, only at a reconnect, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
+// signal and batch, at a reconnect and for the key alone, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
 // ask a question. group and stop, only inside the interactive screen: the proxy runs in a process group of its own,
 // and stop, the stop signal of the run, ends it while open waits for its port or its probe.
 // password, for a tunnel with passwordEnv: { askpass, way, value, reconnect }, one login of the helper of the run for

@@ -57,16 +57,18 @@ export async function savedPasswordLogin({
 // forward, the tunnel of a cluster of the port forwards): first the memory of the run (a server that refused the value, or an ssh too old), then
 // the value, lookup(name) giving { value, from } or { error }, which is the failure as it is; a stop by then (signal)
 // opens nothing, nor does one that stopped() tells. The result gains from, where the value came from, for wayOutOf.
-// withoutValue, when given (a reconnect of a connection with an identityFile), opens without the value when none was
-// found: it gets the error of the lookup and gives the result.
+// withoutValue, when given (a connection with an identityFile), opens without the value when none was found, at a
+// reconnect or when the lookup could not ask (unasked): it gets the error of the lookup and gives the result.
 export async function lookedUpLogin({
   askpass, way, lookup, reconnect = false, signal, stopped = () => false, withoutValue,
 }, open) {
   const problem = askpass.memory.problem(way, { reconnect });
   if (problem !== null) return { ok: false, error: problem };
   const got = await lookup(way.passwordEnv);
-  if (got.error !== undefined) return withoutValue === undefined ? { ok: false, error: got.error } : withoutValue(got.error);
+  const keyAlone = got.error !== undefined && withoutValue !== undefined && (reconnect || got.unasked === true);
+  if (got.error !== undefined && !keyAlone) return { ok: false, error: got.error };
   if (signal?.aborted || stopped()) return { ok: false, error: 'stopped' };
+  if (keyAlone) return withoutValue(got.error);
   const r = await savedPasswordLogin({
     askpass, way, value: got.value, reconnect, signal,
   }, open);

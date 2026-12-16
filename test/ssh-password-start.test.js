@@ -272,6 +272,83 @@ test('start: with a key that was enough, the typed value is not used, not rememb
   assertNoValue(w, run);
 });
 
+// A world with one ssh entry with an identityFile (a file that ssh never reads: the fake does not), and the value in no
+// source unless value is given.
+async function keyedWorld(more = {}, options = {}) {
+  const w = await world([entry({ identityFile: '/placeholder-key', ...more })], { value: null, ...options });
+  const keyFile = path.join(w.base, 'id_web1');
+  fs.writeFileSync(keyFile, 'not a key\n');
+  const file = path.join(w.env[key('CONFIG', 'DIR')], 'inventory.json');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('/placeholder-key', keyFile));
+  return w;
+}
+
+test('start: with an identityFile and no value, and no terminal to ask in, the key alone opens the target, in batch, with no helper', async () => {
+  const w = await keyedWorld({}, { steps: null });
+  const run = await startWith(w);
+  assert.match(run.proc.stderr.text, /ssh +UP +web1/);
+  assert.doesNotMatch(run.proc.stderr.text, /WARN|SKIPPED|is not set/);
+  assert.equal(masters(w).length, 1);
+  const words = masters(w)[0];
+  assert.ok(words.includes('BatchMode=yes'));
+  assert.equal(words.includes('BatchMode=no') || words.includes('NumberOfPasswordPrompts=1'), false);
+  assert.equal(words.some((word) => word.startsWith('PreferredAuthentications')), false);
+  const env = lines(w.logs.env).find((one) => one.argv.includes('-M')).env;
+  assert.equal(env.SSH_ASKPASS, '/usr/bin/false');
+  assert.equal('KSPROXY_ASK_TOKEN' in env, false);
+  assert.equal('KSPROXY_ASK_SOCKET' in env, false);
+  assert.equal(lines(w.logs.ask).length, 0);
+  assert.equal(await stopWith(run), 0);
+  assertNoValue(w, run);
+});
+
+test('start: with an identityFile and no value, and no terminal, a key that is refused fails with the target, the variable and no value', async () => {
+  const w = await keyedWorld();
+  const run = launch(w, { all: true });
+  assert.equal(await run.done, 1);
+  assert.match(run.proc.stderr.text, new RegExp(`${SKIP} +web1 +ssh exited with code 255; the key alone was tried: ${NAME} is not set\\n`));
+  assert.ok(masters(w)[0].includes('BatchMode=yes'));
+  assert.equal(lines(w.logs.ask).length, 0);
+  assertNoValue(w, run);
+});
+
+test('start: with a terminal that can ask, an identityFile and no value still ask; Enter skips the target as before', async () => {
+  const w = await keyedWorld({}, { steps: null });
+  const terminal = fakeTerminal([]);
+  const run = launch(w, { all: true }, { terminal, vault: fakeVault() });
+  assert.equal(await run.done, 1);
+  assert.deepEqual(terminal.asked, [`${NAME} for web1 (hidden, Enter to skip): `]);
+  assert.match(run.proc.stderr.text, new RegExp(`${SKIP} +web1 +${NAME} is not set\\n`));
+  assert.equal(masters(w).length, 0);
+});
+
+test('start: without an identityFile and no value, and no terminal, the target is skipped and no ssh starts', async () => {
+  const w = await world([entry()], { value: null });
+  const run = launch(w, { all: true });
+  assert.equal(await run.done, 1);
+  assert.match(run.proc.stderr.text, new RegExp(`${SKIP} +web1 +${NAME} is not set\\n`));
+  assert.equal(masters(w).length, 0);
+});
+
+test('doctor: with an identityFile and no value, the key alone is tried in batch: OK when it works, FAIL with the variable when it is refused', async () => {
+  const ok = await keyedWorld({}, { steps: null });
+  const proc = fakeProcess();
+  assert.equal(await main(['doctor'], ok.env, { process: proc }), 0, proc.stdout.text);
+  assert.match(proc.stdout.text, /ssh +web1 +OK +connected/);
+  assert.ok(masters(ok)[0].includes('BatchMode=yes'));
+  assert.equal(lines(ok.logs.ask).length, 0);
+  const refused = await keyedWorld();
+  const second = fakeProcess();
+  assert.equal(await main(['doctor'], refused.env, { process: second }), 1);
+  assert.match(second.stdout.text, new RegExp(`ssh +web1 +FAIL +ssh exited with code 255; the key alone was tried: ${NAME} is not set`));
+  assert.equal(lines(refused.logs.ask).length, 0);
+  const bare = await world([entry()], { value: null });
+  const third = fakeProcess();
+  assert.equal(await main(['doctor'], bare.env, { process: third }), 1);
+  assert.match(third.stdout.text, new RegExp(`ssh +web1 +FAIL +${NAME} is not set`));
+  assert.equal(masters(bare).length, 0);
+});
+
 test('start: no short-secret warning for a password that ssh alone gets', async () => {
   const w = await world([entry()], { value: 'pw', extraEnv: { [key('FAKE', 'SSH', 'ASK', 'PASSWORD')]: 'pw' } });
   const run = await startWith(w);
@@ -496,7 +573,7 @@ test('openTarget: at a reconnect an ssh older than 8.4 still skips the target be
   assert.equal(looked, 0);
 });
 
-test('openTarget: a secret that a reconnect may go without reaches open as missingSecrets, never at a start', async () => {
+test('openTarget: a secret that may be missing reaches open as missingSecrets at a reconnect, and at a start only when it could not be asked', async () => {
   const kind = {
     key: 'ssh',
     label: 'ssh',
@@ -525,6 +602,14 @@ test('openTarget: a secret that a reconnect may go without reaches open as missi
   assert.deepEqual(seen[0].missingSecrets, { [NAME]: `${NAME} is not set` });
   const atStart = await openTarget(kind, entry({ identityFile: '/keys/id_web1' }), parts(false, notSet));
   assert.deepEqual(atStart, { skipped: `${NAME} is not set` });
+  assert.equal(seen.length, 1);
+  // A start that could not ask goes on with the key alone; one that asked and got no answer, or a name that is not optional, does not.
+  const unasked = async () => ({ error: `${NAME} is not set`, unasked: true });
+  assert.ok((await openTarget(kind, entry({ identityFile: '/keys/id_web1' }), parts(false, unasked))).opened);
+  assert.deepEqual(seen[1].secrets, {});
+  assert.deepEqual(seen[1].missingSecrets, { [NAME]: `${NAME} is not set` });
+  assert.equal(seen[1].reconnect, undefined);
+  seen.length = 1;
   await openTarget(kind, entry(), parts(true, async () => ({ value: VALUE, from: 'store' })));
   assert.equal('missingSecrets' in seen[1], false);
   assert.deepEqual(seen[1].secrets, { [NAME]: VALUE });
@@ -538,6 +623,13 @@ test('readSecrets: at a reconnect only a name of optionalAtReconnect may be miss
   assert.deepEqual(again.missing, { A_ONE: 'A_ONE is not set' });
   assert.deepEqual(again.from, { A_TWO: 'env' });
   assert.deepEqual(await readSecrets(kind, {}, lookup), { error: 'A_ONE is not set' });
+  // At a start the name may be missing only when it could not be asked for.
+  const unasked = async (name) => (name === 'A_ONE' ? { error: 'A_ONE is not set', unasked: true } : { value: 'value of A_TWO', from: 'env' });
+  const noAsk = await readSecrets(kind, {}, unasked);
+  assert.deepEqual(noAsk.secrets, { A_TWO: 'value of A_TWO' });
+  assert.deepEqual(noAsk.missing, { A_ONE: 'A_ONE is not set' });
+  const both = { secrets: () => ({ env: ['A_ONE', 'A_TWO'], files: [], optionalAtReconnect: ['A_TWO'] }) };
+  assert.deepEqual(await readSecrets(both, {}, unasked), { error: 'A_ONE is not set' });
   const strict = { secrets: () => ({ env: ['A_ONE'], files: [] }) };
   assert.deepEqual(await readSecrets(strict, {}, lookup, { reconnect: true }), { error: 'A_ONE is not set' });
   assert.deepEqual((await readSecrets({}, {}, null)).missing, {});

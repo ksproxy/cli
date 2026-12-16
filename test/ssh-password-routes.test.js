@@ -226,6 +226,30 @@ test('lookedUpLogin: the memory first, then the value, then a stop, then the log
   }, open), { ok: true, password: { asked: true, given: true }, from: 'env' });
   const fresh = stubAskpass();
   assert.deepEqual(await lookedUpLogin({ askpass: fresh, way, lookup: async () => ({ error: `${NAME} is not set` }) }, open), { ok: false, error: `${NAME} is not set` });
+  // Without the value, withoutValue opens with the key alone at a reconnect and at a start that could not ask, never after an answer.
+  const without = [];
+  const withoutValue = async (missing) => {
+    without.push(missing);
+    return { ok: true, key: 'alone' };
+  };
+  const notSet = { error: `${NAME} is not set` };
+  assert.deepEqual(await lookedUpLogin({ askpass: fresh, way, lookup: async () => notSet, withoutValue }, open), { ok: false, error: notSet.error });
+  assert.deepEqual(await lookedUpLogin({ askpass: fresh, way, lookup: async () => ({ ...notSet, unasked: true }), withoutValue }, open), { ok: true, key: 'alone' });
+  assert.deepEqual(await lookedUpLogin({
+    askpass: fresh, way, lookup: async () => notSet, withoutValue, reconnect: true,
+  }, open), { ok: true, key: 'alone' });
+  assert.deepEqual(without, [notSet.error, notSet.error]);
+  // A stop never opens the key alone: neither a fired signal nor stopped() calls withoutValue.
+  const fired = new AbortController();
+  fired.abort();
+  const unaskedLookup = async () => ({ ...notSet, unasked: true });
+  assert.deepEqual(await lookedUpLogin({
+    askpass: fresh, way, lookup: unaskedLookup, withoutValue, signal: fired.signal,
+  }, open), { ok: false, error: 'stopped' });
+  assert.deepEqual(await lookedUpLogin({
+    askpass: fresh, way, lookup: unaskedLookup, withoutValue, stopped: () => true,
+  }, open), { ok: false, error: 'stopped' });
+  assert.equal(without.length, 2);
   assert.deepEqual(await lookedUpLogin({
     askpass: fresh, way, lookup, stopped: () => true,
   }, open), { ok: false, error: 'stopped' });
@@ -514,6 +538,120 @@ test('sharedMasters: at a reconnect a route with an identityFile whose value is 
     });
   } finally {
     await masters.closeAll();
+    await run.close();
+  }
+});
+
+test('the kubernetes kind: at a start that could not ask, a tunnel with an identityFile whose value is not found opens with the key alone, batch', async () => {
+  const kube = KINDS.find((one) => one.key === 'kubernetes');
+  const t = {
+    name: 'lab', kubeconfig: path.join(os.tmpdir(), 'no-such-kubeconfig-here.yaml'), proxyPort: 18003, tunnel: { host: 'bastion1', localPort: 16445, remote: '127.0.0.1:6443', identityFile: '/keys/id_b1', passwordEnv: NAME },
+  };
+  const got = await kube.open(t, {
+    sessionDir: os.tmpdir(), env: process.env, signal: new AbortController().signal, askpass: stubAskpass(), secrets: {}, missingSecrets: { [NAME]: `${NAME} is not set` },
+  });
+  assert.deepEqual(got, { ok: false, error: `kubeconfig not found: ${t.kubeconfig}; the key alone was tried: ${NAME} is not set` });
+});
+
+test('sharedMasters: at a start that could not ask, a route with an identityFile whose value is not found opens with the key alone, batch, or says why it failed; one that asked is skipped', async () => {
+  const dir = tempDir('ks-spr-startkey-');
+  const sessionDir = path.join(dir, 'session');
+  const key = path.join(dir, 'id_b1');
+  fs.writeFileSync(key, 'not a key\n');
+  const argvLog = path.join(dir, 'argv.log');
+  const failFile = path.join(dir, 'fail-host');
+  const env = {
+    ...process.env, KSPROXY_STATE_DIR: dir, KSPROXY_SSH: fakeSsh, KSPROXY_FAKE_SSH_LOG: argvLog, KSPROXY_FAKE_SSH_FAIL_HOST_FILE: failFile,
+  };
+  fs.mkdirSync(path.join(dir, 's'), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const run = await openAskpass({
+    env, sessionDir, terminal: null, selection: { ssh: [] }, routes: new Map([['postgres:a', { passwordEnv: NAME }]]),
+  });
+  let answer = { error: `${NAME} is not set`, unasked: true };
+  const passwords = {
+    askpass: () => run.askpass, lookup: async () => answer, remember: async () => {}, say: () => {}, stopped: () => false,
+  };
+  const route = {
+    host: 'bastion1', jumps: [], identityFile: key, passwordEnv: NAME,
+  };
+  const argvs = () => fs.readFileSync(argvLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((argv) => argv.includes('-M'));
+  const masters = sharedMasters(env, passwords);
+  try {
+    assert.deepEqual(await masters.open('bastion1', route, 'the tunnel of a'), { ok: true });
+    const [words] = argvs();
+    assert.ok(words.includes('BatchMode=yes'));
+    assert.equal(words.includes('BatchMode=no'), false);
+  } finally {
+    await masters.closeAll();
+  }
+  fs.writeFileSync(failFile, 'bastion1');
+  const failing = sharedMasters(env, passwords);
+  try {
+    assert.deepEqual(await failing.open('bastion1', route, 'the tunnel of a'), {
+      ok: false, error: `ssh exited with code 255; the key alone was tried: ${NAME} is not set`,
+    });
+  } finally {
+    await failing.closeAll();
+  }
+  // A question that was asked and answered with nothing is no reason to try the key alone.
+  answer = { error: `${NAME} is not set` };
+  const skipped = sharedMasters(env, passwords);
+  try {
+    assert.deepEqual(await skipped.open('bastion1', route, 'the tunnel of a'), { ok: false, error: `${NAME} is not set` });
+    assert.equal(argvs().length, 2);
+  } finally {
+    await skipped.closeAll();
+    await run.close();
+  }
+});
+
+test('openForwardProxy: at a start that could not ask, an own tunnel with an identityFile whose value is not found tries the key alone in batch; one that asked fails', { timeout: 30000 }, async () => {
+  const dir = tempDir('ks-spr-fwdstart-');
+  const sessionDir = path.join(dir, 'session');
+  fs.mkdirSync(sessionDir);
+  const kubeconfig = path.join(dir, 'kube.yaml');
+  fs.writeFileSync(kubeconfig, 'made-up kubeconfig\n', { mode: 0o600 });
+  const key = path.join(dir, 'id_b3');
+  fs.writeFileSync(key, 'not a key\n');
+  const free = await new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+  const argvLog = path.join(dir, 'argv.log');
+  const env = {
+    ...process.env,
+    KSPROXY_STATE_DIR: path.join(dir, 'st'),
+    KSPROXY_SSH: fakeSsh,
+    KSPROXY_KUBECTL: fakeKubectl,
+    KSPROXY_FAKE_SSH_LOG: argvLog,
+    KSPROXY_FAKE_KUBECTL_API: JSON.stringify({ objects: { '/api/v1/namespaces/billing/services/reports': [200, { spec: { selector: { app: 'r' }, ports: [{ port: 80, targetPort: 80 }] } }] } }),
+  };
+  fs.mkdirSync(path.join(dir, 'st', 's'), { recursive: true, mode: 0o700 });
+  const target = { name: 'reports', kubeconfig, tunnel: { ...cluster.tunnel, localPort: free, identityFile: key } };
+  const run = await openAskpass({
+    env, sessionDir, terminal: null, selection: { ssh: [] }, clusters: [target],
+  });
+  const password = (error) => ({ askpass: run.askpass, name: 'the tunnel of reports', lookup: async () => error });
+  const unasked = { error: `${NAME} is not set`, unasked: true };
+  try {
+    const opened = await openForwardProxy(target, [place], { sessionDir, ownTunnel: true, password: password(unasked) }, env);
+    try {
+      assert.equal(opened.ok, true, opened.error);
+    } finally {
+      await closeForwardProxy(opened.handle, {}, env);
+    }
+    const [words] = fs.readFileSync(argvLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((argv) => argv.includes('-M'));
+    assert.ok(words.includes('BatchMode=yes'));
+    assert.deepEqual(await openForwardProxy(target, [place], { sessionDir, ownTunnel: true, password: password(unasked) }, { ...env, KSPROXY_FAKE_SSH_FAIL_HOST: 'bastion3' }), {
+      ok: false, error: `ssh tunnel: ssh exited with code 255; the key alone was tried: ${NAME} is not set`,
+    });
+    assert.deepEqual(await openForwardProxy(target, [place], {
+      sessionDir, ownTunnel: true, password: password({ error: `${NAME} is not set` }),
+    }, env), { ok: false, error: `ssh tunnel: ${NAME} is not set` });
+  } finally {
     await run.close();
   }
 });

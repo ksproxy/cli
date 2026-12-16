@@ -409,8 +409,9 @@ export function withoutVariables(env, names) {
 // file. A variable the kind names in users holds only a user name and is never named. shortForms names the other
 // sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources). from gives, for each
 // variable, where its value came from (env, command, store or typed) when the lookup says it, for the way out of a
-// secret that a server refused. At a reconnect (reconnect true) a name that the kind gives in optionalAtReconnect may
-// have no value: its error is kept in missing, by name, and the next name is looked up; else missing is empty.
+// secret that a server refused. At a reconnect (reconnect true), or when the lookup could not ask for it (unasked), a name that the kind gives
+// in optionalAtReconnect may have no value: its error is kept in missing, by name, and the next name is looked up, so that
+// the key alone is tried; else missing is empty.
 export async function readSecrets(kind, target, lookup, { reconnect = false } = {}) {
   if (kind.secrets === undefined) {
     return {
@@ -426,7 +427,7 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
   const short = [];
   for (const name of names) {
     const got = await lookup(name);
-    if (got.error !== undefined && reconnect && optionalAtReconnect.includes(name)) {
+    if (got.error !== undefined && (reconnect || got.unasked === true) && optionalAtReconnect.includes(name)) {
       missing[name] = got.error;
       continue;
     }
@@ -1025,7 +1026,7 @@ export async function openTarget(kind, t, {
   const control = tunnel === undefined ? undefined : tunnelControl({ tunnel });
   const shut = () => (control === undefined ? undefined : control.close());
   // The result of open is always awaited; the listener of a tunnel accepts connections while it runs.
-  // A secret that a reconnect goes without reaches open as missingSecrets, with the error of its lookup.
+  // A secret that a reconnect, or a start that cannot ask, goes without reaches open as missingSecrets, with the error of its lookup.
   const own = Object.keys(secrets.missing).length === 0 ? { secrets: secrets.secrets } : { secrets: secrets.secrets, missingSecrets: secrets.missing };
   const ctx = tunnel === undefined ? { ...context, ...own } : { ...context, ...own, tunnel };
   const release = control === undefined ? () => {} : control.hold();

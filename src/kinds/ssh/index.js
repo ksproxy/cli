@@ -468,8 +468,8 @@ export default {
   },
   // The variable of the saved password, when the entry has one: the first kind that is not brokered and has a secret.
   // The value is looked up and asked for by start as any other secret, and goes only to the ssh that logs in. With an
-  // identityFile too, a reconnect may go without it (optionalAtReconnect): the key alone is then tried, as before the
-  // field, since a key that works must not fail for want of a password it does not need.
+  // identityFile too, a reconnect, or a start that cannot ask, may go without it (optionalAtReconnect): the key alone is then
+  // tried, as before the field, since a key that works must not fail for want of a password it does not need.
   secrets(target) {
     if (target.passwordEnv === undefined) return { env: [], files: [] };
     return {
@@ -518,7 +518,7 @@ export default {
   // (ctx.askpass.memory; a reconnect asks it only whether ssh is too old); a login that never asked for it (a key was enough) opens, with
   // a WARN, and the value is not remembered (unusedSecrets). At a reconnect a target with an identityFile whose value
   // was not found (ctx.missingSecrets, see optionalAtReconnect of secrets) opens as a target without the field: the
-  // key alone, batch; when that fails, the text says why the password was not given.
+  // key alone, batch, also at a start that cannot ask; when that fails, the text says why the password was not given.
   async open(t, {
     env, prepared: socket, signal, reconnect, askpass, secrets, missingSecrets,
   }) {
@@ -529,7 +529,7 @@ export default {
       host: t.host,
       identityFile: t.identityFile,
       options: t.options,
-      ...(reconnect === true && !saved ? { signal, batch: true } : {}),
+      ...((reconnect === true || missing !== undefined) && !saved ? { signal, batch: true } : {}),
       ...(saved ? { signal, askpass: login } : {}),
     }, env);
     const r = saved ? await savedPasswordLogin({

@@ -163,7 +163,7 @@ export function jumpPrefix(jumps) {
 // The words of the ssh that opens a shared connection. The owner's options and the key come after the three settings
 // that the owner can never change and before the ones the owner may: ssh keeps the first value it gets for a setting.
 // -i takes the path as one word; IdentitiesOnly=yes makes ssh offer only that key.
-// batch, only at a reconnect: -o BatchMode=yes comes before every other -o, so that no setting of options can switch
+// batch, at a reconnect and for the key alone (a saved password that was not found): -o BatchMode=yes comes before every other -o, so that no setting of options can switch
 // it off (ssh keeps the first value of a setting). Without it the words are as they always were.
 // password, for a saved password (the helper of src/kinds/ssh/askpass.js): -o BatchMode=no, as the owner's ssh config
 // may say yes, and -o NumberOfPasswordPrompts=1 come before every other -o; without an identityFile,
