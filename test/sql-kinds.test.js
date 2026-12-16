@@ -271,6 +271,42 @@ test('mysql: SET STATEMENT ... FOR runs the statement after FOR, which the fixed
   assert.equal(writesData(readStatement("set statement sql_mode = '' for delete from t", 'mysql')), false);
 });
 
+test('a read-only target refuses what takes or sets a value of a sequence, which TiDB and Vitess write all the same; reading one passes', () => {
+  const refused = (kind, text, readOnly = true) => kind.decide({ allow: ['select ...', 'set ...'], readOnly }, text);
+  const rows = [
+    [postgres, "select nextval('s')", 'nextval'], [postgres, "SELECT NEXTVAL('s')", 'nextval'], [postgres, "select nextval ('s')", 'nextval'],
+    [postgres, "select \"nextval\"('s')", 'nextval'], [postgres, "select pg_catalog.nextval('s')", 'pg_catalog.nextval'],
+    [postgres, "select setval('s', 1000)", 'setval'], [postgres, "select * from t where id = nextval('s')", 'nextval'],
+    [mysql, 'select nextval(s)', 'nextval'], [mysql, 'select `NEXTVAL` (s)', 'nextval'], [mysql, 'select setval(s, 1000)', 'setval'],
+    [mysql, 'select setval(`s`, 1000, 0)', 'setval'], [mysql, 'select next value for s', 'next'], [mysql, 'SELECT NEXT VALUE FOR s', 'next'],
+    [mysql, 'select next  value\n for `s`', 'next'], [mysql, 'select next value from s', 'next'], [mysql, 'select next 1000 values from s', 'next'],
+    [mysql, 'SELECT NEXT 1000 VALUES FROM s', 'next'], [mysql, 'select next :n values from s', 'next'], [mysql, 'select s.nextval from dual', 'nextval'],
+    [mysql, 'select a, (select next value for s) from t', 'next'], [mysql, "set statement sql_mode = '' for select nextval(s)", 'nextval'],
+  ];
+  for (const [kind, text, word] of rows) {
+    const decision = refused(kind, text);
+    assert.equal(decision.short, 'read-only target', text);
+    assert.equal(decision.reason, `"${word}" can change data or the schema, and this target is read-only`, text);
+    assert.equal(refused(kind, text, false).allowed, true, `${text}: a target that may write runs it`);
+  }
+  // A comment between the words is refused by the reader, before any rule.
+  for (const [kind, text] of [[postgres, "select nextval/**/('s')"], [mysql, 'select next /* x */ value for s'], [mysql, 'select next 1 -- x\nvalues from s']]) {
+    assert.equal(refused(kind, text, false).allowed, false, text);
+    assert.notEqual(refused(kind, text, false).short, 'read-only target', text);
+  }
+  // Reading the last value, and names that only look like these, pass.
+  for (const [kind, text] of [
+    [mysql, 'select previous value for s'], [mysql, 'select lastval(s)'], [postgres, "select currval('s')"], [postgres, 'select lastval()'],
+    [postgres, 'select nextval from t'], [mysql, 'select next from t'], [mysql, 'select next_value, setval_at from t'],
+    [mysql, 'select a.next, b.values from a, b'], [mysql, 'select * from t where next = 1 and value = 2'], [postgres, "select 'nextval(' from t"],
+    [mysql, 'select next value as v from t'], [mysql, 'select next from t union values (1)'], [mysql, 'select next from t where a in (select 1) union values (1)'],
+  ]) {
+    assert.equal(refused(kind, text).allowed, true, text);
+  }
+  // writesData, which sqlite uses too, is as before.
+  assert.equal(writesData(readStatement("select nextval('s')", 'postgres')), false);
+});
+
 test('decide: the reader first, then the rules; an unlisted statement carries its words for the reviewer', () => {
   const target = { allow: ['select \\* from orders where id = *', 'select count(\\*) from t', 'show server_version', 'select ...'], readOnly: true };
   assert.deepEqual(postgres.decide(target, 'SELECT * FROM orders WHERE id = 5;'), {
