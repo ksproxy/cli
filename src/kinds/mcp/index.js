@@ -17,7 +17,7 @@ import {
 } from '../engines/mcp-client.js';
 import { answerOf, endText } from './answer.js';
 import {
-  TOOLS_FILE, exportTools, indexTools, isDuplicate, toolsFileText,
+  TOOLS_FILE, exportTools, fitTools, indexTools, isDuplicate, toolsFileText,
 } from './export.js';
 import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
 import { SCOPE_RE } from './oauth-http.js';
@@ -61,8 +61,10 @@ const PROGRAM_OUTPUT = Object.freeze({ output: true });
 const TAIL_CHARS = 500;
 const FOLDER_PREFIX = 'mcp-';
 const FAILED = 'the MCP server failed; its last lines are in the start terminal';
-// The live objects of the opened entries whose tool list a tools file holds already (sessionFiles).
+// The live objects of the opened entries whose tool list a tools file holds already (sessionFiles), and the rule of
+// fitTools that follows from it: such an entry keeps the tools it has.
 const written = new WeakSet();
+const keeps = (entry) => written.has(entry.live);
 const UNREACHED = 'the MCP server could not be reached; the reason is in the start terminal';
 const NO_FOLDER = 'could not make the private folder of the MCP server';
 const NO_PING = 'the MCP server did not answer a ping';
@@ -613,10 +615,14 @@ export default {
       ...commandWarnings(target.command),
     ];
   },
-  // The UP line counts the tools that the target exports of the tools its server listed.
-  count(target, opened) {
+  // The UP line counts the tools that the agent gets of the tools that the server listed: the exported ones, less those
+  // that the cut at 1 MiB of the session takes from this entry, by fitTools of entries, the opened entries of the
+  // session in list order with this one, as the next write of the tools file gives them: at start a target after this
+  // one changes nothing of it; at a reconnect every entry that a file holds counts first (keeps).
+  count(target, opened, { entries = [opened] } = {}) {
     const { exported, listedCount } = opened.live;
-    return `${exported.length} of ${listedCount} ${listedCount === 1 ? 'tool' : 'tools'}`;
+    const given = exported.length - (fitTools(entries, { keeps }).cuts.get(opened) ?? 0);
+    return `${given} of ${listedCount} ${listedCount === 1 ? 'tool' : 'tools'}`;
   },
   openingMessage(target) {
     if (target.url !== undefined) {
@@ -671,7 +677,6 @@ export default {
   // earlier write of another target, whose cut it then keeps.
   sessionFiles(entries) {
     if (entries.length === 0) return [];
-    const keeps = (entry) => written.has(entry.live);
     const text = toolsFileText(entries, { pid: process.pid, processStartedAt: processStartTime(process.pid) }, (entry, count) => {
       entry.live.toolNames.splice(entry.live.toolNames.length - count, count);
       entry.live.say(`${count} more tools are not exported: the tools of a session take at most 1 MiB`);

@@ -4369,13 +4369,13 @@ flowchart TD
 
 ### countOf
 
-What a target allows, for its `UP` line: the optional `count(target, opened)` of its kind, which gets the opened entry, else `countRules` of the target's `allow`. Today `local` counts its programs after its rules, and `mcp` counts the tools that it exports of the tools its server listed.
+What a target allows, for its `UP` line: the optional `count(target, opened, { entries })` of its kind, which gets the opened entry and `entries`, the opened entries of its kind in the session with this one in list order, or undefined when the caller has none (doctor), else `countRules` of the target's `allow`. Today `local` counts its programs after its rules, and `mcp` counts the tools that the agent gets of the tools its server listed: those it exports, less those that the cut at 1 MiB of the session takes from it.
 
 ```mermaid
 flowchart TD
-    O1["countOf of kind, target and opened"] --> O2{"the kind has count?"}
+    O1["countOf of kind, target, opened and entries"] --> O2{"the kind has count?"}
     O2 -->|"no"| O5["countRules of the allow of the target"]
-    O2 -->|"yes"| O3{"count gives a text that is not empty, and does not throw?"}
+    O2 -->|"yes"| O3{"count of target, opened and entries gives a text that is not empty, and does not throw?"}
     O3 -->|"yes"| O4["that text, such as 10 of 63 tools"]
     O3 -->|"no"| O5
 ```
@@ -9919,7 +9919,7 @@ flowchart TD
 
 ### openTarget
 
-This diagram shows how one selected target is opened, for `start` and for `ksproxy doctor`, up to the `open` of its kind. The caller gives `lookup`, which gives the value of a name or why there is none, the used `ports`, the `context` of `open` without the secrets, `lifecycle` that prints one entry, `open`, `onOpened`, optionally `onSecrets`, `tunnel` for a target with a route: `{ route, masters, stepMs }`, and `opening`, the OPENING line on the screen: `{ show, ms, exclusive }` from `start`, none from `doctor` (see noticeOf).
+This diagram shows how one selected target is opened, for `start` and for `ksproxy doctor`, up to the `open` of its kind. The caller gives `lookup`, which gives the value of a name or why there is none, the used `ports`, the `context` of `open` without the secrets, `lifecycle` that prints one entry, `open`, `onOpened`, optionally `onSecrets`, `tunnel` for a target with a route: `{ route, masters, stepMs }`, `opening`, the OPENING line on the screen: `{ show, ms, exclusive }` from `start`, none from `doctor` (see noticeOf), and optionally `countEntries`, which gives for the opened entry the opened entries of its kind in the session for the count of the `UP` line, from `start`; without it, as for `doctor`, the count gets none.
 
 ```mermaid
 flowchart TD
@@ -9966,7 +9966,7 @@ flowchart TD
     O11 -->|"not ok"| O13["the tunnel closed, lifecycle: target_skipped with its error, gives skipped and the error"]
     O11 -->|"ok"| O14["the opened entry: kind key, target and the extras of open,<br/>with the tunnel by withTunnel, to onOpened with the secrets"]
     O14 --> O15{"a warn from open?"}
-    O15 -->|"no"| O16["lifecycle: target_up with upFields: the description when the target has one, and the count of countOf"]
+    O15 -->|"no"| O16["lifecycle: target_up with upFields: the description when the target has one,<br/>and the count of countOf with countEntries of the entry"]
     O15 -->|"yes"| O17["lifecycle: target_warn with it"]
     O16 --> O18["lifecycle: a target_warn for each note, for each name in short with SHORT_SECRET_WHY, for each name in shortForms with SHORT_FORM_WHY"]
     O17 --> O18
@@ -9981,8 +9981,8 @@ flowchart TD
     N2 -->|"no, doctor"| N3["a notice that does nothing"]
     N2 -->|"yes"| N4["openingNotice of src/opening-line.js with ms and exclusive of opening, and the signal:<br/>a stop ends the notice, so no OPENING line comes after it, also at a reconnect"]
     N4 --> N5["its line: show of opening with target_opening, the label, the name,<br/>and the description of the target as message, empty without one, never the connection"]
-    U1["upFields of kind, target and the opened entry"] --> U2["description: the one of the target when it is a text that is not empty, else no field"]
-    U2 --> U3["count: countOf of src/kinds/index.js"]
+    U1["upFields of kind, target, the opened entry and the entries of its kind"] --> U2["description: the one of the target when it is a text that is not empty, else no field"]
+    U2 --> U3["count: countOf of src/kinds/index.js with those entries"]
 ```
 
 In `start`, the parts come from `openOptions` of the slot of the target: `open` is `openGuarded` with `closeOne` for a kind that has `close`, `onOpened` gives the slot the entry, its secrets, its stop signal and its refusal (the open loop, or a reconnect, then makes the slot open), the `lookup` is the one the caller of `openOptions` gave, and `lifecycle` records the entry in the audit log and prints it; a late result leaves the open loop. Every entry carries the kind's label and the target's name. The context that the caller gives holds `signal` and `say` for the target (see namesByKind, stopSignals and sayAbout), and `extraCaBundle`, the path of the bundle of the extra CAs or null, which only the `postgres` and `mysql` kinds read; every other kind's `openingMessage` takes the target alone and leaves the context. The opened entry, with the extras of `open`, goes on to `close`, `record`, `sessionFiles`, `probe`, `downMessage` and `perform`; the core never writes it to a file. Its `tunnel` is not enumerable, so no spread and no JSON of the entry carries it, and it is set after the extras, so no `open` can replace it.
@@ -10180,7 +10180,8 @@ flowchart TD
     O2 --> O3["lookup: the one the caller gave, none for a reconnect. ports: the used ports"]
     O3 --> O4["context: env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave,<br/>the new signal, sayAbout of the kind and the target, login, and onRefused of the new refusal,<br/>and reconnect true only for a reconnect"]
     O4 --> O5["lifecycle of the run, or reconnectLine for a reconnect, and open through openGuarded,<br/>with closeOne for a kind that has close. For a reconnect only: an open that failed once the new signal fired is not ok, late,<br/>whatever its error, so no SKIPPED line comes for it. In the open loop a failed open keeps its error, also at a stop"]
-    O5 --> O6["onOpened of the entry and its secrets: the slot gets the entry, the secrets, the new signal and the new refusal"]
+    O5 --> O5c["countEntries of the new entry: the opened entries of the open slots of its kind in selection order, the new entry in the place of this slot.<br/>What the next write of the files of the kind holds, so at a reconnect the other open slots count"]
+    O5c --> O6["onOpened of the entry and its secrets: the slot gets the entry, the secrets, the new signal and the new refusal"]
     O6 --> O7["the open loop, when openTarget gave an entry: the slot becomes open. A reconnect makes it open itself, diagram 9.3"]
     H1["healthItem of an open slot"] --> H2["item: the kind, its label, the name, the record, the opened entry, the secrets,<br/>up when the record state is up, refused when the refusal has a reason, tunnelControl of the entry"]
     H2 --> H3["kept in the slot and in its refusal"]
@@ -16701,7 +16702,7 @@ flowchart TD
     O1["openingMessage"] --> O2{"url?"}
     O2 -->|"yes"| O3["its origin and path, never the query, then loginText: no login, token from TOKENENV, basic auth from USERENV and TOKENENV, browser login"]
     O2 -->|"no"| O4["commandText clipped to 120, then N variables"]
-    C1["count of the target and the opened entry, for the UP line"] --> C2["M of N tools: the tools it exports of the tools its server listed, 1 of 1 tool"]
+    C1["count of the target, the opened entry and the entries of the session, for the UP line"] --> C2["M of N tools: the tools that the agent gets of the tools its server listed, 1 of 1 tool.<br/>M: the tools it exports less those that fitTools of the entries cuts from it, with keeps of sessionFiles,<br/>as the next write of the tools file gives them. Without entries: this entry alone"]
     S1["secrets"] --> S2{"url?"}
     S2 -->|"yes"| S3["authSecrets of engineAuth, empty for login oauth, which holds no variable: the user of basic auth also in users, so it gets no short secret warning"]
     S2 -->|"no"| S4["env: each name of a fromEnv value of env, once. files: none"]
@@ -16888,7 +16889,7 @@ flowchart TD
     R2 --> R3["tools is toolNames of the live object itself, the list sessionFiles may still shorten before session.json and AGENT.md are written"]
 ```
 
-`sessionFiles(entries)` gets the opened entries of the open `mcp` targets in selection order, from `writeSessionFiles` of `src/start.js`. `written` is a `WeakSet` of the live objects whose tool list a tools file holds already.
+`sessionFiles(entries)` gets the opened entries of the open `mcp` targets in selection order, from `writeSessionFiles` of `src/start.js`. `written` is a `WeakSet` of the live objects whose tool list a tools file holds already, and `keeps`, the rule of `fitTools` that follows from it, is the same for `sessionFiles` and for `count`, so the count of an `UP` line is what the next write gives the agent.
 
 ```mermaid
 flowchart TD
@@ -17433,24 +17434,25 @@ flowchart TD
     S2 --> S3["only a number whose JSON text has SHORT_NUMBER, 8, characters or more: 42 of the secret 00000042 would tell its value"]
 ```
 
-### toolsFileText
+### fitTools and toolsFileText
+
+`fitTools(entries, { keeps })` gives the tools that the agent gets, `{ given, cuts }`: `given` the entry and the item of each tool that fits, in list order, `cuts` the number of tools that each entry that lost tools lost. It changes nothing, so the count of an `UP` line (`count` of `src/kinds/mcp/index.js`) and `toolsFileText` both read it. `toolsFileText` gives `cut` each entry of `cuts`, in list order, then the file of `given`.
 
 ```mermaid
 flowchart TD
-    F1["toolsFileText of the opened entries, the pid and start time, cut, and keeps, false for every entry when not given"] --> F2{"no entry?"}
-    F2 -->|"yes"| F3["null: no file"]
-    F2 -->|"no"| F11["the list of an entry that keeps gives true for: the items of its exported whose tool is in its toolNames.<br/>Else: its whole exported"]
+    F1["fitTools of the opened entries and keeps, false for every entry when not given.<br/>toolsFileText of the entries, the pid and start time, cut, and keeps: null when there is no entry, else fitTools"] --> F11["the list of an entry that keeps gives true for: the items of its exported whose tool is in its toolNames.<br/>Else: its whole exported"]
     F11 --> F12["what is used starts at the bytes of the definitions as JSON of the lists of every entry that keeps"]
     F12 --> F4["for each entry in list order, each tool of its list in order"]
     F4 --> F13{"the entry keeps?"}
-    F13 -->|"yes"| F8["kept: target, tool, timeoutSeconds of the target, definition"]
+    F13 -->|"yes"| F8["given: the entry and the item, in the file its target, tool, timeoutSeconds of the target and definition"]
     F13 -->|"no"| F5["the bytes of its definition as JSON added to what is used"]
     F5 --> F6{"over SESSION_BUDGET, or a definition before was?"}
     F6 -->|"yes"| F7["the list ends here: this and every later tool of an entry that does not keep left out"]
     F6 -->|"no"| F8
-    F7 --> F9["each entry that lost tools: cut of the entry and how many. An entry that keeps never loses one"]
+    F7 --> F9["each entry that lost tools in cuts, with how many. An entry that keeps never loses one"]
     F8 --> F9
-    F9 --> F10["OK: one line of compact JSON: version 1, pid, processStartedAt, tools, then a newline"]
+    F9 --> F14["fitTools gives given and cuts"]
+    F14 --> F10["toolsFileText: cut of each entry of cuts in list order, then OK: one line of compact JSON: version 1, pid, processStartedAt, tools, then a newline"]
 ```
 
 Without `keeps`, the result is as before: every entry is cut from its whole exported list. An entry that `keeps` gives true for is never cut; the entries that keep can together be over the budget, and are not cut then. Every other entry can be cut, in list order, to what the entries that keep leave of the budget.

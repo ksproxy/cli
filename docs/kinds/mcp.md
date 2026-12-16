@@ -246,7 +246,7 @@ mcp   OPENING  jira  Jira of jira.example.com
 mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 ```
 
-`3 of 41 tools`: the target exports 3 of the 41 tools that its server lists. The `OPENING` line shows only when the start takes more than 2 seconds. The audit log keeps the command and the number of variables in its `OPENING` entry.
+`3 of 41 tools`: the agent gets 3 of the 41 tools that its server lists: those the target exports, less those that the 1 MiB of a session leaves out. The `OPENING` line shows only when the start takes more than 2 seconds. The audit log keeps the command and the number of variables in its `OPENING` entry.
 
 - **Warnings.** `start` warns when a rule names a tool the server does not list (also a block rule), when a tool is not exported, and for the secret-looking plain values of `env`. It also warns when a secret is shorter than 8 characters, or, for a local server, when a part of it is that short once the spaces and line ends at its ends are taken off: hiding it in output can give it away.
 - **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden, also a secret that spans lines) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token. A few cut or escaped pieces of a secret can still show there; see [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).

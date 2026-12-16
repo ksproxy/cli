@@ -213,22 +213,22 @@ export function exportTools(target, byName, hidden) {
   return { exported, notes: [...notes, ...blockNotes(block, byName)] };
 }
 
-// The text of mcp-tools.json for the opened targets, in list order: the session's pid and start time, then each
-// exported tool with its target, its server name, the target's time limit and its definition, within SESSION_BUDGET
-// bytes of definitions. The first definition that does not fit ends the list; each target that lost tools is told
-// through cut(entry, count). Gives null when no target is open. An entry for which keeps(entry) is true gives the items
-// of its live.exported whose tool is in its live.toolNames, the tools it has, and is never cut; their bytes are counted
-// first, and every other entry is cut from its full live.exported, in list order, to what they leave of the budget.
-// Without keeps, no entry keeps its list.
-export function toolsFileText(entries, { pid, processStartedAt }, cut, { keeps = () => false } = {}) {
-  if (entries.length === 0) return null;
+// The tools of the opened targets that the agent gets, in list order, within SESSION_BUDGET bytes of definitions:
+// { given, cuts }, given the { entry, item } of each tool that fits, cuts the number of tools that each entry that
+// lost tools lost, by entry, in list order. The first definition that does not fit ends the list. An entry for which
+// keeps(entry) is true gives the items of its live.exported whose tool is in its live.toolNames, the tools it has, and
+// is never cut; their bytes are counted first, and every other entry is cut from its full live.exported, in list
+// order, to what they leave of the budget. Without keeps, no entry keeps its list. It changes nothing: the count of
+// an UP row and the tools file both read it.
+export function fitTools(entries, { keeps = () => false } = {}) {
   const listOf = (entry) => {
     if (!keeps(entry)) return entry.live.exported;
     const names = new Set(entry.live.toolNames);
     return entry.live.exported.filter((item) => names.has(item.tool));
   };
   const bytesOf = (item) => Buffer.byteLength(JSON.stringify(item.definition));
-  const tools = [];
+  const given = [];
+  const cuts = new Map();
   let used = entries.filter(keeps).reduce((sum, entry) => listOf(entry).reduce((total, item) => total + bytesOf(item), sum), 0);
   let full = false;
   for (const entry of entries) {
@@ -242,13 +242,24 @@ export function toolsFileText(entries, { pid, processStartedAt }, cut, { keeps =
           break;
         }
       }
-      tools.push({
-        target: entry.target.name, tool: item.tool, timeoutSeconds: entry.target.timeoutSeconds, definition: item.definition,
-      });
+      given.push({ entry, item });
       kept += 1;
     }
-    if (kept < list.length) cut(entry, list.length - kept);
+    if (kept < list.length) cuts.set(entry, list.length - kept);
   }
+  return { given, cuts };
+}
+
+// The text of mcp-tools.json for the opened targets, in list order: the session's pid and start time, then each tool
+// of fitTools with its target, its server name, the target's time limit and its definition. Each target that lost
+// tools is told through cut(entry, count), in list order. Gives null when no target is open.
+export function toolsFileText(entries, { pid, processStartedAt }, cut, { keeps } = {}) {
+  if (entries.length === 0) return null;
+  const { given, cuts } = fitTools(entries, { keeps });
+  for (const [entry, count] of cuts) cut(entry, count);
+  const tools = given.map(({ entry, item }) => ({
+    target: entry.target.name, tool: item.tool, timeoutSeconds: entry.target.timeoutSeconds, definition: item.definition,
+  }));
   return `${JSON.stringify({
     version: 1, pid, processStartedAt, tools,
   })}\n`;

@@ -227,7 +227,11 @@ const cutLines = (text) => linesOf(text, /more tools are not exported/).map((lin
   return [name, Number(count)];
 });
 
-test('mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut', LIMIT, async () => {
+// The count of each UP entry of the audit log, in order, as [target, count].
+const upCounts = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  .filter((entry) => entry.event === 'target_up').map((entry) => [entry.target, entry.count]);
+
+test('mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives', LIMIT, async () => {
   const dir = tempDir('ksp-again-');
   const m1 = server(dir, 'm1', bigTools(12));
   const m2 = server(dir, 'm2', bigTools(12));
@@ -246,6 +250,7 @@ test('mcp: when the budget of a session runs out at a reconnect, only the list o
   assert.ok(bytesOf(start.tools) <= SESSION_BUDGET && bytesOf(start.tools) + size > SESSION_BUDGET);
   assert.deepEqual(cutLines(run.proc.stderr.text), [['m2', 12 - kept2]]);
   assert.equal(recordOf(w, 'm2').tools.length, kept2);
+  assert.deepEqual(upCounts(w), [['m1', '12 of 12 tools'], ['m2', `${kept2} of 12 tools`]]);
   const m2Tools = ofTarget(start, 'm2');
   const m2Record = recordOf(w, 'm2');
 
@@ -259,6 +264,7 @@ test('mcp: when the budget of a session runs out at a reconnect, only the list o
   const kept1 = ofTarget(now, 'm1').names.length;
   assert.equal(kept1, Math.floor((SESSION_BUDGET - bytesOf(m2Tools.tools)) / size));
   assert.ok(kept1 < 14);
+  assert.deepEqual(upCounts(w).at(-1), ['m1', `${kept1} of 14 tools`]);
   assert.deepEqual(recordOf(w, 'm1').tools, RULES.slice(0, kept1));
   assert.deepEqual(cutLines(run.proc.stderr.text.slice(errBefore)), [['m1', 14 - kept1]]);
   assert.deepEqual([now.pid, now.processStartedAt], [start.pid, start.processStartedAt]);
@@ -279,10 +285,12 @@ test('mcp: when the budget of a session runs out at a reconnect, only the list o
   assert.deepEqual(await reconnect(w, 'm1'), { messages: [{ line: 'mcp m1 UP' }], result: { end: 0 } });
   const m1Tools = ofTarget(toolsOf(w), 'm1');
   assert.equal(m1Tools.names.length, 2);
+  assert.deepEqual(upCounts(w).at(-1), ['m1', '2 of 2 tools']);
   assert.deepEqual(await reconnect(w, 'm2'), { messages: [{ line: 'mcp m2 UP' }], result: { end: 0 } });
   now = toolsOf(w);
   same(ofTarget(now, 'm1'), m1Tools);
   assert.equal(ofTarget(now, 'm2').names.length, 12);
+  assert.deepEqual(upCounts(w).at(-1), ['m2', '12 of 12 tools']);
   assert.deepEqual(now.tools.map((t) => t.target), [...Array(2).fill('m1'), ...Array(12).fill('m2')], 'in selection order');
   assert.deepEqual(recordOf(w, 'm2').tools, RULES.slice(0, 12));
   assert.deepEqual(cutLines(run.proc.stderr.text.slice(errBefore)), []);

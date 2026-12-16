@@ -767,10 +767,11 @@ function noticeOf(kind, t, opening, signal) {
   });
 }
 
-// The fields of the UP entry of an opened target: its description when it has one, and what it allows (countOf).
-export function upFields(kind, t, opened) {
+// The fields of the UP entry of an opened target: its description when it has one, and what it allows (countOf, with
+// entries, the opened entries of its kind in the session with this one, when the caller gives them).
+export function upFields(kind, t, opened, entries) {
   const description = typeof t.description === 'string' && t.description !== '' ? { description: t.description } : {};
-  return { ...description, count: countOf(kind, t, opened) };
+  return { ...description, count: countOf(kind, t, opened, entries) };
 }
 
 // Opens one selected target as start opens it, and prints start's lines for it through lifecycle, which gets one
@@ -784,9 +785,10 @@ export function upFields(kind, t, opened) {
 // trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets, warn,
 // short }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the short
 // secrets in the order written (names of variables or files, never a value), { skipped } with the text of the SKIPPED
-// line, or { late }.
+// line, or { late }. countEntries(opened) gives the opened entries of the kind in the session for the count of the UP
+// line (upFields), or undefined, the default, as for doctor.
 export async function openTarget(kind, t, {
-  lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening,
+  lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening, countEntries = () => undefined,
 }) {
   const line = (event, message) => lifecycle({
     event, kind: kind.label, target: t.name, message,
@@ -866,7 +868,7 @@ export async function openTarget(kind, t, {
   onOpened(opened, secrets.secrets);
   if (r.warn === undefined) {
     lifecycle({
-      event: 'target_up', kind: kind.label, target: t.name, ...upFields(kind, t, opened),
+      event: 'target_up', kind: kind.label, target: t.name, ...upFields(kind, t, opened, countEntries(opened)),
     });
   } else {
     line('target_warn', r.warn);
@@ -1587,6 +1589,11 @@ export async function start(options, startEnv = process.env, host = {}) {
         },
         lifecycle: reconnecting ? reconnectLine : lifecycle,
         opening,
+        // The opened entries of this kind in the session, in list order, with the new one of this slot: what the next
+        // write of the session files of the kind holds, for the count of the UP line, such as the tools of an MCP server
+        // after the cut at 1 MiB. At a reconnect the slot is connecting, and the entries of the other open slots count.
+        countEntries: (opened) => slots.filter((other) => other.kind === kind && (other.state === 'open' || other === slot))
+          .map((other) => (other === slot ? opened : other.opened)),
         // At a reconnect, an open that failed once its stop signal fired ended at the stop, whatever its text: it is late,
         // as one that opened during the stop, so the result is SKIPPED stopped for every kind, and no line or audit entry
         // of it comes after CLOSING. In the open loop a failed open is SKIPPED with its own text, also at a stop.
