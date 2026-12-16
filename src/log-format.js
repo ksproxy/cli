@@ -187,8 +187,8 @@ function jsonLine(owner, entry) {
 // the widths of project, target and name; before it is called they are the smallest ones. maxName is the widest that
 // the name column gets, which a caller can lift. line builds the line of an entry, or null for an event that has no
 // line, cut at width and with the status coloured when color is true; name, when given, is the text of the name column
-// instead of the one built from the entry. said builds the line that a target says, never cut and never coloured, in
-// the default format when the pattern has no command. With json each line is one JSON object, never cut and never
+// instead of the one built from the entry. said builds the line that a target says, never coloured and never cut but at
+// the width that it gets, in the default format when the pattern has no command. With json each line is one JSON object, never cut and never
 // coloured: the entry as the file holds it, cut by clipEntry, or { ts, event said, kind, target, message } for a said
 // line.
 export function makeLogPrinter({
@@ -211,7 +211,7 @@ export function makeLogPrinter({
     },
     said({
       ts, kind, target, text,
-    }) {
+    }, { width } = {}) {
       if (format.json) {
         return jsonLine(owner, {
           ts, event: 'said', kind, target, message: String(text),
@@ -221,7 +221,7 @@ export function makeLogPrinter({
         ts, kind, target, text,
       }, { ...options, said: true });
       const parts = format.parts.some((part) => part.field === 'command') ? format.parts : DEFAULT_FORMAT.parts;
-      return render(piecesOf(parts, fields, widths, undefined), Infinity, false);
+      return render(piecesOf(parts, fields, widths, undefined), width ?? Infinity, false);
     },
   };
 }

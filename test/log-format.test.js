@@ -618,22 +618,27 @@ test('a name given for a line replaces the one built from the entry: cleaned, pa
   assert.equal(p.line(check, { name: null }), '19:00:59  --    shop/inventory  OK                loaded');
 });
 
-test('a line that a target says: never cut, never coloured, in the default format when the pattern has no command', () => {
+test('a line that a target says: never coloured, cut only at a width it gets, in the default format when the pattern has no command', () => {
   const one = printer();
   const text = `open https://192.0.2.1/login?state=${'s'.repeat(300)} to sign in`;
   const said = {
     ts: TS, kind: 'mcp', target: 'jira', text,
   };
-  assert.equal(one.said(said, { width: 30, color: true }), `19:00:59  mcp   jira                          ${text}`);
+  assert.equal(one.said(said, { color: true }), `19:00:59  mcp   jira                          ${text}`);
+  // A width is given only for a line that repeats the output of another program, while the table of start runs.
+  assert.equal(one.said(said, { width: 30 }), '19:00:59  mcp   jira         …');
   const several = printer({ project: 'shop', several: true });
   several.setNames([{ project: 'shop', target: 'jira' }]);
   assert.equal(several.said(said), `19:00:59  mcp   shop/jira                     ${text}`);
   assert.equal(several.said({ ...said, text: '' }), '19:00:59  mcp   shop/jira');
   const withCommand = makeLogPrinter({ format: pattern('{name}: {command} [{status}]'), project: 'shop', several: true });
-  assert.equal(withCommand.said({ ...said, text: 'go' }, { width: 5 }), 'shop/jira : go []');
+  assert.equal(withCommand.said({ ...said, text: 'go' }), 'shop/jira : go []');
   const without = makeLogPrinter({ format: pattern('{time} {status}'), project: 'shop', several: true });
-  assert.equal(without.said(said, { width: 30 }), `19:00:59  mcp   shop/jira   ${' '.repeat(18)}${text}`);
+  assert.equal(without.said(said), `19:00:59  mcp   shop/jira   ${' '.repeat(18)}${text}`);
   assert.equal(one.said({ ...said, text: 42 }), '19:00:59  mcp   jira                          42');
+  // JSON is never cut.
+  const json = makeLogPrinter({ format: pattern('json'), project: 'shop', several: true });
+  assert.equal(JSON.parse(json.said(said, { width: 30 })).message, text);
 });
 
 test('json: one object per line, the project first and once, never cut, never coloured', () => {

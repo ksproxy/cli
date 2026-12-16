@@ -14,6 +14,7 @@ import {
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
+import { makeStartTable } from '../src/start-table.js';
 
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const SECRET = 'S3cr3t-mcp-start-value-0077';
@@ -530,6 +531,50 @@ test('block through start and check: a blocked call is refused and never sent, a
   const audit = fs.readFileSync(world.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((e) => e.event === 'call');
   assert.deepEqual(audit.filter((e) => e.decision === 'refused').map((e) => e.short), ['blocked', 'blocked', 'blocked']);
   run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('while the table runs, a stderr line of a server is cut at the width of the terminal; its reason is never cut', async () => {
+  const server = standIn();
+  const failing = standIn({ stderrText: `bad ${'x'.repeat(200)}\n`, exitAt: 1 });
+  const world = await mcpWorld([mcpTarget('jira', server), mcpTarget('broken', failing)]);
+  const proc = fakeProcess();
+  // 60 columns: the line of the reason is longer, and stays whole.
+  Object.assign(proc.stderr, { isTTY: true, columns: 60 });
+  const run = start(world, { process: proc });
+  await ready(run);
+  const lines = proc.stderr.text.split('\n');
+  const head = 'mcp            broken  ';
+  assert.ok(lines.includes(`${head}stderr: bad ${'x'.repeat(60 - head.length - 13)}…`), proc.stderr.text);
+  const reason = `${head}the MCP server failed: the MCP server stopped (exit 3)`;
+  assert.ok(reason.length > 60 && lines.includes(reason), proc.stderr.text);
+  // A row is cut at the width, as it always was.
+  const skipped = lines.find((line) => /^mcp +SKIPPED +broken/.test(line));
+  assert.ok(skipped.length === 60 && skipped.endsWith('…'), skipped);
+  for (const line of lines) assert.ok(line.length <= 60 || !line.includes('xxxxxxxx'), line);
+  proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('with several projects, a stderr line of a server is cut at the width while the table still runs for another one', async () => {
+  // The server stops at the first request after its open: a ping of the health check or the call below.
+  const dying = standIn({ stderrText: `late ${'y'.repeat(200)}\n`, exitAt: 4 });
+  const world = await mcpWorld([mcpTarget('jx', dying)]);
+  // The table of startMany: the project ops has not finished its part, so the table runs on after the rows of this one.
+  const table = makeStartTable({
+    targets: [{ project: null, target: 'jx', kind: 'mcp' }, { project: 'ops', target: 'o1', kind: 'mcp' }], projects: [null, 'ops'],
+  });
+  const proc = fakeProcess();
+  Object.assign(proc.stderr, { isTTY: true, columns: 80 });
+  const run = start(world, { process: proc, table });
+  await waitFor(() => fs.existsSync(path.join(world.sessionDir, 'session.json')), 20000, 'the session record');
+  await call(world, 'jx', 'get_issue', { issue_key: 'SHOP-1' });
+  await waitFor(() => proc.stderr.text.includes('stderr: late'), 5000, 'the stderr line of the end');
+  assert.equal(table.running, true);
+  const line = proc.stderr.text.split('\n').find((text) => text.includes('stderr: late'));
+  assert.ok(line.length === 80 && line.endsWith('…'), line);
+  table.close();
+  proc.emit('SIGINT');
   assert.equal(await run.done, 0);
 });
 

@@ -240,6 +240,26 @@ test('the first start logs in through the browser and remembers the login; a sec
   assert.equal(await stop(again), 0);
 });
 
+test('while the table runs, a line of the login that the owner acts on is never cut, also on a narrow terminal', LIMIT, async () => {
+  const w = await world();
+  const first = player();
+  const run = launch(w, first);
+  // A terminal of 40 columns: the rows are cut at its width, the lines of the login are not.
+  Object.assign(run.proc.stderr, { isTTY: true, columns: 40 });
+  await ready(run);
+  const err = lines(run.proc.stderr.text);
+  const whole = [
+    err.find((line) => new RegExp(`^mcp +cloudflare +${SAY_OPEN}$`).test(line)),
+    err.find(isAddress(w)),
+    err.find((line) => new RegExp(`^mcp +cloudflare +${SAY_WAIT}$`).test(line)),
+  ];
+  for (const line of whole) assert.ok(line !== undefined && line.length > 40, String(line));
+  assert.deepEqual(first.opened, [whole[1]]);
+  const up = err.find((line) => /^mcp +UP/.test(line));
+  assert.ok(up.length <= 40, up);
+  assert.equal(await stop(run), 0);
+});
+
 test('--log-format without {command}: the lines that the login says come in the default format, so that none is lost', LIMIT, async () => {
   const w = await world();
   const first = player();
