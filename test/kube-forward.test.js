@@ -130,6 +130,52 @@ test('openForwardProxy fails, and leaves nothing, when kubectl exits, is missing
   assert.deepEqual(fs.readdirSync(path.join(slow.env.KSPROXY_STATE_DIR, 's')), []);
 });
 
+test('openForwardProxy: a stop while the proxy starts ends the start at once and leaves nothing; one before it starts nothing', { timeout: 20000 }, async () => {
+  const w = world({}, { KSPROXY_FAKE_KUBECTL_SLOW: '60000' });
+  const stop = new AbortController();
+  const pidFile = path.join(w.env.KSPROXY_STATE_DIR, 's', 'fwd-k8s-dev.pid');
+  const opening = openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir, startMs: 60000, signal: stop.signal }, w.env);
+  const deadline = Date.now() + 10000;
+  while (!fs.existsSync(pidFile) && Date.now() < deadline) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  const { pid } = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+  stop.abort();
+  const opened = await opening;
+  assert.equal(opened.ok, false);
+  assert.equal(pidGone(pid, process.kill), true);
+  assert.deepEqual(fs.readdirSync(path.join(w.env.KSPROXY_STATE_DIR, 's')), []);
+
+  const early = world();
+  const stopped = await openForwardProxy(early.cluster, [svc], { sessionDir: early.sessionDir, signal: AbortSignal.abort() }, early.env);
+  assert.equal(stopped.ok, false);
+  assert.equal(fs.existsSync(early.env.KSPROXY_FAKE_KUBECTL_ENV_LOG), false, 'kubectl never ran');
+});
+
+test('openForwardProxy writes the pid file of the proxy before it asks ps for its start time', async (t) => {
+  const w = world({ objects: { '/api/v1/namespaces/billing/services/db1': [200, service] } });
+  const pidFile = path.join(w.env.KSPROXY_STATE_DIR, 's', 'fwd-k8s-dev.pid');
+  // A ps that says whether the pid file was there when it was asked, and fails, as a ps that is missing would.
+  const bin = path.join(w.dir, 'bin');
+  const seen = path.join(w.dir, 'seen');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\nif [ -e '${pidFile}' ]; then echo yes >> '${seen}'; else echo no >> '${seen}'; fi\nexit 1\n`, { mode: 0o755 });
+  const { PATH } = process.env;
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = bin;
+  const before = Date.now();
+  const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir }, w.env);
+  process.env.PATH = PATH;
+  try {
+    assert.equal(opened.ok, true);
+    assert.equal(fs.readFileSync(seen, 'utf8'), 'yes\n');
+    // Without an answer of ps, the time of the spawn stays as its start time, so that a later run can stop it.
+    const record = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+    assert.equal(record.pid, opened.handle.child.pid);
+    assert.ok(record.startedAt >= before && record.startedAt <= Date.now());
+  } finally {
+    await closeForwardProxy(opened.handle);
+  }
+});
+
 test('closeForwardProxy kills a proxy that ignores SIGTERM within its limit', async () => {
   const w = world({}, { KSPROXY_FAKE_KUBECTL_IGNORE_TERM: '1' });
   const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir }, w.env);

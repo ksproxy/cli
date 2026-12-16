@@ -32,6 +32,7 @@ export const ASK_REUSE_MS = 2000;
 //   byFlags: start chose its targets by the flags of its command line: a cluster that is not picked names its flag.
 //   io: the open, close, health and stream of src/kinds/kubernetes/forward.js and pod-stream.js; a test gives its own.
 //   now: the clock of the reuse of a health answer (ASK_REUSE_MS); a test gives its own.
+//   signal: the stop of the run (Ctrl-C), which ends the start of a proxy that is under way, as closeAll does.
 // open(name, route) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to
 // every later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the
 // error. Each other namespace of its routes is asked once too, by the GET of its first place: a route whose namespace
@@ -41,14 +42,17 @@ export const ASK_REUSE_MS = 2000;
 // and opens a new one; two calls at once share one. Without a route, the result is the one of the proxy alone. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
 // whether there was one to open again; its targets are down until an openAgain. check(name) asks the proxy (forwardHealth) and keeps the answer: connect throws while
 // it failed; answers(name) only asks. An answer, or a question still waiting, serves every check and answers of the
-// same proxy for ASK_REUSE_MS, while no open or close came between. closeAll() closes them all and opens nothing more.
+// same proxy for ASK_REUSE_MS, while no open or close came between. closeAll() aborts a start under way, closes them all
+// and opens nothing more.
 export function clusterForwards({
   env, sessionDir, cluster, places, ownTunnel = false, byFlags = false, io = {
     open: openForwardProxy, close: (handle) => closeForwardProxy(handle, {}, env), health: forwardHealth, stream: podStream,
-  }, now = Date.now,
+  }, now = Date.now, signal: runStop,
 }) {
   const proxies = new Map();
   let shut = false;
+  // Aborted by closeAll: the start of a proxy that is under way ends at once, as the stop of start.
+  const stop = new AbortController();
 
   const entryOf = (name) => {
     if (!proxies.has(name)) {
@@ -83,16 +87,19 @@ export function clusterForwards({
     return problems;
   };
 
-  const opened = async (name, proxy, found) => {
-    const r = await io.open(found.target, places(name), { sessionDir, ownTunnel }, env);
+  // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,
+  // what it started is closed and nothing is kept.
+  const opened = async (name, proxy, found, signal) => {
+    const stopped = AbortSignal.any([stop.signal, runStop, signal].filter(Boolean));
+    const r = await io.open(found.target, places(name), { sessionDir, ownTunnel, signal: stopped }, env);
     proxy.round += 1;
-    if (!r.ok) return { ok: false, error: `the forwards of ${name}: ${r.error}` };
+    if (!r.ok) return stopped.aborted ? CLOSED : { ok: false, error: `the forwards of ${name}: ${r.error}` };
     if (r.problem !== null) {
       await io.close(r.handle);
       return { ok: false, error: `the forwards of ${name}: ${r.problem}` };
     }
     const problems = await askNamespaces(name, r.handle);
-    if (shut) {
+    if (stopped.aborted) {
       await io.close(r.handle);
       return CLOSED;
     }
@@ -162,7 +169,7 @@ export function clusterForwards({
         }
         await ended(proxy);
         if (shut || signal?.aborted) return CLOSED;
-        return opened(name, proxy, found);
+        return opened(name, proxy, found, signal);
       }), name, proxy, route);
     },
     async closeCluster(name) {
@@ -197,6 +204,7 @@ export function clusterForwards({
     },
     async closeAll() {
       shut = true;
+      stop.abort();
       for (const proxy of proxies.values()) {
         await proxy.opening;
         await ended(proxy);
