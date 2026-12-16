@@ -181,11 +181,13 @@ export function clientFrame(op, payload, mask = randomBytes(4)) {
 // { op, payload }, with the pieces of a message joined; control frames (close 8, ping 9, pong 10) come as they are.
 // The chunks wait in a short list: a chunk is joined to the ones before it while it is at least half as long as the
 // last of them, so that each is more than twice the next. A large frame is then copied a few times at most, and one
-// that comes a byte at a time waits in a few buffers, not in one for each byte. Throws a fixed failure for a masked
-// frame, a reserved bit or op code, a message over MAX_MESSAGE (as soon as the head of its frame is read), a control
-// frame in pieces or over 125 bytes, a continuation without a start and a new message before the last one ended.
-// push.partial() says whether a frame or a message in pieces was begun and not ended; push.buffers() how many buffers
-// wait, for a test.
+// that comes a byte at a time waits in a few buffers, not in one for each byte. The pieces of a message wait in a list
+// of the same kind, and an empty piece is not kept, so that many small pieces take a few buffers. Throws a fixed
+// failure for a masked frame, a reserved bit or op code, a message over MAX_MESSAGE (as soon as the head of its frame
+// is read), a control frame in pieces or over 125 bytes, a continuation without a start and a new message before the
+// last one ended.
+// push.partial() says whether a frame or a message in pieces was begun and not ended; push.buffers() and push.pieces()
+// how many buffers wait, for a test.
 export function frameReader() {
   let chunks = [];
   let held = 0;
@@ -194,13 +196,13 @@ export function frameReader() {
   let pieces = null;
   let pieceOp = 0;
   let pieceSize = 0;
-  const keep = (chunk) => {
+  const keep = (list, chunk) => {
     let last = chunk;
-    while (chunks.length > 0 && last.length * 2 >= chunks.at(-1).length) last = Buffer.concat([chunks.pop(), last]);
-    chunks.push(last);
+    while (list.length > 0 && last.length * 2 >= list.at(-1).length) last = Buffer.concat([list.pop(), last]);
+    list.push(last);
   };
   const push = (chunk) => {
-    keep(chunk);
+    keep(chunks, chunk);
     held += chunk.length;
     const out = [];
     while (held >= need) {
@@ -235,7 +237,7 @@ export function frameReader() {
       } else if (op === 0) {
         if (pieces === null) throw failure(REASONS.protocol);
         pieceSize += len;
-        pieces.push(payload);
+        if (len > 0) keep(pieces, payload);
         if (fin) {
           out.push({ op: pieceOp, payload: Buffer.concat(pieces) });
           pieces = null;
@@ -254,6 +256,7 @@ export function frameReader() {
   };
   push.partial = () => held > 0 || pieces !== null;
   push.buffers = () => chunks.length;
+  push.pieces = () => (pieces === null ? 0 : pieces.length);
   return push;
 }
 

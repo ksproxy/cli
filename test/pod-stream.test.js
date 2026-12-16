@@ -551,6 +551,30 @@ test('frameReader: a frame that comes a byte at a time is held in a few buffers,
   assert.equal(read.partial(), false);
 });
 
+test('frameReader: a message in many small pieces, empty ones too, waits in a few buffers, not one for each piece', () => {
+  const empty = Buffer.from([0x00, 0]);
+  const one = Buffer.from([0x00, 1, 7]);
+  const read = frameReader();
+  assert.equal(read.pieces(), 0);
+  assert.deepEqual(read(Buffer.from([0x02, 1, 0])), []);
+  let most = 0;
+  for (let i = 0; i < 20000; i += 1) {
+    assert.deepEqual(read(i % 2 === 0 ? empty : one), []);
+    most = Math.max(most, read.pieces());
+  }
+  assert.ok(most <= 40, `${most} pieces held`);
+  // The same pieces in one chunk.
+  const all = frameReader();
+  assert.deepEqual(all(Buffer.concat([Buffer.from([0x02, 1, 0]), ...Array.from({ length: 20000 }, (_, i) => (i % 2 === 0 ? empty : one))])), []);
+  assert.ok(all.pieces() <= 40, `${all.pieces()} pieces held`);
+  for (const reader of [read, all]) {
+    const [message] = reader(Buffer.from([0x80, 1, 7]));
+    assert.equal(message.op, 2);
+    assert.ok(message.payload.equals(Buffer.concat([Buffer.from([0]), Buffer.alloc(10001, 7)])));
+    assert.equal(reader.pieces(), 0);
+  }
+});
+
 test('a socket that closes in the middle of a frame or of a message in pieces: the reason is a broken protocol', { timeout: 10000 }, async () => {
   for (const cut of [Buffer.from([0x82, 10, 0, 1]), Buffer.from([0x02, 2, 0, 65])]) {
     const wire = fakeWire();
