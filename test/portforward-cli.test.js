@@ -74,7 +74,7 @@ test('the arguments: names or --all, names with one project only, and every opti
   assert.deepEqual(parsePortforwardArgs(['--all', 'billing'], 1), { error: ALL_OR_NAMES });
   assert.deepEqual(parsePortforwardArgs(['billing'], 2), { error: NAMES_OF_ONE });
   assert.deepEqual(parsePortforwardArgs(['billing'], Infinity), { error: NAMES_OF_ONE });
-  for (const flag of ['--ssh', '--kube', '--redis', '--portforward', '-v', '--verbose', '--listen', '--new-token', '--tls-cert', '--tls-key', '--extra-ca-file', '--log-format']) {
+  for (const flag of ['--ssh', '--kube', '--redis', '--portforward', '-v', '--verbose', '--listen', '--new-token', '--tls-cert', '--tls-key', '--extra-ca-file', '--log-format', '--web']) {
     assert.deepEqual(parsePortforwardArgs([flag, 'x'], 1), { error: NOT_HERE(flag) }, flag);
   }
   assert.deepEqual(parsePortforwardArgs(['--kube=k8s-dev'], 1), { error: NOT_HERE('--kube') });

@@ -17,7 +17,7 @@ import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
 import { makeStartTable } from './start-table.js';
 import {
-  chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
+  chooseTargets, chosenNames, namesByKind, openWebPage, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
 import {
@@ -349,301 +349,324 @@ export async function startMany(plan, env, host) {
   if (trusted.error !== undefined) return refuse(trusted.error);
   const listening = listen.length === 0 ? { addresses: [], tls: null } : checkListen(plan, env, now, terminal);
   if (listening.error !== undefined) return refuse(listening.error);
-  const picked = await chooseAll(checked.entries, options, proc, pick, label, leaveOut);
-  if (picked.error !== undefined) return refuse(picked.error);
-
-  const projects = picked.chosen.map(({ project }) => project);
-  // The chosen targets of every project that starts, for the widths of the log lines of each one: a project that runs
-  // already, or that was left out before it starts, is not among them.
-  const logNames = picked.chosen.flatMap(({ names }) => names);
-  // One table of the opening part for the whole run, in the default format: every project writes its rows into it, and
-  // the project that finishes last writes the summary. None with --log-format.
-  const table = options.logFormat === undefined
-    ? makeStartTable({ targets: logNames, projects: picked.chosen.map(({ project }) => project), several })
-    : null;
-  const inventories = checked.loaded.map(({ inventory }) => inventory);
-  const served = servedEnvs(projects, inventories, env);
-  const secretFiles = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
-  const scheme = listening.tls === null ? 'http' : 'https';
-  const show = (text) => proc.stdout.write(`${text}\n`);
-
-  const wrappers = projects.map((project) => wrapProcess(proc, label(project)));
-  // One terminal and one store for every project: one question at a time for the whole process, on the real stderr,
-  // as a LineStream would hold a question that has no line end; and the passphrase of the store asked once. A command
-  // and a keychain program get no credential variable of any valid inventory file, of these projects or of another.
-  const allCredentials = inventories.flatMap((inventory) => credentialVariables(inventory));
-  const sharedTerminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
-  const sharedVault = vaultAccess({
-    env: withoutVariables(env, [...allCredentials, ...everyCredential(env)]), terminal: sharedTerminal,
-  });
-  const stoppers = [];
+  // The page of --web: opened once, here, before the picker; one finally ends it, whatever ends this start. Every
+  // session gets it as host.webPage (null when it could not start, so that none opens its own) and tells it its project.
   let stopping = false;
-  let failed = false;
-  let listenerStart = Promise.resolve(null);
-  let listenerOpened = false;
-  let typed = null;
-  let warnTimer = null;
-  let readyCount = 0;
-  // With everyProject: the projects that were left out, as their start ended with nothing open. opened: every other
-  // project of this start, set once they are all ready, for the listener and its lines.
-  const leftOut = new Set();
-  let opened = [];
-  let wake;
-  const settled = new Promise((resolve) => { wake = resolve; });
-  // Every session is ready: only then may a reconnect of any session begin, so that none joins a question of another
-  // session's begin. Unlike settled, a session that ends never makes it come, but for one that is left out: the others
-  // do not wait for it.
-  let allReady;
-  const everyReady = new Promise((resolve) => { allReady = resolve; });
-  const checkReady = () => {
-    if (readyCount < projects.length - leftOut.size) return;
-    allReady();
-    wake();
-  };
-
-  // The table that one session gets: the shared one, but for its finish once the session is left out (leaving()):
-  // that finish waits for release, after the left out line, and its summary, which ends with a line end, is announced
-  // on stderr, as the session's own output is done. A session that is not left out finishes as it is.
-  const holdPart = (leaving) => {
-    let release;
-    const released = new Promise((resolve) => { release = resolve; });
-    const held = Object.create(table);
-    held.finish = (project, write) => {
-      if (!leaving()) return table.finish(project, write);
-      return released.then(() => table.finish(project, (text) => announce(proc.stderr, text.slice(0, -1))));
-    };
-    return { table: held, release };
-  };
-
-  const closeListener = async () => {
-    const listener = await listenerStart;
-    if (listener !== null) await listener.close();
-  };
-  // Stops every session with one close reason; only the first call does anything. The table ends at once, without a
-  // summary. When a listener was opened, it is closed first; else every session is told in the same step, as relay
-  // tells them, with nothing awaited before. The shared terminal is not stopped here: each session stops it when it
-  // hears its stop, so a question it ends is never answered before every session was told. The listener opens only
-  // once every session is ready, and a ready session asks nothing more. A session calls this only after a step of its
-  // own run, never while startMany starts it, so every stopper is there.
-  const stopAll = async (reason) => {
-    if (stopping) return;
-    stopping = true;
-    // A stop ends the table without a summary, before a project that ended on its own finishes its part.
-    table?.close();
-    if (listenerOpened) await closeListener();
-    for (const stop of stoppers) stop(reason);
-  };
-  // A session ends on its own when no stop was asked: the run fails, and every other session is stopped.
-  const endedAlone = () => {
-    if (!stopping) failed = true;
-    stopAll(ANOTHER_STOPPED);
-  };
-  // A line of startMany itself while the sessions run. When it cannot be written every session stops, as one does whose
-  // own output is gone.
-  const announce = (stream, text) => {
-    try {
-      stream.write(`${text}\n`);
-    } catch {
-      failed = true;
-      stopAll(OUTPUT_CLOSED);
-    }
-  };
-  // A signal reaches every session at once when no listener was opened: a question ended by the same signal, or by the
-  // Ctrl-C typed at it, gives its answer only after every session heard the stop. Else after the listener is closed.
-  const relay = (name) => async (...args) => {
-    stopping = true;
-    if (listenerOpened) await closeListener();
-    for (const wrapper of wrappers) wrapper.emit(name, ...args);
-    sharedTerminal.stop();
-  };
-  const handlers = RELAYED.map((name) => [name, relay(name)]);
-  const streamErrors = ['stdout', 'stderr'].map((name) => [name, (err) => {
-    for (const wrapper of wrappers) wrapper[name].fail(err);
-  }]);
-
-  const showNewToken = (bound) => {
-    const token = newToken(env, now());
-    show(`${LISTEN}a new token was made; it is shown only now`);
-    for (const project of opened) {
-      show(`claude mcp add --transport http ksproxy-${nameOf(project)} ${projectUrl(scheme, bound, project)} --header "Authorization: Bearer ${token}"`);
-    }
-  };
-  const warn = () => {
-    const at = now();
-    const { record } = tokenState(env, at);
-    const text = record === null ? null : expiryWarning(record, at);
-    if (text !== null) show(`${LISTEN}${text}`);
-  };
-  const onLine = (bound) => (line) => {
-    const word = line.trim();
-    if (word === '') return;
-    if (word !== 'new-token') {
-      show(`${LISTEN}type new-token to replace the token`);
-      return;
-    }
-    if (!terminal) {
-      complain(`${LISTEN}${NO_TERMINAL}`);
-      return;
-    }
-    try {
-      showNewToken(bound);
-    } catch (err) {
-      complain(`${LISTEN}cannot make a new token: ${err.message}`);
-    }
-  };
-  const onEvent = (event) => {
-    if (event.type === 'connected') show(`${LISTEN}${event.from} ${event.client} connected`);
-    else show(`${LISTEN}refused ${event.count} wrong ${event.count === 1 ? 'token' : 'tokens'} from ${event.from}`);
-  };
-
-  // The listener, its lines, the daily warning and the typed lines; null when it could not start, its line on stderr
-  // said why, and the listener is closed again when it had started.
-  const openListener = async () => {
-    let listener = null;
-    const fail = async (text) => {
-      if (listener !== null) await listener.close();
-      complain(`${LISTEN}${text}`);
-      return null;
-    };
-    try {
-      listener = await startListener({
-        addresses: listening.addresses,
-        tls: listening.tls,
-        projects: new Map(opened.map((project) => [project, served.get(project)])),
-        env,
-        onEvent,
-        now,
-      });
-      const { bound } = listener;
-      show(`${LISTEN}listening on ${bound.join(', ')} (${scheme})`);
-      // The token is read, and a new one made, only once this listener runs: a start whose listener is refused never
-      // touches the token of the one that runs. The pre-check refused a new token without a terminal; the token can
-      // have been revoked or removed since, and then none is made.
-      const { state, record } = tokenState(env, now());
-      if (plan.newToken || state !== 'ok') {
-        if (!terminal) return await fail(NO_TERMINAL);
-        showNewToken(bound);
-      } else {
-        show(`${LISTEN}token from ${record.created.slice(0, 10)}, expires ${record.expires.slice(0, 10)}`);
-        for (const project of opened) show(`${LISTEN}${nameOf(project)}: ${projectUrl(scheme, bound, project)}`);
-      }
-      warn();
-      warnTimer = setInterval(warn, limits.warnMs);
-      warnTimer.unref();
-      if (proc.stdin.isTTY) {
-        const onTyped = onLine(bound);
-        const read = () => {
-          typed = readline.createInterface({ input: proc.stdin, terminal: false });
-          typed.on('line', onTyped);
-        };
-        read();
-        // The reader lends the input to the terminal: it is closed while a question, or a block of questions such as the
-        // passphrase of the store at a reconnect, takes the input, so that no byte of an answer reaches it as a line, and
-        // made again once the input is given back. Neither ever throws: a reader that cannot be made again is lost, and
-        // the answer of the question stands.
-        const lent = (fn) => () => {
-          try {
-            fn();
-          } catch {
-            typed = null;
-          }
-        };
-        sharedTerminal.lendInput({
-          stop: lent(() => {
-            typed.close();
-            typed = null;
-          }),
-          again: lent(read),
-        });
-      }
-      return listener;
-    } catch (err) {
-      return fail(`cannot listen: ${err.message}`);
-    }
-  };
-
-  for (const [name, handler] of handlers) proc.on(name, handler);
-  for (const [name, handler] of streamErrors) proc[name].on('error', handler);
-  try {
-    const sessions = picked.chosen.map(({ project, options: own }, i) => {
-      const stopped = new Promise((resolve) => { stoppers.push(resolve); });
-      const wrapper = wrappers[i];
-      const ready = () => {
-        readyCount += 1;
-        checkReady();
-      };
-      // With everyProject: this session began to end on its own, and no target and no port of it was open.
-      let nothingOpened = false;
-      // Its part of the shared table, held back while it is left out: the count line comes after its left out line.
-      const held = holdPart(() => nothingOpened);
-      return start(own, withProject(env, project), {
-        ...host,
-        process: wrapper,
-        stop: stopped,
-        secretFiles,
-        ready,
-        everyReady,
-        extraCasApplied: true,
-        extraCaFiles: plan.extraCaFiles,
-        extraCaResult: trusted.result,
-        terminal: sharedTerminal,
-        vault: sharedVault,
-        terminalLabel: label(project),
-        several,
-        logNames,
-        ...(table === null ? {} : { table: held.table }),
-        allCredentials,
-        // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
-        // one with nothing open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
-        ended: (anyOpen) => {
-          if (everyProject && !anyOpen) nothingOpened = true;
-          else endedAlone();
-        },
-      }).catch((err) => {
-        wrapper.stderr.write(`ksproxy: ${err.message}\n`);
-        return 1;
-      }).then((code) => {
-        wrapper.stdout.flush();
-        wrapper.stderr.flush();
-        if (nothingOpened) {
-          announce(proc.stderr, leftOutLine(project));
-          held.release();
-          leftOut.add(project);
-          checkReady();
-          return 0;
-        }
-        endedAlone();
-        wake();
-        return code;
-      });
+  let page = null;
+  if (options.web === true) {
+    page = await openWebPage({
+      env, open: host.openPage, say: complain, stopped: () => stopping,
     });
-    await settled;
-    opened = projects.filter((project) => !leftOut.has(project));
-    if (opened.length === 0) {
-      failed = true;
-      announce(proc.stderr, NOTHING_ANYWHERE);
-    }
-    // With several projects no project gives a hint of its own (host.several): the one hint for every project comes
-    // here, once at least one project opened.
-    if (!stopping && several && opened.length > 0) {
-      announce(proc.stdout, connectHint({ everyProject: true }));
-    }
-    if (!stopping && opened.length > 0 && listen.length > 0) {
-      listenerOpened = true;
-      listenerStart = openListener();
-      const listener = await listenerStart;
-      if (listener === null) {
-        failed = true;
-        stopAll(NO_LISTENER);
+  }
+  let stoppingTold = false;
+  const sharedPage = options.web === true ? {
+    send: (line) => {
+      if (line.stopping === true) {
+        if (stoppingTold) return;
+        stoppingTold = true;
       }
+      page?.send(line);
+    },
+  } : undefined;
+  try {
+    const picked = await chooseAll(checked.entries, options, proc, pick, label, leaveOut);
+    if (picked.error !== undefined) return refuse(picked.error);
+
+    const projects = picked.chosen.map(({ project }) => project);
+    // The chosen targets of every project that starts, for the widths of the log lines of each one: a project that runs
+    // already, or that was left out before it starts, is not among them.
+    const logNames = picked.chosen.flatMap(({ names }) => names);
+    // One table of the opening part for the whole run, in the default format: every project writes its rows into it, and
+    // the project that finishes last writes the summary. None with --log-format.
+    const table = options.logFormat === undefined
+      ? makeStartTable({ targets: logNames, projects: picked.chosen.map(({ project }) => project), several })
+      : null;
+    const inventories = checked.loaded.map(({ inventory }) => inventory);
+    const served = servedEnvs(projects, inventories, env);
+    const secretFiles = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
+    const scheme = listening.tls === null ? 'http' : 'https';
+    const show = (text) => proc.stdout.write(`${text}\n`);
+
+    const wrappers = projects.map((project) => wrapProcess(proc, label(project)));
+    // One terminal and one store for every project: one question at a time for the whole process, on the real stderr,
+    // as a LineStream would hold a question that has no line end; and the passphrase of the store asked once. A command
+    // and a keychain program get no credential variable of any valid inventory file, of these projects or of another.
+    const allCredentials = inventories.flatMap((inventory) => credentialVariables(inventory));
+    const sharedTerminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+    const sharedVault = vaultAccess({
+      env: withoutVariables(env, [...allCredentials, ...everyCredential(env)]), terminal: sharedTerminal,
+    });
+    const stoppers = [];
+    let failed = false;
+    let listenerStart = Promise.resolve(null);
+    let listenerOpened = false;
+    let typed = null;
+    let warnTimer = null;
+    let readyCount = 0;
+    // With everyProject: the projects that were left out, as their start ended with nothing open. opened: every other
+    // project of this start, set once they are all ready, for the listener and its lines.
+    const leftOut = new Set();
+    let opened = [];
+    let wake;
+    const settled = new Promise((resolve) => { wake = resolve; });
+    // Every session is ready: only then may a reconnect of any session begin, so that none joins a question of another
+    // session's begin. Unlike settled, a session that ends never makes it come, but for one that is left out: the others
+    // do not wait for it.
+    let allReady;
+    const everyReady = new Promise((resolve) => { allReady = resolve; });
+    const checkReady = () => {
+      if (readyCount < projects.length - leftOut.size) return;
+      allReady();
+      wake();
+    };
+
+    // The table that one session gets: the shared one, but for its finish once the session is left out (leaving()):
+    // that finish waits for release, after the left out line, and its summary, which ends with a line end, is announced
+    // on stderr, as the session's own output is done. A session that is not left out finishes as it is.
+    const holdPart = (leaving) => {
+      let release;
+      const released = new Promise((resolve) => { release = resolve; });
+      const held = Object.create(table);
+      held.finish = (project, write) => {
+        if (!leaving()) return table.finish(project, write);
+        return released.then(() => table.finish(project, (text) => announce(proc.stderr, text.slice(0, -1))));
+      };
+      return { table: held, release };
+    };
+
+    const closeListener = async () => {
+      const listener = await listenerStart;
+      if (listener !== null) await listener.close();
+    };
+    // Stops every session with one close reason; only the first call does anything. The table ends at once, without a
+    // summary. When a listener was opened, it is closed first; else every session is told in the same step, as relay
+    // tells them, with nothing awaited before. The shared terminal is not stopped here: each session stops it when it
+    // hears its stop, so a question it ends is never answered before every session was told. The listener opens only
+    // once every session is ready, and a ready session asks nothing more. A session calls this only after a step of its
+    // own run, never while startMany starts it, so every stopper is there.
+    const stopAll = async (reason) => {
+      if (stopping) return;
+      stopping = true;
+      // A stop ends the table without a summary, before a project that ended on its own finishes its part.
+      table?.close();
+      if (listenerOpened) await closeListener();
+      for (const stop of stoppers) stop(reason);
+    };
+    // A session ends on its own when no stop was asked: the run fails, and every other session is stopped.
+    const endedAlone = () => {
+      if (!stopping) failed = true;
+      stopAll(ANOTHER_STOPPED);
+    };
+    // A line of startMany itself while the sessions run. When it cannot be written every session stops, as one does whose
+    // own output is gone.
+    const announce = (stream, text) => {
+      try {
+        stream.write(`${text}\n`);
+      } catch {
+        failed = true;
+        stopAll(OUTPUT_CLOSED);
+      }
+    };
+    // A signal reaches every session at once when no listener was opened: a question ended by the same signal, or by the
+    // Ctrl-C typed at it, gives its answer only after every session heard the stop. Else after the listener is closed.
+    const relay = (name) => async (...args) => {
+      stopping = true;
+      if (listenerOpened) await closeListener();
+      for (const wrapper of wrappers) wrapper.emit(name, ...args);
+      sharedTerminal.stop();
+    };
+    const handlers = RELAYED.map((name) => [name, relay(name)]);
+    const streamErrors = ['stdout', 'stderr'].map((name) => [name, (err) => {
+      for (const wrapper of wrappers) wrapper[name].fail(err);
+    }]);
+
+    const showNewToken = (bound) => {
+      const token = newToken(env, now());
+      show(`${LISTEN}a new token was made; it is shown only now`);
+      for (const project of opened) {
+        show(`claude mcp add --transport http ksproxy-${nameOf(project)} ${projectUrl(scheme, bound, project)} --header "Authorization: Bearer ${token}"`);
+      }
+    };
+    const warn = () => {
+      const at = now();
+      const { record } = tokenState(env, at);
+      const text = record === null ? null : expiryWarning(record, at);
+      if (text !== null) show(`${LISTEN}${text}`);
+    };
+    const onLine = (bound) => (line) => {
+      const word = line.trim();
+      if (word === '') return;
+      if (word !== 'new-token') {
+        show(`${LISTEN}type new-token to replace the token`);
+        return;
+      }
+      if (!terminal) {
+        complain(`${LISTEN}${NO_TERMINAL}`);
+        return;
+      }
+      try {
+        showNewToken(bound);
+      } catch (err) {
+        complain(`${LISTEN}cannot make a new token: ${err.message}`);
+      }
+    };
+    const onEvent = (event) => {
+      if (event.type === 'connected') show(`${LISTEN}${event.from} ${event.client} connected`);
+      else show(`${LISTEN}refused ${event.count} wrong ${event.count === 1 ? 'token' : 'tokens'} from ${event.from}`);
+    };
+
+    // The listener, its lines, the daily warning and the typed lines; null when it could not start, its line on stderr
+    // said why, and the listener is closed again when it had started.
+    const openListener = async () => {
+      let listener = null;
+      const fail = async (text) => {
+        if (listener !== null) await listener.close();
+        complain(`${LISTEN}${text}`);
+        return null;
+      };
+      try {
+        listener = await startListener({
+          addresses: listening.addresses,
+          tls: listening.tls,
+          projects: new Map(opened.map((project) => [project, served.get(project)])),
+          env,
+          onEvent,
+          now,
+        });
+        const { bound } = listener;
+        show(`${LISTEN}listening on ${bound.join(', ')} (${scheme})`);
+        // The token is read, and a new one made, only once this listener runs: a start whose listener is refused never
+        // touches the token of the one that runs. The pre-check refused a new token without a terminal; the token can
+        // have been revoked or removed since, and then none is made.
+        const { state, record } = tokenState(env, now());
+        if (plan.newToken || state !== 'ok') {
+          if (!terminal) return await fail(NO_TERMINAL);
+          showNewToken(bound);
+        } else {
+          show(`${LISTEN}token from ${record.created.slice(0, 10)}, expires ${record.expires.slice(0, 10)}`);
+          for (const project of opened) show(`${LISTEN}${nameOf(project)}: ${projectUrl(scheme, bound, project)}`);
+        }
+        warn();
+        warnTimer = setInterval(warn, limits.warnMs);
+        warnTimer.unref();
+        if (proc.stdin.isTTY) {
+          const onTyped = onLine(bound);
+          const read = () => {
+            typed = readline.createInterface({ input: proc.stdin, terminal: false });
+            typed.on('line', onTyped);
+          };
+          read();
+          // The reader lends the input to the terminal: it is closed while a question, or a block of questions such as the
+          // passphrase of the store at a reconnect, takes the input, so that no byte of an answer reaches it as a line, and
+          // made again once the input is given back. Neither ever throws: a reader that cannot be made again is lost, and
+          // the answer of the question stands.
+          const lent = (fn) => () => {
+            try {
+              fn();
+            } catch {
+              typed = null;
+            }
+          };
+          sharedTerminal.lendInput({
+            stop: lent(() => {
+              typed.close();
+              typed = null;
+            }),
+            again: lent(read),
+          });
+        }
+        return listener;
+      } catch (err) {
+        return fail(`cannot listen: ${err.message}`);
+      }
+    };
+
+    for (const [name, handler] of handlers) proc.on(name, handler);
+    for (const [name, handler] of streamErrors) proc[name].on('error', handler);
+    try {
+      const sessions = picked.chosen.map(({ project, options: own }, i) => {
+        const stopped = new Promise((resolve) => { stoppers.push(resolve); });
+        const wrapper = wrappers[i];
+        const ready = () => {
+          readyCount += 1;
+          checkReady();
+        };
+        // With everyProject: this session began to end on its own, and no target and no port of it was open.
+        let nothingOpened = false;
+        // Its part of the shared table, held back while it is left out: the count line comes after its left out line.
+        const held = holdPart(() => nothingOpened);
+        return start(own, withProject(env, project), {
+          ...host,
+          process: wrapper,
+          stop: stopped,
+          secretFiles,
+          ready,
+          everyReady,
+          extraCasApplied: true,
+          extraCaFiles: plan.extraCaFiles,
+          extraCaResult: trusted.result,
+          terminal: sharedTerminal,
+          vault: sharedVault,
+          terminalLabel: label(project),
+          several,
+          logNames,
+          ...(sharedPage === undefined ? {} : { webPage: sharedPage }),
+          ...(table === null ? {} : { table: held.table }),
+          allCredentials,
+          // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
+          // one with nothing open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
+          ended: (anyOpen) => {
+            if (everyProject && !anyOpen) nothingOpened = true;
+            else endedAlone();
+          },
+        }).catch((err) => {
+          wrapper.stderr.write(`ksproxy: ${err.message}\n`);
+          return 1;
+        }).then((code) => {
+          wrapper.stdout.flush();
+          wrapper.stderr.flush();
+          if (nothingOpened) {
+            announce(proc.stderr, leftOutLine(project));
+            held.release();
+            leftOut.add(project);
+            checkReady();
+            return 0;
+          }
+          endedAlone();
+          wake();
+          return code;
+        });
+      });
+      await settled;
+      opened = projects.filter((project) => !leftOut.has(project));
+      if (opened.length === 0) {
+        failed = true;
+        announce(proc.stderr, NOTHING_ANYWHERE);
+      }
+      // With several projects no project gives a hint of its own (host.several): the one hint for every project comes
+      // here, once at least one project opened.
+      if (!stopping && several && opened.length > 0) {
+        announce(proc.stdout, connectHint({ everyProject: true }));
+      }
+      if (!stopping && opened.length > 0 && listen.length > 0) {
+        listenerOpened = true;
+        listenerStart = openListener();
+        const listener = await listenerStart;
+        if (listener === null) {
+          failed = true;
+          stopAll(NO_LISTENER);
+        }
+      }
+      const codes = await Promise.all(sessions);
+      await closeListener();
+      return !failed && codes.every((code) => code === 0) ? 0 : 1;
+    } finally {
+      if (typed !== null) typed.close();
+      clearInterval(warnTimer);
+      for (const [name, handler] of handlers) proc.off(name, handler);
+      for (const [name, handler] of streamErrors) proc[name].off('error', handler);
     }
-    const codes = await Promise.all(sessions);
-    await closeListener();
-    return !failed && codes.every((code) => code === 0) ? 0 : 1;
   } finally {
-    if (typed !== null) typed.close();
-    clearInterval(warnTimer);
-    for (const [name, handler] of handlers) proc.off(name, handler);
-    for (const [name, handler] of streamErrors) proc[name].off('error', handler);
+    page?.close();
   }
 }

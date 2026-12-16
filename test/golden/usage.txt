@@ -5,7 +5,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -53,7 +53,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -100,7 +100,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -147,7 +147,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -194,7 +194,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -241,7 +241,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -288,7 +288,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -335,7 +335,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -382,7 +382,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -616,7 +616,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -663,7 +663,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -710,7 +710,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -855,7 +855,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -902,7 +902,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
@@ -949,7 +949,7 @@ Usage: ksproxy <command>
 
 Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
-  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
+  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--web]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
         [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...

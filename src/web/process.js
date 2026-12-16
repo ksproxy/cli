@@ -32,6 +32,7 @@ export const REASONS = Object.freeze({
   noCode: 'the code folder cannot be read',
   noStart: 'the page process did not start',
   ended: 'the page process ended',
+  stopped: 'a stop was asked',
 });
 
 // A function that takes text as it comes and calls onLine for each whole line of at most max characters. A longer
@@ -110,10 +111,10 @@ export function permissionFlags({ env, codeDir, allowed }) {
 // address, else { failed: REASON }. send(object) writes one line and never waits; close() ends the page with SIGKILL
 // and never waits. onLine gets each object that the page writes after its address; onEnd is called once when the page
 // ends by itself after its address, not after close(). Both are first called after the promise is resolved, and a throw
-// of either is ignored.
+// of either is ignored. signal, an AbortSignal, ends the wait for the address at once with { failed: REASONS.stopped }.
 export function openPage({
   env = process.env, spawn = childProcess.spawn, kill = process.kill, onLine = () => {}, onEnd = () => {},
-  setPriority = os.setPriority, codeDir = CODE_DIR, allowed = nodeFlags(), readyMs = READY_MS,
+  setPriority = os.setPriority, codeDir = CODE_DIR, allowed = nodeFlags(), readyMs = READY_MS, signal,
 } = {}) {
   return new Promise((resolve) => {
     let real;
@@ -248,6 +249,11 @@ export function openPage({
       }));
       // This timer keeps start alive while it waits; nothing else of the page does.
       timer = setTimeout(() => fail(`no address within ${Math.ceil(readyMs / 1000)} s`), readyMs);
+      // signal ends the wait for the address: the timer is cleared and the page is killed. After the address it does nothing.
+      if (signal !== undefined) {
+        if (signal.aborted) fail(REASONS.stopped);
+        else signal.addEventListener('abort', () => fail(REASONS.stopped), { once: true });
+      }
     } catch {
       fail(REASONS.noStart);
     }

@@ -59,6 +59,9 @@ import { LOCKED_NO_TERMINAL, vaultAccess } from './vault-access.js';
 import { serverMoved, serverAddressOf } from './server-change.js';
 
 export const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
+export const WEB_ENDED = 'WARN the web page has ended';
+export const webFailed = (reason) => `WARN the web page could not start: ${reason}`;
+export const webLine = (address) => `Web page: ${address}   (only on this machine, ends with this start)`;
 const DEFAULT_HEALTH_MS = 30000;
 const MIN_HEALTH_MS = 200;
 // The time between two health rounds: KSPROXY_HEALTH_MS, at least MIN_HEALTH_MS, else DEFAULT_HEALTH_MS. ksproxy
@@ -991,6 +994,61 @@ function ensureStateDir(env, project) {
   ensureDir(stateDirOf(env));
 }
 
+export const WEB_NO_MODULE = 'the page module did not load';
+export const WEB_NO_START = 'the page did not start';
+// Opens the page of --web, once, for start or startMany: the line of its address through say, or the WARN of why it
+// could not start; null then. open is host.openPage of a test, else the real one, which is loaded only here, so that a
+// start without --web never loads it. stopped() tells whether a stop was asked: the page that ends by itself says so
+// then no more. stop, when given, is a promise that ends with a stop: the wait for the address then ends with it and
+// the page, when it comes, is closed, and the wait is aborted (the signal of openPage). Nothing here throws or leaves a
+// rejection: a module that does not load, and an opener that throws or rejects, are the WARN with WEB_NO_MODULE or
+// WEB_NO_START. load, for a test, gives the module.
+export async function openWebPage({
+  env, open, say, stopped, stop, load = () => import('./web/process.js'),
+}) {
+  let opener = open;
+  if (opener === undefined) {
+    try {
+      opener = (await load()).openPage;
+    } catch {
+      say(webFailed(WEB_NO_MODULE));
+      return null;
+    }
+  }
+  const control = new AbortController();
+  // A throw, or a rejection, of the opener ends in the same place: opening is a promise that may reject.
+  const opening = (async () => opener({ env, signal: control.signal, onEnd: () => { if (!stopped()) say(WEB_ENDED); } }))();
+  let stopFirst = false;
+  const waits = [opening];
+  if (stop !== undefined) {
+    waits.push(stop.then(() => {
+      stopFirst = true;
+      control.abort();
+    }));
+  }
+  let page = null;
+  let thrown = false;
+  try {
+    page = await Promise.race(waits);
+  } catch {
+    thrown = true;
+  }
+  if (stopFirst) {
+    opening.then((late) => late.close?.(), () => {});
+    return null;
+  }
+  if (thrown) {
+    say(webFailed(WEB_NO_START));
+    return null;
+  }
+  if (page.failed !== undefined) {
+    say(webFailed(page.failed));
+    return null;
+  }
+  say(webLine(page.address));
+  return page;
+}
+
 export async function start(options, startEnv = process.env, host = {}) {
   let env = startEnv;
   const { process: proc = process } = host;
@@ -1031,6 +1089,10 @@ export async function start(options, startEnv = process.env, host = {}) {
   let closeReason = null;
   let wake;
   const stopRequested = new Promise((resolve) => { wake = resolve; });
+  // The page of --web: the one startMany opened and gave in host.webPage (null when it did not open), else, with
+  // options.web, the one this start opens in the run; null without --web. ownsWeb: this start ends it.
+  let web = host.webPage ?? null;
+  const ownsWeb = options?.web === true && host.webPage === undefined;
   // ctx.signal of each open: it fires when a stop is asked, so that an open that waits can end.
   const signals = stopSignals();
   // The terminal of the questions: startMany gives the one its projects share, else this start makes its own. A stop
@@ -1048,6 +1110,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     signals.fire();
     // A stop ends the table without a summary: every line after it is a log line. A run that ended on its own leaves it
     // to the other projects of startMany; its clean-up finishes its own part (finishTable).
+    // The page is told of a stop that was asked, not of a run that ended on its own and leaves the others to run.
+    if (!ended) web?.send({ stopping: true });
     if (!ended) table?.close();
     if (ended) host.ended?.(slots.some((slot) => slot.state === 'open') || (owners !== null && owners.count() > 0));
     else terminal.stop();
@@ -1572,6 +1636,17 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     emptyDirectory(socketDir);
 
+    // The page of --web: after the arguments and the inventory are accepted, before the picker and the first question.
+    if (ownsWeb) {
+      web = await openWebPage({
+        env, open: host.openPage, say, stopped: () => stopping, stop: stopRequested,
+      });
+      // A stop during the wait ends the run as a stop at the picker does, with no question asked.
+      if (stopping) {
+        say('nothing selected');
+        return 1;
+      }
+    }
     const chosen = await chooseTargets(inventory, options, proc, pick);
     if (chosen.error) {
       say(chosen.error);
@@ -1617,6 +1692,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       say('nothing selected');
       return 1;
     }
+    // This project starts: the page hears of it before its first target.
+    web?.send({ project });
 
     ensureStateDir(env, project);
     ensureDir(socketDir);
@@ -2445,6 +2522,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       }),
     ]);
   } finally {
+    if (ownsWeb) web?.close();
     await cleanup();
     proc.off('SIGINT', onSigint);
     proc.off('SIGTERM', onSigterm);

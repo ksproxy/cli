@@ -123,6 +123,27 @@ test('no address within the time: the page is killed', async () => {
   assert.equal(seen.ends, 0);
 });
 
+test('an abort of the wait: no more waiting, the timer cleared, the page killed, a later abort or a late line changes nothing', async () => {
+  const control = new AbortController();
+  const { promise, seen, child } = open({ readyMs: 60000, signal: control.signal });
+  control.abort();
+  assert.deepEqual(await promise, { failed: REASONS.stopped });
+  assert.deepEqual(seen.kills, [[4242, 'SIGKILL']]);
+  assert.ok(child.stdin.destroyed && child.stdout.destroyed);
+  // Already aborted before the call: the same, at once.
+  const early = open({ readyMs: 60000, signal: AbortSignal.abort() });
+  assert.deepEqual(await early.promise, { failed: REASONS.stopped });
+  assert.deepEqual(early.seen.kills, [[4242, 'SIGKILL']]);
+  // After the address an abort does nothing.
+  const late = new AbortController();
+  const ok = open({ signal: late.signal });
+  ok.child.say({ ready: { port: 5, key: KEY } });
+  const page = await ok.promise;
+  late.abort();
+  assert.deepEqual(ok.seen.kills, []);
+  page.close();
+});
+
 test('without readyMs the default limit applies', async () => {
   const { promise, child } = open({ readyMs: undefined });
   child.end(1);
