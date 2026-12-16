@@ -61,7 +61,7 @@ const shopTargets = targetsOf({
 const PROJECTS = [projectOf(null, defaultTargets), projectOf('billing', billingTargets), projectOf('shop', shopTargets)];
 
 const live = (targets, state = () => 'up') => targets.map((item, i) => ({
-  kind: item.kind, name: item.name, state: state(i), reason: state(i) === 'down' ? 'connection refused' : null, otherRules: false,
+  kind: item.kind, name: item.name, state: state(i), otherRules: false,
 }));
 const SESSIONS = [
   {
@@ -229,9 +229,9 @@ test('one project: its targets in a state of a later version, the targets the se
     pid: 5,
     startedAt: 'x',
     targets: [{
-      kind: 'ssh', name: 'build1', state: 'waiting', reason: null, otherRules: false,
+      kind: 'ssh', name: 'build1', state: 'waiting', otherRules: false,
     }, {
-      kind: 'ssh', name: 'web2', state: 'up', reason: null, otherRules: false,
+      kind: 'ssh', name: 'web2', state: 'up', otherRules: false,
     }],
     moreTargets: 3,
     calls: 0,
@@ -250,10 +250,10 @@ test('one project: its targets in a state of a later version, the targets the se
 
 test('the targets of a running project carry their state, coloured only with color, and the targets of the session alone', () => {
   const extra = {
-    kind: 'ssh', name: 'gone1', state: 'down', reason: 'host is down', otherRules: true,
+    kind: 'ssh', name: 'gone1', state: 'down', otherRules: true,
   };
   const s0 = putData(world(), {
-    sessions: SESSIONS.map((v) => (v.project === 'billing' ? { ...v, targets: [{ ...v.targets[0], state: 'down', reason: 'no route' }, ...v.targets.slice(1), extra] } : v)),
+    sessions: SESSIONS.map((v) => (v.project === 'billing' ? { ...v, targets: [{ ...v.targets[0], state: 'down' }, ...v.targets.slice(1), extra] } : v)),
   });
   const s = go(s0, 'j', 'enter');
   const plainLines = view(s, { columns: 80, rows: 12, color: false });
@@ -269,6 +269,35 @@ test('the targets of a running project carry their state, coloured only with col
   assert.deepEqual(colored.map(plain), plainLines);
 });
 
+test('the screen of one target shows the word of its state only, never a reason: one can name a host, a port or a file', () => {
+  // Reasons as a program or a server gives them. A TargetView of sessionView has no reason; one that had would still
+  // show only its state.
+  const reasons = {
+    web1: 'ssh: Could not resolve hostname bastion1: Name or service not known',
+    cache: 'port 18001 is already in use',
+    events: 'kubeconfig not found: /home/someone/kube.yaml',
+  };
+  const states = { web1: 'down', cache: 'skipped', events: 'skipped' };
+  const sessions = SESSIONS.map((v) => (v.project === 'billing'
+    ? { ...v, targets: v.targets.map((t) => ({ ...t, state: states[t.name], reason: reasons[t.name] })) }
+    : v));
+  const s = go(putData(world(), { sessions }), 'j', 'enter');
+  ['web1', 'cache', 'events'].forEach((name, i) => {
+    const one = go(s, ...Array(i).fill('j'), 'enter');
+    assert.equal(one.target.name, name);
+    for (const [columns, rows] of [...SIZES, [160, 40]]) {
+      for (const color of [false, true]) {
+        const lines = view(one, { columns, rows, color });
+        checkLines(lines, { columns, rows, color }, name);
+        assert.equal(lines[1], ` state                  ${states[name]}`, `${name} at ${columns}x${rows}`);
+        for (const value of [reasons[name], ...CONNECTION, 'resolve', 'in use', 'not found']) {
+          assert.ok(!lines.join('\n').includes(value), `${name} at ${columns}x${rows}: ${value}`);
+        }
+      }
+    }
+  });
+});
+
 test('texts of an agent cannot move the cursor, colour a cell, write over the next row or shift a column', () => {
   const nasty = 'a b\u001b[2J\u001b[31mRED\r\nnext\u0007\u009b2J\u202eevil\u4e2d\u6587e\u0301\ud83d\ude00\u3000end';
   const rawItem = {
@@ -281,9 +310,9 @@ test('texts of an agent cannot move the cursor, colour a cell, write over the ne
     pid: 43,
     startedAt: nasty,
     targets: [{
-      kind: 'ssh', name: nasty, state: 'down', reason: nasty, otherRules: true,
+      kind: 'ssh', name: nasty, state: 'down', otherRules: true,
     }, {
-      kind: nasty, name: 'x1', state: nasty, reason: null, otherRules: false,
+      kind: nasty, name: 'x1', state: nasty, otherRules: false,
     }],
     moreTargets: 2,
     calls: 3,
@@ -391,7 +420,7 @@ test('the sentence when the running session has other rules, and a target that o
     ? {
       ...v,
       targets: [{ ...v.targets[0], otherRules: true }, ...v.targets.slice(1), {
-        kind: 'ssh', name: 'gone1', state: 'up', reason: null, otherRules: true,
+        kind: 'ssh', name: 'gone1', state: 'up', otherRules: true,
       }],
     }
     : v));

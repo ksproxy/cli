@@ -51,8 +51,9 @@ import { readLimitedFile } from '../trust.js';
 //     pid, startedAt   of the session file while the session runs, else null (startedAt clipped to 64)
 //     targets   TargetView[] while the session runs, else none; at most MAX_TARGETS, and moreTargets says how many
 //               more the file has:
-//       { kind, name, state, reason, otherRules }
-//       state     up, down, connecting or skipped; reason, the text of a down or skipped state, or null
+//       { kind, name, state, otherRules }
+//       state     up, down, connecting or skipped: the word only, never a reason, which can name a host, a port or a
+//                 file; the DOWN and SKIPPED lines of the log have it
 //       otherRules  true when the running session has other allow or block rules than the file: also when the file
 //                   no longer has that target or is not valid; false for a skipped target, which runs no rules
 //     calls     the calls since the last session_start of the log, each once; lastCall, the ts of the last, or null
@@ -87,17 +88,15 @@ export const WORDS = Object.freeze({
   stopped: 'stopped',
 });
 
-const MAX_TEXT = 120;
 const MAX_NAME = 64;
 // The events that tell how a start goes: OPENING, READY, CLOSING and CLOSED.
 const MARKERS = new Set(['target_opening', 'session_start', 'session_closing', 'session_end']);
-// The state a line of a target gives it, and the lines whose message is the reason of that state.
+// The state a line of a target gives it.
 const LINE_STATES = new Map([
   ['target_down', 'down'], ['target_recovered', 'up'], ['target_up', 'up'], ['target_skipped', 'skipped'],
   ['target_reconnect', 'connecting'],
 ]);
-const WITH_REASON = new Set(['target_down', 'target_skipped']);
-const CONNECTING = Object.freeze({ state: 'connecting', reason: null });
+const CONNECTING = Object.freeze({ state: 'connecting' });
 // The rules of a record too deep to be made into text: never the same as the rules of a valid file.
 const TOO_DEEP = 'too deep';
 // Opened without waiting: a named pipe that no program writes never blocks.
@@ -217,13 +216,12 @@ const freshTally = () => ({
   marker: null, pid: null, calls: 0, lastCall: null, targets: new Map(), attempt: new Map(),
 });
 
-// The lines of a target: last, the state and reason of its last line; reconnectAt, the time of its last
-// target_reconnect or null; after, the state and reason of its last line after that reconnect, or null. Each line
-// sets a new object, so that a copy of the map is enough to keep a tally as it was.
+// The lines of a target: last, the state of its last line; reconnectAt, the time of its last target_reconnect or null;
+// after, the state of its last line after that reconnect, or null. Each line sets a new object, so that a copy of the
+// map is enough to keep a tally as it was.
 function targetLine(tally, entry, state) {
   const key = `${entry.kind}:${entry.target}`;
-  const why = WITH_REASON.has(entry.event) && typeof entry.message === 'string';
-  const seen = { state, reason: why ? clip(entry.message, MAX_TEXT) : null };
+  const seen = { state };
   if (entry.event === 'target_reconnect') {
     tally.targets.set(key, { last: seen, reconnectAt: timeOf(entry), after: null });
     return;
@@ -353,14 +351,14 @@ const fileState = (value) => (value === 'up' || value === 'connecting' ? value :
 const goodRecord = (record) => isObject(record) && kindByKey(record.kind) !== undefined
   && typeof record.name === 'string' && NAME_RE.test(record.name);
 
-// What the file says of one target: key, by the label of its kind as the log names it; its state and reason; rules,
-// the text of rulesOf, or null for a selected target without a record, which is skipped.
+// What the file says of one target: key, by the label of its kind as the log names it; its state, never the reason of
+// a record; rules, the text of rulesOf, or null for a selected target without a record, which is skipped.
 function subjectOf(item) {
   const { kind, name } = item.target ?? item.skipped;
   const key = `${kindByKey(kind).label}:${name}`;
   if (item.target === undefined) {
     return {
-      key, kind, name, state: 'skipped', reason: null, rules: null,
+      key, kind, name, state: 'skipped', rules: null,
     };
   }
   const { target: record } = item;
@@ -369,7 +367,6 @@ function subjectOf(item) {
     kind,
     name,
     state: fileState(record.state),
-    reason: typeof record.reason === 'string' ? clip(record.reason, MAX_TEXT) : null,
     rules: rulesOf(record),
   };
 }
@@ -406,7 +403,7 @@ function sessionFile(own, previous) {
 // line, unless one of them was a target_reconnect: the file counts again once it is newer than that line, and the
 // lines after the reconnect come on top of it; while it is older, only those lines count, else connecting.
 function stateOf(subject, tally, fileTime) {
-  const fromFile = { state: subject.state, reason: subject.reason };
+  const fromFile = { state: subject.state };
   const lines = tally.targets.get(subject.key);
   if (lines === undefined) return fromFile;
   if (lines.reconnectAt === null) return lines.last;

@@ -11065,7 +11065,6 @@ No function here starts a program. Whether a process lives is asked with signal 
 | `CONTROL_WAIT_MS` | 1000 ms | how long the control socket may take to answer |
 | `FOLLOW_MS` | 500 ms | how often a followed log is read again |
 | `MAX_READ_BYTES` | 8 MiB | the most bytes read of one log file at a time, its last ones: rotation keeps a log at 5 MiB, so only a log that no start rotates is cut |
-| reason of a target | 120 characters | a message of a log line or the reason of a record, clipped |
 | name, ts and `startedAt` | 64 characters | a raw name, the ts of the last call and the start of a session, clipped |
 | `MAX_JSON_DEPTH` | 64 levels | rules deeper than that are `TOO_DEEP`, never made into text |
 
@@ -11160,7 +11159,7 @@ flowchart TD
     F7 --> F8
     F8 -->|"no"| F9["nothing more"]
     F8 -->|"yes"| G1["targetLine with its state: down, up, up, skipped or connecting"]
-    G1 --> G2["the key: the label of the kind and the name. seen: the state, and for target_down and target_skipped the message as reason, clipped to 120"]
+    G1 --> G2["the key: the label of the kind and the name. seen: the state only, never the message, which can name a host, a port or a file"]
     G2 --> G3{"target_reconnect?"}
     G3 -->|"yes"| G4["last: seen, reconnectAt: timeOf the line, after: null"]
     G3 -->|"no"| G5["last: seen, reconnectAt as before or null, after: seen when there was a reconnect, else null"]
@@ -11249,8 +11248,8 @@ So a session file with values of the wrong type, names that break the rule or 10
 flowchart TD
     O1["subjectOf of an item of lineSubjects: a record, or a selected target without one"] --> O2["key: the label of its kind and its name, as the log names the target"]
     O2 --> O3{"a record?"}
-    O3 -->|"no"| O4["state skipped, reason null, rules null"]
-    O3 -->|"yes"| O5["state: fileState of its state. reason: a text clipped to 120, else null. rules: rulesOf the record"]
+    O3 -->|"no"| O4["state skipped, rules null"]
+    O3 -->|"yes"| O5["state: fileState of its state, never its reason. rules: rulesOf the record"]
     Q1["fileState of a value"] --> Q2{"up or connecting?"}
     Q2 -->|"yes"| Q3["as it is"]
     Q2 -->|"no"| Q4["down: also auth or fail of a cluster at its open, or a value of another type"]
@@ -11268,9 +11267,9 @@ The state of a target: `session.json` gives the state at the last open, and the 
 ```mermaid
 flowchart TD
     A1["stateOf of a target of the file, the tally and the mtime of the file"] --> A2{"lines of the target since the last session_start?"}
-    A2 -->|"no"| A3["the state and reason of the file"]
+    A2 -->|"no"| A3["the state of the file"]
     A2 -->|"yes"| A4{"one of them a target_reconnect?"}
-    A4 -->|"no"| A5["the state and reason of the last line"]
+    A4 -->|"no"| A5["the state of the last line"]
     A4 -->|"yes"| A6{"the file newer than the last reconnect?"}
     A6 -->|"yes: the file counts again"| A7{"a line after the reconnect?"}
     A7 -->|"yes"| A8["the last line after the reconnect"]
@@ -11279,6 +11278,8 @@ flowchart TD
     A9 -->|"yes"| A8
     A9 -->|"no"| A10["connecting"]
 ```
+
+A TargetView holds the word of the state only, never a reason: the message of a `target_down` or `target_skipped` line and the reason of a record can name a host, a port or a file, and no screen shows a connection. The reason is on the `DOWN` or `SKIPPED` line of the Log screen.
 
 Only the rules are compared: `allow` and `block`, as `rulesOf` makes them. The other fields of a record, such as its host, its address, its review or its description, are not.
 
@@ -11549,7 +11550,7 @@ flowchart TD
     T4 -->|"no"| T5["This target runs in the session, and the inventory file no longer has it."]
     T4 -->|"yes, an entry of a file that is not valid"| T6["The inventory file is not valid: and the error"]
     T4 -->|"yes, valid"| T7["no line"]
-    T5 --> T8["with a TargetView: state, and its reason after a colon"]
+    T5 --> T8["with a TargetView: state and the word of its state only, never a reason"]
     T6 --> T8
     T7 --> T8
     T8 --> T9{"otherRules?"}
@@ -11564,7 +11565,7 @@ flowchart TD
     H1["helpLines: the keys of every screen, the keys of each one, and the mark of a said line"]
 ```
 
-A section of the screen of one target is apart from the next by an empty line. A long value or rule is wrapped onto the next lines, never cut. The screen shows no connection: no warning of `ksproxy check`, as that of plain http names the host, and only the fields of `fieldsOf`.
+A section of the screen of one target is apart from the next by an empty line. A long value or rule is wrapped onto the next lines, never cut. The screen shows no connection: only the fields of `fieldsOf`, the state as its word only, such as `down` or `skipped`, and no warning of `ksproxy check`. A reason of a state can name a host, a port or a file, as `kubeconfig not found: FILE` or the error of ssh does, and a warning can name the host, as that of plain http does. The reason is on the `DOWN` or `SKIPPED` line of the Log screen.
 
 ### logScreen, logRows, attempt and typingFooter
 
