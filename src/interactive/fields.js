@@ -7,9 +7,9 @@ import { describeRule } from '../kinds/mcp/rules.js';
 // the variables that hold a credential, whether it may write, its TLS mode and its limits. No host, port, user, database,
 // address, URL, folder, file, program, tunnel or option, and no field that the lists do not name, also none of a later
 // version: of the URL of a target, only its scheme shows, https or http, as its TLS mode. A field that has its default
-// is left out, but a tls that an entry with uriEnv names itself. A credential is never shown, only the name of its variable, or SET for a field of the list whose value
-// is no name. The rules are shown whole, as the agent sees them too. No warning of ksproxy check: one can name the
-// host, as that of plain http does.
+// is left out, except a tls that an entry with uriEnv names itself. A credential is never shown, only the name of its
+// variable, or SET for a field of the list whose value is no name. The rules are shown whole, as the agent sees them
+// too. No warning of ksproxy check: one can name the host, as that of plain http does.
 
 export const SET = 'set';
 

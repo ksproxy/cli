@@ -11984,9 +11984,11 @@ The screens show no connection. The fields that are shown are an allow-list: wha
 | `kafka` | `writes` |
 | `mcp` | `url` as the row `tls`, its scheme only; the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit) |
 
+`namesTlsBesideString(name, target)` is true for the row `tls` of a target with `uriEnv` whose entry names `tls` (`tlsNamed`); `fieldsOf` then keeps the row also when it has its default.
+
 The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the screen has nothing of them. `tlsNamed` is no field of the list, but `fieldsOf` reads it: a `tls` of such an entry that the entry names shows also with its default value, since it asks for less than the string may ask for; an entry that does not name `tls` shows no row.
 
-### fieldsOf, formatsOf and isDefault
+### fieldsOf, formatsOf, isDefault and namesTlsBesideString
 
 ```mermaid
 flowchart TD
