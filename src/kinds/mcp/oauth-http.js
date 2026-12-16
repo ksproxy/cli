@@ -19,10 +19,38 @@ export const UNUSABLE = 'a server of the login gave an answer that cannot be use
 const REDIRECT = 'a server of the login answered with a redirect, which is not followed';
 const UNREACHABLE = 'a server of the login could not be reached';
 
+// The length from which a hidden text is matched anywhere in a text of the login. A shorter one is matched only as a
+// whole piece (wholePieces), so that a short secret does not end every login by matching an ordinary word of its
+// addresses, such as "to" in "token".
+export const MIN_HIDDEN = 8;
+
+const decodedPiece = (piece) => {
+  try {
+    return decodeURIComponent(piece.replaceAll('+', ' '));
+  } catch {
+    return piece;
+  }
+};
+
+// The whole pieces of a text of the login: the text, and for an address each label of its host, each part of its path
+// and each name and value of its query, each as written and decoded.
+function wholePieces(text) {
+  const url = parsed(text);
+  if (url === null) return [text];
+  const raw = [...url.hostname.split('.'), ...url.pathname.split('/'), ...url.search.slice(1).split(/[&=]/)];
+  return [text, ...raw, ...raw.map(decodedPiece)];
+}
+
 // A text of the servers of the login that holds a hidden text: a value of a secret header of the target or one of its
-// forms (none is empty). Such a scope word is dropped, and such an address, client id or token is not used, so that the
-// value never reaches the browser, the terminal, the store or another address.
-export const holdsHidden = (text, hidden) => hidden.some((value) => text.includes(value));
+// forms (none is empty). A hidden text of MIN_HIDDEN characters or more counts anywhere in the text; a shorter one only
+// as a whole piece of it (a whole query value or name, path part or host label, or a whole scope word, client id or
+// token). Such a scope
+// word is dropped, and such an address, client id or token is not used, so that the value never reaches the browser,
+// the terminal, the store or another address.
+export function holdsHidden(text, hidden) {
+  const pieces = wholePieces(text);
+  return hidden.some((value) => ([...value].length >= MIN_HIDDEN ? text.includes(value) : pieces.includes(value)));
+}
 
 function parsed(text) {
   try {

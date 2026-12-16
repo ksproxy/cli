@@ -19573,7 +19573,7 @@ flowchart TD
     O1["openOauth of the target and ctx"] --> OH{"secretHeadersProblem of secretHeaders and ctx.secrets?"}
     OH -->|"a problem"| OE["OK false: VAR holds a character that is not allowed. Nothing is sent"]
     OH -->|"none"| O2["say: ctx.say of each line with hiddenOf the target hidden: the secret header values and their forms first, then the texts of the login once it exists"]
-    O2 --> O3["openLogin with ctx.login, env ctx.env, fetchImpl connectors.fetch, ctx.signal, that say, limits,<br/>serverHeaders extraHeaders of the target, which discover sends with its first request to the url only,<br/>and hidden, headerHidden of the target: the values of its secretHeaders as they are, trimmed, echoForms and jsonBodyForms of them.<br/>No scope, address, client id or token of the login that holds one is used, and every note of the login hides them"]
+    O2 --> O3["openLogin with ctx.login, env ctx.env, fetchImpl connectors.fetch, ctx.signal, that say, limits,<br/>serverHeaders extraHeaders of the target, which discover sends with its first request to the url only,<br/>and hidden, headerHidden of the target: the values of its secretHeaders as they are and trimmed, of any length,<br/>then echoForms and jsonBodyForms of them, each of MIN_HIDDEN, 8 characters, or more.<br/>No scope, address, client id or token of the login that holds one, by holdsHidden, is used,<br/>and every note of the login hides those of 8 characters or more"]
     O3 -->|"error"| O4["OK false: its text, the browser login failed: REASON, not logged in, a text of the store or the stopped text.<br/>With a reason, a fixed text of reachReason: say ERROR: REASON, the terminal only"]
     O3 -->|"a login"| O5["the hidden texts: the list of the login, login.hidden"]
     O5 --> O6["connectLogin, within connectMs"]
@@ -20335,7 +20335,12 @@ flowchart TD
     H5 --> H2
     H2 -->|"no more"| H6["the list of host names"]
     R1["resourceOf of a url"] --> R2["the URL without its query and fragment, as URL.href writes it"]
-    HH1["holdsHidden of a text and hidden"] --> HH2["true when the text holds any text of hidden, a value of a secret header or one of its forms"]
+    HH1["holdsHidden of a text and hidden"] --> HH2{"each text of hidden, a value of a secret header or one of its forms:<br/>MIN_HIDDEN, 8 characters, or more?"}
+    HH2 -->|"yes"| HH3["true when the text holds it anywhere"]
+    HH2 -->|"no"| HH4["true when it is one of wholePieces of the text"]
+    WP1["wholePieces of a text"] --> WP2{"parsed gives a URL?"}
+    WP2 -->|"no"| WP3["the text alone: a scope word, a client id or a token"]
+    WP2 -->|"yes"| WP4["the text, each label of its host, each part of its path and each name and value of its query,<br/>each as written and decoded by decodedPiece: a + as a space, then percent decoding; as written when that fails"]
 ```
 
 ### askJson and limitedText
@@ -20564,7 +20569,7 @@ flowchart TD
     B4 --> B5{"signal fired, or an error?"}
     B5 -->|"fired: STOPPED, or an error: that error"| B12
     B5 -->|"no"| B6["scopesFor, pkcePair, newState, authorizeAddress with found.resource"]
-    B6 --> B7["say open this address in a browser to log in, then terminal.note of the address alone, hideSecrets of hidden in it"]
+    B6 --> B7["say open this address in a browser to log in, then terminal.note of the address alone, hideSecrets in it of shown:<br/>the texts of hidden of MIN_HIDDEN, 8 characters, or more; a shorter one stands only inside a longer piece, which hiding would break.<br/>The wait gets shown as its hidden"]
     B7 --> B7a{"showAddress given, by a reconnect?"}
     B7a -->|"yes: called with the address in place of the opener,<br/>also without a terminal that can ask"| B7b{"it gave true?"}
     B7b -->|"no: the address could not be sent"| E5["error: the login address could not be given to ksproxy reconnect"]

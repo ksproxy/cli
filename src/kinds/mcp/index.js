@@ -21,7 +21,7 @@ import {
   TOOLS_FILE, exportTools, fitTools, indexTools, isDuplicate, toolsFileText,
 } from './export.js';
 import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
-import { SCOPE_RE } from './oauth-http.js';
+import { MIN_HIDDEN, SCOPE_RE } from './oauth-http.js';
 import { pinProblem } from './pin.js';
 import {
   allowingRule, blockOf, blockedCall, checkMcpAllow, checkMcpBlock, checkPinned, decideCall, describeRules, mcpBlockWarnings, readCall,
@@ -254,16 +254,16 @@ function hiddenForms(target, secrets) {
 // sent from memory, so these are the target's own, never the record's.
 const hiddenOf = (target, secrets) => [...Object.values(secrets), ...hiddenForms(target, secrets), ...addressHidden(target.url)];
 
-// The values of the target's secretHeaders and their forms: as they are, trimmed, echoed (encoded for an address or a
-// form) and inside a JSON text. A browser login uses no text of its servers that holds one (see discover).
+// The values of the target's secretHeaders and their forms: as they are and trimmed, of any length; echoed (encoded for
+// an address or a form) and inside a JSON text, each of MIN_HIDDEN characters or more. A browser login uses no text of
+// its servers that holds one (see discover); holdsHidden matches one shorter than MIN_HIDDEN only as a whole piece.
 function headerHidden(target, secrets) {
   const values = Object.values(target.secretHeaders ?? {}).map((variable) => secrets[variable]);
-  const own = [...values, ...values.flatMap(trimmedForms), ...values.flatMap(echoForms)];
-  return [...new Set([...own, ...jsonBodyForms(own)])].filter((text) => [...text].length >= MIN_HIDDEN);
+  const own = [...values, ...values.flatMap(trimmedForms)];
+  const echoed = values.flatMap(echoForms);
+  const forms = [...echoed, ...jsonBodyForms([...own, ...echoed])].filter((text) => [...text].length >= MIN_HIDDEN);
+  return [...new Set([...own, ...forms])];
 }
-
-// A text shorter than this is not hidden, as everywhere else: it would also match ordinary words of a login address.
-const MIN_HIDDEN = 8;
 
 // What the warnings for a secret in the url say is done with it.
 const PATH_WHY = 'the log and session.json show it as [hidden], but the inventory file holds it as written';

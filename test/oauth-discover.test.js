@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { discover, scopesFor } from '../src/kinds/mcp/discover.js';
 import {
-  askJson, LOGIN_REQUEST_MS, loginUrlProblem, MAX_LOGIN_ANSWER_BYTES, parseChallenge, plainLoginHosts, resourceOf, SCOPE_RE,
+  askJson, holdsHidden, LOGIN_REQUEST_MS, loginUrlProblem, MAX_LOGIN_ANSWER_BYTES, MIN_HIDDEN, parseChallenge, plainLoginHosts, resourceOf, SCOPE_RE,
 } from '../src/kinds/mcp/oauth-http.js';
 import {
   loopbackFetch, MODERN, playUser, RESOURCE_METADATA_PATH, startAuthStandIn, startHttpStandIn,
@@ -79,6 +79,31 @@ async function rawServer(answer) {
   }));
   return `http://127.0.0.1:${server.address().port}`;
 }
+
+test('holdsHidden: a text of 8 characters or more anywhere; a shorter one only as a whole query value, path part or word', () => {
+  assert.equal(MIN_HIDDEN, 8);
+  const long = ['authoriz'];
+  assert.equal(holdsHidden('https://a.example.com/authorize', long), true);
+  assert.equal(holdsHidden('read', long), false);
+  const short = ['Qz7-kW1'];
+  // A whole query value or name, path part or host label, as written or decoded, or the whole text.
+  for (const text of [
+    'https://a.example.com/authorize?t=Qz7-kW1', 'https://a.example.com/authorize?x=1&t=Qz7-kW1&y=2', 'https://a.example.com/authorize?Qz7-kW1',
+    'https://a.example.com/a?Qz7-kW1=1', 'https://a.example.com/authorize?t=Qz7%2DkW1', 'https://a.example.com/Qz7-kW1/authorize',
+    'https://a.example.com/t/Qz7%2dkW1', 'Qz7-kW1',
+  ]) assert.equal(holdsHidden(text, short), true, text);
+  assert.equal(holdsHidden('https://qz7-kw1.example.com/a', ['qz7-kw1']), true);
+  // Never as a part of a longer piece or word.
+  for (const text of [
+    'https://a.example.com/authorize?t=xQz7-kW1', 'https://a.example.com/Qz7-kW1x', 'https://a.example.com/a?Qz7-kW1x=1', 'xQz7-kW1', 'read',
+    'https://a.example.com/a?t=%E0%A4%A',
+  ]) assert.equal(holdsHidden(text, short), false, text);
+  // A value with a space: a form value writes it as "+".
+  assert.equal(holdsHidden('https://a.example.com/a?t=a+b', ['a b']), true);
+  // A short value that is also a common word blocks only an address that has it as a whole piece.
+  assert.equal(holdsHidden('https://a.example.com/to/authorize', ['to']), true);
+  assert.equal(holdsHidden('https://a.example.com/token', ['to']), false);
+});
 
 test('the limits of a request of the login', () => {
   assert.equal(LOGIN_REQUEST_MS, 30000);

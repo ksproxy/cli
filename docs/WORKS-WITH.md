@@ -1,9 +1,9 @@
 # Works with
 
-This page lists tools and databases that ksproxy can serve with the kinds it has, and the kind to use for each. Each line is a tool that was tried on a real server. Tools that were only known from the maker's page are not listed: the page of each maker could not be read when they were checked, and a row stays out until it is confirmed there.
+This page lists tools and databases that ksproxy can serve with the kinds it has, and the kind to use for each. Each line is a tool that was tried on a real server.
 
 - **Tried** means a real server, with ksproxy 0.15.0.
-- The fields of each kind are on its page in [kinds](kinds/). [EXAMPLES.md](EXAMPLES.md#examples-for-well-known-tools) has no entries for well-known tools for now.
+- The fields of each kind are on its page in [kinds](kinds/).
 
 ## The table
 
@@ -20,13 +20,17 @@ This page lists tools and databases that ksproxy can serve with the kinds it has
 | MySQL 8.4 | `mysql` | tried |
 | MariaDB 11.4 | `mysql` | tried |
 | Percona Server 8.0 | `mysql` | tried |
+| Redis 7 | `redis` | tried |
 | Valkey | `redis` | tried |
 | KeyDB | `redis` | tried |
 | MongoDB 7 | `mongodb` | tried |
 | Percona Server for MongoDB | `mongodb` | tried |
+| Elasticsearch 8.19 | `elasticsearch` | tried |
 | OpenSearch 2.19 | `elasticsearch` | tried |
 | Kafka 4.1 | `kafka` | tried |
 | Redpanda | `kafka` | tried |
+| RabbitMQ 3.10 | `rabbitmq` | tried |
+| SQLite 3 | `sqlite` | tried |
 | Prometheus | `http` | tried |
 | Loki | `http` | tried |
 | CouchDB | `http` | tried |

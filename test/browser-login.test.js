@@ -836,18 +836,22 @@ test('hidden: every note hides it, also the address shown, and a token that hold
   // A pasted address that is not the answer: its note goes through the same list.
   const pasted = fakeTerminal();
   const k = keeper();
-  const waiting = run(pasted, foundOf(auth), { openBrowser: k.open, hidden: ['answer'], waitMs: 2000 });
+  // A text of 8 characters or more is hidden there; a shorter one, which the login matches only as a whole piece, is not.
+  const waiting = run(pasted, foundOf(auth), { openBrowser: k.open, hidden: ['the answer', 'that'], waitMs: 2000 });
   await pasted.asks(1);
   pasted.type({ value: 'http://127.0.0.1:1/other' });
   await pasted.asks(2);
-  assert.ok(pasted.events.includes('note that address is not the [hidden] of this login'), pasted.events.join('\n'));
+  assert.ok(pasted.events.includes('note that address is not [hidden] of this login'), pasted.events.join('\n'));
   assert.deepEqual(await waiting, { error: NO_ANSWER });
 });
 
 test('readTokens: an access or a refresh token that holds a hidden text cannot be used', () => {
   const now = new Date('2026-12-04T10:00:00Z');
   const good = { access_token: 'at-1-x', token_type: 'Bearer', refresh_token: 'rt-1-x' };
-  assert.equal(readTokens(good, now, ['MARKER']).tokens.accessToken, 'at-1-x');
-  assert.deepEqual(readTokens({ ...good, access_token: 'at-MARKER' }, now, ['MARKER']), { error: UNUSABLE });
-  assert.deepEqual(readTokens({ ...good, refresh_token: 'rt-MARKER' }, now, ['MARKER']), { error: UNUSABLE });
+  assert.equal(readTokens(good, now, ['tnt-MARKER']).tokens.accessToken, 'at-1-x');
+  assert.deepEqual(readTokens({ ...good, access_token: 'at-tnt-MARKER' }, now, ['tnt-MARKER']), { error: UNUSABLE });
+  assert.deepEqual(readTokens({ ...good, refresh_token: 'rt-tnt-MARKER' }, now, ['tnt-MARKER']), { error: UNUSABLE });
+  // A text shorter than 8 characters: only a token that is that whole text.
+  assert.equal(readTokens({ ...good, access_token: 'at-MARKER' }, now, ['MARKER']).tokens.accessToken, 'at-MARKER');
+  assert.deepEqual(readTokens({ ...good, access_token: 'MARKER' }, now, ['MARKER']), { error: UNUSABLE });
 });

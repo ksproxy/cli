@@ -629,7 +629,9 @@ const HOSTILE_FORMS = [...variants(HOSTILE), 'MARKER'];
 const HOLDS = 'the browser login failed: an address of the login holds the value of a secret header';
 const UNUSABLE_LOGIN = 'the browser login failed: a server of the login gave an answer that cannot be used';
 
-async function hostileOpen(setup, secret = HOSTILE) {
+// forms: the texts that must reach no terminal line, browser address, store, log, file or other host; null for a secret
+// that ordinary words of the login also hold.
+async function hostileOpen(setup, secret = HOSTILE, forms = HOSTILE_FORMS) {
   const savedFetch = connectors.fetch;
   connectors.fetch = loopbackFetch;
   const authOptions = {};
@@ -700,11 +702,11 @@ async function hostileOpen(setup, secret = HOSTILE) {
       JSON.stringify(result.error ?? null), JSON.stringify(answer), ...said, ...notes, ...opened, JSON.stringify(item.value ?? null),
       JSON.stringify(auth.log), JSON.stringify(elsewhere), ...(fs.existsSync(env.KSPROXY_STATE_DIR) ? filesUnder(env.KSPROXY_STATE_DIR) : []).map((file) => fs.readFileSync(file, 'latin1')),
     ];
-    for (const text of texts.filter(() => secret === HOSTILE)) {
-      for (const form of HOSTILE_FORMS) assert.ok(!text.includes(form), `${form} in: ${text.slice(0, 400)}`);
+    for (const text of texts.filter(() => forms !== null)) {
+      for (const form of forms) assert.ok(!text.includes(form), `${form} in: ${text.slice(0, 400)}`);
     }
     return {
-      result, answer, opened, item, auth,
+      result, answer, opened, notes, item, auth,
     };
   } finally {
     connectors.fetch = savedFetch;
@@ -727,15 +729,29 @@ test('a hostile server: a scope or a pointer that echoes the secret header is dr
   assert.deepEqual(done.item.value.scopes, ['read', 'offline_access']);
 });
 
-test('a secret header value shorter than 8 characters does not end a login; one of 8 or more still does', { timeout: 60000 }, async () => {
-  // The real addresses of the stand-in hold "authorize" and "token".
-  for (const short of ['to', 'au', 'authori']) {
-    const done = await hostileOpen(() => {}, short);
-    assert.equal(done.result.ok, true, `${short} ${JSON.stringify(done.result)}`);
-    assert.equal(done.opened.length, 1, short);
-    assert.equal(done.answer.exitCode, 0, short);
-  }
-  const long = await hostileOpen(() => {}, 'authoriz');
+// A short secret (under 8 characters): its value is matched only as a whole query value, path part or scope word.
+const SHORT = 'Qz7-kW1';
+
+test('a secret header value shorter than 8 characters: a login that does not echo it works; one that echoes it as a whole piece ends', { timeout: 60000 }, async () => {
+  const plain = await hostileOpen(() => {}, SHORT, [SHORT]);
+  assert.equal(plain.result.ok, true, JSON.stringify(plain.result));
+  assert.equal(plain.opened.length, 1);
+  assert.equal(plain.answer.exitCode, 0);
+  // A hostile gateway echoes it as a query value of the authorization address.
+  const echoed = await hostileOpen(({ auth, authOptions }) => {
+    authOptions.metadata = { authorization_endpoint: `${auth.base}/authorize?t=${SHORT}` };
+  }, SHORT, [SHORT]);
+  assert.deepEqual(echoed.result, { ok: false, error: HOLDS });
+  assert.deepEqual(echoed.opened, []);
+  assert.equal(echoed.item.missing, true);
+  assert.ok(echoed.auth.log.every((entry) => entry.method === 'GET'));
+  // A short one inside a longer piece of an address, here "au" in "authorize", neither ends the login nor is hidden in
+  // the address the terminal shows, which hiding would break.
+  const inside = await hostileOpen(() => {}, 'au', null);
+  assert.equal(inside.result.ok, true, JSON.stringify(inside.result));
+  assert.ok(inside.notes.includes(inside.opened[0]));
+  // One of 8 characters or more ends a login wherever it stands, here inside "authorize".
+  const long = await hostileOpen(() => {}, 'authoriz', null);
   assert.deepEqual(long.result, { ok: false, error: HOLDS });
 });
 

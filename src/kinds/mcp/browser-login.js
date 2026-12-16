@@ -6,7 +6,7 @@ import { STOPPED } from '../engines/mcp-client.js';
 import { MAX_SCOPES, scopesFor } from './discover.js';
 import { clientIdFor } from './oauth-client.js';
 import {
-  askJson, holdsHidden, loginUrlProblem, SCOPE_RE, UNUSABLE,
+  askJson, holdsHidden, loginUrlProblem, MIN_HIDDEN, SCOPE_RE, UNUSABLE,
 } from './oauth-http.js';
 
 // Steps 3 to 7 of the browser login: the client id, PKCE and state, the listener on 127.0.0.1 for the answer of the
@@ -271,12 +271,14 @@ export function readTokens(body, now, hidden = []) {
 // of the opener, also without a terminal that can ask: it gives the address to ksproxy reconnect, which shows it and
 // opens the browser, and gives true; false (the address could not be sent) ends the login at once with NOT_GIVEN. The
 // paste question is asked only when the terminal can ask. The listener is closed before the code is traded. hidden,
-// the values of the target's secret headers and their forms: a client id or a token that holds one is not used, and
-// every note on the terminal, the address too, hides them.
+// the values of the target's secret headers and their forms: a client id or a token that holds one is not used (see
+// holdsHidden), and every note on the terminal, the address too, hides those of MIN_HIDDEN characters or more. A
+// shorter one is not hidden there: the address holds it only inside a longer piece, which hiding would break.
 export async function browserLogin(target, found, {
   env, terminal, label = '', openBrowser: opener, showAddress, fetchImpl, signal, say, now = () => new Date(), waitMs = WAIT_MS, hidden = [],
 }) {
   const stopped = { error: STOPPED };
+  const shown = hidden.filter((text) => [...text].length >= MIN_HIDDEN);
   return terminal.exclusive(async () => {
     if (signal?.aborted) return stopped;
     const listener = await listenForAnswer({ port: target.callbackPort ?? 0 });
@@ -301,7 +303,7 @@ export async function browserLogin(target, found, {
         authorization: found.endpoints.authorization, clientId, redirectUri, challenge: pair.challenge, state, resource: found.resource, scopes,
       });
       say('open this address in a browser to log in:');
-      terminal.note(hideSecrets(address, hidden));
+      terminal.note(hideSecrets(address, shown));
       if (showAddress !== undefined) {
         if (showAddress(address) !== true) return { error: NOT_GIVEN };
       } else if (typeof opener === 'function' && terminal.canAsk) {
@@ -310,7 +312,7 @@ export async function browserLogin(target, found, {
       }
       say('waiting for the login in the browser');
       answer = await listener.wait({
-        state, issuer: found.issuer, issRequired: found.issInAnswer, terminal, label, signal, waitMs, hidden,
+        state, issuer: found.issuer, issRequired: found.issInAnswer, terminal, label, signal, waitMs, hidden: shown,
       });
     } finally {
       await listener.close();

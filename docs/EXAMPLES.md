@@ -99,9 +99,3 @@ The `portforwards` section of an inventory names a way to a service once. A targ
 - **Both targets check the certificate.** With `"tls": "verify"` no server on the route can read the traffic, and no `NO_CERTIFICATE` warning is given.
 - **A port for yourself.** `reports-ui` has a `localPort`. `ksproxy start --portforward reports-ui` opens only `127.0.0.1:18080`, for your browser, with no gate (see [A port for yourself](TUNNELS.md#a-port-for-yourself-localport)). Its cluster is a new one: it opens for this port only, and no agent gets a proxy, a kubeconfig or a tool of it.
 - **Only the port, without a start.** `ksproxy portforward reports-ui` opens the same port with no target and nothing for an agent, until Ctrl-C (see [ksproxy portforward](TUNNELS.md#ksproxy-portforward-your-ports-without-a-start)).
-
-## Examples for well-known tools
-
-This section has no entries for now. Entries for Opsgenie, Datadog, PagerDuty, Okta, Notion, Loki with a tenant, GitLab, `aws`, Neo4j, Snowflake and ClickHouse (through `mcp`) were taken out because the page of each maker could not be read, or did not show the header, the path or the auth scheme, when they were checked. An entry comes back only when its header names, paths and auth scheme are confirmed on the maker's own page.
-
-Which tools work with which kind, and which were tried on a real server, is in [WORKS-WITH.md](WORKS-WITH.md). The fields `auth.scheme`, `secretHeaders` and `headers` are on the page of the [http kind](kinds/http.md).

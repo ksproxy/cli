@@ -11,6 +11,7 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 
 **Contents**
 
+- [New in 0.18.0](#new-in-0180)
 - [New in 0.17.0](#new-in-0170)
 - [What you can do with it](#what-you-can-do-with-it)
 - [What it is for, and what it is not](#what-it-is-for-and-what-it-is-not)
@@ -22,6 +23,14 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - [Network access](#network-access)
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
+
+## New in 0.18.0
+
+- **More logins and headers for `http`.** `auth.scheme` with `auth.tokenEnv` sends a key after its own word, `secretHeaders` sends secret headers from variables, and `headers` sends plain ones ([the http kind](docs/kinds/http.md)).
+- **Headers for a remote `mcp` server.** `headers` and `secretHeaders` go only to the server's own address, never to an address of its login ([the mcp kind](docs/kinds/mcp.md)).
+- **Plain values in `command`.** `env` may hold a plain text, such as `AWS_REGION`, beside `fromEnv` secrets ([the command kind](docs/kinds/command.md)).
+- **Warnings for secrets in the wrong place.** A header, rule, description, command word or address that looks like a secret gets a warning, and a plain header or env value that looks like one is refused.
+- **Works with.** The tools that were tried on real servers are in [Works with](docs/WORKS-WITH.md).
 
 ## New in 0.17.0
 
