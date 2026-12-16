@@ -11,7 +11,7 @@ export const PG_FIXED = [
     'copy t to directory ?', "copy t from concat('file:///', 'x')", "copy t from ['file:///a', 'file:///b']", 'copy t from ?',
     "copy t (a, b) from ['/x'] with (shared = true)", "copy (select 1) to concat('/', 'x')", 'copy t to', 'copy t ) ) to directory \'/x\'',
     "copy (select * from t where a = (select b from u)) to directory '/x'", "copy t ( to directory '/x'", "copy t from stdin || '/x'",
-    "copy t to stdout || '/x'", "copy 'a1b2' cancel", 'copy 55ca24e5ba328050 cancel', 'COPY abc CANCEL', 'copy t from stdin where a is distinct from b']
+    "copy t to stdout || '/x'", "copy 'a1b2' cancel", "copy '55ca24e5ba328050' cancel", 'COPY abc CANCEL', 'copy t from stdin where a is distinct from b']
     .map((text) => [text, 'copy with a file or program']),
   // CrateDB KILL, QuestDB CANCEL QUERY, BACKUP and SNAPSHOT.
   ...['kill all', 'KILL ALL', "kill 'a1b2c3d4-0000-0000-0000-000000000000'", 'cancel query 42', 'backup database', 'backup table t',

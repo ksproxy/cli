@@ -6,7 +6,8 @@ import {
   calledFunction, pairsAt,
   headWords, judgeFindings, moduleHole, namedStatementWords, nameHole, plainName, readStatement, splitRule, sqlRuleWarnings, starWarning,
 } from '../src/kinds/engines/sql.js';
-import { mysqlFindings } from '../src/kinds/mysql/index.js';
+import mysql, { mysqlFindings } from '../src/kinds/mysql/index.js';
+import { validateInventory } from '../src/inventory.js';
 
 const pg = (text) => readStatement(text, 'postgres');
 // Whether one rule matches the words of a statement.
@@ -28,9 +29,9 @@ test('the words of a statement: lower-cased words, quoted words as written, each
     ['SELECT * FROM Orders WHERE id = 5', ['select', '*', 'from', 'orders', 'where', 'id', '=', '5']],
     ["select 'it''s', 'A b' from t;", ['select', "'it''s'", ',', "'A b'", 'from', 't']],
     ['select a.b, 1.5, 1e3, .5 from s.t', ['select', 'a', '.', 'b', ',', '1', '.', '5', ',', '1e3', ',', '.', '5', 'from', 's', '.', 't']],
-    ['select a<>b,a>=b,c::int,x||y,a%b,!x,~x,a^b,a&b,a|b,arr[1],?,@x,{},a/b,a+b,a-b', [
+    ['select a<>b,a>=b,c::int,x||y,a%b,!x,~x,a^b,a&b,a|b,arr],?,@x,{},a/b,a+b,a-b', [
       'select', 'a', '<', '>', 'b', ',', 'a', '>', '=', 'b', ',', 'c', ':', ':', 'int', ',', 'x', '|', '|', 'y', ',', 'a', '%', 'b', ',',
-      '!', 'x', ',', '~', 'x', ',', 'a', '^', 'b', ',', 'a', '&', 'b', ',', 'a', '|', 'b', ',', 'arr', '[', '1', ']', ',', '?', ',', '@', 'x',
+      '!', 'x', ',', '~', 'x', ',', 'a', '^', 'b', ',', 'a', '&', 'b', ',', 'a', '|', 'b', ',', 'arr', ']', ',', '?', ',', '@', 'x',
       ',', '{', '}', ',', 'a', '/', 'b', ',', 'a', '+', 'b', ',', 'a', '-', 'b']],
     ['\t select\n1\r\n ;  ', ['select', '1']],
     ["select 'line\nbreak\ttab', 'héllo ünïcode'", ['select', "'line\nbreak\ttab'", ',', "'héllo ünïcode'"]],
@@ -107,6 +108,37 @@ test('every refusal of the reader, with its short text, in both dialects', () =>
   refused(my, 'select $$x$$', 'dollar sign');
   refused(my, 'select `abc', 'unterminated quote', 'the quote ` is not closed');
   refused(my, 'select x`a`', 'prefixed string');
+});
+
+// MariaDB with MSSQL in its sql_mode reads [...] as one quoted name, with any character in it, so the reader would see
+// other words than the server. From reading sql/sql_lex.cc of 10.6 and 11.4, not from a run. No statement of MySQL,
+// MariaDB, TiDB or Vitess has a "[" outside quotes and comments (from reading their grammars).
+test('mysql: an open square bracket outside quotes is refused, in a statement and in a rule; postgres and sqlite read it as before', () => {
+  const message = '"[" is not allowed outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks';
+  for (const text of ['set statement a=[x for y] for kill 5', "select 1 as [a '], sleep(9), 1 as [b ']", 'select [a] from t', 'select a[1] from t', 'select [', 'select * from t where a = 1 [', '[a]']) {
+    refused(my, text, 'square bracket', message);
+    for (const readOnly of [true, false]) {
+      for (const rule of ['...', 'regex(.*)']) {
+        const decision = mysql.decide({ allow: [rule], block: [], readOnly }, text);
+        assert.deepEqual([decision.allowed, decision.short], [false, 'square bracket'], text);
+      }
+    }
+  }
+  // In quotes it is a character like any other, and a "]" alone opens nothing.
+  for (const text of ["select json_extract(a, '$[0]') from t", "select a->>'$[*].b' from t", 'select "[1, 2]"', 'select `[a]` from t', "select vec_fromtext('[1,2]')", "select a regexp '^[a-z]+$' from t", 'select a ] 1']) {
+    assert.ok(my(text).length > 1, text);
+  }
+  // A word rule with one is an inventory error that names the rule; a regex rule is a pattern, where it opens a class.
+  const entry = { name: 'shop', host: 'db.internal', database: 'shop', user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD' };
+  const inventory = (extra) => validateInventory({ mysql: [{ ...entry, allow: ['select 1'], ...extra }] });
+  assert.throws(() => inventory({ allow: ['select 1', 'select \\* from [orders] where id = *'] }), { message: `mysql "shop": allow[1]: ${message}` });
+  assert.throws(() => inventory({ block: ['select \\* from [orders] ...'] }), { message: `mysql "shop": block[0]: ${message}` });
+  assert.doesNotThrow(() => inventory({ allow: ["select json_extract(a, '$[0]') from t", 'regex(select [a-z]+ from orders)'] }));
+  // An array of postgres and a name of sqlite.
+  assert.deepEqual(pg("select arr[1], array[1, 2], '{}'::int[] from t").slice(0, 12), ['select', 'arr', '[', '1', ']', ',', 'array', '[', '1', ',', '2', ']']);
+  assert.deepEqual(splitRule('select arr[*] from t', 'postgres'), ['select', 'arr', '[', '*', ']', 'from', 't']);
+  assert.deepEqual(readStatement('select [a b] from [t]', 'sqlite'), ['select', '[a b]', 'from', '[t]']);
+  assert.deepEqual(splitRule('select [a b] from [t] where id = *', 'sqlite').slice(0, 4), ['select', '[a b]', 'from', '[t]']);
 });
 
 test('the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case', () => {

@@ -10,8 +10,8 @@ import {
   blockedStatement, blockRuleWarnings, checkSqlBlock,
 } from '../src/kinds/engines/sql-service.js';
 import {
-  CAPITALS_WARNING, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING, matchSqlWords,
-  matchStatementRule, namedStatementWords, patternCapitals, readStatement, splitRule, statementTokens,
+  CAPITALS_WARNING, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, NUMBER_NAME_WARNING, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING,
+  matchSqlWords, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, readStatement, splitRule, statementTokens,
 } from '../src/kinds/engines/sql.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { reviewRoute } from '../src/tools.js';
@@ -396,6 +396,70 @@ test('patternCapitals: a capital letter written outside a quoted part and outsid
   }
   // No warning for a word rule: its words are made lower case as the statement's are.
   assert.deepEqual(postgres.ruleWarnings(target('postgres', { allow: ['select 1'], block: ['DELETE FROM orders ...'] })), []);
+});
+
+// The reader takes a name such as 2fa_codes only in quotes, so a pattern that writes it without them may be dead.
+test('the warning for a name that starts with digits and letters: a regex block rule that writes it without quotes, at start and check', async () => {
+  const NAME = { postgres: '"2fa_codes"', mysql: '`2fa_codes`', sqlite: '[2fa_codes]' };
+  const rule = 'regex(select .* from 2fa_codes.*)';
+  for (const dialect of DIALECTS) {
+    const extra = { allow: ['select ...'], block: [rule, 'regex(.*2fa_codes.*)', 'regex(select .* from 2FA_codes.*)'] };
+    const text = `select * from ${NAME[dialect]} where a = 1`;
+    // The first rule does not see the name in quotes, the second one does: why this is a warning and not an inventory error.
+    assert.equal(decideOn(dialect, { ...extra, block: [rule] }, text).allowed, true, dialect);
+    assert.equal(decideOn(dialect, extra, text).reason, 'blocked for this target by the rule block[1]: regex(.*2fa_codes.*)', dialect);
+    assert.deepEqual(KIND[dialect].ruleWarnings(target(dialect, extra)), [
+      `block[0]: ${NUMBER_NAME_WARNING}`, `block[1]: ${NUMBER_NAME_WARNING}`, `block[2]: ${CAPITALS_WARNING}`, `block[2]: ${NUMBER_NAME_WARNING}`,
+    ], dialect);
+    // With the quotes, or with a class that holds them, the rule blocks and there is no warning.
+    const written = `regex(select .* from ${NAME[dialect].replace('[', '\\[').replace(']', '\\]')}.*)`;
+    for (const block of [written, 'regex(select .* from ["`\\[]?2fa_codes["`\\]]?.*)']) {
+      assert.deepEqual(bare(decideOn(dialect, { ...extra, block: [block] }, text)), blockedBy(0, block), dialect);
+      assert.deepEqual(KIND[dialect].ruleWarnings(target(dialect, { ...extra, block: [block] })), [], `${dialect}: ${block}`);
+    }
+    // An allow rule gets none: one that never matches lets nothing through.
+    assert.deepEqual(KIND[dialect].ruleWarnings(target(dialect, { allow: ['regex(select a from 2fa_codes)'], block: [] })), []);
+  }
+  assert.equal(NUMBER_NAME_WARNING, 'this pattern writes a name that starts with digits and then letters, which a statement can hold only in quotes; write the quotes, or a class that holds them, right beside the name; with ".*" on both sides it needs no change');
+  // ksproxy check prints it, as start does (both print ruleWarnings of the kind).
+  const file = path.join(world.env[CONFIG_KEY], 'inventory.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ postgres: [{ ...ENTRIES.postgres, allow: ['select ...'], block: [rule] }] }));
+  const proc = fakeProcess();
+  assert.equal(await main(['check', 'pg', 'shop', 'select 1'], world.env, { process: proc }), 0);
+  assert.equal(proc.stdout.text, 'ALLOWED by rule: select ...\n');
+  assert.equal(proc.stderr.text, `WARNING: postgres "shop": block[0]: ${NUMBER_NAME_WARNING}\n`);
+});
+
+test('patternNumberName: what the reader refuses as a number that touches a word, written as plain characters outside a quoted part', () => {
+  const warned = [
+    '2fa_codes', '.*2fa_codes.*', 'select .* from 2fa.*', '.*from (users|2fa_codes).*', '(?:2fa|x)', '.*\\b2fa\\b.*', 'from\\s+2fa', 'from\\s*2fa', '^2fa$', '\\(2fa\\)',
+    '.* shop \\. 2fa.*', '.{2}2fa', '2FA', '2fa+', '2fab*', '1into', '1e5into', '0x1into', '1h2', "2fa|'x'", "'a' 2fa", "'[^']*' 2fa.*", "'a|2fa", '"[^"]*" , 2fa', "'\\d' 2fa",
+    '\\n2fa', '[a-z]+ 2fa', '\\d+ 2fa', '(?i:2fa)', '(?=2fa).*', '{2fa}', '(from |join )2fa',
+  ];
+  const quiet = [
+    // What is no name: a class, an escape, a count, whole numbers, and the names that the reader takes without quotes.
+    '[0-9a-f]+', '[2fa]+', '[\\]2fa]', '[0-9]{2}ab', '\\d{4}ab', '\\d+days', '\\d\\d', 'a{2}bc', '.{2}bc', '(a){2}bc', '.{2,10}bc', '\\s{2}bc', '2024_sales', '.*2024_sales.*', '2024', '1h', '15m',
+    '0xff', '0xdeadbeef', '0x1f', '1e5', '1_000', '1_000_x', '\\x412fa', '\\u00412fa', '\\101fa', '(a)\\1fa', '(?<a>x)\\k<a>', '(?<n2fa>x)', 'select 1', '',
+    // A part of a longer name.
+    't2fa', 'x_2fa', 'a12bc', 'T2fa', '[a-z]2fa', '[a-z]*2fa', '\\w+2fa', '\\S*2fa', '\\B2fa', '\\d2fa', '(a|b)2fa', 't_?2fa', '[^ ]+2fa',
+    // A letter that may be left out.
+    '2fa?', '2fa*', '2fa{0,1}', '2f?a', '10{2}ab',
+    // In quotes, or after a class that holds them.
+    "'2fa'", '"2fa"', '.*"2fa_codes".*', '\\"2fa\\"', "select '1st'", "'a[|']2fa'", "'\\d2fa'", '["`]?2fa["`]?', '(["`]?)2fa\\1', "'2fa",
+  ];
+  for (const dialect of DIALECTS) {
+    for (const source of warned) assert.equal(patternNumberName(source, dialect), true, `${dialect}: ${source}`);
+    for (const source of quiet) assert.equal(patternNumberName(source, dialect), false, `${dialect}: ${source}`);
+    for (const source of [...warned, ...quiet]) assert.doesNotThrow(() => RegExp(source));
+  }
+  // The quotes of each dialect, as for capitals.
+  assert.deepEqual(DIALECTS.map((dialect) => patternNumberName('.*`2fa`.*', dialect)), [true, false, false]);
+  assert.deepEqual(DIALECTS.map((dialect) => patternNumberName('.*\\[2fa\\].*', dialect)), [true, true, false]);
+  assert.equal(patternNumberName('.*\\[2fa].*', 'sqlite'), false);
+  assert.equal(patternNumberName('\\[a\\] 2fa', 'sqlite'), true);
+  // What the warning claims: no statement that the reader takes holds such a name outside quotes.
+  for (const name of ['2fa_codes', '1h2', '1e5into', '0x1into']) assert.throws(() => readStatement(`select * from ${name}`, 'mysql'), { short: 'number touches a word' });
 });
 
 test('statementTokens: the words of a word rule with * as a value, which only another * covers; null for a regex rule', () => {

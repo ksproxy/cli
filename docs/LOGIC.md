@@ -17017,7 +17017,7 @@ flowchart TD
 flowchart TD
     C0["scan of text, dialect, rule: the next character"] --> C1{"space, tab, newline or CR?"}
     C1 -->|"yes"| C0
-    C1 -->|"no"| C2{"a quote of the dialect: single or double for all, backtick for mysql and sqlite, open square bracket for sqlite?"}
+    C1 -->|"no, and at a digit or a dot before one checkNumber passes"| C2{"a quote of the dialect: single or double for all, backtick for mysql and sqlite, open square bracket for sqlite?"}
     C2 -->|"yes"| C3["quotedEnd: the quoted text is one word, kept as written"]
     C3 --> C0
     C2 -->|"no"| C4{"a letter, digit or underscore?"}
@@ -17035,15 +17035,38 @@ flowchart TD
     C9 -->|"no"| C10{"rule and three dots here?"}
     C10 -->|"yes"| C11["the word REST"]
     C11 --> C0
-    C10 -->|"no"| C12{"one of the punctuation marks, and in sqlite not the at sign, colon or hash sign?"}
+    C10 -->|"no"| C12{"one of the punctuation marks, in sqlite not the at sign, colon or hash sign, and in mysql not an open square bracket?"}
     C12 -->|"yes"| C13["the mark as its own word"]
     C13 --> C0
-    C12 -->|"no"| E5["REFUSE: character X is not allowed outside a quoted text, short character not allowed"]
+    C12 -->|"no"| E5["REFUSE: character X is not allowed outside a quoted text, short character not allowed,<br/>or for the open square bracket in mysql, which is not allowed outside a quoted text either, short square bracket"]
 ```
 
 The punctuation marks are `( ) , . = < > + - * / % ! | & ^ ~ : ; [ ] { } ? @ #` (`#` for postgres only, as it starts a comment in mysql). `describeChar` names a character above `~` as `U+XXXX` and any other in double quotes; a backtick in postgres, `@`, `:` and `#` in sqlite, and any character beyond ASCII outside a quote end here.
 
+In mysql, `[` is no mark: a MariaDB server with `MSSQL` in its `sql_mode` reads `[...]` as one quoted name, with any character in it, so a quote or a `for` inside it would give the reader other words than the server (read in `sql/sql_lex.cc` of 10.6 and 11.4, not run). The text is `"[" is not allowed outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks`. The grammars of MySQL, MariaDB, TiDB and Vitess have no `[` outside quotes; only an optimizer hint of TiDB has one, and it is a comment, which is refused. A `]` alone stays a mark.
+
 In sqlite, `@`, `:`, `#` and `$` start a parameter (`SQLITE_PARAMETER_MARKS` holds the first three; `$` is refused in every dialect). A parameter of the form `@name(...)` takes every character up to the next `)` or blank, a quote and a `;` too. So in `select @a(') ; delete from t; select (')` the reader would see one string where sqlite sees a parameter, a `;` and a second statement: on sqlite3 3.50.4 and 3.51.0 the second statement ran. The three marks are therefore not punctuation marks in sqlite. This also covers a line that starts with `#`, which the sqlite3 client skips as a comment line before a statement starts. `?` stays a mark: `?1` takes only digits.
+
+### checkNumber: a number that touches a word
+
+A server ends a number where its form ends and reads the letters right after it as a word of its own. The reader takes a run of letters and digits as one word, so such a number would hide a keyword from the fixed refusals, the read-only check and the rules. The reader therefore refuses the statement, in every dialect, also where the server of the target reads a plain name. Only the check is new: the words of a statement that passes are those of before.
+
+```mermaid
+flowchart TD
+    N1["checkNumber, through touchedNumber: the number at its longest, NUMBER"] --> N2{"what comes right after it, AFTER_NUMBER?"}
+    N2 -->|"no letter and no digit: a mark, a blank, an underscore, the end"| N3["OK"]
+    N2 -->|"one letter, and after it no letter, digit, underscore, or ampersand and quote"| N4{"the letter e, and the number has a dot?"}
+    N4 -->|"no"| N3
+    N4 -->|"yes"| E1["REFUSE: a number that touches a word is not allowed (the place, SHOWN_PART characters of the number and of the word):<br/>write a space after the number, or, when it is a name, quote it, short number touches a word"]
+    N2 -->|"anything else"| E1
+```
+
+- `touchedNumber` gives the number and the word that touches it, or undefined, also for patternNumberName. `matchAt` gives the text that a pattern matches at a place. `NUMBER` is the longest form that any server reads: `0x1F`, `0b101`, `0o17`, or digits with a fraction and an exponent (`42`, `1.5`, `.5`, `1.`, `1e5`, `1.5e-3`), with `_` between digits. A server that ends the number earlier reads `_` and a name, or `x`, `b`, `o` or `e` and digits, after it, and no keyword has such a form but `XA` and `X509` of MySQL, which reads `0xa` and `0x509` as numbers.
+- A `.` with no digit after it belongs to plain digits (`1.`), but to digits with `_` only before an exponent, since MySQL reads `2024_01.sales` as a name, a `.` and a name. The word after such a `.` is a word of its own in any case.
+- No keyword starts with `_` and none has one letter, so `2024_sales` and `sample by 1h` pass. An `e` after a number with a `.` starts an exponent: with no digit after it, MySQL, and older MariaDB servers, drop the number and read on, so that the name before it touches the `(` after it. MariaDB 10.6 and 11.4 stop with an error.
+- The text shows the last 20 characters of the number and the first 20 of the word (`SHOWN_PART`), so the place where they touch is always seen. A `.` right after a name, quoted or not (`NAME_DOT`), is left out: `shop.2fa` shows `2fa`, the name to quote.
+- The check is made at each digit that starts a word and at each `.` before a digit, since a server may start a number at either. Each check reads its number once, with no way back.
+- `test/sql-numbers.test.js` holds the list of the forms, with what each server reads.
 
 ### quotedEnd, checkPrefix and refuseComment
 
@@ -17208,8 +17231,11 @@ flowchart TD
     T2 -->|"no"| T4["splitRule of the rule, each star made VALUE_TOKEN, star value, which no word of the reader is"]
     W1["sqlBlockRuleWarnings of a block list and the dialect"] --> W2{"each rule: isRegexRule?"}
     W2 -->|"yes"| W3{"patternCapitals of its pattern and the dialect?"}
+    W2 -->|"yes"| W8{"patternNumberName of its pattern and the dialect?"}
     W3 -->|"yes"| W6["block[N]: CAPITALS_WARNING"]
+    W8 -->|"yes"| W9["block[N]: NUMBER_NAME_WARNING, after that for capitals"]
     W3 -->|"no"| W7["nothing here: blockWarnings gives its slow warning, and a wide pattern only blocks more"]
+    W8 -->|"no"| W7
     W2 -->|"no"| W4["sqlRuleWarning of it: STAR_WARNING, NAME_HOLE_WARNING, and for sqlite MODULE_HOLE_WARNING and SQLITE_RULE_NAME_WARNING"]
     W4 --> W5["block[N]: the warning, for each warning of each rule, in order"]
 ```
@@ -17257,6 +17283,24 @@ flowchart TD
     K4 -->|"yes"| K5["true"]
     K4 -->|"no"| K6["false"]
 ```
+
+#### patternNumberName: a name that a statement holds only in quotes
+
+The reader refuses a number that touches a word (checkNumber), so a name such as `2fa_codes` stands only in quotes in the words that a pattern sees. A pattern that writes it without them, such as `regex(select .* from 2fa_codes.*)`, may therefore never match. `NUMBER_NAME_WARNING` is `this pattern writes a name that starts with digits and then letters, which a statement can hold only in quotes; write the quotes, or a class that holds them, right beside the name; with ".*" on both sides it needs no change`. It is a warning, not an inventory error, since `regex(.*2fa_codes.*)` still matches the quoted name. The check leans to warning, so that pattern gets it too.
+
+```mermaid
+flowchart TD
+    N1["patternNumberName of the pattern source and the dialect"] --> N2{"the next part, by NUMBER_NAME_PARTS of the dialect?"}
+    N2 -->|"a quoted part, by quotedPart for each quote of the dialect"| N2
+    N2 -->|"a letter, a class, or an escape that may stand for a letter or a quote,<br/>with the letters, digits, counts and closing brackets right after it"| N2
+    N2 -->|"any other escape, a count in braces, or any other character"| N2
+    N2 -->|"digits, letters and underscores that start with a digit,<br/>without a last one that may be left out"| N3{"touchedNumber: its number touches a word?"}
+    N3 -->|"no: 2024_sales, 1h, 0xff, 1e5"| N2
+    N3 -->|"yes: 2fa_codes"| T1["true"]
+    N2 -->|"nothing left"| F1["false"]
+```
+
+A quoted part is read as patternCapitals reads it: from a quote mark to the next one, and `|` ends it. `CLASS` is the form of a character class. Digits right after a letter or a class are the rest of a longer name (`t2fa`, `[a-z]2fa`), or the class holds the quote (`["\`]?2fa["\`]?`), so they do not count.
 
 #### matchSqlWords and valueLength: a star is one value
 
@@ -17372,14 +17416,14 @@ flowchart TD
     F4 --> F11["every call, in order; calledFunction gives the name of the first, or undefined"]
     F10 --> F11
     F5 --> F11
-    H1["headWords of words"] --> H2{"an open bracket or the word as?"}
+    H1["headWords of words"] --> H2{"an open bracket, but not that of definerBracket,<br/>or the word as, but not after an at sign or a dot, where it is a name?"}
     H2 -->|"yes"| H3["the words before the first of them"]
     H2 -->|"no"| H4["all the words"]
     P1["pairsAt of words, firsts, seconds"] --> P2["the indexes i and i plus 1 of each word of firsts that a word of seconds directly follows"]
     Q1["withFirst of words and a test"] --> Q2["the indexes 0 and i of each word i that passes the test: the verb and that word"]
 ```
 
-These give the indexes of the words that an item of a fixed list tests (see judgeFindings).
+These give the indexes of the words that an item of a fixed list tests (see judgeFindings). `nameAfterMark` says whether a word is a name because `@` or `.` is right before it: the host of `DEFINER = user@as` is no `AS`, and `heldStart` asks the same of `for`. `definerBracket` says whether an open bracket is that of `DEFINER = CURRENT_USER()` or `DEFINER = CURRENT_ROLE()` (MariaDB), which comes before the kind of the object: `definer`, `=` and the user must be right before it and the closing bracket right after it, and no other bracket is passed over.
 
 ### heldStart
 
@@ -17387,9 +17431,9 @@ These give the indexes of the words that an item of a fixed list tests (see judg
 flowchart TD
     S1["heldStart of words"] --> S2{"the first two words are set and statement?"}
     S2 -->|"no"| S3["-1: no SET STATEMENT"]
-    S2 -->|"yes"| S4{"a word for, and a word after the first one?"}
-    S4 -->|"no"| S5["null: its FOR cannot be found for certain"]
-    S4 -->|"yes"| S6{"the word before that for is value: NEXT VALUE FOR or PREVIOUS VALUE FOR?"}
+    S2 -->|"yes"| S4{"a word for, and after the first one a word of letters or an open bracket, STATEMENT_HEAD?"}
+    S4 -->|"no: every statement begins with one of the two, and before a dot this for starts a name"| S5["null: its FOR cannot be found for certain"]
+    S4 -->|"yes"| S6{"the word before that for is value (NEXT VALUE FOR or PREVIOUS VALUE FOR),<br/>or an at sign or a dot (a variable or a column named for)?"}
     S6 -->|"yes"| S5
     S6 -->|"no"| S7{"an open or a closing bracket before that for?"}
     S7 -->|"yes, a value in brackets can hold a FOR of its own"| S5
@@ -17431,10 +17475,12 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `bracket in name` | a sqlite name in square brackets followed right away by another `]`, as in `[a]]` |
 | `escape string` | a postgres `E'...'` string |
 | `prefixed string` | a word touching a quote (`B'`, `X'` but a sqlite blob, `N'`, `_utf8'`, in sqlite also `a[`), or `U&'...'` |
+| `square bracket` | in mysql, a `[` outside a quote |
 | `character not allowed` | a backtick in postgres, `@`, `:` or `#` in sqlite, any character beyond ASCII outside a quote |
 | `more than one statement` | a `;` that is not the last word, or in sqlite a line of only `go` or `/` |
 | `empty statement` | nothing but spaces and one `;` |
 | `client command` | a mysql statement that starts with a word of the mysql client, when no rule names it (the fixed list of the mysql kind) |
+| `number touches a word` | a number with a word right after it, or with an unfinished exponent after a `.` (see checkNumber) |
 | `rest not last` | a rule with three dots that are not its last word |
 | `string as name` | in sqlite, a single-quoted text where sqlite reads a name or refuses it (see sqliteNameAt) |
 
@@ -17589,7 +17635,7 @@ flowchart TD
 flowchart TD
     W1["blockRuleWarnings of the target and the dialect"] --> W2{"target.block is a list?"}
     W2 -->|"no"| W3["none"]
-    W2 -->|"yes"| W4["sqlBlockRuleWarnings of the list and the dialect: a block word rule with a bare star or a star where only a name stands, a regex block rule with a capital that only a quoted text can match"]
+    W2 -->|"yes"| W4["sqlBlockRuleWarnings of the list and the dialect: a block word rule with a bare star or a star where only a name stands, a regex block rule with a capital that only a quoted text can match, or with a name that only quotes can hold"]
     W4 --> W5["then blockWarnings of src/block.js with the allow list, the block list and statementTokens with the dialect as tokensOf"]
     W5 --> W6["block[N]: this pattern can be very slow on some inputs, then allow[N]: this rule never allows anything: block[M] blocks every command it matches, only when sure"]
     L1["blockedLine of the target"] --> L2{"block is a list that is not empty?"}
@@ -18081,7 +18127,7 @@ flowchart TD
     U2 -->|"no"| U4["nothing"]
 ```
 
-`heldStart` of `src/kinds/engines/sql.js` reads `SET STATEMENT name = value [, ...] FOR statement` of MariaDB and Percona Server: the first two words `set statement`, then the first `for`. It gives -1 for any other statement, and null when that `FOR` cannot be found for certain: no `for`, nothing after it, a `(` or `)` before it (a value in brackets can hold a `FOR` of its own, as `FOR UPDATE` or `SUBSTRING(a FROM 1 FOR 2)`), or `value` right before it (`NEXT VALUE FOR` and `PREVIOUS VALUE FOR` name a sequence in a value). So the statement after `FOR` gets every refusal that it gets alone: `set statement sql_mode = '' for kill 5` is a server command, which `set ...` or `set statement sql_mode = * for ...` does not name and `set statement sql_mode = * for kill *` does. A word after `FOR` is never read as a setting (`... for select role from t` passes), and the time limit before it still is (`set statement max_statement_time = 0 for ...`).
+`heldStart` of `src/kinds/engines/sql.js` reads `SET STATEMENT name = value [, ...] FOR statement` of MariaDB and Percona Server: the first two words `set statement`, then the first `for`. It gives -1 for any other statement, and null when that `FOR` cannot be found for certain: no `for`, nothing after it that begins a statement (below), a `(` or `)` before it (a value in brackets can hold a `FOR` of its own, as `FOR UPDATE` or `SUBSTRING(a FROM 1 FOR 2)`), `value` right before it (`NEXT VALUE FOR` and `PREVIOUS VALUE FOR` name a sequence in a value), or `@` or `.` right before it (`@for` and `t.for` are names). What follows `FOR` begins a statement when it is a word of letters or `(` (`STATEMENT_HEAD`): every statement of MariaDB begins with a keyword or with a `SELECT` in brackets. A `.` there means that `for` starts a name (`for.x`), and a sign, a number or a quoted text means that the words are no statement. These are all the places where the server reads a name `for` with no quotes, by its lexer (`@`, a `.` before, a `.` and a letter after), and by its grammar the two `VALUE FOR` are the only `FOR` of a value outside brackets (read in `sql/sql_lex.cc` and `sql/sql_yacc.yy` of MariaDB 10.6 and 11.4, not run). So the statement after `FOR` gets every refusal that it gets alone: `set statement sql_mode = '' for kill 5` is a server command, which `set ...` or `set statement sql_mode = * for ...` does not name and `set statement sql_mode = * for kill *` does. A word after `FOR` is never read as a setting (`... for select role from t` passes), and the time limit before it still is (`set statement max_statement_time = 0 for ...`).
 
 `set @@global.x` is caught because `global` is a word of it, and `set @x = 1, global y = 2` too. A word right after a single `@` names a user variable, which is no setting of the server, so `set @role = 1` and `set @config = 1` pass; after `@@` it names a system variable and still counts. A quoted name counts by its plain name, so ``set `transaction_read_only` = 0`` is refused as well.
 

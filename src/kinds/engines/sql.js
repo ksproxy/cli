@@ -14,16 +14,36 @@ export const MODULE_HOLE_WARNING = '"*" in the brackets after USING of CREATE VI
 const NAME_PLACES = ['from', 'join', 'into', 'update', 'table', 'describe'];
 export const WIDE_WARNING = 'this pattern can match more than one word: a part that can match a quote, or a space and other characters (".", "\\S", "\\W", "[\\s\\S]", "[a-z ]" or a group holding one), repeated with no upper bound ("*", "+", "{n,}"), and a "[^...]" class that does not leave out \', also match spaces and quotes, so \'.*\' can match a string and the SQL after it; write \'[^\']*\' for one quoted string';
 export const CAPITALS_WARNING = 'the statement is matched in lower case outside quotes, so the capital letters of this pattern match only inside a quoted text; write the words in lower case';
+export const NUMBER_NAME_WARNING = 'this pattern writes a name that starts with digits and then letters, which a statement can hold only in quotes; write the quotes, or a class that holds them, right beside the name; with ".*" on both sides it needs no change';
 export const LITERAL_STAR = '\\*';
 export const REST = '...';
 
 const WORD_CHAR = /[A-Za-z0-9_]/;
+const DIGIT = /[0-9]/;
 const SPACES = [' ', '\t', '\n', '\r'];
 const PUNCTUATION = [...'(),.=<>+-*/%!|&^~:;[]{}?@#'];
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 const DOLLAR_QUOTE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/;
 const QUOTES = { postgres: ["'", '"'], mysql: ["'", '"', '`'], sqlite: ["'", '"', '`', '['] };
 const NAME_QUOTES = ['"', '`'];
+// A number at its longest, as any server of these dialects reads one: in hexadecimal, binary or octal, or digits with
+// a "." and an exponent, with "_" between the digits. A "." with no digit after it belongs to the number (1.), but to
+// one with "_" only before an exponent: 2024_01.sales is a name, "." and a name. Each part is read once, with no way
+// back.
+const DIGIT_RUN = '[0-9]+(?:_[0-9]+)*';
+const EXPONENT = `e[+-]?${DIGIT_RUN}`;
+const NUMBER = new RegExp(
+  '0x_?[0-9a-f]+(?:_[0-9a-f]+)*|0b_?[01]+(?:_[01]+)*|0o_?[0-7]+(?:_[0-7]+)*'
+  + `|(?:\\.${DIGIT_RUN}|[0-9]+(?:\\.(?:${DIGIT_RUN})?|(?:_[0-9]+)*(?:\\.(?:${DIGIT_RUN}|(?=${EXPONENT})))?))(?:${EXPONENT})?`,
+  'iy',
+);
+// What may come right after a number: no letter and no digit, as no keyword starts with "_" (2024_sales), or one letter
+// and nothing after it, as no keyword has one letter (sample by 1h), unless it starts a U&'..' of postgres.
+const AFTER_NUMBER = /(?![a-z0-9])|[a-z](?![a-z0-9_]|&['"])/iy;
+const WORD_AT = /[a-z0-9_]*/iy;
+// A "." right after a name, quoted or not: it joins the two names and is no part of the second one (shop.2fa).
+const NAME_DOT = /(?<=[a-z0-9_"`\]])\./iy;
+const SHOWN_PART = 20;
 // Marks that start a parameter in sqlite. Its name(...) form takes every character up to ")" or a blank, a quote too.
 const SQLITE_PARAMETER_MARKS = ['@', ':', '#'];
 // A line the sqlite3 client takes as the end of a statement, as if it were ";".
@@ -90,6 +110,37 @@ function checkPrefix(text, word, j, dialect) {
   return j;
 }
 
+const QUOTE_A_NAME = { postgres: '"..."', mysql: 'backticks', sqlite: '"...", backticks or [...]' };
+
+// The text that a sticky pattern matches at i, or undefined.
+function matchAt(pattern, text, i) {
+  pattern.lastIndex = i;
+  return pattern.exec(text)?.[0];
+}
+
+// A number starts at i, at a digit or at a "." before one. The number and the word that touches it, or undefined when
+// none does. A server ends a number where its form ends, and reads the letters after it as a word of their own, which
+// the run of letters and digits that the reader takes would hide. An e after a "." that starts no exponent (1.e, 1.5e+)
+// counts too: MySQL, and older MariaDB servers, drop such a number and read on, so that a name before it touches what
+// comes after it.
+function touchedNumber(text, i) {
+  const number = matchAt(NUMBER, text, i);
+  const end = i + number.length;
+  const after = matchAt(AFTER_NUMBER, text, end);
+  if (after !== undefined && !(number.includes('.') && after.toLowerCase() === 'e')) return undefined;
+  return { number, word: matchAt(WORD_AT, text, end) };
+}
+
+// Refuses a statement in which the number at i touches a word. The text shows the end of a long number and the start of
+// a long word, so the place where they touch is always seen.
+function checkNumber(text, i, dialect) {
+  const found = touchedNumber(text, i);
+  if (found === undefined) return;
+  const number = found.number.slice(matchAt(NAME_DOT, text, i) === undefined ? 0 : 1);
+  const shown = number.slice(-SHOWN_PART) + found.word.slice(0, SHOWN_PART);
+  throw new AllowError(`a number that touches a word is not allowed (${shown}): write a space after the number, or, when it is a name, quote it with ${QUOTE_A_NAME[dialect]}`, 'number touches a word');
+}
+
 function refuseComment(dialect, versioned) {
   if (versioned) {
     throw new AllowError('a comment is not allowed; mysql runs the text of a /*! comment as SQL', 'comment');
@@ -106,6 +157,7 @@ function scan(text, dialect, rule, starts = []) {
     const ch = text[i];
     const next = text[i + 1];
     if (!SPACES.includes(ch)) starts[words.length] = i;
+    if (DIGIT.test(ch) || (ch === '.' && DIGIT.test(next))) checkNumber(text, i, dialect);
     if (SPACES.includes(ch)) {
       i += 1;
     } else if (QUOTES[dialect].includes(ch)) {
@@ -135,6 +187,8 @@ function scan(text, dialect, rule, starts = []) {
     } else if (rule && text.startsWith(REST, i)) {
       words.push(REST);
       i += REST.length;
+    } else if (ch === '[' && dialect === 'mysql') {
+      throw new AllowError('"[" is not allowed outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks', 'square bracket');
     } else if (PUNCTUATION.includes(ch) && !(dialect === 'sqlite' && SQLITE_PARAMETER_MARKS.includes(ch))) {
       words.push(ch);
       i += 1;
@@ -467,13 +521,15 @@ export function sqlRuleWarnings(allow, dialect) {
 
 // The warnings of a block list, by index, for rules that block less than they seem to or nothing: a word rule with a
 // bare star or a hole where only a name can stand, and a regex rule with a capital letter that only a quoted text can
-// match (patternCapitals). A regex block rule gets its slow warning from blockWarnings, and no wide warning: a wide
-// pattern only blocks more.
+// match (patternCapitals), or with a name that only quotes can hold (patternNumberName). A regex block rule gets its
+// slow warning from blockWarnings, and no wide warning: a wide pattern only blocks more.
 export function sqlBlockRuleWarnings(block, dialect) {
-  return block.flatMap((rule, i) => {
-    if (!isRegexRule(rule)) return sqlRuleWarning(rule, dialect).map((warning) => `block[${i}]: ${warning}`);
-    return patternCapitals(regexSource(rule), dialect) ? [`block[${i}]: ${CAPITALS_WARNING}`] : [];
-  });
+  const warningsOf = (rule) => {
+    if (!isRegexRule(rule)) return sqlRuleWarning(rule, dialect);
+    const source = regexSource(rule);
+    return [...(patternCapitals(source, dialect) ? [CAPITALS_WARNING] : []), ...(patternNumberName(source, dialect) ? [NUMBER_NAME_WARNING] : [])];
+  };
+  return block.flatMap((rule, i) => warningsOf(rule).map((warning) => `block[${i}]: ${warning}`));
 }
 
 // Whether a * hole stands right after a word of NAME_PLACES, where only a name can stand and a value never fits.
@@ -693,6 +749,30 @@ export function patternCapitals(source, dialect) {
   return false;
 }
 
+// A character class of a pattern.
+const CLASS = /\[(?:\\.|[^\]\\])*\]/.source;
+// A quoted part that a pattern writes, with the mark that opens it and the one that closes it, each escaped or not; "|"
+// ends it. An open "[" is always escaped, or it opens a class.
+const quotedPart = ([open, close]) => `\\\\${open === '[' ? '' : '?'}\\${open}(?:${CLASS}|\\\\(?!\\${close}).|[^\\${close}|\\\\])*(?:\\\\?\\${close})?`;
+// The parts of a pattern for patternNumberName, for each dialect: a quoted part; a letter, a class or an escape that
+// may stand for a letter or a quote, with the characters right after it; any other escape; a count; and, as a group, a
+// run that starts with a digit, without a last character that may be left out.
+const NUMBER_NAME_PARTS = Object.fromEntries(Object.entries(PATTERN_QUOTES).map(([dialect, quotes]) => [dialect, new RegExp([
+  ...Object.entries(quotes).map(quotedPart),
+  `(?:${CLASS}|\\\\[^\\Wbfnrstv]|[A-Za-z_])(?:[\\w*+?)]|\\{[0-9,]*\\})*`,
+  '\\\\.',
+  '\\{[0-9,]*\\}',
+  '([0-9]\\w*)(?![?*{])',
+].join('|'), 'gs')]));
+
+// Whether a regex rule's pattern writes a name that the reader takes only in quotes, as its number touches a word
+// (touchedNumber): digits and then letters as plain characters, outside a quoted part that the pattern writes. With a
+// letter, a digit, a class or an escape such as \S right before them, they are the rest of a longer name, or a quote
+// may stand there. A "." is no such sign, so regex(.*2fa_codes.*) counts, though it matches the quoted name too.
+export function patternNumberName(source, dialect) {
+  return [...source.matchAll(NUMBER_NAME_PARTS[dialect])].some(([, run]) => run !== undefined && touchedNumber(run, 0) !== undefined);
+}
+
 // The name a word stands for: a quoted name without its quotes, a doubled quote made single, lower case. A sqlite name
 // in square brackets has no escape; a lone "[" is the postgres mark, not a name.
 export function plainName(word) {
@@ -701,9 +781,18 @@ export function plainName(word) {
   return word.slice(1, -1).replaceAll(word[0] + word[0], word[0]).toLowerCase();
 }
 
-// The words of a create, alter or drop up to the first "(" or "as": where the kind of object is named.
+// Whether the word at i is a name because it comes after "@" or ".", a variable, a host or a column, and no keyword.
+const nameAfterMark = (words, i) => words[i - 1] === '@' || words[i - 1] === '.';
+
+// The users of a DEFINER that may have an empty pair of brackets: CURRENT_USER(), and CURRENT_ROLE() of MariaDB.
+const DEFINER_CALLS = ['current_user', 'current_role'];
+// Whether the "(" at i opens that pair: DEFINER = CURRENT_USER ( ).
+const definerBracket = (words, i) => words[i - 3] === 'definer' && words[i - 2] === '=' && DEFINER_CALLS.includes(words[i - 1]) && words[i + 1] === ')';
+
+// The words of a create, alter or drop up to the first "(" or "as": where the kind of object is named. The user of a
+// DEFINER comes before the kind, so its empty brackets (definerBracket) and a host named as (user@as) end nothing.
 export function headWords(words) {
-  const end = words.findIndex((word) => word === '(' || word === 'as');
+  const end = words.findIndex((word, i) => (word === '(' && !definerBracket(words, i)) || (word === 'as' && !nameAfterMark(words, i)));
   return end === -1 ? words : words.slice(0, end);
 }
 
@@ -712,15 +801,22 @@ export function withFirst(words, fn) {
   return words.flatMap((word, i) => (fn(word) ? [[0, i]] : []));
 }
 
+// How a statement after FOR begins: with a keyword, which is letters alone, or with "(", a SELECT in brackets. None of
+// MariaDB begins otherwise, a BEGIN NOT ATOMIC, an IF or a loop neither (directly_executable_statement of its grammar).
+const STATEMENT_HEAD = /^(?:[a-z]+|\()$/;
+
 // SET STATEMENT name = value [, ...] FOR statement, of MariaDB and Percona Server, runs the statement after FOR with
 // the settings before it. The index of the first word of that statement; -1 when the words are no SET STATEMENT; null
 // when its FOR cannot be found for certain: a bracket comes before the first FOR (a value in brackets can hold a FOR
 // of its own, as in FOR UPDATE or SUBSTRING(a FROM 1 FOR 2)), that FOR follows VALUE (NEXT VALUE FOR and PREVIOUS VALUE
-// FOR name a sequence in a value), or no statement follows it.
+// FOR name a sequence in a value), "@" or "." (a variable or a column of that name), or what follows it begins no
+// statement (STATEMENT_HEAD): nothing, a "." (this for then starts a name, for.x), a sign, a number or a quoted text.
+// Read in sql/sql_lex.cc and sql/sql_yacc.yy of MariaDB 10.6 and 11.4: the word for is a name only after "@" or ".", or
+// right before a "." and a letter, and the two VALUE FOR are the only FOR of a value outside brackets.
 export function heldStart(words) {
   if (words[0] !== 'set' || words[1] !== 'statement') return -1;
   const at = words.indexOf('for');
-  if (at === -1 || at === words.length - 1 || words[at - 1] === 'value') return null;
+  if (at === -1 || words[at - 1] === 'value' || nameAfterMark(words, at) || !STATEMENT_HEAD.test(words[at + 1] ?? '')) return null;
   return words.slice(0, at).some((word) => word === '(' || word === ')') ? null : at + 1;
 }
 
