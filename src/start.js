@@ -487,10 +487,12 @@ const ADDRESS_FAILED = 'the address of the service could not be found';
 // The state a target with a tunnel has while the check of its shared connection fails, and the core's own DOWN text
 // for it. Nothing opens the connection again by itself: one that really dropped stays down until the owner reconnects
 // one of the targets behind it (masters.openAgain, then each of the others comes back at its own health check), or
-// runs start again. The text names the first server, host, and the target of its line, name, for the reconnect.
+// runs start again. The text names the target of its line, name, for the reconnect, and never the first server: the
+// screen names no host (the OPENING entry of the log keeps the route).
 const TUNNEL_GONE = 'tunnel gone';
-export function tunnelGoneText(host, name) {
-  return `the shared connection to ${host} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+const TUNNEL_NOT_ANSWERING = 'the shared connection of its tunnel does not answer';
+export function tunnelGoneText(name) {
+  return `${TUNNEL_NOT_ANSWERING}: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
 }
 // The same for a route of a port forward, which names no host.
 export function forwardGoneText(forward, name) {
@@ -501,7 +503,7 @@ export function forwardGoneText(forward, name) {
 export function goneTextOf(route, name, masters) {
   const text = masters.goneText(route.host, name);
   if (text !== null) return text;
-  return route.forward === undefined ? tunnelGoneText(route.host, name) : forwardGoneText(route.forward, name);
+  return route.forward === undefined ? tunnelGoneText(name) : forwardGoneText(route.forward, name);
 }
 export const NO_CERTIFICATE_WHY = 'the servers on the route can read and change the traffic: this target does not check the certificate of the service';
 
@@ -713,7 +715,7 @@ function runTunnel(raw, watch) {
 }
 
 // The tunnel of one target before its kind's open: the first server, then streamTunnel, or runTunnel for a kind with
-// tunnelRuns, then the trial. Gives { tunnel } (kept with keepTunnel), { skipped, firstServer? }, { skipped, wayOut }
+// tunnelRuns, then the trial. Gives { tunnel } (kept with keepTunnel), { skipped, firstFailed? }, { skipped, wayOut }
 // when the trial failed with a way out and the route did not fail, or { late } when the signal fired (all closed),
 // also when it fired while a failed trial waited for the reason of its route. The control kept for it has closed,
 // which its close sets before it ends the tunnel, so that tunnelChecked keeps it down. listen opens the listener
@@ -723,8 +725,9 @@ export async function openTunnel(kind, t, secrets, {
   route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
 }) {
   const first = await masters.open(route.host, route);
-  // The first server of a port forward is not named: its error is said without a host (routeSaid).
-  if (!first.ok) return { skipped: routeSaid(route, first.error), ...(route.forward === undefined ? { firstServer: route.host } : {}) };
+  // No first server is named. The error of the route of a port forward is said without a host either (routeSaid), and
+  // as it is: it may be that of a cluster, which has no first server.
+  if (!first.ok) return { skipped: routeSaid(route, first.error), ...(route.forward === undefined ? { firstFailed: true } : {}) };
   const watch = { seen: null };
   const control = {
     host: route.host, down: false, closed: false, check: () => masters.check(route.host), gone: (name) => goneTextOf(route, name, masters),
@@ -767,7 +770,7 @@ export async function openTunnel(kind, t, secrets, {
   // asks (answers): its answer is not kept, so the targets after this one are not refused for it.
   if (reason === null && !signal.aborted && !(await masters.answers(route.host))) {
     reason = masters.goneText(route.host, t.name)
-      ?? (route.forward === undefined ? `the shared connection to ${route.host} does not answer` : `the route of portforward ${route.forward} does not answer`);
+      ?? (route.forward === undefined ? TUNNEL_NOT_ANSWERING : `the route of portforward ${route.forward} does not answer`);
   }
   await control.close();
   // A stop during the wait for the reason: nothing more is said.

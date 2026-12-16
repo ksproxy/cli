@@ -261,8 +261,8 @@ export async function doctor(plan, env, host) {
       lookup: (name) => lookup(name, t.name), ports, context: { ...context, signal: signals.signal(), say }, lifecycle, open, onOpened: () => {}, onSecrets, tunnel,
     });
     if (result.skipped !== undefined) {
-      // A failure of a first server names it: the text of ssh alone does not say which layer failed.
-      const message = result.firstServer === undefined ? result.skipped : `the first server ${result.firstServer} failed: ${result.skipped}`;
+      // A failure of a first server says so, without its host: the text of ssh alone does not say which layer failed.
+      const message = result.firstFailed === true ? `its first server failed: ${result.skipped}` : result.skipped;
       report(project, false, { kind: kind.label, target: t.name, message }, hide);
       return;
     }
