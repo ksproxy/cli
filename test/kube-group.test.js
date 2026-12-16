@@ -7,22 +7,29 @@ import { fileURLToPath } from 'node:url';
 import {
   closeCluster, portListening, probeVersion, reapStaleProxies,
 } from '../src/kinds/kubernetes/cluster.js';
+import kubernetes from '../src/kinds/kubernetes/index.js';
 import { processStartTime } from '../src/session.js';
 import {
-  alive, cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
+  alive, cleanupAll, launch, makeWorld, ready, stillRuns, stopWith, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
-// The proxy of a cluster runs in a process group of its own, so that a Ctrl-C meant for something else never reaches
-// it: in the interactive screen, several starts run in one process, and a Ctrl-C at the terminal goes to the group of
-// that process. The screen is played by test/fixtures/screen-start.js, which runs start inside itself, in a group of its
-// own. No test signals the group of this process.
+// Inside the interactive screen, the proxy of a cluster runs in a process group of its own, so that a Ctrl-C meant for
+// something else never reaches it: several starts run in one process there, and a Ctrl-C at the terminal goes to the
+// group of that process. The screen is played by test/fixtures/screen-start.js, which runs start inside itself, in a
+// group of its own. A plain ksproxy start runs its proxy in its own group, with its terminal, as before. No test signals
+// the group of this process.
 
 const screen = fileURLToPath(new URL('./fixtures/screen-start.js', import.meta.url));
 const bin = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const groupOf = (pid) => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim();
 
+// The pids that the proxies of a world wrote in the file of KSPROXY_FAKE_KUBECTL_BROWSER: those of the programs they
+// started, as a login opens a browser.
+const browsersOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+
 const groups = new Set();
+const browserFiles = new Set();
 after(() => {
   for (const pid of groups) {
     try {
@@ -31,13 +38,22 @@ after(() => {
       // the group is gone already
     }
   }
+  for (const pid of [...browserFiles].flatMap(browsersOf)) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // gone already
+    }
+  }
   cleanupAll();
 });
 
 // The stand-in of the screen with the env of the world, in a process group of its own: what it writes on stdout and
 // stderr, and its exit.
-function openScreen(world, mode = '') {
-  const child = spawn(process.execPath, [screen, mode], { env: world.env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+function openScreen(world, mode = '', settings = {}) {
+  const child = spawn(process.execPath, [screen, mode], {
+    env: { ...world.env, ...settings }, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
+  });
   groups.add(child.pid);
   const run = { child, out: '', err: '' };
   child.stdout.setEncoding('utf8');
@@ -61,13 +77,20 @@ const pidFile = (world) => path.join(world.socketDir, 'kube-lab.pid');
 test('a Ctrl-C to the group of the screen leaves the proxy of a start in it alive, and the stop of that start ends it', async () => {
   const world = await makeWorld({ ssh: [], kubernetes: [{}] });
   const port = world.kube[0].proxyPort;
-  const run = openScreen(world);
+  const browsers = path.join(world.base, 'browsers');
+  browserFiles.add(browsers);
+  const run = openScreen(world, '', { KSPROXY_FAKE_KUBECTL_BROWSER: browsers });
   const pid = await proxyOf(run);
   await waitFor(() => run.out.includes('ready\n'), 20000, `the session in the screen: ${run.err}`);
-  // The proxy leads a group of its own, not that of the screen.
+  // The proxy leads a group of its own, not that of the screen, and its pid file says so.
   assert.equal(groupOf(pid), String(pid));
   assert.notEqual(groupOf(pid), groupOf(run.child.pid));
-  assert.equal(JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid, pid);
+  const record = JSON.parse(fs.readFileSync(pidFile(world), 'utf8'));
+  assert.equal(record.pid, pid);
+  assert.equal(record.group, true);
+  await waitFor(() => browsersOf(browsers).length === 1, 10000, 'the browser of the proxy');
+  const [browser] = browsersOf(browsers);
+  assert.equal(groupOf(browser), String(pid));
 
   process.kill(-run.child.pid, 'SIGINT');
   await waitFor(() => run.out.includes('sigint\n'), 10000, 'the screen to get the Ctrl-C');
@@ -83,6 +106,8 @@ test('a Ctrl-C to the group of the screen leaves the proxy of a start in it aliv
   assert.equal(await portListening(port), false);
   assert.equal(fs.existsSync(pidFile(world)), false);
   assert.deepEqual(await run.exited, { code: 0, signal: null });
+  // The SIGTERM of the close went to the proxy alone: the browser that it opened is still there.
+  assert.ok(stillRuns(browser));
 });
 
 test('a start in the screen that fails half way, with its cluster up, ends the proxy', async () => {
@@ -118,7 +143,8 @@ test('a proxy that a killed screen left is found by its pid file and stopped by 
   await waitFor(() => !alive(pid), 10000, 'the leftover proxy to be gone');
   const fresh = JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid;
   assert.notEqual(fresh, pid);
-  assert.equal(groupOf(fresh), String(fresh));
+  // The next start is a plain one, in this process: its proxy runs in the group of this process, as before.
+  assert.equal(groupOf(fresh), groupOf(process.pid));
   assert.equal(await probeVersion(port), 'up');
   assert.equal(await stopWith(next), 0);
   await waitFor(() => !alive(fresh), 10000, 'the new proxy to be gone');
@@ -137,40 +163,68 @@ function firstLine(stream) {
   });
 }
 
-test('closeCluster ends the whole group of the proxy, so that a program the proxy started ends with it', async () => {
-  // A proxy in a group of its own, as openCluster starts it, that started a program of its own, as kubectl starts the
-  // credential plugin of a kubeconfig.
+// A proxy in a group of its own, as openCluster starts it in the screen, that started a program of its own, as a login
+// of a kubeconfig opens a browser. With stay, the proxy stays up after SIGTERM, as one that is slow to close. The pid
+// of the program, and the exit of the proxy.
+async function proxyWithProgram({ stay = false, args = [] } = {}) {
   const script = [
     "const { spawn } = require('node:child_process');",
-    "const plugin = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { stdio: 'ignore' });",
-    "process.stdout.write(plugin.pid + '\\n');",
+    "const program = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { stdio: 'ignore' });",
+    stay ? "process.on('SIGTERM', () => {});" : '',
+    "process.stdout.write(program.pid + '\\n');",
     'setInterval(() => {}, 1e6);',
   ].join('\n');
-  const child = spawn(process.execPath, ['-e', script], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(process.execPath, ['-e', script, ...args], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
   groups.add(child.pid);
-  const plugin = Number(await firstLine(child.stdout));
-  assert.equal(groupOf(plugin), String(child.pid));
+  const program = Number(await firstLine(child.stdout));
+  assert.equal(groupOf(program), String(child.pid));
   const exited = new Promise((resolve) => {
     child.once('exit', (code, signal) => resolve(signal));
   });
-  await closeCluster({ child }, process.env, { graceMs: 5000 });
+  return { child, program, exited };
+}
+
+test('closeCluster of a proxy of the screen: SIGTERM to the proxy alone, so that a browser it opened lives on', async () => {
+  const { child, program, exited } = await proxyWithProgram();
+  await closeCluster({ child, group: true }, process.env, { graceMs: 5000 });
   assert.equal(await exited, 'SIGTERM');
-  await waitFor(() => !alive(plugin), 10000, 'the program of the proxy to be gone');
+  assert.ok(stillRuns(program));
 });
 
-test('reapStaleProxies ends the whole group of a stale proxy, so that a program the proxy started ends with it', async () => {
-  // A proxy that a killed start left, in a group of its own, with a program of its own, and its pid file.
-  const script = "const { spawn } = require('node:child_process'); const plugin = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { stdio: 'ignore' }); process.stdout.write(plugin.pid + '\\n'); setInterval(() => {}, 1e6);";
-  const child = spawn(process.execPath, ['-e', script, 'proxy', 'x'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  groups.add(child.pid);
-  const plugin = Number(await firstLine(child.stdout));
-  assert.equal(groupOf(plugin), String(child.pid));
+test('closeCluster of a proxy of the screen that stays up after SIGTERM: the SIGKILL goes to its whole group', async () => {
+  const { child, program, exited } = await proxyWithProgram({ stay: true });
+  await closeCluster({ child, group: true }, process.env, { graceMs: 100 });
+  assert.equal(await exited, 'SIGKILL');
+  await waitFor(() => !alive(program), 10000, 'the program of the proxy to be gone');
+});
+
+test('closeCluster of a proxy of ksproxy start: SIGTERM and SIGKILL go to the proxy alone, as before', async () => {
+  // This proxy leads a group, so that the test can tell: the program in that group gets no signal.
+  const { child, program, exited } = await proxyWithProgram({ stay: true });
+  await closeCluster({ child }, process.env, { graceMs: 100 });
+  assert.equal(await exited, 'SIGKILL');
+  assert.ok(stillRuns(program));
+});
+
+test('the close limit of a cluster kills the proxy of the screen with its group, and that of ksproxy start alone', async () => {
+  const screenProxy = await proxyWithProgram({ stay: true });
+  kubernetes.onCloseTimeout({ handle: { ok: true, child: screenProxy.child, group: true } });
+  assert.equal(await screenProxy.exited, 'SIGKILL');
+  await waitFor(() => !alive(screenProxy.program), 10000, 'the program of the proxy of the screen to be gone');
+  const plain = await proxyWithProgram({ stay: true });
+  kubernetes.onCloseTimeout({ handle: { ok: true, child: plain.child } });
+  assert.equal(await plain.exited, 'SIGKILL');
+  assert.ok(stillRuns(plain.program));
+});
+
+test('reapStaleProxies: a stale proxy of the screen that stays up after SIGTERM gets the SIGKILL with its whole group', async () => {
+  const { child, program } = await proxyWithProgram({ stay: true, args: ['proxy', 'x'] });
   await waitFor(() => processStartTime(child.pid) !== null, 10000, 'the start time of the proxy');
   const dir = tempDir('ks-reap-group-');
-  fs.writeFileSync(path.join(dir, 'kube-lab.pid'), JSON.stringify({ pid: child.pid, startedAt: processStartTime(child.pid) }));
-  assert.equal(await reapStaleProxies(dir), 1);
+  fs.writeFileSync(path.join(dir, 'kube-lab.pid'), JSON.stringify({ pid: child.pid, startedAt: processStartTime(child.pid), group: true }));
+  assert.equal(await reapStaleProxies(dir, { deadlineMs: 200 }), 1);
   await waitFor(() => !alive(child.pid), 10000, 'the proxy to be gone');
-  await waitFor(() => !alive(plugin), 10000, 'the program of the proxy to be gone');
+  await waitFor(() => !alive(program), 10000, 'the program of the proxy to be gone');
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
@@ -190,13 +244,17 @@ function openStart(world, settings) {
   return run;
 }
 
-// The lines of a start without their times.
-const untimed = (text) => text.split('\n').filter((line) => line !== '').map((line) => line.replace(/^\d\d:\d\d:\d\d {2}/, ''));
+// The lines of a start without their times, after the header of its table, and without an OPENING row, which shows only
+// when the machine is so slow that the open takes more than 2 seconds.
+function untimed(text) {
+  const [header, ...lines] = text.split('\n').filter((line) => line !== '' && !/^kube +OPENING +lab\b/.test(line));
+  assert.match(header, /^KIND +STATUS +NAME /);
+  return lines.map((line) => line.replace(/^\d\d:\d\d:\d\d {2}/, ''));
+}
 const CLOSED_LINES = ['--    session     CLOSING           Ctrl-C', '--    session     CLOSED            0 calls: 0 ok, 0 failed, 0 denied'];
 
 test('a Ctrl-C at the terminal while the proxy starts ends it at once, with the lines of before: SKIPPED, it did not start', async () => {
   const world = await makeWorld({ ssh: [], kubernetes: [{}] });
-  const port = world.kube[0].proxyPort;
   const signals = path.join(world.base, 'signals');
   const run = openStart(world, { KSPROXY_FAKE_KUBECTL_NO_LISTEN: '1', KSPROXY_FAKE_KUBECTL_SIGNALS: signals });
   // The proxy runs and does not listen yet: open waits for its port.
@@ -212,7 +270,6 @@ test('a Ctrl-C at the terminal while the proxy starts ends it at once, with the 
   assert.deepEqual(run.end, { code: 0, signal: null });
   assert.equal(run.out, '');
   assert.deepEqual(untimed(run.err), [
-    `kube  lab         OPENING           port ${port}`,
     'kube  lab         SKIPPED           kubectl proxy did not start; see kube-lab.log',
     ...CLOSED_LINES,
   ]);
@@ -237,8 +294,81 @@ test('a Ctrl-C at the terminal while the proxy is probed ends it at once, with t
   assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
   assert.deepEqual(run.end, { code: 0, signal: null });
   assert.equal(run.out, '');
-  assert.deepEqual(untimed(run.err), [`kube  lab         OPENING           port ${port}`, ...CLOSED_LINES]);
+  assert.deepEqual(untimed(run.err), CLOSED_LINES);
   await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
   assert.equal(fs.existsSync(pidFile(world)), false);
   assert.equal(await portListening(port), false);
+});
+
+test('ksproxy start runs its proxy in its own process group, which holds the terminal, as before; its pid file names no group', async () => {
+  const world = await makeWorld({ ssh: [], kubernetes: [{}] });
+  const run = openStart(world, {});
+  await waitFor(() => /kube +UP +lab\b/.test(run.err) && fs.existsSync(pidFile(world)), 20000, `the cluster to be up: ${run.err}`);
+  const record = JSON.parse(fs.readFileSync(pidFile(world), 'utf8'));
+  assert.deepEqual(Object.keys(record), ['pid', 'startedAt', 'program']);
+  // The start leads the group that this test gave it, as a shell gives a job its group; the proxy is in it.
+  assert.equal(groupOf(record.pid), String(run.child.pid));
+  process.kill(-run.child.pid, 'SIGINT');
+  await waitFor(() => run.end !== null, 20000, 'start to end');
+  assert.deepEqual(run.end, { code: 0, signal: null });
+  await waitFor(() => !alive(record.pid), 10000, 'the proxy to be gone');
+  assert.equal(fs.existsSync(pidFile(world)), false);
+});
+
+// The lines of a start that got SIGTERM while the proxy of its cluster was probed, after the header of its table.
+const SIGTERM_PROBE_LINES = [
+  '--    session     CLOSING           terminated',
+  '--    session     CLOSED            0 calls: 0 ok, 0 failed, 0 denied',
+];
+
+test('a SIGTERM to ksproxy start alone while the proxy is probed reaches the proxy only at the close, as before', async () => {
+  const world = await makeWorld({ ssh: [], kubernetes: [{}] });
+  const signals = path.join(world.base, 'signals');
+  const held = path.join(world.base, 'held');
+  const run = openStart(world, { KSPROXY_FAKE_KUBECTL_HOLD_ALL: held, KSPROXY_FAKE_KUBECTL_SIGNALS: signals });
+  await waitFor(() => fs.existsSync(held), 20000, `the probe: ${run.err}`);
+  const pid = JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid;
+  run.child.kill('SIGTERM');
+  await waitFor(() => run.end !== null, 20000, 'start to end');
+  // No Ctrl-C: the proxy got only the SIGTERM of the close, once the probe had given up.
+  assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGTERM\n');
+  assert.deepEqual(run.end, { code: 0, signal: null });
+  assert.equal(run.out, '');
+  assert.deepEqual(untimed(run.err), SIGTERM_PROBE_LINES);
+  await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
+  assert.equal(fs.existsSync(pidFile(world)), false);
+});
+
+test('a stop of a start in the screen while the proxy starts ends it at once: a SIGINT to its group, it did not start', async () => {
+  const world = await makeWorld({ ssh: [], kubernetes: [{}] });
+  const signals = path.join(world.base, 'signals');
+  const run = openScreen(world, '', { KSPROXY_FAKE_KUBECTL_NO_LISTEN: '1', KSPROXY_FAKE_KUBECTL_SIGNALS: signals });
+  await waitFor(() => fs.existsSync(signals) && fs.existsSync(pidFile(world)), 20000, `the proxy to start: ${run.err}`);
+  const pid = JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid;
+  run.child.stdin.write('stop\n');
+  await waitFor(() => run.out.includes('exit 0\n'), 20000, `the start to end: ${run.err}`);
+  // The SIGINT of the stop, at once: the close, after the wait, would have sent SIGTERM.
+  assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
+  assert.match(run.err, /kube +lab +SKIPPED +kubectl proxy did not start; see kube-lab\.log/);
+  await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
+  assert.equal(fs.existsSync(pidFile(world)), false);
+  assert.deepEqual(await run.exited, { code: 0, signal: null });
+});
+
+test('a stop of a start in the screen while the proxy is probed ends it at once', async () => {
+  const world = await makeWorld({ ssh: [], kubernetes: [{}] });
+  const port = world.kube[0].proxyPort;
+  const signals = path.join(world.base, 'signals');
+  const held = path.join(world.base, 'held');
+  const run = openScreen(world, '', { KSPROXY_FAKE_KUBECTL_HOLD_ALL: held, KSPROXY_FAKE_KUBECTL_SIGNALS: signals });
+  await waitFor(() => fs.existsSync(held), 20000, `the probe: ${run.err}`);
+  const pid = JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid;
+  run.child.stdin.write('stop\n');
+  await waitFor(() => run.out.includes('exit 0\n'), 20000, `the start to end: ${run.err}`);
+  // The SIGINT of the stop, at once: the close, after the wait, would have sent SIGTERM.
+  assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
+  await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
+  assert.equal(fs.existsSync(pidFile(world)), false);
+  assert.equal(await portListening(port), false);
+  assert.deepEqual(await run.exited, { code: 0, signal: null });
 });

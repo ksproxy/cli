@@ -1603,6 +1603,9 @@ export async function start(options, startEnv = process.env, host = {}) {
           onRefused: refusal.onRefused,
           // Only at a reconnect: a kind may then do what the begin of start does not, such as end its ssh at a stop.
           ...(reconnecting ? { reconnect: true } : {}),
+          // Only inside the interactive screen (host.inScreen): a kind may then run a program apart from the terminal,
+          // as kubernetes runs its proxy in a process group of its own.
+          ...(host.inScreen === true ? { inScreen: true } : {}),
         },
         lifecycle: reconnecting ? reconnectLine : lifecycle,
         opening,

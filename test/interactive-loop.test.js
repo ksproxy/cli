@@ -13,7 +13,7 @@ import { callTool } from '../src/tools.js';
 import { DRAW_PACE_MS } from '../src/interactive/screen.js';
 import { cameBack, fakeClock, listeners } from './screen-grid.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stillRuns, stopWith, waitFor,
 } from './start-helpers.js';
 import {
   CTRL_C, GO_BACK, choose, closeScreens, goBack, later, onNormal, openScreen, pickAll, screenProcess, showing, shown, timesOnNormal, type,
@@ -311,6 +311,48 @@ test('Ctrl-C during doctor goes to doctor only: the cluster of a project of the 
   assert.deepEqual(doctor.runs[1].child.kills, ['SIGINT']);
   await waitFor(() => !alive(record.pid), 10000, 'the proxy of billing to end');
   back(t);
+});
+
+test('a reconnect of a cluster in the screen ends its proxy alone: a browser that a login of it opened lives on', LIMIT, async () => {
+  const world = await makeWorld({ kubernetes: [{}] });
+  const browsers = path.join(world.base, 'browsers');
+  const browsersNow = () => (fs.existsSync(browsers) ? fs.readFileSync(browsers, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+  const recordOf = () => JSON.parse(fs.readFileSync(path.join(world.env.KSPROXY_STATE_DIR, 'p', 'billing', 's', 'kube-lab.pid'), 'utf8'));
+  const env = { ...world.env, KSPROXY_FAKE_KUBECTL_BROWSER: browsers };
+  writeProject(env, null, SHOP);
+  writeProject(env, 'billing', { kubernetes: world.kube });
+  const t = openScreen(env);
+  try {
+    await startShop(t, 'billing');
+    const first = recordOf();
+    assert.equal(first.group, true);
+    await waitFor(() => browsersNow().length === 1, 10000, 'the browser of the proxy');
+    const [browser] = browsersNow();
+    await choose(t, 'billing');
+    type(t, '\r');
+    await showing(t, 'lab');
+    type(t, 'r');
+    await showing(t, 'Reconnect lab of billing? This ends its running calls. y/n');
+    type(t, 'y');
+    await onNormal(t, 'kube lab UP');
+    await goBack(t, 2);
+    await waitFor(() => !alive(first.pid), 10000, 'the first proxy to end');
+    assert.notEqual(recordOf().pid, first.pid);
+    assert.ok(stillRuns(browser), 'the browser of the first proxy lives on');
+    type(t, 'q');
+    await showing(t, 'This stops billing. Quit? y/n');
+    type(t, 'y');
+    assert.equal(await finished(t), 0);
+    back(t);
+  } finally {
+    for (const pid of browsersNow()) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // gone already
+      }
+    }
+  }
 });
 
 test('a doctor that cannot run and a reconnect of a project that is not running say why on the normal screen', LIMIT, async () => {

@@ -543,6 +543,7 @@ test('a start of the screen gets the hooks of the screen, is ready once host.rea
   assert.equal(host.terminalLabel, '[shop] ');
   assert.equal(host.several, true);
   assert.equal(host.extraCasMore, true);
+  assert.equal(host.inScreen, true);
   assert.deepEqual(host.allCredentials, ['SHOP_TOKEN']);
   assert.equal(host.openBrowser, 'opener of a test');
   assert.equal(typeof host.vault.read, 'function');

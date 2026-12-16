@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 
@@ -55,6 +56,13 @@ if (argv.includes('proxy')) {
     server.close();
     process.exit(0);
   });
+  // With KSPROXY_FAKE_KUBECTL_BROWSER the proxy starts a program of its own, in its process group, as a login of a
+  // kubeconfig opens a browser, and adds the pid of that program as a line to the file it names. The program ends by
+  // itself after 10 minutes, as the proxy does.
+  if (process.env.KSPROXY_FAKE_KUBECTL_BROWSER) {
+    const browser = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'ignore' });
+    fs.appendFileSync(process.env.KSPROXY_FAKE_KUBECTL_BROWSER, `${browser.pid}\n`);
+  }
   if (signals) fs.appendFileSync(signals, 'started\n');
 } else if (argv.includes('--print-env')) {
   process.stdout.write(`ENV=${JSON.stringify(Object.keys(process.env).sort())}\nKUBERC=${process.env.KUBERC ?? 'unset'}\n`);
