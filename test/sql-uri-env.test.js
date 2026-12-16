@@ -997,3 +997,64 @@ test('start: a target with a string behind a tunnel: the tunnel goes to the host
   notIn(ownTexts(world, run), [...PIECES, ...REFUSED_PIECES, 'other-7f3a', 'other_7f3a', 'pw-other-7f3a', '6544', 'u_moving', 'pw-moving-7f3a']);
   await noChildLeft(world.env[key('FAKE_SSH_PID_LOG')], 'every ssh to end');
 });
+
+test('start, a reconnect and doctor: a target with a string and a portforward opens when the string names the server of "to", and no text shows another one', LIMIT, async () => {
+  const movingFile = path.join(tempDir('ks-urienv-pf-'), 'value');
+  trackDir(path.dirname(movingFile));
+  fs.writeFileSync(movingFile, MY_URI);
+  const OTHER = 'its address is not the one of portforward shop-way';
+  const world = await sqlWorld({
+    portforward: [{ name: 'shop-way', to: `${HOST.toUpperCase()}:${PORT}`, tunnel: { host: 'bastion1' } }],
+    postgres: [
+      {
+        name: 'far', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'], portforward: 'shop-way',
+      },
+      {
+        name: 'wrong', uriEnv: 'WRONG_DB_URI', allow: ['regex(.*)'], portforward: 'shop-way',
+      },
+    ],
+    mysql: [{
+      name: 'moving', uriEnv: 'MOVING_DB_URI', allow: ['regex(.*)'], portforward: 'shop-way',
+    }],
+    secrets: { MOVING_DB_URI: { command: [process.execPath, fakeSecretCmd] } },
+  }, {
+    SHOP_DB_URI: URI,
+    WRONG_DB_URI: `postgres://u-7f3a:p4ss-7f3a@wrong-7f3a.example.test:${PORT}/${DB}`,
+    FAKE_SECRET_OUT_FILE: movingFile,
+    [key('FAKE_SSH_STREAM_PORT')]: String(service.port),
+    [key('HEALTH_MS')]: '600000',
+  });
+  world.env[key('FAKE_SSH_LOG')] = path.join(world.base, 'ssh.log');
+  world.env[key('FAKE_SSH_PID_LOG')] = path.join(world.base, 'pids');
+  const run = launch(world, { pg: ['far', 'wrong'], mysql: ['moving'] });
+  runs.add(run);
+  await ready(run);
+  await waitFor(() => fs.existsSync(world.controlSocket), 20000, 'the control socket');
+  const proc = fakeProcess();
+  try {
+    const err = run.proc.stderr.text;
+    assert.match(err, rowRe('pg', 'UP', 'far', '1 rule'));
+    assert.match(err, rowRe('pg', 'SKIPPED', 'wrong', OTHER));
+    assert.deepEqual(openingsOf(world.auditLog, 'wrong'), ['connection string from WRONG_DB_URI, read-only, TLS prefer, through bastion1']);
+    const pg = await streamTo(world, 'far', `${HOST}:${PORT}`);
+    assert.equal(pg.argv[pg.argv.indexOf('--host') + 1], HOST);
+    assert.equal(pg.env.PGHOSTADDR, '127.0.0.1');
+    // A string that names another server at a reconnect, then the first one again.
+    const again = async (end) => {
+      const messages = [];
+      assert.deepEqual(await askControl(world.controlSocket, 'moving', (message) => messages.push(message)), { end }, JSON.stringify(messages));
+      return JSON.stringify(messages);
+    };
+    fs.writeFileSync(movingFile, `mysql://other_7f3a:pw-other-7f3a@other-7f3a.example.test:6544/${DB}`);
+    assert.ok((await again(1)).includes(`my moving SKIPPED ${OTHER}`));
+    fs.writeFileSync(movingFile, MY_URI);
+    assert.ok(!(await again(0)).includes(MOVED));
+  } finally {
+    await stopWith(run);
+  }
+  assert.equal(await main(['doctor', '--pg', 'far,wrong'], world.env, { process: proc }), 1, proc.stdout.text);
+  assert.match(proc.stdout.text, /pg +far +OK +select 1 answered\n/);
+  assert.ok(proc.stdout.text.includes(OTHER), proc.stdout.text);
+  notIn([...ownTexts(world, run), proc.stdout.text, proc.stderr.text], [...PIECES, HOST.toUpperCase(), 'u-7f3a', 'p4ss-7f3a', 'wrong-7f3a', 'other-7f3a', 'other_7f3a', 'pw-other-7f3a', '6544']);
+  await noChildLeft(world.env[key('FAKE_SSH_PID_LOG')], 'every ssh to end');
+});

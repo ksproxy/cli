@@ -292,6 +292,7 @@ The target `billing-db` has no `host`, no `port` and no `tunnel`. It names the e
 | Kind | What `portforward` does |
 |---|---|
 | `postgres`, `mysql`, `redis` | The target takes its host and port from `to`. Writing `host` or `port` beside `portforward` is refused: `host and port come from portforward NAME; leave them out`. |
+| `postgres`, `mysql`, `redis` with `uriEnv` | The connection string names the server, and it must be the one of `to`, in any letter case; a string without a port has the usual port of the kind. This is checked when the target opens, also at a reconnect: `SKIPPED its address is not the one of portforward NAME`. No text shows the server of the string. |
 | `http`, `elasticsearch`, `rabbitmq`, `mongodb` | The target keeps its own address (the URL, or the host of the connection string), and that address must be the same as `to` in any letter case. Otherwise: `its address is not the one of portforward NAME`. A `mongodb` address is in a secret, so this is checked when the connection is made. |
 | every other kind (`ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka`, `mcp`) | `this kind cannot use a portforward`. |
 

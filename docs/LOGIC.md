@@ -8441,11 +8441,11 @@ flowchart TD
     T4 -->|"no: sqlite, kafka, command, mcp, ssh, local, kubernetes"| E1["ERROR: KIND NAME: this kind cannot use a portforward"]
     T4 -->|"yes"| T5{"no tunnel beside it, and the name of an entry of this file?"}
     T5 -->|"no"| E2["ERROR: cannot be used together, or: there is no portforward NAME in this file"]
-    T5 -->|"yes"| T7{"postgres, mysql or redis?"}
+    T5 -->|"yes"| T7{"postgres, mysql or redis, without uriEnv?"}
     T7 -->|"yes"| T8{"host and port left out?"}
     T8 -->|"no"| E4["ERROR: host and port come from portforward NAME; leave them out"]
     T8 -->|"yes"| T9["host and port taken from to by addressOf, an IPv6 address without its brackets"]
-    T7 -->|"no"| T10["the entry keeps its own address"]
+    T7 -->|"no"| T10["the entry keeps its own address; with uriEnv the string names the server,<br/>and checkUriEnv of the kind refuses host and port beside it"]
     T9 --> T11["validateForwarded: the validate of the kind; a refusal of host or port names the entry and its to"]
     T10 --> T11
     T11 --> T12{"checkForwardAddress: a kind that keeps its address, and tunnelTo gives it without a secret?"}
@@ -8453,7 +8453,7 @@ flowchart TD
     T12 -->|"otherwise"| T13["the route of the entry, with forward and expect, and the place through a cluster, kept for the target;<br/>tunnelProblem as for a tunnel, and checkSharedRoute for a route through ssh"]
 ```
 
-For a kind whose address is in a secret (`mongodb`), the connector of `sharedMasters` compares it with `expect` when the connection is made, and refuses it with the same text.
+For an address that is in a secret (`mongodb`, and a `postgres`, `mysql` or `redis` target with `uriEnv`), the connector of `sharedMasters` compares it with `expect` when the connection is made, and refuses it with the same text.
 
 ### forwardsOf, forwardOfTarget and forwardWarnings
 

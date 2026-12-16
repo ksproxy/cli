@@ -8,6 +8,9 @@ import {
   BAD_CLUSTER_TO, clusterTo, forwardOfTarget, forwardWarnings, forwardsOf,
 } from '../src/portforward.js';
 import { sharedMasters } from '../src/kinds/engines/tunnel.js';
+import mysql from '../src/kinds/mysql/index.js';
+import postgres from '../src/kinds/postgres/index.js';
+import redis from '../src/kinds/redis/index.js';
 
 // The portforward section of an inventory and the field of a target that names one of its entries (task 2: the
 // entries through ssh work; an entry through a cluster is checked, but no target may use it yet).
@@ -114,6 +117,45 @@ test('mongodb: its address is in a secret, so it is compared when the connection
   assert.throws(() => masters.connector(route, 'MONGO1.example.com:27017')(), { message: 'the shared connection is not open' }, 'a matching address gets as far as the connection');
   // A route without an entry is not compared.
   assert.equal(typeof masters.connector({ host: 'bastion1', jumps: [] }, 'mongo2.example.com:27017'), 'function');
+});
+
+test('postgres, mysql and redis with uriEnv: the string names the server, so it is compared with "to" when the connection is made', () => {
+  const masters = sharedMasters({ ...process.env, KSPROXY_STATE_DIR: '/tmp/ks-pf-unit' });
+  const OPEN = { message: 'the shared connection is not open' };
+  const OTHER = { message: 'its address is not the one of portforward f' };
+  for (const [kind, to, same, others] of [
+    [postgres, 'DB1.example.com:5432', ['db1.example.com', 'Db1.Example.Com:5432'], ['db2.example.com', 'db1.example.com:5433']],
+    [redis, '[2001:db8::5]:5433', ['[2001:db8::5]:5433'], ['[2001:db8::5]', '[2001:db8::6]:5433']],
+    [mysql, 'localhost:3306', ['localhost', 'LOCALHOST:3306'], ['127.0.0.1', 'localhost:3307']],
+    [redis, 'cache1.example.com:6379', ['cache1.example.com'], ['cache2.example.com', 'cache1.example.com:6380']],
+  ]) {
+    const inventory = validateInventory({
+      portforward: [{ name: 'f', to, tunnel: { host: 'bastion1' } }],
+      [kind.key]: [{
+        name: 't', portforward: 'f', uriEnv: 'T_URI', allow: ['get *'],
+      }],
+    });
+    const [target] = inventory[kind.key];
+    assert.deepEqual([target.host, target.port, target.uriEnv], [null, null, 'T_URI']);
+    const route = tunnelRoute(inventory, kind.key, 't');
+    assert.equal(route.expect, to);
+    const tried = (server) => masters.connector(route, kind.tunnelTo(target, {
+      T_URI: `${kind.key}://u:pw-long-enough@${server}${kind === redis ? '' : '/app'}`,
+    }));
+    for (const server of same) assert.throws(() => tried(server)(), OPEN, `${to} ${server}: a matching address gets as far as the connection`);
+    for (const server of others) assert.throws(() => tried(server), OTHER, `${to} ${server}`);
+  }
+});
+
+test('host or port beside uriEnv and a portforward is refused with the text of uriEnv', () => {
+  for (const [field, value] of [['host', 'db1.example.com'], ['port', 5432]]) {
+    assert.equal(refused({
+      portforward: [SSH_FWD],
+      postgres: [{
+        name: 'billing-db', portforward: 'billing-pg', uriEnv: 'BILLING_URI', [field]: value, allow: ['select 1'],
+      }],
+    }), `postgres "billing-db": give uriEnv or ${field}, not both`);
+  }
 });
 
 test('the kinds that take no portforward say so, whatever else the entry holds', () => {

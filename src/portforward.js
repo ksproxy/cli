@@ -10,8 +10,8 @@ import { checkTo, checkTunnel } from './kinds/engines/tunnel.js';
 
 export const FORWARD_KEY = 'portforward';
 const FORWARD_KEYS = ['name', 'to', 'tunnel', 'localPort', 'description'];
-// The kinds that take their host and port from "to"; every other kind that takes a portforward keeps its address,
-// which must be the one of "to".
+// The kinds that take their host and port from "to", unless a connection string (uriEnv) names the server; every other
+// kind that takes a portforward keeps its address. An address of the target must be the one of "to".
 const ADDRESS_KINDS = ['postgres', 'mysql', 'redis'];
 
 const NEEDS_TUNNEL = 'tunnel: needed: {"kubernetes": NAME}, or "host" with optional "jumps", "identityFile" and "options"';
@@ -123,8 +123,9 @@ function addressOf(to) {
 }
 
 // The entry of a target with the field portforward, before its kind validates it: { own, forward }. own is the entry
-// without the field, with host and port from "to" for a kind of ADDRESS_KINDS; forward is the checked entry, or null
-// when the field is absent. Throws for a kind that takes no portforward, a target with both portforward and tunnel,
+// without the field, with host and port from "to" for a kind of ADDRESS_KINDS, but for a target with uriEnv, whose
+// string names the server (its kind refuses host and port beside it); forward is the checked entry, or null when the
+// field is absent. Throws for a kind that takes no portforward, a target with both portforward and tunnel,
 // an unknown name, and host or port written beside it.
 export function takeForward(kind, entry, where, forwards) {
   const { portforward, ...own } = entry;
@@ -136,7 +137,7 @@ export function takeForward(kind, entry, where, forwards) {
   }
   const forward = forwards.get(portforward);
   if (forward === undefined) throw new InventoryError(`${where}: portforward: there is no portforward "${portforward}" in this file`);
-  if (!ADDRESS_KINDS.includes(kind.key)) return { own, forward };
+  if (!ADDRESS_KINDS.includes(kind.key) || own.uriEnv !== undefined) return { own, forward };
   if (own.host !== undefined || own.port !== undefined) {
     throw new InventoryError(`${where}: host and port come from portforward ${portforward}; leave them out`);
   }
@@ -157,7 +158,8 @@ export function validateForwarded(kind, own, where, ctx, forward) {
 }
 
 // For a kind that keeps its own address: that address, when it is known without a secret, must be the one of "to", in
-// any letter case. One in a secret (mongodb) is compared when the connection is made (the expect of the route).
+// any letter case. One in a secret (mongodb, and a kind of ADDRESS_KINDS with uriEnv) is compared when the connection is
+// made (the expect of the route).
 export function checkForwardAddress(kind, target, where, forward) {
   if (ADDRESS_KINDS.includes(kind.key)) return;
   let address;
