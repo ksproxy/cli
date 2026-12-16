@@ -17,6 +17,9 @@ const ERRORS = 1;
 export const MAX_MESSAGE = 16 * 1024 * 1024;
 export const MAX_SEND = 64 * 1024;
 const ERROR_CAP = 4096;
+// A ping is answered only while at most this many bytes wait to be sent, and only the latest one: a server that sends
+// pings and never reads cannot make the pongs grow.
+export const PONG_CAP = 64 * 1024;
 // The time for the address of the pod and the upgrade, and for the close of the socket after the close message.
 export const STREAM_OPEN_MS = 10000;
 const CLOSE_GRACE_MS = 1000;
@@ -297,6 +300,8 @@ export function podStream(socket, place, { openMs = STREAM_OPEN_MS, find = findP
   let destroyed = false;
   const waiting = [];
   let drainWait = null;
+  // The payload of the latest ping that is not answered yet, or null.
+  let ping = null;
   const header = [0, 0];
   let errorText = '';
   let exited;
@@ -361,9 +366,18 @@ export function podStream(socket, place, { openMs = STREAM_OPEN_MS, find = findP
     stream.destroy(new Error(stream.reason));
   };
 
+  // Answers the latest ping, unless more than PONG_CAP bytes wait to be sent: then the drain answers it.
+  const pong = () => {
+    if (ping === null || wire.writableLength > PONG_CAP) return;
+    const payload = ping;
+    ping = null;
+    wire.write(clientFrame(10, payload));
+  };
+
   const onMessage = ({ op, payload }) => {
     if (op === 9) {
-      wire.write(clientFrame(10, payload));
+      ping = payload;
+      pong();
       return;
     }
     if (op === 8) {
@@ -422,6 +436,7 @@ export function podStream(socket, place, { openMs = STREAM_OPEN_MS, find = findP
       const callback = drainWait;
       drainWait = null;
       callback?.();
+      pong();
     });
     wire.on('error', () => {});
     wire.on('close', () => {

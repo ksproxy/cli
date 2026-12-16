@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -462,4 +463,57 @@ test('frameReader: reserved bits and op codes, a long control frame, a new messa
   for (const byte of frame) got = got.concat(read(Buffer.from([byte])));
   assert.equal(got.length, 1);
   assert.equal(got[0].payload.length, 200);
+});
+
+// A wire of a stream that a test drives: what the server sends is emitted as data, what the client writes is kept, and
+// writableLength is what the test sets.
+function fakeWire() {
+  const wire = new EventEmitter();
+  Object.assign(wire, {
+    writableLength: 0,
+    written: [],
+    write(buffer) {
+      wire.written.push(buffer);
+      return true;
+    },
+    end(buffer) {
+      if (buffer !== undefined) wire.written.push(buffer);
+      wire.emit('close');
+    },
+    destroy() {
+      wire.emit('close');
+    },
+    pause() {},
+    resume() {},
+  });
+  return wire;
+}
+const pongsOf = (wire) => wire.written.flatMap((b) => clientFrames(b).frames).filter((f) => f.op === 10).map((f) => f.payload.toString());
+const ping = (text) => Buffer.concat([Buffer.from([0x89, text.length]), Buffer.from(text)]);
+
+test('pings: only the latest one is answered, and none while more than 64 KiB wait to be sent; at the drain the latest is', async () => {
+  const wire = fakeWire();
+  const stream = podStream('/nowhere', PLACE, {
+    find: async () => ({ pod: 'p', port: 1 }),
+    open: async () => ({ wire, head: Buffer.alloc(0) }),
+  });
+  stream.on('error', () => {});
+  await new Promise((resolve) => stream.once('connect', resolve));
+  wire.emit('data', ping('a'));
+  assert.deepEqual(pongsOf(wire), ['a']);
+  wire.writableLength = 64 * 1024;
+  wire.emit('data', ping('b'));
+  assert.deepEqual(pongsOf(wire), ['a', 'b'], 'at the cap itself a pong goes');
+  wire.writableLength = 64 * 1024 + 1;
+  for (const text of ['c', 'd', 'e']) wire.emit('data', ping(text));
+  assert.deepEqual(pongsOf(wire), ['a', 'b']);
+  wire.emit('drain');
+  assert.deepEqual(pongsOf(wire), ['a', 'b'], 'still over the cap');
+  wire.writableLength = 0;
+  wire.emit('drain');
+  assert.deepEqual(pongsOf(wire), ['a', 'b', 'e']);
+  wire.emit('drain');
+  assert.deepEqual(pongsOf(wire), ['a', 'b', 'e'], 'each ping once');
+  stream.destroy();
+  await stream.exited;
 });
