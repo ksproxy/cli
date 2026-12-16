@@ -4,7 +4,8 @@ import net from 'node:net';
 import { PassThrough } from 'node:stream';
 import { validateInventory } from '../src/inventory.js';
 import {
-  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, sharedWarning,
+  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, portAnswers,
+  sharedWarning,
 } from '../src/owner-ports.js';
 import { chooseTargets, chosenNames, routesOf } from '../src/start.js';
 import { MAX_LISTENER_CONNECTIONS } from '../src/kinds/engines/tunnel.js';
@@ -166,6 +167,11 @@ test('--portforward refuses a name that is not in the section, and one of an ent
   assert.equal(plain.error, NO_LOCAL_PORT);
   const target = await chooseTargets(inventory, { portforward: ['billing-db'] }, {}, null);
   assert.equal(target.error, 'unknown portforward target "billing-db"; known portforward targets: admin-ui, jump-ui');
+  // The first wrong name is said, as given: an unknown one before an entry without localPort, and the other way round.
+  const first = await chooseTargets(inventory, { portforward: ['nope', 'billing-pg'] }, {}, null);
+  assert.equal(first.error, 'unknown portforward target "nope"; known portforward targets: admin-ui, jump-ui');
+  const second = await chooseTargets(inventory, { portforward: ['billing-pg', 'nope'] }, {}, null);
+  assert.equal(second.error, NO_LOCAL_PORT);
 });
 
 test('without a terminal the text names --portforward when the inventory has an entry with localPort, and only then', async () => {
@@ -209,6 +215,25 @@ test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect tha
   await within(closing, 'the close of the listener');
   await closedOf(b);
   await assert.rejects(connectTo(port, keep), { code: 'ECONNREFUSED' });
+});
+
+test('portAnswers: true when something answers at 127.0.0.1; a try that met itself, as loopback can do at a port of the ephemeral range, is no answer', async (t) => {
+  const server = net.createServer((socket) => socket.destroy());
+  await within(new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  }), 'the listen');
+  const { port } = server.address();
+  try {
+    assert.equal(await within(portAnswers(port), 'the try'), true);
+    // A connection to itself has the port it tries as its own port.
+    const connect = net.connect;
+    t.mock.method(net, 'connect', (...args) => Object.defineProperty(connect.apply(net, args), 'localPort', { get: () => port }));
+    assert.equal(await within(portAnswers(port), 'the try'), false);
+  } finally {
+    await new Promise((resolve) => {
+      server.close(resolve);
+    });
+  }
 });
 
 test('listenOwner first tries a connection to 127.0.0.1 at the port: when something answers, the port is taken', async (t) => {
@@ -522,11 +547,12 @@ test('ownerPorts: each change of the state of a port is told to changed, as its 
   await p.made.check();
   assert.deepEqual(states.slice(4), ['up,down', 'up,up']);
   const signal = new AbortController().signal;
+  // A reconnect closes the port first: it is skipped until it is open again.
   await p.made.reconnect('admin-ui', signal);
-  assert.deepEqual(states.slice(6), ['up,up']);
+  assert.deepEqual(states.slice(6), ['skipped,up', 'up,up']);
   p.masters.state.openAgain = { ok: false, error: 'no' };
   await p.made.reconnect('admin-ui', signal);
-  assert.deepEqual(states.slice(7), ['skipped,up']);
+  assert.deepEqual(states.slice(8), ['skipped,up', 'skipped,up']);
 
   // A check whose answer came before a reconnect that opened the port again says nothing of it: the answer is old.
   const raced = ports([owners[0]]);
