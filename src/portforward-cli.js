@@ -10,7 +10,7 @@ import {
 } from './kinds/kubernetes/routes.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { OPENING_MS } from './opening-line.js';
-import { ownerForwards, ownerPorts, portAnswers } from './owner-ports.js';
+import { ownerForwards, ownerPorts, portBusy } from './owner-ports.js';
 import {
   STATE_FOLDER, auditLogPath, ensureDir, logDir, sessionDir, socketDir, withProject,
 } from './paths.js';
@@ -143,7 +143,7 @@ function projectRun({ project, inventory, forwards }, env, { pid, signal, show }
     lifecycle,
     record: () => {},
     opening: { show: (entry) => show(project, entry), ms: OPENING_MS, exclusive: (fn) => fn() },
-    taken: async (port) => portTaken(port, ports) ?? (await portAnswers(port) ? portInUse(port) : null),
+    taken: async (port) => portTaken(port, ports) ?? (await portBusy(port) ? portInUse(port) : null),
     // Any agent of a start of this project may use any kubernetes target of the file.
     moved: (route) => movedWarning(inventory, route),
     signal,
@@ -166,10 +166,10 @@ function projectRun({ project, inventory, forwards }, env, { pid, signal, show }
 
 // Runs the command. plan: { projects, everyProject, all, names }, projects the names (null for the default) and
 // everyProject true with --all-projects. env is the root env, without a project. host.process is the process (a test
-// gives its own), host.checkbox the picker (a test gives its own). Gives 0 after
-// Ctrl-C, SIGTERM or SIGHUP, else 1: a project that does not load, a name that is not a port for yourself, nothing
-// picked, a socket path that is too long, or nothing that could be opened. Before anything else its input must be a
-// terminal, also with names or --all: a hurdle for a program that runs it, never a wall.
+// gives its own), host.checkbox the picker (a test gives its own). Gives 0 after Ctrl-C, SIGTERM or SIGHUP, else 1: an
+// error that nothing caught, a project that does not load, a name that is not a port for yourself, nothing picked, a
+// socket path that is too long, or nothing that could be opened. Before anything else its input must be a terminal,
+// also with names or --all: a hurdle for a program that runs it, never a wall.
 export async function portforwardCommand(plan, env, host = {}) {
   const { process: proc = process } = host;
   let stopping = false;
@@ -243,11 +243,19 @@ export async function portforwardCommand(plan, env, host = {}) {
   const onSigint = () => requestStop('Ctrl-C');
   const onSigterm = () => requestStop('terminated');
   const onSighup = () => requestStop('terminal closed');
+  // An error that nothing caught ends the run as a stop does, with exit code 1, so that every port and route closes.
+  let failed = false;
+  const onFatal = (err) => {
+    failed = true;
+    requestStop(`error: ${err instanceof Error ? err.message : err}`);
+  };
   const onError = (name) => () => {
     alive[name] = false;
     requestStop('output closed');
   };
-  const handlers = [['SIGINT', onSigint], ['SIGTERM', onSigterm], ['SIGHUP', onSighup]];
+  const handlers = [
+    ['SIGINT', onSigint], ['SIGTERM', onSigterm], ['SIGHUP', onSighup], ['uncaughtException', onFatal], ['unhandledRejection', onFatal],
+  ];
   const streamHandlers = [['stdout', onError('stdout')], ['stderr', onError('stderr')]];
   for (const [name, handler] of handlers) proc.on(name, handler);
   for (const [name, handler] of streamHandlers) proc[name].on('error', handler);
@@ -270,7 +278,9 @@ export async function portforwardCommand(plan, env, host = {}) {
   };
   const closeAll = () => Promise.all(runs.map((run) => run.close()));
   try {
-    for (const line of await reapDoctorFolders(env, proc.pid)) say(line);
+    // What a killed run left is closed with the environment without the credential variables of any inventory file.
+    const reapEnv = withoutVariables(env, everyCredential(withProject(env, chosen[0].project)));
+    for (const line of await reapDoctorFolders(reapEnv, proc.pid)) say(line);
     table = makeStartTable({ targets: names, projects: chosen.map(({ project }) => project), several });
     for (const one of chosen) {
       const run = projectRun(one, env, { pid: proc.pid, signal: stop.signal, show });
@@ -313,7 +323,7 @@ export async function portforwardCommand(plan, env, host = {}) {
     await closeAll();
     const count = runs.reduce((sum, run) => sum + run.owners.count(), 0);
     say(printer.line({ ts: new Date().toISOString(), event: 'session_end', message: `${count} ${count === 1 ? 'port' : 'ports'} closed` }, shape));
-    return 0;
+    return failed ? 1 : 0;
   } finally {
     clearTimeout(healthTimer);
     table?.close();

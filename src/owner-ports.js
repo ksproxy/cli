@@ -95,6 +95,19 @@ export const portAnswers = (port) => new Promise((resolve) => {
   socket.once('close', () => resolve(answered));
 });
 
+// Whether a bind of 127.0.0.1 at port fails because something holds it: a promise of true or false. The bind is
+// closed again at once. It makes no connection, so a program that holds the port, such as a start or a ksproxy
+// portforward, is not reached. Any other error gives false: the listen says it.
+export const portHeld = (port) => new Promise((resolve) => {
+  const server = net.createServer();
+  server.once('error', (err) => resolve(err.code === 'EADDRINUSE'));
+  server.listen({ port, host: '127.0.0.1', exclusive: true }, () => server.close(() => resolve(false)));
+});
+
+// Whether port is in use at 127.0.0.1: held, as portHeld finds, else answering a connection (portAnswers), as a
+// program on 0.0.0.0 does on macOS. Only a port whose bind works is tried with a connection.
+export const portBusy = async (port) => await portHeld(port) || portAnswers(port);
+
 // The listener of one port: 127.0.0.1 only, at port. Each accepted connection is joined to connect(), while fewer
 // than max are open; any other, and one whose connect throws, is closed at once. Each one that ends is told to
 // ended({ ms, bytesIn, bytesOut }, reason), reason the fixed text of a stream that failed (toldReason of its
@@ -102,9 +115,10 @@ export const portAnswers = (port) => new Promise((resolve) => {
 // closed at once; an address that this machine does not have is passed over. Gives a promise of { close }, rejected
 // when the port, or the port of a guard that the machine has, cannot be opened (nothing stays open then); close ends
 // the port, the guards and every connection, and is fulfilled once they are all gone. Before the listen, a connection
-// to 127.0.0.1 at port is tried: when something answers, the port is taken, rejected as EADDRINUSE.
+// to 127.0.0.1 at port is tried, unless a bind there finds it held (portBusy): either way the port is taken, rejected
+// as EADDRINUSE.
 export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
-  if (await portAnswers(port)) {
+  if (await portBusy(port)) {
     throw Object.assign(new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`), { code: 'EADDRINUSE' });
   }
   const live = new Set();
@@ -266,6 +280,8 @@ export function ownerPorts(forwards, {
       } = one.forward;
       line('target_opening', name, description === '' ? undefined : description);
       const blocked = await taken(localPort);
+      // A stop that came while taken was asked: nothing more is said of this port.
+      if (stopped() || shut) return;
       if (blocked !== null) {
         said(one, blocked);
         continue;
@@ -315,6 +331,7 @@ export function ownerPorts(forwards, {
     if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     const { route, localPort } = one.forward;
     const blocked = await taken(localPort, true);
+    if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     if (blocked !== null) return said(one, blocked);
     const first = await masters.openAgain(route.host, route, signal);
     return said(one, await openOne(one, first, () => signal.aborted));

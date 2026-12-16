@@ -6069,7 +6069,7 @@ flowchart TD
     P3 -->|"status 200"| P4["up"]
     P3 -->|"status 401 or 403"| P5["auth"]
     P3 -->|"other status, timeout or error"| P6["fail"]
-    Q1["portListening of port, timeout 500 ms"] --> Q2{"TCP connect to 127.0.0.1 works in time?"}
+    Q1["portListening of port, timeout 500 ms"] --> Q2{"TCP connect to 127.0.0.1 works in time, from a port of its own other than port?<br/>One from port itself met itself, as loopback can do at a port of the ephemeral range"}
     Q2 -->|"yes"| Q3["true"]
     Q2 -->|"no, error or timeout"| Q4["false"]
 ```
@@ -8692,13 +8692,13 @@ flowchart TD
 
 The ports for the owner. A port forward with a `localPort` gets a listener on `127.0.0.1` at that port while `ksproxy start` runs, so that a browser or a database program of the owner reaches the service. It has no gate: no rule, no review and no record of what is sent. Any program on this machine can use the port, an agent with a shell too. It is no kind and no target: no record, no tool, no AGENT.md and no `list_targets` names it. Only `session.json` lists it, as `forwards`, by its name, its description and its state, for `ksproxy reconnect`. The route is the one of the entry, kept as `portforward:NAME` by `src/inventory.js`, through a new server, an ssh target or a cluster. No line of a port names the host, the address or the route of its entry: a reason that the route gives goes through `hideRoute` of `src/portforward.js`.
 
-`OWNER_LABEL` is the kind column of its lines, `fwd` (`PORT_KIND` of `src/audit.js`). `OWNER_JUMP_CONNECTIONS`, 2, is the most connections at once of a port whose route has ssh jumps; any other port takes `MAX_LISTENER_CONNECTIONS`, 16, of `src/kinds/engines/tunnel.js`. `ownerWarning` is the text of the WARN of an open port, with its number, and `sharedWarning` the text of the WARN that a target gets while the entry it uses has a `localPort`. `routeGone` is the DOWN text of a port whose route through ssh does not answer: `its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. `ownerForwards` gives the entries that have a `localPort`, in the order of the section, each `{ name, description, localPort, route }` with its frozen route, and `withoutLocalPort` the refusal of the first of some names that is no port of the owner, when it is an entry without `localPort`, for `--portforward` in `chooseTargets` of `src/start.js`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. When that first name is not in the section at all, it gives null, and the refusal of an unknown name follows, so the first wrong name is the one said. `listenOwner` opens one port and `ownerPorts` runs all the ports of one start. The inner names are `BACK`, the UP text, `failedText`, the text of the WARN of a connection that failed, `toldReason`, the reason that it names: a fixed text of `REASONS` of a pod stream as it is, any other text, such as the error of an ssh that may name a host, as `SSH_FAILED`, `the stream through ssh failed`, from the set `FIXED`, and `STOPPED`, the reason of a port that a stop cut short. `OWNER_FAILED_MS`, 60 s, is the time in which the same reason of the same port is not said again. `GUARDS` holds `::1`: `listenOwner` holds the same port there too and closes every connection to it at once, so that no other program can listen at `localhost` on IPv6 and get what a browser sends there, which may try `::1` first. `ABSENT` holds the errors of an address that the machine does not have (`EAFNOSUPPORT`, `EADDRNOTAVAIL`): such a guard is passed over. `bound` listens with one server at a host and port, exclusive, and `shutOf` closes one server. `portAnswers` tries a connection to `127.0.0.1` at a port, for at most `PROBE_MS`, 2 s: on macOS a program that listens on `0.0.0.0` answers there while a bind of `127.0.0.1` at its port works, so only a connection tells that the port is taken. A connection whose own port is that port met itself, which loopback can do when nothing listens at a port of the ephemeral range: that is no answer.
+`OWNER_LABEL` is the kind column of its lines, `fwd` (`PORT_KIND` of `src/audit.js`). `OWNER_JUMP_CONNECTIONS`, 2, is the most connections at once of a port whose route has ssh jumps; any other port takes `MAX_LISTENER_CONNECTIONS`, 16, of `src/kinds/engines/tunnel.js`. `ownerWarning` is the text of the WARN of an open port, with its number, and `sharedWarning` the text of the WARN that a target gets while the entry it uses has a `localPort`. `routeGone` is the DOWN text of a port whose route through ssh does not answer: `its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. `ownerForwards` gives the entries that have a `localPort`, in the order of the section, each `{ name, description, localPort, route }` with its frozen route, and `withoutLocalPort` the refusal of the first of some names that is no port of the owner, when it is an entry without `localPort`, for `--portforward` in `chooseTargets` of `src/start.js`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. When that first name is not in the section at all, it gives null, and the refusal of an unknown name follows, so the first wrong name is the one said. `listenOwner` opens one port and `ownerPorts` runs all the ports of one start. The inner names are `BACK`, the UP text, `failedText`, the text of the WARN of a connection that failed, `toldReason`, the reason that it names: a fixed text of `REASONS` of a pod stream as it is, any other text, such as the error of an ssh that may name a host, as `SSH_FAILED`, `the stream through ssh failed`, from the set `FIXED`, and `STOPPED`, the reason of a port that a stop cut short. `OWNER_FAILED_MS`, 60 s, is the time in which the same reason of the same port is not said again. `GUARDS` holds `::1`: `listenOwner` holds the same port there too and closes every connection to it at once, so that no other program can listen at `localhost` on IPv6 and get what a browser sends there, which may try `::1` first. `ABSENT` holds the errors of an address that the machine does not have (`EAFNOSUPPORT`, `EADDRNOTAVAIL`): such a guard is passed over. `bound` listens with one server at a host and port, exclusive, and `shutOf` closes one server. `portAnswers` tries a connection to `127.0.0.1` at a port, for at most `PROBE_MS`, 2 s: on macOS a program that listens on `0.0.0.0` answers there while a bind of `127.0.0.1` at its port works, so only a connection tells that the port is taken. A connection whose own port is that port met itself, which loopback can do when nothing listens at a port of the ephemeral range: that is no answer. `portHeld` binds `127.0.0.1` at a port for a moment and closes it again: true when the bind fails with `EADDRINUSE`, false for any other error, which the listen then says. It makes no connection, so a program that holds the port, such as a `start` or a `ksproxy portforward`, is not reached. `portBusy` is `portHeld`, else `portAnswers`: only a port whose bind works is tried with a connection. `listenOwner` checks its port with `portBusy`.
 
 ### listenOwner
 
 ```mermaid
 flowchart TD
-    L1["listenOwner of port, max, connect, ended and guards"] --> L0{"answers: something answers a connection to 127.0.0.1 at port?"}
+    L1["listenOwner of port, max, connect, ended and guards"] --> L0{"portBusy: a bind of 127.0.0.1 at port finds it held,<br/>or, when the bind works, something answers a connection there?"}
     L0 -->|"yes"| L4
     L0 -->|"no"| L2["bound: a net server with allowHalfOpen on 127.0.0.1 only, at port, exclusive"]
     L2 --> L3{"the port and the port of each guard the machine has could be opened?"}
@@ -8724,7 +8724,7 @@ flowchart TD
     O1["openAll of stopped"] --> O2{"stopped, or closeAll was called?"}
     O2 -->|"yes"| O3["no more ports are opened"]
     O2 -->|"no"| O4["next port: the OPENING entry, with its description when it has one, for the log file"]
-    O4 --> T1{"taken of its localPort gives a text?"}
+    O4 --> T1{"taken of its localPort, awaited, gives a text? A stop that came meanwhile ends openAll at once, and nothing more is said"}
     T1 -->|"yes"| T2["said: fwd NAME SKIPPED: port N is also used by WHERE, give each project its own port,<br/>or cannot read FILE to check its ports. Nothing of the route is opened"]
     T1 -->|"no"| N1{"openMayAsk: a route that may ask on the terminal, a first server or a cluster that opens its own tunnel?"}
     N1 -->|"yes"| N2["now of the notice, awaited: the OPENING line on the screen before the route opens"]
@@ -8765,7 +8765,7 @@ flowchart TD
     R2 -->|"no"| R4["again: fwd NAME REOPEN, then closeOne: the port is closed, its connections with it"]
     R4 --> R5{"a stop was asked?"}
     R5 -->|"yes"| R6["SKIPPED stopped"]
-    R5 -->|"no"| R5a{"taken of its localPort, with again, gives a text?"}
+    R5 -->|"no"| R5a{"taken of its localPort, with again, awaited, gives a text? A stop that came meanwhile gives SKIPPED stopped"}
     R5a -->|"yes"| R5b["said: SKIPPED with that text, the route is not opened again"]
     R5a -->|"no"| R7["masters.openAgain of the route, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
     R7 --> R8["for the command: the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
@@ -9012,7 +9012,7 @@ flowchart TD
 
 ### projectRun
 
-`projectRun` opens nothing yet. It makes the run of one project: its temporary state folder, its routes, its masters and its ports. Each cluster is open for the port forwards only, as a kubernetes target that `start` did not pick: its proxy opens its ssh tunnel itself and checks the version. A port that another project names, and one that something answers on already, such as the same port in a running `start` of the project, is `SKIPPED` before its route opens. `selectionOf` is a selection of `start` with these ports alone. The access log of the project gets one entry when a port first opens and one for each such port when the run closes; a log that cannot be written stops nothing.
+`projectRun` opens nothing yet. It makes the run of one project: its temporary state folder, its routes, its masters and its ports. Each cluster is open for the port forwards only, as a kubernetes target that `start` did not pick: its proxy opens its ssh tunnel itself and checks the version. A port that another project names, and one that is in use already (`portBusy` of `src/owner-ports.js`), such as the same port in a running `start` of the project, is `SKIPPED` before its route opens. That check makes no connection to a port that a bind finds held, so a running `start` is not reached. `selectionOf` is a selection of `start` with these ports alone. The access log of the project gets one entry when a port first opens and one for each such port when the run closes; a log that cannot be written stops nothing.
 
 ```mermaid
 flowchart TD
@@ -9022,7 +9022,7 @@ flowchart TD
     R4 --> R5["routesOf of the inventory and selectionOf of the ports"]
     R5 --> R6["routeMasters of sharedMasters of openEnv and clusterForwards, the stop signal:<br/>each cluster open and own, its problem portTaken of its tunnel.localPort"]
     R6 --> R7["ownerPorts of the ports, with masters, lifecycle, a record that does nothing, opening, signal, taken, moved and gone"]
-    R7 --> R8["taken of a port: portTaken of the ports read, else portInUse when portAnswers says that something answers on it, else null"]
+    R7 --> R8["taken of a port: portTaken of the ports read, else portInUse when portBusy finds it in use, else null"]
     R7 --> R9["moved: movedWarning of the inventory and the route, for every kubernetes target of the file;<br/>gone: PORT_GONE"]
     R7 --> R10["lifecycle: the first target_up of a port appends PORT_OPEN_EVENT to the access log of the project;<br/>every line but target_opening is shown"]
     C1["close of the run: once, the same promise when asked again"] --> C2["closeAll of the ports, then closeAll of the masters"]
@@ -9044,19 +9044,19 @@ flowchart TD
     M6 -->|"no port, or cancelled"| M9["ERROR: the label and NONE_HERE without a port for yourself, else nothing selected, 1"]
     M6 -->|"ports"| M10{"any project with ports, once all are asked?"}
     M10 -->|"no"| M11["ERROR: NOTHING_ANYWHERE, 1"]
-    M10 -->|"yes"| M12["handlers: SIGINT, SIGTERM, SIGHUP and an error of stdout or stderr ask the stop with a reason"]
-    M12 --> M13["reapDoctorFolders of env and the pid: what a killed run left, each line printed"]
+    M10 -->|"yes"| M12["handlers: SIGINT, SIGTERM, SIGHUP, an error of stdout or stderr, and onFatal ask the stop with a reason"]
+    M12 --> M13["reapDoctorFolders of env without everyCredential, and the pid: what a killed run left, each line printed"]
     M13 --> M14["the table, then projectRun and checkRouteSockets of each project: an error is the label and its text, 1"]
     M14 --> M15["the header, then openAll of each project in turn, until a stop is asked"]
     M15 --> M16{"a stop was asked?"}
     M16 -->|"no"| M17["finish of the table for every project at once; no port open: NOTHING_OPENED, 1"]
     M17 --> M18["LEAVE_RUNNING on stdout, then health rounds every healthEvery of env, one after another, until the stop"]
     M16 -->|"yes"| M19
-    M18 --> M19["session CLOSING and the reason, close of every run, session CLOSED and N ports closed, 0"]
+    M18 --> M19["session CLOSING and the reason, close of every run, session CLOSED and N ports closed,<br/>0, or 1 after an error that nothing caught"]
     M19 --> M20["finally: the timer stopped, the table closed, every run closed, the handlers taken off"]
 ```
 
-A write that throws marks its stream as closed and asks the stop with the reason `output closed`, as an `error` event of the stream does. The other reasons are `Ctrl-C`, `terminated` and `terminal closed`. The lines of the end, `session_closing` and `session_end`, belong to the whole run: their name column says `session`, also with several projects. There is no reconnect: a port whose route does not answer is `DOWN` with `PORT_GONE`, and `UP its route answers again` when the health round finds it again, as in `start`.
+A write that throws marks its stream as closed and asks the stop with the reason `output closed`, as an `error` event of the stream does. The other reasons are `Ctrl-C`, `terminated` and `terminal closed`. `onFatal`, the handler of `uncaughtException` and `unhandledRejection`, asks the stop with `error: MESSAGE`, as `ksproxy doctor` does, and the run then ends with 1: every port and route is closed all the same. What a killed run left is closed with the environment without the credential variables of every valid inventory file. The lines of the end, `session_closing` and `session_end`, belong to the whole run: their name column says `session`, also with several projects. There is no reconnect: a port whose route does not answer is `DOWN` with `PORT_GONE`, and `UP its route answers again` when the health round finds it again, as in `start`.
 
 | Text | Where |
 | --- | --- |
@@ -9071,7 +9071,7 @@ A write that throws marks its stream as closed and asks the stop with the reason
 | `no project has anything to open` | `NOTHING_ANYWHERE`, exit 1 |
 | `nothing could be opened` | `NOTHING_OPENED`: no port is open once all are tried, exit 1 |
 | `Leave this running. Ctrl-C closes every port.` | `LEAVE_RUNNING`, on stdout |
-| `SKIPPED port PORT could not be opened: EADDRINUSE` | `portInUse`: something answers on the port already |
+| `SKIPPED port PORT could not be opened: EADDRINUSE` | `portInUse`: something holds the port already, or answers on it |
 | `DOWN its route does not answer: if it stays down, end with Ctrl-C and run ksproxy portforward again` | `PORT_GONE`, the DOWN text of every port |
 
 ## src/reconnect-cli.js

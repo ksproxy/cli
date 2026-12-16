@@ -1120,7 +1120,9 @@ export function portListening(port, timeoutMs = 500, connect = net.connect) {
       resolve(value);
     };
     socket.setTimeout(timeoutMs, () => done(false));
-    socket.once('connect', () => done(true));
+    // A connection whose own port is port met itself, which loopback can do at a port of the ephemeral range when
+    // nothing listens there: that is no answer.
+    socket.once('connect', () => done(socket.localPort !== port));
     socket.once('error', () => done(false));
   });
 }

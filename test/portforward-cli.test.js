@@ -281,6 +281,8 @@ test('beside a running start of the same project: a port that the start holds is
     assert.ok(taken.proc.stderr.text.endsWith(`${NOTHING_OPENED}\n`), taken.proc.stderr.text);
     assert.equal(taken.proc.stdout.text, '');
     assert.equal(fs.readFileSync(sessionFile, 'utf8'), before);
+    // The check of a port that the start holds made no connection through it: the start logged none.
+    assert.deepEqual(entries(w).filter((e) => e.event === 'forward_connection'), []);
     assert.equal(await ping(w.ports[1]), 'PONG\n', 'the port of the start still answers');
   } finally {
     assert.equal(await stopWith(start), 0);
@@ -350,6 +352,14 @@ import(${JSON.stringify(command)}).then(({ portforwardCommand }) => {
 
 test('what a killed run left, its proxy and its ssh connection, the next run cleans up, and then opens the same port', async () => {
   const w = await world({ forwards: reportsOnly });
+  // A credential that the inventory names: no ssh gets it, not the one that closes what the killed run left either.
+  w.raw.redis = [{
+    name: 'cache', host: '192.0.2.31', port: 6379, passwordEnv: 'PFC_CACHE_PASSWORD', allow: ['PING'],
+  }];
+  fs.writeFileSync(w.file, JSON.stringify(w.raw));
+  w.env.PFC_CACHE_PASSWORD = 'pw-K1LLED-run-unmistakable';
+  const envLog = path.join(w.base, 'ssh-env.log');
+  w.env[key('FAKE', 'SSH', 'ENV', 'LOG')] = envLog;
   const killed = ownProcess(w);
   const exited = new Promise((resolve) => { killed.child.once('exit', (code, signal) => resolve(signal)); });
   await waitFor(() => killed.out.includes(LEAVE_RUNNING), 20000, 'the ports of the other process to be open');
@@ -371,6 +381,22 @@ test('what a killed run left, its proxy and its ssh connection, the next run cle
   assert.deepEqual(folders(w), []);
   // Its open is in the log, with no close; the next run has both.
   assert.deepEqual(portEntries(w), [`${PORT_OPEN_EVENT} reports`, `${PORT_OPEN_EVENT} reports`, `${PORT_CLOSE_EVENT} reports`]);
+  const calls = fs.readFileSync(envLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.ok(calls.some(({ argv }) => argv.includes('-O') && argv.includes('exit')), 'an ssh -O exit ran');
+  assert.deepEqual(calls.filter(({ env }) => 'PFC_CACHE_PASSWORD' in env).map(({ argv }) => argv), []);
+});
+
+test('an error that nothing caught ends the run as a stop does, with exit code 1, and leaves nothing', async () => {
+  const w = await world({ forwards: reportsOnly });
+  const run = portforward(w, ['--all']);
+  await opened(run);
+  run.proc.emit('uncaughtException', new Error('boom'));
+  run.proc.emit('unhandledRejection', 'later');
+  assert.equal(await run.done, 1);
+  assert.match(run.proc.stderr.text, / -- +session +CLOSING +error: boom\n.* -- +session +CLOSED +1 port closed\n$/);
+  assert.deepEqual(folders(w), []);
+  assert.deepEqual(portEntries(w), [`${PORT_OPEN_EVENT} reports`, `${PORT_CLOSE_EVENT} reports`]);
+  for (const name of ['uncaughtException', 'unhandledRejection', 'SIGINT']) assert.equal(run.proc.listenerCount(name), 0, name);
 });
 
 test('Ctrl-C while a route opens: it ends at once with 0, says CLOSING, opens no other project, and leaves nothing', async () => {
