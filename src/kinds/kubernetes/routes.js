@@ -101,12 +101,12 @@ export function clusterForwards({
   };
 
   // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,
-  // what it started is closed and nothing is kept.
-  const opened = async (name, proxy, found, signal) => {
+  // what it started is closed and nothing is kept. again: a reconnect, at which the ssh of its own tunnel cannot ask.
+  const opened = async (name, proxy, found, signal, again = false) => {
     const stopped = stopOf(signal);
     const own = found.own === true;
     const r = await io.open(found.target, places(name), {
-      sessionDir, ownTunnel: ownTunnel || own, version: own, startMs, signal: stopped,
+      sessionDir, ownTunnel: ownTunnel || own, version: own, startMs, signal: stopped, again,
     }, env);
     proxy.round += 1;
     if (!r.ok) return stopped.aborted ? CLOSED : { ok: false, error: `the forwards of ${name}: ${r.error}` };
@@ -186,7 +186,7 @@ export function clusterForwards({
         }
         await ended(proxy);
         if (shut || signal?.aborted) return CLOSED;
-        return opened(name, proxy, found, signal);
+        return opened(name, proxy, found, signal, true);
       }), name, proxy, route);
     },
     async closeCluster(name) {
@@ -222,6 +222,12 @@ export function clusterForwards({
     goneText(name, named) {
       return cluster(name).own === true ? ownClusterDown(named) : clusterDown(name);
     },
+    // Whether an open of the proxy of name may start the ssh of a tunnel that asks its own question on the terminal:
+    // a cluster with a tunnel whose proxy opens it (own, or ownTunnel).
+    asks(name) {
+      const found = cluster(name);
+      return (ownTunnel || found.own === true) && Boolean(found.target.tunnel);
+    },
     async closeAll() {
       shut = true;
       stop.abort();
@@ -247,6 +253,9 @@ export function routeMasters(masters, clusters) {
     // The DOWN text of the line named whose route goes to host, for a cluster; null for an ssh connection, whose text
     // is the caller's.
     goneText: (host, named) => (isCluster(host) ? clusters.goneText(nameOf(host), named) : null),
+    // Whether the open of a route to host may start the ssh of a tunnel of a cluster that asks on the terminal
+    // (clusters.asks); a first server is said by routeAsks.
+    asks: (host) => isCluster(host) && clusters.asks(nameOf(host)),
     connector: (route, to) => (isCluster(route.host) ? clusters.connector(route, to) : masters.connector(route, to)),
     runner: (route) => masters.runner(route),
     closeCluster: (name) => clusters.closeCluster(name),
@@ -275,6 +284,10 @@ export function placesThrough(routes, name) {
 // Whether the open of a route may start an ssh that can ask its own question on the terminal: every route but one through
 // a cluster, which its own target opened before.
 export const routeAsks = (route) => !isCluster(route.host);
+
+// routeAsks, or a route through a cluster whose proxy opens its ssh tunnel itself (masters.asks of routeMasters): the
+// OPENING line of what opens it is shown at once, before that ssh starts.
+export const openMayAsk = (route, masters) => routeAsks(route) || masters.asks?.(route.host) === true;
 
 // The warning of a target whose route goes through a cluster on which an agent may do more than read: a rule whose verb
 // is not one of READ_VERBS, a regex rule, allow "any", or a reviewer, as the plan asks (a reviewer of a cluster is

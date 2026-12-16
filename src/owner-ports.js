@@ -2,7 +2,7 @@ import net from 'node:net';
 import { PORT_KIND } from './audit.js';
 import { tunnelRoute } from './inventory.js';
 import { MAX_LISTENER_CONNECTIONS, join } from './kinds/engines/tunnel.js';
-import { routeAsks } from './kinds/kubernetes/routes.js';
+import { openMayAsk } from './kinds/kubernetes/routes.js';
 import { REASONS } from './kinds/engines/pod-stream.js';
 import { noticeOf } from './opening-line.js';
 import { FORWARD_KEY, forwardsOf, hideRoute } from './portforward.js';
@@ -160,9 +160,9 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 // selection; masters the routes (routeMasters); lifecycle prints and logs a line; record only logs an entry. listen is
 // listenOwner (a test gives another), now the clock of OWNER_FAILED_MS. changed() is called each time the state of a
 // port changes, right after its line, so that start writes session.json then. opening and signal, the stop signal of the
-// run, are those of noticeOf (src/opening-line.js), for the OPENING line on the screen. taken(port) gives why the port
-// may not open, as another project names it, or null. gone(name, route) is the DOWN text of a port whose route does
-// not answer: by default that of its cluster (masters.goneText), else routeGone.
+// run, are those of noticeOf (src/opening-line.js), for the OPENING line on the screen. taken(port, again) gives why the
+// port may not open, as another project names it, or null; again is true at a reconnect. gone(name, route) is the DOWN
+// text of a port whose route does not answer: by default that of its cluster (masters.goneText), else routeGone.
 //   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
 //     with the reason. The UP entry has the description of the port and, as its count, the address that the owner
 //     connects to: the last column of the table of start. The OPENING line comes to the screen at once for a route
@@ -267,7 +267,7 @@ export function ownerPorts(forwards, {
       const notice = noticeOf({ kind: OWNER_LABEL, name, description }, opening, stop);
       let reason;
       try {
-        if (routeAsks(route)) await notice.now();
+        if (openMayAsk(route, masters)) await notice.now();
         if (stop.aborted) return;
         notice.start();
         reason = await openOne(one, await masters.open(route.host, route), stopped);
@@ -308,7 +308,7 @@ export function ownerPorts(forwards, {
     changed();
     if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     const { route, localPort } = one.forward;
-    const blocked = taken(localPort);
+    const blocked = taken(localPort, true);
     if (blocked !== null) return said(one, blocked);
     const first = await masters.openAgain(route.host, route, signal);
     return said(one, await openOne(one, first, () => signal.aborted));

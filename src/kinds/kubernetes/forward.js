@@ -205,9 +205,10 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
 // /version through too, and that is the first answer, before the one of the first place: version is then the version
 // of the cluster, else null. Once signal is aborted (the stop of start), the start ends at once, with { ok: false, error
 // } and nothing left running. The pid file is written at once after the spawn, with the time of the spawn, and then with
-// the start time that ps gives, if it gives one.
+// the start time that ps gives, if it gives one. The ssh of an own tunnel gets signal too, so that a stop ends it at
+// once, and with again (a reconnect) it cannot ask a question, as openCluster opens the tunnel of a target then.
 export async function openForwardProxy(cluster, places, {
-  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, version: checked = false, signal = NEVER,
+  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, version: checked = false, signal = NEVER, again = false,
 }, env = process.env) {
   const logName = `fwd-${cluster.name}.log`;
   const handle = {
@@ -227,6 +228,8 @@ export async function openForwardProxy(cluster, places, {
         extra: ['-L', `127.0.0.1:${cluster.tunnel.localPort}:${cluster.tunnel.remote}`],
         identityFile: cluster.tunnel.identityFile,
         options: cluster.tunnel.options,
+        signal,
+        batch: again,
       }, env);
       if (!opened.ok) throw new Error(`ssh tunnel: ${opened.error}`);
       handle.tunnel = { host: cluster.tunnel.host, socket: tunnelSocket, pid: opened.pid };

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  ASK_REUSE_MS, clusterDown, clusterForwards, forwardsAgain, movedWarning, notOpen, ownClusterDown, placesThrough, routeMasters,
+  ASK_REUSE_MS, clusterDown, clusterForwards, forwardsAgain, movedWarning, notOpen, openMayAsk, ownClusterDown, placesThrough,
+  routeMasters,
 } from '../src/kinds/kubernetes/routes.js';
 import { clusterHost } from '../src/portforward.js';
 import { FORWARD_START_MS } from '../src/kinds/kubernetes/forward.js';
@@ -25,7 +26,7 @@ const TARGET = { name: 'k8s-dev', kubeconfig: '/k.yaml' };
 // A stand-in io: open gives what next gives (a handle by default), health what healthy says, stream a record. The
 // clock moves ASK_REUSE_MS at each reading unless clock is given, so that each check asks again.
 function world({
-  own = false, open = true, clock, places = [ROUTE],
+  own = false, open = true, clock, places = [ROUTE], tunnel, ownTunnel,
 } = {}) {
   let moving = 0;
   const log = [];
@@ -60,9 +61,13 @@ function world({
     env: { KSPROXY_STATE_DIR: '/st' },
     sessionDir: '/st/session',
     cluster: (name) => ({
-      target: { ...TARGET, name }, open: state.open, ...(state.own ? { own: true } : {}), ...(state.problem === undefined ? {} : { problem: state.problem }),
+      target: { ...TARGET, name, ...(tunnel === undefined ? {} : { tunnel }) },
+      open: state.open,
+      ...(state.own ? { own: true } : {}),
+      ...(state.problem === undefined ? {} : { problem: state.problem }),
     }),
     places: () => places,
+    ...(ownTunnel === undefined ? {} : { ownTunnel }),
     io,
     now: clock ?? (() => {
       moving += ASK_REUSE_MS;
@@ -94,9 +99,14 @@ test('a cluster that is open for the port forwards only: its proxy opens its tun
   assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: true, version: 'v1.31.2' });
   const [what, name, count, { signal, ...options }] = w.log[0];
   assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, {
-    sessionDir: '/st/session', ownTunnel: true, version: true, startMs: FORWARD_START_MS,
+    sessionDir: '/st/session', ownTunnel: true, version: true, startMs: FORWARD_START_MS, again: false,
   }]);
   assert.equal(signal.aborted, false);
+  // A reconnect that opens it again: again, so that the ssh of its tunnel cannot ask a question.
+  w.state.healthy = 'the cluster does not answer';
+  w.state.next = null;
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev', new AbortController().signal), { ok: true });
+  assert.equal(w.log.filter((entry) => entry[0] === 'open').at(-1)[3].again, true);
   // Its DOWN text names the line, whose reconnect opens the cluster again; that of a kubernetes target of the start names it.
   assert.equal(w.clusters.goneText('k8s-dev', 'cache-ui'), ownClusterDown('cache-ui'));
   assert.equal(ownClusterDown('cache-ui'), 'its cluster does not answer: if it stays down, run ksproxy reconnect cache-ui or ksproxy start again');
@@ -114,7 +124,7 @@ test('open: a cluster that is not open is said each time; then one proxy, its re
   assert.equal(w.log.length, 1);
   const [what, name, count, { signal, ...options }] = w.log[0];
   assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, {
-    sessionDir: '/st/session', ownTunnel: false, version: false, startMs: FORWARD_START_MS,
+    sessionDir: '/st/session', ownTunnel: false, version: false, startMs: FORWARD_START_MS, again: false,
   }]);
   assert.equal(signal.aborted, false);
   assert.equal(w.clusters.socketFor('k8s-dev'), path.join('/st', 's', 'kfw-k8s-dev'));
@@ -227,6 +237,21 @@ test('routeMasters gives the route to the open and the openAgain of a cluster', 
   m.open(clusterHost('k8s-dev'), WEB);
   m.openAgain(clusterHost('k8s-dev'), WEB, signal);
   assert.deepEqual(seen, [['open', 'k8s-dev', WEB], ['openAgain', 'k8s-dev', signal, WEB]]);
+});
+
+test('asks: only a cluster with a tunnel whose proxy opens it may start an ssh that asks; openMayAsk adds it to routeAsks', () => {
+  const tunnel = { host: 'bastion2.example.com', localPort: 16443, remote: '127.0.0.1:6443' };
+  assert.equal(world({ own: true, tunnel }).clusters.asks('k8s-dev'), true);
+  assert.equal(world({ own: true }).clusters.asks('k8s-dev'), false, 'no tunnel');
+  assert.equal(world({ tunnel }).clusters.asks('k8s-dev'), false, 'a target of the start opened its tunnel before');
+  assert.equal(world({ tunnel, ownTunnel: true }).clusters.asks('k8s-dev'), true, 'doctor opens every tunnel itself');
+  const m = routeMasters({}, world({ own: true, tunnel }).clusters);
+  assert.equal(m.asks(clusterHost('k8s-dev')), true);
+  assert.equal(m.asks('bastion1'), false, 'a first server is said by routeAsks');
+  assert.equal(openMayAsk({ host: 'bastion1' }, {}), true);
+  assert.equal(openMayAsk(ROUTE, {}), false, 'masters without asks');
+  assert.equal(openMayAsk(ROUTE, m), true);
+  assert.equal(openMayAsk(ROUTE, routeMasters({}, world({ tunnel }).clusters)), false);
 });
 
 test('connector: the address must be "to"; a stream needs a proxy that is open and well, else the cluster is down', async () => {

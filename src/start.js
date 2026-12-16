@@ -13,7 +13,7 @@ import {
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
-  clusterForwards, forwardsAgain, movedWarning, placesThrough, routeAsks, routeMasters,
+  clusterForwards, forwardsAgain, movedWarning, openMayAsk, placesThrough, routeAsks, routeMasters,
 } from './kinds/kubernetes/routes.js';
 import {
   FORWARD_KEY, clusterHost, forwardCluster, routeSaid,
@@ -842,8 +842,9 @@ export async function openTarget(kind, t, {
   line('target_opening', route === undefined ? connection : `${connection}, ${routeText(route.route)}`);
   const notice = noticeOf({ kind: kind.label, name: t.name, description: t.description }, opening, context.signal);
   // An open that may start an ssh that can ask its own question: the line at once, before that ssh starts. Nothing asks
-  // on a route through a cluster, which its own target opened before: its line comes late, as for any slow open.
-  if (route === undefined ? kind.sshMayAsk?.(t) === true : routeAsks(route.route)) await notice.now();
+  // on a route through a cluster that its own target opened before: its line comes late, as for any slow open. A
+  // cluster that is open for the port forwards only opens its tunnel with the first route through it (openMayAsk).
+  if (route === undefined ? kind.sshMayAsk?.(t) === true : openMayAsk(route.route, route.masters)) await notice.now();
   // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
   if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) {
     line('target_warn', NO_CERTIFICATE_WHY);
@@ -1639,7 +1640,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       lifecycle: (entry) => reconnectLine(entry),
       record,
       opening,
-      taken: (port) => portTaken(port, ports),
+      // At a reconnect the ports of the other files and live sessions are read again, as for a kubernetes target.
+      taken: (port, again) => portTaken(port, again === true ? usedPorts(env, otherInventories(env)) : ports),
       signal: signals.signal(),
       changed: () => {
         if (sessionLive) writeSessionFiles({ kinds: [] });

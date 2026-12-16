@@ -460,6 +460,15 @@ test('ownerPorts: the OPENING line on the screen comes before a route through ss
   slow.listen.during = () => until(() => slow.shown.length > 0, 'the late OPENING line');
   await slow.made.openAll(() => false);
   assert.deepEqual(slow.shown, [[row('cache-ui', 'the cache'), true]]);
+  // A cluster whose proxy opens its own ssh tunnel (masters.asks): that ssh may ask, so the line is there before it.
+  const own = screen(cache, 600000);
+  own.masters.asks = (host) => host === 'kubernetes:k8s-dev';
+  await own.made.openAll(() => false);
+  assert.deepEqual(own.shown, [[row('cache-ui', 'the cache'), false]]);
+  const notOwn = screen(cache, 600000);
+  notOwn.masters.asks = () => false;
+  await notOwn.made.openAll(() => false);
+  assert.deepEqual(notOwn.shown, []);
 
   // An open that throws: no line comes after it.
   const thrown = screen(cache, 1);
@@ -653,6 +662,33 @@ test('ownerPorts: each change of the state of a port is told to changed, as its 
   assert.deepEqual(raced.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'up' }]);
   await p.made.closeAll();
   await raced.made.closeAll();
+});
+
+test('ownerPorts: a port that another project names by the time of a reconnect is SKIPPED with that reason, and its route is not opened again', async () => {
+  const [admin] = ownerForwards(inventory);
+  let reason = null;
+  const asked = [];
+  const p = ports([admin], {}, {}, {
+    taken: (port, again) => {
+      asked.push([port, again]);
+      return port === 15433 ? reason : null;
+    },
+  });
+  await p.made.openAll(() => false);
+  assert.equal(p.made.opened('admin-ui'), true);
+  reason = 'port 15433 is also used by project ops; give each project its own port';
+  p.lines.length = 0;
+  assert.deepEqual(await p.made.reconnect('admin-ui', new AbortController().signal), result(`SKIPPED ${reason}`, 1));
+  assert.deepEqual(texts(p.lines), [
+    'fwd admin-ui target_reconnect the owner asked to connect this port again',
+    `fwd admin-ui target_skipped ${reason}`,
+  ]);
+  assert.equal(p.masters.calls.some((c) => c[0] === 'openAgain'), false);
+  assert.equal(p.made.opened('admin-ui'), false);
+  assert.equal(p.listen.closed, 1);
+  // The open asks once, the reconnect again: then the caller reads the ports of the other files anew.
+  assert.deepEqual(asked, [[15433, undefined], [15433, true]]);
+  await p.made.closeAll();
 });
 
 test('ownerPorts: a reconnect closes the port, opens its route again and the port; one at a time; a stop says stopped', async () => {

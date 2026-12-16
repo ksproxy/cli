@@ -176,6 +176,11 @@ test('ksproxy start --portforward with one entry of each of the four forms: each
 
 test('a new cluster: what a killed run left of it is closed by the next start; it goes and comes back with the reconnect of its port', async () => {
   const w = await world();
+  const sshLog = path.join(w.base, 'ssh.log');
+  w.env[key('FAKE', 'SSH', 'LOG')] = sshLog;
+  // The -M of the tunnel of the new cluster, each as whether it may ask a question.
+  const tunnelOpens = () => fs.readFileSync(sshLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    .filter((argv) => argv.includes('-M') && argv.includes('bastion2.example.com')).map((argv) => argv.includes('BatchMode=yes'));
   // A killed run left the proxy of the forwards of the new cluster.
   const left = await openForwardProxy({ name: 'reports', kubeconfig: w.reports }, [{ namespace: 'reports', service: 'reports' }], { sessionDir: w.base }, w.env);
   assert.equal(left.ok, true);
@@ -191,9 +196,11 @@ test('a new cluster: what a killed run left of it is closed by the next start; i
     await waitFor(() => down.test(run.proc.stderr.text), 10000, 'the DOWN line');
     const forwards = () => JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8')).forwards;
     assert.deepEqual(forwards(), [{ name: 'reports', description: 'the reports page', state: 'down' }]);
+    assert.deepEqual(tunnelOpens(), [false], 'the first open may ask, as start shows its line first');
     const again = await reconnect(w, 'reports');
     assert.equal(again.code, 0, again.err);
     assert.equal(again.out, `fwd reports UP on 127.0.0.1:${w.ports[3]}\n`);
+    assert.deepEqual(tunnelOpens(), [false, true], 'at a reconnect the ssh of its tunnel cannot ask');
     assert.equal(await ping(w.ports[3]), 'PONG\n');
     assert.deepEqual(forwards(), [{ name: 'reports', description: 'the reports page', state: 'up' }]);
     for (const part of HIDDEN) assert.ok(!run.proc.stderr.text.includes(part), part);
@@ -272,6 +279,51 @@ test('a port of a port forward that another project holds, and the tunnel port o
     assert.match(err, rowRe('fwd', 'SKIPPED', 'reports', `the reports page +the forwards of reports: port ${w.ports[5]} is also used by project ops; give each project its own port`));
     assert.match(err, rowRe('fwd', 'UP', 'cache-route', '.*'));
     assert.deepEqual(leftovers(w).filter((n) => n.includes('reports')), []);
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+});
+
+test('Ctrl-C while doctor opens a new cluster of a port forward: it gets no line, nothing more is checked, and nothing is left', async () => {
+  const w = await world({
+    forwards: (one, tunnel) => ({
+      kubernetes: [{
+        name: 'reports', kubeconfig: one.reports, tunnel, to: 'reports.reports.svc:8080', localPort: one.ports[3],
+      }],
+    }),
+  });
+  // A project with port forwards only: the -M of the tunnel of the new cluster is the only ssh that doctor starts.
+  fs.writeFileSync(w.file, JSON.stringify({ portforwards: w.raw.portforwards }));
+  const wait = path.join(w.base, 'master-wait');
+  fs.writeFileSync(wait, '');
+  w.env[key('FAKE', 'SSH', 'MASTER', 'WAIT')] = wait;
+  const pids = w.env[key('FAKE', 'SSH', 'PID', 'LOG')];
+  const proc = fakeProcess();
+  const done = main(['doctor'], w.env, { process: proc });
+  await waitFor(() => fs.existsSync(pids) && fs.readFileSync(pids, 'utf8').trim() !== '', 20000, 'the ssh of the tunnel to wait');
+  proc.emit('SIGINT');
+  fs.rmSync(wait);
+  assert.equal(await done, 1);
+  const out = proc.stdout.text;
+  assert.doesNotMatch(out, / fwd +reports /);
+  assert.match(out, /doctor +FAIL +stopped: Ctrl-C$/m);
+  assert.ok(out.endsWith('\n0 of 0 targets OK; 0 of 1 port forwards OK\n'), out);
+  for (const part of HIDDEN) assert.ok(!out.includes(part), part);
+  await noChildLeft(pids);
+});
+
+test('a reconnect of a port reads the ports of the other projects again: one that another file names since the start is SKIPPED', async () => {
+  const w = await world();
+  const run = launch(w, { portforward: ['orders'] });
+  await ready(run);
+  try {
+    assert.match(run.proc.stderr.text, rowRe('fwd', 'UP', 'orders', '.*'));
+    const projects = path.join(w.env[key('CONFIG', 'DIR')], 'projects');
+    fs.mkdirSync(projects, { recursive: true });
+    fs.writeFileSync(path.join(projects, 'ops.json'), JSON.stringify({ portforwards: { ssh: [{ localPort: w.ports[1] }] } }));
+    const again = await reconnect(w, 'orders');
+    assert.equal(again.code, 1, again.out);
+    assert.equal(again.out, `fwd orders SKIPPED port ${w.ports[1]} is also used by project ops; give each project its own port\n`);
   } finally {
     assert.equal(await stopWith(run), 0);
   }
