@@ -59,8 +59,10 @@ function loadFinding(words) {
 const SETTING = 'changing a global setting, a password, the transaction or the read-only setting is not allowed: no rule of this target names it';
 const UNSURE_HELD = 'SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here: no rule of this target writes out every word';
 
-// SET of a global setting, a password, the transaction, read-only or the time limit: SET and each such word.
-const settingFindings = (words) => withFirst(words, (word) => SETTING_WORDS.includes(plainName(word)))
+// SET of a global setting, a password, the transaction, read-only or the time limit: SET and each such word. A word
+// right after one @ names a user variable (@role, @config), which is no setting of the server; after @@ it is one.
+const settingFindings = (words) => words
+  .flatMap((word, i) => (SETTING_WORDS.includes(plainName(word)) && !(words[i - 1] === '@' && words[i - 2] !== '@') ? [[0, i]] : []))
   .map((at) => ({ at, reason: SETTING, short: 'server setting' }));
 
 // What the fixed lists find in the words, in their order (judgeFindings). SET STATEMENT ... FOR (heldStart): the
