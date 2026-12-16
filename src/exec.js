@@ -26,12 +26,13 @@ function lastBytes(size) {
 // process, standard output is collected, and the child stays in this process group, as a child in its own group cannot
 // read the terminal (and Ctrl-C reaches it with ksproxy); inherit and input are not used then. The result gains
 // stdoutBuffer, the bytes kept, in this mode. keepStdout: the result gains stdoutBuffer without terminal too, for a
-// credential command run without the terminal; nothing else changes with it.
+// credential command run without the terminal; nothing else changes with it. onSpawn(pid): called once, right after
+// the spawn, with the pid of the child; not when the spawn failed.
 // cutOff is true when the grace period after the exit ended with a stream still open (a child of the program still
 // writing): the streams were destroyed there, so they did not end on their own.
 export function run(file, args, {
   timeoutMs = 60000, maxBytes = 262144, env = process.env, inherit = false, cwd, graceMs = 500, signal, stopAtLimit = false,
-  tailBytes = 0, input, terminal = false, keepStdout = false,
+  tailBytes = 0, input, terminal = false, keepStdout = false, onSpawn,
 } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -89,6 +90,7 @@ export function run(file, args, {
       finish();
       return;
     }
+    if (onSpawn !== undefined && Number.isInteger(child.pid)) onSpawn(child.pid);
 
     const chunks = { stdout: [], stderr: [] };
     const kept = { stdout: 0, stderr: 0 };

@@ -172,6 +172,14 @@ test('questionText: every line cleaned and cut, the target first, (hidden) last'
   assert.equal(questionText('web1', ''), 'ssh of web1: (hidden) ');
 });
 
+test('questionText of a jump: the first line says the question comes from a jump on the way to the target', () => {
+  assert.equal(questionText('web1', Q_JUMP, { jump: true }), "ssh of a jump to web1: alice@jump1's password: (hidden) ");
+  const lines = questionText('web1', Q_HOST_KEY, { jump: true }).split('\n');
+  assert.equal(lines[0], "ssh of a jump to web1: The authenticity of host '[web1]:2222 ([192.0.2.10]:2222)' can't be established.");
+  assert.equal(questionText('we\u001bb1', 'x', { jump: true }), 'ssh of a jump to we\\u001bb1: x (hidden) ');
+  assert.equal(questionText('web1', Q_JUMP, { jump: false }), questionText('web1', Q_JUMP));
+});
+
 test('shellQuote and programText: the program of the plan, each path quoted for /bin/sh', () => {
   assert.equal(shellQuote("/a b/it's"), "'/a b/it'\\''s'");
   const text = programText('/opt/node/bin/node', '/x/src/ssh-askpass.js');
@@ -248,6 +256,29 @@ test('the environment of a login: the four variables, a token of its own, no SSH
   assert.ok(!JSON.stringify(one.env).includes(VALUE));
   assert.equal(one.signal.aborted, false);
   assert.deepEqual(one.result(), { asked: false, given: false, error: null });
+  // What openMaster needs besides: the name of the secret for its texts, and the program file for the trial.
+  assert.equal(one.name, NAME);
+  assert.equal(one.program, path.join(w.sessionDir, ASK_PROGRAM_NAME));
+  assert.equal(one.program, w.server.program);
+});
+
+test('given only once the value was handed to the helper: a write that fails after it was queued is no answer', TIMEOUT, async (t) => {
+  const w = await world(t);
+  for (let i = 0; i < 5; i += 1) {
+    const login = w.server.login({ target: 'web1', password: PASSWORD, other: null });
+    login.started(10);
+    // The question and at once the end of the client: the server reads the line, and its write then finds no reader.
+    await new Promise((resolve) => {
+      const conn = net.connect(login.env.KSPROXY_ASK_SOCKET, () => {
+        conn.write(line({ token: login.env.KSPROXY_ASK_TOKEN, pid: 10, prompt: Q_PASSWORD }), () => conn.destroy());
+      });
+      conn.on('error', () => {});
+      conn.on('close', resolve);
+    });
+    // The write was queued, as the server had not seen the close yet, and then failed (EPIPE): not given.
+    await until(() => login.signal.aborted, 'the end of the login');
+    assert.deepEqual(login.result(), { asked: true, given: false, error: HELPER_NO_ANSWER });
+  }
 });
 
 test('a login refuses a value that is empty or that ssh cannot take', TIMEOUT, async (t) => {
@@ -304,8 +335,10 @@ test('the question of a jump, another pid, is never given the value: it goes to 
   const login = w.server.login({
     target: 'web1',
     password: PASSWORD,
-    other: async (text, { stop, target }) => {
-      asked.push({ text, target, stop: stop instanceof AbortSignal });
+    other: async (text, { stop, target, jump }) => {
+      asked.push({
+        text, target, jump, stop: stop instanceof AbortSignal,
+      });
       return 'jump-secret';
     },
   });
@@ -316,7 +349,9 @@ test('the question of a jump, another pid, is never given the value: it goes to 
   const r = await runStandIn(stand.ssh, `"$INNER" -c '${ASKS}'; echo "outer $?"`, env, (pid) => login.started(pid));
   assert.equal(r.out, 'after 0\nouter 0\n');
   assert.equal(fs.readFileSync(w.out, 'utf8'), 'jump-secret\n');
-  assert.deepEqual(asked, [{ text: Q_JUMP, target: 'web1', stop: true }]);
+  assert.deepEqual(asked, [{
+    text: Q_JUMP, target: 'web1', jump: true, stop: true,
+  }]);
   assert.deepEqual(login.result(), { asked: false, given: false, error: null });
 });
 
@@ -654,6 +689,27 @@ test('terminalQuestion asks in the terminal, hidden, and gives what was typed', 
   await tick();
   f.input.emit('data', '\r');
   assert.equal(await empty, '');
+  // A question of a jump says so, so that it is not taken for one of the target.
+  const jump = other(Q_JUMP, { stop: new AbortController().signal, target: 'web1', jump: true });
+  await tick();
+  f.input.emit('data', 'jump-secret\r');
+  assert.equal(await jump, 'jump-secret');
+  assert.ok(f.output.text.endsWith(`${questionText('web1', Q_JUMP, { jump: true })}\n`), f.output.text);
+});
+
+test('the question of the started ssh is not a jump; one of another pid is, and so is one before started', TIMEOUT, async (t) => {
+  const w = await world(t);
+  const seen = [];
+  const login = w.server.login({
+    target: 'web1', password: PASSWORD, other: async (text, { jump }) => { seen.push(jump); return 'yes'; },
+  });
+  const socket = login.env.KSPROXY_ASK_SOCKET;
+  const token = login.env.KSPROXY_ASK_TOKEN;
+  assert.equal(await raw(socket, line({ token, pid: 10, prompt: Q_HOST_KEY })), answerLine('yes'));
+  login.started(10);
+  assert.equal(await raw(socket, line({ token, pid: 10, prompt: Q_HOST_KEY })), answerLine('yes'));
+  assert.equal(await raw(socket, line({ token, pid: 11, prompt: Q_HOST_KEY })), answerLine('yes'));
+  assert.deepEqual(seen, [true, false, true]);
 });
 
 test('terminalQuestion: cancelled, stopped or too long is no answer; no terminal says so', TIMEOUT, async () => {

@@ -66,6 +66,7 @@ How to read the diagrams:
 - [src/session-tools.js](#srcsession-toolsjs)
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
+- [src/kinds/ssh/login-texts.js](#srckindssshlogin-textsjs)
 - [src/ssh-askpass.js](#srcssh-askpassjs)
 - [src/kinds/engines/tunnel.js](#srckindsenginestunneljs)
 - [src/start.js](#srcstartjs)
@@ -3858,7 +3859,7 @@ flowchart TD
 
 ## src/exec.js
 
-Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Three options are used by the command engine: `signal`, an AbortSignal that kills the group at once, which `execTool` gives too, for the network listener and for `ksproxy mcp --all-projects`, `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`, and `input`, for a client that reads its statement on standard input: a string written whole to a pipe that is then ended. Without `input` standard input is /dev/null, and with `inherit` it is the terminal and `input` is not used. The write never holds up the call: the time limit, the output limit and the signal kill the group as before, and the write error that follows (`EPIPE`) is ignored, as it is when the child exits without reading all of its input; the result is then the exit code and output of the child. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. One is used only by `runSecretCommand`: `terminal`, for a credential command that may ask a question on the terminal. Its standard input and standard error are those of ksproxy, its standard output is collected, and it is not put in its own process group, because a child in its own group cannot read the terminal, and so Ctrl-C reaches it with ksproxy. `inherit` and `input` are not used then, it is stopped with a signal to the child alone, and the result gains `stdoutBuffer`, the bytes kept, as they are. One more is used only by `runSecretCommand` for a command run without the terminal: `keepStdout`, false by default, gives the result `stdoutBuffer` without `terminal` too; the child then runs as any other child without `terminal` (standard input /dev/null, standard error collected, its own process group), and nothing else changes. Without them `run` behaves as before.
+Runs one program without a shell, with a timeout, a process-group kill, a grace period and output caps (`run`), and builds the small environment it gets (`minimalEnv`). Three options are used by the command engine: `signal`, an AbortSignal that kills the group at once, which `execTool` gives too, for the network listener and for `ksproxy mcp --all-projects`, `stopAtLimit`, which kills the group as soon as a stream passes `maxBytes`, and `input`, for a client that reads its statement on standard input: a string written whole to a pipe that is then ended. Without `input` standard input is /dev/null, and with `inherit` it is the terminal and `input` is not used. The write never holds up the call: the time limit, the output limit and the signal kill the group as before, and the write error that follows (`EPIPE`) is ignored, as it is when the child exits without reading all of its input; the result is then the exit code and output of the child. One is used only by `execTool`: `tailBytes`, the last bytes of each stream that `run` keeps in a ring (`lastBytes`), whatever `maxBytes` kept, as `stdoutTail` and `stderrTail`; it is 0 by default, and the two fields are then null. `cutOff` is true when the grace period after the exit ended with a stream still open, a child of the program still writing: the streams were destroyed there and did not end on their own, so `execTool` and the brokered command kinds (through `runClient`) drop a path that this cut. One is used only by `runSecretCommand`: `terminal`, for a credential command that may ask a question on the terminal. Its standard input and standard error are those of ksproxy, its standard output is collected, and it is not put in its own process group, because a child in its own group cannot read the terminal, and so Ctrl-C reaches it with ksproxy. `inherit` and `input` are not used then, it is stopped with a signal to the child alone, and the result gains `stdoutBuffer`, the bytes kept, as they are. One more is used only by `runSecretCommand` for a command run without the terminal: `keepStdout`, false by default, gives the result `stdoutBuffer` without `terminal` too; the child then runs as any other child without `terminal` (standard input /dev/null, standard error collected, its own process group), and nothing else changes. `onSpawn(pid)`, used only by `openMaster` for a saved ssh password, is called once right after the spawn with the pid of the child, so the pid is known before the child can ask anything; not when the spawn failed. Without them `run` behaves as before.
 
 ### run
 
@@ -3868,7 +3869,7 @@ This diagram shows how the child is spawned, its output is collected and its inp
 
 ```mermaid
 flowchart TD
-    X1["run of file, args, timeoutMs default 60000, maxBytes default 262144 per stream, env, inherit, cwd, graceMs default 500,<br/>signal, stopAtLimit default false, tailBytes default 0, input, terminal default false, keepStdout default false"] --> T0{"terminal?"}
+    X1["run of file, args, timeoutMs default 60000, maxBytes default 262144 per stream, env, inherit, cwd, graceMs default 500,<br/>signal, stopAtLimit default false, tailBytes default 0, input, terminal default false, keepStdout default false, onSpawn"] --> T0{"terminal?"}
     T0 -->|"yes"| T1["spawn in this process group: stdin and stderr of ksproxy, stdout piped,<br/>inherit and input not used"]
     T0 -->|"no"| P0{"input is a string and not inherit?"}
     P0 -->|"yes: stdin is a pipe"| X2["spawn: its own process group and piped output,<br/>or the terminal when inherit"]
@@ -3877,7 +3878,7 @@ flowchart TD
     X2 --> X3{"spawn threw?"}
     X3 -->|"yes"| X4["spawnError is the message"]
     X4 --> Z1["continues in: run, finishing"]
-    X3 -->|"no"| X5{"inherit and not terminal?"}
+    X3 -->|"no: first onSpawn of the pid, when onSpawn is given and the child has a pid"| X5{"inherit and not terminal?"}
     X5 -->|"no"| X6["collect stdout with its cap, and stderr too unless terminal, count open streams, and a ring of tailBytes for each when tailBytes is over 0"]
     X7["start the timeout timer"]
     X6 --> S1{"a signal given?"}
@@ -8998,28 +8999,60 @@ The shared connection runs with `-f`, so it is not a child of ksproxy, and its s
 
 ### openMaster and checkMaster
 
+`openMaster` takes `askpass`, one login of `askpassServer` (`src/kinds/ssh/askpass.js`) made for this open, for a saved password; without it the words and the environment of the ssh are those of before, byte for byte. `openOnce` is the open itself; `openMaster` ends the login on every way out and adds `password: { asked, given }` of the login to the result, which the callers need to remember the value, to warn that it was not needed and not to send it twice to one server. With `askpass`, `batch` is not used: `BatchMode=yes` would switch the password off, and the login of a reconnect, whose `other` is null, ends at every question but the password. `passwordEnd` gives the text of a failed ssh with a saved password.
+
 ```mermaid
 flowchart TD
-    O1["openMaster of socket, host, extra, identityFile and options, an empty list by default, and signal and batch, only at a reconnect"] --> O1a{"identityFile given?"}
+    W1["openMaster of socket, host, extra, identityFile and options, an empty list by default, signal and batch, only at a reconnect, and askpass"] --> W2{"askpass given?"}
+    W2 -->|"no"| W3["openOnce, its result as it is"]
+    W2 -->|"yes"| W4["openOnce"]
+    W4 --> W5["the result, with password: asked and given of the login"]
+    W5 --> W6["end of the login, on every way out: its token is worth nothing now, a question still open ends"]
+    O1["openOnce"] --> O1a{"identityFile given?"}
     O1a -->|"yes"| O1b{"identityProblem of the file: a reason?"}
     O1b -->|"yes"| X0["FAIL: that reason, and nothing runs"]
     O1b -->|"no"| O2
     O1a -->|"no"| O2["closeMaster first, without a pid, which clears an old socket"]
     O2 --> S1{"signal fired?"}
     S1 -->|"yes"| X4["FAIL: stopped, and no ssh runs"]
-    S1 -->|"no"| O3["run ssh with masterArgs and the identityFile, options and batch, the terminal inherited, 120 s timeout,<br/>and signal: when it fires, run kills that ssh at once. With batch the env is noQuestionEnv:<br/>SSH_ASKPASS /usr/bin/false and SSH_ASKPASS_REQUIRE force, so an ssh it starts for a ProxyJump<br/>cannot ask either, with OpenSSH 8.4 or later"]
+    S1 -->|"no"| T1{"askpass?"}
+    T1 -->|"no"| Z1["continues in: openOnce, the ssh"]
+    T1 -->|"yes"| T2["the trial: run the program file of the login without an argument, 10 s, with signal"]
+    T2 --> T3{"signal fired by now?"}
+    T3 -->|"yes"| X4
+    T3 -->|"no"| T4{"exit code 0?"}
+    T4 -->|"no"| T5["FAIL: the ssh helper cannot run in SESSION_FOLDER, the real path, and no ssh runs"]
+    T4 -->|"yes"| Z1
+```
+
+```mermaid
+flowchart TD
+    Y1["comes from: openOnce, before the ssh"] --> A1{"askpass?"}
+    A1 -->|"no"| A2["masterArgs with batch, env: noQuestionEnv with batch, else env; the stop: signal"]
+    A1 -->|"yes"| A3["masterArgs with password, batch not used; env: the login's env;<br/>the stop: signal or the login's signal; onSpawn: started of the login"]
+    A2 --> O3["run ssh with them, the terminal inherited, 120 s timeout: when the stop fires, run kills that ssh at once.<br/>noQuestionEnv: SSH_ASKPASS /usr/bin/false and SSH_ASKPASS_REQUIRE force, so an ssh it starts<br/>for a ProxyJump cannot ask either, with OpenSSH 8.4 or later"]
+    A3 --> O3
     O3 --> S2{"signal fired by now?"}
     S2 -->|"yes"| X5["stoppedOpen: a check gives the pid of a connection the ssh made, closeMaster with it. FAIL: stopped"]
-    S2 -->|"no"| O4{"spawn error?"}
+    S2 -->|"no"| L1{"askpass, and the login's signal fired?"}
+    L1 -->|"yes"| L2["the same clean-up. FAIL: the login's text, or stopped when the helper was closed, at the end of start"]
+    L1 -->|"no"| O4{"spawn error?"}
     O4 -->|"yes"| X1["FAIL: the spawn error"]
     O4 -->|"no"| O5{"exit code 0?"}
-    O5 -->|"no"| X2["FAIL: ssh exited with code N"]
+    O5 -->|"no"| X2["FAIL: without askpass ssh exited with code N, with it passwordEnd"]
     O5 -->|"yes"| O6["its own last check: run ssh with controlArgs check, 5 s timeout"]
     O6 --> S3{"signal fired by now?"}
     S3 -->|"yes"| X5
     S3 -->|"no"| O7{"exit code 0?"}
     O7 -->|"no"| X3["FAIL: the connection did not stay open"]
     O7 -->|"yes"| OK1["OK: ok, and pid: masterPid of the stderr of that check"]
+```
+
+```mermaid
+flowchart TD
+    P1["passwordEnd of the login and the result of run, the login without a text:<br/>a login with a text fired its signal, which openOnce looked at first"] --> P4{"killed by SIGKILL?"}
+    P4 -->|"yes"| P5["the ssh helper gave no answer: the program file ended the ssh that asked,<br/>as when the helper's connection was refused at the limit of connections"]
+    P4 -->|"no"| P6["endText: after it got NAME when the value was given, else ssh exited with code N"]
 ```
 
 ```mermaid
@@ -9141,15 +9174,21 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    M1["masterArgs of socket, host, extra, and identityFile and options, an empty list by default, and batch, false by default"] --> M2["-M -N -f"]
+    M1["masterArgs of socket, host, extra, and identityFile and options, an empty list by default, and batch and password, false by default"] --> M2["-M -N -f"]
     M2 --> MB{"batch, only at a reconnect?"}
     MB -->|"yes"| MC["-o BatchMode=yes, before every other setting, so no setting of options switches it off"]
-    MB -->|"no"| MD
-    MC --> MD["ControlPath=SOCKET, ControlPersist=no, ExitOnForwardFailure=yes"]
+    MB -->|"no"| MP
+    MC --> MP{"password, for a saved password?"}
+    MP -->|"yes"| MQ["-o BatchMode=no and -o NumberOfPasswordPrompts=1, before every other setting"]
+    MP -->|"no"| MD
+    MQ --> MD["ControlPath=SOCKET, ControlPersist=no, ExitOnForwardFailure=yes"]
     MD --> M3["-o and each setting of options, in the owner's order"]
     M3 --> M4{"identityFile given?"}
     M4 -->|"yes"| M5["-i and the path as one word, -o IdentitiesOnly=yes"]
-    M4 -->|"no"| M6
+    M4 -->|"no"| MR{"password?"}
+    MR -->|"yes"| MS["-o PreferredAuthentications=keyboard-interactive,password: no key of the agent before the password"]
+    MR -->|"no"| M6
+    MS --> M6
     M5 --> M6["ServerAliveInterval=30, ServerAliveCountMax=3, the extra args, the token --, the host:<br/>ssh keeps the first value of a setting, so a value of the owner wins over these"]
     C1["controlArgs of socket, op, host"] --> C2["-S SOCKET -O OP HOST"]
     N1["noQuestionEnv of env"] --> N2["a copy of env with SSH_ASKPASS /usr/bin/false and SSH_ASKPASS_REQUIRE force:<br/>every question of ssh goes to the program /usr/bin/false, by its full path so no search of PATH<br/>finds another one, which answers nothing. Read by OpenSSH 8.4 or later"]
@@ -9244,9 +9283,9 @@ flowchart TD
 
 ## src/kinds/ssh/askpass.js
 
-The side of `ksproxy start` for a saved ssh password (`passwordEnv`). `askpassServer` listens on the socket `ask-sock` of the socket folder (`askSocketPath`), mode `0600`, and writes the program file `ssh-askpass` (`ASK_PROGRAM_NAME`) in the session folder with its own mode `0700` (`writeProgram`; `writeFileAtomic` gives `0600`). Both folders are the caller's. `login` gives the parts of one ssh login: its `env` (the caller's, without `SSH_ASKPASS_PROMPT`, with `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`, `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`, 32 random bytes in hex), `started(pid)`, a `signal` that fires when the login must end, `result()` (`{ asked, given, error }`) and `end`. The value is refused before any ssh starts when it is empty (`NAME is not set`) or when `sshPasswordProblem` says so. It is only ever written to the helper's connection. A connection is one line in, at most `MAX_ASK_LINE_BYTES` (4096) within `requestTimeoutMs` (5000 ms), read by `requestOf`; at most `MAX_ASK_CONNECTIONS` (8) are open at once. A wrong token, a line too long, late or broken: the connection is closed and nothing is said. `close` ends every login that runs, then closes the socket, then removes the program file.
+The side of `ksproxy start` for a saved ssh password (`passwordEnv`). `askpassServer` listens on the socket `ask-sock` of the socket folder (`askSocketPath`), mode `0600`, and writes the program file `ssh-askpass` (`ASK_PROGRAM_NAME`) in the session folder with its own mode `0700` (`writeProgram`; `writeFileAtomic` gives `0600`). Both folders are the caller's. `login` gives the parts of one ssh login: its `env` (the caller's, without `SSH_ASKPASS_PROMPT`, with `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`, `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`, 32 random bytes in hex), `started(pid)`, a `signal` that fires when the login must end, `result()` (`{ asked, given, error }`) and `end`, and for `openMaster` the `name` of the secret and the `program` file. `given` is true only once the value was handed to the helper's connection: the callback of the write, not the write that was queued; a write that fails ends the login with `HELPER_NO_ANSWER`. The value is refused before any ssh starts when it is empty (`NAME is not set`) or when `sshPasswordProblem` says so. It is only ever written to the helper's connection. A connection is one line in, at most `MAX_ASK_LINE_BYTES` (4096) within `requestTimeoutMs` (5000 ms), read by `requestOf`; at most `MAX_ASK_CONNECTIONS` (8) are open at once. A wrong token, a line too long, late or broken: the connection is closed and nothing is said. `close` ends every login that runs, then closes the socket, then removes the program file.
 
-`decide` is the decision on one question; `PASSWORD_RE` is the form of a password question; `readable` accepts only `{ token, pid, prompt }`. `terminalQuestion` gives the `other` of a login of `start`: the question in the owner's terminal, hidden, through `terminal.exclusive` and `terminal.ask` with the login's stop, its text made by `questionText`. `programText` writes the program file, each path quoted by `shellQuote`. `endText` and `afterItGotText` are for `openMaster`, which knows the exit code.
+`decide` is the decision on one question; `PASSWORD_RE` is the form of a password question; `readable` accepts only `{ token, pid, prompt }`. `terminalQuestion` gives the `other` of a login of `start`: the question in the owner's terminal, hidden, through `terminal.exclusive` and `terminal.ask` with the login's stop, its text made by `questionText`. `other` also gets `jump`, true for a question of another ssh than the started one (the ssh of a jump), and the first line then says `ssh of a jump to TARGET:`, so the owner does not take it for a question of the target. `programText` writes the program file, each path quoted by `shellQuote`. The texts are in `src/kinds/ssh/login-texts.js` and exported here too; `endText` and `afterItGotText` are for `openMaster`, which knows the exit code.
 
 | Text | When |
 | --- | --- |
@@ -9269,17 +9308,17 @@ flowchart TD
     Q4 -->|"yes"| Q6{"decide: pid the started ssh, rule 2, and PASSWORD_RE matches, rule 3?"}
     Q6 -->|"yes"| Q7{"asked already in this login? rule 4"}
     Q7 -->|"yes"| Q8["the login ends: the server refused NAME"]
-    Q7 -->|"no"| Q9["asked: write the value, given when written, else HELPER_NO_ANSWER"]
+    Q7 -->|"no"| Q9["asked: write the value; given once the write was handed over, else HELPER_NO_ANSWER"]
     Q6 -->|"no, another question: host key, code, a jump"| Q10{"other null, a reconnect?"}
     Q10 -->|"yes"| Q11["the login ends: RECONNECT_CANNOT"]
-    Q10 -->|"no"| Q12["other of the text, the stop: the login ended or the connection closed"]
+    Q10 -->|"no"| Q12["other of the text, the stop: the login ended or the connection closed;<br/>jump: the pid is not the started ssh"]
     Q12 --> Q13{"the login ended meanwhile?"}
     Q13 -->|"yes"| Q3
     Q13 -->|"no"| Q14{"an error text, such as NO_TERMINAL?"}
     Q14 -->|"yes"| Q15["the login ends with that text"]
     Q14 -->|"no"| Q16{"one line that fits, and not empty at a question that PASSWORD_RE matches?"}
     Q16 -->|"no"| Q17["the login ends: NOT_ANSWERED, no empty password is sent"]
-    Q16 -->|"yes"| Q18["write the answer, else HELPER_NO_ANSWER"]
+    Q16 -->|"yes"| Q18["write the answer, else HELPER_NO_ANSWER, also when the write fails"]
 ```
 
 A login that ends keeps its first text, drops its token and fires its signal, so the caller kills that ssh. `end` and `close` end it without a text.
@@ -9308,15 +9347,30 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["other of the text, with stop and target"] --> T2{"terminal canAsk?"}
+    T1["other of the text, with stop, target and jump"] --> T2{"terminal canAsk?"}
     T2 -->|"no"| T3["the error NO_TERMINAL"]
-    T2 -->|"yes"| T4["exclusive, ask of questionText, with stop: nothing typed is shown"]
+    T2 -->|"yes"| T4["exclusive, ask of questionText with jump, with stop: nothing typed is shown"]
     T4 --> T5{"cancelled, stopped or too long?"}
     T5 -->|"yes"| T6["null: no answer"]
     T5 -->|"no"| T7["the text typed, also an empty one"]
-    X1["questionText of target and text"] --> X2["split into lines, drop empty lines at the end"]
+    X1["questionText of target, text and jump"] --> X2["split into lines, drop empty lines at the end"]
     X2 --> X3["each line: sanitizeForTerminal, cut at 200 characters"]
-    X3 --> X4["the first line: ssh of TARGET, the last line ends with (hidden)"]
+    X3 --> X5{"jump?"}
+    X5 -->|"no"| X4["the first line: ssh of TARGET, the last line ends with (hidden)"]
+    X5 -->|"yes"| X6["the first line: ssh of a jump to TARGET, the last line ends with (hidden)"]
+```
+
+## src/kinds/ssh/login-texts.js
+
+The texts of an ssh login with a saved password: `NOT_ANSWERED`, `CANNOT_SHOW`, `HELPER_NO_ANSWER`, `NO_TERMINAL`, `RECONNECT_CANNOT`, `refusedText`, `afterItGotText` and `endText`, as the table of `src/kinds/ssh/askpass.js` says. They are in a file of their own, which imports nothing, so that `src/kinds/ssh/master.js` can use them: `askpass.js` imports `src/audit.js`, which imports the kinds, and so `master.js`.
+
+```mermaid
+flowchart TD
+    E1["endText of the result of a login, the name of the secret and the exit code"] --> E2{"the login has a text?"}
+    E2 -->|"yes"| E3["that text"]
+    E2 -->|"no"| E4{"given?"}
+    E4 -->|"yes"| E5["afterItGotText: ssh exited with code N after it got NAME; if the server refused it, replace it"]
+    E4 -->|"no"| E6["ssh exited with code N"]
 ```
 
 ## src/ssh-askpass.js

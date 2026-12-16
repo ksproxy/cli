@@ -3,6 +3,7 @@ import path from 'node:path';
 import { SAFE_TOKEN, tokenizeSshCommand } from '../../allowlist.js';
 import { HOST_RE, InventoryError } from '../../checks.js';
 import { run } from '../../exec.js';
+import { HELPER_NO_ANSWER, endText } from './login-texts.js';
 import {
   ASK_SOCKET_NAME, CALL_SOCKET_NAME, CONTROL_SOCKET_NAME, REVIEW_SOCKET_NAME, expandHome, sshBin,
 } from '../../paths.js';
@@ -164,15 +165,23 @@ export function jumpPrefix(jumps) {
 // -i takes the path as one word; IdentitiesOnly=yes makes ssh offer only that key.
 // batch, only at a reconnect: -o BatchMode=yes comes before every other -o, so that no setting of options can switch
 // it off (ssh keeps the first value of a setting). Without it the words are as they always were.
-export function masterArgs(socket, host, extra = [], { identityFile, options = [], batch = false } = {}) {
+// password, for a saved password (the helper of src/kinds/ssh/askpass.js): -o BatchMode=no, as the owner's ssh config
+// may say yes, and -o NumberOfPasswordPrompts=1 come before every other -o; without an identityFile,
+// -o PreferredAuthentications=keyboard-interactive,password comes after the options and the key, so that no key of
+// the agent comes before the password and a value of the owner in options wins.
+export function masterArgs(socket, host, extra = [], {
+  identityFile, options = [], batch = false, password = false,
+} = {}) {
   return [
     '-M', '-N', '-f',
     ...(batch ? ['-o', 'BatchMode=yes'] : []),
+    ...(password ? ['-o', 'BatchMode=no', '-o', 'NumberOfPasswordPrompts=1'] : []),
     '-o', `ControlPath=${socket}`,
     '-o', 'ControlPersist=no',
     '-o', 'ExitOnForwardFailure=yes',
     ...options.flatMap((setting) => ['-o', setting]),
     ...(identityFile === undefined ? [] : ['-i', identityFile, '-o', 'IdentitiesOnly=yes']),
+    ...(password && identityFile === undefined ? ['-o', 'PreferredAuthentications=keyboard-interactive,password'] : []),
     '-o', 'ServerAliveInterval=30',
     '-o', 'ServerAliveCountMax=3',
     ...extra,
@@ -291,11 +300,55 @@ export function noQuestionEnv(env) {
 }
 
 // The end of an open that its signal stopped: the connection, if the ssh already made one, is closed by the pid that
-// a check gives, and the socket file is removed. Gives the stopped result.
-async function stoppedOpen(socket, host, env) {
+// a check gives, and the socket file is removed. Gives the failed result with error, stopped by default.
+async function stoppedOpen(socket, host, env, error = STOPPED) {
   const check = await run(sshBin(env), controlArgs(socket, 'check', host), { timeoutMs: 5000, env });
   await closeMaster({ socket, host, pid: masterPid(check.stderr) }, env);
-  return { ok: false, error: STOPPED };
+  return { ok: false, error };
+}
+
+// The text of an ssh with a saved password that failed by itself, while its login has no text (a login with a text has
+// fired its signal, which openOnce looks at first): a SIGKILL is the program file of the helper, which ends the ssh
+// that asked when the helper got no answer (its connection was refused, as at the limit of connections, or start was
+// gone); else endText: after it got NAME when the value was given, else the exit code. The time limit of run sends
+// SIGTERM first, at which ssh ends by itself.
+function passwordEnd(askpass, r) {
+  if (r.signal === 'SIGKILL') return HELPER_NO_ANSWER;
+  return endText(askpass.result(), askpass.name, r.exitCode);
+}
+
+// The open of openMaster, without the end of the login.
+async function openOnce({
+  socket, host, extra, identityFile, options, signal, batch, askpass,
+}, env) {
+  const problem = identityFile === undefined ? null : identityProblem(identityFile);
+  if (problem !== null) return { ok: false, error: problem };
+  await closeMaster({ socket, host }, env);
+  if (signal?.aborted) return { ok: false, error: STOPPED };
+  if (askpass !== undefined) {
+    // The trial: the program file without an argument ends with 0 at once when the helper can run.
+    const trial = await run(askpass.program, [], { timeoutMs: 10000, env: askpass.env, signal });
+    if (signal?.aborted) return { ok: false, error: STOPPED };
+    if (trial.exitCode !== 0) return { ok: false, error: `the ssh helper cannot run in ${path.dirname(askpass.program)}` };
+  }
+  const password = askpass !== undefined;
+  let sshEnv = batch ? noQuestionEnv(env) : env;
+  if (password) sshEnv = askpass.env;
+  const stops = password ? AbortSignal.any([askpass.signal, ...(signal === undefined ? [] : [signal])]) : signal;
+  const r = await run(sshBin(env), masterArgs(socket, host, extra, {
+    identityFile, options, batch: batch && !password, password,
+  }), {
+    inherit: true, timeoutMs: 120000, env: sshEnv, signal: stops, onSpawn: askpass?.started,
+  });
+  if (signal?.aborted) return stoppedOpen(socket, host, env);
+  // The login ended during the ssh: its own text, or stopped when the helper was closed (the end of start).
+  if (password && askpass.signal.aborted) return stoppedOpen(socket, host, env, askpass.result().error ?? STOPPED);
+  if (r.spawnError) return { ok: false, error: r.spawnError };
+  if (r.exitCode !== 0) return { ok: false, error: password ? passwordEnd(askpass, r) : `ssh exited with code ${r.exitCode}` };
+  const check = await run(sshBin(env), controlArgs(socket, 'check', host), { timeoutMs: 5000, env });
+  if (signal?.aborted) return stoppedOpen(socket, host, env);
+  if (check.exitCode !== 0) return { ok: false, error: 'the connection did not stay open' };
+  return { ok: true, pid: masterPid(check.stderr) };
 }
 
 // Gives { ok: true, pid }: pid comes from the stderr of the last -O check (masterPid), so that closeMaster can stop
@@ -305,23 +358,26 @@ async function stoppedOpen(socket, host, env) {
 // is closed again; the result is then { ok: false, error: 'stopped' }. Without signal nothing changes. batch, only
 // at a reconnect: the -M cannot ask a question (masterArgs with batch), and an ssh that it starts itself for a
 // ProxyJump of options, which gets no -o of it, gets noQuestionEnv, so it cannot ask either.
+// askpass, for a saved password: one login of askpassServer (src/kinds/ssh/askpass.js), made for this open with the
+// same env. First the trial of its program file: when it fails nothing runs, and the text names the session folder.
+// The ssh gets the login's env and the words of masterArgs with password; its pid goes to started at once; the login's
+// signal ends it as the caller's does; batch is not used (the login of a reconnect, whose other is null, ends at every
+// question but the password). The login's text comes before openMaster's own, but a stop by the caller stays stopped.
+// The login is ended on every way out, and the result gains password: { asked, given } of the login.
 export async function openMaster({
-  socket, host, extra = [], identityFile, options = [], signal, batch = false,
+  socket, host, extra = [], identityFile, options = [], signal, batch = false, askpass,
 }, env = process.env) {
-  const problem = identityFile === undefined ? null : identityProblem(identityFile);
-  if (problem !== null) return { ok: false, error: problem };
-  await closeMaster({ socket, host }, env);
-  if (signal?.aborted) return { ok: false, error: STOPPED };
-  const r = await run(sshBin(env), masterArgs(socket, host, extra, { identityFile, options, batch }), {
-    inherit: true, timeoutMs: 120000, env: batch ? noQuestionEnv(env) : env, signal,
-  });
-  if (signal?.aborted) return stoppedOpen(socket, host, env);
-  if (r.spawnError) return { ok: false, error: r.spawnError };
-  if (r.exitCode !== 0) return { ok: false, error: `ssh exited with code ${r.exitCode}` };
-  const check = await run(sshBin(env), controlArgs(socket, 'check', host), { timeoutMs: 5000, env });
-  if (signal?.aborted) return stoppedOpen(socket, host, env);
-  if (check.exitCode !== 0) return { ok: false, error: 'the connection did not stay open' };
-  return { ok: true, pid: masterPid(check.stderr) };
+  const open = {
+    socket, host, extra, identityFile, options, signal, batch, askpass,
+  };
+  if (askpass === undefined) return openOnce(open, env);
+  try {
+    const result = await openOnce(open, env);
+    const { asked, given } = askpass.result();
+    return { ...result, password: { asked, given } };
+  } finally {
+    askpass.end();
+  }
 }
 
 export async function closeStaleSockets(dir, env) {

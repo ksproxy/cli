@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { sanitizeForTerminal } from '../../audit.js';
 import { askSocketPath } from '../../paths.js';
 import { MAX_ASK_LINE_BYTES, fitsOneLine } from '../../ssh-askpass.js';
+import {
+  CANNOT_SHOW, HELPER_NO_ANSWER, NOT_ANSWERED, NO_TERMINAL, RECONNECT_CANNOT, refusedText,
+} from './login-texts.js';
 
 // The side of ksproxy start for a saved ssh password: the socket ask-sock in the socket folder, the program file
 // ssh-askpass in the session folder, one token per login, and the decision on each question that ssh asks the helper
@@ -18,24 +21,10 @@ export const PASSWORD_RE = /^(?:\([^()\s]+@[^()\s]+\) )?(?:\S+@\S+'s )?password(
 export const ASK_PROGRAM_NAME = 'ssh-askpass';
 export const MAX_ASK_CONNECTIONS = 8;
 
-// How a login ends. The texts with the name of the secret are made by refusedText and afterItGotText.
-export const NOT_ANSWERED = 'the question of ssh was not answered';
-export const CANNOT_SHOW = 'ssh asked a question that ksproxy cannot show';
-export const HELPER_NO_ANSWER = 'the ssh helper gave no answer';
-export const NO_TERMINAL = 'ssh asked a question, and ksproxy start has no terminal';
-export const RECONNECT_CANNOT = 'ssh asked a question that a reconnect cannot answer';
-
-export const refusedText = (name) => `the server refused ${name}`;
-
-// For openMaster: ssh failed after this login gave it the value.
-export const afterItGotText = (code, name) => `ssh exited with code ${code} after it got ${name}; if the server refused it, replace it`;
-
-// The text of a login whose ssh exited with code: the login's own error first, then the value it gave, then the code.
-export function endText(result, name, code) {
-  if (result.error !== null) return result.error;
-  if (result.given) return afterItGotText(code, name);
-  return `ssh exited with code ${code}`;
-}
+// How a login ends: the texts are in login-texts.js, so that master.js can use them too.
+export {
+  CANNOT_SHOW, HELPER_NO_ANSWER, NOT_ANSWERED, NO_TERMINAL, RECONNECT_CANNOT, afterItGotText, endText, refusedText,
+} from './login-texts.js';
 
 // Null when ssh can take the value whole as one answer, else the refusal; the value is never in it.
 export function sshPasswordProblem(name, value) {
@@ -55,15 +44,16 @@ export function decide({
 const MAX_SHOWN_CHARS = 200;
 
 // The question of ssh as the terminal shows it: line by line, each cleaned and cut, the first one naming the target,
-// the last one ending with (hidden).
-export function questionText(target, text) {
+// the last one ending with (hidden). jump: the question comes from another ssh than the started one, as the ssh of a
+// jump; the first line says so, as the server that asks is then not the target.
+export function questionText(target, text, { jump = false } = {}) {
   const lines = text.split(/\r\n|\r|\n/);
   while (lines.length > 1 && lines.at(-1) === '') lines.pop();
   const shown = lines.map((one) => {
     const clean = sanitizeForTerminal(one);
     return clean.length > MAX_SHOWN_CHARS ? `${clean.slice(0, MAX_SHOWN_CHARS)}...` : clean;
   });
-  shown[0] = `ssh of ${sanitizeForTerminal(target)}: ${shown[0]}`;
+  shown[0] = `ssh of ${jump ? 'a jump to ' : ''}${sanitizeForTerminal(target)}: ${shown[0]}`;
   shown[shown.length - 1] = `${shown.at(-1).trimEnd()} (hidden) `;
   return shown.join('\n');
 }
@@ -71,9 +61,9 @@ export function questionText(target, text) {
 // other for a login of start: the question in the owner's terminal, hidden, one at a time. Gives what was typed, null
 // when it was cancelled, stopped or too long, and { error: NO_TERMINAL } when start has no terminal.
 export function terminalQuestion(terminal) {
-  return async (text, { stop, target }) => {
+  return async (text, { stop, target, jump }) => {
     if (terminal?.canAsk !== true) return { error: NO_TERMINAL };
-    const got = await terminal.exclusive(() => terminal.ask(questionText(target, text), { stop }));
+    const got = await terminal.exclusive(() => terminal.ask(questionText(target, text, { jump }), { stop }));
     if (got.cancelled || got.tooLong) return null;
     return got.value;
   };
@@ -184,17 +174,20 @@ export async function askpassServer({
   };
 
   // Writes the answer and ends the connection; a client that does not close its side is dropped requestTimeoutMs
-  // later. False when the connection is gone.
-  const reply = (conn, answer) => {
+  // later. False when the connection is gone. Else written(true) once the answer was handed to the socket, written(false)
+  // when that write failed, as when the helper went away after the question.
+  const reply = (conn, answer, written) => {
     if (conn.destroyed || !conn.writable) return false;
     const late = setTimeout(() => conn.destroy(), requestTimeoutMs);
     conn.on('close', () => clearTimeout(late));
-    conn.end(`${JSON.stringify({ answer })}\n`);
+    conn.write(`${JSON.stringify({ answer })}\n`, (err) => written(!err));
+    conn.end();
     return true;
   };
 
-  // password: { name, value }. other: async (text, { stop, target }) giving a text, null, or { error }; null at a
-  // reconnect, where only the password question can be answered.
+  // password: { name, value }. other: async (text, { stop, target, jump }) giving a text, null, or { error }; null at a
+  // reconnect, where only the password question can be answered. jump is true for a question of another ssh than the
+  // started one. The login also gives the name of the secret and the program file, for openMaster.
   const login = ({ target, password, other }) => {
     if (closed) throw new Error('the ssh helper is closed');
     const problem = password.value === '' ? `${password.name} is not set` : sshPasswordProblem(password.name, password.value);
@@ -212,10 +205,14 @@ export async function askpassServer({
       if (state.error === null) state.error = text;
       end();
     };
-    const give = (conn, answer) => {
-      const written = reply(conn, answer);
-      if (!written) fail(HELPER_NO_ANSWER);
-      return written;
+    // Gives the answer; then() once it was handed to the helper's connection. A connection that is gone, or a write
+    // that fails: HELPER_NO_ANSWER.
+    const give = (conn, answer, then = () => {}) => {
+      const queued = reply(conn, answer, (written) => {
+        if (written) then();
+        else fail(HELPER_NO_ANSWER);
+      });
+      if (!queued) fail(HELPER_NO_ANSWER);
     };
     const question = async (request, conn, gone) => {
       if (!readable(request)) {
@@ -234,7 +231,9 @@ export async function askpassServer({
       }
       if (decision === 'password') {
         state.asked = true;
-        state.given = give(conn, password.value);
+        give(conn, password.value, () => {
+          state.given = true;
+        });
         return;
       }
       if (other === null) {
@@ -244,7 +243,9 @@ export async function askpassServer({
       }
       let answer;
       try {
-        answer = await other(prompt, { stop: AbortSignal.any([ender.signal, gone]), target });
+        answer = await other(prompt, {
+          stop: AbortSignal.any([ender.signal, gone]), target, jump: request.pid !== state.pid,
+        });
       } catch {
         answer = null;
       }
@@ -269,6 +270,8 @@ export async function askpassServer({
     const loginEnv = { ...env };
     delete loginEnv.SSH_ASKPASS_PROMPT;
     return {
+      name: password.name,
+      program,
       env: {
         ...loginEnv,
         SSH_ASKPASS: program,

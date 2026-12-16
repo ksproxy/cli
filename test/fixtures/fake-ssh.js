@@ -344,11 +344,118 @@ if (argv.includes('-M') && masterWait !== undefined && fs.existsSync(masterWait)
   });
 }
 
+// The questions of a login through SSH_ASKPASS, as OpenSSH 8.4 and 10.0 ask them (the texts of step 0 of the ssh
+// password plan). KSPROXY_FAKE_SSH_ASK is a list of steps, separated by commas, that a -M takes before it does its work:
+//   password  "alice@HOST's password: " (the method password)
+//   kbdint    "(alice@HOST) Password: " (keyboard-interactive with PAM, OpenSSH 10)
+//   kbdint84  "Password: " (the same with OpenSSH 8.4)
+//   hostkey   the question on an unknown host key, of several lines; only "yes" goes on, else "Host key verification
+//             failed." and 255
+//   jump      a child process, as the ssh of a ProxyJump, with the words "-l alice -p 2222 -W [HOST]:2222 jump1" and
+//             another pid, asks "alice@jump1's password: "; it ends with 0 when it got KSPROXY_FAKE_SSH_ASK_JUMP_PASSWORD,
+//             else with 255. When it fails, this ssh says "Connection closed by UNKNOWN port 65535" and ends with 255.
+// HOST is the host of the -M. A password step whose answer is KSPROXY_FAKE_SSH_ASK_PASSWORD logs in, and the steps
+// after it that ask a password are not taken; an answer that is wrong or empty goes on to the next password step, as a
+// server that asks again with another method (PAM asks twice: kbdint,password). When no password step logged in:
+// "alice@HOST: Permission denied (publickey,password,keyboard-interactive)." and 255. With -o BatchMode=yes first
+// among the -o BatchMode settings no password or host key question is asked, as ssh then asks none.
+// As ssh: SSH_ASKPASS runs with one argument, the question, only with SSH_ASKPASS_REQUIRE=force; the answer is its
+// first line, cut at CR or LF and at 1023 bytes, and it is empty when the program fails. KSPROXY_FAKE_SSH_ASK_LOG
+// names a file: one line { pid, argv, prompt, right } per question, as JSON; the answer itself is never written.
+const ASK_HOST_KEY = (host) => [
+  `The authenticity of host '[${host}]:2222 ([192.0.2.10]:2222)' can't be established.`,
+  'ED25519 key fingerprint is SHA256:Xq0bWm2l1mR6c9tYkq6S2yH9b9nq3n0m0zj8qv7m1aQ.',
+  'This key is not known by any other names.',
+  'Are you sure you want to continue connecting (yes/no/[fingerprint])? ',
+].join('\n');
+const ASK_PROMPTS = {
+  password: (host) => `alice@${host}'s password: `,
+  kbdint: (host) => `(alice@${host}) Password: `,
+  kbdint84: () => 'Password: ',
+};
+
+// The answer of SSH_ASKPASS to one question, as ssh reads it.
+function askpassAnswer(prompt) {
+  const program = process.env.SSH_ASKPASS;
+  if (program === undefined || process.env.SSH_ASKPASS_REQUIRE !== 'force') return Promise.resolve('');
+  return new Promise((resolve) => {
+    const child = spawn(program, [prompt], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks = [];
+    child.stdout.on('data', (chunk) => chunks.push(chunk));
+    child.on('error', () => resolve(''));
+    child.on('close', (code) => {
+      if (code !== 0) {
+        resolve('');
+        return;
+      }
+      const first = Buffer.concat(chunks).subarray(0, 1023).toString('utf8');
+      resolve(first.split(/[\r\n]/)[0]);
+    });
+  });
+}
+
+function logAsk(prompt, right) {
+  const file = process.env.KSPROXY_FAKE_SSH_ASK_LOG;
+  if (file !== undefined) {
+    fs.appendFileSync(file, `${JSON.stringify({
+      pid: process.pid, argv, prompt, right,
+    })}\n`);
+  }
+}
+
+// Ends this ssh with a text on stderr and 255.
+function loginFails(text) {
+  process.stderr.write(`${text}\n`, () => process.exit(255));
+  return new Promise(() => {});
+}
+
+// The steps of KSPROXY_FAKE_SSH_ASK for the host of this -M; resolves once logged in.
+async function askSteps(host) {
+  const steps = process.env.KSPROXY_FAKE_SSH_ASK.split(',');
+  const setting = argv.find((a, i) => argv[i - 1] === '-o' && /^batchmode=/i.test(a));
+  const batch = setting !== undefined && /=yes$/i.test(setting);
+  let loggedIn = false;
+  for (const step of steps) {
+    if (step === 'hostkey') {
+      const prompt = ASK_HOST_KEY(host);
+      const right = !batch && (await askpassAnswer(prompt)) === 'yes';
+      if (!batch) logAsk(prompt, right);
+      if (!right) await loginFails('Host key verification failed.');
+    } else if (step === 'jump') {
+      const child = spawn(process.execPath, [process.argv[1], '-l', 'alice', '-p', '2222', '-W', `[${host}]:2222`, 'jump1'], {
+        stdio: ['ignore', 'ignore', 'inherit'],
+      });
+      const code = await new Promise((resolve) => { child.on('exit', (c) => resolve(c)); });
+      if (code !== 0) await loginFails('Connection closed by UNKNOWN port 65535');
+    } else if (!(step in ASK_PROMPTS)) {
+      refuse(`no such step: ${step}`);
+    } else if (!loggedIn && !batch) {
+      const prompt = ASK_PROMPTS[step](host);
+      const right = (await askpassAnswer(prompt)) === process.env.KSPROXY_FAKE_SSH_ASK_PASSWORD;
+      logAsk(prompt, right);
+      loggedIn = right;
+    }
+  }
+  if (!loggedIn && steps.some((step) => step in ASK_PROMPTS)) {
+    await loginFails(`alice@${host}: Permission denied (publickey,password,keyboard-interactive).`);
+  }
+}
+
+// The ssh of a jump that askSteps starts: it asks its own password, and the program of SSH_ASKPASS ends it when that
+// program gets no answer.
+async function jumpAsk() {
+  const prompt = "alice@jump1's password: ";
+  const right = (await askpassAnswer(prompt)) === process.env.KSPROXY_FAKE_SSH_ASK_JUMP_PASSWORD;
+  logAsk(prompt, right);
+  process.exit(right ? 0 : 255);
+}
+
 if (argv[0] === '-F' && argv[1] === '/dev/null') {
   isolatedMode();
 } else if (argv.includes('-M')) {
   if (process.env.KSPROXY_FAKE_SSH_FAIL_HOST && process.env.KSPROXY_FAKE_SSH_FAIL_HOST === last) process.exit(255);
   if (hostRefused()) process.exit(255);
+  if (process.env.KSPROXY_FAKE_SSH_ASK !== undefined) await askSteps(last);
   const opt = argv.find((a, i) => argv[i - 1] === '-o' && a.startsWith('ControlPath='));
   if (!opt) process.exit(64);
   const socket = opt.slice('ControlPath='.length);
@@ -475,6 +582,8 @@ if (argv[0] === '-F' && argv[1] === '/dev/null') {
     process.stdout.write(`ran ${name} ${command}\n`);
     process.exit(0);
   }
+} else if (argv[0] === '-l' && argv.includes('-W') && process.env.KSPROXY_FAKE_SSH_ASK !== undefined) {
+  await jumpAsk();
 } else {
   process.exit(64);
 }
