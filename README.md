@@ -30,6 +30,8 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - **Headers for a remote `mcp` server.** `headers` and `secretHeaders` go only to the server's own address, never to an address of its login ([the mcp kind](docs/kinds/mcp.md)).
 - **Plain values in `command`.** `env` may hold a plain text, such as `AWS_REGION`, beside `fromEnv` secrets ([the command kind](docs/kinds/command.md)).
 - **Warnings for secrets in the wrong place.** A header, rule, description, command word or address that looks like a secret gets a warning, and a plain header or env value that looks like one is refused.
+- **A saved password for ssh.** `passwordEnv` on an `ssh` target keeps the login password in the store, typed once and used again at each `start`; a server that takes the key alone is tried with the key alone when no value is found ([secrets](docs/SECRETS.md)).
+- **A web page.** `ksproxy start --web` shows your projects, targets, the log as it grows, the secrets by name and the text to connect an agent, in your browser, only on this machine ([the web page](docs/WEB-PAGE.md)).
 - **Works with.** The tools that were tried on real servers are in [Works with](docs/WORKS-WITH.md).
 
 ## New in 0.17.0
