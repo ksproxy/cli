@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FORWARD_CLOSE_MS, FORWARD_REJECT_METHODS, closeForwardProxy, forwardAcceptPaths, forwardHealth, forwardProxyArgs,
-  openForwardProxy, probePath,
+  VERSION_PATH, openForwardProxy, probePath,
 } from '../src/kinds/kubernetes/forward.js';
 import { reapStaleProxies } from '../src/kinds/kubernetes/cluster.js';
 import { REASONS, findPod } from '../src/kinds/engines/pod-stream.js';
@@ -46,6 +46,7 @@ function world(api = {}, extra = {}) {
     ...extra,
   };
   const cluster = { name: 'k8s-dev', kubeconfig: path.join(dir, 'kube.yaml') };
+  fs.writeFileSync(cluster.kubeconfig, 'made-up kubeconfig\n', { mode: 0o600 });
   const logged = () => fs.readFileSync(env.KSPROXY_FAKE_KUBECTL_ENV_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   return {
     dir, sessionDir, env, cluster, logged,
@@ -112,6 +113,50 @@ test('openForwardProxy starts kubectl proxy on a socket file, in a group of its 
   // A second close does nothing.
   await closeForwardProxy(opened.handle);
   await closeForwardProxy(undefined);
+});
+
+test('openForwardProxy with version: GET /version passes too and is the first answer; an answer that is no version, or a missing kubeconfig, is said without a path', async () => {
+  const w = world({ objects: { '/api/v1/namespaces/billing/services/db1': [200, service] } });
+  const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir, version: true }, w.env);
+  try {
+    assert.equal(opened.ok, true);
+    assert.equal(opened.problem, null);
+    assert.equal(opened.version, 'v1.31.2');
+    assert.deepEqual(w.logged()[0].argv, forwardProxyArgs(w.cluster.kubeconfig, opened.handle.socket, [svc], true));
+    assert.ok(forwardAcceptPaths([svc], true).startsWith(`^${VERSION_PATH}$,`));
+  } finally {
+    await closeForwardProxy(opened.handle);
+  }
+  // Without version the path is refused by the proxy, and no version is given.
+  const plain = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir }, w.env);
+  try {
+    assert.equal(plain.version, null);
+    assert.equal(forwardAcceptPaths([svc]).includes(VERSION_PATH), false);
+  } finally {
+    await closeForwardProxy(plain.handle);
+  }
+  // An answer that has no version, with a control character cut from one that has.
+  for (const [body, problem, version] of [[null, REASONS.answer, null], [{ major: '1' }, REASONS.answer, null], [{ gitVersion: '' }, REASONS.answer, null], [{ gitVersion: 'v1\u001b\u0007.31' }, null, 'v1 .31']]) {
+    const odd = world({ objects: { '/version': [200, body], '/api/v1/namespaces/billing/services/db1': [200, service] } });
+    const r = await openForwardProxy(odd.cluster, [svc], { sessionDir: odd.sessionDir, version: true }, odd.env);
+    try {
+      assert.equal(r.ok, true);
+      assert.equal(r.problem, problem);
+      assert.equal(r.version, version);
+    } finally {
+      await closeForwardProxy(r.handle);
+    }
+  }
+  // A version that the login may not read is the reason of the login.
+  const denied = world({ objects: { '/version': [401, { kind: 'Status' }] } });
+  const refused = await openForwardProxy(denied.cluster, [svc], { sessionDir: denied.sessionDir, version: true }, denied.env);
+  try {
+    assert.equal(refused.problem, REASONS.login);
+  } finally {
+    await closeForwardProxy(refused.handle);
+  }
+  fs.rmSync(w.cluster.kubeconfig);
+  assert.deepEqual(await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir, version: true }, w.env), { ok: false, error: 'its kubeconfig file is not found' });
 });
 
 test('openForwardProxy replaces a socket file left by an earlier run, and gives the reason of a bad first answer', async () => {

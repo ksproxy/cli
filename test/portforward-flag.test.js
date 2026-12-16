@@ -26,12 +26,14 @@ function world(inventory) {
 }
 
 const INVENTORY = {
-  portforward: [
-    {
-      name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: 15433,
-    },
-    { name: 'billing-pg', to: 'db1.example.com:5432', tunnel: { host: 'bastion1' } },
-  ],
+  portforwards: {
+    ssh: [
+      {
+        name: 'admin-ui', to: 'db1.example.com:5433', host: 'bastion1', localPort: 15433,
+      },
+      { name: 'billing-pg', to: 'db1.example.com:5432', host: 'bastion1' },
+    ],
+  },
 };
 
 async function run(argv, env) {

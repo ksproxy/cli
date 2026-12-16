@@ -26,12 +26,16 @@ export const FORWARD_REJECT_METHODS = '^(POST|PUT|PATCH|DELETE)$';
 // A pod name, as a service may pick any pod of its namespace.
 const POD_NAME = '[a-z0-9]([-a-z0-9.]*[a-z0-9])?';
 
+// The path of the version of the cluster, which the proxy of a cluster that is open for the port forwards only lets
+// through too, for the check of its version, as the proxy of a kubernetes target does.
+export const VERSION_PATH = '/version';
+
 // The --accept-paths of the forwards of one cluster, each a place { namespace, service, pod? } of an entry, whose
 // labels the inventory checked (letters, digits and "-"): for a service, GET of it, the list of the pods of its
 // namespace and the port-forward of any pod there, since its selector may pick any; for a pod, GET of that pod and
-// its port-forward only. Each once, in the order of the places.
-export function forwardAcceptPaths(places) {
-  const paths = [];
+// its port-forward only. Each once, in the order of the places. With version, the path of the version first.
+export function forwardAcceptPaths(places, version = false) {
+  const paths = version ? [`^${VERSION_PATH}$`] : [];
   for (const place of places) {
     const ns = `^/api/v1/namespaces/${place.namespace}`;
     const pod = place.pod ?? POD_NAME;
@@ -48,9 +52,24 @@ export function probePath(place) {
   return place.pod === undefined ? `${ns}/services/${place.service}` : `${ns}/pods/${place.pod}`;
 }
 
-export function forwardProxyArgs(kubeconfig, socket, places) {
-  return ['--kubeconfig', kubeconfig, 'proxy', `--unix-socket=${socket}`, `--accept-paths=${forwardAcceptPaths(places)}`,
+export function forwardProxyArgs(kubeconfig, socket, places, version = false) {
+  return ['--kubeconfig', kubeconfig, 'proxy', `--unix-socket=${socket}`, `--accept-paths=${forwardAcceptPaths(places, version)}`,
     `--reject-methods=${FORWARD_REJECT_METHODS}`];
+}
+
+// The version of the cluster that the proxy at socket reaches: { version }, the gitVersion of GET /version clipped and
+// with no control character, or { problem }, a fixed reason of REASONS: answer for an answer that has no version.
+const CONTROL_RUN = /[\u0000-\u001f\u007f]+/g;
+async function versionOf(socket, timeoutMs, signal) {
+  let answer;
+  try {
+    answer = await apiGet(socket, VERSION_PATH, timeoutMs, signal);
+  } catch (err) {
+    return { problem: err.message };
+  }
+  const { gitVersion } = answer ?? {};
+  if (typeof gitVersion !== 'string' || gitVersion === '') return { problem: REASONS.answer };
+  return { version: gitVersion.replace(CONTROL_RUN, ' ').slice(0, 64) };
 }
 
 // Whether something answers on the socket file.
@@ -175,17 +194,20 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
   if (tunnel) await closeMaster(tunnel, env);
 }
 
-// Starts the proxy of the forwards of a cluster target { name, kubeconfig } for its places (at least one), after its
-// own proxy and tunnel are open. Gives { ok: true, handle: { child, socket, pidFile }, problem } where problem is null
-// or the fixed reason of the first answer (the login failed, the role is short), or { ok: false, error }: then nothing
-// is left running, also when a step throws (a socket path too long, a session folder that is gone). With ownTunnel
-// (ksproxy doctor, which does not keep the cluster open), the ssh tunnel of a cluster that has one is opened first, as
-// openCluster opens it, and closed with the proxy; the proxy of the agent is not started, and a proxy that does not
-// start is told by the last lines of its log (logTail), not by its name. Once signal is aborted (the
-// stop of start), the start ends at once, with { ok: false, error } and nothing left running. The pid file is written
-// at once after the spawn, with the time of the spawn, and then with the start time that ps gives, if it gives one.
+// Starts the proxy of the forwards of a cluster { name, kubeconfig, tunnel } for its places (at least one): a kubernetes
+// target after its own proxy and tunnel are open, or a cluster that is open for the port forwards only. Gives { ok:
+// true, handle: { child, socket, pidFile, tunnel }, problem, version } where problem is null or the fixed reason of the
+// first answer (the login failed, the role is short), or { ok: false, error }: then nothing is left running, also when a
+// step throws (a socket path too long, a session folder that is gone). With ownTunnel (a cluster that is open for the
+// port forwards only, and ksproxy doctor, which does not keep the cluster open), the ssh tunnel of a cluster that has one
+// is opened first, as openCluster opens it, and closed with the proxy; the proxy of the agent is not started, and a proxy
+// that does not start is told by the last lines of its log (logTail), not by its name. With version, the proxy lets GET
+// /version through too, and that is the first answer, before the one of the first place: version is then the version
+// of the cluster, else null. Once signal is aborted (the stop of start), the start ends at once, with { ok: false, error
+// } and nothing left running. The pid file is written at once after the spawn, with the time of the spawn, and then with
+// the start time that ps gives, if it gives one.
 export async function openForwardProxy(cluster, places, {
-  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, signal = NEVER,
+  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, version: checked = false, signal = NEVER,
 }, env = process.env) {
   const logName = `fwd-${cluster.name}.log`;
   const handle = {
@@ -195,6 +217,8 @@ export async function openForwardProxy(cluster, places, {
     const socket = socketPath('kfw', cluster.name, env);
     const dir = socketDirOf(env);
     ensureDir(dir);
+    // Said without its path, which a port forward never shows.
+    if (!fs.existsSync(cluster.kubeconfig)) throw new Error('its kubeconfig file is not found');
     if (ownTunnel && cluster.tunnel) {
       const tunnelSocket = socketPath('tun', cluster.name, env);
       const opened = await openMaster({
@@ -213,7 +237,7 @@ export async function openForwardProxy(cluster, places, {
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
     const spawnedAt = Date.now();
     try {
-      handle.child = spawn(kubectlBin(env), forwardProxyArgs(cluster.kubeconfig, socket, places), {
+      handle.child = spawn(kubectlBin(env), forwardProxyArgs(cluster.kubeconfig, socket, places, checked), {
         stdio: ['ignore', logFd, logFd],
         env: { ...env, KUBERC: 'off', KUBECTL_KUBERC: 'false' },
         detached: true,
@@ -240,13 +264,17 @@ export async function openForwardProxy(cluster, places, {
       up = await socketAnswers(socket);
       if (!up) await sleep(100, null, { signal });
     }
-    const problem = up ? await placeProblem(socket, places[0], PROBE_MS, signal) : REASONS.proxyGone;
+    const found = up && checked ? await versionOf(socket, PROBE_MS, signal) : { version: null };
+    let problem = up ? found.problem ?? null : REASONS.proxyGone;
+    if (up && problem === null) problem = await placeProblem(socket, places[0], PROBE_MS, signal);
     signal.throwIfAborted();
     if (problem === REASONS.proxyGone) {
       const told = ownTunnel ? logTail(path.join(sessionDir, logName)) : `; see ${logName}`;
       throw new Error(`the kubectl proxy of the forwards did not start${told}`);
     }
-    return { ok: true, handle, problem };
+    return {
+      ok: true, handle, problem, version: found.version ?? null,
+    };
   } catch (err) {
     await closeForwardProxy(handle, {}, env);
     return { ok: false, error: err.message };

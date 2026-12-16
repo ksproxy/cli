@@ -29,46 +29,64 @@ async function check(w, args) {
   return { code, out: proc.stdout.text, err: proc.stderr.text };
 }
 
-test('the key and known hosts files of the entries of every other file are kept from local targets, used or not', async () => {
+test('the files of the new servers and clusters of the port forwards of every other file are kept from local targets, used or not, also where the file is not valid', async () => {
   const w = await makeWorld();
   write(w, null, {
-    portforward: [
-      { tunnel: { host: 'bastion1', identityFile: '/k/fwd_key', options: ['UserKnownHostsFile=/k/./fwd_hosts'] } },
-      { tunnel: { kubernetes: 'k8s-dev' } }, { tunnel: { identityFile: '~/k/home_key' } }, { tunnel: 'x' }, null, 'x',
-    ],
+    portforwards: {
+      ssh: [
+        { host: 'bastion1', identityFile: '/k/fwd_key', options: ['UserKnownHostsFile=/k/./fwd_hosts'] },
+        { target: 'web1' }, { identityFile: '~/k/home_key' }, { identityFile: 5 }, null, 'x',
+      ],
+      kubernetes: [{ kubeconfig: '/k/reports.yaml', tunnel: { host: 'bastion2', identityFile: '/k/tunnel_key' } }, { target: 'k8s-dev' }],
+    },
   });
-  write(w, 'ops', { portforward: { tunnel: { identityFile: '/k/not-a-list' } } });
-  write(w, 'shop', { portforward: [{ tunnel: { identityFile: '/k/own-file-is-not-other' } }] });
+  // Under "targets", which is not valid, and a list that is not one: what is there is still kept.
+  write(w, 'ops', { targets: { portforwards: { kubernetes: [{ kubeconfig: '/k/ops.yaml' }] } }, portforwards: { ssh: { identityFile: '/k/not-a-list' } } });
+  write(w, 'shop', { portforwards: { ssh: [{ identityFile: '/k/own-file-is-not-other' }] } });
   const inventories = otherInventories(withProject(w.env, 'shop'));
-  const others = ['/k/fwd_key', '/k/fwd_hosts', path.join(os.homedir(), 'k', 'home_key')];
-  assert.deepEqual(otherSecretFiles(inventories), others);
-  const own = validateInventory({ portforward: [{ name: 'f', to: 'db1.example.com:5432', tunnel: { host: 'bastion2', identityFile: '/k/own_key' } }] });
-  assert.deepEqual(everySecretFile(own, inventories), { files: ['/k/own_key', ...others], problem: null });
+  const others = ['/k/fwd_key', '/k/fwd_hosts', path.join(os.homedir(), 'k', 'home_key'), '/k/reports.yaml', '/k/tunnel_key', '/k/ops.yaml'];
+  assert.deepEqual(otherSecretFiles(inventories).sort(), [...others].sort());
+  const own = validateInventory({ portforwards: { ssh: [{ name: 'f', to: 'db1.example.com:5432', host: 'bastion2', identityFile: '/k/own_key' }] } });
+  const every = everySecretFile(own, inventories);
+  assert.equal(every.problem, null);
+  assert.deepEqual([...every.files].sort(), ['/k/own_key', ...others].sort());
 });
 
-test('the localPort of an entry of another file is a used port; one that is not an integer is not', async () => {
+test('the localPort and the tunnel port of the port forwards of another file, and the ports that a live session holds for its own, are used ports', async () => {
   const w = await makeWorld();
-  write(w, null, { portforward: [{ localPort: 3000 }, { localPort: '3001' }, null, {}], kubernetes: [{ proxyPort: 3000 }] });
-  write(w, 'ops', { portforward: [{ localPort: 3002 }, { localPort: 3000 }] });
-  write(w, 'web', { portforward: { localPort: 3003 } });
+  write(w, null, {
+    portforwards: {
+      ssh: [{ localPort: 3000 }, { localPort: '3001' }, null, {}],
+      kubernetes: [{ localPort: 3004, tunnel: { localPort: 3005 } }],
+    },
+    kubernetes: [{ proxyPort: 3000 }],
+  });
+  write(w, 'ops', { portforwards: { ssh: [{ localPort: 3002 }, { localPort: 3000 }] } });
+  write(w, 'web', { portforwards: { ssh: { localPort: 3003 } }, targets: { portforwards: { ssh: [{ localPort: 3006 }] } } });
   const { used } = usedPorts(withProject(w.env, 'shop'));
-  assert.deepEqual([...used], [[3000, 'the default inventory'], [3002, 'project ops']]);
+  assert.deepEqual([...used].sort((a, b) => a[0] - b[0]), [
+    [3000, 'the default inventory'], [3002, 'project ops'], [3004, 'the default inventory'], [3005, 'the default inventory'], [3006, 'project web'],
+  ]);
 });
 
-test('ksproxy check warns about each entry that no target uses and that has no localPort, and decides as before', async () => {
+test('ksproxy check warns about each port forward that no target uses and that has no localPort, and decides as before', async () => {
   const w = await makeWorld();
   const inventory = JSON.parse(fs.readFileSync(fileOf(w, null), 'utf8'));
   write(w, null, {
     ...inventory,
-    portforward: [
-      { name: 'idle', to: 'db1.example.com:5432', tunnel: { host: 'bastion1' } },
-      { name: 'mine', to: 'db1.example.com:5432', tunnel: { host: 'bastion1' }, localPort: 3000 },
-    ],
+    portforwards: {
+      ssh: [
+        { name: 'idle', to: 'db1.example.com:5432', host: 'bastion1' },
+        { name: 'mine', to: 'db1.example.com:5432', host: 'bastion1', localPort: 3000 },
+        { name: 'quiet', to: 'db1.example.com:5432', target: 'web1' },
+      ],
+    },
   });
   assert.deepEqual(await check(w, ['ssh', 'web1', 'uptime']), {
     code: 0,
     out: 'ALLOWED by rule: uptime\n',
-    err: 'WARNING: portforward "idle": no target uses it and it has no localPort, so it does nothing\n',
+    err: 'WARNING: portforwards.ssh "idle": no target uses it and it has no localPort, so it does nothing\n'
+      + 'WARNING: portforwards.ssh "quiet": no target uses it and it has no localPort, so it does nothing\n',
   });
   write(w, null, inventory);
   assert.deepEqual(await check(w, ['ssh', 'web1', 'uptime']), { code: 0, out: 'ALLOWED by rule: uptime\n', err: '' });

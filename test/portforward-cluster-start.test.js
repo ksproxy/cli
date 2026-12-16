@@ -26,7 +26,7 @@ const POD = {
   metadata: { name: 'cache-0' },
   status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] },
 };
-const FORWARD = { name: 'cache-k8s', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' } };
+const FORWARD = { name: 'cache-k8s', to: 'cache.billing.svc:6379', target: 'k8s-dev' };
 // The host of the target comes from "to", as it does through ssh; the entry, its socket file and its log never show.
 const PARTS = ['cache-k8s', 'kfw-', 'fwd-'];
 
@@ -58,7 +58,7 @@ async function world({ allow = ['get pods'], objects = {}, tunnel } = {}) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, JSON.stringify({
     ...raw,
-    portforward: [FORWARD],
+    portforwards: { kubernetes: [FORWARD] },
     redis: [{
       name: 'cache', portforward: 'cache-k8s', passwordEnv: PASSWORD_VAR, allow: ['GET *', 'PING'],
     }],
@@ -89,10 +89,10 @@ test('a redis target through a cluster: the trial and the calls go over pod stre
   try {
     const err = run.proc.stderr.text;
     assert.equal(/SKIPPED/.test(err), false, err);
-    // The route is in the log only. Nothing can ask on a way through a cluster, so a quick open has no OPENING row, and
-    // the table never shows the address or the route.
-    assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through the cluster k8s-dev$/);
-    assert.doesNotMatch(err, /rds +OPENING|through the cluster|billing\.svc|6379/);
+    // The log names the port forward of the route, never the cluster. Nothing can ask on a way through a cluster, so a
+    // quick open has no OPENING row, and the table never shows the address or the route.
+    assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through portforward cache-k8s$/);
+    assert.doesNotMatch(err, /rds +OPENING|through|billing\.svc|6379/);
     assert.match(err, rowRe('rds', 'WARN', 'cache', 'the servers on the route can read and change the traffic.*'));
     assert.match(err, rowRe('rds', 'UP', 'cache', '2 rules'));
     assert.doesNotMatch(err, /move the service/);
@@ -119,8 +119,8 @@ test('a way through a cluster that opens slowly: the OPENING row of its target s
   const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   raw.redis[0].description = 'the cache';
-  raw.portforward.push({
-    name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: port, description: 'the cache page',
+  raw.portforwards.kubernetes.push({
+    name: 'cache-ui', to: 'cache.billing.svc:6379', target: 'k8s-dev', localPort: port, description: 'the cache page',
   });
   fs.writeFileSync(file, JSON.stringify(raw));
   // The proxy of the forwards listens after a moment: its start is the slow part of the open of the target.
@@ -133,7 +133,7 @@ test('a way through a cluster that opens slowly: the OPENING row of its target s
   assert.match(err, rowRe('rds', 'UP', 'cache', 'the cache +2 rules'));
   assert.ok(err.indexOf('rds   OPENING') < err.indexOf('rds   UP'), err);
   assert.match(err, rowRe('fwd', 'UP', 'cache-ui', `the cache page +127\\.0\\.0\\.1:${port}`));
-  assert.doesNotMatch(err, /through the cluster|billing\.svc|6379/);
+  assert.doesNotMatch(err, /through|billing\.svc|6379/);
 
   // A way that does not open: the timer ends with it, and SKIPPED is the last row of the target.
   w.env.KSPROXY_FAKE_KUBECTL_EXIT = '1';
@@ -147,16 +147,12 @@ test('a way through a cluster that opens slowly: the OPENING row of its target s
   assert.deepEqual(leftovers(w), []);
 });
 
-test('a cluster whose rules write: the warning of a moved service; a cluster not picked, and a login that fails, skip the target', async () => {
+test('a cluster whose rules write: the warning of a moved service; a login that fails skips the target', async () => {
   const w = await world({ allow: ['get pods', 'delete pod *'] });
   const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
   await ready(run);
   assert.match(run.proc.stderr.text, rowRe('rds', 'WARN', 'cache', 'the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password'));
   assert.equal(await stopWith(run), 0);
-
-  const alone = launch(w, { redis: ['cache'] });
-  assert.equal(await alone.done, 1);
-  assert.match(alone.proc.stderr.text, rowRe('rds', 'SKIPPED', 'cache', 'its cluster k8s-dev is not picked: add --kube k8s-dev'));
 
   const login = await world({ objects: { [`${NS}/services/cache`]: [401, { kind: 'Status' }] } });
   const denied = launch(login, { kube: ['k8s-dev'], redis: ['cache'] });
@@ -276,14 +272,25 @@ async function portsWorld() {
   });
   const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  raw.portforward.push(
-    { name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: cachePort },
-    { name: 'web-ui', to: 'web1.web.svc:80', tunnel: { kubernetes: 'k8s-dev' }, localPort: webPort },
+  raw.portforwards.kubernetes.push(
+    { name: 'cache-ui', to: 'cache.billing.svc:6379', target: 'k8s-dev', localPort: cachePort },
+    { name: 'web-ui', to: 'web1.web.svc:80', target: 'k8s-dev', localPort: webPort },
   );
   fs.writeFileSync(file, JSON.stringify(raw));
   return { w, cachePort, webPort };
 }
 const FORBIDDEN = 'the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md';
+const pingOf = (port) => new Promise((resolve, reject) => {
+  const socket = net.connect(port, '127.0.0.1');
+  socket.setTimeout(5000, () => socket.destroy(new Error(`port ${port}: no answer within 5000 ms`)));
+  socket.once('data', (chunk) => {
+    resolve(String(chunk));
+    socket.destroy();
+  });
+  socket.once('error', reject);
+  socket.once('close', () => reject(new Error(`port ${port}: closed with no answer`)));
+  socket.write('*1\r\n$4\r\nPING\r\n');
+});
 const shortly = (port) => new Promise((resolve, reject) => {
   const socket = net.connect(port, '127.0.0.1');
   const timer = setTimeout(() => {
@@ -323,20 +330,48 @@ test('a port whose namespace the login may not read is skipped with the reason; 
     await waitFor(() => fs.readFileSync(w.auditLog, 'utf8').split('\n').filter((l) => l.includes('"forward_connection"')).length === 2, 10000, 'the second connection in the log');
     assert.equal(warned().length, 1, 'the same reason is not said again within a minute');
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
-    assert.deepEqual(session.forwards, [{ name: 'cache-ui', state: 'up' }, { name: 'web-ui', state: 'skipped' }]);
+    assert.deepEqual(session.forwards, [{ name: 'cache-ui', description: '', state: 'up' }, { name: 'web-ui', description: '', state: 'skipped' }]);
   } finally {
     assert.equal(await stopWith(run), 0);
   }
   assert.deepEqual(leftovers(w), []);
 });
 
-test('--portforward of a port through a cluster that is not picked: SKIPPED with the flag to add, and the cluster is not opened', async () => {
-  const { w } = await portsWorld();
+test('a kubernetes target that is not picked opens for the port forwards only: no row, proxy or line of it for the agent; its health and reconnect are those of the port', async () => {
+  const { w, cachePort } = await portsWorld();
+  w.api.objects[`${NS}/pods?labelSelector=${encodeURIComponent('app=cache')}`] = [200, { items: [POD] }];
+  w.env.KSPROXY_FAKE_KUBECTL_API_FILE = path.join(w.base, 'api.json');
+  writeApi(w);
   const run = launch(w, { portforward: ['cache-ui'] });
-  assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, rowRe('fwd', 'SKIPPED', 'cache-ui', 'its cluster k8s-dev is not picked: add --kube k8s-dev'));
-  assert.doesNotMatch(run.proc.stderr.text, /kube +[A-Z]+ +k8s-dev/);
-  assert.deepEqual(openingsOf(w.auditLog, 'k8s-dev'), []);
+  await ready(run);
+  try {
+    const err = () => run.proc.stderr.text;
+    assert.match(err(), rowRe('fwd', 'UP', 'cache-ui', `127\\.0\\.0\\.1:${cachePort}`));
+    // No line of the cluster, no opening of it in the log, no proxy of the agent, and nothing for the agent.
+    assert.doesNotMatch(err(), /kube +[A-Z]+ +k8s-dev|not picked/);
+    assert.deepEqual(openingsOf(w.auditLog, 'k8s-dev'), []);
+    assert.doesNotMatch(fs.readFileSync(path.join(w.sessionDir, 'kubeconfig'), 'utf8'), /k8s-dev|cache-ui/);
+    const { proxyPort } = JSON.parse(fs.readFileSync(path.join(w.env[key('CONFIG_DIR')], 'inventory.json'), 'utf8')).kubernetes[0];
+    await assert.rejects(pingOf(proxyPort), { code: 'ECONNREFUSED' });
+    const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
+    assert.deepEqual(session.targets, []);
+    for (const text of [fs.readFileSync(path.join(w.sessionDir, 'AGENT.md'), 'utf8'), (await callTool('list_targets', {}, w.agentEnv)).text]) {
+      assert.doesNotMatch(text, /k8s-dev|cache-ui/);
+    }
+    assert.equal(await pingOf(cachePort), '+PONG\r\n');
+    // The proxy goes: the port is down with the reconnect of the port itself, which opens the cluster again.
+    process.kill(forwardPid(w), 'SIGKILL');
+    await waitFor(() => /fwd +cache-ui +DOWN +its cluster does not answer: if it stays down, run ksproxy reconnect cache-ui or ksproxy start again$/m.test(err()), 10000, 'the DOWN line');
+    const again = await reconnect(w, 'cache-ui');
+    assert.equal(again.code, 0, again.err);
+    assert.equal(again.out, `fwd cache-ui UP on 127.0.0.1:${cachePort}\n`);
+    assert.equal(await pingOf(cachePort), '+PONG\r\n');
+    // ksproxy reconnect of the cluster, which is not a target of this start, is refused.
+    const cluster = await reconnect(w, 'k8s-dev');
+    assert.notEqual(cluster.code, 0);
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
   assert.deepEqual(leftovers(w), []);
 });
 
@@ -345,20 +380,20 @@ test('session.json follows the state of a port of the owner: down when its clust
   const [port] = await freePorts(1);
   const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  raw.portforward.push({ name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: port });
+  raw.portforwards.kubernetes.push({ name: 'cache-ui', to: 'cache.billing.svc:6379', target: 'k8s-dev', localPort: port });
   fs.writeFileSync(file, JSON.stringify(raw));
   const forwards = () => JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8')).forwards;
   const run = launch(w, { kube: ['k8s-dev'], portforward: ['cache-ui'] });
   await ready(run);
   try {
-    assert.deepEqual(forwards(), [{ name: 'cache-ui', state: 'up' }]);
+    assert.deepEqual(forwards(), [{ name: 'cache-ui', description: '', state: 'up' }]);
     process.kill(forwardPid(w), 'SIGKILL');
     await waitFor(() => /fwd +cache-ui +DOWN +its cluster k8s-dev is down: run ksproxy reconnect k8s-dev$/m.test(run.proc.stderr.text), 10000, 'the DOWN line');
-    assert.deepEqual(forwards(), [{ name: 'cache-ui', state: 'down' }]);
+    assert.deepEqual(forwards(), [{ name: 'cache-ui', description: '', state: 'down' }]);
     const again = await reconnect(w, 'k8s-dev');
     assert.equal(again.code, 0, again.err);
     await waitFor(() => /fwd +cache-ui +UP +its route answers again$/m.test(run.proc.stderr.text), 10000, 'the port to come back');
-    assert.deepEqual(forwards(), [{ name: 'cache-ui', state: 'up' }]);
+    assert.deepEqual(forwards(), [{ name: 'cache-ui', description: '', state: 'up' }]);
   } finally {
     assert.equal(await stopWith(run), 0);
   }

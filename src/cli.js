@@ -11,7 +11,9 @@ import { NOTHING_AFTER, interactive } from './interactive/index.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
 } from './inventory.js';
-import { FORWARD_KEY, forwardWarnings } from './portforward.js';
+import {
+  FORWARD_KEY, SECTION_KEY, forwardWarnings, forwardsOf,
+} from './portforward.js';
 import { movedWarning } from './kinds/kubernetes/routes.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
@@ -476,12 +478,19 @@ async function status(env, { out }) {
 const NO_INVENTORY = 'no inventory \u2014 run: ksproxy init';
 
 // The lines of one project: its name, then each kind that has targets (only, when it is not null, is the one kind to
-// show) with the names of its targets. A project without any target shows (no targets) when no kind is asked for, and
-// no line when one is.
+// show) with the names of its targets, then, when no kind is asked for, its port forwards. A project without any target
+// or port forward shows (no targets) when no kind is asked for, and no line when one is.
 function projectLines(name, inventory, only) {
   const kinds = KINDS.filter((kind) => (only === null || kind === only) && inventory[kind.key].length > 0);
-  if (kinds.length === 0) return only === null ? [`project ${name}`, '  (no targets)'] : [];
-  return [`project ${name}`, ...kinds.flatMap((kind) => [`  ${kind.key}`, ...inventory[kind.key].map((target) => `    ${target.name}`)])];
+  // The port forwards, without a kind word only: by name, and the description of one that has it. Never where it leads.
+  const forwards = only === null ? forwardsOf(inventory) : [];
+  if (kinds.length === 0 && forwards.length === 0) return only === null ? [`project ${name}`, '  (no targets)'] : [];
+  const described = (f) => (f.description === '' ? '' : ` - ${sanitizeForTerminal(f.description)}`);
+  return [
+    `project ${name}`,
+    ...kinds.flatMap((kind) => [`  ${kind.key}`, ...inventory[kind.key].map((target) => `    ${target.name}`)]),
+    ...(forwards.length === 0 ? [] : [`  ${SECTION_KEY}`, ...forwards.map((f) => `    ${f.name}${described(f)}`)]),
+  ];
 }
 
 // ksproxy list: the targets that the inventory files define, by project and kind, read from the files alone. taken is

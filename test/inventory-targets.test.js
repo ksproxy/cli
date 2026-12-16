@@ -16,7 +16,9 @@ import { forwardOfTarget, forwardsOf } from '../src/portforward.js';
 import {
   everyCredential, everySecretFile, otherInventories, portProblem, readableInventories, usedPorts,
 } from '../src/projects.js';
-import { placesOfForms, rawItems, repeatedKeyProblem } from '../src/raw-inventory.js';
+import {
+  forwardItems, placesOfForms, rawItems, repeatedKeyProblem,
+} from '../src/raw-inventory.js';
 import { FULL, MINIMAL } from './interactive-fixtures.js';
 import {
   ENTER, choose, closeScreens, openScreen, showing, shown, type,
@@ -36,7 +38,8 @@ after(async () => {
   cleanupAll();
 });
 
-const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets', 'portforward'];
+// The keys of the whole file beside "targets": the settings, and the section of the port forwards.
+const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets', 'portforwards'];
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // The pages that show a part of an inventory, or a whole one.
 const PAGES_WITH_EXAMPLES = [
@@ -108,7 +111,7 @@ test('a file with every kind and all the settings gives the same inventory in bo
 
 test('the order of the keys in the file plays no part, and the file that was read is not changed', () => {
   const file = moved(FULL);
-  const turned = { targets: Object.fromEntries(Object.entries(file.targets).reverse()), secrets: file.secrets, reviewers: file.reviewers, portforward: file.portforward };
+  const turned = { targets: Object.fromEntries(Object.entries(file.targets).reverse()), secrets: file.secrets, reviewers: file.reviewers, portforwards: file.portforwards };
   const before = JSON.stringify(turned);
   assert.deepEqual(everythingOf(turned), everythingOf(FULL));
   assert.equal(JSON.stringify(turned), before);
@@ -143,7 +146,9 @@ const TWO_PLACES = (...keys) => (keys.length === 1
   : `${named(keys)} are at the top level and in "targets": put their entries into the lists in "targets"`);
 const UNDER = (...keys) => `inventory: ${LEFT(...keys)}`;
 const BOTH = (...keys) => `inventory: ${TWO_PLACES(...keys)}`;
-const SETTING = (key) => `inventory: "${key}" is in "targets", but it is a setting of the whole file: move it to the top level`;
+const SETTING = (key) => (key === 'portforwards'
+  ? 'inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level'
+  : `inventory: "${key}" is in "targets", but it is a setting of the whole file: move it to the top level`);
 const NO_OBJECT = 'inventory: targets: must be an object';
 
 test('every refusal about "targets", word for word', () => {
@@ -193,9 +198,11 @@ test('a file with several mistakes is refused for the first of them in a fixed o
     ['inventory: targets: redis: must be an array', { targets: { redis: 5, ssh: [5] }, reviewers: 5 }],
     ['inventory: reviewers: must be an object', { targets: { ssh: [5] }, reviewers: 5, extraCaFiles: 5 }],
     ['inventory: extraCaFiles: must be a list of paths', { targets: { ssh: [5] }, extraCaFiles: 5, secrets: 5 }],
-    ['inventory: portforward: must be an array', { targets: { ssh: [5] }, portforward: 5, secrets: 5 }],
-    ['portforward #0: must be an object', { targets: { ssh: [5] }, portforward: [5], secrets: 5 }],
-    ['ssh #0: must be an object', { targets: { ssh: [5] }, portforward: [], secrets: 5 }],
+    ['inventory: portforwards: must be an object with the lists ssh and kubernetes', { targets: { ssh: [5] }, portforwards: 5, secrets: 5 }],
+    ['inventory: portforwards: unknown key "redis"', { targets: { ssh: [5] }, portforwards: { redis: [] }, secrets: 5 }],
+    ['inventory: portforwards.kubernetes: must be an array', { targets: { ssh: [5] }, portforwards: { kubernetes: 5 }, secrets: 5 }],
+    ['portforwards.ssh #0: must be an object', { targets: { ssh: [5] }, portforwards: { ssh: [5] }, secrets: 5 }],
+    ['ssh #0: must be an object', { targets: { ssh: [5] }, portforwards: { ssh: [] }, secrets: 5 }],
     ['inventory: secrets: must be an object', { targets: { ssh: [] }, secrets: 5 }],
     [null, { targets: { ssh: [] }, secrets: {} }],
   ];
@@ -258,17 +265,22 @@ test('odd JSON: rawItems gives the items of its places and never throws, and val
   }
 });
 
-test('for a valid file both ways of rawItems give the same items', () => {
+test('for a valid file both ways of rawItems give the same items: every way those of the targets, and the first those of the port forwards too', () => {
   for (const raw of [FULL, MINIMAL, inFolder('/k')]) {
     for (const form of [raw, moved(raw)]) {
       assert.equal(messageOf(form), null);
       for (const { key } of KINDS) {
-        assert.deepEqual(rawItems(form, key), raw[key] ?? [], key);
+        const forwards = raw.portforwards?.[key] ?? [];
+        // In the order of the places in the file, which differs between the two forms.
+        const sorted = (items) => items.map((item) => JSON.stringify(item)).sort();
+        assert.deepEqual(sorted(rawItems(form, key)), sorted([...(raw[key] ?? []), ...forwards]), key);
         assert.deepEqual(rawItems(form, key, placesOfForms), raw[key] ?? [], key);
+        assert.deepEqual(forwardItems(form, key), forwards, key);
       }
-      for (const key of ['extraCaFiles', 'portforward']) assert.deepEqual(rawItems(form, key), raw[key] ?? []);
+      assert.deepEqual(rawItems(form, 'extraCaFiles'), raw.extraCaFiles ?? []);
     }
   }
+  assert.ok(forwardItems(inFolder('/k'), 'kubernetes').length > 0 && forwardItems(FULL, 'ssh').length > 0);
 });
 
 // A key written twice: the text of the file, then what is said of it. JSON.parse keeps the last of two equal keys and
@@ -294,6 +306,9 @@ const REPEATED = [
   ['{"targets": {"shh": [], "shh": []}}', AGAIN('shh', IN, 1, 25)],
   ['{"targets": {"targets": {}, "targets": {}}}', AGAIN('targets', IN, 1, 29)],
   ['{"targets": {"__proto__": {}, "__proto__": {}}}', AGAIN('__proto__', IN, 1, 31)],
+  // Directly in "portforwards", in both forms.
+  ['{"portforwards": {"ssh": [], "ssh": []}}', AGAIN('ssh', ' in "portforwards"', 1, 30)],
+  ['{"targets": {}, "portforwards": {"kubernetes": [],\n"kubernetes": []}}', AGAIN('kubernetes', ' in "portforwards"', 2, 1)],
   // A long key is cut.
   [`{"targets": {"${'a'.repeat(5000)}": 1, "${'a'.repeat(5000)}": 2}}`, AGAIN(`${'a'.repeat(63)}…`, IN, 1, 5021)],
   // Every kind, in both forms, and every setting.
@@ -421,13 +436,21 @@ const naming = (of) => ({
     name: 'crm-db', host: 'crm.example.com', database: 'crm', user: 'agent_ro', passwordEnv: 'CRM_DB_PASSWORD', tls: 'verify', caFile: of('my-ca'),
   }],
   kafka: [{ name: 'events', bootstrap: 'kafka1.example.com:9093', clientConfig: of('client') }],
-  portforward: [{
-    name: 'admin-ui', to: 'admin.example.com:8080', localPort: 18444, tunnel: { host: 'bastion3', identityFile: of('forward'), options: knownHosts(of('forward-hosts')) },
-  }],
+  portforwards: {
+    ssh: [{
+      name: 'admin-ui', to: 'admin.example.com:8080', localPort: 18444, host: 'bastion3', identityFile: of('forward'), options: knownHosts(of('forward-hosts')),
+    }],
+    kubernetes: [{
+      name: 'reports', to: 'reports.reports.svc:8080', kubeconfig: of('forward-kube'), tunnel: {
+        host: 'bastion4', localPort: 18445, remote: '127.0.0.1:6443', identityFile: of('forward-tunnel'),
+      },
+    }],
+  },
   extraCaFiles: [of('ca')],
 });
 const NAMED = [
-  'ssh', 'ssh-hosts', 'kube-config', 'kube', 'kube-hosts', 'redis', 'redis-hosts', 'pg-ca', 'my-ca', 'client', 'forward', 'forward-hosts', 'ca',
+  'ssh', 'ssh-hosts', 'kube-config', 'kube', 'kube-hosts', 'redis', 'redis-hosts', 'pg-ca', 'my-ca', 'client', 'forward', 'forward-hosts', 'forward-kube',
+  'forward-tunnel', 'ca',
 ];
 const inFolder = (folder) => naming((name) => `${folder}/${name}`);
 const NAMING_KINDS = Object.keys(inFolder('/k')).filter((key) => !SETTINGS.includes(key));
@@ -500,7 +523,8 @@ test('the files and the ports of a project that misspells "targets" are kept all
     writeInventory(w, 'ops', { ...settings, [key]: targets });
     const { files, problem } = everySecretFile(own, otherInventories(shop));
     assert.deepEqual([files.sort(), problem], [namedIn('/k').sort(), null], key);
-    assert.deepEqual([...usedPorts(shop).used.keys()].sort(), [18001, 18443, 18444], key);
+    // The port forwards stand beside the misspelt key, so the tunnel port of their new cluster counts too.
+    assert.deepEqual([...usedPorts(shop).used.keys()].sort(), [18001, 18443, 18444, 18445], key);
     assert.equal((await cli(w, call)).code, 0, key);
     writeInventory(w, 'ops', { [key]: { ssh: [{ name: 'web1', host: 'web1.example.com', identityFile: file }] } });
     assert.deepEqual(await cli(w, call), { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' }, key);
@@ -594,13 +618,13 @@ test('the ports that another project names count as used in the new form and in 
   assert.deepEqual([...usedPorts(shop).used].sort(), [
     [18011, 'project ops'], [18012, 'project ops'], [18013, 'project web'], [18014, 'project web'], [18015, 'project web'], [18016, 'project web'],
   ]);
-  // The localPort of a portforward entry: at the top level in both forms, and where such a file has it by mistake.
-  const way = (localPort) => ({ name: `way-${localPort}`, to: 'db1.example.com:5432', tunnel: { host: 'bastion1' }, localPort });
+  // The localPort of a port forward: at the top level in both forms, and where such a file has it by mistake.
+  const way = (localPort) => ({ name: `way-${localPort}`, to: 'db1.example.com:5432', host: 'bastion1', localPort });
   const before = [...usedPorts(shop).used];
-  writeInventory(w, 'ops', { targets: { kubernetes: [lab('a', 18011, 18012)] }, portforward: [way(18021)] });
+  writeInventory(w, 'ops', { targets: { kubernetes: [lab('a', 18011, 18012)] }, portforwards: { ssh: [way(18021)] } });
   assert.equal(messageOf(JSON.parse(fs.readFileSync(fileOf(w, 'ops'), 'utf8'))), null);
   writeInventory(w, 'web', {
-    kubernetes: [lab('b', 18013, 18014)], portforward: [way(18022)], targets: { kubernetes: [lab('c', 18015, 18016)], portforward: [way(18023), null] },
+    kubernetes: [lab('b', 18013, 18014)], portforwards: { ssh: [way(18022)] }, targets: { kubernetes: [lab('c', 18015, 18016)], portforwards: { ssh: [way(18023), null] } },
   });
   assert.deepEqual([...usedPorts(shop).used].sort(), [...before, [18021, 'project ops'], [18022, 'project web'], [18023, 'project web']].sort());
   // start skips a cluster with one of these ports: nothing is opened.

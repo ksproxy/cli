@@ -13,9 +13,11 @@ import {
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
-  clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, placesThrough, routeAsks, routeMasters,
+  clusterForwards, forwardsAgain, movedWarning, placesThrough, routeAsks, routeMasters,
 } from './kinds/kubernetes/routes.js';
-import { FORWARD_KEY, clusterHost } from './portforward.js';
+import {
+  FORWARD_KEY, clusterHost, forwardCluster, routeSaid,
+} from './portforward.js';
 import {
   OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning, withoutLocalPort,
 } from './owner-ports.js';
@@ -34,7 +36,7 @@ import {
 import { openBrowser } from './kinds/mcp/browser-login.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import {
-  everyCredential, everySecretFile, otherInventories, portProblem, usedPorts,
+  everyCredential, everySecretFile, otherInventories, portProblem, portTaken, usedPorts,
 } from './projects.js';
 import { startReviewServer } from './review.js';
 import { secretSources } from './secret-sources.js';
@@ -153,8 +155,7 @@ export async function chooseTargets(inventory, options, proc, pick) {
     return { selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, inventory[kind.key]])), [FORWARD_KEY]: owners } };
   }
 
-  // The ports of the owner come by --portforward, or from startMany by FORWARD_KEY in named. byFlags says that the
-  // flags of the command line chose, so that a cluster that is not picked can name its flag.
+  // The ports of the owner come by --portforward, or from startMany by FORWARD_KEY in named.
   const named = namesByKind(options);
   const ownNames = (options.named === undefined ? options[FORWARD_KEY] : options.named[FORWARD_KEY]) ?? null;
   if (KINDS.some((kind) => named[kind.key]) || ownNames !== null) {
@@ -169,7 +170,7 @@ export async function chooseTargets(inventory, options, proc, pick) {
     const ports = pickByName(FORWARD_KEY, ownNames ?? [], owners);
     if (ports.error) return ports;
     selection[FORWARD_KEY] = ports.list;
-    return { selection, byFlags: options.named === undefined };
+    return { selection };
   }
 
   if (!proc.stdin.isTTY) {
@@ -489,7 +490,18 @@ const ADDRESS_FAILED = 'the address of the service could not be found';
 // runs start again. The text names the first server, host, and the target of its line, name, for the reconnect.
 const TUNNEL_GONE = 'tunnel gone';
 export function tunnelGoneText(host, name) {
-  return clusterGoneText(host) ?? `the shared connection to ${host} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+  return `the shared connection to ${host} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+}
+// The same for a route of a port forward, which names no host.
+export function forwardGoneText(forward, name) {
+  return `the route of portforward ${forward} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+}
+// The DOWN text of the target name whose route does not answer: that of its cluster (masters.goneText), of its port
+// forward, or of its first server.
+export function goneTextOf(route, name, masters) {
+  const text = masters.goneText(route.host, name);
+  if (text !== null) return text;
+  return route.forward === undefined ? tunnelGoneText(route.host, name) : forwardGoneText(route.forward, name);
 }
 export const NO_CERTIFICATE_WHY = 'the servers on the route can read and change the traffic: this target does not check the certificate of the service';
 
@@ -527,10 +539,10 @@ export async function openFirstServers(routes, masters, stopped) {
   }
 }
 
-// What the OPENING line adds for a route: the first server, and the number of jumps when there are some.
+// What the OPENING line adds for a route: the port forward that it is, which names no host, else the first server and
+// the number of jumps when there are some.
 export function routeText(route) {
-  const through = clusterRouteText(route);
-  if (through !== null) return through;
+  if (route.forward !== undefined) return `through portforward ${route.forward}`;
   const count = route.jumps.length;
   if (count === 0) return `through ${route.host}`;
   return `through ${route.host}, then ${count} ${count === 1 ? 'jump' : 'jumps'}`;
@@ -711,10 +723,11 @@ export async function openTunnel(kind, t, secrets, {
   route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
 }) {
   const first = await masters.open(route.host, route);
-  if (!first.ok) return { skipped: first.error, ...(route.kubernetes === undefined ? { firstServer: route.host } : {}) };
+  // The first server of a port forward is not named: its error is said without a host (routeSaid).
+  if (!first.ok) return { skipped: routeSaid(route, first.error), ...(route.forward === undefined ? { firstServer: route.host } : {}) };
   const watch = { seen: null };
   const control = {
-    host: route.host, down: false, closed: false, check: () => masters.check(route.host),
+    host: route.host, down: false, closed: false, check: () => masters.check(route.host), gone: (name) => goneTextOf(route, name, masters),
   };
   const made = kind.tunnelRuns === true
     ? runTunnel(masters.runner(route), watch)
@@ -752,11 +765,14 @@ export async function openTunnel(kind, t, secrets, {
   // No reason from the route: its streams may still have ended because the shared connection stopped answering, which
   // one check of that connection tells, so that the service is not blamed for a failure of the route. The check only
   // asks (answers): its answer is not kept, so the targets after this one are not refused for it.
-  if (reason === null && !signal.aborted && !(await masters.answers(route.host))) reason = clusterGoneText(route.host) ?? `the shared connection to ${route.host} does not answer`;
+  if (reason === null && !signal.aborted && !(await masters.answers(route.host))) {
+    reason = masters.goneText(route.host, t.name)
+      ?? (route.forward === undefined ? `the shared connection to ${route.host} does not answer` : `the route of portforward ${route.forward} does not answer`);
+  }
   await control.close();
   // A stop during the wait for the reason: nothing more is said.
   if (signal.aborted) return { late: true };
-  if (reason !== null) return { skipped: `the route failed: ${oneLine(reason)}` };
+  if (reason !== null) return { skipped: `the route failed: ${routeSaid(route, oneLine(reason))}` };
   // A trial with a way out failed as open would: its reason as it is, and the way out for a line of its own.
   if (trial.wayOut !== undefined) return { skipped: oneLine(trial.detail), wayOut: trial.wayOut };
   // A client on a server reaches no service through the route: its reason as it is, as an open on this machine says it.
@@ -1110,6 +1126,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   let masters = null;
   // The ports of the owner of this start (ownerPorts of src/owner-ports.js), once masters is made.
   let owners = null;
+  // The ports of the port forwards of this start, once the selection is known.
+  let forwardPorts = [];
   const counts = { ok: 0, failed: 0, denied: 0 };
 
   const record = (entry) => {
@@ -1375,7 +1393,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       }
     };
     const downText = (item, state) => (state === TUNNEL_GONE
-      ? tunnelGoneText(item.tunnel.host, item.name)
+      ? item.tunnel.gone(item.name)
       : item.of.downMessage(item.target, state, item.opened));
     // Each round walks the slots in selection order. A slot that is not open is passed over. A refused item is passed
     // over, before its check and after it (a refusal can come while it is checked): its one DOWN line is the refusal's,
@@ -1585,25 +1603,40 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     // The routes of the service tunnels, and the sockets of their shared connections, checked before anything opens.
     const routes = routesOf(inventory, selection);
-    // The routes through a cluster go to the proxy of its forwards, while that kubernetes target is open.
+    // The routes through a cluster go to the proxy of its forwards: while the kubernetes target of that name is open,
+    // when it is in the selection; else the cluster, a kubernetes target that is not picked or a new cluster of the port
+    // forwards, is open for the port forwards only (own), and its tunnel needs a port that no other project names.
+    const ownClusters = [...new Set([...routes.values()].map((route) => route.kubernetes).filter((name) => name !== undefined))]
+      .filter((name) => !selection.kubernetes.some((k) => k.name === name));
     masters = routeMasters(sharedMasters(env), clusterForwards({
       env,
       sessionDir,
-      byFlags: chosen.byFlags,
       signal: signals.signal(),
       startMs: limits.forwardStartMs,
       places: (name) => placesThrough(routes, name),
       cluster: (name) => {
         const slot = slots.find((one) => one.kind.key === 'kubernetes' && one.target.name === name);
-        return slot === undefined ? null : { target: slot.target, open: slot.state === 'open' };
+        if (slot !== undefined) return { target: slot.target, open: slot.state === 'open' };
+        const target = forwardCluster(inventory, name);
+        return {
+          target, open: true, own: true, problem: portTaken(target.tunnel?.localPort, ports) ?? undefined,
+        };
       },
     }));
+    // The ports on this machine that the port forwards of this start hold: the port of the owner of each, and the
+    // tunnel of each cluster that is open for them only. session.json names them, so that another project does not take
+    // one while this start runs.
+    forwardPorts = [...new Set([
+      ...selection[FORWARD_KEY].map((f) => f.localPort),
+      ...ownClusters.map((name) => forwardCluster(inventory, name).tunnel?.localPort).filter((port) => port !== undefined),
+    ])];
     // session.json follows each change of the state of a port, once it is written: as the line on the screen.
     owners = ownerPorts(selection[FORWARD_KEY], {
       masters,
       lifecycle: (entry) => reconnectLine(entry),
       record,
       opening,
+      taken: (port) => portTaken(port, ports),
       signal: signals.signal(),
       changed: () => {
         if (sessionLive) writeSessionFiles({ kinds: [] });
@@ -1843,8 +1876,10 @@ export async function start(options, startEnv = process.env, host = {}) {
         callGo: true,
         targets: open.map((slot) => slot.record),
         selected: slots.map((slot) => ({ kind: slot.kind.key, name: slot.target.name })),
-        // The ports of the owner by name and state, for ksproxy reconnect: never their address or route.
+        // The ports of the owner by name, description and state, for ksproxy reconnect: never the address of a service
+        // or a route. forwardPorts: the ports of the port forwards, which no other project may take meanwhile.
         ...(selection[FORWARD_KEY].length === 0 ? {} : { forwards: owners.list() }),
+        ...(forwardPorts.length === 0 ? {} : { forwardPorts }),
       };
       const ownStart = processStartTime(proc.pid);
       if (ownStart !== null) session.processStartedAt = ownStart;

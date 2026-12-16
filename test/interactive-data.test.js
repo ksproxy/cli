@@ -204,10 +204,16 @@ test('readProjects: every inventory file, with its targets and whether each has 
 test('readProjects: a target with a portforward has its name and a tunnel; the entries are no targets, only the names of the ports of the owner are there', () => {
   const env = world({
     shop: {
-      portforward: [
-        { name: 'shop-way', to: 'db7.example.com:5432', tunnel: { host: 'bastion7' } },
-        { name: 'admin-ui', to: 'web7.example.com:8080', tunnel: { host: 'bastion7' }, localPort: 18080 },
-      ],
+      portforwards: {
+        ssh: [
+          { name: 'shop-way', to: 'db7.example.com:5432', host: 'bastion7' },
+          { name: 'admin-ui', to: 'web7.example.com:8080', host: 'bastion7', localPort: 18080 },
+          { name: 'web-way', target: 'web1', to: 'web7.example.com:8081' },
+        ],
+        kubernetes: [{
+          name: 'reports', kubeconfig: '~/.kube/reports7.yaml', to: 'reports.reports.svc:8080', localPort: 18081,
+        }],
+      },
       ssh: [web1],
       postgres: [{
         name: 'orders', portforward: 'shop-way', database: 'orders', user: 'agent_ro', passwordEnv: 'PG_PASS', allow: ['select 1'],
@@ -218,9 +224,9 @@ test('readProjects: a target with a portforward has its name and a tunnel; the e
   const { projects } = readProjects(env);
   const [old, shop] = projects;
   assert.deepEqual(shop.targets.map((t) => [t.kind, t.name, t.tunnel, t.forward]), [['ssh', 'web1', false, null], ['postgres', 'orders', true, 'shop-way']]);
-  assert.deepEqual(shop.ports, ['admin-ui']);
+  assert.deepEqual(shop.ports, ['admin-ui', 'reports']);
   assert.deepEqual([old.targets, old.ports], [[], []]);
-  for (const piece of ['bastion7', 'web7', '18080']) assert.ok(!JSON.stringify(projects).includes(piece), piece);
+  for (const piece of ['bastion7', 'web7', '18080', 'reports7', 'web-way']) assert.ok(!JSON.stringify(projects).includes(piece), piece);
 });
 
 test('readProjects: a broken inventory has the error of ksproxy list in place of its targets', async () => {
@@ -487,9 +493,11 @@ test('sessionView: a start may still connect to the first servers of its tunnels
 test('sessionView: the ports of the owner open last, so a start whose ports were all SKIPPED is stopped, also with a tunnel in its file', async () => {
   const env = world({
     shop: {
-      portforward: [{
-        name: 'admin-ui', to: 'web7.example.com:8080', tunnel: { host: 'bastion7' }, localPort: 18080,
-      }],
+      portforwards: {
+        ssh: [{
+          name: 'admin-ui', to: 'web7.example.com:8080', host: 'bastion7', localPort: 18080,
+        }],
+      },
       http: [api],
     },
   });
@@ -513,7 +521,7 @@ test('sessionView: a target through a cluster makes no start wait: its cluster w
       kubernetes: [{
         name: 'k8s-dev', kubeconfig: '~/k8s-dev.yaml', proxyPort: 18001, allow: ['get ...'],
       }],
-      portforward: [{ name: 'orders-way', to: 'orders.shop.svc:5432', tunnel: { kubernetes: 'k8s-dev' } }],
+      portforwards: { kubernetes: [{ name: 'orders-way', target: 'k8s-dev', to: 'orders.shop.svc:5432' }] },
       postgres: [{
         name: 'orders', portforward: 'orders-way', database: 'orders', user: 'agent_ro', passwordEnv: 'PG_PASS', allow: ['select 1'],
       }],

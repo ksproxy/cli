@@ -38,8 +38,11 @@ if (argv.includes('proxy') && unixArg !== undefined) {
   const reject = value('reject-methods');
   await new Promise((resolve) => setTimeout(resolve, Number(process.env.KSPROXY_FAKE_KUBECTL_SLOW ?? 0)));
   fs.rmSync(unixArg.slice('--unix-socket='.length), { force: true });
+  // GET /version answers as a cluster does, unless the objects say otherwise: the check of a cluster that is open for
+  // the port forwards only. --accept-paths still decides whether it passes.
   const api = await serveFakeApi(unixArg.slice('--unix-socket='.length), {
     ...config,
+    objects: { '/version': [200, { major: '1', minor: '31', gitVersion: 'v1.31.2' }], ...config.objects },
     accept: accept === undefined ? null : accept.split(',').map((re) => new RegExp(re)),
     rejectMethods: reject === undefined ? null : new RegExp(reject),
   });

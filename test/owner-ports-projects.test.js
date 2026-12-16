@@ -26,7 +26,7 @@ after(async () => {
 });
 
 const entry = (name, localPort, extra = {}) => ({
-  name, to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort, ...extra,
+  name, to: 'db1.example.com:5433', host: 'bastion1', localPort, ...extra,
 });
 
 // A world with a default inventory without targets, and the projects given.
@@ -72,12 +72,12 @@ test('the ports of every project are rows of the one table, which stays as it is
   const [adminPort, opsPort, busyPort] = await freePorts(3);
   const w = await world({
     shop: {
-      portforward: [entry('admin-ui', adminPort, { description: 'the admin page', tunnel: { host: 'bastion2' } }), { name: 'billing-pg', to: 'db1.example.com:5432', tunnel: { host: 'bastion1' } }],
+      portforwards: { ssh: [entry('admin-ui', adminPort, { description: 'the admin page', host: 'bastion2' }), { name: 'billing-pg', to: 'db1.example.com:5432', host: 'bastion1' }] },
       postgres: [{
         name: 'billing-db', portforward: 'billing-pg', database: 'billing', user: 'agent_ro', passwordEnv: VAR, description: 'Billing', allow: ['select ...'],
       }],
     },
-    ops: { portforward: [entry('ops-ui', opsPort), entry('busy-ui', busyPort)] },
+    ops: { portforwards: { ssh: [entry('ops-ui', opsPort), entry('busy-ui', busyPort)] } },
   });
   const failOnce = path.join(w.base, 'fail-once');
   w.env[key('FAKE', 'SSH', 'CHECK', 'FAIL', 'ONCE')] = failOnce;
@@ -126,7 +126,7 @@ test('the ports of every project are rows of the one table, which stays as it is
 test('--all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does', async () => {
   const [opsPort] = await freePorts(1);
   const w = await world({
-    ops: { portforward: [entry('ops-ui', opsPort)] },
+    ops: { portforwards: { ssh: [entry('ops-ui', opsPort)] } },
     shop: { http: [{ name: 'api', baseUrl: 'https://api.example.com/', allow: ['GET /x'] }] },
   });
   const run = launchAll(w, {

@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  ASK_REUSE_MS, clusterDown, clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, notOpen, notPicked,
-  placesThrough, routeMasters,
+  ASK_REUSE_MS, clusterDown, clusterForwards, forwardsAgain, movedWarning, notOpen, ownClusterDown, placesThrough, routeMasters,
 } from '../src/kinds/kubernetes/routes.js';
 import { clusterHost } from '../src/portforward.js';
 import { FORWARD_START_MS } from '../src/kinds/kubernetes/forward.js';
@@ -26,12 +25,12 @@ const TARGET = { name: 'k8s-dev', kubeconfig: '/k.yaml' };
 // A stand-in io: open gives what next gives (a handle by default), health what healthy says, stream a record. The
 // clock moves ASK_REUSE_MS at each reading unless clock is given, so that each check asks again.
 function world({
-  picked = true, open = true, clock, byFlags, places = [ROUTE],
+  own = false, open = true, clock, places = [ROUTE],
 } = {}) {
   let moving = 0;
   const log = [];
   const state = {
-    picked, open, healthy: null, next: null, wait: null, healthWait: null, seen: [],
+    own, open, problem: undefined, healthy: null, next: null, wait: null, healthWait: null, seen: [],
   };
   let made = 0;
   const io = {
@@ -60,10 +59,11 @@ function world({
   const clusters = clusterForwards({
     env: { KSPROXY_STATE_DIR: '/st' },
     sessionDir: '/st/session',
-    cluster: (name) => (state.picked ? { target: { ...TARGET, name }, open: state.open } : null),
+    cluster: (name) => ({
+      target: { ...TARGET, name }, open: state.open, ...(state.own ? { own: true } : {}), ...(state.problem === undefined ? {} : { problem: state.problem }),
+    }),
     places: () => places,
     io,
-    ...(byFlags === undefined ? {} : { byFlags }),
     now: clock ?? (() => {
       moving += ASK_REUSE_MS;
       return moving;
@@ -81,20 +81,30 @@ async function until(check) {
   }
 }
 
-test('a cluster that is not picked, in a start of the flags, says which flag to add; else the old text', async () => {
-  assert.equal(notPicked('k8s-dev'), 'its cluster k8s-dev is not picked');
-  assert.equal(notPicked('k8s-dev', true), 'its cluster k8s-dev is not picked: add --kube k8s-dev');
-  const flags = world({ picked: false, byFlags: true });
-  assert.deepEqual(await flags.clusters.open('k8s-dev'), { ok: false, error: 'its cluster k8s-dev is not picked: add --kube k8s-dev' });
-  assert.deepEqual(await flags.clusters.openAgain('k8s-dev'), { ok: false, error: 'its cluster k8s-dev is not picked: add --kube k8s-dev' });
-  const picker = world({ picked: false, byFlags: false });
-  assert.deepEqual(await picker.clusters.open('k8s-dev'), { ok: false, error: 'its cluster k8s-dev is not picked' });
+test('a cluster that is open for the port forwards only: its proxy opens its tunnel itself and checks the version; a problem of it is said each time', async () => {
+  const w = world({ own: true });
+  w.state.problem = 'port 16443 is also used by project ops; give each project its own port';
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: `the forwards of k8s-dev: ${w.state.problem}` });
+  assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: false, error: `the forwards of k8s-dev: ${w.state.problem}` });
+  assert.deepEqual(w.log, [], 'nothing was opened');
+  w.state.problem = undefined;
+  w.state.next = {
+    ok: true, handle: { socket: '/s/own' }, problem: null, version: 'v1.31.2',
+  };
+  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: true, version: 'v1.31.2' });
+  const [what, name, count, { signal, ...options }] = w.log[0];
+  assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, {
+    sessionDir: '/st/session', ownTunnel: true, version: true, startMs: FORWARD_START_MS,
+  }]);
+  assert.equal(signal.aborted, false);
+  // Its DOWN text names the line, whose reconnect opens the cluster again; that of a kubernetes target of the start names it.
+  assert.equal(w.clusters.goneText('k8s-dev', 'cache-ui'), ownClusterDown('cache-ui'));
+  assert.equal(ownClusterDown('cache-ui'), 'its cluster does not answer: if it stays down, run ksproxy reconnect cache-ui or ksproxy start again');
+  assert.equal(world().clusters.goneText('k8s-dev', 'cache-ui'), clusterDown('k8s-dev'));
 });
 
-test('open: a cluster that is not picked or not open is said each time; then one proxy, its result kept', async () => {
-  const w = world({ picked: false });
-  assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: notPicked('k8s-dev') });
-  w.state.picked = true;
+test('open: a cluster that is not open is said each time; then one proxy, its result kept', async () => {
+  const w = world();
   w.state.open = false;
   assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: notOpen('k8s-dev') });
   w.state.open = true;
@@ -103,7 +113,9 @@ test('open: a cluster that is not picked or not open is said each time; then one
   assert.equal(a, b);
   assert.equal(w.log.length, 1);
   const [what, name, count, { signal, ...options }] = w.log[0];
-  assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, { sessionDir: '/st/session', ownTunnel: false, startMs: FORWARD_START_MS }]);
+  assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, {
+    sessionDir: '/st/session', ownTunnel: false, version: false, startMs: FORWARD_START_MS,
+  }]);
   assert.equal(signal.aborted, false);
   assert.equal(w.clusters.socketFor('k8s-dev'), path.join('/st', 's', 'kfw-k8s-dev'));
 });
@@ -377,6 +389,8 @@ test('routeMasters: a host of a cluster goes to the forwards, every other to the
   assert.equal(m.check('bastion1'), 'ssh:check');
   assert.equal(m.answers(kube), 'kube:answers');
   assert.equal(m.answers('bastion1'), 'ssh:answers');
+  assert.equal(m.goneText(kube, 'cache-ui'), 'kube:goneText');
+  assert.equal(m.goneText('bastion1', 'web1'), null);
   assert.equal(m.connector(ROUTE, 'x'), 'kube:connector');
   assert.equal(m.connector({ host: 'bastion1' }, 'x'), 'ssh:connector');
   assert.equal(m.runner({ host: 'bastion1' }), 'ssh:runner');
@@ -388,10 +402,7 @@ test('routeMasters: a host of a cluster goes to the forwards, every other to the
 });
 
 test('the texts of a route through a cluster, its places, and the warning of a cluster on which an agent may move it', () => {
-  assert.equal(clusterGoneText(clusterHost('k8s-dev')), 'its cluster k8s-dev is down: run ksproxy reconnect k8s-dev');
-  assert.equal(clusterGoneText('bastion1'), null);
-  assert.equal(clusterRouteText(ROUTE), 'through the cluster k8s-dev');
-  assert.equal(clusterRouteText({ host: 'bastion1', jumps: [] }), null);
+  assert.equal(clusterDown('k8s-dev'), 'its cluster k8s-dev is down: run ksproxy reconnect k8s-dev');
   const routes = new Map([['redis:a', ROUTE], ['redis:b', { host: 'bastion1', jumps: [] }], ['redis:c', { ...ROUTE, kubernetes: 'k8s-prod' }]]);
   assert.deepEqual(placesThrough(routes, 'k8s-dev'), [ROUTE]);
   const inventory = (allow, extra = {}) => ({ kubernetes: [{ name: 'k8s-dev', allow, ...extra }] });
@@ -403,6 +414,8 @@ test('the texts of a route through a cluster, its places, and the warning of a c
   assert.equal(movedWarning(inventory(['regex(^get .*)']), ROUTE), text);
   assert.equal(movedWarning(inventory('any'), ROUTE), text);
   assert.equal(movedWarning(inventory(['get pods'], { review: { reviewer: 'r1' } }), ROUTE), text);
+  // A new cluster of the port forwards, which no agent uses: no kubernetes target has its name.
+  assert.equal(movedWarning(inventory('any'), { ...ROUTE, kubernetes: 'reports' }), null);
 });
 
 test('forwardsAgain: the result of a reconnect of a cluster, and a WARN when its forwards did not open again', () => {

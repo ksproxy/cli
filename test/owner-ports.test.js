@@ -9,21 +9,23 @@ import {
 } from '../src/owner-ports.js';
 import { chooseTargets, chosenNames, routesOf } from '../src/start.js';
 import { MAX_LISTENER_CONNECTIONS } from '../src/kinds/engines/tunnel.js';
+import { clusterDown } from '../src/kinds/kubernetes/routes.js';
 
 // The ports of the owner: the entries with localPort, their listener on 127.0.0.1, and what start says of them, with
 // stand-ins for the routes (masters) and the listener.
 
 const ADMIN = {
-  name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: 15433, description: 'the admin page',
+  name: 'admin-ui', to: 'db1.example.com:5433', host: 'bastion1', localPort: 15433, description: 'the admin page',
 };
 const JUMPED = {
-  name: 'jump-ui', to: 'db1.example.com:5434', tunnel: { host: 'bastion1', jumps: ['ssh ops@192.0.2.10'] }, localPort: 15434,
+  name: 'jump-ui', to: 'db1.example.com:5434', host: 'bastion1', jumps: ['ssh ops@192.0.2.10'], localPort: 15434,
 };
-const PLAIN = { name: 'billing-pg', to: 'db1.example.com:5432', tunnel: { host: 'bastion1' } };
+const PLAIN = { name: 'billing-pg', to: 'db1.example.com:5432', host: 'bastion1' };
 const PG = {
   name: 'billing-db', portforward: 'admin-ui', database: 'billing', user: 'agent_ro', passwordEnv: 'PG_PW', allow: ['select ...'],
 };
-const inventory = validateInventory({ portforward: [ADMIN, PLAIN, JUMPED], postgres: [PG] });
+const ssh = (...entries) => ({ portforwards: { ssh: entries } });
+const inventory = validateInventory({ ...ssh(ADMIN, PLAIN, JUMPED), postgres: [PG] });
 
 // Every wait of a socket has its own limit, so that one check that fails never hangs the file.
 const LIMIT_MS = 3000;
@@ -130,7 +132,7 @@ test('the selection: --all takes the ports of the owner, the flags none, startMa
 
   // The description of a port is cleaned and cut as that of a target is: nothing in it can reach the terminal.
   const description = `\u001b[2Jred‮\nline ${'x'.repeat(400)}`;
-  const loud = validateInventory({ portforward: [{ ...ADMIN, description }] });
+  const loud = validateInventory(ssh({ ...ADMIN, description }));
   await chooseTargets(loud, {}, { stdin: { isTTY: true } }, async (request) => {
     const [{ hint }] = request.items;
     assert.ok(!/[\u0000-\u001f\u007f-\u009f‮]/.test(hint), JSON.stringify(hint));
@@ -140,7 +142,7 @@ test('the selection: --all takes the ports of the owner, the flags none, startMa
 
   const cancelled = await chooseTargets(inventory, {}, { stdin: { isTTY: true } }, async () => null);
   assert.deepEqual(cancelled.selection.portforward, []);
-  const onlyPorts = validateInventory({ portforward: [ADMIN] });
+  const onlyPorts = validateInventory(ssh(ADMIN));
   const one = await chooseTargets(onlyPorts, {}, { stdin: { isTTY: true } }, async (request) => {
     assert.equal(request.title, 'Which ports for yourself?');
     return [0];
@@ -155,19 +157,15 @@ test('--portforward names ports of the owner: alone no target and no picker, wit
   const alone = await chooseTargets(inventory, { portforward: ['jump-ui', 'admin-ui'] }, { stdin: { isTTY: true } }, noPicker);
   assert.deepEqual(alone.selection.portforward.map((f) => f.name), ['admin-ui', 'jump-ui']);
   assert.deepEqual(alone.selection.postgres, []);
-  assert.equal(alone.byFlags, true);
   const both = await chooseTargets(inventory, { pg: ['billing-db'], portforward: ['admin-ui'] }, {}, noPicker);
   assert.deepEqual(both.selection.postgres.map((t) => t.name), ['billing-db']);
   assert.deepEqual(both.selection.portforward.map((f) => f.name), ['admin-ui']);
   // With --all every name is taken, as with the flags of the kinds: a wrong one is not looked at.
   const all = await chooseTargets(inventory, { all: true, portforward: ['nope'], pg: ['nope'] }, {}, noPicker);
   assert.deepEqual(all.selection.portforward.map((f) => f.name), ['admin-ui', 'jump-ui']);
-  assert.notEqual(all.byFlags, true);
-  // The names of startMany and of doctor come by kind key: the flag is not read then, and no flag helps.
+  // The names of startMany and of doctor come by kind key: the flag is not read then.
   const named = await chooseTargets(inventory, { named: { portforward: ['jump-ui'] }, portforward: ['nope'] }, {}, noPicker);
   assert.deepEqual(named.selection.portforward.map((f) => f.name), ['jump-ui']);
-  assert.notEqual(named.byFlags, true);
-  assert.equal((await chooseTargets(inventory, { pg: ['billing-db'] }, {}, noPicker)).byFlags, true);
 });
 
 test('--portforward refuses a name that is not in the section, and one of an entry without localPort, before anything opens', async () => {
@@ -188,7 +186,7 @@ test('without a terminal the text names --portforward when the inventory has an 
   const noTerminal = { stdin: { isTTY: false } };
   const withPorts = await chooseTargets(inventory, {}, noTerminal, null);
   assert.equal(withPorts.error, 'no targets selected: use --ssh, --kube, --local, --pg, --portforward or --all when not running in a terminal');
-  const without = await chooseTargets(validateInventory({ portforward: [PLAIN], postgres: [{ ...PG, portforward: 'billing-pg' }] }), {}, noTerminal, null);
+  const without = await chooseTargets(validateInventory({ ...ssh(PLAIN), postgres: [{ ...PG, portforward: 'billing-pg' }] }), {}, noTerminal, null);
   assert.equal(without.error, 'no targets selected: use --ssh, --kube, --local, --pg or --all when not running in a terminal');
 });
 
@@ -346,6 +344,8 @@ function fakeMasters(state = {}) {
       if (state.connector !== undefined) throw new Error(state.connector);
       return echo;
     },
+    // As routeMasters: the text of a cluster that is a target, null for an ssh connection.
+    goneText: (host) => (host.startsWith('kubernetes:') ? clusterDown(host.slice('kubernetes:'.length)) : null),
   };
 }
 const fakeListen = (state) => async (port, max, connect, ended) => {
@@ -410,7 +410,7 @@ test('ownerPorts: openAll says OPENING, UP and the warning of an open port; at m
   assert.equal(p.made.opened('admin-ui'), true);
   assert.equal(p.made.opened(undefined), false);
   assert.equal(p.made.count(), 2);
-  assert.deepEqual(p.made.list(), [{ name: 'admin-ui', state: 'up' }, { name: 'jump-ui', state: 'up' }]);
+  assert.deepEqual(p.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'up' }, { name: 'jump-ui', description: '', state: 'up' }]);
   await p.made.closeAll();
   assert.equal(p.listen.closed, 2);
   // Nothing opens after closeAll.
@@ -423,9 +423,12 @@ test('ownerPorts: the OPENING line on the screen comes before a route through ss
     kubernetes: [{
       name: 'k8s-dev', kubeconfig: '/home/me/kubeconfig-dev.yaml', proxyPort: 8011, allow: ['get pods'],
     }],
-    portforward: [ADMIN, {
-      name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: 16379, description: 'the cache',
-    }],
+    portforwards: {
+      ssh: [ADMIN],
+      kubernetes: [{
+        name: 'cache-ui', target: 'k8s-dev', to: 'cache.billing.svc:6379', localPort: 16379, description: 'the cache',
+      }],
+    },
   }));
   // The lines that a screen gets, each with whether the route was asked to open by then.
   const screen = (forward, ms, extra = {}) => {
@@ -511,7 +514,7 @@ test('ownerPorts: a route that fails, a connector that throws, a port that is ta
   await route.made.openAll(() => false);
   assert.deepEqual(texts(route.lines).slice(1), ['fwd admin-ui target_skipped the shared connection could not be opened']);
   assert.equal(route.made.count(), 0);
-  assert.deepEqual(route.made.list(), [{ name: 'admin-ui', state: 'skipped' }]);
+  assert.deepEqual(route.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'skipped' }]);
 
   const thrown = ports([admin], { connector: 'its address is not the one of portforward admin-ui' });
   await thrown.made.openAll(() => false);
@@ -577,9 +580,12 @@ test('ownerPorts: the health round says DOWN and UP when the route changes, and 
     kubernetes: [{
       name: 'k8s-dev', kubeconfig: '/home/me/.kube/dev.yaml', proxyPort: 8011, allow: ['get pods'],
     }],
-    portforward: [{
-      name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: 16379,
-    }, { ...ADMIN, localPort: 15435 }],
+    portforwards: {
+      kubernetes: [{
+        name: 'cache-ui', target: 'k8s-dev', to: 'cache.billing.svc:6379', localPort: 16379,
+      }],
+      ssh: [{ ...ADMIN, localPort: 15435 }],
+    },
   });
   const c = ports(ownerForwards(cluster), {}, {});
   await c.made.openAll(() => false);
@@ -587,9 +593,10 @@ test('ownerPorts: the health round says DOWN and UP when the route changes, and 
   c.lines.length = 0;
   c.masters.state.check = false;
   await c.made.check();
+  // The ssh port forwards come first, then those through a cluster.
   assert.deepEqual(texts(c.lines), [
-    'fwd cache-ui target_down its cluster k8s-dev is down: run ksproxy reconnect k8s-dev',
     'fwd admin-ui target_down its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again',
+    'fwd cache-ui target_down its cluster k8s-dev is down: run ksproxy reconnect k8s-dev',
   ]);
   // A reconnect that fails while a check waits: the check says nothing of the port it skipped.
   const raced = ports([owners[0]]);
@@ -643,7 +650,7 @@ test('ownerPorts: each change of the state of a port is told to changed, as its 
   raced.lines.length = 0;
   await raced.made.check();
   assert.deepEqual(texts(raced.lines).map((t) => t.split(' ')[2]), ['target_reconnect', 'target_up', 'target_warn']);
-  assert.deepEqual(raced.made.list(), [{ name: 'admin-ui', state: 'up' }]);
+  assert.deepEqual(raced.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'up' }]);
   await p.made.closeAll();
   await raced.made.closeAll();
 });

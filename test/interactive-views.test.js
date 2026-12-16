@@ -555,9 +555,11 @@ test('the log: an OPENING line shows no connection, and a search does not find o
 
 test('a project with a port of the owner: it is no row of the targets, and its lines in the log line up with the others, without its way', () => {
   const raw = {
-    portforward: [{
-      name: 'the-admin-page-ui', to: '192.0.2.30:8080', tunnel: { host: 'bastion1' }, localPort: 18080, description: 'the admin page',
-    }],
+    portforwards: {
+      ssh: [{
+        name: 'the-admin-page-ui', to: '192.0.2.30:8080', host: 'bastion1', localPort: 18080, description: 'the admin page',
+      }],
+    },
     ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }],
   };
   const project = projectOf('shop', targetsOf(raw), null, portsOf(raw));
