@@ -32,13 +32,14 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 
 ## Several projects in one start
 
-`ksproxy start --project shop,ops --all` runs several projects in one process and one terminal. `--project` takes a comma-separated list only for `start` and `doctor`. Both also take `--all-projects` in place of a list: see [`start --all-projects` and `doctor --all-projects`](#start---all-projects-and-doctor---all-projects).
+`ksproxy start --project shop,ops --all` runs several projects in one process and one terminal. `--project` takes a comma-separated list only for `start`, `doctor` and `portforward`. All three also take `--all-projects` in place of a list: see [`start --all-projects` and `doctor --all-projects`](#start---all-projects-and-doctor---all-projects).
 
 - Each project runs as a separate `start` would: its own inventory file, state folder, session, log and health checks.
 - Before anything opens, `start` checks every project. If one check fails, nothing opens, and `start` exits 1 with the message of the first failure.
 - With several projects, each log line names its project: the name column holds `PROJECT/TARGET`, such as `shop/web1` (`default/web1` for the default project). A line that belongs to no target, such as `READY`, shows the project alone. `--log-format` changes these lines: see [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
-- The other lines of one project start with `[NAME] `, such as `[shop] Session folder: ...`, a question for a secret, or `[shop] already running (pid N): skipped`. Lines of the whole run have no name: `[trust] ...`, `[listen] ...`, the `claude mcp add` line for every project, the `claude mcp add` lines of the listener, the passphrase question of the store, and an error such as `no project has anything to open`. The address of a browser login stands alone on its line.
+- The other lines of one project start with `[NAME] `, such as `[shop] Session folder: ...`, a question for a secret, or `[shop] already running (pid N): skipped`. Lines of the whole run have no name: `[trust] ...`, `[listen] ...`, the one hint `Connect your agent (once): ksproxy mcp-template claude --all-projects`, the `claude mcp add` lines of the listener, the passphrase question of the store, and an error such as `no project has anything to open`. The address of a browser login stands alone on its line.
 - The kind flags, such as `--ssh a,b`, and `--portforward` need a single project.
+- `ksproxy portforward --project shop,ops` opens your own ports of several projects, and `--all-projects` those of every project, with no start. The names of port forwards need a single project. See [ksproxy portforward](TUNNELS.md#ksproxy-portforward-your-ports-without-a-start).
 - Without `--all`, the picker runs once per project in a terminal. Outside a terminal, several projects need `--all`.
 - When one project stops, all of them stop, and `start` exits 1.
 - A `ksproxy reconnect` asked while another project of the same `start` is still starting waits until every project is ready, and then runs. Until then it changes nothing, and the target keeps working. If `start` stops first, the command says that the running `start` stopped before the reconnect ended.
@@ -120,7 +121,7 @@ project shop
 ```
 
 - **It shows names only.** Each project is a line `project NAME`, each kind that has targets is a line with the key of the kind (`ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`), and each target is a line with its name, in the order of the inventory. The kinds come in the order of this list. A project without any target shows `(no targets)`.
-- **The default inventory comes first, then each project by name.** A default inventory that does not exist is left out. `ksproxy list --project shop` shows that project only, and `ksproxy list --project default` shows `inventory.json` only. A list of projects such as `--project a,b` is refused, as for every command but `start` and `doctor`.
+- **The default inventory comes first, then each project by name.** A default inventory that does not exist is left out. `ksproxy list --project shop` shows that project only, and `ksproxy list --project default` shows `inventory.json` only. A list of projects such as `--project a,b` is refused, as for every command but `start`, `doctor` and `portforward`.
 - **One kind can be asked for.** `ksproxy list kubernetes` and `ksproxy list kube` show the same thing: the key of the kind, or the short word that `ksproxy check` takes (`kube`, `es`, `mq`, `pg`, `mongo`). A project that has no target of that kind is left out. When no project has one, the only line is `no kubernetes targets`, and the exit code is 0.
 - **It needs no running `start`.** It reads the inventory files and nothing else: it opens no connection, reads no secret and writes no file.
 - **It shows no status.** To see whether a target works, use `ksproxy doctor` (it needs no running `start`) or `ksproxy status` (it needs one).
