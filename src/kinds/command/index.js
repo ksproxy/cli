@@ -6,7 +6,7 @@ import {
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject, textHoldsSecret,
+  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject, secretStrength, sessionVariable, textHoldsSecret,
 } from '../../checks.js';
 import { configDir, expandHome, rootStateDir, stateDir } from '../../paths.js';
 import { clip } from '../../text.js';
@@ -22,7 +22,7 @@ const MAX_PROGRAM_BYTES = 1024;
 const MAX_ARGS = 50;
 const MAX_ARG_BYTES = 1024;
 const MAX_ENV = 50;
-const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f]/;
 export const LOADER_PREFIXES = ['LD_', 'DYLD_'];
 const HOME_PREFIX = '~/';
 export const PLAIN_WORDS = 'A command is plain words only: letters, digits and `_ @ % + = : , . / -`, and the first word does not start with `-`. A word that a rule writes out may hold other characters, but not a control character. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it.';
@@ -53,25 +53,85 @@ function checkArgs(value, where) {
   return value.map(withHome);
 }
 
-// The child's variables: each name maps to the variable of ksproxy start that holds its secret.
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const MAX_VALUE_BYTES = 4096;
+export const REFUSED_EXACT = new Set([
+  'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'PS4', 'IFS', 'CDPATH', 'ZDOTDIR', 'PERL5LIB', 'PERL5OPT', 'PERLLIB', 'RUBYLIB', 'RUBYOPT',
+  'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS', 'JAVA_HOME', 'MAVEN_OPTS', 'CLASSPATH', 'PHPRC', 'PHP_INI_SCAN_DIR',
+  'DOTNET_STARTUP_HOOKS', 'GCONV_PATH', 'GLIBC_TUNABLES', 'OPENSSL_CONF', 'OPENSSL_MODULES', 'OPENSSL_ENGINES', 'ODBCSYSINI', 'EDITOR',
+  'VISUAL', 'PAGER', 'BROWSER', 'LESSOPEN', 'LESSCLOSE', 'KUBECTL_EXTERNAL_DIFF', 'HELM_PLUGINS', 'CLOUDSDK_PYTHON', 'PSQLRC', 'DOCKER_CONFIG',
+  'PROMPT_COMMAND', 'MANPAGER', 'PERL5DB', 'PERL5SHELL', 'JAVA_OPTS', 'GOFLAGS', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'R_PROFILE',
+  'R_PROFILE_USER', 'R_ENVIRON', 'R_ENVIRON_USER', 'TERMINFO', 'TERMINFO_DIRS', 'TERMCAP', 'HOSTALIASES', 'LOCPATH', 'NLSPATH', 'INPUTRC',
+  'LESSKEY', 'TCLLIBPATH', 'PGSERVICEFILE', 'SSLKEYLOGFILE', 'LIBMYSQL_PLUGINS', 'LIBMYSQL_PLUGIN_DIR', 'MYSQL_HOME', 'PGSYSCONFDIR', 'HGRCPATH',
+  'ERL_AFLAGS', 'ERL_FLAGS', 'ERL_ZFLAGS', 'TF_PLUGIN_CACHE_DIR', 'HELM_DATA_HOME', 'JULIA_LOAD_PATH', 'JULIA_DEPOT_PATH', 'LESS', 'GOTOOLCHAIN', 'CC', 'RUSTC',
+]);
+export const REFUSED_PREFIXES = ['PYTHON', 'BASH_FUNC_', 'GEM_', 'BUNDLE_', 'LUA_', 'TF_CLI_ARGS', 'GIT_'];
+export const REFUSED_SUFFIXES = ['_EDITOR', '_PAGER', '_BROWSER', '_ASKPASS', '_CONFIG_FILE', '_CREDENTIALS_FILE'];
+const WARNED = /(?:_PROXY$|_ENDPOINT|_HOST$|_CA_BUNDLE|INSECURE|NO_VERIFY|SKIP_TLS|SKIP_VERIFY|VERIFY_SSL|SSL_VERIFY|TLS_VERIFY|VERIFY_TLS)|^(?:SSL_CERT_FILE|SSL_CERT_DIR|PGHOST|PGHOSTADDR)$/;
+const CHECK_OFF = /^(?:disable|allow|prefer)$/i;
+
+// Whether a name makes a program run other code, another file or another program (compared in capitals).
+export const refusedName = (name) => {
+  const upper = name.toUpperCase();
+  return REFUSED_EXACT.has(upper) || REFUSED_PREFIXES.some((p) => upper.startsWith(p)) || REFUSED_SUFFIXES.some((s) => upper.endsWith(s));
+};
+const switchesOffPager = (name, value) => value === '' && (name.toUpperCase() === 'PAGER' || name.toUpperCase().endsWith('_PAGER'));
+const warnedName = (name, value) => WARNED.test(name.toUpperCase()) || (name.toUpperCase() === 'PGSSLMODE' && CHECK_OFF.test(value ?? ''));
+
+// The child's variables: each name maps to a text, kept apart in plainEnv, or to the variable of ksproxy start that holds
+// its secret, {"fromEnv": NAME}, kept in env. A fromEnv entry with a name of the long list of refused names still loads,
+// with a warning (ruleWarnings).
 function checkEnv(value, where) {
-  if (value === undefined) return {};
+  if (value === undefined) return { env: {}, plainEnv: {} };
   if (!isObject(value) || Object.keys(value).length > MAX_ENV) {
-    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each {"fromEnv": NAME}`);
+    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each a text or {"fromEnv": NAME}`);
   }
-  const out = {};
+  const env = {};
+  const plainEnv = {};
+  const seen = new Set();
   for (const [name, source] of Object.entries(value)) {
     const at = `${where}: env[${JSON.stringify(clip(name, 64))}]`;
-    checkSecretVariable(name, at);
-    if (LOADER_PREFIXES.some((prefix) => name.startsWith(prefix))) {
+    if (!VARIABLE.test(name)) throw new InventoryError(`${at}: must be the name of an environment variable: letters, digits and "_", not starting with a digit`);
+    const upper = name.toUpperCase();
+    if (seen.has(upper)) throw new InventoryError(`${at}: another variable has the same name in other letter case`);
+    seen.add(upper);
+    if (upper.startsWith('KSPROXY_') || sessionVariable(upper)) {
+      throw new InventoryError(`${at}: ${name} is a variable the session needs or one of ksproxy's own; name another variable`);
+    }
+    if (LOADER_PREFIXES.some((prefix) => upper.startsWith(prefix))) {
       throw new InventoryError(`${at}: ${name} changes how programs are loaded; name another variable`);
     }
-    if (!isObject(source) || Object.keys(source).length !== 1 || !Object.hasOwn(source, 'fromEnv')) {
-      throw new InventoryError(`${at}: must be {"fromEnv": NAME}`);
+    if (typeof source === 'string') {
+      if (Buffer.byteLength(source) > MAX_VALUE_BYTES || CONTROL_CHAR.test(source)) {
+        throw new InventoryError(`${at}: a text value is at most ${MAX_VALUE_BYTES} bytes, without control characters`);
+      }
+      if (refusedName(name) && !switchesOffPager(name, source)) {
+        throw new InventoryError(`${at}: ${name} makes a program run other code, another file or another program; name another variable`);
+      }
+      if (secretStrength(name, source) === 'strong') {
+        throw new InventoryError(`${at}: looks like a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`);
+      }
+      plainEnv[name] = source;
+    } else {
+      if (!isObject(source) || Object.keys(source).length !== 1 || !Object.hasOwn(source, 'fromEnv')) {
+        throw new InventoryError(`${at}: must be a text or {"fromEnv": NAME}`);
+      }
+      env[name] = checkSecretVariable(source.fromEnv, `${at}.fromEnv`);
     }
-    out[name] = checkSecretVariable(source.fromEnv, `${at}.fromEnv`);
   }
-  return out;
+  return { env, plainEnv };
+}
+
+// The warnings for env, by name: a fromEnv entry with a refused name, a name that points a program at another host or
+// switches a certificate check off, and a plain text that may be a secret.
+function envWarnings(target) {
+  const plain = target.plainEnv ?? {};
+  const refused = Object.keys(target.env).filter(refusedName).map((name) => `env[${JSON.stringify(clip(name, 64))}]: ${name} makes a program run other code, another file or another program; it loads as before, but check it`);
+  const names = [...Object.keys(target.env).map((name) => [name]), ...Object.entries(plain)].filter(([name, value]) => warnedName(name, value)).map(([name]) => name)
+    .map((name) => `env[${JSON.stringify(clip(name, 64))}]: ${name} may point the program at another server or switch off a check of a certificate; check it`);
+  const weak = Object.entries(plain).filter(([name, value]) => secretStrength(name, value) === 'weak')
+    .map(([name]) => `env[${JSON.stringify(clip(name, 64))}]: holds a plain text that may be a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`);
+  return [...refused, ...names, ...weak];
 }
 
 // Whether a pattern holds a lookaround: (?= (?! (?<= or (?<! outside an escape and outside a character class.
@@ -230,7 +290,7 @@ export default {
     checkKeys(entry, COMMAND_KEYS, where);
     const program = checkProgram(entry.program, where);
     const args = checkArgs(entry.args, where);
-    const env = checkEnv(entry.env, where);
+    const { env, plainEnv } = checkEnv(entry.env, where);
     const allow = checkCommandAllow(entry, where);
     const block = checkBlock(entry, where);
     return {
@@ -239,6 +299,7 @@ export default {
       program,
       args,
       env,
+      plainEnv,
       description: entry.description ?? '',
       allow,
       block,
@@ -278,6 +339,7 @@ export default {
       program: opened.program,
       args: target.args,
       env: target.env,
+      ...(Object.keys(target.plainEnv ?? {}).length > 0 ? { plainEnv: Object.keys(target.plainEnv) } : {}),
       state: 'up',
       ...(reviewed ? { review: true } : {}),
     };
@@ -288,9 +350,12 @@ export default {
   backMessage: 'the call service is back',
   decide: decideCommand,
   perform(target, decision, {
-    env, secrets, timeoutMs, maxBytes, signal,
+    env, secrets, timeoutMs, maxBytes, signal, opened,
   }) {
-    const childEnv = Object.fromEntries(Object.entries(target.env).map(([child, source]) => [child, secrets[source]]));
+    const childEnv = {
+      ...(opened?.target.plainEnv ?? {}),
+      ...Object.fromEntries(Object.entries(target.env).map(([child, source]) => [child, secrets[source]])),
+    };
     return runClient({
       program: target.program, fixedArgs: target.args, words: decision.argv, env, childEnv, timeoutMs, maxBytes, signal,
     });
@@ -306,7 +371,7 @@ export default {
     const slow = block.filter((warning) => warning.startsWith('block['));
     const dead = block.filter((warning) => !warning.startsWith('block['));
     const first = [...slow, ...neverBlocks(target)].sort((a, b) => blockIndex(a) - blockIndex(b));
-    return [...first, ...allowWarnings(target.allow), ...dead, ...args];
+    return [...first, ...allowWarnings(target.allow), ...dead, ...args, ...envWarnings(target)];
   },
   // The forms of a secret that a program may print, where they differ from the value: without the spaces and line ends at
   // its ends, written inside a JSON text, and the forms of echoForms.

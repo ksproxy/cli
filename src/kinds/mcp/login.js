@@ -178,7 +178,7 @@ const storedValue = (target, found, state) => ({
 // renewal is written there under the lock. gotAt: the time this login got the tokens of state from a token answer, or
 // null for tokens read from the store, whose lifetime is not known.
 function makeLogin(target, found, state, {
-  vault, name, fetchImpl, signal, say, now, limits, remembered, fresh, gotAt,
+  vault, name, fetchImpl, signal, say, now, limits, remembered, fresh, gotAt, hidden: headerHidden,
 }) {
   let current = { ...state };
   let got = gotAt;
@@ -240,7 +240,7 @@ function makeLogin(target, found, state, {
   // said, and it gives false.
   async function closedAnswer(base, answer, write) {
     if (!write || answer.error !== undefined || answer.status < 200 || answer.status > 299) return false;
-    const read = readTokens(answer.body, now());
+    const read = readTokens(answer.body, now(), headerHidden);
     if (read.error !== undefined) return false;
     const { tokens } = read;
     try {
@@ -280,7 +280,7 @@ function makeLogin(target, found, state, {
     if ((answer.status === 400 || answer.status === 401) && REFUSALS.includes(answer.body?.error)) return end();
     if (answer.status < 200 || answer.status > 299) return fail(`the token address answered HTTP ${answer.status}`);
     const at = now();
-    const read = readTokens(answer.body, at);
+    const read = readTokens(answer.body, at, headerHidden);
     if (read.error !== undefined) return fail(read.error);
     const { tokens } = read;
     const next = {
@@ -410,12 +410,17 @@ function makeLogin(target, found, state, {
 // without a refresh token, a damaged one, or none (also with ignoreRemembered) needs a login in the browser, which runs
 // only with browser and either showAddress (a reconnect: ksproxy reconnect shows the address) or a terminal that can
 // ask; else NOT_LOGGED_IN. An error of the store, the stopped text and
-// NOT_LOGGED_IN are given as they are; every other reason as the browser login failed: REASON.
+// NOT_LOGGED_IN are given as they are; every other reason as the browser login failed: REASON. serverHeaders, the
+// target's own headers, go with the first request of discover only, the one to the server's own address. hidden, the
+// values of its secret headers and their forms, goes to discover, browserLogin and readTokens: no scope, address,
+// client id or token that holds one is used.
 export async function openLogin(target, {
   env, vault, terminal, label, project, browser, openBrowser, showAddress, fetchImpl, signal, say, now = () => new Date(),
-  limits = LOGIN_LIMITS, localHosts, ignoreRemembered = false,
+  limits = LOGIN_LIMITS, localHosts, ignoreRemembered = false, serverHeaders = {}, hidden = [],
 }) {
-  const found = await discover(target.url, { fetchImpl, signal });
+  const found = await discover(target.url, {
+    fetchImpl, signal, serverHeaders, hidden,
+  });
   if (signal?.aborted) return { error: STOPPED };
   if (found.error !== undefined) return failed(found);
   const { endpoints } = found;
@@ -424,7 +429,7 @@ export async function openLogin(target, {
   if (plain !== null) say(plain);
   const name = loginName(project, target.name);
   const context = {
-    vault, name, fetchImpl, signal, say, now, limits,
+    vault, name, fetchImpl, signal, say, now, limits, hidden,
   };
   if (!ignoreRemembered) {
     const got = await vault.read('login', name);
@@ -440,7 +445,7 @@ export async function openLogin(target, {
   }
   if (!browser || (showAddress === undefined && !terminal.canAsk)) return { error: NOT_LOGGED_IN };
   const result = await browserLogin(target, found, {
-    env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs: limits.loginWaitMs,
+    env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs: limits.loginWaitMs, hidden,
   });
   if (result.error !== undefined) return result.error === STOPPED ? result : failed(result);
   const { tokens, clientId, scopes } = result;

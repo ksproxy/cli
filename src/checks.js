@@ -52,11 +52,13 @@ export function plainHttpWarnings(value, field) {
 // The name of an environment variable that holds a secret. start reads it and removes it from the environment of
 // everything it runs, so it may be neither a variable the session needs nor one of ksproxy's own.
 // at names the field, for example: reviewer "r1": keyEnv; holds says what the variable holds, for the message.
+export const sessionVariable = (name) => SESSION_ENV.includes(name) || SESSION_ENV_PREFIXES.some((p) => name.startsWith(p));
+
 export function checkSecretVariable(value, at, holds = 'the secret') {
   if (typeof value !== 'string' || !SECRET_VARIABLE_RE.test(value) || value.startsWith('KSPROXY_')) {
     throw new InventoryError(`${at}: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`);
   }
-  if (SESSION_ENV.includes(value) || SESSION_ENV_PREFIXES.some((p) => value.startsWith(p))) {
+  if (sessionVariable(value)) {
     throw new InventoryError(`${at}: ${value} is a variable the session needs; name a variable that must hold only ${holds}`);
   }
   return value;
@@ -249,6 +251,8 @@ const NAME_WORDS = new Set([
   'authorization', 'bearer', 'token', 'secret', 'password', 'passwd', 'pass', 'pwd', 'passphrase', 'passcode', 'pat', 'cred',
   'credential', 'jwt', 'assertion', 'cookie', 'sig', 'signature', 'dsn', 'apikey', 'accesskey', 'secretkey',
 ]);
+const LONG_WORDS = ['password', 'passwd', 'passphrase', 'passcode', 'secret', 'token', 'apikey', 'accesskey', 'secretkey', 'credential'];
+const AUTH_AFTER = new Set(['rediscli']);
 const KEY_BEFORE = new Set(['api', 'app', 'application', 'access', 'secret', 'private', 'auth', 'signing', 'encryption', 'master', 'license']);
 const NEVER_LAST = new Set(['type', 'name', 'user', 'email', 'mode', 'affinity', 'version', 'id', 'url', 'host', 'region', 'file']);
 const VALUE_STARTS = ['eyJ', 'ghp_', 'github_pat_', 'glpat-', 'glsa_', 'hvs.', 'npm_', 'xox', 'AKIA', '-----BEGIN'];
@@ -280,6 +284,8 @@ export function nameLooksSecret(name) {
   if (parts.length === 0 || isOne(NEVER_LAST, parts[parts.length - 1])) return false;
   return parts.some((part, i) => isOne(NAME_WORDS, part)
     || (['key', 'code'].includes(singular(part)) && i > 0 && KEY_BEFORE.has(parts[i - 1]))
+    || (part.length > 6 && LONG_WORDS.some((word) => part.endsWith(word) || part.endsWith(`${word}s`)))
+    || (part === 'auth' && AUTH_AFTER.has(parts[i - 1]))
     || (part === 'connection' && singular(parts[i + 1] ?? '') === 'string'));
 }
 
@@ -436,4 +442,75 @@ export const headerGroup = (name) => HEADER_GROUPS.find(([, test]) => test(name.
 export function targetWarnings(kind, target) {
   const own = kind.ruleWarnings === undefined ? allowWarnings(target.allow) : kind.ruleWarnings(target);
   return [...own, ...secretTextWarnings(target)];
+}
+
+// The names of the header fields of an http target and of a remote mcp server: headers (plain texts) and secretHeaders
+// (each a variable that holds the value). Shared by both, so that one table of refused names stands for them.
+const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
+const HEADER_TEXT = /^[\x20-\x7e]{1,256}$/;
+export const MAX_HEADERS = { headers: 16, secretHeaders: 8 };
+const HEADER_FIELDS = ['secretHeaders', 'headers'];
+const REFUSED_WHY = {
+  connection: 'is set by ksproxy or by Node for the connection, so it is refused',
+  body: 'is set by ksproxy for the body and the answer, so it is refused',
+  login: 'is a login: give it through "auth", not as a header',
+  route: 'is a name that can make the server use another method, path or host than the rule allowed, so it is refused',
+  who: 'says who asks or from where, so it is refused',
+  mcp: 'is set by ksproxy for an MCP server, so it is refused',
+};
+
+// The text that says why a header name may not be given, or null. mcp: the target is a remote MCP server, which refuses the
+// group "mcp" too (an http target does not), and never lets "accept" through; for a plain header of an http target
+// (plain, not mcp) "accept" is allowed and takes the place of ksproxy's own.
+export function headerNameRefusal(name, { mcp, plain }) {
+  const group = headerGroup(name);
+  if (group === 'mcp' && !mcp) return null;
+  if (group === 'body' && name.toLowerCase() === 'accept' && plain && !mcp) return null;
+  return group === null ? null : REFUSED_WHY[group];
+}
+
+// The place of a header in a message: headers["X-Key"], or its number when its name is not a header name (it is not shown).
+const headerPlace = (field, name, n) => (HEADER_NAME.test(name) ? `${field}["${name}"]` : `${field}[#${n + 1}]`);
+
+// The value of the header fields of an entry, checked. Gives { headers?, secretHeaders? } with the fields that the entry
+// has, as plain objects. where is the start of the message. mcp: see headerNameRefusal. Never names a value.
+export function checkHeaderFields(entry, where, { mcp }) {
+  const out = {};
+  const seen = new Map();
+  for (const field of HEADER_FIELDS) {
+    const given = entry[field];
+    if (given === undefined) continue;
+    const limit = MAX_HEADERS[field];
+    const size = isObject(given) ? Object.keys(given).length : 0;
+    if (size < 1 || size > limit) throw new InventoryError(`${where}: ${field}: must be an object of 1 to ${limit} entries`);
+    out[field] = {};
+    Object.entries(given).forEach(([name, value], n) => {
+      const at = `${where}: ${headerPlace(field, name, n)}`;
+      if (!HEADER_NAME.test(name)) throw new InventoryError(`${at}: a header name is letters, digits and "-", 1 to 64 characters`);
+      const refusal = headerNameRefusal(name, { mcp, plain: field === 'headers' });
+      if (refusal !== null) throw new InventoryError(`${at}: ${refusal}`);
+      const before = seen.get(name.toLowerCase());
+      if (before !== undefined) throw new InventoryError(`${at}: the name is also given in ${before}; names that differ only in letter case are the same name`);
+      seen.set(name.toLowerCase(), headerPlace(field, name, n));
+      if (field === 'secretHeaders') {
+        checkSecretVariable(value, at, 'the header value');
+      } else {
+        if (typeof value !== 'string' || !HEADER_TEXT.test(value) || value !== value.trim()) {
+          throw new InventoryError(`${at}: must be 1 to 256 printable ASCII characters, with no space at its ends`);
+        }
+        if (secretStrength(name, value) === 'strong') {
+          throw new InventoryError(`${at}: looks like a secret; put it in a variable and name it in "secretHeaders"`);
+        }
+      }
+      out[field][name] = value;
+    });
+  }
+  return out;
+}
+
+// The warnings for the plain headers that may hold a secret (secretStrength gives 'weak'), by place, never the value.
+export function headerWarnings(headers, field = 'headers') {
+  return Object.entries(headers ?? {}).flatMap(([name, value], n) => (secretStrength(name, value) === 'weak'
+    ? [`${headerPlace(field, name, n)}: looks like a secret; a plain value is sent as written and is not hidden, so a secret belongs in a variable named in "secretHeaders"`]
+    : []));
 }

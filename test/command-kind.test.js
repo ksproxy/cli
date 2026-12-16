@@ -5,10 +5,13 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import commandKind, { hasLookaround, resolveProgram } from '../src/kinds/command/index.js';
+import commandKind, {
+  REFUSED_EXACT, REFUSED_PREFIXES, REFUSED_SUFFIXES, hasLookaround, resolveProgram,
+ } from '../src/kinds/command/index.js';
 import { KINDS, kindByKey, kindByTool } from '../src/kinds/index.js';
 import { WORK_FOLDER } from '../src/kinds/engines/command.js';
-import { withProject } from '../src/paths.js';
+import { askControl } from '../src/control.js';
+import { controlSocketPath, withProject } from '../src/paths.js';
 import { checkKind } from './kind-contract.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, toolDefinitions } from '../src/tools.js';
@@ -115,12 +118,13 @@ test('a command entry is validated into a target', () => {
     program: fake,
     args: ['--format', 'text', path.join(os.homedir(), 'reports'), '~', 'a~/b', ''],
     env: { REPORT_TOKEN: 'REPORT_TOKEN', OTHER: 'SRC_B' },
+    plainEnv: {},
     description: 'd',
     allow: ['usage *'],
     block: [],
   });
   const bare = one({});
-  assert.deepEqual([bare.args, bare.env, bare.allow, bare.description], [[], {}, [], '']);
+  assert.deepEqual([bare.args, bare.env, bare.plainEnv, bare.allow, bare.description], [[], {}, {}, [], '']);
   assert.equal(one({ program: 'report-tool_2.1+x' }).program, 'report-tool_2.1+x');
   assert.equal(one({ program: '~/bin/report' }).program, path.join(os.homedir(), 'bin', 'report'));
   assert.equal(one({ program: '/usr//bin/../bin/env' }).program, '/usr/bin/env');
@@ -133,16 +137,19 @@ test('every mistake in a command entry is an inventory error that names the fiel
   for (const value of [undefined, '', 5, './report', 'bin/report', '-x', '.hidden', 'a b', '~', '~user/x', 'x\ny', `/${'p'.repeat(1024)}`]) fails({ program: value }, program);
   const args = 'command "r": args: must be a list of at most 50 strings, each at most 1024 bytes and without control characters';
   for (const value of ['--format text', [5], ['a\tb'], ['a\u007f'], Array(51).fill('x'), ['x'.repeat(1025)], {}]) fails({ args: value }, args);
-  const env = 'command "r": env: must be an object of at most 50 variables, each {"fromEnv": NAME}';
+  const env = 'command "r": env: must be an object of at most 50 variables, each a text or {"fromEnv": NAME}';
   for (const value of [[], 'X', null]) fails({ env: value }, env);
   fails({ env: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`V${i}`, { fromEnv: 'S' }])) }, env);
-  const form = (name) => `command "r": env["${name}"]: must be {"fromEnv": NAME}`;
-  for (const value of ['S', null, {}, { fromEnv: 'S', extra: 1 }, { from: 'S' }, ['S']]) fails({ env: { TOKEN: value } }, form('TOKEN'));
-  fails({ env: { lower: { fromEnv: 'S' } } }, 'command "r": env["lower"]: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
-  fails({ env: { 'A\nB': { fromEnv: 'S' } } }, 'command "r": env["A\\nB"]: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
-  fails({ env: { KSPROXY_X: { fromEnv: 'S' } } }, 'command "r": env["KSPROXY_X"]: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
+  const form = (name) => `command "r": env["${name}"]: must be a text or {"fromEnv": NAME}`;
+  for (const value of [5, null, {}, { fromEnv: 'S', extra: 1 }, { from: 'S' }, ['S']]) fails({ env: { TOKEN: value } }, form('TOKEN'));
+  const shape = (name) => `command "r": env["${name}"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit`;
+  fails({ env: { 'A\nB': { fromEnv: 'S' } } }, shape('A\\nB'));
+  fails({ env: { '1A': 'x' } }, shape('1A'));
+  for (const name of ['KSPROXY_X', 'ksproxy_x']) {
+    fails({ env: { [name]: { fromEnv: 'S' } } }, `command "r": env["${name}"]: ${name} is a variable the session needs or one of ksproxy's own; name another variable`);
+  }
   for (const name of ['PATH', 'HOME', 'NODE_OPTIONS', 'LANG', 'SSH_AUTH_SOCK']) {
-    fails({ env: { [name]: { fromEnv: 'S' } } }, `command "r": env["${name}"]: ${name} is a variable the session needs; name a variable that must hold only the secret`);
+    fails({ env: { [name]: { fromEnv: 'S' } } }, `command "r": env["${name}"]: ${name} is a variable the session needs or one of ksproxy's own; name another variable`);
   }
   for (const name of ['LD_PRELOAD', 'LD_LIBRARY_PATH', 'LD_AUDIT', 'DYLD_INSERT_LIBRARIES', 'DYLD_LIBRARY_PATH', 'DYLD_X']) {
     fails({ env: { [name]: { fromEnv: 'S' } } }, `command "r": env["${name}"]: ${name} changes how programs are loaded; name another variable`);
@@ -522,4 +529,137 @@ test('a working folder left by a killed run is removed when the next session sta
   await ready(run);
   assert.equal(fs.existsSync(left), false);
   assert.equal(await stopWith(run), 0);
+});
+
+test('plain env: a text value beside the secrets, in plainEnv, with the names of the mcp pattern', () => {
+  const target = one({ env: { TF_VAR_region: 'eu-west-1', AWS_REGION: 'eu', AWS_PAGER: '', REPORT_TOKEN: { fromEnv: 'SRC' } } });
+  assert.deepEqual(target.plainEnv, { TF_VAR_region: 'eu-west-1', AWS_REGION: 'eu', AWS_PAGER: '' });
+  assert.deepEqual(target.env, { REPORT_TOKEN: 'SRC' });
+  assert.deepEqual(commandKind.secrets(target), { env: ['SRC'], files: [] });
+  assert.equal(one({ env: { lower: { fromEnv: 'S' } } }).env.lower, 'S');
+  assert.equal(one({ env: { V: 'a'.repeat(4096) } }).plainEnv.V.length, 4096);
+  assert.equal(one({ env: { V: 'é'.repeat(2048) } }).plainEnv.V.length, 2048);
+  const at = (name) => `command "r": env["${name}"]: `;
+  const long = `${at('V')}a text value is at most 4096 bytes, without control characters`;
+  fails({ env: { V: 'a'.repeat(4097) } }, long);
+  fails({ env: { V: 'é'.repeat(2049) } }, long);
+  for (const bad of ['a\u0000b', 'a\nb', 'a\u007f', '\t', 'a\u0080b', '\u009f', 'a\u0085b']) fails({ env: { V: bad } }, long);
+  fails({ env: { A: 'x', a: 'y' } }, `${at('a')}another variable has the same name in other letter case`);
+  fails({ env: { SECRET_TOKEN: { fromEnv: 'S' }, secret_token: 'x' } }, `${at('secret_token')}another variable has the same name in other letter case`);
+});
+
+test('plain env: every refused name, in three letter cases, and the PAGER exception', () => {
+  const exact = [...REFUSED_EXACT];
+  const prefixed = REFUSED_PREFIXES.map((p) => `${p}X`);
+  const suffixed = REFUSED_SUFFIXES.map((s) => `X${s}`);
+  const added = ['PROMPT_COMMAND', 'MANPAGER', 'PERL5DB', 'PERL5SHELL', 'JAVA_OPTS', 'GOFLAGS', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'R_PROFILE', 'R_PROFILE_USER',
+    'R_ENVIRON', 'R_ENVIRON_USER', 'TERMINFO', 'TERMINFO_DIRS', 'TERMCAP', 'HOSTALIASES', 'LOCPATH', 'NLSPATH', 'INPUTRC', 'LESSKEY', 'TCLLIBPATH', 'PGSERVICEFILE',
+    'SSLKEYLOGFILE', 'LIBMYSQL_PLUGINS', 'LIBMYSQL_PLUGIN_DIR', 'MYSQL_HOME', 'PGSYSCONFDIR', 'HGRCPATH', 'ERL_AFLAGS', 'ERL_FLAGS', 'ERL_ZFLAGS', 'TF_PLUGIN_CACHE_DIR',
+    'HELM_DATA_HOME', 'JULIA_LOAD_PATH', 'JULIA_DEPOT_PATH', 'LESS', 'GOTOOLCHAIN', 'CC', 'RUSTC', 'FIREFOX_BROWSER', 'X_BROWSER'];
+  const extra = [...added, 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'GCP_CREDENTIALS_FILE', 'GIT_ASKPASS', 'KUBE_EDITOR', 'TF_CLI_ARGS_plan', 'PYTHONPATH', 'PYTHONSTARTUP'];
+  const refused = (name) => `command "r": env["${name}"]: ${name} makes a program run other code, another file or another program; name another variable`;
+  for (const name of [...exact, ...prefixed, ...suffixed, ...extra]) {
+    for (const form of [name.toUpperCase(), name.toLowerCase(), name[0] + name.slice(1).toLowerCase()]) {
+      fails({ env: { [form]: 'value' } }, refused(form));
+    }
+  }
+  for (const name of ['JAVA_HOME', 'EDITOR', 'GIT_DIR', 'ENV', 'ps4', 'Ifs', 'DOCKER_CONFIG', 'KUBECTL_EXTERNAL_DIFF', 'PSQLRC', 'OPENSSL_CONF']) {
+    fails({ env: { [name]: 'x' } }, refused(name));
+  }
+  for (const name of ['PAGER', 'pager', 'AWS_PAGER', 'aws_pager', 'GIT_PAGER', 'SYSTEMD_PAGER']) {
+    assert.equal(one({ env: { [name]: '' } }).plainEnv[name], '', name);
+    fails({ env: { [name]: 'less' } }, refused(name));
+  }
+  fails({ env: { MANPAGER: '' } }, refused('MANPAGER'));
+  fails({ env: { X_BROWSER: '' } }, refused('X_BROWSER'));
+  assert.ok(REFUSED_SUFFIXES.includes('_BROWSER'));
+  for (const name of ['BROWSER_X', 'LESSX', 'CCX', 'MY_CC', 'RUSTCX']) assert.equal(one({ env: { [name]: 'x' } }).plainEnv[name], 'x', name);
+  fails({ env: { 'BASH_FUNC_x%%': 'value' } }, 'command "r": env["BASH_FUNC_x%%"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit');
+});
+
+test('plain env: a plain value that looks like a secret is refused, a weak one warns, refused names in fromEnv warn', () => {
+  const text = (name) => `command "r": env["${name}"]: looks like a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`;
+  for (const [name, value] of [['X', 'ghp_abcdefghijklmnopqrstuv'], ['MY_TOKEN', 'abcdefghijkl'], ['PGPASSWORD', 'hunter2hunter2'], ['MYSQLPASSWORD', 'hunter2hunter2'],
+    ['MYSQL_PWD', 'hunter2hunter2'], ['REDISCLI_AUTH', 'hunter2hunter2'], ['X', 'Bearer abcdefghijklmnop']]) {
+    fails({ env: { [name]: value } }, text(name));
+  }
+  const warnings = (env) => commandKind.ruleWarnings(one({ env }));
+  const weak = (name) => `env["${name}"]: holds a plain text that may be a secret; put it in a variable of ksproxy start and name it with {"fromEnv": NAME}`;
+  assert.deepEqual(warnings({ PGPASSWORD: 'short' }), [weak('PGPASSWORD')]);
+  assert.deepEqual(warnings({ X: 'abcdefghijklmnopqrst1234' }), [weak('X')]);
+  assert.deepEqual(warnings({ AWS_REGION: 'eu-west-1', TF_VAR_region: 'x' }), []);
+  const proxy = (name) => `env["${name}"]: ${name} may point the program at another server or switch off a check of a certificate; check it`;
+  for (const name of ['https_proxy', 'HTTPS_PROXY', 'Https_Proxy', 'AWS_ENDPOINT_URL', 'API_HOST', 'PGHOST', 'pghostaddr', 'PGSSLMODE_X_ENDPOINT', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'AWS_CA_BUNDLE', 'X_INSECURE', 'APP_SKIP_TLS_VERIFY']) {
+    assert.deepEqual(warnings({ [name]: 'x' }), [proxy(name)], name);
+  }
+  for (const mode of ['disable', 'allow', 'prefer', 'DISABLE']) assert.deepEqual(warnings({ PGSSLMODE: mode }), [proxy('PGSSLMODE')], mode);
+  assert.deepEqual(warnings({ pgsslmode: 'allow' }), [proxy('pgsslmode')]);
+  for (const mode of ['require', 'verify-full', 'verify-ca']) assert.deepEqual(warnings({ PGSSLMODE: mode }), [], mode);
+  assert.deepEqual(warnings({ PGSSLMODE: { fromEnv: 'P' } }), []);
+  for (const name of ['MY_HOSTNAME', 'X_HOST_ID', 'HOSTX', 'MY_PROXYX', 'PROXY_URL', 'HOST', 'PROXY']) assert.deepEqual(warnings({ [name]: 'x' }), [], name);
+  assert.deepEqual(warnings({ HTTPS_PROXY: { fromEnv: 'P' } }), [proxy('HTTPS_PROXY')]);
+  const loads = (name) => `env[${JSON.stringify(name)}]: ${name} makes a program run other code, another file or another program; it loads as before, but check it`;
+  for (const name of ['BASH_ENV', 'bash_env', 'Java_Home', 'GIT_ASKPASS']) {
+    assert.deepEqual(warnings({ [name]: { fromEnv: 'S' } }), [loads(name)], name);
+  }
+  assert.deepEqual(commandKind.ruleWarnings({ ...one({}), plainEnv: undefined }), []);
+});
+
+test('plain env: the record holds names only, the child gets the values from the opened target', async () => {
+  const target = one({ env: { TF_VAR_region: 'eu-west-1', REPORT_TOKEN: { fromEnv: SECRET_VAR } } });
+  const record = commandKind.record({ target, program: fake }, { reviewed: false });
+  assert.deepEqual(record.plainEnv, ['TF_VAR_region']);
+  assert.ok(!JSON.stringify(record).includes('eu-west-1'));
+  assert.equal(commandKind.record({ target: one({}), program: fake }, { reviewed: false }).plainEnv, undefined);
+  const base = fs.realpathSync(tempDir('ks-cmdp-'));
+  try {
+    const result = await commandKind.perform(record, { allowed: true, rule: 'usage *', argv: ['usage'] }, {
+      env: { PATH: process.env.PATH, KSPROXY_STATE_DIR: path.join(base, 'st') },
+      secrets: { [SECRET_VAR]: SECRET },
+      timeoutMs: 10000,
+      maxBytes: 262144,
+      signal: new AbortController().signal,
+      opened: { target },
+    });
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.env.TF_VAR_region, 'eu-west-1');
+    assert.equal(report.env.REPORT_TOKEN, SECRET);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('plain env: a session keeps the marker secret of fromEnv out of every place, and the plain names only in the record', async () => {
+  const world = await commandWorld({
+    targets: [{
+      name: 'rep', program: 'fake-client.js', allow: ['usage *'], env: { REPORT_TOKEN: { fromEnv: SECRET_VAR }, TF_VAR_region: 'eu-plain-9', AWS_PAGER: '' },
+    }],
+  });
+  const run = launch(world, { ssh: ['web1'], command: ['rep'] });
+  await ready(run);
+  const reply = await callTool('command_exec', { target: 'rep', command: 'usage x' }, { ...world.env, [SECRET_VAR]: undefined });
+  const report = JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
+  assert.equal(report.env.TF_VAR_region, 'eu-plain-9');
+  assert.equal(report.env.AWS_PAGER, '');
+  assert.equal(report.env.REPORT_TOKEN, '[hidden]');
+  const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets.find((t) => t.kind === 'command');
+  assert.deepEqual(recorded.plainEnv, ['TF_VAR_region', 'AWS_PAGER']);
+  const agentEnv = { ...world.env, [SECRET_VAR]: undefined };
+  const failed = await callTool('command_exec', { target: 'rep', command: 'fail' }, agentEnv);
+  const refusedCall = await callTool('command_exec', { target: 'rep', command: 'usage -x' }, agentEnv);
+  assert.match(refusedCall.text, /^REFUSED/);
+  const listed = await callTool('list_targets', {}, agentEnv);
+  const reconnected = await askControl(controlSocketPath(world.env), 'rep', () => {});
+  const checked = await cli(['check', 'command', 'rep', 'usage', 'x'], world.env);
+  const secretsList = await cli(['secrets'], world.env);
+  assert.equal(await stopWith(run), 0);
+  const doctor = await cli(['doctor'], world.env);
+  const everything = [run.proc.stdout.text, run.proc.stderr.text, reply.text, fs.readFileSync(world.auditLog, 'utf8'),
+    fs.readFileSync(path.join(world.sessionDir, 'AGENT.md'), 'utf8'), failed.text, refusedCall.text, listed.text, JSON.stringify(reconnected),
+    checked.stdout, checked.stderr, secretsList.stdout, secretsList.stderr, doctor.stdout, doctor.stderr];
+  for (const file of filesUnder(path.join(world.base, 'st'))) everything.push(fs.readFileSync(file, 'utf8'));
+  for (const text of everything) {
+    assert.ok(!text.includes(SECRET), 'the secret');
+    assert.ok(!text.includes('eu-plain-9') || text === reply.text, 'a plain value outside the answer');
+  }
 });

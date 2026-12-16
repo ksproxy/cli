@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  InventoryError, addressFindings, addressHidden, checkInteger, checkKeys, checkSecretVariable, isObject, plainHttpWarnings,
-  secretStrength, shownAddress, textHoldsSecret,
+  InventoryError, addressFindings, addressHidden, checkHeaderFields, checkInteger, checkKeys, checkSecretVariable, headerWarnings, isObject,
+  plainHttpWarnings, secretStrength, shownAddress, textHoldsSecret,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { processStartTime } from '../../session.js';
@@ -11,7 +11,7 @@ import { echoForms, jsonBodyForms } from '../shared.js';
 import { LOADER_PREFIXES, checkProgram, resolveProgram } from '../command/index.js';
 import { workRoot } from '../engines/command.js';
 import {
-  authHeader, authProblem, authSecrets, encodedForms, hideSecrets, trimmedForms,
+  authHeader, authProblem, authSecrets, encodedForms, extraHeaders, hideSecrets, secretHeadersProblem, trimmedForms,
 } from '../engines/http.js';
 import {
   MAX_LIST_BYTES, MAX_MESSAGE_BYTES, MAX_TOOLS, STOPPED, connectHttp, connectStdio,
@@ -34,8 +34,11 @@ import {
 // never listed but answers when called. The server's stderr never reaches the audit log: its last lines go to the
 // terminal through ctx.say, every secret of the target hidden first.
 
-const MCP_KEYS = ['name', 'description', 'allow', 'block', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'arguments', 'timeoutSeconds'];
-const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort'];
+const MCP_KEYS = [
+  'name', 'description', 'allow', 'block', 'review', 'command', 'env', 'url', 'login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort',
+  'headers', 'secretHeaders', 'arguments', 'timeoutSeconds',
+];
+const REMOTE_KEYS = ['login', 'tokenEnv', 'userEnv', 'scopes', 'callbackPort', 'headers', 'secretHeaders'];
 const LOGINS = ['none', 'token', 'basic', 'oauth'];
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const SECRET_LIKE = /TOKEN|PASSWORD|PASSWD|SECRET|KEY/i;
@@ -71,11 +74,16 @@ const UNREACHED = 'the MCP server could not be reached; the reason is in the sta
 const NO_FOLDER = 'could not make the private folder of the MCP server';
 const NO_PING = 'the MCP server did not answer a ping';
 const TOKEN_REFUSED = 'the server refused the token';
+// The skip text of a target with secretHeaders whose open the server answered 401 or 403.
+const openRefused = (status) => `the server refused the credential (HTTP ${status})`;
 // The error of a header that is not made for a target that is refused; it never leaves the engine.
 const REFUSED_HEADER = 'the target is refused';
+// The HTTP status of each answer of ping that may be a refusal.
+const PING_STATUS = Object.freeze({ refused: 401, forbidden: 403 });
 
 // The closed list of the reasons of a target whose credential the server refused after the open: a token or basic
-// login answered 401, and a browser login that ended, or whose renewed token was answered 401. Nothing else is a reason.
+// login answered 401, a ping of a target with secretHeaders answered 401 or 403 (pingRefusal), and a browser login that
+// ended, or whose renewed token was answered 401. Nothing else is a reason.
 export const REFUSED_REASONS = Object.freeze([TOKEN_REFUSED, LOGIN_ENDED]);
 
 // The one text the agent gets for a refused target: for the call that met the refusal and for every later call.
@@ -188,12 +196,19 @@ function checkLogin(entry, where) {
   return { login, tokenEnv, userEnv };
 }
 
-// The server part of a record of a remote target: an oauth one holds its scopes and no token variable.
+// The names of the header fields of a remote target, for its record: never a value.
+const headerNames = (target) => ({
+  ...(target.headers === undefined ? {} : { headers: Object.keys(target.headers) }),
+  ...(target.secretHeaders === undefined ? {} : { secretHeaders: Object.keys(target.secretHeaders) }),
+});
+
+// The server part of a record of a remote target: an oauth one holds its scopes and no token variable; the names of its
+// headers, never their values.
 function remoteRecord(target) {
   const url = shownAddress(target.url);
-  if (target.login === 'oauth') return { url, login: 'oauth', scopes: target.scopes };
+  if (target.login === 'oauth') return { url, login: 'oauth', scopes: target.scopes, ...headerNames(target) };
   return {
-    url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv,
+    url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv, ...headerNames(target),
   };
 }
 
@@ -226,7 +241,9 @@ export function serverEnv(target, env, secrets) {
 // and line ends at its ends (trimmedForms), as a server that trims it shows it; then each value and form written inside a
 // JSON text.
 function hiddenForms(target, secrets) {
-  if (target.url !== undefined) return encodedForms(engineAuth(target), secrets);
+  if (target.url !== undefined) {
+    return encodedForms(engineAuth(target), secrets, target.secretHeaders === undefined ? [] : Object.values(secrets).flatMap(trimmedForms));
+  }
   const values = Object.values(secrets);
   const own = values.flatMap(trimmedForms);
   return [...own, ...jsonBodyForms([...values, ...own]), ...values.flatMap(echoForms)];
@@ -236,6 +253,14 @@ function hiddenForms(target, secrets) {
 // pieces of its address that look like a secret and the values of its query of 8 characters or more. The address is
 // sent from memory, so these are the target's own, never the record's.
 const hiddenOf = (target, secrets) => [...Object.values(secrets), ...hiddenForms(target, secrets), ...addressHidden(target.url)];
+
+// The values of the target's secretHeaders and their forms: as they are, trimmed, echoed (encoded for an address or a
+// form) and inside a JSON text. A browser login uses no text of its servers that holds one (see discover).
+function headerHidden(target, secrets) {
+  const values = Object.values(target.secretHeaders ?? {}).map((variable) => secrets[variable]);
+  const own = [...values, ...values.flatMap(trimmedForms), ...values.flatMap(echoForms)];
+  return [...new Set([...own, ...jsonBodyForms(own)])];
+}
 
 // What the warnings for a secret in the url say is done with it.
 const PATH_WHY = 'the log and session.json show it as [hidden], but the inventory file holds it as written';
@@ -297,13 +322,16 @@ async function closeQuietly(client) {
 }
 
 // A failed start: a fixed text for the SKIPPED line, which goes to the log; the reason and the last lines of stderr,
-// hidden, go to the terminal only. A stop asked meanwhile says nothing more.
+// hidden, go to the terminal only. A stop asked meanwhile says nothing more. With secret (a target with secretHeaders),
+// an open the server answered 401 or 403 is refused (openRefused), not out of reach: the request went once, and is not
+// sent again.
 function failure(err, {
-  signal, say, hidden, tail, local,
+  signal, say, hidden, tail, local, secret = false,
 }) {
   if (signal.aborted) return { ok: false, error: STOPPED };
   say(`the MCP server failed: ${hideSecrets(err.message, hidden)}`);
   sayTail(say, tail, hidden);
+  if (secret && (err.status === 401 || err.status === 403)) return { ok: false, error: openRefused(err.status) };
   return { ok: false, error: local ? FAILED : UNREACHED };
 }
 
@@ -314,6 +342,7 @@ function failure(err, {
 async function finishOpen(target, client, {
   signal, say, hidden, cwd, deadline, local, onRefused,
 }) {
+  const secret = target.secretHeaders !== undefined;
   const wait = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]);
   let listed;
   try {
@@ -322,7 +351,7 @@ async function finishOpen(target, client, {
     await closeQuietly(client);
     removeFolder(cwd);
     return failure(err, {
-      signal, say, hidden, tail: client.stderrTail, local,
+      signal, say, hidden, tail: client.stderrTail, local, secret,
     });
   }
   const byName = indexTools(listed.tools);
@@ -400,12 +429,21 @@ function stopIfRefused(holder) {
 // is refused. A browser login is refused once it ended, or when no renewal failed and no stop was asked: the server
 // refused a token just renewed, or one whose renewal worked. A 401 after a renewal that failed without a refusal (the
 // token address out of reach, a lock not taken), or after a stop, is not: a server down for a moment refuses nothing.
-// A target without a login, or a local one, is never refused.
+// A target without a login, or a local one, is never refused here, also with secretHeaders: a call keeps its status.
 function refusalOf(target, live) {
   if (target.login === 'token' || target.login === 'basic') return TOKEN_REFUSED;
   if (target.login !== 'oauth') return null;
   if (live.login.ended !== null) return LOGIN_ENDED;
   return live.login.renewalError === null && !live.signal.aborted ? LOGIN_ENDED : null;
+}
+
+// The reason of an answer of ping, or null. A 401 to a target with a login is refusalOf. With secretHeaders the server
+// may refuse the header itself: a 403, and a 401 to a target without a login, refuse it too. Nothing else does.
+function pingRefusal(target, live, pinged) {
+  const status = PING_STATUS[pinged];
+  if (status === undefined) return null;
+  if (status === 401 && target.login !== 'none') return refusalOf(target, live);
+  return target.secretHeaders === undefined ? null : TOKEN_REFUSED;
 }
 
 // The refusal of a target, once: live.refused is set, and the onRefused of the open is told the reason. A second
@@ -424,7 +462,7 @@ async function openRemote(target, {
   secrets, signal, say, onRefused,
 }, hidden) {
   const auth = engineAuth(target);
-  const problem = authProblem(auth, secrets);
+  const problem = authProblem(auth, secrets) ?? secretHeadersProblem(target.secretHeaders, secrets);
   if (problem !== null) return { ok: false, error: problem };
   const deadline = Date.now() + limits.connectMs;
   const holder = { live: null };
@@ -434,7 +472,7 @@ async function openRemote(target, {
       url: target.url,
       headers: () => {
         stopIfRefused(holder);
-        return authHeader(auth, secrets);
+        return { ...extraHeaders(target, secrets), ...authHeader(auth, secrets) };
       },
       signal,
       limitMs: limits.connectMs,
@@ -444,7 +482,7 @@ async function openRemote(target, {
     });
   } catch (err) {
     return failure(err, {
-      signal, say, hidden, local: false,
+      signal, say, hidden, local: false, secret: target.secretHeaders !== undefined,
     });
   }
   const done = await finishOpen(target, client, {
@@ -454,11 +492,12 @@ async function openRemote(target, {
   return done;
 }
 
-// The connect of an oauth target with its login: the header of the login before each request (a request after the end
-// of the login is not sent), one renewal on a 401, the fetch of the kind, and the texts of the login hidden. Once the
+// The connect of an oauth target with its login: the target's own headers (extraHeaders) and over them the header of the
+// login before each request to the server's address, the only address the engine asks (a request after the end of the
+// login is not sent), one renewal on a 401, the fetch of the kind, and the texts of the login hidden. Once the
 // target is refused, no header is made and no renewal is asked: before the header, after it (a renewal under way may
 // end after the refusal), and at a 401 (an onUnauthorized that throws gives false to the engine).
-function connectLogin(target, login, signal, holder) {
+function connectLogin(target, login, { signal, secrets }, holder) {
   return connectors.http({
     url: target.url,
     headers: async () => {
@@ -466,7 +505,7 @@ function connectLogin(target, login, signal, holder) {
       const header = await login.header();
       if (login.ended !== null) throw new Error(LOGIN_ENDED);
       stopIfRefused(holder);
-      return header;
+      return { ...extraHeaders(target, secrets), ...header };
     },
     onUnauthorized: (sent) => {
       stopIfRefused(holder);
@@ -490,12 +529,15 @@ function connectLogin(target, login, signal, holder) {
 // reason of a server out of reach goes to the terminal only. The end of the login the target keeps refuses the target
 // with LOGIN_ENDED; the end of a first login that the retry replaced does not.
 async function openOauth(target, ctx) {
-  const { signal } = ctx;
+  const { signal, secrets } = ctx;
   const holder = { live: null };
-  let hidden = addressHidden(target.url);
+  const problem = secretHeadersProblem(target.secretHeaders, secrets);
+  if (problem !== null) return { ok: false, error: problem };
+  let hidden = hiddenOf(target, secrets);
   const say = (text, how) => ctx.say(hideSecrets(text, hidden), how);
+  const secret = target.secretHeaders !== undefined;
   const options = {
-    ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits,
+    ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits, serverHeaders: extraHeaders(target, secrets), hidden: headerHidden(target, secrets),
   };
   const login = async (more) => {
     const made = await openLogin(target, { ...options, ...more });
@@ -512,7 +554,7 @@ async function openOauth(target, ctx) {
   let deadline = Date.now() + limits.connectMs;
   let client;
   try {
-    client = await connectLogin(target, made.login, signal, holder);
+    client = await connectLogin(target, made.login, { signal, secrets }, holder);
   } catch (err) {
     // A renewal that failed without a refusal, then a 401 or a connect out of time (its header may never have been
     // ready, as it waited for the renewal): the login is still good, only its renewal could not be done now.
@@ -523,17 +565,17 @@ async function openOauth(target, ctx) {
     }
     if (made.login.fresh || (made.login.ended === null && err.status !== 401)) {
       return failure(err, {
-        signal, say, hidden, local: false,
+        signal, say, hidden, local: false, secret,
       });
     }
     made = await login({ ignoreRemembered: true });
     if (made.error !== undefined) return { ok: false, error: made.error };
     deadline = Date.now() + limits.connectMs;
     try {
-      client = await connectLogin(target, made.login, signal, holder);
+      client = await connectLogin(target, made.login, { signal, secrets }, holder);
     } catch (again) {
       return failure(again, {
-        signal, say, hidden, local: false,
+        signal, say, hidden, local: false, secret,
       });
     }
   }
@@ -611,10 +653,16 @@ export default {
       return { ...common, command: checkCommand(entry.command, where), env: checkServerEnv(entry.env, where) };
     }
     if (entry.env !== undefined) throw new InventoryError(`${where}: env: is only for a local MCP server (command)`);
-    return { ...common, url: checkUrl(entry.url, where), ...checkLogin(entry, where) };
+    return {
+      ...common, url: checkUrl(entry.url, where), ...checkLogin(entry, where), ...checkHeaderFields(entry, where, { mcp: true }),
+    };
   },
+  // A remote target: the variables of its login, then those of secretHeaders, each once.
   secrets(target) {
-    if (target.url !== undefined) return authSecrets(engineAuth(target));
+    if (target.url !== undefined) {
+      const own = authSecrets(engineAuth(target));
+      return { ...own, env: [...new Set([...own.env, ...Object.values(target.secretHeaders ?? {})])] };
+    }
     return { env: [...new Set(Object.values(target.env).filter(isObject).map((value) => value.fromEnv))], files: [] };
   },
   hiddenForms,
@@ -623,7 +671,7 @@ export default {
   // and a url in plain http to another host.
   ruleWarnings(target) {
     const rules = [...regexWarnings(target.allow), ...mcpBlockWarnings(target.allow, blockOf(target))];
-    if (target.url !== undefined) return [...rules, ...urlWarnings(target.url), ...plainHttpWarnings(target.url, 'url')];
+    if (target.url !== undefined) return [...rules, ...urlWarnings(target.url), ...plainHttpWarnings(target.url, 'url'), ...headerWarnings(target.headers)];
     const plain = Object.entries(target.env).filter(([, value]) => typeof value === 'string');
     return [
       ...rules,
@@ -710,7 +758,7 @@ export default {
   },
   backMessage: 'the MCP server answers again',
   // A refused target is down without any request; a local server is down once its program ended; a remote one is pinged
-  // at most every pingEveryMs, and a ping answered 401 that is a refusal (refusalOf) refuses the target.
+  // at most every pingEveryMs, and a ping answered 401 or 403 that is a refusal (pingRefusal) refuses the target.
   async probe(target, { opened }) {
     const { live } = opened;
     if (live.refused !== null || live.ended !== null) return 'down';
@@ -718,7 +766,7 @@ export default {
     if (Date.now() - live.pingedAt < limits.pingEveryMs) return live.pingState;
     live.pingedAt = Date.now();
     const pinged = await live.client.ping({ signal: AbortSignal.timeout(limits.probeMs) });
-    const reason = pinged === 'refused' ? refusalOf(opened.target, live) : null;
+    const reason = pingRefusal(opened.target, live, pinged);
     if (reason !== null) refuse(live, reason);
     live.pingState = pinged === 'up' ? 'up' : 'down';
     return live.pingState;
@@ -768,7 +816,7 @@ export default {
     const outcome = await live.client.callTool(call.tool, args, { timeoutMs: limitMs, maxBytes, signal });
     // The call that meets the refusal gets the fixed text: a 401 that is a refusal (refusalOf) refuses the target, and a
     // request the engine marks notSent once the target is refused was not sent, as its header was not made. Every other
-    // outcome keeps its answer, also when another call refused the target meanwhile.
+    // outcome keeps its answer, a 403 too, also with secretHeaders, and also when another call refused the target meanwhile.
     const reason = outcome.httpError?.status === 401 ? refusalOf(own, live) : null;
     if (reason !== null) {
       refuse(live, reason);

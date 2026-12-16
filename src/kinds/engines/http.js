@@ -459,6 +459,7 @@ export function validateBaseUrl(value, where) {
 // The environment variables that the auth of a target names, in a fixed order.
 export function authVariables(auth) {
   if (auth === null) return [];
+  if (auth.scheme !== undefined) return [auth.tokenEnv];
   if (auth.bearerEnv !== undefined) return [auth.bearerEnv];
   if (auth.basicUserEnv !== undefined) return [auth.basicUserEnv, auth.basicPasswordEnv];
   return [auth.headerEnv];
@@ -469,6 +470,13 @@ export function authVariables(auth) {
 export function authSecrets(auth) {
   const users = auth !== null && auth.basicUserEnv !== undefined ? { users: [auth.basicUserEnv] } : {};
   return { env: authVariables(auth), files: [], ...users };
+}
+
+// What goes before the key in the header of the scheme form of auth: "GenieKey " for a scheme word, the scheme as it is when it
+// ends in "=" ("Token token="), nothing for the empty scheme, which sends the key alone.
+export function schemePrefix(scheme) {
+  if (scheme === '' || scheme.endsWith('=')) return scheme;
+  return `${scheme} `;
 }
 
 // A header name that the header form of auth may use: letters, digits and "-", never one ksproxy sets itself, and never
@@ -502,13 +510,35 @@ export function authProblem(auth, secrets) {
     return null;
   }
   const name = authVariables(auth)[0];
-  return HEADER_VALUE_RE.test(secrets[name]) ? null : bad(name);
+  if (!HEADER_VALUE_RE.test(secrets[name])) return bad(name);
+  if (auth.scheme !== undefined && auth.scheme !== '' && secrets[name].trimStart().toLowerCase().startsWith(schemePrefix(auth.scheme).toLowerCase())) {
+    return `${name} already starts with "${auth.scheme}"; the variable holds the key alone`;
+  }
+  return null;
+}
+
+// null when every variable of secretHeaders holds a text that can go into a header (printable ASCII, not only spaces),
+// else the text that skips the target. Names the variable, never its value.
+export function secretHeadersProblem(secretHeaders, secrets) {
+  const variables = Object.values(secretHeaders ?? {});
+  const blank = variables.find((variable) => /^ *$/.test(secrets[variable]));
+  if (blank !== undefined) return `${blank} is empty or holds only spaces`;
+  const name = variables.find((variable) => !HEADER_VALUE_RE.test(secrets[variable]));
+  return name === undefined ? null : `${name} holds a character that is not allowed`;
+}
+
+// The headers of the target's plain headers and secretHeaders, the names in lower case, for one request: the plain
+// values, then the secret ones. The auth header is added over them by the caller.
+export function extraHeaders(target, secrets) {
+  const secret = Object.entries(target.secretHeaders ?? {}).map(([name, variable]) => [name.toLowerCase(), secrets[variable]]);
+  return { ...Object.fromEntries(Object.entries(target.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value])), ...Object.fromEntries(secret) };
 }
 
 // The one auth header, as a headers object; {} without auth.
 export function authHeader(auth, secrets) {
   if (auth === null) return {};
   if (auth.bearerEnv !== undefined) return { authorization: `Bearer ${secrets[auth.bearerEnv]}` };
+  if (auth.scheme !== undefined) return { authorization: `${schemePrefix(auth.scheme)}${secrets[auth.tokenEnv]}` };
   if (auth.basicUserEnv !== undefined) {
     const pair = `${secrets[auth.basicUserEnv]}:${secrets[auth.basicPasswordEnv]}`;
     return { authorization: `Basic ${Buffer.from(pair, 'utf8').toString('base64')}` };
@@ -530,12 +560,16 @@ export const trimmedForms = (value) => [sentValue(value)].filter((form) => form 
 // it (jsonBodyForms). A form without the spaces at the ends (sentValue) counts where it differs from the value and is
 // not empty. The core hides them with the values. A space at the start of a token stays inside its header, so the form
 // without it is a piece of what is sent: hiding it hides that.
-export function encodedForms(auth, secrets) {
-  let own = [];
+export function encodedForms(auth, secrets, more = []) {
+  let own = [...more];
   if (auth !== null && auth.basicUserEnv !== undefined) {
-    own = [authHeader(auth, secrets).authorization.slice('Basic '.length),
+    own = [...own, authHeader(auth, secrets).authorization.slice('Basic '.length),
       ...trimmedForms(secrets[auth.basicUserEnv]), ...trimmedForms(secrets[auth.basicPasswordEnv])];
-  } else if (auth !== null) own = trimmedForms(secrets[authVariables(auth)[0]]);
+  } else if (auth !== null && auth.scheme !== undefined) {
+    const header = authHeader(auth, secrets).authorization;
+    const forms = [header, ...trimmedForms(header), ...trimmedForms(secrets[auth.tokenEnv])];
+    own = [...own, ...[...new Set(forms)].filter((form) => !Object.values(secrets).includes(form))];
+  } else if (auth !== null) own = [...own, ...trimmedForms(secrets[authVariables(auth)[0]])];
   return [...own, ...jsonBodyForms([...Object.values(secrets), ...own]), ...Object.values(secrets).flatMap(echoForms)];
 }
 
@@ -618,7 +652,7 @@ function decodersOf(codings) {
 // not a flat list, lets Node add proxy-authorization for a plain http request that goes to a proxy.
 function requestHeaders(url, method, headers, body) {
   const given = {
-    ...headers, accept: ACCEPT, ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    ...headers, accept: headers.accept ?? ACCEPT, ...(body === undefined ? {} : { 'content-type': 'application/json' }),
   };
   const added = [...FETCH_HEADERS, ['accept-encoding', ACCEPT_ENCODING[url.protocol]]];
   let length = [];

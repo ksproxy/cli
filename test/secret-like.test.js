@@ -27,7 +27,7 @@ test('secretLike: names that are found, with the plural and in any letter case',
     'X-Access-Code', 'AZURE_STORAGE_CONNECTION_STRING', 'X-Atlassian-Token', 'X-CSRF-Token', 'Authorization', 'x-api-key', 'APP_KEY',
     'APPLICATION_CODE', 'ACCESS_KEY', 'SECRET_KEY', 'PRIVATE_KEY', 'AUTH_KEY', 'SIGNING_KEY', 'ENCRYPTION_KEY', 'MASTER_KEY',
     'LICENSE_KEY', 'DB_PASS', 'DB_PWD', 'GITHUB_PAT', 'AWS_CRED', 'CREDENTIALS', 'SESSION_COOKIE', 'X-Signature', 'X-Sig', 'SENTRY_DSN',
-    'APIKEY', 'ACCESSKEY', 'SECRETKEY', 'SLACK_WEBHOOK_URL', 'X-Bearer', 'DB_PASSWD', 'MY_SECRET', 'secretKey', 'ApiKey',
+    'APIKEY', 'ACCESSKEY', 'SECRETKEY', 'SLACK_WEBHOOK_URL', 'X-Bearer', 'DB_PASSWD', 'MY_SECRET', 'secretKey', 'ApiKey', 'PGPASSWORD', 'MYSQLPASSWORD', 'REDISCLI_AUTH', 'MYSQL_PWD',
   ];
   for (const name of found) assert.equal(secretLike(name, 'x'), 'name', name);
   assert.equal(nameLooksSecret(undefined), false);

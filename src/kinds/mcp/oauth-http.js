@@ -19,6 +19,11 @@ export const UNUSABLE = 'a server of the login gave an answer that cannot be use
 const REDIRECT = 'a server of the login answered with a redirect, which is not followed';
 const UNREACHABLE = 'a server of the login could not be reached';
 
+// A text of the servers of the login that holds a hidden text: a value of a secret header of the target or one of its
+// forms (none is empty). Such a scope word is dropped, and such an address, client id or token is not used, so that the
+// value never reaches the browser, the terminal, the store or another address.
+export const holdsHidden = (text, hidden) => hidden.some((value) => text.includes(value));
+
 function parsed(text) {
   try {
     return new URL(text);

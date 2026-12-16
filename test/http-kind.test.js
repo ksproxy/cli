@@ -162,15 +162,15 @@ test('an http entry is validated into a target, and every mistake is an inventor
     assert.equal(err.message, message);
     return true;
   });
-  fails({ headers: {} }, 'http "g": unknown key "headers"');
+  fails({ foo: {} }, 'http "g": unknown key "foo"');
   fails({ baseUrl: undefined }, 'http "g": baseUrl: must be a URL');
   // TLS is the owner's choice: plain http to another host is accepted (start and check warn of it).
   assert.equal(one({ baseUrl: 'http://grafana.example.com' }).baseUrl, 'http://grafana.example.com/');
   assert.equal(one({ baseUrl: 'http://192.0.2.10:3000/base' }).baseUrl, 'http://192.0.2.10:3000/base/');
   fails({ baseUrl: 'ftp://grafana.example.com' }, 'http "g": baseUrl: must use http or https');
   fails({ baseUrl: 'https://h.example.com/?x=1' }, 'http "g": baseUrl: must not contain a user name, a password, a query or a fragment');
-  const forms = 'http "g": auth: must be {"bearerEnv": NAME}, {"basicUserEnv": NAME, "basicPasswordEnv": NAME} or {"headerName": HEADER, "headerEnv": NAME}';
-  for (const auth of [null, 'TOKEN', [], {}, { tokenEnv: 'T' }, { bearerEnv: 'T', headerEnv: 'K' }, { basicUserEnv: 'U' }, { headerName: 'X' }]) {
+  const forms = 'http "g": auth: must be {"bearerEnv": NAME}, {"basicUserEnv": NAME, "basicPasswordEnv": NAME}, {"headerName": HEADER, "headerEnv": NAME} or {"scheme": SCHEME, "tokenEnv": NAME}';
+  for (const auth of [null, 'TOKEN', [], {}, { tokenEnv: 'T' }, { scheme: 'K' }, { bearerEnv: 'T', headerEnv: 'K' }, { basicUserEnv: 'U' }, { headerName: 'X' }]) {
     fails({ auth }, forms);
   }
   fails({ auth: { bearerEnv: 'PATH' } }, 'http "g": auth.bearerEnv: PATH is a variable the session needs; name a variable that must hold only the token');
