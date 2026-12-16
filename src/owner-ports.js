@@ -43,11 +43,14 @@ export function ownerForwards(inventory) {
   }));
 }
 
-// The refusal of the first of names that is an entry of the section without localPort, or null: such an entry is no
-// port of the owner, it opens with the target that uses it.
+// The refusal of the first of names that is no port of the owner, when it is an entry of the section without
+// localPort, or null: such an entry opens with the target that uses it. A name that is not in the section is left to
+// the refusal of an unknown name.
 export function withoutLocalPort(inventory, names) {
-  const plain = names.find((name) => forwardsOf(inventory).some((f) => f.name === name && f.localPort === null));
-  return plain === undefined ? null : `${FORWARD_KEY} "${plain}" has no localPort, so it opens with the target that uses it`;
+  const forwards = forwardsOf(inventory);
+  const wrong = names.find((name) => !forwards.some((f) => f.name === name && f.localPort !== null));
+  const plain = forwards.some((f) => f.name === wrong);
+  return plain ? `${FORWARD_KEY} "${wrong}" has no localPort, so it opens with the target that uses it` : null;
 }
 
 // The loopback addresses that are held at the port too, with no connection ever joined: so that no other program can
@@ -72,15 +75,17 @@ const shutOf = (server) => new Promise((resolve) => {
 // The longest wait of the try below: on loopback an answer or a refusal comes at once.
 const PROBE_MS = 2000;
 // Whether something answers a connection to 127.0.0.1 at port: a promise of true or false. On macOS a program that
-// listens on 0.0.0.0 answers there too, while a bind of 127.0.0.1 at its port works: only a connection tells.
-const answers = (port) => new Promise((resolve) => {
+// listens on 0.0.0.0 answers there too, while a bind of 127.0.0.1 at its port works: only a connection tells. A
+// connection whose own port is port met itself, which loopback can do when nothing listens at a port of the ephemeral
+// range: that is no answer.
+export const portAnswers = (port) => new Promise((resolve) => {
   let answered = false;
   const socket = net.connect(port, '127.0.0.1');
   socket.setTimeout(PROBE_MS);
   socket.once('timeout', socket.destroy);
   socket.on('error', () => {});
   socket.once('connect', () => {
-    answered = true;
+    answered = socket.localPort !== port;
     socket.destroy();
   });
   socket.once('close', () => resolve(answered));
@@ -95,7 +100,7 @@ const answers = (port) => new Promise((resolve) => {
 // the port, the guards and every connection, and is fulfilled once they are all gone. Before the listen, a connection
 // to 127.0.0.1 at port is tried: when something answers, the port is taken, rejected as EADDRINUSE.
 export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
-  if (await answers(port)) {
+  if (await portAnswers(port)) {
     throw Object.assign(new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`), { code: 'EADDRINUSE' });
   }
   const live = new Set();
@@ -267,6 +272,7 @@ export function ownerPorts(forwards, {
     one.round += 1;
     await closeOne(one);
     one.state = 'skipped';
+    changed();
     if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     const { route } = one.forward;
     const first = await masters.openAgain(route.host, route, signal);
