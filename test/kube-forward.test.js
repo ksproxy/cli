@@ -189,12 +189,32 @@ test('with ownTunnel (doctor, whose folder goes) a proxy that did not start is t
   assert.deepEqual(opened, {
     ok: false,
     error: 'the kubectl proxy of the forwards did not start: '
-      + 'E1216 <hidden>:42] error: Get "<hidden>": dial tcp <hidden>:6443: connect: refused'
-      + ' | E1216 dial tcp <hidden>:6443 and <hidden>: no route'
-      + ' | ?[31mtoken=<hidden> Authorization: Bearer <hidden> <hidden> end?',
+      + '<hidden> error: Get <hidden> dial tcp <hidden> connect: refused'
+      + ' | <hidden> dial tcp <hidden> and <hidden> no route'
+      + ' | <hidden> Authorization: <hidden> end?',
   });
   for (const part of ['example.com', '192.0.2', '2001:db8', 's3cr3t', 'abc.def', 'eyJ', '\u001b', '\u202e']) {
     assert.equal(opened.error.includes(part), false, part);
+  }
+  // Only plain words are said: a host without a dot, a name, a secret in another form and a long word are hidden too,
+  // and so is the word after a word that leads to a name or to a secret.
+  const names = [
+    'E1216 dial tcp: lookup kube-api: no such host',
+    'server: kube-api-server-01:6443, certificate is valid for kubemaster, kubemasterlocal, not prodapi',
+    'user=ops-admin context "prod-us-east-1" password hunter "token":"abc123def456ghi789" secret_value=hunter2 lookup apiserver',
+    'kubectl said Abcdefghijklmnopqrstuvwxyz ok',
+  ].join('\n');
+  const named = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1', KSPROXY_FAKE_KUBECTL_SAY: names });
+  const hidden = await openForwardProxy(named.cluster, [svc], { sessionDir: named.sessionDir, ownTunnel: true }, named.env);
+  assert.deepEqual(hidden, {
+    ok: false,
+    error: 'the kubectl proxy of the forwards did not start: '
+      + 'server: <hidden> certificate is valid for <hidden>'
+      + ' | <hidden> context <hidden> password <hidden> lookup <hidden>'
+      + ' | kubectl said <hidden> ok',
+  });
+  for (const part of ['kube-api', 'kubemaster', 'prodapi', 'ops-admin', 'prod-us', 'hunter', 'abc123', 'apiserver', 'Abcdefghij']) {
+    assert.equal(hidden.error.includes(part), false, part);
   }
   // A long line is cut, and only the last lines are said.
   const long = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1', KSPROXY_FAKE_KUBECTL_SAY: `${'x '.repeat(3000)}\na\nb\nc\n${'y '.repeat(150)}\n` });
