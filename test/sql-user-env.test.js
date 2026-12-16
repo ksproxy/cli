@@ -12,6 +12,7 @@ import { readSecrets } from '../src/start.js';
 import { callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { vaultAccess } from '../src/vault-access.js';
+import { makeTerminal } from '../src/terminal.js';
 import { checkKind } from './kind-contract.js';
 import { TLS_TEXT } from './sql-fixed.js';
 import {
@@ -222,7 +223,13 @@ test('perform and doctor give the client the user from its variable; perform thr
 
 // ---------- through start: a variable, a command, the store ----------
 
-const reportOf = (reply) => JSON.parse(reply.text.split('\n--- stdout ---\n')[1]);
+// The report of the stand-in client in an answer; an answer without one (a target that was skipped, a refusal) fails
+// with the text of the answer.
+function reportOf(reply) {
+  const out = reply.text.split('\n--- stdout ---\n')[1];
+  assert.ok(out !== undefined, `no report of the client in: ${reply.text.slice(0, 300)}`);
+  return JSON.parse(out);
+}
 
 async function sqlWorld(inventory, extraEnv = {}) {
   const home = fs.realpathSync(tempDir('ks-userenv-h-'));
@@ -336,8 +343,16 @@ test('start: a user from a command and a user from the store', async () => {
     env: world.env, terminal, platform: 'linux', scrypt: FAST,
   });
   assert.deepEqual(await vault.write('secret', 'KEPT_DB_USER', 'agent-from-store'), { ok: true });
-  const run = launch(world, { pg: ['cmd', 'kept'] });
+  // The start reads the store of the test: a store of its own for Linux (else it would look for the key in the
+  // keychain of the machine's platform), a second object, so the read from the store is really tested.
+  const proc = fakeProcess();
+  const startTerminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+  const startVault = vaultAccess({
+    env: world.env, terminal: startTerminal, platform: 'linux', scrypt: FAST,
+  });
+  const run = launch(world, { pg: ['cmd', 'kept'] }, { process: proc, terminal: startTerminal, vault: startVault });
   await ready(run);
+  for (const target of ['cmd', 'kept']) assert.match(run.proc.stderr.text, rowRe('pg', 'UP', target, '1 rule'), run.proc.stderr.text);
   for (const [target, user] of [['cmd', 'agent-from-command'], ['kept', 'agent-from-store']]) {
     const report = reportOf(await callTool('postgres_query', { target, query: 'select 1' }, world.agentEnv));
     assert.deepEqual(report.argv.slice(report.argv.indexOf('--username'), report.argv.indexOf('--username') + 2), ['--username', user], target);

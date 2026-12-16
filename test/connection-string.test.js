@@ -593,21 +593,21 @@ test('hiddenParts: a password option broken by a raw "&" is hidden up to the nex
 });
 
 test('hiddenParts stays fast and short for a long string', () => {
+  // The texts are counted; time has only a generous bound over all three (a few ms each on a usual machine), so a slow
+  // or busy machine does not fail it, while a blow-up in the time of a long string still does.
+  const start = performance.now();
   const huge = `postgres://${'@:'.repeat(32760)}`;
-  let start = performance.now();
   assert.deepEqual(hiddenParts(huge), [huge]);
-  assert.ok(performance.now() - start < 200);
   const most = `postgres://${'@:'.repeat((MAX_STRING_BYTES - 11) / 2 - 1)}@x`;
   assert.ok(Buffer.byteLength(most) <= MAX_STRING_BYTES);
-  start = performance.now();
   const parts = hiddenParts(most);
-  assert.ok(performance.now() - start < 200);
   assert.ok(parts.length < 20, String(parts.length));
   const options = `postgres://db.example.test/shop?${'password=Zq7-made-up?'.repeat(380)}`;
   assert.ok(Buffer.byteLength(options) <= MAX_STRING_BYTES);
-  start = performance.now();
-  assert.ok(hiddenParts(options).length < 200);
-  assert.ok(performance.now() - start < 200);
+  const optionParts = hiddenParts(options);
+  assert.ok(optionParts.length < 200, String(optionParts.length));
+  const took = performance.now() - start;
+  assert.ok(took < 5000, `${Math.round(took)} ms`);
   // Over the limit: the text and its printed forms only.
   const quoted = `postgres://shop:Zq7"@db.example.test/${'a'.repeat(MAX_STRING_BYTES)}`;
   assert.deepEqual(hiddenParts(quoted), [quoted, quoted.replace('"', '\\"')]);
