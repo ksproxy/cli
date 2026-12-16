@@ -95,6 +95,9 @@ const FOOTERS = {
   target: ['l log', 'esc back', '? help', 'q quit'],
   help: ['esc back', 'q quit'],
   typing: ['enter search', 'esc cancel'],
+  // A question over a search being typed: only the quit question stands there, as Ctrl-C is the only key of a search
+  // that asks one. Any key answers it, Ctrl-C yes too, and the search waits meanwhile.
+  asked: ['y yes', 'ctrl-c yes', 'any other key no'],
 };
 const HELP = [
   ['Every screen', [
@@ -542,6 +545,9 @@ function logRows(state, need, { columns, color }) {
   return found.reverse();
 }
 
+// The keys while a search is typed: those of the search, or those of a question that stands over it.
+const typingFooter = (state) => (state.message === null ? FOOTERS.typing : FOOTERS.asked);
+
 function logScreen(state, size, color) {
   const { log } = state;
   const height = size.rows - 3;
@@ -553,9 +559,10 @@ function logScreen(state, size, color) {
     left: `log of ${log.all ? 'all projects' : ascii(log.project)}`,
     right: flags.join(', '),
     body: found.length === 0 ? [` ${log.refused || log.search !== '' ? NO_MATCH : NO_LINES}`] : found.slice(Math.max(0, end - height), end),
-    // A question of the main loop stands in the place of the search being typed, so that it is seen.
+    // A question of the main loop stands in the place of the search being typed, so that it is seen, and the keys say
+    // how to answer it.
     message: state.message ?? (typing ? `search: ${log.typing}` : null),
-    footer: typing ? FOOTERS.typing : [log.refused ? 'f all lines' : 'f refused only', '/ search', log.all ? 'a one project' : 'a all projects',
+    footer: typing ? typingFooter(state) : [log.refused ? 'f all lines' : 'f refused only', '/ search', log.all ? 'a one project' : 'a all projects',
       log.held === null ? 'space hold' : 'space follow', 'esc back', '? help', 'q quit'],
   });
 }

@@ -553,9 +553,13 @@ test('the log: f shows refused calls only, / searches, a shows every project, sp
   assert.equal(view(typing, size)[11], ' enter search   esc cancel');
   // A question of the main loop while the search is typed, such as that of a quit by Ctrl-C, stands on the message line
   // in its place, so that it is seen; once answered, the search shows again.
+  // The keys then answer it, as the footer says: enter and esc are no too, the search waits.
   const asked = putData(typing, { message: 'This stops shop. Quit? y/n' });
   assert.equal(view(asked, size)[10], ' This stops shop. Quit? y/n');
+  assert.equal(view(asked, size)[11], ' y yes   ctrl-c yes   any other key no');
+  assert.equal(view(asked, { ...size, columns: 60 })[11], ' y yes   ctrl-c yes   any other key no');
   assert.equal(view(putData(asked, { message: null }), size)[10], ' search: cat');
+  assert.equal(view(putData(asked, { message: null }), size)[11], ' enter search   esc cancel');
   typing = go(typing, 'q', 'backspace', 'up', 'enter');
   assert.equal(typing.log.search, 'cat');
   assert.equal(typing.screen, 'log');
