@@ -270,7 +270,7 @@ test('with init the standard input holds the pipe of the rule after the other en
   assert.deepEqual(spec.args, ['-F', '/s/session/ssh_config', '-T', 'web1', '--', `${PREFIX} sudo su`]);
   assert.equal(spec.options.input, 'cd /var/log && ps aux | grep java\n');
   assert.deepEqual(sshKind.checkExtra(t, d), [
-    `sent to web1.example.com: ${PREFIX} sudo su`, 'on its standard input: cd /var/log && ps aux | grep java',
+    `sent to web1: ${PREFIX} sudo su`, 'on its standard input: cd /var/log && ps aux | grep java',
   ]);
 });
 

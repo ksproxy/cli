@@ -299,23 +299,25 @@ test('a target whose init is not usable makes command throw', () => {
 
 // What ksproxy check and AGENT.md say.
 
-test('checkExtra gives the two lines with init, and the old ones without', () => {
-  const t = { host: 'bastion1', allow: ['grep ...'], init: ['sudo su', 'cd /var/log'] };
+test('checkExtra gives the two lines with init, and the old ones without; the line names the target, never its host', () => {
+  const t = {
+    name: 'web1', host: 'bastion1', allow: ['grep ...'], init: ['sudo su', 'cd /var/log'],
+  };
   assert.deepEqual(sshKind.checkExtra(t, decide(t, 'grep -c error app.log')), [
-    'sent to bastion1: sudo su',
+    'sent to web1: sudo su',
     'on its standard input: cd /var/log && grep -c error app.log',
   ]);
   const one = { ...t, init: ['sudo su'] };
-  assert.deepEqual(sshKind.checkExtra(one, decide(one, 'grep x')), ['sent to bastion1: sudo su', 'on its standard input: grep x']);
+  assert.deepEqual(sshKind.checkExtra(one, decide(one, 'grep x')), ['sent to web1: sudo su', 'on its standard input: grep x']);
   const j = { ...t, jumps: [JUMP] };
   assert.deepEqual(sshKind.checkExtra(j, decide(j, 'grep x')), [
-    `sent to bastion1: ${PREFIX} sudo su`,
+    `sent to web1: ${PREFIX} sudo su`,
     'on its standard input: cd /var/log && grep x',
   ]);
   const { init: dropped, ...plain } = t;
   assert.ok(dropped);
   assert.deepEqual(sshKind.checkExtra(plain, decide(plain, 'grep x')), []);
-  assert.deepEqual(sshKind.checkExtra({ ...plain, jumps: [JUMP] }, decide({ ...plain, jumps: [JUMP] }, 'grep x')), [`sent to bastion1: ${PREFIX} grep x`]);
+  assert.deepEqual(sshKind.checkExtra({ ...plain, jumps: [JUMP] }, decide({ ...plain, jumps: [JUMP] }, 'grep x')), [`sent to web1: ${PREFIX} grep x`]);
 });
 
 test('agentSection has the line with init, after the line of jumps and before the review line, and not without', () => {
@@ -352,7 +354,8 @@ test('ksproxy check prints the rule and the two lines of init', async () => {
   assert.equal(code, 0);
   assert.equal(proc.stdout.text.trim(), [
     'ALLOWED by rule: grep ...',
-    `sent to deploy@bastion1.example.com: ${PREFIX} sudo su`,
+    `sent to web1: ${PREFIX} sudo su`,
     'on its standard input: cd /var/log && grep -c error app.log',
   ].join('\n'));
+  assert.ok(!proc.stdout.text.includes('bastion1.example.com'));
 });

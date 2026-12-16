@@ -192,7 +192,7 @@ const HTTP_KINDS = [
     secrets: BASIC,
     input: { method: 'GET', path: '/api/queues/%2F' },
     refusedCheck: () => ({ ok: false, detail: `could not connect: ${NOT_TRUSTED}` }),
-    trustedCheck: { ok: true, detail: 'user monitoring' },
+    trustedCheck: { ok: true, detail: 'the user is known' },
   },
 ];
 const ctxOf = (secrets, input, opened) => ({
