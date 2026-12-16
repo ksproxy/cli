@@ -397,7 +397,7 @@ test('an ending that names nothing a kind refuses is an inventory error that say
   fails('rabbitmq', 'POST /api/x +body +key:script', 'rabbitmq "e": allow[0]: +key:script names nothing that is refused here: a rabbitmq target refuses no key of the body, so a rule takes no +key:');
   fails('http', 'GET /x +query:source', `http "e": allow[0]: +query:source names nothing that is refused here: ${overrides}`);
   fails('rabbitmq', 'GET /api/x +query:page', `rabbitmq "e": allow[0]: +query:page names nothing that is refused here: ${overrides}`);
-  fails('elasticsearch', 'POST /x +body +key:query', 'elasticsearch "e": allow[0]: +key:query names nothing that is refused here: a rule may name a key of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings or search_pipeline');
+  fails('elasticsearch', 'POST /x +body +key:query', 'elasticsearch "e": allow[0]: +key:query names nothing that is refused here: a rule may name a key of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings, search_pipeline or wrapper');
   fails('elasticsearch', 'GET /x +query:size', 'elasticsearch "e": allow[0]: +query:size names nothing that is refused here: a rule may name the query names source, source_content_type, _method, x-http-method-override, x-method-override and x-http-method, in any letter case');
   loads('http', 'POST /x +query:X-HTTP-Method');
   loads('rabbitmq', 'POST /api/x +query:_method');

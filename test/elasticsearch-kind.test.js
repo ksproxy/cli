@@ -53,10 +53,12 @@ const deeperBody = (() => {
   for (let i = 0; i < 40; i += 1) value = { a: value };
   return value;
 })();
-const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license', '_xpack'];
+const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license', '_xpack', '_data_frame', '_rank_eval'];
+// A script query written as base64 text, as a wrapper query holds it.
+const WRAPPED = b64('{"script":{"script":{"source":"1"}}}');
 // The OpenSearch plugins that change the cluster, run code, send data out or start jobs, and its older prefix.
 const OPENSEARCH = [
-  '_opendistro', '_ism', '_sm', '_ml', '_sql', '_ppl', '_async_query', '_datasources', '_alerting', '_notifications', '_replication',
+  '_opendistro', '_ism', '_sm', '_ml', '_sql', '_ppl', '_async_query', '_datasources', '_directquery', '_alerting', '_notifications', '_replication',
   '_rollup', '_transform', '_security_analytics', '_anomaly_detection', '_flow_framework', '_knn', '_reports', '_performanceanalyzer',
   '_ltr', '_search_relevance', '_remotestore', '_wlm',
 ];
@@ -78,6 +80,8 @@ const REFUSALS = [
   ['POST', '/_opendistro/_ism/add/logs', undefined, '_opendistro refused'],
   ['POST', '/_OpenDistro/_security/api/internalusers/eve', undefined, '_opendistro refused'],
   ['POST', '/_plugins/_query/_datasources', { name: 'x' }, '_datasources refused'],
+  ['POST', '/_plugins/_directquery/_query/my_prometheus', { query: 'up' }, '_directquery refused'],
+  ['POST', '/_plugins/_DirectQuery/_resources/my_prometheus/alertmanager/api/v2/silences', { matchers: [] }, '_directquery refused'],
   ['PUT', '/_search/pipeline/p', { request_processors: [] }, 'search pipeline refused'],
   ['GET', '/_search/pipeline', undefined, 'search pipeline refused'],
   ['PUT', '/_SEARCH/Pipeline/p', undefined, 'search pipeline refused'],
@@ -90,6 +94,15 @@ const REFUSALS = [
   ['POST', '/_Plugins/_Query/Settings', undefined, 'query settings change refused'],
   ['POST', '/logs/_search', { search_pipeline: { response_processors: [{ ml_inference: { model_id: 'm' } }] } }, 'search pipeline refused'],
   ['POST', '/logs/_msearch', [{}, { query: {}, Search_Pipeline: {} }], 'search pipeline refused'],
+  // A search template and a wrapper query hold a search as text, which the scan of the body cannot read.
+  ['POST', '/logs/_search/template', { source: '{"script_fields":{"f":{"script":{"source":"1"}}}}' }, 'search template refused'],
+  ['POST', '/_Search/Template', { id: 'stored' }, 'search template refused'],
+  ['GET', '/_search/template', undefined, 'search template refused'],
+  ['POST', '/logs/_msearch/template', [{}, { source: '{"search_pipeline":{}}' }], 'search template refused'],
+  ['POST', '/logs/_rank_eval', { templates: [{ id: 't', template: { source: '{"query":{"script":{"script":{"source":"1"}}}}' } }], requests: [{ id: 'r', template_id: 't', params: {}, ratings: [] }] }, '_rank_eval refused'],
+  ['POST', '/logs/_search', { query: { wrapper: { query: WRAPPED } } }, 'wrapper query refused'],
+  ['POST', '/logs/_count', { query: { bool: { filter: [{ Wrapper: { query: WRAPPED } }] } } }, 'wrapper query refused'],
+  ['POST', '/_aliases', { actions: [{ add: { index: 'logs', alias: 'a', filter: { WRAPPER: { query: WRAPPED } } } }] }, 'wrapper query refused'],
   ['POST', '/_b%75lk', undefined, '_bulk refused'],
   ['POST', '/_BULK', undefined, '_bulk refused'],
   ['POST', '/_nodes/shutdown', undefined, 'node shutdown refused'],
@@ -297,6 +310,33 @@ test('an OpenSearch admin path opens only under a rule that names its segments, 
   assert.equal(allowed(inline, ['POST /logs/_search +body +key:search_pipeline']), true);
 });
 
+test('a wrapper query and a search template hold a whole search as text that the scan of the body cannot read, and open only under a rule that names them', () => {
+  // A narrow rule for a search lets its body through the scan of the keys; inside a wrapper query, the script query
+  // is base64 text, so the scan saw only "query" and the request passed.
+  assert.equal(Buffer.from(WRAPPED, 'base64').toString(), '{"script":{"script":{"source":"1"}}}');
+  const search = { method: 'POST', path: '/logs-*/_search', body: { query: { wrapper: { query: WRAPPED } } } };
+  assert.deepEqual(decideOf(search, ['POST /logs-*/_search +body']), {
+    allowed: false,
+    reason: 'a "wrapper" key in the body, a query written as base64 text that is not checked, is not allowed here: the rule POST /logs-*/_search +body matches this request and does not name it',
+    short: 'wrapper query refused',
+  });
+  assert.equal(decideOf(search, ['POST /logs-*/_search +body +key:wrapper']).allowed, true);
+  const capital = { ...search, body: { query: { Wrapper: { query: WRAPPED } } } };
+  assert.equal(decideOf(capital, ['POST /logs-*/_search +body +key:wrapper']).short, 'wrapper query refused', 'the exact key');
+  assert.equal(decideOf(capital, ['POST /logs-*/_search +body +key:Wrapper']).allowed, true);
+  // A search template is a search written as Mustache text, with any key in it: a script, a runtime field, a search
+  // pipeline. It is refused with any method, under the wide rules too, until a rule names _search and template.
+  const template = { method: 'POST', path: '/logs-*/_search/template', body: { source: '{"script_fields":{"f":{"script":{"source":"1"}}}}' } };
+  for (const allow of ['any', WIDE, ['POST /logs-*/... +body'], ['POST /logs-*/_search/* +body'], ['regex(.*)']]) {
+    assert.equal(decideOf(template, allow).short, 'search template refused', JSON.stringify(allow));
+  }
+  assert.equal(decideOf(template, 'any').reason, 'a search template, which holds the search as text that is not checked, is not allowed here: no rule of this target matches this request and names it');
+  assert.equal(decideOf(template, ['POST /logs-*/_search/template +body']).allowed, true);
+  const many = { method: 'POST', path: '/_msearch/template', body: [{}, { id: 'stored' }] };
+  assert.equal(decideOf(many, 'any').reason, 'a multi search template, which holds the searches as text that is not checked, is not allowed here: no rule of this target matches this request and names it');
+  assert.equal(decideOf(many, ['POST /_msearch/template +body']).allowed, true);
+});
+
 test('a body sent in the query as source is refused, and so is a method override in the query', () => {
   for (const name of ['source', 'SOURCE', 'source_content_type', 'Source_Content_Type']) {
     for (const allow of [['GET /logs/_search'], 'any', WIDE]) {
@@ -344,6 +384,12 @@ test('what is near a fixed refusal but is not one is decided by the rules', () =
   ok({ method: 'GET', path: '/logs/_doc/pipeline' });
   ok({ method: 'GET', path: '/geospatial/_search' });
   ok({ method: 'GET', path: '/_plugins/_asynchronous_search/stats' });
+  // Rendering a template runs no search; a field or an index named like a refused word is not one.
+  ok({ method: 'POST', path: '/_render/template', body: { source: '{"query":{}}' } });
+  ok({ method: 'GET', path: '/template/_search' });
+  ok({ method: 'GET', path: '/logs/_doc/template' });
+  ok({ method: 'POST', path: '/logs/_search', body: { query: { match: { wrappers: 'x', wrapped: 1 } } } });
+  ok({ method: 'GET', path: '/logs/_doc/data_frame' });
   assert.deepEqual(decideOf({ method: 'GET', path: '/a/../b' }), {
     allowed: false, reason: 'path may not contain a "." or ".." segment', short: 'dot segment',
   });
@@ -419,13 +465,13 @@ test('the agent notes say how a rule is written, that the query is not matched a
   assert.match(notes, /^### Elasticsearch target `e` - logs\n\n- Tool: `elasticsearch_request` with `target: "e"`\. The user fixed the host/);
   assert.ok(notes.includes('- Allowed requests: GET /_cat/...\n'));
   assert.ok(notes.includes('A rule is the method, then one word per path segment: `GET /_cat/indices` is `GET`, `/_cat`, `/indices`.'));
-  assert.ok(notes.includes('`*` matches one path segment and `...` the rest of the path. A rule that ends in `+body` allows, and needs, a JSON body. `+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings` or `search_pipeline`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.'));
+  assert.ok(notes.includes('`*` matches one path segment and `...` the rest of the path. A rule that ends in `+body` allows, and needs, a JSON body. `+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings`, `search_pipeline` or `wrapper`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.'));
   assert.ok(notes.includes('The query is not checked against the rules.'));
-  assert.ok(notes.includes('`_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, `_opendistro`, `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore` or `_wlm` segment'));
-  assert.ok(notes.includes('`_nodes` with `shutdown` or `reload_secure_settings`, `_search` with `pipeline`, `_plugins` with `geospatial`; with any method but GET: `_cluster` with `settings`, `reroute`, `decommission` or `routing`, `_query` with `settings`; DELETE on an index'));
+  assert.ok(notes.includes('`_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, `_data_frame`, `_rank_eval`, `_opendistro`, `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_directquery`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore` or `_wlm` segment'));
+  assert.ok(notes.includes('`_nodes` with `shutdown` or `reload_secure_settings`, `_search` with `pipeline` or `template`, `_msearch` with `template`, `_plugins` with `geospatial`; with any method but GET: `_cluster` with `settings`, `reroute`, `decommission` or `routing`, `_query` with `settings`; DELETE on an index'));
   assert.ok(notes.includes('DELETE on an index, on `_all` or on a path with a `_data_stream` segment'));
   assert.ok(notes.includes('any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it'));
-  assert.ok(notes.includes('a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index` or `search_pipeline`'));
+  assert.ok(notes.includes('a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index`, `search_pipeline` or `wrapper`'));
   assert.ok(notes.includes('These are refused unless a rule names each word that they test, and a reviewer cannot allow them.'));
   assert.ok(notes.includes('the query names `source` and `source_content_type`, which carry a request body'));
   assert.ok(notes.includes('You cannot set headers'));
