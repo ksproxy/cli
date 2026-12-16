@@ -122,6 +122,7 @@ How to read the diagrams:
 - [src/kinds/mcp/oauth-client.js](#srckindsmcpoauth-clientjs)
 - [src/kinds/mcp/browser-login.js](#srckindsmcpbrowser-loginjs)
 - [src/kinds/mcp/login.js](#srckindsmcploginjs)
+- [src/server-change.js](#srcserver-changejs)
 
 # PART 1: Flows across modules
 
@@ -1106,7 +1107,22 @@ flowchart TD
     P4 -->|"yes"| P9["hold gets the new entry, which onOpened gave the slot with its secrets, its stop signal and its refusal"]
     P9 --> P10{"the new refusal got a reason during the open: the server refused the credential?"}
     P10 -->|"yes"| P11["await refusedDuringOpen of the slot, hold and the reason, and give what it gives"]
-    P10 -->|"no"| P12["openedAgain of the slot, the WARN of the open and the texts of its short-secret warnings, and give what it gives"]
+    P10 -->|"no"| P12["the server of a string compared, diagram below, then openedAgain of the slot, the WARN of the open and the texts of its<br/>short-secret warnings with the line of another server, if any, and give what it gives"]
+```
+
+A target whose connection comes from a string (`uriEnv`) may get another server at a reconnect, as the command or the store gives the string again. The kind never sees the old string, so `start` keeps the server on the slot, `slot.server`, only in memory: the address that `addressOf` gives (the host and port from `tunnelTo` of the kind, with the secrets of the open). It is set when the open loop opens the slot and at each reconnect that leaves the target open; a failed reconnect, or one whose credential was refused, does not change it. So a later reconnect compares with the server that was last used, and a target skipped at `start` has none to compare with. The line names the variable, never a server, and is written once: on the screen of `start` and in the audit log as `target_warn`, and to the command as a WARN before its result. It is not counted (`add(text, false)`), so the result stays `UP` when nothing else warns. See src/server-change.js.
+
+```mermaid
+flowchart TD
+    S1["the open loop opens a slot"] --> S2["slot.server: serverOf of the target, null without uriEnv"]
+    M1["openAgain: the new entry, no refusal during the open"] --> M2["server: serverOf of the target and the new secrets"]
+    M2 --> M3{"serverMoved of slot.server and server: two known servers that differ?"}
+    M3 -->|"yes"| M4["reconnectLine: target_warn now connects to another server (VARIABLE changed),<br/>and the text joins the short-secret warnings that openedAgain writes, not counted"]
+    M3 -->|"no"| M5["no line"]
+    M4 --> M6["slot.server is server"]
+    M5 --> M6
+    M6 --> M7["openedAgain"]
+    F1["a failed reconnect, or a credential refused during its open"] --> F2["slot.server stays the server of the last open left open"]
 ```
 
 ```mermaid
@@ -19949,4 +19965,18 @@ flowchart TD
     V1["storedValue of target, found and a state"] --> V2["version 1, url of the target, issuer of found, clientId, scopes, accessToken,<br/>refreshToken, expiresAt, revocationAddress of found"]
     D1["hide of tokens"] --> D2["each token that is not null and its jsonBodyForms, pushed into hidden when not there"]
     T1["take of a state and a time"] --> T2["hide its two tokens, then current is that state and got that time"]
+```
+
+## src/server-change.js
+
+The server of a target whose connection comes from a string (`uriEnv`), for the line of a reconnect that uses another server (see 9.3). Nothing here is written anywhere: `start` keeps what `serverOf` gives on the slot, in memory.
+
+```mermaid
+flowchart TD
+    O1["serverOf of a target and address, a function"] --> O2{"the target has uriEnv?"}
+    O2 -->|"no"| O3["null, address is not called"]
+    O2 -->|"yes"| O4["address of address(): addressOf of start, the host and port from tunnelTo of the kind,<br/>or null for a refusal of the kind, which a target that opened does not give"]
+    M1["serverMoved of a target, before and now"] --> M2{"before and now are both texts, and differ?"}
+    M2 -->|"yes"| M3["now connects to another server (VARIABLE changed), VARIABLE the uriEnv of the target"]
+    M2 -->|"no: no server before, none now, or the same"| M4["null: no line"]
 ```

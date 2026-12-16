@@ -515,6 +515,14 @@ test('start: a reconnect reads the string again, and the new server is used from
     fs.writeFileSync(valueFile, `redis://other_5b2e:pw-other-5b2e@127.0.0.1:${other.port}/4`);
     const messages = [];
     assert.deepEqual(await askControl(world.controlSocket, 'cache', (message) => messages.push(message)), { end: 0 }, JSON.stringify(messages));
+    // The core says that the server changed: once, to the command, on the screen of start and in the audit log.
+    const moved = 'now connects to another server (SHOP_CACHE_URI changed)';
+    assert.deepEqual(messages.filter((message) => JSON.stringify(message).includes('another server')), [{ error: `rds cache WARN ${moved}` }]);
+    assert.equal(run.proc.stderr.text.split('another server').length, 2, run.proc.stderr.text);
+    assert.match(run.proc.stderr.text, /rds +cache +WARN +now connects to another server \(SHOP_CACHE_URI changed\)\n/);
+    const audited = fs.readFileSync(world.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+      .filter((entry) => entry.message === moved);
+    assert.deepEqual(audited.map(({ event, target }) => [event, target]), [['target_warn', 'cache']]);
     const at = other.commands.length;
     const still = plain.commands.length;
     assert.equal((await callTool('redis_command', { target: 'cache', command: 'GET b' }, world.agentEnv)).isError, false);
