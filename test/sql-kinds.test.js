@@ -282,9 +282,10 @@ test('the client is called with fixed options, the statement as one argument and
   assert.deepEqual(writable.fixedArgs.slice(-6), [
     '--no-password', '--command', 'SET LOCAL statement_timeout = 4000', '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
   ]);
-  // The server's limit is 1 s below ours, so the server stops first and says why; it is never 0, which means no limit.
+  // The server's limit is 1 s below ours, or half of ours when that is more, so the server stops first and says why and
+  // a short limit still leaves the statement time to run; it is never 0, which means no limit.
   const serverLimitOf = (timeoutMs) => psqlInvocation(target, 's', { password: 'pw', timeoutMs }).fixedArgs.find((arg) => arg.startsWith('SET LOCAL statement_timeout'));
-  for (const [ours, server] of [[600000, 599000], [2000, 1000], [1500, 500], [1001, 1], [1000, 1], [999, 1], [1, 1]]) {
+  for (const [ours, server] of [[600000, 599000], [3000, 2000], [2000, 1000], [1500, 750], [1001, 500], [1000, 500], [999, 499], [3, 1], [1, 1]]) {
     assert.equal(serverLimitOf(ours), `SET LOCAL statement_timeout = ${server}`, String(ours));
   }
   // The agent's statement is the one word after the last --command: no fixed --command follows it.
