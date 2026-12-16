@@ -578,6 +578,18 @@ test('a session that cannot open stops the others before the listener starts: ex
   assert.equal(listenerTotal(run.proc), 0);
 });
 
+test('--listen with --portforward of one project: the ports come by the flag, so a cluster that is not picked names its flag', async () => {
+  const w = await world();
+  writeInventory(w, 'kube', {
+    kubernetes: [{ name: 'k8s-dev', kubeconfig: w.kubeconfig, proxyPort: (await freePorts(1))[0], allow: ['get pods'] }],
+    portforward: [{ name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: (await freePorts(1))[0] }],
+  });
+  const [port] = await freePorts(1);
+  const run = startRun(['--project', 'kube', '--portforward', 'cache-ui', '--listen', `127.0.0.1:${port}`], w, { process: ttyProcess() });
+  assert.equal(await run.done, 1);
+  assert.match(run.proc.stderr.text, /fwd +cache-ui +SKIPPED +its cluster k8s-dev is not picked: add --kube k8s-dev$/m);
+});
+
 test('one token serves both projects: the lines, calls through each URL, the events, and Ctrl-C closes the listener before the sessions', async () => {
   const w = await world();
   const [port] = await freePorts(1);

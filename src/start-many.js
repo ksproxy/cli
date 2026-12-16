@@ -261,16 +261,16 @@ function checkListen(plan, env, now, terminal) {
 }
 
 // Pre-check 7: the options each start gets, added to its entry of loadProjects with names, the chosen targets of the
-// project as chosenNames of src/start.js gives them: { chosen }, or { error }. --all or kind flags go to every start as
-// given, and chooseTargets finds the names they choose without a picker; a name that the inventory does not have gives
-// none, and the start of that project says so, as before. Else the picker runs here, once per project, one after the
+// project as chosenNames of src/start.js gives them: { chosen }, or { error }. --all, kind flags or --portforward go
+// to every start as given, and chooseTargets finds the names they choose without a picker; a name that the inventory
+// does not have gives none, and the start of that project says so, as before. Else the picker runs here, once per project, one after the
 // other, its titles with the prefix of the project, and the names picked go to the start of that project by kind key,
 // as named, which reaches a kind without a flag too, so start never runs a picker of its own. A project with nothing
 // picked is an error of a list; with --all-projects, leaveOut given, it gets the project, which is then not in chosen.
 // A picker that was cancelled (q, Ctrl-C, a signal, the end of the input) is an error of both: the owner stops the start.
 async function chooseAll(entries, options, proc, pick, label, leaveOut) {
   const given = namesByKind(options);
-  if (options.all || KINDS.some((kind) => given[kind.key])) {
+  if (options.all || KINDS.some((kind) => given[kind.key]) || Array.isArray(options[FORWARD_KEY])) {
     const chosen = [];
     for (const entry of entries) {
       const picked = await chooseTargets(entry.inventory, options, proc, pick);

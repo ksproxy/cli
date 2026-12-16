@@ -10933,8 +10933,8 @@ The exact text of check 5: `another ksproxy start is listening (pid N)`. Check 5
 
 ```mermaid
 flowchart TD
-    C1["chooseAll of the entries, options, the real process, pick, label, and leaveOut, null with a list"] --> C2{"--all, or namesByKind of the options gives names for some kind, a kind flag given?"}
-    C2 -->|"yes"| C3["OK: every start gets the options as given, kind flags are resolved by name in start as before.<br/>names: chooseTargets of the inventory and the options, with no picker, then chosenNames of what it chose,<br/>none for an error, an unknown name, which the start of that project says, as before"]
+    C1["chooseAll of the entries, options, the real process, pick, label, and leaveOut, null with a list"] --> C2{"--all, or namesByKind of the options gives names for some kind, a kind flag given, or --portforward given?"}
+    C2 -->|"yes"| C3["OK: every start gets the options as given, kind flags and --portforward are resolved by name in start as before,<br/>so a port whose cluster is not picked names the flag to add.<br/>names: chooseTargets of the inventory and the options, with no picker, then chosenNames of what it chose,<br/>none for an error, an unknown name, which the start of that project says, as before"]
     C2 -->|"no"| C4{"several projects, or --all-projects also with one left, and stdin is not a terminal?"}
     C4 -->|"yes"| X1["ERROR: several projects need --all when not running in a terminal"]
     C4 -->|"no"| C5["next project, in the order given"]
