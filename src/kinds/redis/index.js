@@ -12,6 +12,7 @@ import { escapeText, exchange, streamConnector } from '../engines/resp.js';
 import {
   commandRefusal, matchCommandNamed, normalizeWords, readCommand, regexRuleCase, regexRuleNeeds, regexRuleWord,
 } from './words.js';
+import { withUri } from './connection.js';
 
 const REDIS_KEYS = ['name', 'host', 'port', 'tls', 'db', 'userEnv', 'passwordEnv', 'description', 'allow', 'block', 'review'];
 // The warning of a regex block rule whose plain start writes the command name or the subcommand in small letters.
@@ -106,8 +107,9 @@ function connection(target, secrets, tunnel) {
   };
 }
 
-// The redis kind: ksproxy start speaks the Redis protocol itself through the resp engine and holds the password.
-export default {
+// The redis kind: ksproxy start speaks the Redis protocol itself through the resp engine and holds the password. withUri
+// adds uriEnv, the connection string from a variable (connection.js).
+export default withUri({
   key: 'redis',
   flag: 'redis',
   label: 'rds',
@@ -298,4 +300,4 @@ export default {
       },
     },
   },
-};
+}, checkHostName);

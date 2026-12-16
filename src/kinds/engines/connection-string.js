@@ -279,15 +279,15 @@ const CA_FILE_OPTIONS = new Set(['sslrootcert', 'sslca', 'sslcafile', 'sslcacert
 const CLIENT_OPTIONS = new Set(['sslcert', 'sslkey', 'sslpassword', 'sslcertfile', 'sslkeyfile', 'tlscert', 'tlskey', 'tlscertfile', 'tlskeyfile']);
 // The switches whose yes value checks the certificate in the drivers that read them: ssl of PgJDBC and node-postgres,
 // tls of go-sql-driver and the node mariadb driver; useSsl of MariaDB Connector/J and useSSL of Connector/J, unless
-// trustServerCertificate is yes in the same string.
+// trustServerCertificate is yes in a mariadb string (trustedServer).
 const VERIFY_SWITCHES = new Set(['ssl', 'tls']);
 const USE_SSL = 'usessl';
 
 // Whether an option names a CA file (sslrootcert, ssl_ca and the like), by its key.
 export const isCaFileOption = (key) => CA_FILE_OPTIONS.has(key);
 
-// What one TLS option asks for: { level, caFile, clientCertificate }. trusted: trustServerCertificate is yes in the
-// string. A CA file of exactly system is the system's CAs, any other a file. In a jdbc: string an empty value of a
+// What one TLS option asks for: { level, caFile, clientCertificate }. trusted: the string is of the mariadb scheme and
+// every trustServerCertificate in it is yes (see trustedServer). A CA file of exactly system is the system's CAs, any other a file. In a jdbc: string an empty value of a
 // switch is not nothing: PgJDBC takes ssl= as verify-full, and MariaDB Connector/J an empty boolean as true; so an empty
 // ssl or useSsl counts as yes there, and any other empty switch as unknown. An empty file option is nothing everywhere.
 function optionAsks(option, read, trusted) {
@@ -311,13 +311,21 @@ function optionAsks(option, read, trusted) {
   return { ...none, level: 'unknown' };
 }
 
+// Whether trustServerCertificate lowers useSsl to require: only MariaDB Connector/J reads it so (the mariadb scheme;
+// Connector/J of jdbc:mysql still checks the certificate with useSSL), and only when the option is there and every one
+// of its values is yes, so that a later false is never passed over.
+function trustedServer(read) {
+  const trust = read.options.filter((option) => option.key === 'trustservercertificate');
+  return read.scheme === 'mariadb' && trust.length > 0 && trust.every((option) => YES_VALUES.has(optionKey(option.value)));
+}
+
 // What the TLS options of a read string ask for, the strongest of them: { level, caFile, clientCertificate }. level is
 // 'nothing', 'require', 'verify' or 'unknown' (a value that cannot be read, or a client certificate: refused unless the
 // entry names tls); caFile: an option names a CA file (verify, and the entry needs caFile); clientCertificate: sslcert,
 // sslkey or the like is set. rediss:// is handled here: it asks for verify at least, which the redis kind reads as
 // "tls": true.
 export function tlsAsked(read) {
-  const trusted = read.options.some((option) => option.key === 'trustservercertificate' && YES_VALUES.has(optionKey(option.value)));
+  const trusted = trustedServer(read);
   const asked = read.options.filter((option) => isTlsOption(option.key)).map((option) => optionAsks(option, read, trusted));
   return asked.reduce((all, one) => ({
     level: stronger(all.level, one.level),
