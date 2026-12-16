@@ -261,9 +261,11 @@ sequenceDiagram
     participant Server
     participant Log
     participant Start
+    participant Page
     Note over Server: comes from 1.1, 1.2 and 1.3, the text and isError are ready
     Server-->>Agent: JSON-RPC result with one text content item and isError
     Log-->>Start: the follower reads the new line and prints it live
+    Log-->>Page: with --web, the page process follows the same file by itself, a read only, see src/web/state.js
 ```
 
 ## 2. ksproxy start, from launch to READY
@@ -316,7 +318,7 @@ flowchart TD
     A12 --> A13["kubernetes: reapStaleProxies, then the line closed N proxy process(es) left by an earlier run when N is over 0"]
     A13 --> A14["ssh: closeStaleSockets of the socket folder, skipping review-sock, call-sock, ctl-sock and ask-sock, no line"]
     A14 --> A15["emptyDirectory of the socket folder"]
-    A15 --> A15w["with --web and no page given by startMany: openWebPage, the line Web page: ADDRESS on stderr, or the WARN, see The page of --web"]
+    A15 --> A15w["with --web and no page given by startMany: openWebPage, before the picker and the first question: the line Web page: ADDRESS on stderr, or the WARN and no page.<br/>A stop while it waits for the address: say nothing selected, exit 1, a page that comes late is closed. See The page of --web"]
     A15w --> Z2["continues in: 2a.3, selection and preparation"]
 ```
 
@@ -442,7 +444,7 @@ flowchart TD
     VE -->|"no"| VR["remember of keyEnv: a typed key is written to the store at once, before any call, remembered NAME on stderr"]
     VR --> V4["putReviewed: reviewed gets KIND:NAME with the kind key, the name, the reviewer, the key and the review settings"]
     V2 -->|"no"| V4
-    V3 --> VC{"every target walked: kept filled from held, see 9.4, held and the sources cleared, a stop requested meanwhile, such as Ctrl-C at a question?"}
+    V3 --> VC{"every target walked: with a page, the origins of the secrets are told to it first (names, sources and dates, see The page of --web), then kept filled from held, see 9.4, held and the sources cleared, a stop requested meanwhile, such as Ctrl-C at a question?"}
     V4 --> VC
     VC -->|"yes"| V6b
     VC -->|"no"| V5{"any target kept?"}
@@ -605,6 +607,17 @@ flowchart TD
     K9a --> K9b["emptyDirectory of the socket folder"]
     K9b --> K10
     K10 --> K11["remove every signal and stream handler, return the exit code"]
+```
+
+With `--web` the page process is not part of this clean-up: it only reads the files, and nothing waits for it. A stop that was asked tells it `stopping` (diagram 3a.1, `requestStop`), the lines CLOSING and CLOSED reach it through the log file, and the one `finally` of `start` closes it with SIGKILL after CLOSED (`startMany` does the same in its own `finally`). A page that ends before that says `WARN the web page has ended`, once, unless a stop was asked. When `start` ends in any other way, also by `kill -9`, the end of the pipe closes and the page ends at once.
+
+```mermaid
+flowchart TD
+    W1["requestStop of a stop that was asked, with --web"] --> W2["send stopping true: the page shows that start ends"]
+    W2 --> W3["CLOSING, cleanup, CLOSED: lines in the log file, which the page follows"]
+    W3 --> W4["the one finally of start: close of the page, SIGKILL, nothing waited for"]
+    W1 --> W5["a run that ended on its own is not told stopping: the other projects of startMany run on"]
+    W4 --> W6["startMany: its own finally closes the page it opened"]
 ```
 
 An exit before READY that is not caused by a stop (an inventory error, an existing session, nothing selected, a socket path too long, nothing opened) also runs cleanup, but prints no CLOSING or CLOSED line. The control server, the health round and the call service are closed first, in that order, so a stop takes no new call while it waits for a reconnect. Then cleanup waits for every reconnect that runs, at most `reconnectStopMs` (30 seconds; `host.limits` sets it in tests): a reconnect ends quickly at a stop, as diagram 9.5 shows, and it closes what it holds. Then cleanup closes the slots that are `open`. A reconnect that is still running past that wait writes nothing more: `quiet` is set. A run that owns the state removes the bundle of the extra CAs in every case: a `clearSession` that throws does not stop it, and `removeBundle` never throws, and a bundle that a killed run left goes with the `emptyDirectory` of the session folder at the next start.
@@ -1293,7 +1306,7 @@ flowchart TD
     OR4 -->|"yes"| OR6["the ports of the options are read again now, just before the open: usedPorts of env and otherInventories of env"]
     OR4 -->|"no"| OR7["openTarget of the kind, the target and those options"]
     OR6 --> OR7
-    OR5 --> O5["clear of credentialsOf, also when a step threw: the cache of its lookups is emptied"]
+    OR5 --> O5["with a page: tellSecrets of the origins of credentialsOf, names, sources and dates, never a value.<br/>Then clear of credentialsOf, also when a step threw: the cache of its lookups is emptied"]
     OR7 --> O5
     O5 --> O6["give what openTarget gave, or THROW what it threw, for the catch of reconnect"]
     C1["credentialsOf of a target, a stop signal and send"] --> C1a["tell is made, not called: when it is called later, by beforeUse of the store below or by beforeBlock of openFresh,<br/>it sends wait passphrase, once for this reconnect"]
@@ -2740,6 +2753,15 @@ flowchart TD
     Z9 -->|"no"| Z11["the line: last call, the time of the last call, a middle dot, N calls this session"]
 ```
 
+### bare
+
+```mermaid
+flowchart TD
+    B1["bare of an entry"] --> B2{"event is target_opening?"}
+    B2 -->|"no"| B3["the entry as it is"]
+    B2 -->|"yes"| B4["a new entry without its message: the text that says where the target leads. ksproxy log and the file keep the whole line"]
+```
+
 ## src/log-follow.js
 
 The follower of a log file that grows. `start` shows each new line of its log with it, the interactive screen follows the logs of every project with it (`followLogs` of `src/interactive/data.js`), and so does the web page of `start --web` (`src/web/state.js`). It moved here from `src/start.js`, so that the page process does not load all of `start`. `FOLLOW_INTERVAL_MS` is its tick, 500 ms.
@@ -2757,7 +2779,7 @@ flowchart TD
     F0 -->|"no"| F5["start in the file of its dev and ino at its offset"]
     F2 -->|"yes"| F3["remember its dev and inode, start at fromOffset"]
     F2 -->|"no"| F4["start at 0"]
-    F3 --> P0["poll, on each tick with the limit maxBytes, errors swallowed.<br/>stop: clear the timer, poll once more with no limit, then read a last time and close every renamed file still held, whatever its age"]
+    F3 --> P0["poll, on each tick with the limit maxBytes, errors swallowed.<br/>stop(): clear the timer, poll once more with no limit, then read a last time and close every renamed file still held, whatever its age.<br/>stop(false), which the page uses: clear the timer, close the renamed files held, read nothing"]
     F4 --> P0
     F5 --> P0
     P0 --> P0a["each poll first reads the rest of every renamed file still held open, and closes the ones past their 2 s"]
@@ -3276,7 +3298,9 @@ flowchart TD
 flowchart TD
     M8["parseStartArgs of the arguments left, projectCount, and the command: start or doctor"] --> M9{"error?"}
     M9 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
-    M9 -->|"no"| MD{"start, with one project, without --all-projects and without a --listen value?"}
+    M9 -->|"no"| MW{"--web, and standard error is not a terminal?"}
+    MW -->|"yes"| MY["ERROR: stderr --web needs a terminal, 1, nothing opened"]
+    MW -->|"no"| MD{"start, with one project, without --all-projects and without a --listen value?"}
     MD -->|"yes"| M10["start with the options and the project environment, exactly as before,<br/>and host with extraCaFiles, the files of --extra-ca-file, its result is the exit code"]
     MD -->|"no"| MP["projectsOf, see below"]
     MP -->|"a code: it said why there is no project"| MC["that exit code"]
@@ -3420,7 +3444,7 @@ This diagram shows how the start line and the check lines of the usage text are 
 ```mermaid
 flowchart TD
     U1["startUsage"] --> U2["each kind that has a flag, flaggedKinds, in list order gives its flag, then a,b at an even index or x,y at an odd one,<br/>a kind without a flag shows nothing on these lines"]
-    U2 --> U3["the first line: two spaces, start, the flags of the kinds that are not brokered, then --all and -v or --verbose"]
+    U2 --> U3["the first line: two spaces, start, the flags of the kinds that are not brokered, then --all, -v or --verbose and --web"]
     U3 --> U4{"next item: the flag of each brokered kind in list order, then [--portforward a,b], then [--project NAME], then [--extra-ca-file FILE]..."}
     U4 -->|"none left"| U7{"a line in progress?"}
     U4 -->|"an item"| U5{"a line in progress, and eight spaces, it, a space and this item over 78 characters?"}
@@ -3448,7 +3472,9 @@ flowchart TD
     P2 -->|"yes"| P3["all"]
     P2 -->|"no"| P4{"-v or --verbose?"}
     P4 -->|"yes"| P5["verbose"]
-    P4 -->|"no"| PN{"--new-token?"}
+    P4 -->|"no"| PB{"--web exactly, and the command is start?"}
+    PB -->|"yes"| PC["web, true"]
+    PB -->|"no"| PN{"--new-token?"}
     PN -->|"yes"| PT["newToken"]
     PN -->|"no"| V1{"--listen, --tls-cert, --tls-key, --extra-ca-file or --log-format, VALUE_FLAG, alone or with an equals sign and value?"}
     V1 -->|"yes"| V2["continues in: parseStartArgs, a value"]
@@ -11030,6 +11056,24 @@ flowchart TD
     W7 --> W8["the page ends by itself: onEnd says WEB_ENDED once, unless stopped() says a stop was asked"]
 ```
 
+What `start` tells the page, once there is one (`web`): the lines go on the pipe of `openPage`, each a small object, and none holds a value of a secret.
+
+```mermaid
+flowchart TD
+    P1["web: host.webPage, which startMany gives, else the page this start opened itself (ownsWeb), else null and nothing below is done"] --> P2["after the choice, before the first target: send project, null for the default"]
+    P2 --> P3["after the last target and reviewer key, before held and the sources are cleared:<br/>userNames of the kinds, then tellSecrets of origins of the sources: name, source and date of each secret, never a value"]
+    P3 --> P4{"ownsWeb?"}
+    P4 -->|"yes"| P5["send remembered: the names of the store from namesIfOpen, null while it is locked, never a question"]
+    P4 -->|"no"| P6["startMany sends it once, after every project is open"]
+    R1["a reconnect of a target, or of a port of the owner, the open ended, whichever way"] --> R2["tellSecrets of the origins of its fresh credentials, then clear them"]
+    R2 --> R3["a later origin of a name replaces the earlier one in the lines that follow"]
+    Q1["requestStop of a stop that was asked, not of a run that ended on its own"] --> Q2["send stopping: true, once for startMany"]
+    T1["tellPage: what origins or send throws is dropped, the page never stops start"]
+    F1["the one finally of start, after the run, CLOSING, cleanup and CLOSED"] --> F2{"ownsWeb?"}
+    F2 -->|"yes"| F3["close of the page, before the last cleanup and the handlers are removed"]
+    F2 -->|"no"| F4["startMany closes it in its own finally"]
+```
+
 ### The project of a run
 
 This diagram shows what the project changes in a run. Every path of the run comes from the env through `src/paths.js`, so for a project NAME the session, socket, logs and run folders are those under root/p/NAME, and the inventory is projects/NAME.json.
@@ -11919,7 +11963,7 @@ flowchart TD
     R1["servedEnvs of the projects chosen and of every inventory that loaded, the secret files: the TLS key file as an absolute path, or none, and http or https.<br/>logNames: the names of every project chosen, in order, so not of one that runs already or was left out before it starts.<br/>Without --log-format one table, makeStartTable of logNames, the chosen projects and several, else none"] --> R2["wrapProcess of the real process for each project, with its PREFIX"]
     R2 --> R2a["allCredentials of every inventory, one makeTerminal on the real stdin and stderr, whose questions no LineStream holds,<br/>and one vaultAccess of env without allCredentials and everyCredential of env, every valid inventory file:<br/>one question at a time and one passphrase for every project"]
     R2a --> R3["add to the real process: a handler for each event of RELAYED, and one for the error of stdout and of stderr"]
-    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, the terminal, the store, terminalLabel PREFIX,<br/>several, true with two or more projects in the list or with --all-projects, else false, logNames, the table, allCredentials,<br/>and ended, called by a session that begins to end on its own, see Ending, stopping and relaying"]
+    R3 --> R4["start each project at once: its options, withProject of env and the project,<br/>host with the wrapper as process, stop, secretFiles, ready, everyReady, extraCasApplied true,<br/>extraCaFiles of the plan, extraCaResult, what trustCas gave, webPage (with --web: the one page, whose line stopping is passed on once, null when it did not start), the terminal, the store, terminalLabel PREFIX,<br/>several, true with two or more projects in the list or with --all-projects, else false, logNames, the table, allCredentials,<br/>and ended, called by a session that begins to end on its own, see Ending, stopping and relaying"]
     R4 --> R5{"what comes first?"}
     R5 -->|"checkReady: every session, less those left out, called ready"| R6["opened: the projects that were not left out"]
     R5 -->|"a session ended and was not left out"| R7["stopAll with ANOTHER_STOPPED: stopping is set"]
@@ -11936,7 +11980,9 @@ flowchart TD
     R8 --> R10
     R10 --> R12["closeListener once more, nothing when it is closed"]
     R12 --> R13["finally: close the typed lines, clear the warning timer, remove every handler it added to the real process"]
-    R13 --> R14["0 when not failed and every session gave 0, else 1"]
+    R13 --> R13p["the outer finally: close of the page of --web, whatever ended the start, also a refusal before the picker"]
+    R13p --> R14["0 when not failed and every session gave 0, else 1"]
+    R4 --> R4p["once every session is ready or ended, with a page: send of the names in the one store, remembered, null while it is locked. A failure is dropped"]
 ```
 
 ### Ending, stopping and relaying
@@ -12813,6 +12859,17 @@ flowchart TD
     K7 -->|"yes"| K4{"a valid target of that kind and name in the file, with the same rulesOf?"}
     K4 -->|"yes"| K6
     K4 -->|"no: other rules, a target the file no longer has, or a file that is not valid"| K5["otherRules true: the running session has other rules than the file"]
+```
+
+```mermaid
+flowchart TD
+    Q1["sessionTargets of env and a Project: for the web page, before its first sessionView"] --> Q2["sessionFile of the project, read with no earlier result"]
+    Q2 --> Q3{"a session file, and its pid lives (signal 0)?"}
+    Q3 -->|"no"| Q4["none: an empty list"]
+    Q3 -->|"yes"| Q5["targetsOf with a fresh tally: no log is read, so each state is the one of the file"]
+    I1["inventoryOf of a Project"] --> I2{"made from a valid inventory?"}
+    I2 -->|"yes"| I3["that inventory, kept in a WeakMap and never in the Project"]
+    I2 -->|"no: its file is not valid"| I4["null"]
 ```
 
 ### controlAnswers
@@ -14945,10 +15002,10 @@ flowchart TD
     L27 --> L10["vault read of secret and the name, outside the lock"]
     L10 -->|"an error: locked or damaged"| L11["ERROR: the text of the store, nothing asked"]
     L10 -->|"a value"| L20{"a text that is not empty?"}
-    L20 -->|"yes"| L12["OK: the value, from store"]
+    L20 -->|"yes"| L12["OK: the value, from store; the written date of the item is kept beside the entry for origins"]
     L20 -->|"no"| L21["ERROR: NAME: the remembered value cannot be read,<br/>replace it with ksproxy secrets set NAME. Nothing asked"]
     L10 -->|"missing"| L13{"ask and terminal canAsk?"}
-    L13 -->|"no"| L28["ERROR: NAME is not set, marked unasked: nothing could ask"]
+    L13 -->|"no"| L28["ERROR: NAME is not set, marked unasked when no stop was asked: nothing could ask, so a key alone may be tried"]
     L13 -->|"yes"| L16{"inside terminal exclusive: signal aborted?"}
     L16 -->|"yes"| L14
     L16 -->|"no"| L17["ask: LABEL NAME for ABOUT, hidden, Enter to skip"]
@@ -21642,7 +21699,7 @@ flowchart TD
     O3 --> O4["shown: the JSON of every keyed line now, the picture"]
     O4 --> O5["a follower for each log, a timer for tick every SESSION_MS"]
     O5 --> F1["a follower gives an entry and its place"]
-    F1 --> F2["take: cellsOf of bare of the entry; into the Tally; a call into the Counts; its log line into the ring"]
+    F1 --> F2["take: into the log tally and the Tally at once, then cellsOf of bare of the entry, none: no line. A call that is no STARTED line into the Counts.<br/>The log line goes into the ring; the end of a call takes its STARTED line away, and says unlog when that line was sent already"]
     F2 --> F3["soon: once the read under way ended, flush"]
     O5 --> T1["tick, never two at once: readProjects again, a new project is watched, one gone is not"]
     T1 --> T2["each project: sessionView with here, the projects of told, and askOnce"]
@@ -21682,6 +21739,12 @@ flowchart TD
     V4 --> V6["a new plain object: the line"]
     V5 --> V6
     V6 --> V7["JSON to the tab"]
+    L1["logLine of the cells of an entry"] --> L2["cellsOf: time, date, kind, name, target, status and duration clipped,<br/>color green, yellow or red from statusColor else null, command cut to CELL_MAX, cut says it"]
+    L2 --> L3["recordLine: the same cells with the command cut at 32 KiB, and detail"]
+    L3 --> L4["detailOf: only the fields of the entry that have their type, event, rule, decision, short, reason, from, client and callId as text,<br/>the numbers of exit and sizes, the code of a web answer (httpStatusOf), timedOut, and the review certainty and reason"]
+    G1["listenerLine of a record and the token"] --> G2{"a record?"}
+    G2 -->|"no"| G3["on false"]
+    G2 -->|"yes"| G4["addresses, tls, the token state and dates, never its digest, and each client: from, client, connected, last call, calls, wrong, projects"]
 ```
 
 ## src/web/project-lines.js
@@ -21701,8 +21764,10 @@ flowchart TD
     P5 --> P7
     P6 --> P7
     P7 --> P8["projectLineOf: the word, the error as errorText, the list of targets and forwards"]
-    S1["secretsLineOf"] --> S2["names of kind.secrets env of each target, with its users"]
-    S2 --> S3["told: source and date; the Tally: missing"]
+    F1["forwardLines: each port forward of the inventory with a local port"] --> F2["its state from session.forwards when the session runs, else the log (stateOf), open only when up and its key is in open of the Tally"]
+    S1["secretsLineOf"] --> S2["names of kind.secrets env of each target, but its users: a user name is no secret, with the targets that use each"]
+    S2 --> S2r["routePasswords: the passwordEnv of the tunnelRoute of each target and each port forward, and of the tunnel of each new cluster for its entries:<br/>the name, with the kind and name of the one that uses it, never a host"]
+    S2r --> S3["told: source and date; the Tally: missing"]
     S3 --> S4{"missing?"}
     S4 -->|"yes"| S5["missing"]
     S4 -->|"no"| S6{"a project of this start?"}
@@ -21746,7 +21811,7 @@ flowchart TD
     T1["feedTally of an entry"] --> T2{"a line of a target?"}
     T2 -->|"yes"| T3{"OPENING of a new start?"}
     T3 -->|"yes"| T4["clearTargets"]
-    T3 -->|"no"| T5["states: the state of LINE_STATES and its ts"]
+    T3 -->|"no"| T5["states: the state of LINE_STATES and its ts, a state other than up takes the target out of open; up or connecting also clears its missing secret and that of its reviewer"]
     T4 --> T5
     T5 --> T6["missing from NAME is not set, open from the WARN of a port"]
     T2 -->|"no"| T7{"READY, CLOSED, call_start or call?"}
@@ -21776,15 +21841,15 @@ Makes nodes from a tree of plain arrays, `['td', { class: 'time' }, '14:01:50']`
 
 ```mermaid
 flowchart TD
-    A1["patch of the body and a list of trees"] --> A2["patchChildren: the old nodes by key"]
+    A1["patch of the body and a list of trees: a body that is not ours yet is emptied first"] --> A2["patchChildren: the old nodes by key"]
     A2 --> A3["parse of the next tree"]
-    A3 --> A4{"a node with this key, or at the place with this tag?"}
+    A3 --> A4{"a node with this key, or, with no key, the node at the place with this tag that has no key?"}
     A4 -->|"no"| A5["create: a new node, patchNode, insert before the place"]
     A4 -->|"yes"| A6["patchNode"]
     A6 --> A7{"all children texts?"}
     A7 -->|"yes"| A8["textContent only when the text changed"]
     A7 -->|"no"| A9["patchChildren of the children"]
-    A8 --> A10["patchAttributes: check, then only what differs, patchStyle"]
+    A8 --> A10["patchAttributes: check throws for an attribute that starts with on, srcdoc, a style given as text, or a link that does not start with the number sign; then only what differs, patchStyle"]
     A9 --> A10
     A10 --> A11{"stands at the place?"}
     A11 -->|"yes"| A12["the place moves on"]
@@ -21803,11 +21868,11 @@ What the page keeps of the stream: the last line of each kind (`hello`, `project
 ```mermaid
 flowchart TD
     S1["apply of a line"] --> S2{"log or unlog?"}
-    S2 -->|"yes"| S3["waiting; pending counts the log lines"]
+    S2 -->|"yes"| S3["wait: it joins the waiting lines, at most MAX_ROWS (the oldest go); a log line counts in pending and, when its status is LIST, is noted as the newest list of its project"]
     S2 -->|"no"| S4["the last line of its kind replaced"]
     S5["release now and held"] --> S6{"paused, held, nothing waiting or under FLUSH_MS since the last flush?"}
     S6 -->|"yes"| S7["false"]
-    S6 -->|"no"| S8["flush: the waiting lines into the rows, oldest last"]
+    S6 -->|"no"| S8["flush: each log line in, an unlog line takes its STARTED row away, or the waiting line itself; the rows newest first by time, at most MAX_ROWS; nothing waits and pending is 0"]
     S8 --> S9["lastFlush is now once live, else it stays open"]
     S9 --> S10["true"]
     S11["toggle"] --> S12{"paused or lines wait?"}
@@ -21854,9 +21919,15 @@ flowchart TD
     G2 -->|"yes"| G3{"listener on?"}
     G3 -->|"no"| G4["no text"]
     G3 -->|"yes"| G5["remoteText: projectUrl, TOKEN"]
-    G2 -->|"no"| G6{"program claude?"}
-    G6 -->|"yes"| G7["claudeText of serverWords"]
-    G6 -->|"no"| G8["jsonText of serverWords"]
+    G5 --> G5a["for each project: the name ksproxy-PROJECT, the url from projectUrl: http or https by tls, the first address with no zone, /mcp for default, else /p/NAME/mcp.<br/>claude: claude mcp add --transport http with the header Authorization Bearer TOKEN; json: the url and the header in mcpServers"]
+    G2 -->|"no"| G5b{"every project?"}
+    G5b -->|"yes"| G5c["serverWords with mcp --all-projects, and for claude -s user"]
+    G5b -->|"no"| G5d["serverWords with mcp --project NAME, none for default"]
+    G5c --> G6{"program claude?"}
+    G5d --> G6
+    G6 -->|"yes"| G7["claudeText: claude mcp add ksproxy, each word through shellWord, quoted when it has an unsafe sign"]
+    G6 -->|"no"| G8["jsonText: mcpServers ksproxy with command and args"]
+    G9["serverWords with full paths"] --> G10["node, --disable-sigusr1, the script, then the words of mcp"]
 ```
 
 ## src/web/page/views.js
@@ -21865,13 +21936,63 @@ The five screens, as pure functions: the model `{ data, ui, now }` gives a tree 
 
 ```mermaid
 flowchart TD
-    V1["page of the model"] --> V2["header with the menu, the message"]
-    V2 --> V3{"the screen of the route"}
-    V3 -->|"overview"| V4["needs, lanes, logTable, projects, forwards, listener"]
-    V3 -->|"targets"| V5["targetList, targetDetail: rules, hours, settings, secrets, logs"]
-    V3 -->|"logs"| V6["logBar, logTable, Older, recordPanel, minutePanel"]
-    V3 -->|"secrets"| V7["secretRows, shownSecrets, secretPanel"]
-    V3 -->|"agents"| V8["segments, agentOf, networkPanel"]
+    V1["page of the model"] --> V2["header with the menu: the screen of the route is marked, the message of ui in a banner when there is one"]
+    V2 --> V3{"routeOf of the address: the first part is one of SCREENS?"}
+    V3 -->|"no"| V4["overview"]
+    V3 -->|"yes"| V5["that screen; only Targets with a name keeps the project, kind and name"]
+    V5 --> V6["a part of the address with a bad escape is kept as it is"]
+    N1["needs of the overview: a list of text and link"] --> N2["each project: its error as text, a target down or skipped with its time, a secret that is missing"]
+    N2 --> N3{"the listener on, and its token?"}
+    N3 -->|"not ok"| N4["the token and its state, link to Agents"]
+    N3 -->|"ok, and it ends in less than 3 days"| N5["the token and its end date"]
+    N3 -->|"ok, later, or the listener off"| N6["nothing more"]
+    L1["lanes: a lane for each target, its last 10 minutes"] --> L2["one scale for all lanes: scaleOf of the highest slot; the dot of the lane shows the state of the target, unknown as none"]
+    F1["forwardRows: each port forward that has a line"] --> F2["name, 127.0.0.1:PORT, state, and the warning that it is open to every program when its line says so"]
+    O1["overview"] --> O2["title with the running projects and the calls and denied of 24 hours, needs, lanes, the log table, the projects, the forwards, the listener only when it is on"]
+```
+
+```mermaid
+flowchart TD
+    T1["targets: targetList of the search"] --> T2["each project: its targets, then its port forwards, kept when project/name, kind and description hold the search, lower case"]
+    T2 --> T3{"the route has a name?"}
+    T3 -->|"yes"| T4["that target"]
+    T3 -->|"no"| T5["the first of the list, or none: an empty box"]
+    T4 --> T6{"a port forward, kind fwd?"}
+    T5 --> T6
+    T6 -->|"yes"| T7["name, port, the warning, and its log only: no hours, rules, settings or secrets"]
+    T6 -->|"no"| T8["the hours of 24, ruleRows, settingRows, secretNames, its log table"]
+    T8 --> T9["ruleRows: each allow and block rule of the file with its calls, then the rules that no rule of the file explains: allow, block, built-in, reviewer"]
+    G1["logs: the table with Older, olderOf, one record, the minutes"] --> G2{"olderOf: a row, and its project has older lines?"}
+    G2 -->|"no"| G3["null: the button Older is off"]
+    G2 -->|"yes"| G4["the place of the last row of the project of the filter, or of all"]
+    R1["secretRows: each secret of each project"] --> R2["state and source only when the project is known (its own start told them), else none"]
+    R2 --> R3["then each remembered name that no project lists: not used, from the store"]
+    R3 --> R4["shownSecrets: state, project and the search in name, project, source and targets, never a value"]
+    R4 --> R5["secretPanel of the row opened: the sources in order, and the commands to copy: set, reconnect (only when a target uses it), forget"]
+```
+
+```mermaid
+flowchart TD
+    A1["agentOf of the choice: program, machine, project"] --> A2{"the project all?"}
+    A2 -->|"yes"| A3["every project of the names"]
+    A2 -->|"no"| A4["that project"]
+    A3 --> A5{"no project?"}
+    A4 --> A5
+    A5 -->|"yes"| A6["no text"]
+    A5 -->|"no"| A7["agentText with the listener, and the full paths only for this machine with Full paths on"]
+    A7 --> A8{"machine other?"}
+    A8 -->|"no"| A9["no warning"]
+    A8 -->|"yes, the listener off"| A10["the warning not listening, for each project"]
+    A8 -->|"yes, on"| A11["the warning of a plain address when it has no TLS, and the one of the TOKEN word"]
+    C1["checkOf: Check of Agents"] --> C2{"clicked?"}
+    C2 -->|"no"| C3["nothing"]
+    C2 -->|"yes"| C4{"a LIST line of the project, or the newest of all, came after the click?"}
+    C4 -->|"yes"| C5["LIST and its time"]
+    C4 -->|"no"| C6["the word that says it waits for list_targets"]
+    K1["clientState of a client"] --> K2{"wrong calls over 0?"}
+    K2 -->|"yes"| K3["wrong, a red dot"]
+    K2 -->|"no"| K4["connected, a green dot, or not connected"]
+    P1["copyOf of a button"] --> P2["command or the record as JSON of the open record, the text of agentOf, or the command of the open secret"]
 ```
 
 ## src/web/page/run.js
@@ -21880,17 +22001,35 @@ Joins the stream, the store, the views and the nodes. `start` gives the page its
 
 ```mermaid
 flowchart TD
-    R1["start of env"] --> R2["takeKey"]
+    R1["start of env"] --> R2["takeKey: the key after k= in the address, then the address is cleaned (replaceState) and the key kept in the storage of the tab; else the storage"]
     R2 --> R3{"a key?"}
-    R3 -->|"no"| R4["the message Key needed"]
-    R3 -->|"yes"| R5["fetch of the stream with the key"]
-    R5 --> R6{"answer?"}
+    R3 -->|"no"| R4["message key: Key needed, no connection"]
+    R3 -->|"yes"| R5["listeners on the document, the refresh of the clock every REFRESH_MS, connect"]
+    R5 --> R6{"fetch of /api/stream with Authorization Bearer KEY"}
+    R6 -->|"throws, or an answer that is not ok but 401 or 429"| R7["message lost: No connection to the page. Trying again, then retryAfter: 1, 2, 4 s up to 30, and connect again"]
+    R6 -->|"429"| R8["message tabs: too many tabs, and the same new try"]
     R6 -->|"401"| R4
-    R6 -->|"429 or error"| R7["message, retryAfter, a new try"]
-    R6 -->|"ok"| R8["read: lines to the store, draw, tick"]
-    R8 --> R9{"the stream ended after stopping?"}
-    R9 -->|"yes"| R10["Start has ended"]
-    R9 -->|"no"| R7
+    R6 -->|"ok"| R9["a new store, the Pause of the old one kept, no message, no row opened; after PICTURE_MS the store goes live"]
+    R9 --> R10["read: whole lines to apply, a line not understood is dropped, a line taken sets the waits to the first again; then render and tick"]
+    R10 --> R11{"the stream ended"}
+    R11 -->|"after hello with stopping"| R12["message ended: Start has ended. Run it again and open its new address. No new try"]
+    R11 -->|"else"| R7
+```
+
+```mermaid
+flowchart TD
+    C1["a click, or Enter or space on a row"] --> C2{"data-act?"}
+    C2 -->|"row"| C3["opened at once; GET /api/record of project and place; the record is shown only when that row is still the open one"]
+    C2 -->|"older"| C4["olderOf of the model gives the place; GET /api/log; addOlder, nothing when it fails"]
+    C2 -->|"copy"| C5["clipboard writeText of copyOf; only when it worked the tick shows for COPIED_MS"]
+    C2 -->|"pause, clear, secret, agent, full, check"| C6["toggle of the store, clear of search and filters, the secret opened or closed, a choice of Agents, Full paths, the time of Check"]
+    C3 --> C7["render"]
+    C4 --> C7
+    C5 --> C7
+    C6 --> C7
+    H1["the pointer, the focus or the scroll in the table"] --> H2["hold: new lines wait, tick lets them in when nothing holds"]
+    K1["the key / outside a field"] --> K2["the search field takes the focus"]
+    N1["hashchange"] --> N2["the route from the address, no hold, render"]
 ```
 
 ## src/web/page/app.js
