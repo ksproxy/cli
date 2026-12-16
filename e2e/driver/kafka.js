@@ -9,6 +9,8 @@ import { clip, logChecks, stdoutOf } from './lib.js';
 // The one statement of the run in which the agent types the address of the broker itself. The page shows an agent's own
 // text as typed, so the leak check of the web page leaves out exactly this text.
 export const KAFKA_OWN_SERVER = 'topics --list --bootstrap-server kafka:9093';
+// The command cell of its log line: the statement, two spaces and the short of the refusal in brackets (kafka kind: set by ksproxy).
+export const KAFKA_OWN_SERVER_CELL = `${KAFKA_OWN_SERVER}  [set by ksproxy]`;
 const AUTHORIZER_LOG = '/kafkalog/authorizer.log';
 const users = { 'kafka-prod': 'e2e-kafka-reader', 'kafka-ops': 'e2e-kafka-ops' };
 export const KAFKA_USERS = Object.values(users);

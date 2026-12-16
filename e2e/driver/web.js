@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { StdioClient, clip, processes, waitFor } from './lib.js';
 import { SESSION_FOLDER, startWeb } from './session.js';
-import { KAFKA_OWN_SERVER } from './kafka.js';
+import { KAFKA_OWN_SERVER_CELL } from './kafka.js';
+import { leaksIn } from './stream-leaks.js';
 export { hostValues } from './host-values.js';
 
 // One GET of the page server; headers may replace Host. Gives { status, text } when the answer ends, or, with
@@ -75,22 +76,9 @@ export async function webScenario({
     const seenSecrets = Object.entries(secrets).filter(([, value]) => sent.includes(value)).map(([name]) => name);
     checks.check(`the page sent none of the ${Object.keys(secrets).length} secret values of the run, nor its key`,
       seenSecrets.length === 0 && !sent.includes(web.key), `found: ${seenSecrets.join(', ')}`);
-    const boundary = (word) => new RegExp(`(^|[^A-Za-z0-9_.-])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_-])`);
-    // What the page shows as typed or as a label is not a leak: the one refusal of the run whose command holds the
-    // broker's address (the agent typed it), and the kind labels (the kind of the elasticsearch targets is es, as one of
-    // their hosts is). Nothing else is left out.
-    const typed = `${KAFKA_OWN_SERVER}  [option set by ksproxy]`;
-    const shown = sent.split('\n').map((row) => {
-      try {
-        const item = JSON.parse(row);
-        return item.t === 'log' && item.command === typed ? JSON.stringify({ ...item, command: '' }) : row;
-      } catch {
-        return row;
-      }
-    }).join('\n').replace(/"kind":"[a-z-]{1,12}"/g, '"kind":""');
-    const seenHosts = hosts.filter((word) => boundary(word).test(shown));
+    const seenHosts = leaksIn(sent, hosts, KAFKA_OWN_SERVER_CELL);
     checks.check(`the page sent none of the ${hosts.length} hosts, addresses, ports and users of the targets (${hosts.join(', ')})`,
-      hosts.length > 0 && seenHosts.length === 0, `found: ${seenHosts.join(', ')}`);
+      hosts.length > 0 && seenHosts.length === 0, seenHosts.map((hit) => `found: ${hit.word} in ${hit.objects.join(' | ')}`).join('\n'));
     const kept = sent;
     stream.close();
     const how = await web.stop();
