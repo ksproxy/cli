@@ -639,6 +639,14 @@ export async function startMany(plan, env, host) {
       });
       await settled;
       opened = projects.filter((project) => !leftOut.has(project));
+      // Once, after every project is open: the names in the one store, null while it is locked (never a question).
+      if (page !== null) {
+        try {
+          page.send({ remembered: sharedVault.namesIfOpen() });
+        } catch {
+          // dropped: the page never stops start
+        }
+      }
       if (opened.length === 0) {
         failed = true;
         announce(proc.stderr, NOTHING_ANYWHERE);

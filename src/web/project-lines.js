@@ -1,5 +1,9 @@
 import { PROJECT_DEFAULT } from '../paths.js';
-import { WORDS } from '../interactive/data.js';
+import { WORDS, inventoryOf } from '../interactive/data.js';
+import { tunnelRoute } from '../inventory.js';
+import {
+  FORWARD_KEY, forwardCluster, forwardsOf, newClusters,
+} from '../portforward.js';
 import { fieldsOf, rulesOf } from '../interactive/fields.js';
 import { kindByKey } from '../kinds/index.js';
 import { PORT_KIND } from '../audit.js';
@@ -129,6 +133,29 @@ export function projectLineOf(w, own, targets) {
   });
 }
 
+// The saved passwords of the connections that kind.secrets does not name, as { name, kind, by } with by the name of the
+// target or port forward that uses it (kind the label that the log uses): the tunnel of a service target and the route
+// of a target or port forward through an ssh server (the route of tunnelRoute), and the tunnel of a new cluster of the
+// port forwards, used by the entries that go through it. Names and pairs only: never a host, a jump or a file.
+function routePasswords(inventory, items) {
+  const found = [];
+  for (const item of items) {
+    const name = tunnelRoute(inventory, item.kind, item.name)?.passwordEnv;
+    if (name !== undefined) found.push({ name, kind: labelOf(item.kind), by: item.name });
+  }
+  const entries = forwardsOf(inventory);
+  for (const entry of entries) {
+    const name = tunnelRoute(inventory, FORWARD_KEY, entry.name)?.passwordEnv;
+    if (name !== undefined) found.push({ name, kind: PORT_KIND, by: entry.name });
+  }
+  for (const cluster of newClusters(inventory)) {
+    const name = forwardCluster(inventory, cluster).tunnel?.passwordEnv;
+    if (name === undefined) continue;
+    for (const entry of entries.filter((e) => e.cluster === cluster)) found.push({ name, kind: PORT_KIND, by: entry.name });
+  }
+  return found;
+}
+
 // The secrets of a watched project: the names that its targets read (kind.secrets(target).env, never files or values),
 // with the targets that use each; those that start told, with their source and date; and those that a line of the log
 // says are not set. own: start told that this project runs here; only then are source, date and set known.
@@ -141,9 +168,16 @@ export function secretsLineOf(w, own, told) {
   for (const item of w.items.values()) {
     if (item.target === null) continue;
     const kind = kindByKey(item.kind);
-    const names = kind.secrets === undefined ? [] : kind.secrets(item.target).env;
-    for (const name of names) {
+    const own = kind.secrets === undefined ? { env: [] } : kind.secrets(item.target);
+    // A user-name variable holds no secret: start leaves it out of the pipe, so it is no secret here.
+    for (const name of own.env.filter((one) => !(own.users ?? []).includes(one))) {
       if (typeof name === 'string') itemOf(name).usedBy.push({ kind: labelOf(item.kind), name: item.name });
+    }
+  }
+  const inventory = inventoryOf(w.project);
+  if (inventory !== null) {
+    for (const { name, kind, by } of routePasswords(inventory, w.items.values())) {
+      itemOf(name).usedBy.push({ kind, name: by });
     }
   }
   for (const one of told ?? []) itemOf(one.name).told = one;

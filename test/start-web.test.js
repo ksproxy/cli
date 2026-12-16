@@ -78,6 +78,7 @@ const within = (promise, ms = 8000) => Promise.race([
   new Promise((resolve, reject) => { setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms).unref(); }),
 ]);
 
+const NO_SECRETS = { secrets: { project: null, items: [] } };
 const countOf = (list, wanted) => list.filter((item) => item === wanted).length;
 
 test('the texts of the page', () => {
@@ -102,11 +103,12 @@ test('start --web: the line is said before the picker and the first question, th
   assert.ok(at('pick Which ssh targets?') > 1);
   assert.ok(at('send {"project":null}') > at('pick Which ssh targets?'));
   assert.ok(at('send {"project":null}') < at('UP'), events.join('\n'));
-  assert.deepEqual(page.sent, [{ project: null }]);
+  // The secrets of the project (none here) and the store (none), told once, after the targets are open.
+  assert.deepEqual(page.sent, [{ project: null }, NO_SECRETS, { remembered: [] }]);
   assert.equal(page.opened, 1);
   assert.equal(page.closed, 0);
   assert.equal(await stopWith(run), 0);
-  assert.deepEqual(page.sent, [{ project: null }, { stopping: true }]);
+  assert.deepEqual(page.sent, [{ project: null }, NO_SECRETS, { remembered: [] }, { stopping: true }]);
   assert.equal(page.closed, 1);
   assert.equal(page.env[STATE_KEY], world.env[STATE_KEY]);
 });
@@ -279,7 +281,8 @@ test('the page of start is made once: a start that is given one by startMany doe
   await ready(run);
   assert.equal(await stopWith(run), 0);
   assert.equal(page.opened, 0);
-  assert.deepEqual(page.sent, [{ project: null }, { stopping: true }]);
+  // The page that startMany gives: the secrets of the project, but not the store, which startMany tells.
+  assert.deepEqual(page.sent, [{ project: null }, NO_SECRETS, { stopping: true }]);
   const none = ownRuns(launch(world, { all: true, web: true }, { webPage: null, openPage: page.openPage }));
   await ready(none);
   assert.equal(await stopWith(none), 0);
@@ -370,7 +373,7 @@ test('--web with several projects: one page, one line before everything, each pr
   assert.equal(events[0], 'open');
   assert.equal(events[1], `err ${LINE}`);
   assert.equal(countOf(proc.stderr.text.split('\n'), LINE), 1);
-  assert.deepEqual(page.sent.map((line) => line.project).sort(), ['ops', 'shop']);
+  assert.deepEqual(page.sent.filter((line) => 'project' in line).map((line) => line.project).sort(), ['ops', 'shop']);
   const firstUp = events.findIndex((event) => /\bUP\b/.test(event));
   assert.ok(events.indexOf('send {"project":"shop"}') < firstUp, events.join('\n'));
   assert.ok(events.indexOf('send {"project":"ops"}') < firstUp, events.join('\n'));
@@ -394,7 +397,7 @@ test('--web with --all-projects and --listen: the page is told every project, an
     process: proc, openPage: page.openPage, limits: { followMs: 50 },
   });
   await waitFor(() => /\[listen\] listening/.test(proc.stdout.text), 20000, 'the listener');
-  assert.deepEqual(page.sent.map((line) => line.project).sort(), [null, 'ops', 'shop']);
+  assert.deepEqual(page.sent.filter((line) => 'project' in line).map((line) => line.project).sort(), [null, 'ops', 'shop']);
   proc.emit('SIGINT');
   assert.equal(await done, 0);
   assert.equal(page.closed, 1);

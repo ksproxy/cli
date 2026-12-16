@@ -15,8 +15,10 @@ export const UNKNOWN_NAME = 'unknown name';
 export const UNKNOWN_KIND = '--';
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
-// The texts of a line that names a secret that is not set: SKIPPED for a target, WARN for the key of its reviewer.
-const NOT_SET_RE = /^([A-Za-z_][A-Za-z0-9_]{0,127}) is not set$/;
+// The texts of a line that names a secret that is not set: SKIPPED for a target, WARN for the key of its reviewer. The
+// SKIPPED of an ssh login that tried the key alone has the error of that try first (keyAloneText of
+// src/kinds/ssh/password-login.js); the text must end with the name after that prefix, on one line.
+const NOT_SET_RE = /^(?:[^\n]*; the key alone was tried: )?([A-Za-z_][A-Za-z0-9_]{0,127}) is not set$/;
 const REVIEW_OFF_RE = /^review is off: ([A-Za-z_][A-Za-z0-9_]{0,127}) is not set$/;
 // The WARN of ownerWarning of src/owner-ports.js: a port of the owner that every program on this machine can reach.
 const OPEN_RE = /^port \d+ is open to every program on this machine/;

@@ -212,7 +212,10 @@ test('a log renamed between two reads loses no line, and an old place gives its 
 
 test('2,100 lines of 27,000 characters stay under the limit, also with five projects', () => {
   const long = 'x'.repeat(27000);
-  const many = (n) => Array.from({ length: 2100 }, (_, i) => call({ ts: ago(10000000 - i * 1000 - n), command: `${i} ${long}` }));
+  // One clock reading for every line: ago reads the clock at each call, and lines of five projects that are a few ms
+  // apart would then be ordered by how long the building took.
+  const base = Date.now();
+  const many = (n) => Array.from({ length: 2100 }, (_, i) => call({ ts: new Date(base - (10000000 - i * 1000 - n)).toISOString(), command: `${i} ${long}` }));
   const one = world();
   appendLog(logOf(one), many(0));
   const single = opened(one);

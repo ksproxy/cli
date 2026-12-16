@@ -6,8 +6,10 @@ import {
   countsLine, listenerLine, projectLine, rememberedLine, secretsLine, targetLine,
 } from '../src/web/lines.js';
 import { spawnSync } from 'node:child_process';
+import { readProjects } from '../src/interactive/data.js';
 import { listenDir } from '../src/paths.js';
 import { newToken, tokenPath } from '../src/token.js';
+import { itemsOf, secretsLineOf } from '../src/web/project-lines.js';
 import { sessionForwards, tokenDates } from '../src/web/read.js';
 import {
   MAX_NAMES, MAX_RUNNING, countCall, countsOf, feedTally, newCounts, newTally, ruleOf,
@@ -127,6 +129,70 @@ test('the tally keeps at most MAX_NAMES targets, secrets and open ports, and a m
   feedTally(other, { event: 'target_skipped', kind: 'ssh', target: 'b', message: 'PG_PASS is not set, or so' }, null);
   feedTally(other, { event: 'target_warn', kind: 'ssh', target: 'c', message: 'note: review is off: KEY is not set' }, null);
   assert.equal(other.missing.size, 0);
+});
+
+test('a missing secret is also read from the ssh login that tried the key alone, and only from its exact end', () => {
+  const tally = newTally();
+  const skip = (target, message) => feedTally(tally, { event: 'target_skipped', kind: 'ssh', target, message }, null);
+  skip('a', 'ssh exited with code 255; the key alone was tried: SSH_PASS is not set');
+  skip('b', 'the key alone was tried: SSH_PASS is not set');
+  skip('c', 'ssh exited with code 255; the key alone was tried: SSH_PASS is not set and so on');
+  skip('d', 'ssh exited with code 255; the key alone was tried: SSH_PASS is not set\nNEXT is not set');
+  skip('e', 'ssh exited with code 255\nlater; the key alone was tried: SSH_PASS is not set');
+  skip('f', 'ssh exited; the key was tried: SSH_PASS is not set');
+  skip('g', 'ssh exited; the key alone was tried: two words is not set');
+  skip('h', 'PLAIN is not set');
+  assert.deepEqual([...tally.missing], [['ssh:a', 'SSH_PASS'], ['ssh:h', 'PLAIN']]);
+});
+
+test('the secrets of a project name the saved passwords of service tunnels, routes of port forwards and new clusters, by kind and name only', () => {
+  const root = tempDir('ks-web-routes-');
+  const kubeconfig = path.join(root, 'HOSTFILE-kube.yaml');
+  fs.writeFileSync(kubeconfig, 'apiVersion: v1\n');
+  fs.writeFileSync(path.join(root, 'HOSTFILE-other.yaml'), 'apiVersion: v1\n');
+  const configDir = path.join(root, 'config');
+  fs.mkdirSync(configDir);
+  fs.writeFileSync(path.join(configDir, 'inventory.json'), JSON.stringify({
+    portforwards: {
+      ssh: [
+        { name: 'pg', to: 'db1.example.com:5432', host: 'bastion-host-1', passwordEnv: 'PF_PW' },
+        {
+          name: 'adm', to: 'adm.example.com:80', host: 'bastion-host-1', passwordEnv: 'PF_PW', localPort: 18461,
+        },
+      ],
+      kubernetes: [{
+        name: 'rep',
+        kubeconfig,
+        tunnel: {
+          host: 'tunnel-host', localPort: 18462, remote: '127.0.0.1:6443', passwordEnv: 'CL_PW',
+        },
+        to: 'rep.rep.svc:8080',
+        localPort: 18463,
+      }, {
+        name: 'plain', kubeconfig: path.join(root, 'HOSTFILE-other.yaml'), to: 'rep.rep.svc:8081',
+      }],
+    },
+    postgres: [{
+      name: 'bdb', portforward: 'pg', database: 'b', user: 'u', passwordEnv: 'DB_PW', allow: ['select ...'],
+    }],
+    elasticsearch: [{
+      name: 'es', url: 'http://es.internal.example.com:9200', userEnv: 'ES_U', passwordEnv: 'ES_PW', allow: ['GET /_cat/...'], tunnel: { host: 'tunnel-host-3', passwordEnv: 'TUN_PW' },
+    }],
+  }));
+  const { projects } = readProjects({ KSPROXY_CONFIG_DIR: configDir, KSPROXY_STATE_DIR: path.join(root, 'st') });
+  assert.equal(projects[0].error, null);
+  const watched = { name: null, project: projects[0], items: itemsOf(projects[0]), tally: newTally() };
+  const line = secretsLineOf(watched, false, undefined);
+  const byName = Object.fromEntries(line.items.map((item) => [item.name, item.usedBy]));
+  assert.deepEqual(byName.TUN_PW, [{ kind: 'es', name: 'es' }]);
+  assert.deepEqual(byName.PF_PW, [{ kind: 'pg', name: 'bdb' }, { kind: 'fwd', name: 'pg' }, { kind: 'fwd', name: 'adm' }]);
+  assert.deepEqual(byName.CL_PW, [{ kind: 'fwd', name: 'rep' }]);
+  assert.equal(byName.ES_U, undefined, 'a user name variable is no secret');
+  assert.deepEqual(byName.DB_PW, [{ kind: 'pg', name: 'bdb' }]);
+  assert.ok(!JSON.stringify(line).includes('bastion') && !JSON.stringify(line).includes('tunnel-host') && !JSON.stringify(line).includes('HOSTFILE'));
+  // A project whose file is not valid has no inventory: no name from a route.
+  const broken = { ...watched, project: { ...projects[0], error: 'x' } };
+  assert.deepEqual(secretsLineOf(broken, false, undefined).items.map((item) => item.name), ['DB_PW', 'ES_PW']);
 });
 
 test('tokenDates: none, a token, and a named pipe or a large file in its place without a wait', () => {

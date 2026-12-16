@@ -1582,6 +1582,24 @@ export async function start(options, startEnv = process.env, host = {}) {
     // The project of this run, or null. A value that breaks the rule throws here, before any file is read or written:
     // the run rejects and start rejects with it.
     const project = projectOf(env);
+    // The page of --web hears where each secret of this start came from: only names, sources and dates (origins of the
+    // sources, never a value), the user-name variables of the targets left out. Each line holds every name told so far,
+    // a later origin of a name (a reconnect) replacing the earlier one. Nothing is computed without a page.
+    const toldOrigins = new Map();
+    const userNames = new Set();
+    // Tells the page what a function gives, which may throw too (origins, send). Whatever fails is dropped: the page never
+    // stops start, and what follows (the clear of the sources) always runs.
+    const tellPage = (what) => {
+      try {
+        what();
+      } catch {
+        // dropped
+      }
+    };
+    const tellSecrets = (origins) => tellPage(() => {
+      for (const one of origins()) toldOrigins.set(one.name, one);
+      web.send({ secrets: { project, items: [...toldOrigins.values()] } });
+    });
     let inventory;
     try {
       inventory = loadInventory(inventoryPath(env), initCommand(env));
@@ -1965,6 +1983,15 @@ export async function start(options, startEnv = process.env, host = {}) {
         }
         putReviewed(o.kind, o.target, reviewer, key);
       }
+      // The page hears the sources of the secrets before they are cleared, and the names of the store once, after the last
+      // project (a start that startMany runs leaves that to startMany): null while the store is locked, never a question.
+      if (web !== null) {
+        for (const { kind, target: t } of slots) {
+          if (kind.secrets !== undefined) for (const name of kind.secrets(t).users ?? []) userNames.add(name);
+        }
+        tellSecrets(() => sources.origins(userNames));
+        if (ownsWeb) tellPage(() => web.send({ remembered: vault.namesIfOpen() }));
+      }
       // Only the secrets of the opened targets and the keys of their reviewers are kept, and in kept, for a reconnect, the
       // value that a variable gave for a secret of each selected target, also a skipped one: nothing that a command, the
       // store or a question gave.
@@ -2166,6 +2193,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         return {
           lookup: (name) => fresh.lookup(name, t.name),
           login: { ...login, vault: store, showAddress: (address) => send({ login: address }) },
+          origins: () => fresh.origins(userNames),
           clear: () => fresh.clear(),
           tell,
         };
@@ -2196,6 +2224,7 @@ export async function start(options, startEnv = process.env, host = {}) {
             return openTarget(kind, t, own);
           }, { stop: signal, beforeBlock: fresh.tell });
         } finally {
+          if (web !== null) tellSecrets(() => fresh.origins());
           fresh.clear();
         }
       };
@@ -2432,6 +2461,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           try {
             answer = await terminal.ctrlCCancels(() => owners.reconnect(name, signal, again), { stop: signal, beforeBlock: fresh.tell });
           } finally {
+            if (web !== null) tellSecrets(() => fresh.origins());
             fresh.clear();
             signals.drop(signal);
           }
