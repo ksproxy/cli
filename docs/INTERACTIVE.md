@@ -125,14 +125,14 @@ The screen of one target shows the word of its state, such as `up`, `down`, `con
 | `ssh`, `kubernetes`, `local` | nothing more |
 | `http`, `elasticsearch`, `rabbitmq` | `tls`, the scheme of `baseUrl` or `url`; the names of the credential variables in `auth` |
 | `command` | the names of the variables of `env` |
-| `redis` | `tls`, `userEnv`, `passwordEnv` |
-| `postgres`, `mysql` | `passwordEnv`, `readOnly`, `tls` |
+| `redis` | `tls`, `uriEnv`, `userEnv`, `passwordEnv` |
+| `postgres`, `mysql` | `uriEnv`, `userEnv`, `passwordEnv`, `readOnly`, `tls` |
 | `sqlite` | `readOnly` |
 | `mongodb` | `uriEnv`, `writes` |
 | `kafka` | `writes` |
 | `mcp` | `tls`, the scheme of `url`, for a server with a `url`; the names of the variables of `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` |
 
-**Never shown:** a credential (only the name of the variable that holds it), the plain `env` values, the commands under `secrets`, the reason of a state, and the warnings of `ksproxy check`. A reason or a warning can name a host, a port or a file. The reason of a `down` or `skipped` target is on its `DOWN` or `SKIPPED` line on the Log screen. The rules are shown whole, since the agent sees them too.
+**Never shown:** a credential (only the name of the variable that holds it), any part of the connection string of a `uriEnv`, the plain `env` values, the commands under `secrets`, the reason of a state, and the warnings of `ksproxy check`. A reason or a warning can name a host, a port or a file. The reason of a `down` or `skipped` target is on its `DOWN` or `SKIPPED` line on the Log screen. The rules are shown whole, since the agent sees them too.
 
 The Log screen shows what `ksproxy log` shows, but an `OPENING` line ends at the word `OPENING`: the host, address, folder, file, program or tunnel that follows it in the log is left out, and a search does not find it. The log file and `ksproxy log` keep the whole line. Text that a program or a server gives shows as it came, so it can name a host or a file: the text of a `WARN`, `SKIPPED` or `DOWN` line, and a line marked `* ` that a session said, such as the last lines of an `mcp` server.
 

@@ -50,7 +50,9 @@ const EVERY = { description: asText, maxOutputKiB: asText };
 // names the variables of start that it reads), readOnly and writes, the TLS mode (tls, or the scheme of baseUrl or url),
 // and timeoutSeconds, a limit. elasticsearch and rabbitmq write their URL as url in the file, which validate makes
 // baseUrl: url is for an entry of a file that is not valid, which has the keys of the file.
-const SQL = { passwordEnv: asText, readOnly: asText, tls: asText };
+const SQL = {
+  uriEnv: asText, userEnv: asText, passwordEnv: asText, readOnly: asText, tls: asText,
+};
 const KIND_FORMATS = {
   ssh: {},
   kubernetes: {},
@@ -59,7 +61,9 @@ const KIND_FORMATS = {
   command: { env: asParts(() => asText) },
   elasticsearch: { baseUrl: asScheme, url: asScheme, auth: asAuth },
   rabbitmq: { baseUrl: asScheme, url: asScheme, auth: asAuth },
-  redis: { tls: asText, userEnv: asText, passwordEnv: asText },
+  redis: {
+    tls: asText, uriEnv: asText, userEnv: asText, passwordEnv: asText,
+  },
   postgres: SQL,
   mysql: SQL,
   sqlite: { readOnly: asText },

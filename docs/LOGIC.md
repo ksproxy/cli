@@ -11977,14 +11977,14 @@ The screens show no connection. The fields that are shown are an allow-list: wha
 | `ssh`, `kubernetes`, `local` | nothing more |
 | `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as the row `tls`, its scheme only, and `url` of `elasticsearch` and `rabbitmq`, which an entry of a file that is not valid has, as `tls` `set`; the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
 | `command` | the names of the variables of start in `env`, as `env.NAME` |
-| `redis` | `tls`, `userEnv`, `passwordEnv` |
-| `postgres`, `mysql` | `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
+| `redis` | `tls`, `uriEnv`, `userEnv`, `passwordEnv` |
+| `postgres`, `mysql` | `uriEnv`, `userEnv`, `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
 | `sqlite` | `readOnly` |
 | `mongodb` | `uriEnv`, `writes` |
 | `kafka` | `writes` |
 | `mcp` | `url` as the row `tls`, its scheme only; the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit) |
 
-The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60.
+The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the screen has nothing of them, and `tlsNamed` is no field of the list.
 
 ### fieldsOf, formatsOf and isDefault
 

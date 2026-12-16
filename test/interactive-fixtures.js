@@ -108,6 +108,8 @@ export const FULL = {
     allow: ['GET *'],
     block: ['GET secret*'],
     review: review(48),
+  }, {
+    name: 'cache2', uriEnv: 'R_URI', db: 4, userEnv: 'R_USER', passwordEnv: 'R_PASS', allow: ['GET *'],
   }],
   postgres: [{
     name: 'pg',
@@ -123,6 +125,10 @@ export const FULL = {
     allow: ['select *'],
     block: ['select * from secrets'],
     review: review(49),
+  }, {
+    name: 'pg2', uriEnv: 'PG_URI', caFile: '/etc/ssl/shop-ca.pem', allow: ['select *'],
+  }, {
+    name: 'pg3', host: '192.0.2.28', database: 'shop', userEnv: 'PG_USER', passwordEnv: 'PG_PASS', allow: ['select *'],
   }],
   mysql: [{
     name: 'my',
@@ -138,6 +144,8 @@ export const FULL = {
     allow: ['select *'],
     block: ['select * from secrets'],
     review: review(50),
+  }, {
+    name: 'my2', uriEnv: 'MY_URI', database: 'billing', userEnv: 'MY_USER', passwordEnv: 'MY_PASS', tls: 'require', allow: ['select *'],
   }],
   sqlite: [{
     name: 'lite',

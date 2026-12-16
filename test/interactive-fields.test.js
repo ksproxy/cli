@@ -27,9 +27,14 @@ const FULL_ROWS = {
   'elasticsearch es2': ['tls=https', 'auth.basicUserEnv=ES_USER', 'auth.basicPasswordEnv=ES_PASS'],
   'rabbitmq mq1': ['tls=http', 'auth.basicUserEnv=MQ_USER', 'auth.basicPasswordEnv=MQ_PASS', 'description=queues'],
   'redis cache': ['tls=true', 'userEnv=R_USER', 'passwordEnv=R_PASS', 'description=cache'],
+  // A connection string and a user from a variable: the name of the variable, and nothing of the connection.
+  'redis cache2': ['userEnv=R_USER', 'passwordEnv=R_PASS', 'uriEnv=R_URI'],
   // tls verify is the default of a target with a caFile.
   'postgres pg': ['passwordEnv=PG_PASS', 'readOnly=false', 'description=shop db'],
+  'postgres pg2': ['uriEnv=PG_URI'],
+  'postgres pg3': ['passwordEnv=PG_PASS', 'userEnv=PG_USER'],
   'mysql my': ['passwordEnv=MY_PASS', 'readOnly=false', 'tls=require', 'description=billing db'],
+  'mysql my2': ['passwordEnv=MY_PASS', 'tls=require', 'userEnv=MY_USER', 'uriEnv=MY_URI'],
   'sqlite lite': ['readOnly=false', 'description=app db'],
   'mongodb mongo': ['uriEnv=MONGO_URI', 'writes=true', 'description=docs'],
   'kafka events': ['writes=true', 'description=events'],
@@ -51,7 +56,7 @@ test('the fields of a target of each kind: only those of the list, never a marke
 
 test('the list of fields: the description, the names of the credential variables, read-only, the TLS mode and the limits', () => {
   assert.deepEqual(EVERY_KIND, ['description', 'maxOutputKiB']);
-  const sql = ['passwordEnv', 'readOnly', 'tls'];
+  const sql = ['uriEnv', 'userEnv', 'passwordEnv', 'readOnly', 'tls'];
   assert.deepEqual(SHOWN, {
     ssh: [],
     kubernetes: [],
@@ -60,7 +65,7 @@ test('the list of fields: the description, the names of the credential variables
     command: ['env'],
     elasticsearch: ['baseUrl', 'url', 'auth'],
     rabbitmq: ['baseUrl', 'url', 'auth'],
-    redis: ['tls', 'userEnv', 'passwordEnv'],
+    redis: ['tls', 'uriEnv', 'userEnv', 'passwordEnv'],
     postgres: sql,
     mysql: sql,
     sqlite: ['readOnly'],
@@ -133,6 +138,17 @@ test('a target with only what it needs shows its needed fields: every default is
     }],
   });
   assert.deepEqual(rows(reviewed[0]), []);
+  // An entry with uriEnv has the same defaults, and what its string gives is no field: only the variable shows.
+  for (const kind of ['redis', 'postgres', 'mysql']) {
+    const entry = { name: 'one', uriEnv: 'SHOP_URI' };
+    const spelled = {
+      ...entry, name: 'two', ...given, ...defaults[kind],
+    };
+    delete spelled.port;
+    assert.deepEqual(targetsOf({ [kind]: [entry, spelled] }).map(rows), [['uriEnv=SHOP_URI'], ['uriEnv=SHOP_URI']], kind);
+  }
+  const named = targetsOf({ redis: [{ name: 'one', uriEnv: 'SHOP_URI', tls: true }], postgres: [{ name: 'two', uriEnv: 'SHOP_URI', tls: 'verify' }] });
+  assert.deepEqual(named.map(rows), [['tls=true', 'uriEnv=SHOP_URI'], ['tls=verify', 'uriEnv=SHOP_URI']]);
   // A tls of verify is the default only with a caFile.
   const verify = targetsOf({ postgres: [{ ...MINIMAL.postgres[0], tls: 'verify' }] });
   assert.deepEqual(rows(verify[0]).slice(-1), ['tls=verify']);
@@ -176,6 +192,8 @@ test('an entry of a file that is not valid shows each field of the list that it 
     kind: 'postgres', name: 'pg', target: null, raw: { host: `${MARK}-42`, passwordEnv: `${MARK}-43`, readOnly: 1 }, tunnel: false,
   };
   assert.deepEqual(rows(pg), ['passwordEnv=set', 'readOnly=set']);
+  // A string written in place of the name of its variable shows as set too.
+  assert.deepEqual(rows({ ...pg, raw: { uriEnv: `postgres://${MARK}-49`, userEnv: `${MARK}-50`, port: 5432 } }), ['uriEnv=set', 'userEnv=set']);
   assert.deepEqual(rows({ ...pg, kind: 'later' }), []);
   // The URL of an entry of a URL kind shows as the row of its TLS mode, as set: no name of a URL field.
   const api = {
