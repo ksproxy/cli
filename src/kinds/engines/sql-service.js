@@ -12,7 +12,7 @@ import { resolveProgram } from '../command/index.js';
 import { runClient } from './command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf } from './doctor.js';
 import {
-  heldStart, judgeFindings, matchStatementRule, namedStatementWords, readStatement, ruleStatement, splitRule, sqlBlockRuleWarnings,
+  calledFunction, heldStart, judgeFindings, matchStatementRule, namedStatementWords, readStatement, ruleStatement, splitRule, sqlBlockRuleWarnings,
   sqlRuleWarnings, statementTokens,
 } from './sql.js';
 
@@ -53,6 +53,8 @@ const WRAPPERS = ['with', 'explain', 'desc', 'describe', 'trace', 'vexplain', 'c
 const NESTED_WRITES = ['insert', 'update', 'delete', 'merge', 'replace', 'create'];
 // TRACE of TiDB and VEXPLAIN of Vitess run the statement they hold, after their own options; one that starts so reads.
 const RUNNERS = ['trace', 'vexplain'];
+// The functions that take or set a value of a sequence (sequenceWord).
+const SEQUENCE_FUNCTIONS = ['nextval', 'setval'];
 const READ_HEADS = ['select', 'with', 'values', 'table', '('];
 // The words that start a statement, read or not, after the options of a runner.
 const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'call', 'show', 'kill', 'admin'];
@@ -332,14 +334,33 @@ export function statementFieldWarnings(target, { findings, writing, dialect }) {
   });
 }
 
+// What takes or sets a value of a sequence, which writes, and which TiDB and Vitess do in a read-only transaction all
+// the same: a call of nextval or setval, also with its schema, quoted or with spaces before the bracket (MariaDB,
+// TiDB, PostgreSQL); NEXT VALUE FOR (MariaDB, TiDB) or FROM (Vitess); NEXT n VALUES, with one to three words and no
+// comma and no FROM between NEXT and VALUES (Vitess: NEXT 1000 VALUES FROM s); and .nextval after a name (MariaDB in Oracle mode).
+// The word that the refusal names: the function, next or nextval; or undefined. PREVIOUS VALUE FOR, lastval and
+// currval only read, and pass.
+function sequenceWord(words) {
+  const called = calledFunction(words, SEQUENCE_FUNCTIONS, []);
+  if (called !== undefined) return called;
+  for (const [i, word] of words.entries()) {
+    if (word === 'next' && words[i + 1] === 'value' && ['for', 'from'].includes(words[i + 2])) return word;
+    const values = words.indexOf('values', i + 2);
+    if (word === 'next' && values !== -1 && values <= i + 4 && !words.slice(i + 1, values).some((between) => between === ',' || between === 'from')) return word;
+    if (word === 'nextval' && words[i - 1] === '.') return word;
+  }
+  return undefined;
+}
+
 // The word of a statement that writes, for a read-only target of postgres or mysql, or undefined. SET STATEMENT ... FOR
 // (heldStart) writes when the statement after FOR writes, which gives its own word; one whose FOR cannot be found for
-// certain gives set. Any other statement gives its first word when writesData says that it writes.
+// certain gives set. Any other statement gives its first word when writesData says that it writes, else the word of
+// sequenceWord.
 function firstWriting(words) {
   const held = heldStart(words);
   if (held === null) return words[0];
   if (held !== -1) return firstWriting(words.slice(held));
-  return writesData(words) ? words[0] : undefined;
+  return writesData(words) ? words[0] : sequenceWord(words);
 }
 
 function address(target) {

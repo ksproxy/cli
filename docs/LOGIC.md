@@ -14978,7 +14978,7 @@ flowchart TD
 
 The block list comes right after the reader, so a blocked statement gets the block text, not the text of a fixed list or of read-only, and nothing after it is read: no finding is passed, so no `run` (`localInfile` of mysql) is given. The words are the very words that an allow rule is matched on. A block rule names nothing. A statement that no block rule matches is decided exactly as without the list; a target without `block`, or with `[]`, gets `null` here.
 
-A word that a rule does not name is judged as before: with no word named, the first finding refuses, then read-only, as the fixed refusal and the read-only check did before the rules. `firstWriting` gives the first word when `writesData` says the words write. For `SET STATEMENT ... FOR` (heldStart) it judges the statement after `FOR` instead, as a statement of its own, and gives its word (`delete` for `set statement sql_mode = '' for delete from t`); one whose `FOR` cannot be found for certain gives `set`, so a read-only target refuses it even when a rule writes out every word. `writesData` itself, which sqlite uses too, is unchanged. postgres has no `SET STATEMENT` and its server refuses one, so there it changes nothing that runs. `READ_ONLY_NEEDS` is the `needs` of the read-only refusal: `set "readOnly": false on the target`.
+A word that a rule does not name is judged as before: with no word named, the first finding refuses, then read-only, as the fixed refusal and the read-only check did before the rules. `firstWriting` gives the first word when `writesData` says the words write. For `SET STATEMENT ... FOR` (heldStart) it judges the statement after `FOR` instead, as a statement of its own, and gives its word (`delete` for `set statement sql_mode = '' for delete from t`); one whose `FOR` cannot be found for certain gives `set`, so a read-only target refuses it even when a rule writes out every word. When `writesData` says the words do not write, `sequenceWord` still finds what takes or sets a value of a sequence, which TiDB and Vitess do in a read-only transaction: a call of `nextval` or `setval` (`SEQUENCE_FUNCTIONS`, by `calledFunction`, so also with a schema, quoted or with a space before the bracket), `NEXT VALUE FOR` or `NEXT VALUE FROM`, `NEXT n VALUES` with one to three words between them and no comma and no `from` among them, and `.nextval` after a name (MariaDB in Oracle mode); the word is the function with its schema when it has one, `next` or `nextval`. `PREVIOUS VALUE FOR`, `lastval` and `currval` only read, and pass. `writesData` itself, which sqlite uses too, is unchanged. postgres has no `SET STATEMENT` and its server refuses one, so there it changes nothing that runs. `READ_ONLY_NEEDS` is the `needs` of the read-only refusal: `set "readOnly": false on the target`.
 
 ```mermaid
 flowchart TD
@@ -15140,7 +15140,7 @@ The statement after a review is the query as sent, the same text the reader read
 
 | Short reason | When it is given |
 | --- | --- |
-| `read-only target` | `writesData` on a target that does not say `"readOnly": false`; the decision has `needs` |
+| `read-only target` | `firstWriting`, `writesData` or `sequenceWord`, on a target that does not say `"readOnly": false`; the decision has `needs` |
 
 ### Tunnel: tunnelTo, tunnelChecksCertificate and tunnelProblem
 
