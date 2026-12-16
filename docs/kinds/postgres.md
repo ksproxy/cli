@@ -66,6 +66,56 @@ A `postgres` target is a PostgreSQL database, reached with `psql`. The agent sen
 - **Limits.** `psql` is started without a shell, in an empty private folder, with `--no-psqlrc`, `ON_ERROR_STOP=1`, `FETCH_COUNT=1000` (it reads 1000 rows at a time instead of holding the whole result) and the statement as one argument. The password is only in the program's environment, with `PGSSLMODE` and `PGSSLROOTCERT` (see "TLS"); no other `PG...` variable of the environment of `ksproxy start` reaches psql. The connection asks for `standard_conforming_strings=on` and, unless `readOnly` is `false`, `default_transaction_read_only=on`. It does not ask for `statement_timeout`, because PgBouncer refuses that startup setting and with it every call; only when the target opened on QuestDB, which takes the time limit only as a startup setting, does it ask for it too, with the same value as below. PgBouncer before 1.20 refuses the startup settings as a whole, and later versions each setting that they do not track: when the question at open, or the check of `doctor`, fails with `unsupported startup parameter`, it is asked once more without them, and every call of the target goes without them until the next open or `ksproxy reconnect`; no other error does this. A connection pooler can also drop the startup settings without an error, so psql sets them, and the time limit, inside the session: with `--single-transaction`, every `--command` runs in one transaction, first `SET TRANSACTION READ ONLY` (unless `readOnly` is `false`), then `SET LOCAL statement_timeout = <ms>`, the call's time limit less 1 second, or half of it when that is more (a call of 1 second gets 500 ms; never 0, which means no limit), so that the server usually stops a slow statement first and says why, and `SET LOCAL standard_conforming_strings = on`, and the agent's statement last. The connection time limit is 10 seconds. There is no row limit; when one stream grows past the output limit (256 KiB by default) plus a fixed margin of 32 KiB the program is stopped, and the reply shows each stream up to the output limit. A password inside a json, jsonb or array value of a row is also hidden as JSON writes it (a quote and a backslash escaped).
 - **Every statement runs inside a transaction.** A statement that cannot run inside a transaction, such as `VACUUM`, `CREATE DATABASE` or `CREATE INDEX CONCURRENTLY`, is therefore not possible through this kind: it fails with an error from the server, also when a rule allows it. `--single-transaction` stays for every call.
 
+### A connection string and a user name from variables
+
+The inventory can hold no login at all. The user name, the password or the whole connection string comes from a variable, and a variable can come from a command of your password manager (see [SECRETS.md](../SECRETS.md#a-secret-from-a-command)). The three ways to write it:
+
+```json
+{ "name": "shop-db", "uriEnv": "SHOP_DB_URI", "allow": ["select count(\\*) from orders"] }
+```
+
+```json
+{
+  "name": "crm-db",
+  "host": "db1.example.test",
+  "database": "crm",
+  "userEnv": "CRM_DB_USER",
+  "passwordEnv": "CRM_DB_PASSWORD",
+  "allow": ["select count(\\*) from orders"]
+}
+```
+
+```json
+{
+  "name": "erp-db",
+  "uriEnv": "ERP_DB_URL",
+  "userEnv": "ERP_DB_USER",
+  "passwordEnv": "ERP_DB_PASSWORD",
+  "allow": ["select count(\\*) from orders"]
+}
+```
+
+The first holds everything in one string. The second keeps the address in the file and the login in two variables. The third is for a string with no login in it, such as a `jdbc:` one. `ksproxy check` and `start` refuse the entry when:
+
+- it has `uriEnv` and `host` (`give uriEnv or host, not both`): the string names the server, so `host` and `port` are not written next to it;
+- it has `user` and `userEnv` (`give user or userEnv, not both`), or neither with `host`;
+- it has `user` or `userEnv` next to `uriEnv` and no `passwordEnv`, because the password in a string belongs to the user in the string;
+- one variable stands in two of `uriEnv`, `userEnv` and `passwordEnv`, since the password would then be shown as the user name.
+
+With `uriEnv`, `database` may be left out: the string names it. A part that the entry writes wins over the string's own part, but the string's own part is checked all the same. ksproxy cannot read a string before the secret is read, so the rest is checked when the target opens, and a string that is wrong skips the target. The texts name the variable and never a part of the string, for example `SHOP_DB_URI names no user; the target needs "user" or "userEnv", and "passwordEnv"`, `SHOP_DB_URI holds no password; add "passwordEnv" to the target`, `SHOP_DB_URI names no database; add "database" to the target` and `SHOP_DB_URI cannot be read as a connection string; write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B`. A password that is empty counts as none: without a password `psql` would look in your `~/.pgpass`, and a string that names another server could get a password that was never meant for it.
+
+- **The forms that are read.** `postgres://` and `postgresql://` (Heroku, Neon, Supabase, Render, DigitalOcean, Aiven, Prisma, Rails, Django and others); `postgresql+psycopg2://` and the other drivers `psycopg`, `psycopg2`, `asyncpg` and `pg8000` after a `+` (any other word after a `+` is refused); `jdbc:postgresql://`, where the user and the password may stand in `?user=` and `&password=` (a login in both places is refused, and in any other string these two options are refused). The server is a name and an optional port, 1 to 65535. The user, password and database are decoded from `%40`-style escapes; a user with a dot (`postgres.abcdef`) is fine.
+- **The forms that are refused.** Several servers (`SHOP_DB_URI names several servers; ksproxy connects to one`), a socket file, an IPv6 address (as a written `host`), a raw `@`, `/`, `?`, `#` or a bare `%` in a user name or password, a control character, a space at either end, and a string over 8 KiB. Nothing is guessed: write the signs as escapes. The forms that are left for later are the `host=... dbname=...` form, the `.NET` form (`Server=...;User ID=...`), a Go form (`user:pass@tcp(...)`) and JSON; they give `SHOP_DB_URI holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`.
+- **Every part is checked** with the check of the field that is written: the host and port as `host` and `port`, the user and the database as `user` and `database`. So a database of a string such as `x host=evil` never reaches `psql --dbname`.
+- **Options after the `?`.** An option that would change the server, the login or the database (`host`, `hostaddr`, `port`, `user`, `password`, `dbname`, `service`, `passfile`, `options` and others) is refused: `SHOP_DB_URI sets the option host, which ksproxy does not take from a string`. The TLS options and `channel_binding` follow below. Every other option is not used, for example `schema`, `connection_limit`, `application_name`, `connect_timeout`, `require_auth` and `gssencmode`. `start` shows a note that names the ones it knows and counts the rest, such as `SHOP_DB_URI: not used: schema, connection_limit and 1 more`. A name it does not know is never printed, because in a broken string it could be a piece of the password.
+- **TLS.** `tls` of the entry stays the only switch. A string never raises TLS by itself, since the `OPENING` line and the warnings are made before a secret is read. When the TLS options of the string (every option with `ssl` or `tls` in its name, and `verifyServerCertificate`) ask for more than the entry gives, and the entry does not name `tls`, the target is skipped with the way out, such as `SHOP_DB_URI asks for TLS; set "tls": "require" on the target, or name "tls" yourself to accept less`. `sslmode=require` and the other yes values ask for `require`; `verify-ca`, `verify-full`, `ssl=true` of a `jdbc:postgresql` string and `sslrootcert=system` ask for `verify`; a certificate file in `sslrootcert` asks for `verify` and a `caFile`. `disable`, `allow`, `prefer` and no option ask for nothing. A value that ksproxy cannot read, or a client certificate (`sslcert`, `sslkey`), is refused: `SHOP_DB_URI sets a TLS option that ksproxy cannot read; name "tls" on the target`. An entry that names `tls` wins, also with less than the string asks for: you wrote it on purpose, and the TLS options of the string are then not used. A `caFile` of the entry without `tls` is `verify` already.
+- **`channel_binding=require`** (Neon adds it to each string) is kept: `psql` gets `PGCHANNELBINDING=require`, which only makes the login stricter, also through a tunnel. A proxy that replaces certificates (`extraCaFiles`) makes the login fail, as it should. `prefer` and `disable` are not used, and any other value is refused. **A `psql` before version 13 ignores `PGCHANNELBINDING` without a word**, so with such a client the login is not stricter; check `psql --version` when you rely on it.
+- **What is hidden.** The whole string, the password as written and decoded, and the forms of both that the client may print are hidden in every answer. The user name from `userEnv` or from a string is not hidden on `postgres`, so that a user `shop` does not turn `shop_orders` into `[hidden]_orders`; `ksproxy doctor` still hides it on your screen. The host, port, user and database of a string are never written to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`, which name the variable only (`connection string from SHOP_DB_URI`). A message of `psql` itself may still name them to the agent, as it does for a written address.
+- **At a reconnect** the command of the variable runs again, so a new string can name another server. `ksproxy reconnect` then says `now connects to another server (SHOP_DB_URI changed)` after the kind and the name, and never names the server.
+- **Tunnel.** The route goes to the host of the string. The string is read when the target opens, so a string that does not make a connection skips the target before a tunnel is made. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
+
+**Mind that** whoever controls the string chooses the server that gets the password of `passwordEnv`: a string that names another host sends the password there. Take the string from a place that only you write to. If you swap `userEnv` and `passwordEnv` by mistake, the password goes to `psql` as the user name, on its command line and in its error, and the error is not hidden. See [SECURITY.md](../../SECURITY.md).
+
 ## Block rules
 
 `block` is a list of rules, written like the rules of `allow`. A statement that one of them matches is refused, whatever `allow` holds, also on a target with `review`: it is never sent to the reviewer. Without `block`, or with `[]`, every statement is decided as before. What is the same for every kind is in [RULES.md](../RULES.md#block-rules).

@@ -1,11 +1,12 @@
 # Where a secret comes from
 
-A target needs a secret when its entry names a variable, such as `tokenEnv`, `passwordEnv`, `fromEnv` or `keyEnv`, or when a reviewer has a `keyEnv`. This page says where `ksproxy start`, `ksproxy doctor` and a reconnect of a target look for the value of that variable, and how you can let a command of your password manager give it.
+A target needs a secret when its entry names a variable, such as `tokenEnv`, `passwordEnv`, `uriEnv`, `userEnv`, `fromEnv` or `keyEnv`, or when a reviewer has a `keyEnv`. This page says where `ksproxy start`, `ksproxy doctor` and a reconnect of a target look for the value of that variable, and how you can let a command of your password manager give it.
 
 **Contents**
 
 - [The order of the sources](#the-order-of-the-sources)
 - [A secret from a command](#a-secret-from-a-command)
+- [Which field takes a variable](#which-field-takes-a-variable)
 - [Asked once and remembered](#asked-once-and-remembered)
 - [With several projects](#with-several-projects)
 - [In ksproxy doctor](#in-ksproxy-doctor)
@@ -80,6 +81,45 @@ When it is the key of a reviewer, the target still opens and the terminal warns 
 When a command is stopped (by the two-minute limit or by Ctrl-C) while it asks for something itself, it may leave the terminal without echo. Typing `stty sane` and Enter puts it right.
 
 The inventory is your own file. A command in it runs as you, at `start` and `doctor`, like the `command` of a local `mcp` target. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
+
+## Which field takes a variable
+
+Every field below holds the name of a variable, never a value. The variable then gets its value from the sources above: the variable itself, a command, the store or a question. Nothing else in an entry can be filled from a secret.
+
+| Kind | Fields | The variable holds |
+|---|---|---|
+| `ssh`, `kubernetes`, `local`, `sqlite`, `kafka` | none | (`kubernetes` and `kafka` name a file, not a variable) |
+| `http` | `auth.bearerEnv`, or `auth.basicUserEnv` with `auth.basicPasswordEnv`, or `auth.headerEnv` | a token, a user name and a password, or the value of a header |
+| `command` | `env.NAME.fromEnv` | the value of one variable of the program |
+| `elasticsearch` | `userEnv` with `passwordEnv`, or `apiKeyEnv` | a user name and a password, or an API key |
+| `rabbitmq` | `userEnv` with `passwordEnv` | a user name and a password |
+| `redis` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
+| `postgres` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
+| `mysql` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
+| `mongodb` | `uriEnv` | the whole connection string |
+| `mcp` | `env.NAME.fromEnv` for a local server; `tokenEnv` and `userEnv` with `login` for a remote one | the value of one variable of the server, a token, a user name |
+| a reviewer | `keyEnv` | the key of the model |
+
+How the three fields of a database fit together (`postgres`, `mysql`; `redis` is the same, with a user that is optional):
+
+- **A whole string:** `uriEnv` alone, with `passwordEnv` when the string holds no password or you want another one. The string gives the server, the port, the user and the database, so `host` and `port` are refused next to it.
+- **User and password apart:** `host`, `database`, `userEnv` and `passwordEnv`. `user` and `userEnv` are not written together.
+- **A string without a login**, such as a `jdbc:` one: `uriEnv`, `userEnv` and `passwordEnv`. A `user` or `userEnv` next to `uriEnv` needs `passwordEnv`, because the password in a string belongs to the user in the string.
+- **One variable for two fields is refused.** The password would then be shown as the user name.
+
+```json
+{
+  "secrets": {
+    "SHOP_DB_URI": { "command": ["op", "read", "op://shop/db/uri"] },
+    "CRM_DB_USER": { "command": ["pass", "show", "crm/user"] },
+    "CRM_DB_PASSWORD": { "command": ["pass", "show", "crm/password"] }
+  }
+}
+```
+
+The first variable fills `"uriEnv": "SHOP_DB_URI"` of a target, the other two fill `userEnv` and `passwordEnv` of another. The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md) and [redis](kinds/redis.md) say which forms of a string they read.
+
+The value of `uriEnv` is a secret as a whole, and so are the parts of it: the password, and the user name on `redis`. They are hidden in every output as any secret is. The user name of `userEnv`, or of a string, is not hidden on `postgres` and `mysql`, so that a user `shop` does not turn `shop_orders` into `[hidden]_orders` in a result. `ksproxy doctor` still hides it on your screen. The host, port, user and database of a string are never written to `session.json`, the audit log or the lines of `start`.
 
 ## Asked once and remembered
 
@@ -220,6 +260,8 @@ The command may ask for the passphrase, as `start` does. A store that cannot be 
 2. The command that your inventory names for the variable. It runs again, with the same limits and texts as at `start`, but without the terminal: its input is not the terminal (it is `/dev/null`), and what it writes to its standard error is not shown. So a password manager that needs to ask you something there fails, with a text such as `NAME: the command failed (exit code N)`; stop `start` and start it again to answer it.
 3. The value remembered in the store, read again. So `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, gives a target a new value without a restart.
 4. No question. A reconnect never asks for a secret: a name that no source gives is `NAME is not set`, and the target is skipped.
+
+**A string that names another server.** The command of a `uriEnv` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (SHOP_DB_URI changed)` after the kind and the name of the target. The line names the variable, never a server.
 
 The key of a reviewer is not looked up at a reconnect: `start` uses the key it found when it began, see [After a reconnect](MODEL-REVIEW.md#after-a-reconnect).
 

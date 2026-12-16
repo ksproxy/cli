@@ -6,8 +6,11 @@
 // for word; only the calls are adapted to what the containers have (see ssh.js), and kafka-ops has one more rule for a
 // cluster of one node (see kafka.js). Each group of the run (see main.js) writes the kinds of its servers only.
 //
+// The connection strings and user names from variables (uriEnv and userEnv of docs/kinds/postgres.md, mysql.md and
+// redis.md): shop-db-uri and shop-db-user, crm-db-uri and crm-db-user, cache-uri, and pg-tunnel-uri through a tunnel.
+//
 // The service tunnels (docs/TUNNELS.md): one target of postgres, mysql, mongodb, redis, rabbitmq and elasticsearch
-// each, and two of http (https, and plain http), with a tunnel through web1 and one jump to app1, the only server that
+// each, one more of postgres with a string, and two of http (https, and plain http), with a tunnel through web1 and one jump to app1, the only server that
 // allows TCP forwarding (see e2e/driver/tunnels.js). inner-db and inner-mongo are on the network back only, which the
 // runner is not on; crm-db, cache, mq, grafana and es are on both networks. The sqlite target sq-tunnel has the same
 // route, but works the other way ("A client on a server"): sqlite3 runs on app1 and reads a file there (see
@@ -115,6 +118,26 @@ export const inventory = {
       allow: ['select ...'],
     },
     {
+      // docs/kinds/postgres.md, "A connection string from a variable": the whole string, with the login, in SHOP_DB_URI.
+      // The entry names the CA, and the string asks for no TLS, so the call is checked against caFile as the others.
+      name: 'shop-db-uri',
+      uriEnv: 'SHOP_DB_URI',
+      caFile: '~/certs/db-ca.pem',
+      description: 'shop database from a connection string, read only',
+      allow: ['select \\* from orders where id = *'],
+    },
+    {
+      // The user name from a variable and the password from another: the name is no secret, so it is not hidden.
+      name: 'shop-db-user',
+      host: 'db',
+      database: 'shop',
+      userEnv: 'SHOP_DB_USER',
+      passwordEnv: 'SHOP_DB_PASSWORD',
+      caFile: '~/certs/db-ca.pem',
+      description: 'shop database, user name from a variable, read only',
+      allow: ['select \\* from orders where id = *', 'select current_user'],
+    },
+    {
       // Through the tunnel the certificate is still checked against caFile and the real name inner-db.
       name: 'pg-tunnel',
       host: 'inner-db',
@@ -124,6 +147,15 @@ export const inventory = {
       caFile: '~/certs/db-ca.pem',
       tunnel: ROUTE,
       description: 'shop database behind app1, any select, read only',
+      allow: ['select ...'],
+    },
+    {
+      // A connection string through the tunnel: the host of the string, inner-db, is what app1 connects to.
+      name: 'pg-tunnel-uri',
+      uriEnv: 'SHOP_INNER_DB_URI',
+      caFile: '~/certs/db-ca.pem',
+      tunnel: ROUTE,
+      description: 'shop database from a string behind app1, any select, read only',
       allow: ['select ...'],
     },
   ],
@@ -194,6 +226,23 @@ export const inventory = {
       client: 'mariadb',
       description: 'crm database, any select, read only',
       allow: ['select ...'],
+    },
+    {
+      name: 'crm-db-uri',
+      uriEnv: 'CRM_DB_URI',
+      caFile: '~/certs/db-ca.pem',
+      description: 'crm database from a connection string, read only',
+      allow: ['show tables', 'select \\* from customers where id = *'],
+    },
+    {
+      name: 'crm-db-user',
+      host: 'crm-db',
+      database: 'crm',
+      userEnv: 'CRM_DB_USER',
+      passwordEnv: 'CRM_DB_PASSWORD',
+      caFile: '~/certs/db-ca.pem',
+      description: 'crm database, user name from a variable, read only',
+      allow: ['select \\* from customers where id = *'],
     },
     {
       // Neither tls nor caFile: TLS prefer, the only mode a mysql target may have through a tunnel besides require.
@@ -269,6 +318,14 @@ export const inventory = {
         'SET feature:new-checkout on',
         'SET feature:new-checkout off',
       ],
+    },
+    {
+      // The whole string from CACHE_URI: rediss:// needs "tls": true on the entry, and the certificate is checked.
+      name: 'cache-uri',
+      uriEnv: 'CACHE_URI',
+      tls: true,
+      description: 'session cache from a connection string, read only',
+      allow: ['GET *', 'TTL *'],
     },
     {
       // The stream of the tunnel is the socket; TLS is checked against the real name cache.

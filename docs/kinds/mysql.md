@@ -69,6 +69,34 @@ The fields are those of `postgres`, with the default `port` 3306 and one more: `
 - **Limits.** The client runs with `--no-defaults`, `--batch`, `--quick`, `--default-character-set=utf8mb4`, `--local-infile=0` (`--local-infile=1` only for a call described under "What you take on") and `--connect-timeout=10`, the TLS options (see "TLS"), and the statement as one argument. `--default-character-set=utf8mb4` makes the client read the statement as UTF-8 whatever the locale of `ksproxy start`; under a GBK, GB18030 or Big5 locale the client could otherwise read a backtick as part of the character before it. `--local-infile=0` stops the client from sending a file of this machine to the server, and `--quick` makes it print rows as they come instead of holding the whole result in memory. The password is only in the program's environment. `MYSQL_TEST_LOGIN_FILE` names a file in the call's empty private folder that does not exist, so a login file (`~/.mylogin.cnf`), which the MySQL client reads even with `--no-defaults`, cannot replace the password. The session sets `sql_select_limit` to 1000 rows and, unless `readOnly` is `false`, `SET SESSION TRANSACTION READ ONLY`. The statement is at most 16384 bytes. When one stream grows past the output limit (256 KiB by default) plus a fixed margin of 32 KiB the program is stopped, and the reply shows each stream up to the output limit. A password with a backslash, a tab, a newline or a NUL is also hidden as the client writes it in batch mode (a backslash and a letter), and as it shows inside a JSON text of a row.
 - **The time limit on the server.** The call's time limit stops the client, and ksproxy also sets it on the server for the session of the call, by the name the server knows, which the question at open found: `max_statement_time` in seconds on MariaDB 10.1 and later, which stops every statement, and `max_execution_time` in milliseconds on MySQL 5.7.8 and later, Percona Server and TiDB. A smaller limit that the owner set on the server or the account stays. Each server refuses the other's name, so a server that the question did not recognise (also an older MySQL or MariaDB, or a version with a name ksproxy does not know) gets no setting, as before; Vitess gets none either, since it takes the name but does not pass it on. The statement itself is never changed or wrapped. On MySQL and Percona Server `max_execution_time` covers only a `SELECT` that reads: not `DO`, not a `SELECT` that calls a function that changes data, not the statements inside a stored program, and not `INSERT ... SELECT` or `CREATE ... SELECT`; on TiDB 6.4.0 and later it covers only a statement that reads, and on an older TiDB every statement. A statement that it does not cover (on MariaDB: none) may go on at the server after the client is stopped; the functions that can wait without end are refused above unless a rule names them. On MariaDB, and on a TiDB older than 6.4.0, the limit also stops a long write of a target with `"readOnly": false` at the server, not only the client: on a table with transactions, such as InnoDB, the server rolls the statement back and nothing of it stays, but on a MariaDB table without transactions (MyISAM, Aria) the rows that it changed before the limit stay changed and the rest do not, so such a table can be left partly changed, as when the statement fails in the middle for any other reason. Give such a write a `timeout_seconds` long enough, or run it outside ksproxy. The agent cannot lift the limit for its statement: `SET` of `max_execution_time` or `max_statement_time`, also `SET STATEMENT ... FOR`, is refused unless a rule names the setting.
 
+### A connection string and a user name from variables
+
+`uriEnv` and `userEnv` work as for `postgres`: the user name, the password or the whole connection string comes from a variable, and a variable can come from a command (see [SECRETS.md](../SECRETS.md#a-secret-from-a-command)). The rules of the entry, the checks of every part, the texts, what is hidden and what the string can never set are the same as in [postgres](postgres.md#a-connection-string-and-a-user-name-from-variables), with these differences:
+
+```json
+{ "name": "crm-db", "uriEnv": "CRM_DB_URI", "allow": ["show tables", "describe customers"] }
+```
+
+```json
+{
+  "name": "crm-db",
+  "host": "db1.example.test",
+  "database": "crm",
+  "userEnv": "CRM_DB_USER",
+  "passwordEnv": "CRM_DB_PASSWORD",
+  "allow": ["show tables", "describe customers"]
+}
+```
+
+- **The forms that are read.** `mysql://`, `mariadb://` and `mysql2://` (Rails); `mysql+pymysql://` and the other drivers `pymysql`, `mysqldb`, `mysqlconnector`, `aiomysql` and `asyncmy` after a `+` (a word such as `srv` in `mysql+srv://` is refused, since it means another server than the one written there); `jdbc:mysql://` and `jdbc:mariadb://`, where the user and the password may stand in `?user=` and `&password=`. `port` is 3306 when the string names none, and `client` is still written in the entry: the string does not choose the client.
+- **TLS.** As for `postgres`, `tls` of the entry is the only switch, and a string that asks for more than the entry gives, when the entry does not name `tls`, skips the target. The client is not known when the string is read, so the texts after the `;` are fixed by the client and the tunnel:
+  - `require`: `asks for TLS; set "tls": "require" (the MariaDB client needs "verify")`. With `"client": "mariadb"` the text asks for `verify` in place, since the MariaDB client cannot require TLS without a check.
+  - `require` through a tunnel: `asks for TLS; set "tls": "require", or "prefer" with the MariaDB client`.
+  - `verify` through a tunnel: `asks for TLS; a checked certificate is not possible through a tunnel; name "tls": "require" or "prefer" to accept less`. This is the rule of a written entry, which refuses `verify` and `caFile` with a tunnel.
+  - `ssl-mode=REQUIRED`, `VERIFY_CA` and `VERIFY_IDENTITY`, `sslmode`, `ssl=true`, `tls=skip-verify`, `useSSL` and `sslMode` of the `jdbc:` drivers and the other spellings are read and compared as `postgres` reads its options; a value that cannot be read, or a client certificate, is refused.
+- **`channel_binding` is not used** on `mysql`: it is a PostgreSQL option, and a string that holds it gets the note `not used`.
+- **At a reconnect and through a tunnel** it is the same as for `postgres`: a new string can name another server, `ksproxy reconnect` says so (`now connects to another server (CRM_DB_URI changed)`), and the route goes to the host of the string.
+
 ## Block rules
 
 `block` is a list of rules, written like the rules of `allow`. A statement that one of them matches is refused, whatever `allow` holds, also on a target with `review`: it is never sent to the reviewer. Without `block`, or with `[]`, every statement is decided as before. What is the same for every kind is in [RULES.md](../RULES.md#block-rules).

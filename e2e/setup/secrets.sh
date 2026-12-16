@@ -71,6 +71,12 @@ put "$(secret)" inner-db/postgres_password
 put "$ro" inner-db/agent_ro_password
 put "$rw" inner-db/agent_rw_password
 
+# The connection strings of the targets with uriEnv (docs/kinds/postgres.md), and the user names of the targets with
+# userEnv. They hold the same passwords as the targets with a written address.
+put "postgres://agent_ro:$ro@db:5432/shop" runner/shop_db_uri
+put "postgres://agent_ro:$ro@inner-db:5432/shop" runner/shop_inner_db_uri
+put agent_ro runner/shop_db_user
+
 # MariaDB: root only from inside its container, and the two logins of the mysql examples.
 put "$(secret)" crm-db/root_password
 put "$(secret)" crm-db/agent_ro_password
@@ -80,6 +86,8 @@ cp "$out/crm-db/agent_rw_password" "$out/runner/crm_db_rw_password"
 # tunnel_ro, the login of the tunnelled target my-tunnel only, so that its connections are told apart in the log.
 put "$(secret)" crm-db/tunnel_ro_password
 cp "$out/crm-db/tunnel_ro_password" "$out/runner/crm_db_tunnel_password"
+put "mysql://agent_ro:$(cat "$out/crm-db/agent_ro_password")@crm-db:3306/crm" runner/crm_db_uri
+put agent_ro runner/crm_db_user
 
 # MongoDB: root for the image's setup, and the two users of the mongodb examples, given to the runner as
 # connection strings.
@@ -102,6 +110,7 @@ cache_ro=$(secret)
 cache_ops=$(secret)
 put e2e-cache-reader runner/redis_user
 put "$cache_ro" runner/redis_password
+put "rediss://e2e-cache-reader:$cache_ro@cache:6380/0" runner/cache_uri
 put e2e-cache-ops runner/redis_ops_user
 put "$cache_ops" runner/redis_ops_password
 sha256() {
@@ -188,6 +197,8 @@ node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
   "mongo root password=$out/mongo/root_password" "inner-db postgres password=$out/inner-db/postgres_password" \
   "inner-mongo root password=$out/inner-mongo/root_password" "wrong key=$work/wrong_key" "inner-db key=$work/inner-db.key" \
   "mongo agent_ro password=$out/mongo/agent_ro_password" "mongo agent_rw password=$out/mongo/agent_rw_password" \
+  "shop db string=$out/runner/shop_db_uri" "shop inner db string=$out/runner/shop_inner_db_uri" \
+  "crm db string=$out/runner/crm_db_uri" "cache string=$out/runner/cache_uri" \
   "redis reader password=$out/runner/redis_password" "redis ops password=$out/runner/redis_ops_password" \
   "rabbitmq reader password=$out/runner/mq_password" "rabbitmq ops password=$out/runner/mq_ops_password" \
   "rabbitmq seed password=$out/mq/seed_password" "grafana viewer token=$out/grafana/viewer_token" \
