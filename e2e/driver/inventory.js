@@ -339,17 +339,6 @@ export const inventory = {
       allow: ['GET *', 'TTL *'],
     },
     {
-      // "auth.scheme" with tokenEnv, "secretHeaders" and "headers" together: the stand-in reads the word Token, the two
-      // keys and the tenant, and answers GET /api/wide only when all of them are right.
-      name: 'gf-wide',
-      baseUrl: 'https://grafana',
-      auth: { scheme: 'Token', tokenEnv: 'GRAFANA_WIDE_TOKEN' },
-      secretHeaders: { 'X-Team-Key': 'GRAFANA_TEAM_KEY', 'X-Org-Key': 'GRAFANA_ORG_KEY' },
-      headers: { 'X-Tenant': 'shop-eu' },
-      description: 'dashboards with a Token scheme and extra headers, read only',
-      allow: ['GET /api/wide', 'GET /api/search'],
-    },
-    {
       // The stream of the tunnel is the socket; TLS is checked against the real name cache.
       name: 'rds-tunnel',
       host: 'cache',
@@ -422,6 +411,17 @@ export const inventory = {
     },
   ],
   http: [
+    {
+      // "auth.scheme" with tokenEnv, "secretHeaders" and "headers" together: the stand-in reads the word Token, the two
+      // keys and the tenant, and answers GET /api/wide only when all of them are right.
+      name: 'gf-wide',
+      baseUrl: 'https://grafana',
+      auth: { scheme: 'Token', tokenEnv: 'GRAFANA_WIDE_TOKEN' },
+      secretHeaders: { 'X-Team-Key': 'GRAFANA_TEAM_KEY', 'X-Org-Key': 'GRAFANA_ORG_KEY' },
+      headers: { 'X-Tenant': 'shop-eu' },
+      description: 'dashboards with a Token scheme and extra headers, read only',
+      allow: ['GET /api/wide', 'GET /api/search'],
+    },
     {
       name: 'grafana',
       baseUrl: 'https://grafana',
