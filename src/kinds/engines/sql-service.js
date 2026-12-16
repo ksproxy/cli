@@ -153,31 +153,48 @@ export function tlsFailure(text, target, caBundle = null) {
   return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle) };
 }
 
+// Whether a run of the client failed because a connection pooler refused the startup options (PGOPTIONS):
+// spec.startupRefused says so of its text. A kind without it, a run that passed, and a run that ran into the time limit
+// or was stopped never do: the text of those is never read.
+const startupRefused = (spec, result) => spec.startupRefused !== undefined && result.exitCode !== 0 && !result.timedOut
+  && spec.startupRefused(result.stderr);
+
 // The question at open, asked once for every tls mode: select version() through the client and the settings of a
 // call (probe: true, so that psql reads the answer without a cursor), with the bundle caBundle or null. It is the TLS
-// check of verify and require too. Gives { failure, server }: failure is what tlsFailure gives for a failed check, else
-// null; server is what spec.serverOf reads in the answer, or undefined. A failure that is not about TLS, a client that
-// could not run at all (its folder cannot be made), the time limit and a stop give neither, so the target opens as before: the text of a client that ran into the time limit or was
-// stopped is never read.
+// check of verify and require too. When a pooler refuses the startup options (startupRefused), it is asked once more
+// without them, and learned says so: { startupOptions: false }, which every later call of the open target keeps; the
+// settings inside the transaction stay on both tries. Gives { failure, server, learned }: failure is what tlsFailure
+// gives for the failed check of the last try, else null; server is what spec.serverOf reads in the answer, or
+// undefined; learned is {} or { startupOptions: false }. A failure that is not about TLS, a client that could not run
+// at all (its folder cannot be made), the time limit and a stop give neither failure nor server, so the target opens as
+// before: the text of a client that ran into the time limit or was stopped is never read.
 async function askServer(spec, target, program, {
   env, secrets, signal, tunnel, caBundle,
 }) {
-  const {
-    fixedArgs, words, childEnv, folderPaths,
-  } = spec.invocation(target, VERSION_QUERY, {
-    password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true,
-  });
-  let result;
-  try {
-    result = await runClient({
+  const ask = (startupOptions) => {
+    const {
+      fixedArgs, words, childEnv, folderPaths,
+    } = spec.invocation(target, VERSION_QUERY, {
+      password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true, startupOptions,
+    });
+    return runClient({
       program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
     });
+  };
+  let learned = {};
+  let result;
+  try {
+    result = await ask(true);
+    if (startupRefused(spec, result)) {
+      learned = { startupOptions: false };
+      result = await ask(false);
+    }
   } catch {
-    return { failure: null, server: undefined };
+    return { failure: null, server: undefined, learned };
   }
-  if (result.timedOut) return { failure: null, server: undefined };
-  if (result.exitCode === 0) return { failure: null, server: spec.serverOf((result.stdout.split('\n')[1] ?? '').trim()) };
-  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle), server: undefined };
+  if (result.timedOut) return { failure: null, server: undefined, learned };
+  if (result.exitCode === 0) return { failure: null, server: spec.serverOf((result.stdout.split('\n')[1] ?? '').trim()), learned };
+  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle), server: undefined, learned };
 }
 
 // What open learned about the client and the server and every call needs: the mysql family and the server, when known.
@@ -324,11 +341,13 @@ function address(target) {
 
 // spec: key, flag, label, word, noun, countNoun, title, dialect, defaultPort, sample, extraKeys, extra(entry, where),
 // findings(words), the findings of the fixed lists (judgeFindings), program(target, env), invocation(target, statement,
-// { password, timeoutMs, tunnel, caBundle, run, probe }), where run is what the decision of a call gave runOf (an empty
-// object for every other run) and probe is true for the question at open, serverOf(value), the name of the server
+// { password, timeoutMs, tunnel, caBundle, run, probe, startupOptions }), where run is what the decision of a call gave
+// runOf (an empty object for every other run), probe is true for the question at open and startupOptions is false when
+// the client must send no startup options, serverOf(value), the name of the server
 // that the answer to select version() gives, or undefined, notHolding, the servers that take the read-only setting and
 // write all the same, notes, tool, and optionally runOf(passed), what a call that passed these findings needs at its
-// run, clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
+// run, startupRefused(text), whether the text of a failed run says that a connection pooler refused the startup
+// options, clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
 // TLS check, doctorAdvice(target, program, result, ctx), a fixed text that the doctor check adds for the owner, or null,
 // tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real
 // host name even through a tunnel. The invocation puts the loopback address and port of the tunnel (when it is given)
@@ -417,7 +436,8 @@ export function sqlServiceKind(spec) {
     },
     // The program and what the kind learns about its client, for every mode, then the question at open (askServer)
     // once: the server, and for verify and require the TLS check, with the bundle of the extra CAs for a target that
-    // uses it, which the extras keep for every call and the doctor check. prefer checks no TLS. A failure skips the
+    // uses it, which the extras keep for every call and the doctor check, as they keep startupOptions false when a
+    // pooler refused the startup options, until the next open or reconnect. prefer checks no TLS. A failure skips the
     // target, and the way out is said on a line of its own, which is never cut. A read-only target on a server of
     // spec.notHolding opens with the warning NOT_HELD, a WARN line of start and doctor that no agent sees.
     async open(target, ctx) {
@@ -439,7 +459,9 @@ export function sqlServiceKind(spec) {
       const server = asked.server === undefined ? {} : { server: asked.server };
       const warned = target.readOnly !== false && spec.notHolding.includes(asked.server);
       return {
-        ok: true, extras: { program, ...(caBundle === null ? {} : { caBundle }), ...learned, ...server }, ...(warned ? { notes: [NOT_HELD] } : {}),
+        ok: true,
+        extras: { program, ...(caBundle === null ? {} : { caBundle }), ...learned, ...server, ...asked.learned },
+        ...(warned ? { notes: [NOT_HELD] } : {}),
       };
     },
     // The target as start recorded it; an empty block list is left out, as on the other kinds.
@@ -470,22 +492,30 @@ export function sqlServiceKind(spec) {
       return { ...decision, ...(Object.keys(run).length === 0 ? {} : { run }), argv: words };
     },
     // The statement the agent sent, as one argument; the password only in the child's environment; the tunnel and the
-    // bundle of the extra CAs of the opened entry, none when it has none; what the decision said the run needs, which a
-    // call that a reviewer allowed never has.
+    // bundle of the extra CAs of the opened entry, none when it has none, and no startup options when its open learned
+    // that the pooler refuses them; what the decision said the run needs, which a call that a reviewer allowed never
+    // has. A call is never tried a second time.
     perform(target, decision, {
       env, secrets, timeoutMs, maxBytes, signal, input, opened,
     }) {
       const {
         fixedArgs, words, childEnv, folderPaths,
       } = spec.invocation(target, input, {
-        password: secrets[target.passwordEnv], timeoutMs, tunnel: opened?.tunnel, caBundle: opened?.caBundle ?? null, run: decision.run ?? {},
+        password: secrets[target.passwordEnv],
+        timeoutMs,
+        tunnel: opened?.tunnel,
+        caBundle: opened?.caBundle ?? null,
+        run: decision.run ?? {},
+        startupOptions: opened?.startupOptions !== false,
       });
       return runClient({
         program: target.program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs, maxBytes, signal,
       });
     },
     // The doctor check: select 1 through the same client and invocation as a call, through the tunnel when the entry has
-    // one. The program and the family come from open, or are found here for the entry of the trial, which has none.
+    // one, and without the startup options when open learned that the pooler refuses them; when it did not and the
+    // pooler refuses them (startupRefused), select 1 runs once more without them, as at open. The program and the
+    // family come from open, or are found here for the entry of the trial, which has none.
     // A failure that open's TLS check would name, or a family that open would refuse, gives open's reason as detail
     // and its way out as wayOut, so that the trial of a tunnelled target says what an untunnelled one says. A client
     // that ran into the time limit or was stopped gets the usual verdict. Any other result gets the kind's doctorAdvice,
@@ -501,14 +531,19 @@ export function sqlServiceKind(spec) {
       }
       const target = { ...opened.target, ...client.learned };
       const caBundle = opened.caBundle ?? bundleOf(target, ctx.extraCaBundle);
-      const {
-        fixedArgs, words, childEnv, folderPaths,
-      } = spec.invocation(target, 'select 1', {
-        password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle,
-      });
-      const result = await runClient({
-        program: client.program, fixedArgs, words, env: ctx.env, childEnv, folderPaths, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
-      });
+      const check = (startupOptions) => {
+        const {
+          fixedArgs, words, childEnv, folderPaths,
+        } = spec.invocation(target, 'select 1', {
+          password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle, startupOptions,
+        });
+        return runClient({
+          program: client.program, fixedArgs, words, env: ctx.env, childEnv, folderPaths, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
+        });
+      };
+      const startupOptions = opened.startupOptions !== false;
+      const first = await check(startupOptions);
+      const result = startupOptions && startupRefused(spec, first) ? await check(false) : first;
       const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
       const verdict = clientVerdict(result, {
