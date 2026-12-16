@@ -210,20 +210,23 @@ export function checkSection(raw, { seenNames, seenPorts, held }) {
   return { entries, clusters };
 }
 
-// The route of an entry through ssh: the connection of the server, its own or that of its target, with no jumps as [].
+// The route of an entry through ssh: the connection of the server, its own or that of its target, with no jumps as [],
+// and its saved password (passwordEnv) when it has one.
 const sshRoute = (server) => ({
   host: server.host,
   jumps: server.jumps ?? [],
   ...(server.identityFile === undefined ? {} : { identityFile: server.identityFile }),
   ...(server.options === undefined ? {} : { options: server.options }),
+  ...(server.passwordEnv === undefined ? {} : { passwordEnv: server.passwordEnv }),
 });
 
 // The same-server rule of the routes through ssh: every route to one first server shares one connection (sharedMasters),
-// so each must give the identityFile and options of the first route to that host in the file (same path after "~/" is
-// expanded, same settings in the same order), or leave both out as it did. seen maps a host to the fields of its first
-// route. said(where) is the refusal: a port forward does not name the host, which only its own entry or target holds.
+// so each must give the identityFile, options and passwordEnv of the first route to that host in the file (same path
+// after "~/" is expanded, same settings in the same order, same name), or leave them out as it did. seen maps a host to
+// the fields of its first route. said(where) is the refusal: a port forward does not name the host, which only its own
+// entry or target holds.
 export function checkSharedRoute(route, where, seen, said) {
-  const fields = JSON.stringify([route.identityFile ?? null, route.options ?? []]);
+  const fields = JSON.stringify([route.identityFile ?? null, route.options ?? [], route.passwordEnv ?? null]);
   const first = seen.get(route.host);
   if (first === undefined) seen.set(route.host, fields);
   else if (first !== fields) throw new InventoryError(said(where));
@@ -231,8 +234,8 @@ export function checkSharedRoute(route, where, seen, said) {
 // The refusal of the same-server rule for an entry: one with a new server gives the fields itself; one through a target
 // does not, so its text names that target.
 const FORWARD_SHARED = (where, target) => (target === null
-  ? `${where}: every port forward and every tunnel through one first server must give the same identityFile and options, or none (they share one connection)`
-  : `${where}: target: the ssh target "${target}" gives other identityFile or options than another port forward or tunnel through its first server; they share one connection, so give them the same ones`);
+  ? `${where}: every port forward and every tunnel through one first server must give the same identityFile, options and passwordEnv, or none (they share one connection)`
+  : `${where}: target: the ssh target "${target}" gives other identityFile, options or passwordEnv than another port forward or tunnel through its first server; they share one connection, so give them the same ones`);
 
 // The routes of the entries once the ssh and kubernetes targets are checked (validated holds their lists): each entry
 // gets its route and, through a cluster, its cluster, which are put on it. Through ssh, the route is the connection of

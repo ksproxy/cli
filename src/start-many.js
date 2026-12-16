@@ -124,7 +124,7 @@ export function projectUrl(scheme, bound, project) {
 // The env the listener serves each project with: the env of start less every credential variable of every listed
 // project, for that project. The listener never sees a credential; the sessions hold them.
 export function servedEnvs(projects, inventories, env) {
-  const bare = withoutVariables(env, inventories.flatMap(credentialVariables));
+  const bare = withoutVariables(env, inventories.flatMap((inventory) => credentialVariables(inventory)));
   return new Map(projects.map((project) => [project, withProject(bare, project)]));
 }
 
@@ -371,7 +371,7 @@ export async function startMany(plan, env, host) {
   // One terminal and one store for every project: one question at a time for the whole process, on the real stderr,
   // as a LineStream would hold a question that has no line end; and the passphrase of the store asked once. A command
   // and a keychain program get no credential variable of any valid inventory file, of these projects or of another.
-  const allCredentials = inventories.flatMap(credentialVariables);
+  const allCredentials = inventories.flatMap((inventory) => credentialVariables(inventory));
   const sharedTerminal = makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
   const sharedVault = vaultAccess({
     env: withoutVariables(env, [...allCredentials, ...everyCredential(env)]), terminal: sharedTerminal,

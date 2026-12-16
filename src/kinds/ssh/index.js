@@ -17,13 +17,13 @@ import {
   checkInitList, checkInitRuns, initInput, parseInit, usableInit,
 } from './init.js';
 import { REVIEWED } from '../shared.js';
-import { refusedText } from './login-texts.js';
+import { keyAloneText, notNeeded, savedPasswordLogin } from './password-login.js';
 
 // The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
 // (src/portforward.js). sshConnection checks them for both.
-export const SSH_CONNECTION_KEYS = Object.freeze(['host', 'identityFile', 'options', 'jumps']);
+export const SSH_CONNECTION_KEYS = Object.freeze(['host', 'identityFile', 'options', 'jumps', 'passwordEnv']);
 // Every key of an ssh target.
-export const SSH_KEYS = Object.freeze(['name', ...SSH_CONNECTION_KEYS, 'passwordEnv', 'init', 'description', 'allow', 'block', 'review']);
+export const SSH_KEYS = Object.freeze(['name', ...SSH_CONNECTION_KEYS, 'init', 'description', 'allow', 'block', 'review']);
 
 // The values of StrictHostKeyChecking with which ssh still asks about an unknown host key or refuses it, in any letter case.
 const HOST_KEY_CHECKED = ['yes', 'true', 'ask'];
@@ -141,41 +141,38 @@ function checkJumps(entry, where) {
 
 // The connection to a server, the fields of SSH_CONNECTION_KEYS of an entry: an ssh target, or a new server of a port
 // forward, which both call it, so that each field has the same check and the same message in both. Gives { host }, with
-// identityFile, options and jumps only when they are given; jumps is the list of the jump texts with their words joined
-// by single spaces.
+// identityFile, options, jumps and passwordEnv only when they are given; jumps is the list of the jump texts with their
+// words joined by single spaces.
 export function sshConnection(entry, where) {
   checkHost(entry.host, `${where}: host`);
   const identityFile = checkIdentityFile(entry.identityFile, `${where}: identityFile`);
   const options = checkSshOptions(entry.options, `${where}: options`);
   const jumps = checkJumps(entry, where);
+  const passwordEnv = checkPasswordEnv(entry.passwordEnv, `${where}: passwordEnv`, options);
   return {
     host: entry.host,
     ...(identityFile === undefined ? {} : { identityFile }),
     ...(options.length === 0 ? {} : { options }),
     ...(jumps === undefined ? {} : { jumps }),
+    ...(passwordEnv === undefined ? {} : { passwordEnv }),
   };
 }
 
-// The field passwordEnv: undefined when left out, else the name of the variable that holds the password of the login (the
-// rule of the password of a database target). With it, StrictHostKeyChecking in options may only be yes, true or ask:
-// with another value ssh would give the password to any server that answers at that address.
-function checkPasswordEnv(entry, where, options) {
-  if (entry.passwordEnv === undefined) return undefined;
-  const name = checkSecretVariable(entry.passwordEnv, `${where}: passwordEnv`, 'the password');
+// The field passwordEnv of an ssh target, a service tunnel, the tunnel of a cluster or a new server of a port forward,
+// at the place at: undefined when left out, else the name of the variable that holds the password of the login (the
+// rule of the password of a database target). With it, StrictHostKeyChecking in options (the checked list of the same
+// connection) may only be yes, true or ask, in any letter case: with another value ssh would give the password to any
+// server that answers at that address.
+export function checkPasswordEnv(value, at, options) {
+  if (value === undefined) return undefined;
+  const name = checkSecretVariable(value, at, 'the password');
   for (const setting of options) {
     const match = HOST_KEY_SETTING.exec(setting);
     if (match !== null && !HOST_KEY_CHECKED.includes(match[1].toLowerCase())) {
-      throw new InventoryError(`${where}: passwordEnv: options may set StrictHostKeyChecking only to yes, true or ask: with ${match[1]} ssh would give the password to any server that answers`);
+      throw new InventoryError(`${at}: options may set StrictHostKeyChecking only to yes, true or ask: with ${match[1]} ssh would give the password to any server that answers`);
     }
   }
   return name;
-}
-
-// Whether the error of a failed login is one of the two texts that say the server may have refused the value it got: the
-// second password question, or an ssh that ended after it got it. Any other text (a question that was not answered, no
-// terminal, a helper without an answer) says nothing of the value.
-function refusedByServer(error, name) {
-  return error === refusedText(name) || (error.startsWith('ssh exited with code ') && error.endsWith(` after it got ${name}; if the server refused it, replace it`));
 }
 
 // The opener of a group: (, (?:, (?=, (?!, (?<=, (?<!, (?<name> or a modifier group such as (?i: or (?i-s:.
@@ -453,7 +450,6 @@ export default {
   validate(entry, where, { reviewers }) {
     checkKeys(entry, SSH_KEYS, where);
     const connection = sshConnection(entry, where);
-    const passwordEnv = checkPasswordEnv(entry, where, connection.options ?? []);
     const allow = checkAllow(entry, where);
     const block = checkBlock(entry, where);
     if (connection.jumps !== undefined && allow === 'any') {
@@ -463,7 +459,6 @@ export default {
       kind: 'ssh',
       name: entry.name,
       ...connection,
-      ...(passwordEnv === undefined ? {} : { passwordEnv }),
       ...checkInit(entry, where, allow),
       description: entry.description ?? '',
       allow,
@@ -480,6 +475,11 @@ export default {
     return {
       env: [target.passwordEnv], files: [], ...(target.identityFile === undefined ? {} : { optionalAtReconnect: [target.passwordEnv] }),
     };
+  },
+  // The way of the login with a saved password (src/kinds/ssh/password-login.js), for the memory of start: the target
+  // itself, or null without the field.
+  passwordWay(target) {
+    return target.passwordEnv === undefined ? null : target;
   },
   // The key file and the known hosts files of options (knownHostsFiles), which no local target may reach. The entries
   // of another inventory file come here as they are written; otherSecretFiles keeps the texts that are paths.
@@ -524,17 +524,7 @@ export default {
   }) {
     const missing = missingSecrets?.[t.passwordEnv];
     const saved = t.passwordEnv !== undefined && askpass !== undefined && missing === undefined;
-    let login;
-    if (saved) {
-      try {
-        login = askpass.login({
-          target: t.name, password: { name: t.passwordEnv, value: secrets[t.passwordEnv] }, other: reconnect === true ? null : askpass.other,
-        });
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    }
-    const r = await openMaster({
+    const open = (login) => openMaster({
       socket,
       host: t.host,
       identityFile: t.identityFile,
@@ -542,14 +532,11 @@ export default {
       ...(reconnect === true && !saved ? { signal, batch: true } : {}),
       ...(saved ? { signal, askpass: login } : {}),
     }, env);
-    if (!r.ok && missing !== undefined) return { ok: false, error: `${r.error}; the key alone was tried: ${missing}` };
-    const gave = saved && r.password.given;
-    if (gave && r.ok) askpass.memory.worked(t);
-    if (gave && !r.ok && signal?.aborted !== true && refusedByServer(r.error, t.passwordEnv)) {
-      askpass.memory.failed(t);
-      return { ok: false, error: r.error, gaveSecret: t.passwordEnv };
-    }
-    if (!r.ok) return r;
+    const r = saved ? await savedPasswordLogin({
+      askpass, way: t, value: secrets[t.passwordEnv], reconnect: reconnect === true, signal,
+    }, open) : await open();
+    if (!r.ok && missing !== undefined) return { ok: false, error: keyAloneText(r.error, missing) };
+    if (!r.ok) return r.gaveSecret === undefined ? r : { ok: false, error: r.error, gaveSecret: r.gaveSecret };
     const init = usableInit(t.init);
     if (init !== undefined) {
       const check = await checkInitRuns({
@@ -560,11 +547,10 @@ export default {
         return { ok: false, error: check.error };
       }
     }
-    const unused = saved && !r.password.asked;
     return {
       ok: true,
       extras: { socket, pid: r.pid },
-      ...(unused ? { warn: `${t.passwordEnv} was not needed: ssh logged in without it`, unusedSecrets: [t.passwordEnv] } : {}),
+      ...(r.unusedSecrets === undefined ? {} : { warn: notNeeded(t.passwordEnv), unusedSecrets: r.unusedSecrets }),
     };
   },
   // The check of ksproxy doctor: the control connection that open made is still alive. Nothing runs on the server

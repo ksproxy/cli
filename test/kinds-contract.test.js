@@ -148,10 +148,12 @@ test('the contract check holds a brokered kind to perform, and every other kind 
   }
   assert.throws(() => plain({ tunnelListener: true }), /tunnelListener is only for a brokered kind/);
   assert.throws(() => plain({ tunnelRuns: true }), /tunnelRuns is only for a brokered kind/);
-  // ssh is not brokered and has secrets since passwordEnv: the saved password of its login. The other two have none.
+  // ssh and kubernetes are not brokered and have secrets since passwordEnv: the saved password of the login of an ssh
+  // target, and of the tunnel of a cluster. local has none.
   assert.ok(KINDS.slice(0, 3).every((kind) => kind.brokered === undefined));
-  assert.ok(KINDS.slice(1, 3).every((kind) => kind.secrets === undefined));
+  assert.equal(KINDS[2].secrets, undefined);
   assert.deepEqual(ssh.secrets({}), { env: [], files: [] });
+  assert.deepEqual(KINDS[1].secrets({ tunnel: null }), { env: [], files: [] });
 });
 
 test('the opening line, the DOWN and UP texts and the session fields are today\'s, in today\'s order', () => {

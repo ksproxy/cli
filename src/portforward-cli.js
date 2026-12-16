@@ -20,10 +20,14 @@ import {
 } from './projects.js';
 import { checkbox } from './select.js';
 import {
-  checkRouteSockets, chooseTargets, chosenNames, healthEvery, routesOf, withoutVariables,
+  checkRouteSockets, chooseTargets, chosenNames, clustersOf, healthEvery, openAskpass, routesOf, withoutVariables,
 } from './start.js';
 import { loadProject, nameOf } from './start-many.js';
 import { makeStartTable, shownDescription } from './start-table.js';
+import { credentialVariables } from './inventory.js';
+import { secretSources } from './secret-sources.js';
+import { makeTerminal } from './terminal.js';
+import { vaultAccess } from './vault-access.js';
 
 // ksproxy portforward: the ports for yourself, the port forwards with a localPort, opened without a start and without
 // anything for an agent: no session file, no AGENT.md, no tool, no socket of start and no line of list_targets. It
@@ -99,7 +103,14 @@ const selectionOf = (forwards) => ({ ...Object.fromEntries(KINDS.map((kind) => [
 // tunnel itself and checks the version, and the port of its tunnel is one that no other project names. A port of
 // another project, and one that something answers on already, is SKIPPED before its route opens. Every command that
 // opens a route gets the environment without the credential variables of any inventory file.
-function projectRun({ project, inventory, forwards }, env, { pid, signal, show }) {
+// A route or the tunnel of a cluster with passwordEnv logs in with a saved password, as in start: the value comes from
+// the variable, the command of the inventory or the store (vault, which may ask for its passphrase in terminal), never
+// from a question, since this command asks for no other secret; ssh asks every other question (a host key) through the
+// helper of the project (openHelper, once the run is made), in terminal. Nothing is remembered. The way out of a
+// refused value is a line of the project (say).
+function projectRun({ project, inventory, forwards }, env, {
+  pid, signal, show, terminal, vault, say,
+}) {
   const own = withProject(env, project);
   const inventories = otherInventories(own);
   const ports = usedPorts(own, inventories);
@@ -109,10 +120,29 @@ function projectRun({ project, inventory, forwards }, env, { pid, signal, show }
   ensureDir(socketDir(openEnv));
   ensureDir(sessionDir(openEnv));
   const routes = routesOf(inventory, selectionOf(forwards));
-  const masters = routeMasters(sharedMasters(openEnv), clusterForwards({
+  const sources = secretSources({
+    held: new Map(credentialVariables(inventory).map((name) => [name, own[name]])),
+    commands: inventory.secrets,
+    commandEnv: bare,
+    vault,
+    terminal,
+    ask: false,
+    signal,
+    say,
+  });
+  let helper = null;
+  const passwords = {
+    askpass: () => helper?.askpass ?? null,
+    lookup: (name, about) => sources.lookup(name, about),
+    remember: async () => {},
+    say,
+    stopped: () => signal.aborted,
+  };
+  const masters = routeMasters(sharedMasters(openEnv, passwords), clusterForwards({
     env: openEnv,
     sessionDir: sessionDir(openEnv),
     signal,
+    passwords,
     places: (name) => placesThrough(routes, name),
     cluster: (name) => {
       const target = forwardCluster(inventory, name);
@@ -149,18 +179,26 @@ function projectRun({ project, inventory, forwards }, env, { pid, signal, show }
     signal,
     gone: () => PORT_GONE,
   });
+  // The helper of the saved ssh passwords, only when a route or the tunnel of a cluster of this run has passwordEnv.
+  const openHelper = async (open = openAskpass) => {
+    helper = await open({
+      env: openEnv, sessionDir: sessionDir(openEnv), terminal, selection: selectionOf(forwards), routes, clusters: clustersOf(inventory, routes),
+    });
+  };
   let closing = null;
   const close = () => {
     closing ??= (async () => {
       await owners.closeAll();
       await masters.closeAll();
+      if (helper !== null) await helper.close();
+      sources.clear();
       for (const name of opened) log(PORT_CLOSE_EVENT, name);
       fs.rmSync(folder, { recursive: true, force: true });
     })();
     return closing;
   };
   return {
-    project, routes, masters, owners, close,
+    project, routes, masters, owners, close, openHelper,
   };
 }
 
@@ -178,12 +216,16 @@ export async function portforwardCommand(plan, env, host = {}) {
   const stopped = new Promise((resolve) => { wake = resolve; });
   const stop = new AbortController();
   let table = null;
+  // What a stop ends besides the run: the terminal, once it is made, so that a question in it (the passphrase of the
+  // store, a question of ssh through the helper) ends at a stop, as in start.
+  const onStop = [];
   const requestStop = (reason) => {
     if (stopping) return;
     stopping = true;
     closeReason = reason;
     stop.abort();
     table?.close();
+    for (const end of onStop) end();
     wake();
   };
   const alive = { stdout: true, stderr: true };
@@ -278,18 +320,32 @@ export async function portforwardCommand(plan, env, host = {}) {
     if (line !== null) say(line);
   };
   const closeAll = () => Promise.all(runs.map((run) => run.close()));
+  // One terminal for the run: no secret is asked here, only the passphrase of the store and the other questions of an
+  // ssh that logs in with a saved password.
+  const terminal = host.terminal ?? makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc });
+  onStop.push(() => terminal.stop());
   try {
     // What a killed run left is closed with the environment without the credential variables of any inventory file.
     const reapEnv = withoutVariables(env, everyCredential(withProject(env, chosen[0].project)));
     for (const line of await reapDoctorFolders(reapEnv, proc.pid)) say(line);
+    // The store, read only, by the environment without any credential variable, as for the reap.
+    const vault = host.vault ?? vaultAccess({ env: reapEnv, terminal });
     table = makeStartTable({ targets: names, projects: chosen.map(({ project }) => project), several });
     for (const one of chosen) {
-      const run = projectRun(one, env, { pid: proc.pid, signal: stop.signal, show });
+      const run = projectRun(one, env, {
+        pid: proc.pid, signal: stop.signal, show, terminal, vault, say: (text) => say(`${label(one.project)}${text}`),
+      });
       runs.push(run);
       try {
         checkRouteSockets(run.routes, run.masters);
       } catch (err) {
         say(`${label(one.project)}${err.message}`);
+        return 1;
+      }
+      try {
+        await run.openHelper(host.openAskpass);
+      } catch (err) {
+        say(`${label(one.project)}the ssh helper could not start: ${err.message}`);
         return 1;
       }
     }

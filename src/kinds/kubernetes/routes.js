@@ -4,6 +4,7 @@ import { socketPath } from '../../paths.js';
 import { CLUSTER_HOST } from '../../portforward.js';
 import { READ_VERBS } from './cluster.js';
 import { podStream } from '../engines/pod-stream.js';
+import { wayOutOf } from '../ssh/password-login.js';
 import {
   FORWARD_START_MS, closeForwardProxy, forwardHealth, openForwardProxy,
 } from './forward.js';
@@ -40,6 +41,11 @@ export const ASK_REUSE_MS = 2000;
 //   now: the clock of the reuse of a health answer (ASK_REUSE_MS); a test gives its own.
 //   signal: the stop of the run (Ctrl-C), which ends the start of a proxy that is under way, as closeAll does.
 //   startMs: how long the start of a proxy may take (FORWARD_START_MS); a test gives a longer one.
+//   passwords: for a proxy that opens the ssh tunnel of its cluster itself (own, or ownTunnel) when that tunnel has
+//     passwordEnv: { askpass, lookup, remember, say }. askpass() gives the helper of the run, or null; lookup(name,
+//     label) the value, as a target's; remember(names) keeps a typed value once the proxy opened without a problem
+//     (start only); say(line) says the way out (wayOutOf) of a value that the server may have refused. A reconnect gives
+//     its own lookup and say (openAgain). Without it, or without a helper, the tunnel opens as before.
 // open(name, route) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to
 // every later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the
 // error. Each other namespace of its routes is asked once too, by the GET of its first place: a route whose namespace
@@ -47,8 +53,9 @@ export const ASK_REUSE_MS = 2000;
 // A cluster that is not open or has a problem is said at each call, and nothing is kept for it. goneText(name, named)
 // is the DOWN text of a line, named the name of its target or port: that of clusterDown for a kubernetes target of the
 // selection, else ownClusterDown, as the reconnect of the line opens the cluster again.
-// openAgain(name, signal, route) keeps a proxy that answers well, and asks its other namespaces again, else closes it
-// and opens a new one; two calls at once share one. Without a route, the result is the one of the proxy alone. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
+// openAgain(name, signal, route, again) keeps a proxy that answers well, and asks its other namespaces again, else closes it
+// and opens a new one; two calls at once share one. again: { lookup, say } of the reconnect, for the value of an own
+// tunnel with passwordEnv, looked up only when the proxy opens again. Without a route, the result is the one of the proxy alone. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
 // whether there was one to open again; its targets are down until an openAgain. check(name) asks the proxy (forwardHealth) and keeps the answer: connect throws while
 // it failed; answers(name) only asks. An answer, or a question still waiting, serves every check and answers of the
 // same proxy for ASK_REUSE_MS, while no open or close came between. closeAll() aborts a start under way, closes them all
@@ -56,7 +63,7 @@ export const ASK_REUSE_MS = 2000;
 export function clusterForwards({
   env, sessionDir, cluster, places, ownTunnel = false, io = {
     open: openForwardProxy, close: (handle) => closeForwardProxy(handle, {}, env), health: forwardHealth, stream: podStream,
-  }, now = Date.now, signal: runStop, startMs = FORWARD_START_MS,
+  }, now = Date.now, signal: runStop, startMs = FORWARD_START_MS, passwords,
 }) {
   const proxies = new Map();
   let shut = false;
@@ -101,14 +108,34 @@ export function clusterForwards({
     return problems;
   };
 
+  // The login with a saved password of the ssh tunnel that the proxy of name opens itself, or undefined: for a tunnel
+  // with passwordEnv, while the helper of the run is there and access is given: the lookup and the say of a reconnect,
+  // or passwords at the begin. Without either, the tunnel opens as before (at a reconnect with batch, so the password
+  // is never asked).
+  const passwordOf = (name, found, access) => {
+    const tunnelOwned = (ownTunnel || found.own === true) && found.target.tunnel?.passwordEnv !== undefined;
+    const askpass = tunnelOwned && access !== undefined ? passwords?.askpass() ?? null : null;
+    if (askpass === null) return undefined;
+    const label = `the tunnel of ${name}`;
+    return { askpass, name: label, lookup: (secret) => access.lookup(secret, label) };
+  };
+
   // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,
-  // what it started is closed and nothing is kept. again: a reconnect, at which the ssh of its own tunnel cannot ask.
-  const opened = async (name, proxy, found, signal, again = false) => {
+  // what it started is closed and nothing is kept. again: a reconnect, at which the ssh of its own tunnel cannot ask;
+  // given: the lookup and say of that reconnect. The way out of a value that the server may have refused is said;
+  // at the begin a typed value is remembered once the proxy opened without a problem.
+  const opened = async (name, proxy, found, signal, again = false, given = undefined) => {
     const stopped = stopOf(signal);
     const own = found.own === true;
+    const access = again ? given : passwords;
+    const password = passwordOf(name, found, access);
     const r = await io.open(found.target, places(name), {
-      sessionDir, ownTunnel: ownTunnel || own, version: own, startMs, signal: stopped, again,
+      sessionDir, ownTunnel: ownTunnel || own, version: own, startMs, signal: stopped, again, ...(password === undefined ? {} : { password }),
     }, env);
+    if (r.gaveSecret !== undefined) access.say(wayOutOf(r.gaveSecret, r.from), password.name);
+    if (password !== undefined && !again && r.ok && r.problem === null && r.unusedSecrets === undefined) {
+      await passwords.remember([found.target.tunnel.passwordEnv]);
+    }
     proxy.round += 1;
     if (!r.ok) return stopped.aborted ? CLOSED : { ok: false, error: `the forwards of ${name}: ${r.error}` };
     if (r.problem !== null) {
@@ -183,7 +210,7 @@ export function clusterForwards({
       if (proxy.opening === null) begin(proxy, () => opened(name, proxy, found));
       return forRoute(proxy.opening, name, proxy, route);
     },
-    openAgain(name, signal, route) {
+    openAgain(name, signal, route, again = undefined) {
       const { found, proxy, result } = reach(name);
       if (result !== undefined) return Promise.resolve(result);
       if (proxy.busy) return forRoute(proxy.opening, name, proxy, route);
@@ -202,7 +229,7 @@ export function clusterForwards({
         // its tunnel and is never refused so.
         const now = cluster(name, true);
         if (now.problem !== undefined) return { ok: false, error: `the forwards of ${name}: ${now.problem}` };
-        return opened(name, proxy, found, signal, true);
+        return opened(name, proxy, found, signal, true, again);
       }), name, proxy, route);
     },
     async closeCluster(name) {
@@ -257,8 +284,8 @@ export function routeMasters(masters, clusters) {
   const by = (host, cluster, ssh) => (isCluster(host) ? cluster(nameOf(host)) : ssh(host));
   return {
     socketFor: (host) => by(host, clusters.socketFor, masters.socketFor),
-    open: (host, setting) => by(host, (n) => clusters.open(n, setting), (h) => masters.open(h, setting)),
-    openAgain: (host, setting, signal) => by(host, (n) => clusters.openAgain(n, signal, setting), (h) => masters.openAgain(h, setting, signal)),
+    open: (host, setting, ...label) => by(host, (n) => clusters.open(n, setting), (h) => masters.open(h, setting, ...label)),
+    openAgain: (host, setting, signal, ...again) => by(host, (n) => clusters.openAgain(n, signal, setting, ...again), (h) => masters.openAgain(h, setting, signal, ...again)),
     check: (host) => by(host, clusters.check, masters.check),
     answers: (host) => by(host, clusters.answers, masters.answers),
     // The DOWN text of the line named whose route goes to host, for a cluster; null for an ssh connection, whose text

@@ -74,6 +74,7 @@ How to read the diagrams:
 - [src/kinds/ssh/master.js](#srckindssshmasterjs)
 - [src/kinds/ssh/askpass.js](#srckindssshaskpassjs)
 - [src/kinds/ssh/login-texts.js](#srckindssshlogin-textsjs)
+- [src/kinds/ssh/password-login.js](#srckindssshpassword-loginjs)
 - [src/ssh-askpass.js](#srcssh-askpassjs)
 - [src/kinds/engines/tunnel.js](#srckindsenginestunneljs)
 - [src/kinds/engines/pod-stream.js](#srckindsenginespod-streamjs)
@@ -1030,8 +1031,8 @@ flowchart TD
 | `requestedSlot` | a name and `send` | the slot, or null once it sent an error and end 1 | nothing |
 | `beginReconnect` | a slot | `{ hold, calling }`, `calling` the old calls entry or undefined | nothing |
 | `closeHeld` | a kind and `hold` | nothing; `hold.entry` is null after it, unless the close threw | `closeOne` |
-| `openAgain` | a slot, `hold` and `send` | the result text | `masters.openAgain` for a target with a route, `openFresh`, `refusedDuringOpen` |
-| `openFresh` | a slot, the options of `openOptions` and `send` | what `openTarget` gives | `openTarget` inside `terminal.ctrlCCancels` |
+| `openAgain` | a slot, `hold` and `send` | the result text | `openFresh`, `refusedDuringOpen` |
+| `openFresh` | a slot, the options of `openOptions` and `send` | what `openTarget` gives, or `{ late: true }` after a stop while the route opened again | inside `terminal.ctrlCCancels`: `masters.openAgain` for a target with a route, the ports read again for a kind with ports, then `openTarget` |
 | `credentialsOf` | a target, the stop signal of the open and `send` | `{ lookup, login, clear, tell }` | nothing |
 | `refusedDuringOpen` | a slot, `hold` and the reason | `SKIPPED REASON` | `closeHeld` |
 | `openedAgain` | a slot, the WARN of the open or null, and the texts of the short-secret warnings of the open | `UP`, or `WARN TEXT` with the last text of `slot.warnings`; it sets `slot.earlier` | nothing |
@@ -1042,7 +1043,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     R1["reconnect of NAME and send, through reconnectRequest, the handle of the control server, diagram 9.4"] --> R0{"host.everyReady given, by startMany?"}
-    R0 -->|"no: a start without startMany"| R2["requestedSlot of NAME and send,<br/>but first a name of a port of the owner, owners.has, goes to owners.reconnect: session files, the line fwd NAME UP or SKIPPED, end 0 or 1"]
+    R0 -->|"no: a start without startMany"| R2["requestedSlot of NAME and send,<br/>but first a name of a port of the owner, owners.has, goes to owners.reconnect, with a stop signal and the lookup of credentialsOf of the name,<br/>inside terminal.ctrlCCancels, for a route with passwordEnv, whose way out goes to the command as an error: session files, the line fwd NAME UP or SKIPPED, end 0 or 1"]
     R0 -->|"yes"| RW["await everyReady or a stop, whatever comes first: nothing is touched or sent while it waits"]
     RW -->|"a stop was asked"| R3
     RW -->|"every session is ready, or was left out"| R2
@@ -1104,15 +1105,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     P1["openAgain of a slot, hold and send"] --> P2["openOptions of the slot with no lookup, as a reconnect: a new stop signal, kept in hold, and a new refusal,<br/>its lines through reconnectLine, its say through reconnectSay, its open through openGuarded"]
-    P2 --> R1{"the target has a route to a first server?"}
-    R1 -->|"yes"| R2["await masters.openAgain of the first server, the route and the new stop signal, see sharedMasters in src/kinds/engines/tunnel.js:<br/>a connection that answers is kept, one that does not is closed and opened again. Its result is not read here:<br/>the open of the tunnel in openTarget gets the same result, and a failure is SKIPPED with its error after OPENING, as at start"]
-    R1 -->|"no"| P2a
-    R2 --> R3{"a stop was asked by now?"}
-    R3 -->|"yes"| R4["drop of the new stop signal, the slot becomes skipped, give SKIPPED stopped: no OPENING line and no audit entry of the open"]
-    R3 -->|"no"| P2a{"the kind has ports, today kubernetes?"}
-    P2a -->|"yes"| P2b["the ports of the options are read again now, with no wait: usedPorts of env and otherInventories of env,<br/>the ports of the other inventory files and of the live sessions of the other projects, see src/projects.js"]
-    P2a -->|"no"| P3
-    P2b --> P3["await openFresh of the slot, the options and send, diagram 9.4: openTarget with the credentials looked up fresh,<br/>the lines of an open, OPENING, then UP, the WARN of open, or SKIPPED.<br/>A port that portProblem finds, or a file it cannot read, is SKIPPED with its text before open is called, diagram 2b"]
+    P2 --> P3["await openFresh of the slot, the options and send, diagram 9.4: the first server or the cluster of its route opened again when it does not answer,<br/>then openTarget with the credentials looked up fresh, the lines of an open, OPENING, then UP, the WARN of open, or SKIPPED.<br/>A stop while the route was opened again gives late. A port that portProblem finds, or a file it cannot read, is SKIPPED with its text before open is called, diagram 2b"]
     P3 --> P4{"an opened entry?"}
     P4 -->|"no"| P5["drop of the new stop signal. The slot becomes skipped, leave: no entry, secrets, stop signal, record, item or refusal, no calls entry and no entry in reviewed"]
     P5 --> P6{"the open ended at a stop, late: it opened during the stop, or failed once its stop signal fired, see openOptions?"}
@@ -1254,7 +1247,7 @@ flowchart TD
     C5 --> C6
     C6 --> C7["cleanup asks the stop, then closes the control server before its other steps, diagram 3b"]
     Q1["reconnectRequest of NAME and send"] --> Q2["reconnect of NAME and send, kept in reconnects until it settles, so that a stop waits for it, diagram 9.5"]
-    F1["after the reviewer keys, diagram 2d.1: kept is keptValues of the slots and held"] --> F2["for each slot, open or skipped, whose kind has secrets: each env name of secrets of its target"]
+    F1["after the reviewer keys, diagram 2d.1: kept is keptValues of the slots, held and the connections:<br/>every route of the selection, those of the port forwards too, and the tunnel of each cluster they go through"] --> F2["for each slot, open or skipped, whose kind has secrets: each env name of secrets of its target,<br/>then the passwordEnv of each connection that has one, by default the route of each slot"]
     F2 --> F3{"held gives a value that is not empty?"}
     F3 -->|"yes"| F4["kept of the name: that value, the value a variable gave at start"]
     F3 -->|"no"| F5["nothing: a command, the store or a question gave it, or nothing did"]
@@ -1269,9 +1262,19 @@ The open of a reconnect looks its credentials up fresh, in the order of a start 
 ```mermaid
 flowchart TD
     O1["openFresh of a slot, the options and send"] --> O2["credentialsOf of the target, the stop signal of the options and send"]
-    O2 --> O3["the options with the lookup of credentialsOf, and ctx.login with its store in place of the store of the run"]
-    O3 --> O4["await terminal.ctrlCCancels of openTarget with those options, stop the stop signal of the open, beforeBlock tell:<br/>every question of the open, the passphrase of the store or the paste of a login, ends as cancelled at Ctrl-C,<br/>without SIGINT, so start runs on, and ends at once when a stop fires. A block of questions of the store tells first"]
-    O4 --> O5["clear of credentialsOf, also when openTarget threw: the cache of its lookups is emptied"]
+    O2 --> O3["the options with the lookup of credentialsOf, and ctx.login with its store in place of the store of the run;<br/>again: that lookup, the say of the options and firstServerLabel of the key of the slot, for a route with passwordEnv"]
+    O3 --> O4["await terminal.ctrlCCancels, stop the stop signal of the open, beforeBlock tell, of the steps below:<br/>every question of the open, the passphrase of the store or the paste of a login, ends as cancelled at Ctrl-C,<br/>without SIGINT, so start runs on, and ends at once when a stop fires. A block of questions of the store tells first"]
+    O4 --> OR1{"the target has a route?"}
+    OR1 -->|"yes"| OR2["await masters.openAgain of its host, the route, the stop signal and again, see src/kinds/engines/tunnel.js and src/kinds/kubernetes/routes.js:<br/>a connection that answers is kept and nothing is looked up; else it is opened again, and the value of a route with passwordEnv is looked up then.<br/>Its result is not read here: the open of the tunnel in openTarget gets the same result, and a failure is SKIPPED with its error after OPENING, as at start"]
+    OR1 -->|"no"| OR4
+    OR2 --> OR3{"a stop was asked by now?"}
+    OR3 -->|"yes"| OR5["give late: no OPENING line and no audit entry of the open"]
+    OR3 -->|"no"| OR4{"the kind has ports, today kubernetes?"}
+    OR4 -->|"yes"| OR6["the ports of the options are read again now, just before the open: usedPorts of env and otherInventories of env"]
+    OR4 -->|"no"| OR7["openTarget of the kind, the target and those options"]
+    OR6 --> OR7
+    OR5 --> O5["clear of credentialsOf, also when a step threw: the cache of its lookups is emptied"]
+    OR7 --> O5
     O5 --> O6["give what openTarget gave, or THROW what it threw, for the catch of reconnect"]
     C1["credentialsOf of a target, a stop signal and send"] --> C1a["tell is made, not called: when it is called later, by beforeUse of the store below or by beforeBlock of openFresh,<br/>it sends wait passphrase, once for this reconnect"]
     C1a --> C2["store: storeOfReconnect of the store of the run, whose beforeUse calls tell<br/>when terminal.canAsk and vault.needsPassphrase: the store would ask now, or its question waits"]
@@ -3877,11 +3880,11 @@ flowchart TD
     P9a -->|"yes"| P10a["FAIL sockets: its message, the path in the state folder of start, and go on"]
     P9a -->|"no"| P11["makeDoctorFolder of env and the pid of the process: the folder d-XXXXXX in the root state folder, with its owner record"]
     P10a --> P11
-    P11 --> P11a["openEnv: bare with STATE_FOLDER set to that folder, sharedMasters of openEnv for this project's run,<br/>with clusterForwards with ownTunnel behind routeMasters: a route through a cluster opens only its ssh tunnel and the proxy of its forwards,<br/>own and with its version for a new cluster, whose tunnel port portTaken checks"]
+    P11 --> P11a["openEnv: bare with STATE_FOLDER set to that folder, sharedMasters of openEnv and passwords for this project's run,<br/>passwords: askpass of the helper of the run, or null, the lookup of the project, a remember that saves nothing,<br/>say a line of the project named by the label of the login, with every value hidden, and stopped of the run,<br/>with clusterForwards with ownTunnel and passwords behind routeMasters: a route through a cluster opens only its ssh tunnel and the proxy of its forwards,<br/>own and with its version for a new cluster, whose tunnel port portTaken checks"]
     P11a --> P12["ensureDir of the s and session folders of openEnv, then extraCaBundle: writeBundle of that session folder and the result of trustCas,<br/>the bundle of the extra CAs, mode 0600, or null and nothing written without any extra CA file"]
     P12 --> P13{"prepareTargets of the selection with openEnv, then checkRouteSockets, throws?"}
     P13 -->|"yes"| P14["FAIL sockets: its message, no target of this project opens"]
-    P13 -->|"no: openAskpass of the folders of openEnv, see src/start.js, only when a chosen ssh target has passwordEnv: its own socket and program file, closed before the folder is removed. A throw of it is FAIL sockets, the helper could not start: its message, and no target of this project opens. A value that is not set is the FAIL VAR is not set of every secret here"| P15{"next selected target, kinds in list order?"}
+    P13 -->|"no: openAskpass of the folders of openEnv, the routes and clustersOf them, see src/start.js, only when passwordWanted: its own socket and program file, closed before the folder is removed. A throw of it is FAIL sockets, the helper could not start: its message, and no target of this project opens. A value that is not set is the FAIL VAR is not set of every secret here"| P15{"next selected target, kinds in list order?"}
     P15 -->|"a stop was asked"| P16["closeAll of the shared connections, close of the helper of the saved ssh passwords, then remove the temporary folder, the bundle with it, in every case"]
     P15 -->|"none left"| P18["the port forwards, see Checking the port forwards, then P16"]
     P15 -->|"yes"| P17["before the first target with a route, openFirstServers as start does, a stop there leaves the loop.<br/>Check the target, see below, with the context of start: openEnv, its session folder, the secret files, their problem,<br/>extraCaBundle, what prepare gave, login, askpass when there is a helper, and the tunnel parts route, masters and stepMs for a target with a route"]
@@ -4136,7 +4139,7 @@ flowchart TD
     V3 -->|"refused"| E5["ERROR: the text of kindLists"]
     V3 -->|"OK"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below,<br/>then one seenNames map for the whole file, shared by the port forwards and the targets,<br/>then checkSection of the portforwards section with heldByTargets of that object, see the src/portforward.js section"]
     V7 --> V5["then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below.<br/>Before the first kind that is not ssh or kubernetes: settleForwards, the routes of the port forwards,<br/>each kept as frozenRoute under portforward:NAME"]
-    V5 --> V11["checkSecrets of the secrets value and credentialVariables of the targets and reviewers just checked, see the diagrams below"]
+    V5 --> V11["checkSecrets of the secrets value and credentialVariables of the targets and reviewers just checked,<br/>with the routes and the tunnels of the new clusters as its connections, see the diagrams below"]
     V11 --> V6["OK: one list per kind in list order, the reviewers, extraCaFiles and secrets, the routes kept beside this inventory"]
 ```
 
@@ -4189,9 +4192,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    V1["credentialVariables of the inventory"] --> V2["the keyEnv of each reviewer that has one"]
+    V1["credentialVariables of the inventory and connections, which only validateInventory gives:<br/>its routes and the tunnel of each new cluster of its port forwards, before they are kept"] --> V0{"connections given?"}
+    V0 -->|"no"| V5{"the inventory is one that validateInventory gave, with its routes kept?"}
+    V5 -->|"no"| E1["THROWS credentialVariables: not an inventory that validateInventory gave, as tunnelRoute does:<br/>a name missed quietly would leave its variable in the environment of kubectl proxy and of every other program"]
+    V5 -->|"yes"| V6["connectionsOf the inventory: its routes, then the tunnel of each of newClusters, by forwardCluster"]
+    V0 -->|"yes"| V2
+    V6 --> V2["the keyEnv of each reviewer that has one"]
     V2 --> V3["for each kind in list order that has secrets: the env names of secrets of every inventory entry, selected or not"]
-    V3 --> V4["OK: the list of names, in that order, a name twice when two entries use it"]
+    V3 --> V7["the passwordEnv of each connection that has one: a service tunnel, a port forward through ssh, the tunnel of a new cluster"]
+    V7 --> V4["OK: the list of names, in that order, a name twice when two entries use it"]
 ```
 
 ### checkSecrets
@@ -4276,12 +4285,12 @@ flowchart TD
 
 ### TUNNEL_SHARED and frozenRoute
 
-The same-server rule of the service tunnels is `checkSharedRoute` of `src/portforward.js`, drawn there: the targets and the port forwards behind one first server share one connection (`sharedMasters` in `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded) and the same `options` (the same settings in the same order), or leave both out. One map, `shared`, holds the first servers of the whole file: the routes of the port forwards meet it first, in `settleForwards`, then the tunnel of each target, which gets the refusal of `TUNNEL_SHARED` of its host. A target that uses a port forward is not counted again, and an ssh target and a Kubernetes tunnel have a connection of their own and are not counted here.
+The same-server rule of the service tunnels is `checkSharedRoute` of `src/portforward.js`, drawn there: the targets and the port forwards behind one first server share one connection (`sharedMasters` in `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded), the same `options` (the same settings in the same order) and the same `passwordEnv`, or leave them out. One map, `shared`, holds the first servers of the whole file: the routes of the port forwards meet it first, in `settleForwards`, then the tunnel of each target, which gets the refusal of `TUNNEL_SHARED` of its host. A target that uses a port forward is not counted again, and an ssh target and a Kubernetes tunnel have a connection of their own and are not counted here.
 
 ```mermaid
 flowchart TD
-    S1["TUNNEL_SHARED of the host of a route"] --> S2["the refusal of checkSharedRoute for the tunnel of a target, of where:<br/>KIND NAME: tunnel: every target behind HOST must give the same identityFile and options, or none, as they share one connection"]
-    F1["frozenRoute of a route and the port forward of the target, or none"] --> F2["OK: a frozen object of host, a frozen copy of jumps,<br/>and identityFile and a frozen copy of options only when they are given"]
+    S1["TUNNEL_SHARED of the host of a route"] --> S2["the refusal of checkSharedRoute for the tunnel of a target, of where:<br/>KIND NAME: tunnel: every target behind HOST must give the same identityFile, options and passwordEnv, or none, as they share one connection"]
+    F1["frozenRoute of a route and the port forward of the target, or none"] --> F2["OK: a frozen object of host, a frozen copy of jumps,<br/>and identityFile, a frozen copy of options and passwordEnv only when they are given"]
     F2 --> F3{"a port forward?"}
     F3 -->|"no"| F4["nothing more"]
     F3 -->|"yes"| F5["forward, the name of the entry, and expect, its to;<br/>through a cluster also its cluster: kubernetes, namespace, service, pod and port"]
@@ -4521,7 +4530,7 @@ flowchart TD
 
 The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
-`SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options` and `jumps`: an ssh target has them, and so has a new server of a port forward (`src/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `passwordEnv` (an ssh target only, a new server of a port forward has no password field yet), `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps`, `checkPasswordEnv` and `checkInit`), `secrets` (the variable of `passwordEnv`, below), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
+`SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options`, `jumps` and `passwordEnv`: an ssh target has them, and so has a new server of a port forward (`src/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps` and `checkInit`, and the exported `checkPasswordEnv`, which the tunnel of a service target and of a cluster use too), `secrets` (the variable of `passwordEnv`, below), `passwordWay` (the target itself with the field, else null, for the memory of the logins of `start`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
 ```mermaid
 flowchart TD
@@ -4548,7 +4557,7 @@ flowchart TD
     S2 -->|"yes"| S3["checkIdentityFile at WHERE: identityFile, see src/checks.js, with its errors"]
     S3 --> S4["checkSshOptions at WHERE: options, see src/kinds/ssh/master.js, with its errors"]
     S4 --> S5["checkJumps, see below"]
-    S5 --> P1["checkPasswordEnv of the entry, the where and the checked options, see below"]
+    S5 --> P1["checkPasswordEnv of the passwordEnv of the entry, at WHERE: passwordEnv, with the checked options, see below"]
     P1 --> S6["OK: host, with identityFile, options, jumps and passwordEnv only when they are given"]
     S6 --> A1["checkAllow, any allowed"]
     A1 --> B1["block: checkBlock, an empty list when block is left out, else a copy of the list.<br/>A word rule or a regex rule, and block is a list also when allow is any"]
@@ -4563,17 +4572,20 @@ This diagram shows the check of the optional `passwordEnv` of an ssh target: the
 
 ```mermaid
 flowchart TD
-    Y0["comes from: sshConnection, in validate"] --> W1{"a passwordEnv key?"}
-    W1 -->|"no"| W9["OK: undefined, no passwordEnv in the target"]
-    W1 -->|"yes"| W2["checkSecretVariable at WHERE: passwordEnv, see src/checks.js, with its errors"]
+    Y0["checkPasswordEnv of the value, the place AT and the checked options: from sshConnection, at WHERE: passwordEnv,<br/>from checkTunnel of src/kinds/engines/tunnel.js and kubeConnection of src/kinds/kubernetes/index.js, at WHERE: tunnel.passwordEnv"] --> W1{"a value?"}
+    W1 -->|"no"| W9["OK: undefined, no passwordEnv in the connection"]
+    W1 -->|"yes"| W2["checkSecretVariable at AT, see src/checks.js, with its errors"]
     W2 --> W3{"an option StrictHostKeyChecking, in any letter case, with a value that is not yes, true or ask, in any letter case?"}
-    W3 -->|"yes"| E31["ERROR: WHERE: passwordEnv: options may set StrictHostKeyChecking only to yes, true or ask"]
+    W3 -->|"yes"| E31["ERROR: AT: options may set StrictHostKeyChecking only to yes, true or ask"]
     W3 -->|"no"| W4["OK: the name, kept in the target"]
     X1["secrets of a target"] --> X2{"passwordEnv?"}
     X2 -->|"yes"| X5{"identityFile?"}
     X5 -->|"no"| X3["env: the name, files: none"]
     X5 -->|"yes"| X6["env: the name, files: none, optionalAtReconnect: the name"]
     X2 -->|"no"| X4["env: none, files: none"]
+    Y1["passwordWay of a target"] --> Y2{"passwordEnv?"}
+    Y2 -->|"yes"| Y3["the target itself: its name, host, options and passwordEnv"]
+    Y2 -->|"no"| Y4["null"]
 ```
 
 #### checkJumps
@@ -4888,12 +4900,12 @@ flowchart TD
     H3["backMessage"] --> H4["connection is back"]
 ```
 
-`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`. A target with `passwordEnv` opens through the helper of the run (`ctx.askpass`, see `openAskpass` in the section of `src/start.js`): it gets a login of the helper with the password, named by the field, and the stop signal, and the ssh asks through the helper (`openMaster`, `askpass`). At the begin of start and in doctor every other question of ssh goes to the owner's terminal (`other` of the helper); at a reconnect `other` is null, so any other question (a host key, a one-time code, a jump) ends the login with `ssh asked a question that a reconnect cannot answer`, and the ssh gets no `BatchMode=yes`, which would switch the password off. The value of a reconnect was looked up again by `openFresh` of `start` just before. Without the helper it opens as a target without the field does. At a reconnect, a target with an `identityFile` whose value was not found (`ctx.missingSecrets`, by `optionalAtReconnect` of `secrets`) opens with the key alone, as a target without the field (batch, no helper); when that fails, its error gets `; the key alone was tried: ` and the error of the lookup, such as `NAME is not set`. A login that gave the value and failed says so with `gaveSecret`, the name of the secret, so that `start` can say how to replace it, and its server is not tried again with it in this start (a reconnect asks the memory only whether ssh is too old), unless a stop ended the login; both are done (the private `refusedByServer`) only for the two texts that say the server may have refused the value (the second password question, or an ssh that ended after it got it), never for a question that was not answered, no terminal or a helper without an answer, which say nothing of the value and get no way out; a login that gave the value and opened tells the memory that the server works. A login that never asked for the password (a key was enough) opens with a WARN, and gives `unusedSecrets`, so that a typed value is not remembered.
+`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`. A target with `passwordEnv` opens through the helper of the run (`ctx.askpass`, see `openAskpass` in the section of `src/start.js`): it gets a login of the helper with the password, named by the field, and the stop signal, and the ssh asks through the helper (`openMaster`, `askpass`). At the begin of start and in doctor every other question of ssh goes to the owner's terminal (`other` of the helper); at a reconnect `other` is null, so any other question (a host key, a one-time code, a jump) ends the login with `ssh asked a question that a reconnect cannot answer`, and the ssh gets no `BatchMode=yes`, which would switch the password off. The value of a reconnect was looked up again by `openFresh` of `start` just before. Without the helper it opens as a target without the field does. At a reconnect, a target with an `identityFile` whose value was not found (`ctx.missingSecrets`, by `optionalAtReconnect` of `secrets`) opens with the key alone, as a target without the field (batch, no helper); when that fails, its error gets `; the key alone was tried: ` and the error of the lookup, such as `NAME is not set`. A login that gave the value and failed says so with `gaveSecret`, the name of the secret, so that `start` can say how to replace it, and its server is not tried again with it in this start (a reconnect asks the memory only whether ssh is too old), unless a stop ended the login; both are done by `savedPasswordLogin` of `src/kinds/ssh/password-login.js`, which every login with a saved password uses, only for the two texts that say the server may have refused the value (the second password question, or an ssh that ended after it got it), never for a question that was not answered, no terminal or a helper without an answer, which say nothing of the value and get no way out; a login that gave the value and opened tells the memory that the server works. A login that never asked for the password (a key was enough) opens with a WARN, and gives `unusedSecrets`, so that a typed value is not remembered.
 
 ```mermaid
 flowchart TD
     O1["open of a target, with its prepared socket"] --> O1a{"passwordEnv, the helper in the context, and its value not in ctx.missingSecrets?"}
-    O1a -->|"yes"| O1b["login of the helper: the target name, the password name and value, and other: the one of the helper, null at a reconnect.<br/>It throws when the value is not one line of at most 1023 bytes, or the helper is closed: not ok, with its text, no ssh starts"]
+    O1a -->|"yes"| O1b["savedPasswordLogin of src/kinds/ssh/password-login.js, the target as the way: login of the helper with the target name, the password name and value,<br/>and other: the one of the helper, null at a reconnect. It throws when the value is not one line of at most 1023 bytes, or the helper is closed: not ok, with its text, no ssh starts"]
     O1a -->|"no"| O2
     O1b --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and with the login: the signal and the login as askpass, never batch; without it the signal of the open and batch only when ctx.reconnect is true"]
     O2 --> O3{"ok?"}
@@ -5056,7 +5068,7 @@ The text of a check that did not run reads `init did not run the check command; 
 
 The Kubernetes kind as a plain object: key `kubernetes`, flag `kube`, log label `kube`, word `kube`, noun `cluster`, count noun `cluster(s)`, and the tool `kubectl` with the argument names `cluster` and `args` (an array) and its definition. The mechanics are in `src/kinds/kubernetes/cluster.js`.
 
-`KUBE_CONNECTION_KEYS` are the fields of the connection to a cluster, `kubeconfig` and `tunnel`: a kubernetes target has them, and so has a new cluster of a port forward (`src/portforward.js`). `kubeConnection` checks them for both, so each field has the same check and the same message in both; `TUNNEL_KEYS` are the keys of a tunnel and `REMOTE_RE` the form of its `remote`. `KUBE_KEYS` are every key of a kubernetes target: `name`, `kubeconfig`, `proxyPort`, `tunnel`, `manifestRoots`, `description`, `allow`, `block` and `review`. The kind also holds `sample` and `validate` (the checks of one cluster entry, below). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets; for another inventory file, its entries include the new clusters of its port forwards (`entriesOf` of `src/projects.js`). For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
+`KUBE_CONNECTION_KEYS` are the fields of the connection to a cluster, `kubeconfig` and `tunnel`: a kubernetes target has them, and so has a new cluster of a port forward (`src/portforward.js`). `kubeConnection` checks them for both, so each field has the same check and the same message in both; `TUNNEL_KEYS` are the keys of a tunnel and `REMOTE_RE` the form of its `remote`. `KUBE_KEYS` are every key of a kubernetes target: `name`, `kubeconfig`, `proxyPort`, `tunnel`, `manifestRoots`, `description`, `allow`, `block` and `review`. The kind also holds `sample` and `validate` (the checks of one cluster entry, below), `secrets` (the `passwordEnv` of its tunnel, the saved password of the login of that ssh, below) and `passwordWay` (that tunnel named by the target, for the memory of the logins of `start`). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets; for another inventory file, its entries include the new clusters of its port forwards (`entriesOf` of `src/projects.js`). For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
 
 ```mermaid
 flowchart TD
@@ -5119,7 +5131,7 @@ flowchart TD
     K2 -->|"no"| E1["ERROR: kubeconfig must be a non-empty path, or absolute or start with tilde slash"]
     K2 -->|"yes"| K5{"tunnel present?"}
     K5 -->|"no"| T0["OK: kubeconfig with the tilde expanded, tunnel null"]
-    K5 -->|"yes"| T1{"an object with only host, localPort, remote, identityFile and options?"}
+    K5 -->|"yes"| T1{"an object with only host, localPort, remote, identityFile, options and passwordEnv?"}
     T1 -->|"no"| E4["ERROR: tunnel must be an object, or unknown key"]
     T1 -->|"yes"| T2{"host valid as for ssh?"}
     T2 -->|"no"| E5["ERROR: tunnel.host must match"]
@@ -5127,8 +5139,8 @@ flowchart TD
     T3 -->|"no"| E6["ERROR: tunnel.localPort, as for proxyPort"]
     T3 -->|"yes"| T4{"remote is host colon port, REMOTE_RE, port from 1 to 65535?"}
     T4 -->|"no"| E7["ERROR: tunnel.remote must be host:port"]
-    T4 -->|"yes"| T5["checkIdentityFile at WHERE: tunnel.identityFile, then checkSshOptions at WHERE: tunnel.options, with their errors"]
-    T5 --> T6["OK: kubeconfig, and the tunnel: host, localPort, remote, and identityFile and options only when they are given"]
+    T4 -->|"yes"| T5["checkIdentityFile at WHERE: tunnel.identityFile, then checkSshOptions at WHERE: tunnel.options, with their errors,<br/>then checkPasswordEnv of src/kinds/ssh/index.js at WHERE: tunnel.passwordEnv with the checked options, with its errors"]
+    T5 --> T6["OK: kubeconfig, and the tunnel: host, localPort, remote, and identityFile, options and passwordEnv only when they are given"]
     T0 --> Z3["for a target: continues in Kubernetes entries, manifestRoots, allow and review"]
     T6 --> Z3
 ```
@@ -5211,12 +5223,6 @@ flowchart TD
     P3 -->|"yes"| P4["thrown: start prints the error, exit 1"]
     P3 -->|"no"| P5["OK: nothing prepared"]
     M1["openingMessage of a target"] --> M2["port PORT"]
-    O1["open of a target, the session folder and env"] --> O2["openCluster, see src/kinds/kubernetes/cluster.js, with group true and the signal of the open as stop only when ctx.inScreen is true,<br/>and the signal as signal with batch, for the tunnel, only when ctx.reconnect is true"]
-    O2 --> O3{"ok?"}
-    O3 -->|"no"| O4["not ok, with the error"]
-    O3 -->|"yes"| O5{"state from probeVersion up?"}
-    O5 -->|"yes"| O6["OK: extras with the handle, and secretFilesProblem true when the context set it"]
-    O5 -->|"no"| O7["OK: the same extras, and warn: downMessage of the target and that state"]
     C1["close of an opened cluster, closeLimit kubeCloseMs, closeMs 20000"] --> C2["closeCluster of the handle"]
     C3["onCloseTimeout of an opened cluster, when its limit passes"] --> C4["killProxy of the handle: SIGKILL to the proxy, with its group inside the screen"]
     D1["record of an opened cluster, see the diagram below"]
@@ -5226,6 +5232,37 @@ flowchart TD
     H2 -->|"fail"| H4["cluster did not answer, see kube-NAME.log, used only by the WARN when the cluster is opened"]
     H2 -->|"anything else"| H5["proxy is not answering, the only message the health loop gives for a cluster"]
     B1["backMessage: connection is back"]
+```
+
+This diagram shows `open` of a cluster target.
+
+```mermaid
+flowchart TD
+    O1["open of a target, the session folder and env"] --> O1a{"tunnel.passwordEnv, the helper in ctx.askpass, and its value not in ctx.missingSecrets?"}
+    O1a -->|"yes"| O1b["password: the helper, the way, the tunnel named by the target, its value of ctx.secrets, and reconnect"]
+    O1a -->|"no"| O2
+    O1b --> O2["openCluster, see src/kinds/kubernetes/cluster.js, with group true and the signal of the open as stop only when ctx.inScreen is true;<br/>with the password: the signal and the password; else the signal with batch, for the tunnel, only when ctx.reconnect is true"]
+    O2 --> O3{"ok?"}
+    O3 -->|"no"| O3m{"the value in ctx.missingSecrets: the key alone was tried?"}
+    O3m -->|"yes"| O3n["not ok: the error, then ; the key alone was tried: and the error of its lookup"]
+    O3m -->|"no"| O4["not ok, with the error, and gaveSecret when openCluster gave it, for the way out of start"]
+    O3 -->|"yes"| O5{"state from probeVersion up?"}
+    O5 -->|"yes"| O6["OK: extras with the handle, and secretFilesProblem true when the context set it"]
+    O5 -->|"no"| O7["OK: the same extras, and warn: downMessage of the target and that state"]
+    O6 --> O8["when the login never asked for the value: notes NAME was not needed: ssh logged in without it, and unusedSecrets with the name"]
+    O7 --> O8
+```
+
+This diagram shows the saved password of the tunnel of a cluster: `secrets` and `passwordWay`.
+
+```mermaid
+flowchart TD
+    S1["secrets of a target"] --> S2{"tunnel.passwordEnv?"}
+    S2 -->|"no"| S3["env: none, files: none"]
+    S2 -->|"yes"| S4["env: the name, files: none, and optionalAtReconnect: the name when the tunnel has an identityFile"]
+    W1["passwordWay of a target"] --> W2{"tunnel.passwordEnv?"}
+    W2 -->|"yes"| W3["the tunnel with the name of the target"]
+    W2 -->|"no"| W4["null"]
 ```
 
 A cluster that opened with auth or fail starts as down, so the health loop raises no DOWN for it, and it raises UP never.
@@ -6056,17 +6093,26 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["openCluster of target, sessionDir, signal and batch, only at a reconnect,<br/>and group and stop, the stop signal of the run, only inside the interactive screen"] --> O2{"kubeconfig file exists?"}
+    O1["openCluster of target, sessionDir, signal and batch, only at a reconnect, or signal and password for a tunnel with passwordEnv,<br/>and group and stop, the stop signal of the run, only inside the interactive screen"] --> O2{"kubeconfig file exists?"}
     O2 -->|"no"| X1["FAIL: kubeconfig not found: PATH"]
     O2 -->|"yes"| O3{"portListening on the proxy port already?"}
     O3 -->|"yes"| X2["FAIL: port PORT is already in use"]
     O3 -->|"no"| O4{"tunnel configured?"}
-    O4 -->|"yes"| O5["openMaster on socket tun-NAME with a local forward<br/>127.0.0.1 LOCALPORT to REMOTE, and the identityFile and options of the tunnel, and signal and batch"]
+    O4 -->|"yes"| O4a{"password, and tunnel.localPort held, portHeld, or answering, portListening?"}
+    O4a -->|"yes"| X6["FAIL: tunnelPortInUse: port LOCALPORT of its tunnel is already in use, as ksproxy portforward says it, before any ssh"]
+    O4a -->|"no"| O5["openMaster on socket tun-NAME with a local forward<br/>127.0.0.1 LOCALPORT to REMOTE, and the identityFile and options of the tunnel, and signal and batch,<br/>or with the password through savedPasswordLogin of src/kinds/ssh/password-login.js, the login as askpass, never batch"]
     O5 --> O6{"ok?"}
-    O6 -->|"no"| X3["FAIL: ssh tunnel: the ssh error, or the reason about the identity file"]
+    O6 -->|"no"| X3["FAIL: ssh tunnel: the ssh error, or the reason about the identity file, with gaveSecret of the login"]
     O6 -->|"yes"| O6a["the tunnel is the host, the socket and the pid that openMaster gave, or null, never the identityFile or the options"]
-    O6a --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target, output appended to kube-NAME.log<br/>in the session folder. With group, in a process group of its own, without the terminal. Without, in the group of ksproxy, as before"]
-    O4 -->|"no"| O7
+    O6a --> O7c["continues in: openCluster, the proxy"]
+    O4 -->|"no"| O7c
+```
+
+#### openCluster, the proxy
+
+```mermaid
+flowchart TD
+    O7b["comes from: openCluster"] --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target, output appended to kube-NAME.log<br/>in the session folder. With group, in a process group of its own, without the terminal. Without, in the group of ksproxy, as before"]
     O7 --> O7a["with stop, a stop of the run sends SIGINT to the group of the proxy at once, signalProxy: the poll sees it exit, or the probe fails.<br/>Until the proxy exits or fails to start, or openCluster gives one that runs. A stop that came before the spawn does nothing"]
     O7a --> O8{"the child has a pid?"}
     O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin,<br/>and group true with group"]
@@ -6076,7 +6122,7 @@ flowchart TD
     O11 -->|"no"| O12["closeCluster"]
     O12 --> X4["FAIL: kubectl proxy did not start, see kube-NAME.log"]
     O11 -->|"yes"| O13["probeVersion"]
-    O13 --> OK1["OK: ok, state up, auth or fail, child, tunnel, pid file, and group true with group"]
+    O13 --> OK1["OK: ok, state up, auth or fail, child, tunnel, pid file, and group true with group, and unusedSecrets of the login"]
     O7 -->|"an error thrown from here on"| O14["closeCluster"]
     O14 --> X5["FAIL: the error message"]
 ```
@@ -6204,15 +6250,15 @@ The second kubectl proxy of a cluster: the one of the port forwards of the `port
 
 A proxy of a kubernetes target of the selection that did not start is told by `fwd-NAME.log` for `start`, whose session folder stays while it runs. With `ownTunnel`, for `doctor`, which removes its folder and the log with it at its end, and for a cluster that is open for the port forwards only, the log is not named: `logTail` gives the last 3 lines of the log that are not empty, from its last 4096 bytes, each cut at 200 characters and joined by ` | `, or `, and said nothing`. In those lines each character that is not printable ASCII is `?`, and `plainWords` says only plain words, since no other text of doctor shows the host of a cluster: a word of `PLAIN`, 1 to 20 letters with a little punctuation around them, such as `error:` or `(refused)`. Every other word, such as a link, an address, a path, a number or a name with a dot, a dash, a digit or a quote, is `<hidden>`, and so is the word after a word whose letters hold a word of `SECRET` (`token`, `password`, `passwd`, `pwd`, `secret`, `key`, `bearer`, `basic`, `authorization`, `credential`, so also `apikey:` or `client-secret`), the word after a word whose letters are a word of `NAMED` (`lookup`, `host`, `hostname`, `server`, `for`, `not`, `user`, `username`, `context`, `cluster`, `match`, `via`, `at`, `get`, `post`, also as `server:`), and the next words of a list that such a word begins, while each ends in a comma. A word of punctuation alone, such as `=` or `:`, is hidden and keeps what the word before it began. Hidden words that follow each other are one `<hidden>`. `FORWARD_START_MS`, 10 s, is the limit of the start of a proxy, `startMs`; `clusterForwards` gives it, and a test of `start` gives a longer one through `host.limits.forwardStartMs`.
 
-With `ownTunnel`, for a cluster that is open for the port forwards only and for `ksproxy doctor`, which keeps no cluster open, the ssh tunnel of a cluster that has one is opened first (`openMaster`, as `openCluster` opens it) and closed with the proxy (`closeMaster`); the proxy of the agent is not started. That ssh gets the stop signal, so a stop ends it at once. With `again`, at a reconnect, it also gets `batch`, so it cannot ask a question, as the tunnel of a target at a reconnect. Before anything is started, a kubeconfig file that does not exist is refused with `its kubeconfig file is not found`, without its path, which a port forward never shows. With `ownTunnel`, a `tunnel.localPort` that is in use already, such as by the same cluster in a `start` or in another `ksproxy portforward`, is refused before ssh runs with `port PORT of its tunnel is already in use`: the words of ssh would name the address. A bind tells first (`portHeld` of `src/kinds/kubernetes/cluster.js`), so the tunnel that holds the port gets no connection; only when the bind works is a connection tried (`portListening`). `socketAnswers` tells whether something answers on the socket file; `alive` whether the process has not exited; `waitForExit` waits for its exit up to a limit; `signalGroup` signals its group, or the process alone when that fails.
+With `ownTunnel`, for a cluster that is open for the port forwards only and for `ksproxy doctor`, which keeps no cluster open, the ssh tunnel of a cluster that has one is opened first (`openMaster`, as `openCluster` opens it) and closed with the proxy (`closeMaster`); the proxy of the agent is not started. That ssh gets the stop signal, so a stop ends it at once. With `again`, at a reconnect, it also gets `batch`, so it cannot ask a question, as the tunnel of a target at a reconnect. Before anything is started, a kubeconfig file that does not exist is refused with `its kubeconfig file is not found`, without its path, which a port forward never shows. With `ownTunnel`, a `tunnel.localPort` that is in use already, such as by the same cluster in a `start` or in another `ksproxy portforward`, is refused before ssh runs with `port PORT of its tunnel is already in use`: the words of ssh would name the address. A bind tells first (`portHeld` of `src/kinds/kubernetes/cluster.js`), so the tunnel that holds the port gets no connection; only when the bind works is a connection tried (`portListening`). With `password`, `{ askpass, lookup, name }` from `clusterForwards`, and a tunnel with `passwordEnv`, the value is looked up only after the port check, and the ssh of the tunnel logs in through one login of the helper of the run. `socketAnswers` tells whether something answers on the socket file; `alive` whether the process has not exited; `waitForExit` waits for its exit up to a limit; `signalGroup` signals its group, or the process alone when that fails.
 
 ```mermaid
 flowchart TD
-    A["openForwardProxy of the cluster, name, kubeconfig and tunnel, its places, and ownTunnel and version"] --> K{"the kubeconfig file exists?"}
+    A["openForwardProxy of the cluster, name, kubeconfig and tunnel, its places, and ownTunnel, version, again and password"] --> K{"the kubeconfig file exists?"}
     K -->|"no"| R0
     K -->|"yes"| T{"ownTunnel, and the cluster has an ssh tunnel?"}
     T -->|"no"| B
-    T -->|"yes"| T2["ownTunnel: tunnel.localPort held, by portHeld, or answering, by portListening? Else openMaster of the ssh tunnel of the cluster first,<br/>with the signal, and batch when again, kept in handle.tunnel"]
+    T -->|"yes"| T2["ownTunnel: tunnel.localPort held, by portHeld, or answering, by portListening? Else openMaster of the ssh tunnel of the cluster first,<br/>with the signal, and batch when again, kept in handle.tunnel; with password and tunnel.passwordEnv through lookedUpLogin of src/kinds/ssh/password-login.js:<br/>the memory, the value looked up now, the login as askpass, never batch, with again as reconnect; at a reconnect with an identityFile and no value found, the key alone with batch, and keyAloneText of its error.<br/>Its from, gaveSecret and unusedSecrets go with the result, ok or not"]
     T2 -->|"it failed"| R0["closeForwardProxy; FAIL: its kubeconfig file is not found, port PORT of its tunnel is already in use, or ssh tunnel: the error"]
     T2 -->|"opened"| B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs and version;<br/>write the pid file at once, then again with the start time of ps"]
     B --> C{"socketAnswers within startMs, 10 s, while the process lives?"}
@@ -6259,25 +6305,37 @@ flowchart TD
     C -->|"no"| R2["the forwards of NAME: the problem, or its cluster NAME is not open; nothing is kept"]
     C -->|"yes"| D{"an open of it ran already?"}
     D -->|"yes"| R3["the result of that open, until openAgain"]
-    D -->|"no"| E["openForwardProxy with the places of the cluster, ownTunnel for doctor or an own cluster, version for an own cluster,<br/>again for a reconnect, and a signal that closeAll, the stop of the run or the signal of a reconnect aborts"]
-    E --> F{"failed, or a problem in the first answer?"}
+    D -->|"no"| E["openForwardProxy with the places of the cluster, ownTunnel for doctor or an own cluster, version for an own cluster,<br/>again for a reconnect, and a signal that closeAll, the stop of the run or the signal of a reconnect aborts;<br/>and passwordOf: for a tunnel that the proxy opens itself with passwordEnv, while passwords gives the helper and an access is there:<br/>password, the helper, the name the tunnel of NAME, and the lookup of the access, passwords at the begin, the again of a reconnect"]
+    E --> PW{"gaveSecret?"}
+    PW -->|"yes"| PW2["say of the access: wayOutOf of the name and where its value came from"]
+    PW -->|"no"| PW3{"the begin, a password, ok, no problem and not unusedSecrets?"}
+    PW3 -->|"yes"| PW4["await passwords.remember of the name"]
+    PW3 -->|"no"| F
+    PW2 --> F
+    PW4 --> F{"failed, or a problem in the first answer?"}
     F -->|"yes"| R4["the forwards of NAME: the reason; a proxy with a problem is closed"]
     F -->|"no"| NS["askNamespaces: each other namespace of the places once, forwardHealth of its first place with the signal of the open,<br/>each problem kept for that namespace; a stop ends the ask under way, no other is asked, and the new proxy is closed"]
     NS --> OK["ok, with the version of an own cluster: connect gives a pod stream for the place of the route;<br/>forRoute: the open of a route whose namespace has a problem gives the forwards of NAME: the reason"]
-    G["openAgain"] --> G2{"cluster of the name: no problem, and open?"}
-    G2 -->|"no"| R2
+```
+
+This diagram shows `openAgain`, `closeCluster` and `check` of `clusterForwards`.
+
+```mermaid
+flowchart TD
+    G["openAgain of a name, the signal, the route and again, the lookup and say of the reconnect"] --> G2{"cluster of the name: no problem, and open?"}
+    G2 -->|"no"| R2["the forwards of NAME: the problem, or its cluster NAME is not open; nothing is kept"]
     G2 -->|"yes"| H{"a proxy that forwardHealth finds well, asked with the signal of the reconnect?"}
-    H -->|"yes"| NS
+    H -->|"yes"| NS["askNamespaces again, as for open, and ok"]
     H -->|"no"| I["ended: the proxy is closed, its streams with it"] --> I2{"closeAll was called, or the signal aborted?"}
-    I2 -->|"yes"| R1
+    I2 -->|"yes"| R1["the forwards are closed"]
     I2 -->|"no"| I3{"cluster of the name with again: a problem, as the ports read again now give it?"}
     I3 -->|"yes"| R5["the forwards of NAME: the problem, kept for open too, until the next openAgain"]
-    I3 -->|"no"| E
+    I3 -->|"no"| E2["the open of the diagram above, as a reconnect, with again as its access: no again, no password, and the tunnel opens with batch"]
     J["closeCluster, at a reconnect of the cluster"] --> K["ended; open gives its cluster NAME is down until openAgain"]
     L["check"] --> M["forwardHealth, or the answer of the same round less than ASK_REUSE_MS old;<br/>the answer is kept unless an open came meanwhile, by the round"]
 ```
 
-The `connector` of a route compares the address of the target with `expect`, as the one of `sharedMasters` does, and each connect throws `clusterDown` while the proxy is not open and well. `asked` is the health answer that `check` keeps and `answers` only gives. One answer, or a question still waiting, serves every `check` and `answers` of the same proxy for `ASK_REUSE_MS` (2 seconds) while its round stays the same, so a health round sends one GET for each cluster, not one for each target and port through it; `now` is the clock of that reuse, which a test gives. `stopOf` joins the signal of `closeAll`, the stop of the run and the signal of a reconnect: `opened` and `openAgain` give it to the open, to the health question and to each ask of `askNamespaces`, which asks no other namespace once it is aborted, so Ctrl-C never waits for the asks of a slow cluster. `entryOf`, `reach`, `opened`, `ended` and `begin` are its inner steps: the entry of a cluster, the result without one, the open, the close of its proxy, and the open kept as opening while it runs. `open` and `openAgain` get the route that asks, which `routeMasters` passes on: `forRoute` gives that route the problem of its namespace, as `askNamespaces` found it at the last open or reconnect, and without a route the result of the proxy alone. A health round asks only the first place, not each namespace. `closeAll` aborts a start under way (`stop`, with `signal`, the stop of the run, which `start` gives), closes every proxy and opens nothing more; `routeMasters` closes the forwards before the ssh connections, on which a cluster may depend, and `closeForwards` closes only the forwards, which `start` calls at its end before it closes its targets, so that no stream outlives its cluster. `forwardsAgain` gives what a reconnect of a cluster says when the forwards did not open again: the reason as a WARN, and the earlier line kept.
+The `connector` of a route compares the address of the target with `expect`, as the one of `sharedMasters` does, and each connect throws `clusterDown` while the proxy is not open and well. `asked` is the health answer that `check` keeps and `answers` only gives. One answer, or a question still waiting, serves every `check` and `answers` of the same proxy for `ASK_REUSE_MS` (2 seconds) while its round stays the same, so a health round sends one GET for each cluster, not one for each target and port through it; `now` is the clock of that reuse, which a test gives. `stopOf` joins the signal of `closeAll`, the stop of the run and the signal of a reconnect: `opened` and `openAgain` give it to the open, to the health question and to each ask of `askNamespaces`, which asks no other namespace once it is aborted, so Ctrl-C never waits for the asks of a slow cluster. `passwords`, which `start`, `doctor` and `ksproxy portforward` give, is the saved password of a tunnel that a proxy opens itself: `askpass` (the helper of the run, or null), `lookup`, `remember` (only `start` keeps a typed value) and `say`; a reconnect gives its own lookup and say in `again`. Without them, or without the helper, the tunnel opens as before. `entryOf`, `reach`, `opened`, `passwordOf`, `ended` and `begin` are its inner steps: the entry of a cluster, the result without one, the open, the close of its proxy, and the open kept as opening while it runs. `open` and `openAgain` get the route that asks, which `routeMasters` passes on, with the label of `open` and the `again` of `openAgain` for `sharedMasters` and `clusterForwards`, and nothing more when the caller gives none: `forRoute` gives that route the problem of its namespace, as `askNamespaces` found it at the last open or reconnect, and without a route the result of the proxy alone. A health round asks only the first place, not each namespace. `closeAll` aborts a start under way (`stop`, with `signal`, the stop of the run, which `start` gives), closes every proxy and opens nothing more; `routeMasters` closes the forwards before the ssh connections, on which a cluster may depend, and `closeForwards` closes only the forwards, which `start` calls at its end before it closes its targets, so that no stream outlives its cluster. `forwardsAgain` gives what a reconnect of a cluster says when the forwards did not open again: the reason as a WARN, and the earlier line kept.
 
 ## src/kinds/local/folder.js
 
@@ -8523,7 +8581,7 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/portforward.js
 
-The `portforwards` section of an inventory (`SECTION_KEY`). It stands at the top level of a file, beside `targets` or the kinds, in both forms, and holds one list for each kind that a port forward goes through: `FORWARD_KINDS`, `ssh` and then `kubernetes`, the order of `KINDS` and the order of the checks. Each entry is one way to one service, its `to`. It goes either through an existing target of its kind in the same file, `"target": "NAME"`, or through a new server or a new cluster, written with the connection fields of a target of that kind: `CONNECTION_KEYS`, which are `SSH_CONNECTION_KEYS` of `src/kinds/ssh/index.js` (`host`, `identityFile`, `options`, `jumps`) and `KUBE_CONNECTION_KEYS` of `src/kinds/kubernetes/index.js` (`kubeconfig`, `tunnel`). The same function of the kind checks them in a target and in an entry (`sshConnection`, `kubeConnection`), so each field has the same check and the same message in both. `OWN_KEYS` are the fields of an entry of either kind: `name`, `to`, `localPort`, `description` and `target`. `AGENT_KEYS` are the fields of a target that are for the agent (`allow`, `block`, `review`, `init`, `manifestRoots`, `proxyPort`, `fileRoots`, `maxOutputKiB`): an entry with one is refused with the text of `agentText`, never as an unknown key. `A_KIND` is the kind with its article and `WAYS` the two ways of a kind, for the texts.
+The `portforwards` section of an inventory (`SECTION_KEY`). It stands at the top level of a file, beside `targets` or the kinds, in both forms, and holds one list for each kind that a port forward goes through: `FORWARD_KINDS`, `ssh` and then `kubernetes`, the order of `KINDS` and the order of the checks. Each entry is one way to one service, its `to`. It goes either through an existing target of its kind in the same file, `"target": "NAME"`, or through a new server or a new cluster, written with the connection fields of a target of that kind: `CONNECTION_KEYS`, which are `SSH_CONNECTION_KEYS` of `src/kinds/ssh/index.js` (`host`, `identityFile`, `options`, `jumps`, `passwordEnv`) and `KUBE_CONNECTION_KEYS` of `src/kinds/kubernetes/index.js` (`kubeconfig`, `tunnel`). The same function of the kind checks them in a target and in an entry (`sshConnection`, `kubeConnection`), so each field has the same check and the same message in both. `OWN_KEYS` are the fields of an entry of either kind: `name`, `to`, `localPort`, `description` and `target`. `AGENT_KEYS` are the fields of a target that are for the agent (`allow`, `block`, `review`, `init`, `manifestRoots`, `proxyPort`, `fileRoots`, `maxOutputKiB`): an entry with one is refused with the text of `agentText`, never as an unknown key. `A_KIND` is the kind with its article and `WAYS` the two ways of a kind, for the texts.
 
 A target names an entry with its field `portforward`. `FORWARD_KEY` is that word; it is also the flag `--portforward` of `start` and the prefix of the key of the route of an entry, `portforward:NAME`. `validateInventory` of `src/inventory.js` checks the section before the kinds, so that a target can name an entry, settles the routes of the entries once the ssh and kubernetes targets are checked, and keeps everything beside the inventory, as it keeps the routes: no spread, JSON or listing of the inventory holds an entry, and no agent gets one. The route of an entry through a cluster has the host `clusterHost` of the cluster, `CLUSTER_HOST` and its name (`kubernetes:NAME`), which no ssh host can be, as `HOST_RE` has no colon; it has no jumps, and it holds the place of the entry. `src/kinds/kubernetes/routes.js` takes it from there.
 
@@ -8611,11 +8669,11 @@ The real texts put the names in double quotes, as in `portforwards.ssh "cache-ro
 ```mermaid
 flowchart TD
     R1["settleForwards of the section, the validated ssh and kubernetes targets, and seen of the same-server rule"] --> R2{"next entry, in the order of the section: its kind?"}
-    R2 -->|"ssh"| R3["sshRoute of its new server, or of its ssh target, whose jumps are known now:<br/>host, the jumps or an empty list, identityFile and options when given"]
+    R2 -->|"ssh"| R3["sshRoute of its new server, or of its ssh target, whose jumps are known now:<br/>host, the jumps or an empty list, identityFile, options and passwordEnv when given"]
     R3 --> R4{"through a target: checkSshTo of to again, with the jumps of the target?"}
     R4 -->|"refused"| E1["ERROR: WHERE: to: an IPv6 service address cannot be used with jumps"]
     R4 -->|"OK, or a new server"| R5{"checkSharedRoute of the route, see below?"}
-    R5 -->|"refused"| E2["ERROR: FORWARD_SHARED: for a new server WHERE: every port forward and every tunnel through one first server must give the same identityFile and options, or none;<br/>through a target WHERE: target: the ssh target NAME gives other identityFile or options than another port forward or tunnel through its first server"]
+    R5 -->|"refused"| E2["ERROR: FORWARD_SHARED: for a new server WHERE: every port forward and every tunnel through one first server must give the same identityFile, options and passwordEnv, or none;<br/>through a target WHERE: target: the ssh target NAME gives other identityFile, options or passwordEnv than another port forward or tunnel through its first server"]
     R5 -->|"OK"| R6["no cluster"]
     R2 -->|"kubernetes"| R7{"through a target?"}
     R7 -->|"yes"| R8["the cluster is the kubernetes target of that name"]
@@ -8630,11 +8688,11 @@ flowchart TD
 
 ### checkSharedRoute
 
-The same-server rule of the routes through ssh. Every route to one first server shares one connection (`sharedMasters` of `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded) and the same `options` (the same settings in the same order), or leave both out as the first did. `seen` is one map for the whole file: the routes of the port forwards meet the rule first, in `settleForwards`, then the `tunnel` of each target. `said` makes the refusal of where: `FORWARD_SHARED` for a port forward, which does not name the host, as only its own entry or its target holds it, and `TUNNEL_SHARED` of `src/inventory.js` for the tunnel of a target. An ssh target and the tunnel of a cluster have a connection of their own and are not counted here, and a target that uses a port forward is not counted again: its route is that of the entry.
+The same-server rule of the routes through ssh. Every route to one first server shares one connection (`sharedMasters` of `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded), the same `options` (the same settings in the same order) and the same `passwordEnv`, or leave them out as the first did. `seen` is one map for the whole file: the routes of the port forwards meet the rule first, in `settleForwards`, then the `tunnel` of each target. `said` makes the refusal of where: `FORWARD_SHARED` for a port forward, which does not name the host, as only its own entry or its target holds it, and `TUNNEL_SHARED` of `src/inventory.js` for the tunnel of a target. An ssh target and the tunnel of a cluster have a connection of their own and are not counted here, and a target that uses a port forward is not counted again: its route is that of the entry.
 
 ```mermaid
 flowchart TD
-    S1["checkSharedRoute of a route, where, seen and said"] --> S2["its fields: the identityFile or none, and the options or an empty list"]
+    S1["checkSharedRoute of a route, where, seen and said"] --> S2["its fields: the identityFile or none, the options or an empty list, and the passwordEnv or none"]
     S2 --> S3{"the host is in seen?"}
     S3 -->|"no"| S4["OK: its fields are kept in seen for the host"]
     S3 -->|"yes"| S5{"the same fields as those kept?"}
@@ -8797,14 +8855,14 @@ The text of a cluster is `its cluster k8s-dev is down: run ksproxy reconnect k8s
 
 ```mermaid
 flowchart TD
-    R1["reconnect of NAME and signal"] --> R2{"busy already?"}
+    R1["reconnect of NAME, signal and access, the lookup, say and name of a reconnect for a route with passwordEnv"] --> R2{"busy already?"}
     R2 -->|"yes"| R3["the error NAME is being connected again already, end 1"]
     R2 -->|"no"| R4["again: fwd NAME REOPEN, then closeOne: the port is closed, its connections with it"]
     R4 --> R5{"a stop was asked?"}
     R5 -->|"yes"| R6["SKIPPED stopped"]
     R5 -->|"no"| R5a{"taken of its localPort, with again, awaited, gives a text? A stop that came meanwhile gives SKIPPED stopped"}
     R5a -->|"yes"| R5b["said: SKIPPED with that text, the route is not opened again"]
-    R5a -->|"no"| R7["masters.openAgain of the route, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
+    R5a -->|"no"| R7["masters.openAgain of the route, with the signal and access, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
     R7 --> R8["for the command: the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
     R5b --> R8
     X1["closeAll"] --> X2["shut is set, then closeOne of every port"]
@@ -9049,20 +9107,22 @@ flowchart TD
 
 ### projectRun
 
-`projectRun` opens nothing yet. It makes the run of one project: its temporary state folder, its routes, its masters and its ports. Each cluster is open for the port forwards only, as a kubernetes target that `start` did not pick: its proxy opens its ssh tunnel itself and checks the version. A port that another project names, and one that is in use already (`portBusy` of `src/owner-ports.js`), such as the same port in a running `start` of the project, is `SKIPPED` before its route opens. That check makes no connection to a port that a bind finds held, so a running `start` is not reached. `selectionOf` is a selection of `start` with these ports alone. The access log of the project gets one entry when a port first opens and one for each such port when the run closes; a log that cannot be written stops nothing.
+`projectRun` opens nothing yet. It makes the run of one project: its temporary state folder, its routes, its masters and its ports. Each cluster is open for the port forwards only, as a kubernetes target that `start` did not pick: its proxy opens its ssh tunnel itself and checks the version. A port that another project names, and one that is in use already (`portBusy` of `src/owner-ports.js`), such as the same port in a running `start` of the project, is `SKIPPED` before its route opens. That check makes no connection to a port that a bind finds held, so a running `start` is not reached. `selectionOf` is a selection of `start` with these ports alone. A route, or the tunnel of a cluster, with `passwordEnv` logs in with the saved password as in `start`: the value comes from the variable, the command of the inventory or the store, never from a question, since this command asks for no other secret; every other question of ssh (a host key) goes through the helper of the project (`openHelper`, made once the run is made) to the terminal of the command. Nothing is remembered, and the way out of a refused value is a line of the project. The access log of the project gets one entry when a port first opens and one for each such port when the run closes; a log that cannot be written stops nothing.
 
 ```mermaid
 flowchart TD
-    R1["projectRun of the project, its inventory and its ports"] --> R2["ports: usedPorts of the other inventory files and live sessions, read once;<br/>bare: the environment without everyCredential of every valid inventory file"]
+    R1["projectRun of the project, its inventory and its ports, with the pid, the stop signal, show, the terminal, the store and say"] --> R2["ports: usedPorts of the other inventory files and live sessions, read once;<br/>bare: the environment without everyCredential of every valid inventory file"]
     R2 --> R3["makeDoctorFolder of the root environment, the pid and FORWARDS_FOLDER: f- and six random characters, with owner.json"]
     R3 --> R4["openEnv: bare with STATE_FOLDER set to the folder; its socket folder and its session folder, mode 0700"]
     R4 --> R5["routesOf of the inventory and selectionOf of the ports"]
-    R5 --> R6["routeMasters of sharedMasters of openEnv and clusterForwards, the stop signal:<br/>each cluster open and own, its problem portTaken of its tunnel.localPort"]
+    R5 --> R5a["sources: secretSources of the credential variables of the inventory as held, its secrets commands with bare, the store and the terminal, ask false;<br/>passwords: askpass of the helper, or null, the lookup of the sources, a remember that does nothing, say, and stopped of the stop signal"]
+    R5a --> R6["routeMasters of sharedMasters of openEnv and passwords, and clusterForwards, the stop signal and passwords:<br/>each cluster open and own, its problem portTaken of its tunnel.localPort"]
+    R6 --> R6a["openHelper, later: the helper is openAskpass, or the one of a test, of openEnv, its session folder, the terminal, selectionOf the ports, the routes and clustersOf them"]
     R6 --> R7["ownerPorts of the ports, with masters, lifecycle, a record that does nothing, opening, signal, taken, moved and gone"]
     R7 --> R8["taken of a port: portTaken of the ports read, else portInUse when portBusy finds it in use, else null"]
     R7 --> R9["moved: movedWarning of the inventory and the route, for every kubernetes target of the file;<br/>gone: PORT_GONE"]
     R7 --> R10["lifecycle: the first target_up of a port appends PORT_OPEN_EVENT to the access log of the project;<br/>every line but target_opening is shown"]
-    C1["close of the run: once, the same promise when asked again"] --> C2["closeAll of the ports, then closeAll of the masters"]
+    C1["close of the run: once, the same promise when asked again"] --> C2["closeAll of the ports, then closeAll of the masters, then close of the helper when there is one, then clear of the sources"]
     C2 --> C3["PORT_CLOSE_EVENT for each port that opened"]
     C3 --> C4["rmSync of the folder, recursive and forced"]
 ```
@@ -9081,9 +9141,10 @@ flowchart TD
     M6 -->|"no port, or cancelled"| M9["ERROR: the label and NONE_HERE without a port for yourself, else nothing selected, 1"]
     M6 -->|"ports"| M10{"any project with ports, once all are asked?"}
     M10 -->|"no"| M11["ERROR: NOTHING_ANYWHERE, 1"]
-    M10 -->|"yes"| M12["handlers: SIGINT, SIGTERM, SIGHUP, an error of stdout or stderr, and onFatal ask the stop with a reason"]
+    M10 -->|"yes"| M12["handlers: SIGINT, SIGTERM, SIGHUP, an error of stdout or stderr, and onFatal ask the stop with a reason;<br/>the stop also stops the terminal once it is made, so a question in it, a passphrase or a question of ssh, ends"]
     M12 --> M13["reapDoctorFolders of env without everyCredential, and the pid: what a killed run left, each line printed"]
-    M13 --> M14["the table, then projectRun and checkRouteSockets of each project: an error is the label and its text, 1"]
+    M13 --> M13a["the terminal: host.terminal, else makeTerminal on stdin and stderr; the store: host.vault, else vaultAccess of env without every credential, read only"]
+    M13a --> M14["the table, then projectRun and checkRouteSockets of each project: an error is the label and its text, 1;<br/>then openHelper of each: an error is the label and the ssh helper could not start: its text, 1"]
     M14 --> M15["the header, then openAll of each project in turn, until a stop is asked"]
     M15 --> M16{"a stop was asked?"}
     M16 -->|"no"| M17["finish of the table for every project at once; no port open: NOTHING_OPENED, 1"]
@@ -10136,6 +10197,44 @@ flowchart TD
     E4 -->|"no"| E6["ssh exited with code N"]
 ```
 
+## src/kinds/ssh/password-login.js
+
+A login with a saved password (`passwordEnv`) for each ssh that ksproxy opens with one: an ssh target, the shared connection to the first server of a service tunnel or of a port forward, and the tunnel of a cluster. It is apart from `src/start.js` so that the tunnels and the clusters can use it; it imports only `src/kinds/ssh/login-texts.js`. A way is what a login goes to: its name for the lines and the questions (a target, `the tunnel of NAME`, `portforward NAME`), never the host, and the host, the options and the name of the secret, by which `loginMemory` of `src/start.js` knows a server. `wayOutOf` is the line of the way out of a value that a server refused, by where it came from; `keyAloneText` is the error of an open that tried the key alone at a reconnect, as the value was not found, as the ssh and kubernetes kinds and the tunnels say it; `refusedByServer` says whether the text of a failed login is one that the server may have given for the value (the second password question, or an ssh that ended after it got it); `notNeeded` is the text of a value that ssh never asked for.
+
+```mermaid
+flowchart TD
+    P1["savedPasswordLogin of askpass, the way, the value, reconnect and the signal, and open"] --> P2["askpass.login of the name of the way, the name and the value of the secret,<br/>other: askpass.other, or null at a reconnect"]
+    P2 --> P3{"it throws, a helper that is closed or a value that ssh cannot take?"}
+    P3 -->|"yes"| P4["FAIL: its message, nothing runs"]
+    P3 -->|"no"| P5["await open of that login: what openMaster gives, with password asked and given"]
+    P5 --> P6{"given and ok?"}
+    P6 -->|"yes"| P7["memory.worked of the way"]
+    P6 -->|"no"| P8{"given, failed, not at a stop of the signal, and refusedByServer of its error?"}
+    P7 --> P10
+    P8 -->|"yes"| P9["memory.failed of the way, give the result with gaveSecret, the name"]
+    P8 -->|"no"| P10{"ok, and never asked?"}
+    P10 -->|"yes"| P11["give the result with unusedSecrets: the name"]
+    P10 -->|"no"| P12["give the result"]
+```
+
+```mermaid
+flowchart TD
+    L1["lookedUpLogin of askpass, the way, lookup, reconnect, the signal and stopped, and open"] --> L2{"memory.problem of the way, with reconnect?"}
+    L2 -->|"a text"| L3["FAIL: that text, nothing is looked up"]
+    L2 -->|"null"| L4["await lookup of the name"]
+    L4 --> L5{"an error?"}
+    L5 -->|"yes"| L5a{"withoutValue given, a reconnect of a connection with an identityFile?"}
+    L5a -->|"yes"| L5b["withoutValue of that error: the open with the key alone, batch, no helper"]
+    L5a -->|"no"| L6["FAIL: that error"]
+    L5 -->|"no"| L7{"the signal fired, or stopped?"}
+    L7 -->|"yes"| L8["FAIL: stopped"]
+    L7 -->|"no"| L9["savedPasswordLogin with that value, and the result gets from, where the value came from"]
+    R1["refusedByServer of the error and the name"] --> R2["true for refusedText of the name, or for ssh exited with code N after it got NAME, if the server refused it, replace it"]
+    N1["notNeeded of the name"] --> N2["NAME was not needed: ssh logged in without it"]
+    K1["keyAloneText of an error and the error of the lookup"] --> K2["ERROR, then ; the key alone was tried: and the error of the lookup"]
+    W1["wayOutOf of the name and where the value came from"] --> W2["see the section of src/start.js"]
+```
+
 ## src/ssh-askpass.js
 
 The ssh password helper, run by the program file of `src/kinds/ssh/askpass.js` with `--disable-sigusr1`. `main` takes the arguments: none is the trial (exit 0 at once); else the pid of the asking ssh and the question, and the variables `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`. `askOnce` sends `{ token, pid, prompt }` as one line, or `{ token, pid, long: true }` when the line would pass `MAX_ASK_LINE_BYTES` (4096), and reads one answer line of at most `MAX_REPLY_BYTES` (8192), checked by `answerOf`, within `ASK_TIME_LIMIT_MS` (120000, the run of the ssh that asks). `fitsOneLine` is the rule for any answer: a text of at most `MAX_ANSWER_BYTES` (1023) bytes without CR, LF and NUL. It runs `main` only when `startedAsProgram` says that Node runs this file itself; imported, it runs nothing. The file imports nothing of ksproxy.
@@ -10166,7 +10265,7 @@ This diagram shows the checks on the `tunnel` field of a service target. Every r
 flowchart TD
     T1["checkTunnel of value and where"] --> T2{"an object?"}
     T2 -->|"no"| E1["ERROR: tunnel: must be an object with host and optional jumps"]
-    T2 -->|"yes"| T3{"only the keys host, jumps, identityFile and options?"}
+    T2 -->|"yes"| T3{"only the keys host, jumps, identityFile, options and passwordEnv?"}
     T3 -->|"no"| E2["ERROR: tunnel: unknown key"]
     T3 -->|"yes"| T4{"host passes checkHost?"}
     T4 -->|"no"| E3["ERROR: tunnel.host: must match HOST_RE"]
@@ -10179,7 +10278,8 @@ flowchart TD
     T7 -->|"no"| T8{"tokenizeSshCommand and parseJump pass?"}
     T8 -->|"no"| E7["ERROR: tunnel.jumps N: their message"]
     T8 -->|"yes"| T10["checkIdentityFile at WHERE: tunnel.identityFile, then checkSshOptions at WHERE: tunnel.options, with their errors"]
-    T10 --> T9["OK: host, and jumps as a list, each with its words joined by single spaces, empty when none,<br/>and identityFile and options only when they are given"]
+    T10 --> T11["checkPasswordEnv of src/kinds/ssh/index.js at WHERE: tunnel.passwordEnv, with the checked options:<br/>the name of a variable, and no StrictHostKeyChecking but yes, true or ask, with their errors"]
+    T11 --> T9["OK: host, and jumps as a list, each with its words joined by single spaces, empty when none,<br/>and identityFile, options and passwordEnv only when they are given"]
 ```
 
 ### streamArgs, isolationArgs and checkTo
@@ -10338,16 +10438,16 @@ This diagram shows the shared connections of one start, or of one project's run 
 
 ```mermaid
 flowchart TD
-    M0["sharedMasters of env"] --> M1["socketFor of host"]
+    M0["sharedMasters of env and passwords, for the routes with passwordEnv"] --> M1["socketFor of host"]
     M1 --> M2["masterSocket: socketPath of tnl and the first 8 hex characters of the sha256 of the host, which throws when the path is too long for ssh"]
     M2 --> M3{"another host has that socket?"}
     M3 -->|"yes"| E1["ERROR: the shared connections to both hosts would use the same socket"]
     M3 -->|"no"| M4["the entry of that host, made once"]
-    O1["open of host, and identityFile and options, none by default"] --> O0{"closeAll was called?"}
+    O1["open of host, identityFile, options and passwordEnv, none by default, and label, by default portforward FORWARD for the route of one, else a tunnel"] --> O0{"closeAll was called?"}
     O0 -->|"yes"| O5["FAIL: ok false and the shared connections are closed, ssh does not run, for any host"]
     O0 -->|"no"| O2{"socketFor throws?"}
     O2 -->|"yes"| O3["FAIL: ok false and its message"]
-    O2 -->|"no"| O4["openMaster once, with the identityFile and options of this first call, the inventory gives every target behind one host the same,<br/>kept as opening: the same promise on every later call, or the one of a later masters.openAgain, ok is kept,<br/>the pid it gave, or null, is kept for closeAll and left out of the result: ok, or ok false and the error"]
+    O2 -->|"no"| O4["openMaster once, with the identityFile and options of this first call, the inventory gives every target behind one host the same,<br/>or with passwordEnv savedLogin with passwords and the label, see below,<br/>kept as opening: the same promise on every later call, or the one of a later masters.openAgain, ok is kept,<br/>the pid it gave, or null, is kept for closeAll and left out of the result, so is the password of openMaster: ok, or ok false and the error"]
     N1["connector of host, jumps, expect, forward and to"] --> N2["the entry of the host, which throws for a path too long or a socket of another host, then streamArgs now, which may throw,<br/>then, with expect given, THROWS its address is not the one of portforward FORWARD when to is not expect in any letter case"]
     N2 --> N3["connect"]
     N3 --> N4{"the connection is open, and closeAll was not called, for any host?"}
@@ -10386,7 +10486,7 @@ This diagram shows the open of a first server for a reconnect of one target behi
 
 ```mermaid
 flowchart TD
-    R1["masters.openAgain of host, setting and signal, the stop signal of the reconnect's open"] --> R2{"closeAll was called?"}
+    R1["masters.openAgain of host, setting, signal, the stop signal of the reconnect's open, and again, its lookup, say and name"] --> R2{"closeAll was called?"}
     R2 -->|"yes"| R3["FAIL: ok false and the shared connections are closed, ssh does not run"]
     R2 -->|"no"| R4{"socketFor throws?"}
     R4 -->|"yes"| R5["FAIL: ok false and its message"]
@@ -10403,7 +10503,28 @@ flowchart TD
     R9 -->|"no, it failed or never ran"| R15
     R14 --> R15{"closeAll was called, or signal fired, by now?"}
     R15 -->|"yes"| R3b
-    R15 -->|"no"| R16["openMaster with the identityFile and options of setting, signal and batch, so a stop ends its ssh at once and it cannot ask: ok, opened and the pid kept, the round of the host goes up.<br/>OK, or FAIL with its error, kept, so connect throws until a later masters.openAgain works"]
+    R15 -->|"no"| R16["openMaster with the identityFile and options of setting, signal and batch, so a stop ends its ssh at once and it cannot ask,<br/>or with passwordEnv savedLogin with again as its access, as a reconnect, see below: ok, opened and the pid kept, the round of the host goes up.<br/>OK, or FAIL with its error, kept, so connect throws until a later masters.openAgain works"]
+```
+
+#### savedLogin and notLookedUp
+
+This diagram shows the open of a first server whose route has `passwordEnv` (`savedLogin`, private): the value is looked up only now, for a new connection, and goes to one login of the helper of the run. `notLookedUp` is the failure of such a route without the helper or a lookup: `NAME was not looked up for this connection`, and no ssh runs. At the begin the access is `passwords`, at a reconnect the `again` of `masters.openAgain`; a reconnect is told by the signal that the open has then.
+
+```mermaid
+flowchart TD
+    S1["savedLogin of the entry, setting, again, access and label"] --> S2{"access given, and passwords gives the helper of the run?"}
+    S2 -->|"no"| S3["FAIL: notLookedUp of the name, nothing runs"]
+    S2 -->|"yes"| S4["lookedUpLogin of src/kinds/ssh/password-login.js: the way is the label, the host, the options and the name;<br/>the lookup of access, about the label; reconnect from openAgain; stopped once closeAll was called or, at the begin, passwords.stopped;<br/>at a reconnect of a route with an identityFile, withoutValue: openMaster with again, the key alone and batch, and keyAloneText of its error when it fails"]
+    S4 --> S5["the open of that login: openMaster with the identityFile and options, the signal of again and the login as askpass, never batch"]
+    S5 --> S6{"the result?"}
+    S6 -->|"gaveSecret"| S7["access.say of wayOutOf of the name and where its value came from, and the label"]
+    S6 -->|"unusedSecrets"| S8["access.say of LABEL: NAME was not needed: ssh logged in without it, and the label"]
+    S6 -->|"ok, at the begin"| S9["await passwords.remember of the name: start keeps a typed value, doctor and ksproxy portforward nothing"]
+    S6 -->|"another failure, or ok at a reconnect"| S10["nothing more"]
+    S7 --> S11["give the result"]
+    S8 --> S11
+    S9 --> S11
+    S10 --> S11
 ```
 
 #### check, answers and closeAll
@@ -10723,11 +10844,11 @@ The reviewer keys are looked up through the same sources, so the keys reach only
 
 ### The saved ssh password: openAskpass, loginMemory, sshTooOld and wayOutOf
 
-`openAskpass` is the helper of the saved ssh passwords of one project, for `start` and for `ksproxy doctor` (in the folders of its own run). It gives null when no chosen ssh target has `passwordEnv`: no `ssh -V`, no socket, no program file. Else it runs `sshTooOld` once, makes the server of `src/kinds/ssh/askpass.js` (one per project, its socket `ask-sock` in the socket folder and the program file in the session folder), and gives `{ askpass, close }`; `askpass` is `{ login, other, memory }`, which every `open` of the run gets as `ctx.askpass`: `login` makes the login of one ssh, `other` is the question in the owner's terminal for every question that is not the password question, and `memory` is `loginMemory`. `start` closes it in `cleanup`, also one that is still being made when the stop comes (cleanup waits for it), `doctor` in the `finally` of its project. The value of a secret is never in any of these: only the server's login holds it, and gives it to the helper of the ssh that logs in.
+`openAskpass` is the helper of the saved ssh passwords of one project, for `start`, for `ksproxy doctor` (in the folders of its own run) and for `ksproxy portforward`. It gives null when no login of the run would use one (`passwordWanted`): no `ssh -V`, no socket, no program file. `passwordWanted` is true for a chosen ssh target with `passwordEnv`, a chosen kubernetes target whose tunnel has it, a route of the run with it (a service tunnel or a port forward through ssh), or the tunnel of a cluster that a route goes through (`clustersOf` gives those clusters, each once, as `forwardCluster` of `src/portforward.js` gives them). Else it runs `sshTooOld` once, makes the server of `src/kinds/ssh/askpass.js` (one per project, its socket `ask-sock` in the socket folder and the program file in the session folder), and gives `{ askpass, close }`; `askpass` is `{ login, other, memory }`, which every `open` of the run gets as `ctx.askpass`: `login` makes the login of one ssh, `other` is the question in the owner's terminal for every question that is not the password question, and `memory` is `loginMemory`. `start` closes it in `cleanup`, also one that is still being made when the stop comes (cleanup waits for it), `doctor` in the `finally` of its project. The value of a secret is never in any of these: only the server's login holds it, and gives it to the helper of the ssh that logs in.
 
 ```mermaid
 flowchart TD
-    A1["openAskpass of env, the session folder, the terminal and the selection"] --> A2{"a chosen ssh target has passwordEnv?"}
+    A1["openAskpass of env, the session folder, the terminal, the selection, the routes and the clusters"] --> A2{"passwordWanted: a chosen ssh target or tunnel of a kubernetes target, a route,<br/>or the tunnel of a cluster of the routes has passwordEnv?"}
     A2 -->|"no"| A3["gives null"]
     A2 -->|"yes"| A4["sshTooOld of env, once"]
     A4 --> A5["askpassServer of env and the session folder"]
@@ -10738,7 +10859,7 @@ flowchart TD
     S3 -->|"yes"| S5["true when it is below 8.4"]
 ```
 
-`loginMemory` keeps, for one run of a project, which servers a saved password must not be sent to again. A server is the name of the secret, the host, and the `User` and `Port` of `options`, in any letter case of the key. `problem` of a target gives the text of its SKIPPED line or null: a target without `passwordEnv` never has one; with an ssh older than 8.4 it is `passwordEnv needs OpenSSH 8.4 or later on this machine`; after a login to that server that failed after it got the value it is `not tried: an earlier login of TARGET failed after it got NAME`, the name of the first target whose login failed, never its host. `openTarget` asks it for an ssh target only: the other kinds that have a `passwordEnv` are never skipped by it. `worked` and `failed` are told by the `open` of the ssh kind; a server that worked is never marked by `failed`, since the value is right for it. At a reconnect (`problem` with `reconnect` true, from `openTarget`) only an ssh older than 8.4 is a problem: a reconnect looks the value up again and may try again, also a server that an earlier login refused.
+`loginMemory` keeps, for one run of a project, which servers a saved password must not be sent to again. Its logins are of ways (`src/kinds/ssh/password-login.js`): an ssh target, the route of a service tunnel or a port forward through ssh, and the tunnel of a cluster, all alike, so that one server is known as one for all of them. A server is the name of the secret, the host, and the `User` and `Port` of `options`, in any letter case of the key. `problem` of a target gives the text of its SKIPPED line or null: a target without `passwordEnv` never has one; with an ssh older than 8.4 it is `passwordEnv needs OpenSSH 8.4 or later on this machine`; after a login to that server that failed after it got the value it is `not tried: an earlier login of TARGET failed after it got NAME`, the name of the first target whose login failed, never its host. `openTarget` asks it for the way that `passwordWay` of the kind gives, the ssh target itself or the tunnel of a kubernetes target: a kind without `passwordWay` is never skipped by it. The first server of a route and the tunnel of a cluster of the port forwards ask it in `lookedUpLogin` of `src/kinds/ssh/password-login.js`. `worked` and `failed` are told by `savedPasswordLogin` of every one of those logins; a server that worked is never marked by `failed`, since the value is right for it. At a reconnect (`problem` with `reconnect` true, from `openTarget`) only an ssh older than 8.4 is a problem: a reconnect looks the value up again and may try again, also a server that an earlier login refused.
 
 ```mermaid
 flowchart TD
@@ -10755,7 +10876,7 @@ flowchart TD
     M12["worked of a target"] --> M13["its server is put in worked"]
 ```
 
-`wayOutOf` is the line that `openTarget` says before the SKIPPED line of an open that gave a secret to the server and failed: for a value that came from a variable `NAME came from the variable NAME: change it and start again`, from the command of the inventory `NAME came from its command in "secrets": change what the command gives and start again`, else (the store, a typed value) `to replace NAME, run: ksproxy secrets set NAME`. Never a value.
+`wayOutOf`, which this file gives on from `src/kinds/ssh/password-login.js`, where the tunnels use it too, is the line that `openTarget` says before the SKIPPED line of an open that gave a secret to the server and failed, and the one that a first server or the tunnel of a cluster says through `passwords`: for a value that came from a variable `NAME came from the variable NAME: change it and start again`, from the command of the inventory `NAME came from its command in "secrets": change what the command gives and start again`, else (the store, a typed value) `to replace NAME, run: ksproxy secrets set NAME`. Never a value.
 
 ```mermaid
 flowchart TD
@@ -10779,7 +10900,7 @@ flowchart TD
     A4 --> A6["sources: secretSources of held, the secrets of the inventory, bare for a command, the store, the terminal,<br/>ask true, label host.terminalLabel, such as the prefix of the project, a stop signal, say on stderr"]
     A5 --> A6
     A6 --> L1["login, the ctx.login of every open: the store, the terminal, label host.terminalLabel or empty, the project of the run, browser true,<br/>and openBrowser of an address: host.openBrowser of a test, else openBrowser of src/kinds/mcp/browser-login.js, with env bare"]
-    L1 --> L2["askpassRun: openAskpass of the run, only when a chosen ssh target has passwordEnv, before the first open, in the try of the run, see below.<br/>Its askpass goes into the context of every open as askpass, and cleanup closes it"]
+    L1 --> L2["askpassRun: openAskpass of the run, with its routes and clustersOf them, only when passwordWanted, before the first open, in the try of the run, see below.<br/>Its askpass goes into the context of every open as askpass, and to masters through passwords, and cleanup closes it"]
     L2 --> B1["each target, in order: openTarget with lookup of a name about the target name, diagram 2b, continued"]
     B1 --> B2{"opened, with UP or a WARN, and the kind has secrets?"}
     B2 -->|"yes"| B3["await remember of the env names of its secrets but those in unusedSecrets of the result: a typed one is written to the store once,<br/>then remembered NAME, or NAME was not remembered: REASON, on stderr, never in the audit log"]
@@ -10977,7 +11098,7 @@ flowchart TD
 
 ### The service tunnels: the routes and the first servers
 
-A service target with a route (`tunnel` in the inventory, kept beside the target by `src/inventory.js`), or a target whose kind has `tunnelRuns` and whose client runs on the last server of its route, is opened through a shared connection to its first server (`sharedMasters` of `src/kinds/engines/tunnel.js`). `start` makes one `sharedMasters` of its env without credentials once the selection is known. `doctor` makes one per project with the env of its temporary folder, which opens the first servers, and one more with the env without credentials (the state folder of `start`), only to check the socket paths that `start` will use: that one opens nothing. `routesOf` gives the route of each selected target that has one, by `KIND:NAME`, in the order `start` opens the targets (`tunnelRoute` of the inventory that `loadInventory` gave, never a copy). `checkRouteSockets` checks the socket of every first server after `prepareTargets` and before anything opens: a path over its limit, or two hosts on one socket, is printed and `start` gives 1 (`doctor`: FAIL sockets). `routeText` is what the OPENING entry of the log file adds: the first server and the number of jumps, or for the route of a port forward only its name, `through portforward NAME`. No line on the terminal names the first server: `tunnelGoneText` is the core's own DOWN text of a target with its own tunnel, which names only the target (its first part, `TUNNEL_NOT_ANSWERING`, is also the reason of such a route that failed), `forwardGoneText` that of a target whose route is that of a port forward, and `goneTextOf` picks the text of a route: that of its cluster (`goneText` of `routeMasters`), else one of those two. A route through a cluster goes the same way: `start` and `doctor` put `sharedMasters` and `clusterForwards` behind `routeMasters` of `src/kinds/kubernetes/routes.js`, which sends each call for a host of a cluster to the proxy of its forwards. Its first server is that proxy, and when its route fails with no reason of its own, the reason is the text of its cluster. The error of the route of a port forward is said through `routeSaid` of `src/portforward.js`, without a host, an address or a path. The tunnel parts of a target through a cluster also hold `moved`, the text of `movedWarning`. At a reconnect of a cluster, `masters.closeCluster` ends the proxy of its forwards before its own entry is closed, and, when there was one, `masters.openAgain` of its host opens it again once the cluster is open: each target through it comes back at its own health check.
+A service target with a route (`tunnel` in the inventory, kept beside the target by `src/inventory.js`), or a target whose kind has `tunnelRuns` and whose client runs on the last server of its route, is opened through a shared connection to its first server (`sharedMasters` of `src/kinds/engines/tunnel.js`). `start` makes one `sharedMasters` of its env without credentials once the selection is known. `doctor` makes one per project with the env of its temporary folder, which opens the first servers, and one more with the env without credentials (the state folder of `start`), only to check the socket paths that `start` will use: that one opens nothing. `routesOf` gives the route of each selected target that has one, by `KIND:NAME`, in the order `start` opens the targets (`tunnelRoute` of the inventory that `loadInventory` gave, never a copy). `checkRouteSockets` checks the socket of every first server after `prepareTargets` and before anything opens: a path over its limit, or two hosts on one socket, is printed and `start` gives 1 (`doctor`: FAIL sockets). `routeText` is what the OPENING entry of the log file adds: the first server and the number of jumps, or for the route of a port forward only its name, `through portforward NAME`. No line on the terminal names the first server: `tunnelGoneText` is the core's own DOWN text of a target with its own tunnel, which names only the target (its first part, `TUNNEL_NOT_ANSWERING`, is also the reason of such a route that failed), `forwardGoneText` that of a target whose route is that of a port forward, and `goneTextOf` picks the text of a route: that of its cluster (`goneText` of `routeMasters`), else one of those two. A route with `passwordEnv` opens through the helper of the run: `start`, `doctor` and `ksproxy portforward` give `sharedMasters` and `clusterForwards` their `passwords` (`askpass`, the helper or null; `lookup`, the sources of the run; `remember`, which only `start` makes do something; `say`, a line of the run, for the way out of a refused value; `stopped`), so that a first server looks its value up when it opens (`savedLogin` of `src/kinds/engines/tunnel.js`), asks the stop once more after that, and gives a missing value as the failure of that server: each target behind it is skipped with the reason. The label of the first route to a server (`firstServerLabel`) is what its question and its lines name. A route through a cluster goes the same way: `start` and `doctor` put `sharedMasters` and `clusterForwards` behind `routeMasters` of `src/kinds/kubernetes/routes.js`, which sends each call for a host of a cluster to the proxy of its forwards. Its first server is that proxy, and when its route fails with no reason of its own, the reason is the text of its cluster. The error of the route of a port forward is said through `routeSaid` of `src/portforward.js`, without a host, an address or a path. The tunnel parts of a target through a cluster also hold `moved`, the text of `movedWarning`. At a reconnect of a cluster, `masters.closeCluster` ends the proxy of its forwards before its own entry is closed, and, when there was one, `masters.openAgain` of its host opens it again once the cluster is open: each target through it comes back at its own health check.
 
 ```mermaid
 flowchart TD
@@ -10986,7 +11107,10 @@ flowchart TD
     F1["the loop of start or doctor reaches a target"] --> F2{"it has a route, and the first servers were not opened yet?"}
     F2 -->|"yes"| F3["openFirstServers of all the routes, masters and stopped"]
     F2 -->|"no"| F6["openTarget, with the tunnel parts route, masters and stepMs for a target with a route"]
-    F3 --> F4["for each distinct first server, in the order of the routes, but for a route through a cluster, routeAsks:<br/>a stop asked? then return,<br/>else masters.open with its first route, for the identityFile and options, awaited, one at a time"]
+    F3 --> F4["for each distinct first server, in the order of the routes, but for a route through a cluster, routeAsks:<br/>a stop asked? then return,<br/>else masters.open with its first route, for the identityFile, options and passwordEnv, and firstServerLabel of its key, awaited, one at a time"]
+    L1["firstServerLabel of a key KIND:NAME"] --> L2{"portforward:NAME?"}
+    L2 -->|"yes"| L3["portforward NAME"]
+    L2 -->|"no"| L4["the tunnel of NAME, never the host"]
     F4 --> F5{"a stop was asked?"}
     F5 -->|"yes"| F7["leave the loop: cleanup closes every shared connection after its open ended"]
     F5 -->|"no"| F6

@@ -8,7 +8,8 @@ import {
 } from '../../paths.js';
 import { processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
-import { portHeld, portListening } from './cluster.js';
+import { keyAloneText, lookedUpLogin } from '../ssh/password-login.js';
+import { portHeld, portListening, tunnelPortInUse } from './cluster.js';
 import { REASONS, apiGet } from '../engines/pod-stream.js';
 
 // The second kubectl proxy of a cluster: the one of its port forwards. It listens on a socket file in the private
@@ -208,13 +209,18 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
 // } and nothing left running. The pid file is written at once after the spawn, with the time of the spawn, and then with
 // the start time that ps gives, if it gives one. The ssh of an own tunnel gets signal too, so that a stop ends it at
 // once, and with again (a reconnect) it cannot ask a question, as openCluster opens the tunnel of a target then.
+// password, for an own tunnel with passwordEnv: { askpass, lookup, name }, the helper of the run, the lookup of the value
+// and what its questions name. The value is looked up only once the port of the tunnel is free, and its ssh logs in
+// through one login of the helper (lookedUpLogin; at a reconnect, again, it cannot ask any other question), never
+// batch. The result, ok or not, then also has the fields of that login: from, and gaveSecret or unusedSecrets.
 export async function openForwardProxy(cluster, places, {
-  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, version: checked = false, signal = NEVER, again = false,
+  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, version: checked = false, signal = NEVER, again = false, password,
 }, env = process.env) {
   const logName = `fwd-${cluster.name}.log`;
   const handle = {
     child: null, socket: null, pidFile: null, tunnel: null,
   };
+  let login = {};
   try {
     const socket = socketPath('kfw', cluster.name, env);
     const dir = socketDirOf(env);
@@ -226,17 +232,35 @@ export async function openForwardProxy(cluster, places, {
       // portforward: said as it is, before ssh runs, whose own words would name the address. A bind tells first, so
       // the tunnel that holds it gets no connection; a connection only when the bind works.
       const { localPort } = cluster.tunnel;
-      if (await portHeld(localPort) || await portListening(localPort)) throw new Error(`port ${localPort} of its tunnel is already in use`);
+      if (await portHeld(localPort) || await portListening(localPort)) throw new Error(tunnelPortInUse(localPort));
       const tunnelSocket = socketPath('tun', cluster.name, env);
-      const opened = await openMaster({
+      const open = (askpass) => openMaster({
         socket: tunnelSocket,
         host: cluster.tunnel.host,
         extra: ['-L', `127.0.0.1:${cluster.tunnel.localPort}:${cluster.tunnel.remote}`],
         identityFile: cluster.tunnel.identityFile,
         options: cluster.tunnel.options,
         signal,
-        batch: again,
+        ...(askpass === undefined ? { batch: again } : { askpass }),
       }, env);
+      const saved = password !== undefined && cluster.tunnel.passwordEnv !== undefined;
+      // At a reconnect a tunnel with an identityFile whose value is not found opens with the key alone, batch.
+      const keyAlone = async (missing) => {
+        const r = await open();
+        return r.ok ? r : { ...r, error: keyAloneText(r.error, missing) };
+      };
+      const opened = saved ? await lookedUpLogin({
+        askpass: password.askpass,
+        way: { ...cluster.tunnel, name: password.name },
+        lookup: password.lookup,
+        reconnect: again,
+        signal,
+        ...(again && cluster.tunnel.identityFile !== undefined ? { withoutValue: keyAlone } : {}),
+      }, open) : await open();
+      const { from, gaveSecret, unusedSecrets } = opened;
+      login = {
+        ...(from === undefined ? {} : { from }), ...(gaveSecret === undefined ? {} : { gaveSecret }), ...(unusedSecrets === undefined ? {} : { unusedSecrets }),
+      };
       if (!opened.ok) throw new Error(`ssh tunnel: ${opened.error}`);
       handle.tunnel = { host: cluster.tunnel.host, socket: tunnelSocket, pid: opened.pid };
     }
@@ -282,11 +306,11 @@ export async function openForwardProxy(cluster, places, {
       throw new Error(`the kubectl proxy of the forwards did not start${told}`);
     }
     return {
-      ok: true, handle, problem, version: found.version ?? null,
+      ok: true, handle, problem, version: found.version ?? null, ...login,
     };
   } catch (err) {
     await closeForwardProxy(handle, {}, env);
-    return { ok: false, error: err.message };
+    return { ok: false, error: err.message, ...login };
   }
 }
 

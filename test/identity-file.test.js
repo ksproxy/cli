@@ -353,7 +353,7 @@ test('checkTunnel of a service target accepts and keeps both fields, and only wh
 const redis = (name, tunnel) => ({
   name, host: 'cache.example.com', port: 6379, allow: ['GET *'], tunnel,
 });
-const sameServer = (where, host) => `${where}: tunnel: every target behind ${host} must give the same identityFile and options, or none (they share one connection)`;
+const sameServer = (where, host) => `${where}: tunnel: every target behind ${host} must give the same identityFile, options and passwordEnv, or none (they share one connection)`;
 
 test('the same-server rule of service tunnels: every target behind one first server gives the same fields, or none', () => {
   const load = (...entries) => validateInventory({ redis: entries });

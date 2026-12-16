@@ -12,6 +12,7 @@ import vault from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import { importOf, inBash } from './substitution.js';
 import { KINDS } from '../src/kinds/index.js';
+import { validateInventory } from '../src/inventory.js';
 import { main, takeProject } from '../src/cli.js';
 import { listenPath } from '../src/listen.js';
 import {
@@ -261,13 +262,14 @@ test('servedEnvs: each project with the env less every credential variable of ev
   const env = {
     PATH: '/bin', [VAULT_VAR]: 'a', [REVIEW_VAR]: 'b', OTHER: 'kept', [PROJECT_KEY]: 'old',
   };
-  const shop = { reviewers: {}, vault: [{ tokenEnv: VAULT_VAR }] };
-  const ops = { reviewers: { r1: { keyEnv: REVIEW_VAR } }, vault: [] };
-  for (const kind of KINDS) {
-    shop[kind.key] ??= [];
-    ops[kind.key] ??= [];
-  }
-  const served = servedEnvs(['shop', null, 'ops'], [shop, { reviewers: {}, ...Object.fromEntries(KINDS.map((k) => [k.key, []])) }, ops], env);
+  // Inventories that validateInventory gave, as loadProject gives them: credentialVariables reads their routes.
+  const shop = validateInventory({
+    vault: [{
+      name: 'v1', tokenEnv: VAULT_VAR, description: 'shop vault', allow: ['read *'],
+    }],
+  });
+  const ops = validateInventory({ reviewers: { r1: { baseUrl: 'https://review.ops.example/v1', model: 'test-model', keyEnv: REVIEW_VAR } } });
+  const served = servedEnvs(['shop', null, 'ops'], [shop, validateInventory({}), ops], env);
   assert.deepEqual([...served.keys()], ['shop', null, 'ops']);
   assert.deepEqual(served.get('shop'), { PATH: '/bin', OTHER: 'kept', [PROJECT_KEY]: 'shop' });
   assert.deepEqual(served.get(null), { PATH: '/bin', OTHER: 'kept' });

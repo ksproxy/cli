@@ -185,7 +185,8 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 //     down or skipped; has(name): whether name is a port of this run.
 //   check(): one health round: each open port asks its route (masters.check), and says DOWN or UP when that changed;
 //     an answer that a reconnect of the port overtook is passed over.
-//   reconnect(name, signal): closes the port, opens its route again (masters.openAgain) and then the port. Gives the
+//   reconnect(name, signal, access): closes the port, opens its route again (masters.openAgain, with access, the lookup
+//     of a reconnect for a route with passwordEnv: { lookup, say, name }) and then the port. Gives the
 //     messages for ksproxy reconnect: the result line (fwd NAME UP ... or SKIPPED reason) and the end, 0 when the
 //     port is open; while a reconnect of it runs already, an error and end 1.
 //   closeAll(): closes every port and opens none from then on.
@@ -313,8 +314,8 @@ export function ownerPorts(forwards, {
     if (port !== null) await port.close();
   };
 
-  // The result text of a reconnect of one port.
-  const again = async (one, signal) => {
+  // The result text of a reconnect of one port; access is what masters.openAgain gets for a route with passwordEnv.
+  const again = async (one, signal, access) => {
     line('target_reconnect', one.forward.name, 'the owner asked to connect this port again');
     one.round += 1;
     await closeOne(one);
@@ -325,16 +326,16 @@ export function ownerPorts(forwards, {
     const blocked = await taken(localPort, true);
     if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     if (blocked !== null) return said(one, blocked);
-    const first = await masters.openAgain(route.host, route, signal);
+    const first = await masters.openAgain(route.host, route, signal, access);
     return said(one, await openOne(one, first, () => signal.aborted));
   };
 
-  const reconnect = async (name, signal) => {
+  const reconnect = async (name, signal, access = undefined) => {
     const one = ports.get(name);
     if (one.busy) return [{ error: `${name} is being connected again already` }, { end: 1 }];
     one.busy = true;
     try {
-      const text = await again(one, signal);
+      const text = await again(one, signal, access);
       return [{ line: `${OWNER_LABEL} ${name} ${text}` }, { end: one.state === 'up' ? 0 : 1 }];
     } finally {
       one.busy = false;

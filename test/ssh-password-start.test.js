@@ -450,6 +450,7 @@ test('openTarget: a reconnect is never skipped by the memory of the logins; a lo
     key: 'ssh',
     label: 'ssh',
     secrets: () => ({ env: [NAME], files: [] }),
+    passwordWay: (t) => t,
     openingMessage: () => 'web1.example.com',
     async open() {
       return { ok: false, error: 'ssh exited with code 255 after it got WEB1_PASSWORD', gaveSecret: NAME };
@@ -476,7 +477,9 @@ test('openTarget: a reconnect is never skipped by the memory of the logins; a lo
 test('openTarget: at a reconnect an ssh older than 8.4 still skips the target before any lookup', async () => {
   let looked = 0;
   const logged = [];
-  const got = await openTarget({ key: 'ssh', label: 'ssh', openingMessage: () => 'h' }, entry(), {
+  const got = await openTarget({
+    key: 'ssh', label: 'ssh', openingMessage: () => 'h', passwordWay: (t) => t,
+  }, entry(), {
     lookup: async () => {
       looked += 1;
       return { value: VALUE };
@@ -550,7 +553,7 @@ test('loginMemory: at a reconnect only an ssh older than 8.4 is a problem, never
   assert.equal(loginMemory({ tooOld: true }).problem({ name: 'x', host: 'h' }, { reconnect: true }), null);
 });
 
-test('openTarget: the memory of the ssh logins never skips a kind other than ssh, whatever its passwordEnv', async () => {
+test('openTarget: the memory of the ssh logins never skips a kind without passwordWay, whatever its passwordEnv', async () => {
   const memory = loginMemory({ tooOld: true });
   for (const key of ['postgres', 'redis', 'mysql']) {
     const kind = {
@@ -571,8 +574,10 @@ test('openTarget: the memory of the ssh logins never skips a kind other than ssh
     assert.equal(got.skipped, undefined, key);
     assert.deepEqual(got.unusedSecrets, []);
   }
-  // The same memory skips an ssh target.
-  const ssh = { key: 'ssh', label: 'ssh', openingMessage: () => 'h' };
+  // The same memory skips an ssh target, whose kind gives the way of its login.
+  const ssh = {
+    key: 'ssh', label: 'ssh', openingMessage: () => 'h', passwordWay: (t) => t,
+  };
   const skipped = await openTarget(ssh, entry(), {
     lookup: async () => ({ value: VALUE }),
     ports: new Map(),
