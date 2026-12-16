@@ -4,7 +4,7 @@ The README has the short version. This page lists every check, message and limit
 
 `ksproxy doctor` tells you, target by target, whether your inventory still works: the credential is there, the target can be reached and opened, and one harmless read succeeds. It changes nothing on any target.
 
-When `ksproxy start` fails, run the same line again with `doctor` in place of `start`, and without `--log-format`. `start` stops at the first problem; doctor goes on and shows all of them in one run.
+When `ksproxy start` fails, run the same line again with `doctor` in place of `start`, and without `--log-format` or `--portforward`. `start` stops at the first problem; doctor goes on and shows all of them in one run.
 
 **Contents**
 
@@ -82,7 +82,7 @@ When a first part of the route fails, the line names the layer. For example:
 the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh/id_k8s
 ```
 
-Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line gives the last 3 lines of its log in place of the file name: `the forwards of k8s-dev: the kubectl proxy of the forwards did not start: LINE | LINE | LINE`, or `... did not start, and said nothing`. In those lines every character that is not printable ASCII is `?`, and links, IP addresses, host names, the values of `token=`, `password=`, `secret=` and `key=`, the values after `Bearer` and `Basic`, and long runs that look like a token are `<hidden>`.
+Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line gives the last 3 lines of its log in place of the file name: `the forwards of k8s-dev: the kubectl proxy of the forwards did not start: LINE | LINE | LINE`, or `... did not start, and said nothing`. In those lines every character that is not printable ASCII is `?`, and only plain words are shown. Any other word, such as a link, an address, a path, a number, or a name with a dot, a dash, a digit or a quote, is `<hidden>`. So is the word after `lookup`, `host`, `server`, `for`, `not`, `user` or `context`, and the word after a word such as `token`, `password` or `Bearer`.
 
 The reasons of a failed trial are the fixed texts of [Through a cluster](TUNNELS.md#through-a-cluster). A `portforward` entry through ssh is checked as a target with that `tunnel` is.
 
