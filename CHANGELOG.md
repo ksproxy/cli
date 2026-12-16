@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
 ### Added
 
 - **The kinds of an inventory can stand under `"targets"`,** as `{ "targets": { "ssh": [...], "postgres": [...] } }`. `ksproxy init` writes this form. `secrets`, `reviewers`, `extraCaFiles` and `portforwards` stay at the top level, and the fields of a target do not change.
@@ -404,6 +406,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.17.0]: https://github.com/ksproxy/cli/releases/tag/v0.17.0
 [0.16.0]: https://github.com/ksproxy/cli/releases/tag/v0.16.0
 [0.15.0]: https://github.com/ksproxy/cli/releases/tag/v0.15.0
 [0.14.0]: https://github.com/ksproxy/cli/releases/tag/v0.14.0

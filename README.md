@@ -32,6 +32,7 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - **Connection strings from a variable.** `uriEnv` on `postgres`, `mysql` and `redis`, and `userEnv` on `postgres` and `mysql`, so the inventory holds no login ([which field takes a variable](docs/SECRETS.md#which-field-takes-a-variable)).
 - **The inventory under `targets`.** `ksproxy init` writes the kinds under `targets`, and the older form is still read ([targets and rules](#targets-and-rules)).
 - **Connect your agent in one line.** `ksproxy mcp-template claude` prints the line for Claude Code, and `ksproxy mcp-template json` the config for other agents ([quick start](#quick-start)).
+- **Security fixes.** SQL that hides a keyword from your rules is refused, such as `1union`. Read [what to check in your inventory](CHANGELOG.md#0170---2026-12-16) before you update.
 
 All changes: [CHANGELOG.md](CHANGELOG.md).
 
