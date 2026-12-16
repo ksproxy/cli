@@ -160,7 +160,10 @@ test('every refusal of the section and of an entry, with its exact text', () => 
   assert.equal(one({ ...SSH_FWD, port: 1 }), 'portforward "billing-pg": unknown key "port"');
   assert.equal(one({ ...SSH_FWD, description: 1 }), 'portforward "billing-pg": description: must be a string');
   assert.equal(refused({ portforward: [SSH_FWD, SSH_FWD] }), 'portforward "billing-pg": name: duplicate name');
-  assert.equal(one({ ...SSH_FWD, name: 'k8s-dev' }), 'kubernetes "k8s-dev": name: duplicate name: "portforward" already has a target of this name');
+  // An entry that has the name of a target, or the port of a cluster, is refused as the entry, at the field that is
+  // wrong, wherever the target stands in the file.
+  assert.equal(one({ ...SSH_FWD, name: 'k8s-dev' }), 'portforward "k8s-dev": name: duplicate name: "kubernetes" already has a target of this name');
+  assert.equal(one({ ...SSH_FWD, name: 'web1' }, { ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }] }), 'portforward "web1": name: duplicate name: "ssh" already has a target of this name');
   assert.equal(one({ ...SSH_FWD, to: undefined }), 'portforward "billing-pg": to: the service address must be host:port or [IPv6]:port');
   assert.equal(one({ ...SSH_FWD, to: 'db1.example.com' }), 'portforward "billing-pg": to: the service address must be host:port or [IPv6]:port');
   assert.equal(one({ ...SSH_FWD, to: '[2001:db8::5]:5432' }), 'portforward "billing-pg": to: an IPv6 service address cannot be used with jumps');
@@ -174,7 +177,12 @@ test('every refusal of the section and of an entry, with its exact text', () => 
   for (const port of [0, 1023, 65536, '3000', 3000.5]) {
     assert.equal(one({ ...SSH_FWD, localPort: port }), 'portforward "billing-pg": localPort: must be an integer between 1024 and 65535');
   }
-  assert.equal(one({ ...SSH_FWD, localPort: 8011 }), 'kubernetes "k8s-dev": proxyPort: port 8011 is already used elsewhere in the inventory');
+  assert.equal(one({ ...SSH_FWD, localPort: 8011 }), 'portforward "billing-pg": localPort: port 8011 is already used elsewhere in the inventory');
+  const tunnelled = { ...KUBE, tunnel: { host: 'bastion1', localPort: 16443 } };
+  assert.equal(refused({ kubernetes: [tunnelled], portforward: [{ ...SSH_FWD, localPort: 16443 }] }), 'portforward "billing-pg": localPort: port 16443 is already used elsewhere in the inventory');
+  // A target that is no object, or a cluster without a port of its own, leaves its refusal to its kind.
+  assert.equal(refused({ kubernetes: [7], portforward: [{ ...SSH_FWD, localPort: 3000 }] }), 'kubernetes #0: must be an object');
+  assert.equal(refused({ kubernetes: [{ ...KUBE, proxyPort: undefined }], portforward: [{ ...SSH_FWD, localPort: 3000 }] }), 'kubernetes "k8s-dev": proxyPort: must be an integer between 1024 and 65535');
   assert.equal(refused({ portforward: [{ ...SSH_FWD, localPort: 3000 }, { ...SSH_FWD, name: 'f2', localPort: 3000 }] }), 'portforward "f2": localPort: port 3000 is already used elsewhere in the inventory');
 });
 
