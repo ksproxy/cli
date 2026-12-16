@@ -11315,14 +11315,14 @@ flowchart TD
     R3 -->|"no"| R5["loadInventory of src/inventory.js, with the init command of the project"]
     R5 --> R6{"it threw?"}
     R6 -->|"yes"| R7["error: its message, the text that ksproxy list prints after project NAME and a colon<br/>targets: rawTargets of the file"]
-    R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null and tunnelOf"]
+    R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null, and tunnel: whether tunnelRoute of src/inventory.js gives a route"]
 ```
 
-`tunnelOf` is exported, so that the tests of the screens build their Targets as this file does. The screen of a target shows the first server and the number of jumps with their value, and each other field of the route that is set as `set` (`src/interactive/fields.js`).
+`tunnel` of a Target is only true or false: whether the target opens through a tunnel. Where the tunnel leads is not kept, and no screen shows it. `mayTunnelLater` reads it.
 
 A file that cannot be read, is not JSON or is not a valid inventory stands in the list with its error, as in `ksproxy list`. A file that is JSON but not valid also gives its entries as they are (`raw`), so that a screen can name them; they are never validated, and `target` is null.
 
-### rawTargets and tunnelOf
+### rawTargets
 
 ```mermaid
 flowchart TD
@@ -11331,12 +11331,8 @@ flowchart TD
     W2 -->|"yes"| W4{"an object, and the key of the kind holds a list?"}
     W4 -->|"no"| W5["none of that kind"]
     W4 -->|"yes"| W6["the objects among the first MAX_TARGETS items of the list"]
-    W6 --> W7["each as it is in raw, target null, tunnel null, and name: a text clipped to 64, else null"]
+    W6 --> W7["each as it is in raw, target null, tunnel false, and name: a text clipped to 64, else null"]
     W7 --> W8["at most MAX_TARGETS over all kinds"]
-    T1["tunnelOf of an inventory, a kind and a target"] --> T2["tunnelRoute of src/inventory.js"]
-    T2 --> T3{"a route?"}
-    T3 -->|"no"| T4["null"]
-    T3 -->|"yes"| T5["the route with jumps as the number of jumps: never the ssh commands of the jumps.<br/>host, the first server, and the other fields when given, such as identityFile and options"]
 ```
 
 ### readLines, readBack, sameFile, statOf and stampOf
@@ -11655,7 +11651,7 @@ Every text of an inventory file, a session or a log is untrusted. A cell of a ro
 | `NAME_WIDTH` | 21 places | the names of the fields and of the keys of help |
 | `ERROR_LINES` | 3 | the lines of the error of an inventory above its targets |
 | columns of projects | `PROJECT` 11 to 32, `STATE` 26, `TARGETS` 16 to 30, `CALLS` 5 to 9, `LAST CALL` 9 | `CALLS` and `LAST CALL` are optional: they go when the row does not fit |
-| columns of targets | `NAME` 10 to 32, `KIND` 4 to 13, `STATE` 10, `ALLOW` 5, `BLOCK` 5, `LEADS TO` | the last one takes the rest of the line |
+| columns of targets | `NAME` 10 to 32, `KIND` 4 to 13, `STATE` 10, `ALLOW` 5, `BLOCK` 5, `DESCRIPTION` | the last one takes the rest of the line, and is cut with an ellipsis |
 
 A row of the targets is kept by its key, `rowKey`: the kind and the name of a target of a valid file or of a session. An entry of a file that is not valid adds its place (`rawKey`), as such entries can share a name or have none; so each row can be selected and opened. `state.target` holds the key of the row of the screen of one target. A key that changes nothing, such as up on the first row, gives the same state object.
 
@@ -11764,7 +11760,8 @@ flowchart TD
     S3 --> S6["the header, then a row of each target around the selected one, by its key"]
     S4 --> S6
     S5 --> S6
-    S6 --> S7["NAME, a dash for none. KIND. STATE by stateCell. ALLOW and BLOCK by ruleCounts. LEADS TO by leadsTo"]
+    S6 --> S7["NAME, a dash for none. KIND. STATE by stateCell. ALLOW and BLOCK by ruleCounts. DESCRIPTION by descriptionOf"]
+    D1["descriptionOf"] --> D2["the description of the validated target when it is a text. Else empty: none, an entry of a file that is not valid, a target that only the session has"]
     C1["stateCell"] --> C2["empty without a TargetView. up green, down red, connecting and skipped yellow, by statusColor. Another state plain"]
     U1["ruleCounts"] --> U2["the number of allow and of block rules, any for allow any. Two dashes for a target that only the session has or an entry of a file that is not valid"]
     P1["projectOf and wordOf: the Project and the word of the session of state.project, for the titles"]
@@ -11787,7 +11784,7 @@ flowchart TD
     T9 -->|"yes"| T10["OTHER_RULES"]
     T9 -->|"no"| T11{"in the inventory?"}
     T10 --> T11
-    T11 -->|"yes"| T12["each field of fieldsOf by pair. allow, then block, each rule whole by indented, or none. The lines of warningsOf under warnings of ksproxy check"]
+    T11 -->|"yes"| T12["each field of fieldsOf by pair. allow, then block, each rule whole by indented, or none. No warning of ksproxy check: one can name the host"]
     T11 -->|"no"| T13["nothing more"]
     P1["pair of a name and a value"] --> P2["the name cut and padded to NAME_WIDTH, then the value cleaned and wrapped, its next lines under it"]
     N1["note: a text cleaned and wrapped after one space. indented: each text cleaned and wrapped after three spaces"]
@@ -11795,7 +11792,7 @@ flowchart TD
     H1["helpLines: the keys of every screen, the keys of each one, and the mark of a said line"]
 ```
 
-A section of the screen of one target is apart from the next by an empty line. A long value, rule or warning is wrapped onto the next lines, never cut.
+A section of the screen of one target is apart from the next by an empty line. A long value or rule is wrapped onto the next lines, never cut. The screen shows no connection: no warning of `ksproxy check`, as that of plain http names the host, and only the fields of `fieldsOf`.
 
 ### logScreen, logRows and attempt
 
@@ -11807,7 +11804,8 @@ flowchart TD
     L4 -->|"no"| L5["left out"]
     L4 -->|"yes"| L6{"refused only, and not a refused call by isCall of src/log-read.js and decision refused? A said line is no call"}
     L6 -->|"yes"| L5
-    L6 -->|"no"| L7["the whole line by the printer of its project. attempt: an entry that throws or gives null is left out"]
+    L6 -->|"no"| B1["bare: an entry of target_opening without its message, which says where the target leads. Any other entry as it is"]
+    B1 --> L7["the whole line by the printer of its project. attempt: an entry that throws or gives null is left out"]
     L7 --> L8{"the search in the whole line, upper and lower case alike?"}
     L8 -->|"no"| L5
     L8 -->|"yes, an entry"| L9["two spaces and the line of the printer at the columns minus 2, in colour with color"]
@@ -11828,6 +11826,8 @@ flowchart TD
     S8 -->|"yes"| S9["the message line: a question of the main loop, so that it is seen, else search and the typed text.<br/>Keys: enter search, esc cancel"]
     S8 -->|"no"| S10["the message. The keys of the log, each one naming what it turns to"]
 ```
+
+An `OPENING` line on the Log screen is the line of `ksproxy log` without its text, which says where the target leads (its host, address, folder, file or program, and its tunnel). So the screen shows no connection, and a search does not find one. The log file and `ksproxy log` keep the whole line.
 
 ### initialState, putData, resolve, indexOfKey, projectKeys, targetKeys, keyOf, nameOf, rowKey and rawKey
 
@@ -11939,87 +11939,68 @@ The page and the end of a scroll are counted at the size that `putData` was last
 
 ## src/interactive/fields.js
 
-The settings of a target as the screen of one target shows them, where a target leads, its rules and the warnings of `ksproxy check`. What this file gives is data, never cleaned: `src/interactive/views.js` cleans every text before it shows it. The file imports `allowWarnings` of `src/allowlist.js`, `DEFAULT_OUTPUT_KIB` and `isObject` of `src/checks.js`, `kindByKey` of `src/kinds/index.js` and `describeRule` of `src/kinds/mcp/rules.js`. None of them imports this file.
+The settings of a target as the screen of one target shows them, and its rules. What this file gives is data, never cleaned: `src/interactive/views.js` cleans every text before it shows it. The file imports `DEFAULT_OUTPUT_KIB` and `isObject` of `src/checks.js` and `describeRule` of `src/kinds/mcp/rules.js`. None of them imports this file.
 
-Only the fields of the list are shown with their value; `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target. Any other field that is set, also one of a later version, is shown as its name and `SET`, the word `set`. A field that has its default is left out. So the plain values of `env`, the words of a command, the commands under `secrets`, the path and the query of a URL and every credential are never shown: only the names of the variables that hold a credential. The rules are shown whole, as the agent sees them too.
+The screens show no connection. The fields that are shown are an allow-list: what a target is and may do. `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target. No other field is shown, also none of a later version: no host, port, user, database, address, URL, folder, file, program, tunnel, option, reviewer or join. A field that has its default is left out. A credential is never shown: only the name of the variable that holds it, or `SET`, the word `set`, for a field of the list whose value is no name. The rules are shown whole, as the agent sees them too. No warning of `ksproxy check` is shown: one can name the host, as that of plain http does.
 
-| Kind | Shown with value |
+| Kind | Shown |
 | --- | --- |
-| every kind | `name`, `description`, `maxOutputKiB`, `fileRoots`, `review.reviewer`, and the tunnel of `readProjects` as `tunnel.host`, its first server, and `tunnel.jumps`, the number of its jumps; its `identityFile` and `options` as `set` |
-| `ssh` | `host`, `jumps` as a number |
-| `kubernetes` | `proxyPort`, `manifestRoots`, `tunnel.host` and `tunnel.remote`, the host and port of the address |
-| `local` | `cwd`, `paths`, `programs`, `protect` |
-| `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as protocol, host and port, the names in `auth` that end in `Env` |
-| `command` | `program`, the names of the variables in `env` |
-| `redis` | `host`, `port`, `db`, `tls`, `userEnv`, `passwordEnv` |
-| `postgres` | `host`, `port`, `database`, `user`, `passwordEnv`, `readOnly`, `tls`, `caFile` |
-| `mysql` | as `postgres`, and `client` |
-| `sqlite` | `file`, `readOnly` |
-| `mongodb` | `database`, `writes`, `joins`, `uriEnv` |
-| `kafka` | `bootstrap`, `writes` |
-| `mcp` | `url` as protocol, host and port, `command` as its program, the `fromEnv` name of each variable in `env`, `tokenEnv`, `userEnv` |
+| every kind | `description`, `maxOutputKiB` (a limit) |
+| `ssh`, `kubernetes`, `local` | nothing more |
+| `http`, `elasticsearch`, `rabbitmq` | the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
+| `command` | the names of the variables of start in `env`, as `env.NAME` |
+| `redis` | `tls`, `userEnv`, `passwordEnv` |
+| `postgres`, `mysql` | `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
+| `sqlite` | `readOnly` |
+| `mongodb` | `uriEnv`, `writes` |
+| `kafka` | `writes` |
+| `mcp` | the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit) |
 
-The defaults that are left out, beyond none, an empty text, an empty list and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` port 6379, `tls` false, `db` 0; `postgres` port 5432, `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `mysql` as `postgres` with port 3306, and `client` mysql; `sqlite` `readOnly` true; `mongodb` `writes` and `joins` false; `kafka` `writes` false; `mcp` `timeoutSeconds` 60 and `login` none; `review.accept` sure.
+The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60.
 
-### fieldsOf, rawFields and isDefault
+### fieldsOf, formatsOf and isDefault
 
 ```mermaid
 flowchart TD
-    F1["fieldsOf of a Target of readProjects"] --> F2{"target null: an entry of a file that is not valid?"}
-    F2 -->|"yes"| F3["rawFields: each key of raw, the name with its value when it is a text, every other key SET"]
-    F2 -->|"no"| F4["each key of the validated target in its order, but kind, allow and block"]
-    F4 --> F5{"isDefault?"}
-    F5 -->|"yes"| F6["left out"]
-    F5 -->|"no"| F7{"a format for the key, of EVERY or of the kind, by own?"}
-    F7 -->|"no: also a field of a later version"| F8["asSet: the name and SET"]
-    F7 -->|"yes"| F9["its rows by the format"]
-    F8 --> F10["then the tunnel of readProjects: tunnel.host and tunnel.jumps"]
-    F9 --> F10
-    D1["isDefault of a value, the default given and the target"] --> D2{"none, an empty text, list or object?"}
+    F1["fieldsOf of a Target of readProjects"] --> F2["formatsOf its kind: those of EVERY and of the kind by own. Only those of EVERY for a kind this version does not know"]
+    F2 --> F3{"target null: an entry of a file that is not valid?"}
+    F3 -->|"yes"| F4["each key of raw that has a format, as its name and SET. No other key"]
+    F3 -->|"no"| F5["each key of the validated target in its order"]
+    F5 --> F6{"a format for the key?"}
+    F6 -->|"no: kind, allow, block, a connection, a field of a later version"| F7["left out"]
+    F6 -->|"yes"| F8{"isDefault, with the default of DEFAULTS for every kind and for the kind?"}
+    F8 -->|"yes"| F7
+    F8 -->|"no"| F9["its rows by the format, each as name and value"]
+    D1["isDefault of a value, the default given and the target"] --> D2{"none, an empty text or an empty object?"}
     D2 -->|"yes"| D3["true"]
-    D2 -->|"no"| D4["JSON equal to the default of DEFAULTS, a function giving the default of the target, as sqlTls does"]
+    D2 -->|"no"| D4{"a default given?"}
+    D4 -->|"no"| D5["false"]
+    D4 -->|"yes"| D6["JSON equal to the default, or to what a function gives for the target, as sqlTls does"]
 ```
 
-### The formats: isText, own, addressOf, asSet, asText, asList, asCount, asAddress, asProgram, asParts, asServerEnv and asAuth
+### The formats: isText, own, asSet, asText, asParts, asServerEnv and asAuth
 
 ```mermaid
 flowchart TD
     A1["asText: a text, number or boolean by isText as it is, else SET"]
-    A2["asList: a list of such values joined by a comma, else SET"]
-    A3["asCount: the number of items of a list, as the jumps of ssh"]
-    A4["asAddress: addressOf a URL"] --> A5{"new URL parses it?"}
-    A5 -->|"no"| A6["SET"]
-    A5 -->|"yes"| A7["protocol, host and port, the port of http or https when none. Never the path, the query or a user and password"]
-    A8["asProgram: the first word of a command, the program, never the others"]
-    A9["asParts of the shown keys and their defaults: each key of an object as NAME.KEY"] --> A10{"an object?"}
-    A10 -->|"no"| A6
-    A10 -->|"yes"| A11["each key not at its default: its format when shown, else SET"]
-    A12["asServerEnv: a variable of an mcp server shows the name of its fromEnv, a plain value is SET"]
-    A13["asAuth: the keys of auth that end in Env, the names of the variables"]
+    A2["asSet: the name and SET"]
+    A3["asParts of shown: each key of an object as NAME.KEY"] --> A4{"an object?"}
+    A4 -->|"no"| A2
+    A4 -->|"yes"| A5["each key not at its default with a format that shown gives for it, in that format. Any other key left out"]
+    A6["asServerEnv: each variable of an mcp server shows the name of its fromEnv, a plain value SET"]
+    A7["asAuth: only the keys of auth that end in Env, the names of the variables"]
+    A8["the env of a command: each variable by asText, the name of a variable of start"]
     O1["own: the value of a key of a table only when the table has it itself, so constructor finds nothing"]
 ```
 
-### leadsTo, hostPort, rulesOf, ruleText, warningsOf and warningLines
+### rulesOf and ruleText
 
 ```mermaid
 flowchart TD
-    L1["leadsTo of a Target"] --> L2{"target null?"}
-    L2 -->|"yes"| L3["empty"]
-    L2 -->|"no"| L4["LEADS of its kind: a host, hostPort with brackets for IPv6, a folder, a file, a program, addressOf of a URL, database NAME, or for kubernetes port N or the remote through the host. Empty for a kind it does not know"]
-    L4 --> L5{"a tunnel of readProjects?"}
-    L5 -->|"yes"| L6["and through its first server"]
     R1["rulesOf of a Target"] --> R2{"target null?"}
     R2 -->|"yes"| R3["null"]
     R2 -->|"no"| R4["allow and block, each rule whole by ruleText: a text as it is, an mcp rule by describeRule. allow any is the one line any"]
-    W1["warningsOf of a Target"] --> W2{"target null, or a kind that kindByKey does not know?"}
-    W2 -->|"yes"| W3["none"]
-    W2 -->|"no"| W4{"worked out for this target object before?"}
-    W4 -->|"yes"| W5["the same lines, from a WeakMap"]
-    W4 -->|"no"| W6["warningLines of the kind and the target: ruleWarnings of the kind, or allowWarnings of src/allowlist.js of allow for a kind without it"]
-    W6 --> W7["each as ksproxy check prints it: WARNING, the kind, the name in quotes and the warning"]
 ```
-
-Names of the plan that differ in the code: `postgres` has no `client`, only `mysql` has; `elasticsearch` and `rabbitmq` take `url` in the file and validate it to `baseUrl`; the address of a `kubernetes` target is `tunnel.remote`, its first server `tunnel.host`; a tunnel of every other kind is the `tunnel` of `readProjects`; the reviewer is `review.reviewer`; the program of a `command` target is `program`, of an `mcp` target the first word of `command`.
 
 ## src/interactive/actions.js
 

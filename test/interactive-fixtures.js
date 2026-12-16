@@ -1,5 +1,4 @@
-import { tunnelOf } from '../src/interactive/data.js';
-import { validateInventory } from '../src/inventory.js';
+import { tunnelRoute, validateInventory } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 
 // Made-up inventories for the tests of the screens of the interactive mode. Every value that a screen must never show
@@ -11,8 +10,8 @@ const M = (n) => `${MARK}-${n}`;
 const review = (n) => ({ reviewer: 'rev1', policy: M(n), accept: ['sure', 'likely'] });
 
 // One target of each kind with every field of its key list set (two of elasticsearch, whose two kinds of auth exclude
-// each other, and three of mcp); the fields that are shown with their value hold made-up values, every other value a
-// mark, the commands of the secrets too.
+// each other, and three of mcp). A value that is never shown is a mark, the commands of the secrets too, or a made-up
+// value of a connection of CONNECTION; the fields that are shown hold made-up values.
 export const FULL = {
   reviewers: { rev1: { baseUrl: 'https://web1.example.com/v1', model: 'model1', keyEnv: 'REVIEW_KEY' } },
   secrets: { PG_PASS: { command: ['/usr/local/bin/getpw', '--name', M(60)] }, REVIEW_KEY: { command: ['getkey', M(61)] } },
@@ -191,6 +190,12 @@ export const FULL = {
   ],
 };
 
+// Pieces of the connections of FULL: its hosts, ports, user, folders, files and programs. No screen shows one.
+export const CONNECTION = [
+  'example.com', '192.0.2.', 'bastion', '/srv/', '/usr/local/', '/etc/ssl', '/home/someone', '/opt/', '18001', '16443', '6443', '6380',
+  '5433', '3307', '9092', '9200', '9443', '15672', '40123', 'reader', 'mariadb', 'jira-mcp',
+];
+
 // One target of each kind with only what it needs.
 export const MINIMAL = {
   ssh: [{ name: 'web1', host: 'web1.example.com' }],
@@ -213,11 +218,11 @@ export const MINIMAL = {
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],
 };
 
-// The Targets of a valid inventory as readProjects of src/interactive/data.js gives them, its tunnelOf too.
+// The Targets of a valid inventory as readProjects of src/interactive/data.js gives them: tunnel says whether it has one.
 export function targetsOf(raw) {
   const inventory = validateInventory(raw);
   return KINDS.flatMap((kind) => inventory[kind.key].map((target) => ({
-    kind: kind.key, name: target.name, target, raw: null, tunnel: tunnelOf(inventory, kind, target),
+    kind: kind.key, name: target.name, target, raw: null, tunnel: tunnelRoute(inventory, kind.key, target.name) !== null,
   })));
 }
 

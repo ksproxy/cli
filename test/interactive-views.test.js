@@ -8,7 +8,7 @@ import {
 } from '../src/interactive/views.js';
 import { DEFAULT_FORMAT, makeLogPrinter, placesOf } from '../src/log-format.js';
 import {
-  FULL, MARK, projectOf, targetsOf,
+  CONNECTION, FULL, MARK, projectOf, targetsOf,
 } from './interactive-fixtures.js';
 
 const CODE = /\u001b\[([0-9;]*)m/g;
@@ -48,11 +48,13 @@ const defaultTargets = targetsOf({
 });
 const shopTargets = targetsOf({
   ssh: [{
-    name: 'web1', host: 'web1.example.com', allow: ['uptime', 'df -h'], block: ['rm *'],
+    name: 'web1', host: 'web1.example.com', description: 'web box', allow: ['uptime', 'df -h'], block: ['rm *'],
   }],
-  http: [{ name: 'api', baseUrl: 'https://web1.example.com', allow: ['GET /status'] }],
+  http: [{
+    name: 'api', baseUrl: 'https://web1.example.com', description: `status api of the shop ${'x'.repeat(60)}`, allow: ['GET /status'],
+  }],
   postgres: [{
-    name: 'db1', host: '192.0.2.10', database: 'shop', user: 'reader', passwordEnv: 'PG_PASS', allow: ['select 1'],
+    name: 'db1', host: '192.0.2.10', database: 'shop', user: 'reader', passwordEnv: 'PG_PASS', description: 'shop\u001b[2Jdb', allow: ['select 1'],
   }],
   local: [{ name: 'infra', cwd: '/srv/infra', allow: ['ls'] }],
 });
@@ -196,22 +198,24 @@ test('more projects than fit: the list scrolls with the selection, which keeps i
   assert.ok(view(go(s, 'pagedown'), { columns: 80, rows: 20, color: false }).some((line) => line.startsWith('>p16')));
 });
 
-test('the targets of a project: name, kind, state, number of rules and where it leads', () => {
+test('the targets of a project: name, kind, state, number of rules and the description, cleaned and cut, no connection', () => {
   const s = go(world(), 'j', 'j', 'enter');
   assert.equal(s.screen, 'targets');
   const lines = view(s, { columns: 80, rows: 12, color: false });
   checkLines(lines, { columns: 80, rows: 12, color: false });
-  const row = (mark, name, kind, state, allow, block, leads) => `${mark}${name.padEnd(10)}  ${kind.padEnd(8)}  ${state.padEnd(10)}  ${allow.padStart(5)}  ${block.padStart(5)}  ${leads}`.trimEnd();
+  const row = (mark, name, kind, state, allow, block, description) => `${mark}${name.padEnd(10)}  ${kind.padEnd(8)}  ${state.padEnd(10)}  ${allow.padStart(5)}  ${block.padStart(5)}  ${description}`.trimEnd();
   assert.deepEqual(lines, [
     ` ksproxy  shop${' '.repeat(80 - 14 - 7)}stopped`,
-    row(' ', 'NAME', 'KIND', 'STATE', 'ALLOW', 'BLOCK', 'LEADS TO'),
-    row('>', 'web1', 'ssh', '', '2', '1', 'web1.example.com'),
-    row(' ', 'infra', 'local', '', '1', '0', '/srv/infra'),
-    row(' ', 'api', 'http', '', '1', '0', 'https://web1.example.com:443'),
-    row(' ', 'db1', 'postgres', '', '1', '0', '192.0.2.10:5432'),
+    row(' ', 'NAME', 'KIND', 'STATE', 'ALLOW', 'BLOCK', 'DESCRIPTION'),
+    row('>', 'web1', 'ssh', '', '2', '1', 'web box'),
+    row(' ', 'infra', 'local', '', '1', '0', ''),
+    // Cut at the end of the screen, with an ellipsis.
+    row(' ', 'api', 'http', '', '1', '0', `status api of the shop ${'x'.repeat(80 - 49 - 23 - 1)}\u2026`),
+    row(' ', 'db1', 'postgres', '', '1', '0', 'shop\\u001b[2Jdb'),
     '', '', '', '', '',
     ' enter settings   r reconnect   l log   esc back   ? help   q quit',
   ]);
+  for (const value of CONNECTION) assert.ok(!lines.join('\n').includes(value), value);
   for (const [columns, rows] of SIZES) {
     for (const color of [false, true]) checkLines(view(s, { columns, rows, color }), { columns, rows, color }, 'targets');
   }
@@ -240,7 +244,7 @@ test('one project: its targets in a state of a later version, the targets the se
   assert.match(lines[2], /^>build +running here +1 up, 1 other, 3 more$/);
   const targets = view(go(s, 'enter'), { columns: 80, rows: 12, color: true });
   checkLines(targets, { columns: 80, rows: 12, color: true });
-  assert.match(targets[2], /^>build1 +ssh +waiting +any +0 +web1\.example\.com$/);
+  assert.match(targets[2], /^>build1 +ssh +waiting +any +0$/);
   assert.match(targets[3], /^ web2 +ssh +\u001b\[32mup\u001b\[0m +- +- *$/);
 });
 
@@ -255,8 +259,8 @@ test('the targets of a running project carry their state, coloured only with col
   const plainLines = view(s, { columns: 80, rows: 12, color: false });
   checkLines(plainLines, { columns: 80, rows: 12, color: false });
   assert.match(plainLines[0], /^ ksproxy {2}billing +running here$/);
-  assert.match(plainLines[2], /^>web1 +ssh +down +1 +0 +web1\.example\.com$/);
-  assert.match(plainLines[3], /^ cache +redis +up +1 +0 +192\.0\.2\.22:6379$/);
+  assert.match(plainLines[2], /^>web1 +ssh +down +1 +0$/);
+  assert.match(plainLines[3], /^ cache +redis +up +1 +0$/);
   assert.match(plainLines[5], /^ gone1 +ssh +down +- +- *$/);
   const colored = view(s, { columns: 80, rows: 12, color: true });
   checkLines(colored, { columns: 80, rows: 12, color: true });
@@ -268,7 +272,7 @@ test('the targets of a running project carry their state, coloured only with col
 test('texts of an agent cannot move the cursor, colour a cell, write over the next row or shift a column', () => {
   const nasty = 'a b\u001b[2J\u001b[31mRED\r\nnext\u0007\u009b2J\u202eevil\u4e2d\u6587e\u0301\ud83d\ude00\u3000end';
   const rawItem = {
-    kind: 'ssh', name: nasty, target: null, raw: { name: nasty, host: nasty }, tunnel: null,
+    kind: 'ssh', name: nasty, target: null, raw: { name: nasty, host: nasty }, tunnel: false,
   };
   const broken = projectOf('broken', [rawItem, { ...rawItem, name: null, raw: { host: 1 } }], `inventory is not valid: ssh "${nasty}": host: must match`);
   const views = [...SESSIONS, {
@@ -315,7 +319,7 @@ test('texts of an agent cannot move the cursor, colour a cell, write over the ne
   }
 });
 
-test('the screen of one target: its settings from the list of fields, its rules whole, the warnings of check', () => {
+test('the screen of one target: its settings from the list of fields, its rules whole, no warning of check, no connection', () => {
   const full = targetsOf(FULL);
   const project = projectOf('shop', full);
   const sessions = [{
@@ -330,7 +334,7 @@ test('the screen of one target: its settings from the list of fields, its rules 
       for (const color of [false, true]) {
         const lines = view(s, { columns, rows, color });
         checkLines(lines, { columns, rows, color }, `${item.kind} ${item.name}`);
-        assert.ok(!lines.join('\n').includes(MARK), `${item.kind} ${item.name} at ${columns}x${rows}`);
+        for (const value of [MARK, ...CONNECTION]) assert.ok(!lines.join('\n').includes(value), `${item.kind} ${item.name} at ${columns}x${rows}: ${value}`);
       }
     }
     // Scrolled to its end, every line of it has been on the screen.
@@ -341,13 +345,12 @@ test('the screen of one target: its settings from the list of fields, its rules 
       at = go(at, 'j');
     }
     for (const { name, value } of fieldsOf(item)) assert.ok(seen.includes(name) && seen.includes(value), `${item.kind}: ${name}`);
-    assert.ok(!seen.includes(MARK));
+    for (const value of [MARK, ...CONNECTION]) assert.ok(!seen.includes(value), `${item.kind} ${item.name}: ${value}`);
   });
   const ssh = view(go(base, 'enter', 'enter'), { columns: 80, rows: 40, color: false });
   assert.equal(ssh[0], ` ksproxy  shop / ssh web1${' '.repeat(80 - 25 - 12)}running here`);
   assert.equal(ssh[1], ' state                  up');
-  assert.ok(ssh.includes(' name                   web1'));
-  assert.ok(ssh.includes(' review.policy          set'));
+  assert.deepEqual(ssh.slice(3, 5), [' description            web box', ' maxOutputKiB           2048']);
   assert.ok(ssh.includes(' allow'));
   assert.ok(ssh.includes('   uptime'));
   assert.ok(ssh.includes('   df -h'));
@@ -356,11 +359,16 @@ test('the screen of one target: its settings from the list of fields, its rules 
   assert.equal(ssh.at(-1), ' l log   esc back   ? help   q quit');
   const pgAt = full.findIndex((item) => item.kind === 'postgres');
   const pg = view(go(base, 'enter', ...Array(pgAt).fill('j'), 'enter'), { columns: 80, rows: 40, color: false });
-  assert.ok(pg.includes(' warnings of ksproxy check'));
-  assert.ok(pg.some((line) => line.startsWith('   WARNING: postgres "pg": allow[0]: "*" matches one value here')));
+  // No warning of ksproxy check, such as that of plain http, which names the host.
+  for (const name of ['pg', 'mq1']) {
+    const at = full.findIndex((item) => item.name === name);
+    const lines = view(go(base, 'enter', ...Array(at).fill('j'), 'enter'), { columns: 80, rows: 40, color: false });
+    assert.ok(lines.some((line) => line.trim() === 'select *' || line.trim() === 'GET /api/queues'), name);
+    assert.ok(!lines.some((line) => line.includes('warning') || line.includes('WARNING')), name);
+  }
 });
 
-test('a long value, rule or warning is wrapped onto the next lines, never cut', () => {
+test('a long value or rule is wrapped onto the next lines, never cut', () => {
   const long = `GET /${'a'.repeat(150)}/end`;
   const [item] = targetsOf({ http: [{ name: 'api', baseUrl: 'https://web1.example.com', description: `d${'b'.repeat(120)}`, allow: [long] }] });
   const s = go(putData(initialState(), { projects: [projectOf('shop', [item])], sessions: [] }), 'enter', 'enter');
@@ -405,9 +413,9 @@ test('the sentence when the running session has other rules, and a target that o
   assert.equal(reduce(lost, 'r').action, null);
 });
 
-test('an entry of a file that is not valid: the error, then its fields as set', () => {
+test('an entry of a file that is not valid: the error, then the fields of the list that it has, as set', () => {
   const rawItem = {
-    kind: 'ssh', name: 'web1', target: null, raw: { name: 'web1', host: `${MARK}-60`, allow: ['uptime'] }, tunnel: null,
+    kind: 'ssh', name: 'web1', target: null, raw: { name: 'web1', host: `${MARK}-60`, description: `${MARK}-61`, allow: ['uptime'] }, tunnel: false,
   };
   const broken = projectOf('broken', [rawItem], 'ssh "web1": host: must match');
   const s = go(putData(initialState(), { projects: [broken], sessions: [] }), 'enter');
@@ -416,7 +424,8 @@ test('an entry of a file that is not valid: the error, then its fields as set', 
   assert.match(list[3], /^>web1 +ssh +- +- *$/);
   const one = view(go(s, 'enter'), { columns: 80, rows: 12, color: false });
   assert.ok(one.some((line) => line.trim() === 'The inventory file is not valid: ssh "web1": host: must match'), one.join('\n'));
-  assert.ok(one.some((line) => /^ host +set$/.test(line)));
+  assert.ok(one.some((line) => /^ description +set$/.test(line)));
+  assert.ok(!one.some((line) => /^ (host|name) /.test(line)), one.join('\n'));
   assert.ok(!one.join('\n').includes(MARK));
 });
 
@@ -487,6 +496,26 @@ test('the log of a project: the lines of ksproxy log, and the lines a session sa
   for (const [columns, rows] of SIZES) {
     for (const color of [false, true]) checkLines(view(s, { columns, rows, color }), { columns, rows, color }, 'log');
   }
+});
+
+test('the log: an OPENING line shows no connection, and a search does not find one; every other line as ksproxy log', () => {
+  const size = { columns: 100, rows: 12, color: false };
+  const opening = item('shop', 1, {
+    event: 'target_opening', kind: 'ssh', target: 'web1', message: 'web1.example.com, then 1 jump, through bastion1',
+  });
+  const skipped = item('shop', 2, {
+    event: 'target_skipped', kind: 'ssh', target: 'web1', message: 'secret not found',
+  });
+  const s = shopLog({ entries: [opening, skipped], said: [] });
+  const lines = view(s, size);
+  checkLines(lines, size, 'log');
+  // The line of ksproxy log for the entry without its text.
+  const { message, ...bare } = opening.entry;
+  assert.deepEqual(lines.slice(1, 3), [...printed([{ ...opening, entry: bare }], size), ...printed([skipped], size)]);
+  assert.match(lines[1], /OPENING *$/);
+  for (const value of CONNECTION) assert.ok(!lines.join('\n').includes(value), value);
+  assert.deepEqual(view(go(s, '/', ...[...'bastion'], 'enter'), size)[1], ' No lines match.');
+  assert.match(view(go(s, '/', ...[...'opening'], 'enter'), size)[1], /OPENING *$/);
 });
 
 test('texts of an agent in the log and in the lines a session said cannot move the cursor or colour a line', () => {
@@ -655,7 +684,7 @@ test('reduce on the targets screen: r reconnects the selected target, esc goes b
   assert.deepEqual(reduce(s, 'q').action, { type: 'quit', key: 'q' });
   // A row without a name cannot be reconnected; a project without targets has nothing to go into.
   const raw = projectOf('broken', [{
-    kind: 'ssh', name: null, target: null, raw: {}, tunnel: null,
+    kind: 'ssh', name: null, target: null, raw: {}, tunnel: false,
   }], 'not valid');
   const noName = go(putData(initialState(), { projects: [raw], sessions: [] }), 'enter');
   assert.equal(reduce(noName, 'r').action, null);
@@ -703,22 +732,23 @@ test('reduce on the screen of one target, the log and help: moves, esc and l, an
 
 test('raw entries that share a name, or have none, are rows of their own: each can be selected and opened', () => {
   const raws = [
-    { name: 'web1', host: `${MARK}-70` }, { name: 'web1', user: `${MARK}-71` }, { name: 'web2', port: 22 }, { host: 1 }, { jumps: 2 },
+    { name: 'web1', host: 'x', description: `${MARK}-70` }, { name: 'web1', maxOutputKiB: `${MARK}-71` },
+    { name: 'web2', description: 'b', maxOutputKiB: 22 }, { description: 1 }, { maxOutputKiB: 2, jumps: 2 },
   ];
   const items = raws.map((raw) => ({
-    kind: 'ssh', name: typeof raw.name === 'string' ? raw.name : null, target: null, raw, tunnel: null,
+    kind: 'ssh', name: typeof raw.name === 'string' ? raw.name : null, target: null, raw, tunnel: false,
   }));
   const s = go(putData(initialState(), { projects: [projectOf('broken', items, 'ssh: "web1" is used twice')], sessions: [] }), 'enter');
   const size = { columns: 80, rows: 14, color: false };
   const marked = (state) => view(state, size).filter((line) => line.startsWith('>'));
-  const opened = (state) => view(go(state, 'enter'), size).filter((line) => /^ [a-z]+ +set$/.test(line)).map((line) => line.trim().split(/ +/)[0]);
-  const expected = [['name', 'host'], ['name', 'user'], ['name', 'port'], ['host'], ['jumps']];
+  const opened = (state) => view(go(state, 'enter'), size).filter((line) => /^ [A-Za-z]+ +set$/.test(line)).map((line) => line.trim().split(/ +/)[0]);
+  const expected = [['description'], ['maxOutputKiB'], ['description', 'maxOutputKiB'], ['description'], ['maxOutputKiB']];
   const first = view(s, size).findIndex((line) => line.startsWith(' NAME')) + 1;
   for (let i = 0; i < raws.length; i += 1) {
     const at = go(s, ...Array(i).fill('j'));
     assert.equal(marked(at).length, 1);
     assert.equal(view(at, size).indexOf(marked(at)[0]), first + i, `row ${i}`);
-    assert.deepEqual(opened(at).filter((name) => name !== 'name'), expected[i].filter((name) => name !== 'name'), `row ${i}`);
+    assert.deepEqual(opened(at), expected[i], `row ${i}`);
     assert.ok(!view(go(at, 'enter'), size).join('\n').includes(MARK));
   }
   // Five moves down stay on the last row, and up comes back through each.
@@ -727,9 +757,9 @@ test('raw entries that share a name, or have none, are rows of their own: each c
   assert.equal(view(go(last, 'k', 'k'), size).indexOf(marked(go(last, 'k', 'k'))[0]), first + 2);
   // The second web1 stays open when the file becomes valid: its target is found by kind and name.
   const second = go(s, 'j', 'enter');
-  const [valid] = targetsOf({ ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }] });
+  const [valid] = targetsOf({ ssh: [{ name: 'web1', host: 'web1.example.com', description: 'web box', allow: ['uptime'] }] });
   const fixed = putData(second, { projects: [projectOf('broken', [valid])] });
-  assert.ok(view(fixed, size).includes(' host                   web1.example.com'));
+  assert.ok(view(fixed, size).includes(' description            web box'));
 });
 
 test('a key that changes nothing gives the same state', () => {
@@ -760,7 +790,7 @@ test('a page is never less than one row, and on the targets it is the rows under
   assert.equal(go(tiny, 'pagedown').chosen.project.key, 'p01');
   assert.equal(go(tiny, 'pagedown', 'pagedown', 'pageup').chosen.project.key, 'p01');
   const raws = Array.from({ length: 20 }, (_, i) => ({
-    kind: 'ssh', name: `t${String(i).padStart(2, '0')}`, target: null, raw: { name: `t${i}` }, tunnel: null,
+    kind: 'ssh', name: `t${String(i).padStart(2, '0')}`, target: null, raw: { name: `t${i}` }, tunnel: false,
   }));
   const error = `inventory is not valid: ${'a very long reason '.repeat(5)}`;
   const s = go(putData(initialState(), { projects: [projectOf('broken', raws, error)], sessions: [], size: { columns: 80, rows: 12 } }), 'enter');
