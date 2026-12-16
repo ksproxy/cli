@@ -131,6 +131,7 @@ How to read the diagrams:
 - [src/kinds/mcp/browser-login.js](#srckindsmcpbrowser-loginjs)
 - [src/kinds/mcp/login.js](#srckindsmcploginjs)
 - [src/server-change.js](#srcserver-changejs)
+- [src/web/server.js](#srcwebserverjs)
 
 # PART 1: Flows across modules
 
@@ -13051,7 +13052,7 @@ flowchart TD
 
 ## src/token.js
 
-The global token of the network listener: one token for every project. `newToken` makes one, `tokenState` reads its state, `checkToken` checks the token a request gives, `sameDigest` compares two digests, `noteUse` writes when and from where it was last used, `revokeToken` revokes it, `tokenLines` gives the lines of `ksproxy token` and `expiryWarning` the warning of the last days. `tokenPath` is its file, `token.json` in `listenDir`, the folder `listen` in the root state folder. `TOKEN_PREFIX` is `ksp_`, `TOKEN_DAYS` is 365, `WARN_DAYS` is 30, `USE_WRITE_MS` is 60000 and `TOKEN_FILE_BYTES` is 512, the size of `token.json` at all times. The helpers: `digestOf` gives the SHA-256 of a text, `dayOf` the day of a time, `textOf` the text of a record padded with spaces to a size, `isTime` and `isAddress` check a field, `parseRecord` reads a record from a text, `readRecord` reads the file and `writeRecord` writes it. `TOKEN_BYTES` is 32, `REVOKE_TRIES` is 3, `DAY_MS` one day in milliseconds, `DIGEST_RE` the form of a digest, `ADDRESS_RE` the form of an address and `UNKNOWN_ADDRESS` the address written in place of one that does not have that form.
+The global token of the network listener: one token for every project. `newToken` makes one, `tokenState` reads its state, `checkToken` checks the token a request gives, `sameDigest` compares two digests, `noteUse` writes when and from where it was last used, `revokeToken` revokes it, `tokenLines` gives the lines of `ksproxy token` and `expiryWarning` the warning of the last days. `tokenPath` is its file, `token.json` in `listenDir`, the folder `listen` in the root state folder. `TOKEN_PREFIX` is `ksp_`, `TOKEN_DAYS` is 365, `WARN_DAYS` is 30, `USE_WRITE_MS` is 60000 and `TOKEN_FILE_BYTES` is 512, the size of `token.json` at all times. The helpers: `digestOf` gives the SHA-256 of a text (it is exported, so that `src/web/server.js` compares its key the same way), `dayOf` the day of a time, `textOf` the text of a record padded with spaces to a size, `isTime` and `isAddress` check a field, `parseRecord` reads a record from a text, `readRecord` reads the file and `writeRecord` writes it. `TOKEN_BYTES` is 32, `REVOKE_TRIES` is 3, `DAY_MS` one day in milliseconds, `DIGEST_RE` the form of a digest, `ADDRESS_RE` the form of an address and `UNKNOWN_ADDRESS` the address written in place of one that does not have that form.
 
 The file holds only the digest of the token, never the token. No function here writes the token to a file, a log or a message: `newToken` gives it back once, to the caller. `ksproxy token` uses `tokenState`, `tokenLines` and `revokeToken`; the other functions are for the network listener.
 
@@ -20765,4 +20766,82 @@ flowchart TD
     M1["serverMoved of a target, before and now"] --> M2{"before and now are both texts, and differ?"}
     M2 -->|"yes"| M3["now connects to another server (VARIABLE changed), VARIABLE the uriEnv of the target"]
     M2 -->|"no: no server before, none now, or the same"| M4["null: no line"]
+```
+
+## src/web/server.js
+
+The tiny web server of `ksproxy start --web`. `startPage` starts it on 127.0.0.1 and a free port and gives `port`, `close` and `tabs`. `PAGE_LIMITS` holds the defaults: `maxTabs` 4, `stallMs` 30000 and `chunkBytes` 65536; the limits given to `startPage` are merged over them. The files come from memory only, a fixed list; the key is a 64-character hex text checked with `digestOf` and `sameDigest` of `src/token.js`. The data comes from an object `state` that the caller gives. Nothing here writes the key, the Authorization header or a body to a log, a file or an error text, and no cookie is read or set. The helpers: `setSafeHeaders` puts the five safe headers on every answer, `sendJson` writes a JSON answer and `oneParam` gives a query parameter that is there exactly once. `MAX_QUEUE` is 8 MiB, `KEY_RE` the form of the key, `stopState` stops the state, `KEEP_ALIVE_MS` 5000, `HEADERS_MS` 10000, `MAX_HEADERS` 50, `MAX_HEADER_BYTES` 8192, `AT_RE` the form of a place (device:inode:offset), `SAFE_HEADERS` and `JSON_TYPE`. Inside `startPage`: `refuseExpectation`, `drop`, `kill`, `nextPiece`, `block`, `pump`, `onChange`, `openStream`, `openOne`, `route`, `handle` and `close`.
+
+HEAD is not served: it is 405 like every other method but GET, with the header Allow: GET.
+
+### The request, from the Host check to the answer
+
+```mermaid
+flowchart TD
+    A1["handle of a request"] --> A2["setSafeHeaders: CSP, nosniff, no-referrer, no-store, same-origin"]
+    A2 --> A3{"Host is 127.0.0.1:PORT or localhost:PORT, and an Origin, when there is one, is http:// the same?"}
+    A3 -->|"no"| A4["403 not allowed"]
+    A3 -->|"yes"| A5{"the method is GET?"}
+    A5 -->|"no"| A6["405 GET only, Allow GET"]
+    A5 -->|"yes"| R1["route: the path is the text before the question mark"]
+    R1 --> R2{"exactly /api/stream, /api/log or /api/record?"}
+    R2 -->|"yes"| R3{"Authorization is Bearer KEY: same digest as the key?"}
+    R3 -->|"no, missing, wrong or another length"| R4["401 key needed, one text for all three"]
+    R3 -->|"yes"| R5["stream: openStream, log and record: openOne"]
+    R5 -->|"openOne gives false"| R6["404 not found"]
+    R2 -->|"no"| R7{"the path without its first slash, or index.html for a single slash, is a key of files?"}
+    R7 -->|"yes, no key needed"| R8["200 the file from memory"]
+    R7 -->|"no: dots, percent, backslash, doubled slash"| R6
+    H1["an exception of the state in route"] --> H2["500 failed, no text of the exception"]
+    P1["a request the parser refuses"] --> P2["400 with the safe headers when nothing was written on the socket, else the socket is destroyed"]
+    E1["an Expect header, 100-continue or other"] --> E2["417 with the safe headers"]
+```
+
+### openOne, log and record
+
+```mermaid
+flowchart TD
+    O1["openOne of the params and an answer function"] --> O2{"project and at each given exactly once, at is digits:digits:digits?"}
+    O2 -->|"no"| O3["false: 404"]
+    O2 -->|"yes"| O4{"project is one of state.projects?"}
+    O4 -->|"no"| O3
+    O4 -->|"yes"| O5["answer: state.older for log, state.record for record"]
+    O5 -->|"null"| O3
+    O5 -->|"a value"| O6["200 JSON: lines for log, the record itself for record"]
+```
+
+### openStream, the tabs and the queue
+
+```mermaid
+flowchart TD
+    S1["openStream"] --> S2{"tabs already at maxTabs?"}
+    S2 -->|"yes"| S3["429 too many tabs"]
+    S2 -->|"no"| S4["the tab is added, and dropped when its answer closes"]
+    S4 --> S5["the first tab: state.open of onChange; then state.picture"]
+    S5 -->|"throws"| S6["drop of the tab, 500 failed"]
+    S5 -->|"ok, but the tab was cut inside those calls"| S8["nothing more for it; state.close after them when it was the last"]
+    S5 -->|"ok"| S7["200 application/x-ndjson, headers sent, the tab is ready, pump"]
+    P1["pump of a tab: while ready and not blocked"] --> P2["nextPiece: about chunkBytes of picture lines, then the queue"]
+    P2 -->|"null"| P3["done for now"]
+    P2 -->|"text"| P4{"res.write says the socket takes more?"}
+    P4 -->|"yes"| P1
+    P4 -->|"no"| B1["block: blocked, a timer of stallMs, one wait for drain"]
+    B1 -->|"drain"| B2["timer cleared, not blocked, pump again"]
+    B1 -->|"timer fires"| K1["kill: drop, then destroy the answer"]
+    C1["onChange of a change: one JSON line"] --> C2["no text from JSON.stringify, a throw or undefined: kill every tab"]
+    C1 --> C3["each tab: line in its queue, pump, then kill when the queue is still over 8 MiB"]
+    D1["drop of a tab"] --> D2["removed from the set, timer cleared, queue emptied; the last one gone: state.close, a throw ignored"]
+```
+
+### close
+
+```mermaid
+flowchart TD
+    X1["close of the page, the same promise when called again"] --> X2["kill of every tab"]
+    X2 --> X3["server.close and closeAllConnections"]
+    X3 --> X4["resolved when the server is closed: no timer, no socket is left"]
+    L0["startPage with a key that is not 64 hex characters"] --> L00["a rejected promise, the key not shown"]
+    L1["startPage"] --> L2["limits merged, files copied to buffers, keyDigest of the key"]
+    L2 --> L3["server of node http: keepAliveTimeout 5 s, headersTimeout and requestTimeout 10 s, maxHeadersCount 50"]
+    L3 --> L4["listen on port 0 of 127.0.0.1, then the Host and Origin names with the real port"]
 ```

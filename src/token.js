@@ -28,7 +28,7 @@ export function tokenPath(env) {
   return path.join(listenDir(env), 'token.json');
 }
 
-const digestOf = (text) => crypto.createHash('sha256').update(text, 'utf8').digest();
+export const digestOf = (text) => crypto.createHash('sha256').update(text, 'utf8').digest();
 
 // The day of a time kept in the file, as YYYY-MM-DD in UTC.
 const dayOf = (time) => time.slice(0, 10);
