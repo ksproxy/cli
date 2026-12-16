@@ -147,12 +147,27 @@ test('a way through a cluster that opens slowly: the OPENING row of its target s
   assert.deepEqual(leftovers(w), []);
 });
 
-test('a cluster whose rules write: the warning of a moved service; a login that fails skips the target', async () => {
+test('a cluster whose rules write: the warning of a moved service, for a target and a port of the owner, only while the cluster is picked; a login that fails skips the target', async () => {
   const w = await world({ allow: ['get pods', 'delete pod *'] });
-  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  const [port] = await freePorts(1);
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  raw.portforwards.kubernetes.push({
+    name: 'cache-ui', to: 'cache.billing.svc:6379', target: 'k8s-dev', localPort: port,
+  });
+  fs.writeFileSync(file, JSON.stringify(raw));
+  const moved = (forward) => `the rules of k8s-dev let an agent move the service of portforward ${forward} to a pod of its own, which then gets the password`;
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'], portforward: ['cache-ui'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('rds', 'WARN', 'cache', 'the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password'));
+  assert.match(run.proc.stderr.text, rowRe('rds', 'WARN', 'cache', moved('cache-k8s')));
+  assert.match(run.proc.stderr.text, rowRe('fwd', 'WARN', 'cache-ui', moved('cache-ui')));
   assert.equal(await stopWith(run), 0);
+  // Not picked, the cluster is open for the port forwards only: no agent reaches it, so there is no such warning.
+  const alone = launch(w, { redis: ['cache'], portforward: ['cache-ui'] });
+  await ready(alone);
+  assert.match(alone.proc.stderr.text, rowRe('rds', 'UP', 'cache', '.*'));
+  assert.doesNotMatch(alone.proc.stderr.text, /let an agent move/);
+  assert.equal(await stopWith(alone), 0);
 
   const login = await world({ objects: { [`${NS}/services/cache`]: [401, { kind: 'Status' }] } });
   const denied = launch(login, { kube: ['k8s-dev'], redis: ['cache'] });

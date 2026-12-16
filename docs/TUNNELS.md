@@ -326,7 +326,7 @@ More rules:
 - Several targets may use one port forward.
 - `ksproxy check` warns `portforwards.ssh "NAME": no target uses it and it has no localPort, so it does nothing`.
 
-**What is shown.** The screens of `start` and of the interactive screen, the log, `session.json`, `ksproxy doctor`, `ksproxy check` and `ksproxy list` show the name and the description of a port forward. They never show its `host`, its `to`, its kubeconfig or its route: the `OPENING` entry of a target that uses one ends with `, through portforward NAME`. A text that its route gives, such as what ssh said when a connection failed, is shown with each host, address and path hidden as `<hidden>`. The interactive screen does not show a port forward as a target.
+**What is shown.** The screens of `start` and of the interactive screen, the log, `session.json`, `ksproxy doctor`, `ksproxy check` and `ksproxy list` show the name and the description of a port forward. They never show its `host`, its kubeconfig or its route. Its `to` shows only where a target that uses the port forward names the same address itself: the `OPENING` entry of that target in the log starts with the target's own address, as for any target, and ends with `, through portforward NAME`. A text that its route gives, such as what ssh said when a connection failed, is shown with each host, address and path hidden as `<hidden>`. The interactive screen does not show a port forward as a target.
 
 ### A port for yourself: localPort
 
@@ -367,7 +367,7 @@ A target that uses a port forward of the list `ssh` opens exactly as a target wi
 - **Through an ssh target** (`"target": "web1"`), the route is the connection of that target: its `host`, `identityFile`, `options` and `jumps`. It goes over the shared connection to that `host`, the one that every tunnel to it uses, with those settings. The ssh target need not be picked, its rules do not matter, and nothing the agent may do changes.
 - **Through a new server** (`"host"`), the route is that server, with the fields given.
 
-Port forwards, tunnels and their targets behind one first server share one connection, so they must give the same `identityFile` and the same `options`: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same identityFile and options, or none (they share one connection)`.
+Port forwards, tunnels and their targets behind one first server share one connection, so they must give the same `identityFile` and the same `options`: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same identityFile and options, or none (they share one connection)`. A port forward through an ssh target takes them from that target, so two ssh targets on one server with other ones cannot both carry a port forward: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other identityFile or options than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
 
 ### Through a cluster
 

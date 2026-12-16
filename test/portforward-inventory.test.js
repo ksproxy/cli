@@ -452,7 +452,13 @@ test('two new entries with the same kubeconfig share one cluster, named after th
 });
 
 test('a new cluster with the kubeconfig of a kubernetes target of the file is refused: write "target"', () => {
-  assert.equal(refused({ kubernetes: [KUBE], ...section({ kubernetes: [{ ...NEW_KUBE, kubeconfig: '/home/me/.kube/./dev.yaml', tunnel: undefined }] }) }), 'portforwards.kubernetes "reports": kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"');
+  const said = 'portforwards.kubernetes "reports": kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"';
+  assert.equal(refused({ kubernetes: [KUBE], ...section({ kubernetes: [{ ...NEW_KUBE, kubeconfig: '/home/me/.kube/./dev.yaml', tunnel: undefined }] }) }), said);
+  // Also with the tunnel of the target copied: that text, before its port is said to be taken.
+  assert.equal(refused({ kubernetes: [{ ...KUBE, tunnel: NEW_KUBE.tunnel }], ...section({ kubernetes: [{ ...NEW_KUBE, kubeconfig: KUBE.kubeconfig }] }) }), said);
+  // A target without a name, or whose kubeconfig is no path, is said by its own check, after the section.
+  assert.match(refused({ kubernetes: [{ ...KUBE, name: 5 }], ...section({ kubernetes: [{ ...NEW_KUBE, kubeconfig: KUBE.kubeconfig, tunnel: undefined }] }) }), /^kubernetes #0: name: must match /);
+  assert.equal(refused({ kubernetes: [{ ...KUBE, kubeconfig: 'dev.yaml' }], ...section({ kubernetes: [{ ...NEW_KUBE, tunnel: undefined }] }) }), 'kubernetes "k8s-dev": kubeconfig: must be an absolute path or start with "~/"');
 });
 
 test('the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server', () => {
@@ -461,8 +467,12 @@ test('the same-server rule: new servers, targets that an entry uses, and tunnels
   assert.equal(refused(section({ ssh: [keyed, { ...PLAIN_FWD, name: 'f2' }] })), said('portforwards.ssh "f2"'));
   assert.equal(refused(section({ ssh: [keyed, { ...PLAIN_FWD, name: 'f2', identityFile: '/home/me/.ssh/a', options: ['Port=2'] }] })), said('portforwards.ssh "f2"'));
   // An ssh target that an entry uses counts with its own connection.
-  assert.equal(refused({ ssh: [{ ...WEB, host: 'bastion1', identityFile: '/home/me/.ssh/b' }], ...section({ ssh: [keyed, { ...VIA_WEB }] }) }), said('portforwards.ssh "cache-route"'));
+  assert.equal(refused({ ssh: [{ ...WEB, host: 'bastion1', identityFile: '/home/me/.ssh/b' }], ...section({ ssh: [keyed, { ...VIA_WEB }] }) }), 'portforwards.ssh "cache-route": target: the ssh target "web1" gives other identityFile or options than another port forward or tunnel through its first server; they share one connection, so give them the same ones');
   validateInventory({ ssh: [{ ...WEB, host: 'bastion1', identityFile: '/home/me/.ssh/a' }], ...section({ ssh: [keyed, VIA_WEB] }) });
+  // Two ssh targets on one server with other identityFiles are valid; through both, the second entry names its target.
+  const twins = { ssh: [{ ...WEB, host: 'bastion1' }, { ...WEB, name: 'web2', host: 'bastion1', identityFile: '/home/me/.ssh/b' }] };
+  validateInventory(twins);
+  assert.equal(refused({ ...twins, ...section({ ssh: [VIA_WEB, { ...VIA_WEB, name: 'cache-2', target: 'web2' }] }) }), 'portforwards.ssh "cache-2": target: the ssh target "web2" gives other identityFile or options than another port forward or tunnel through its first server; they share one connection, so give them the same ones');
   // A tunnel of a target after them: its own text, which names its own host.
   assert.equal(refused({
     ...section({ ssh: [keyed] }),

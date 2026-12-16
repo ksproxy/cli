@@ -254,6 +254,20 @@ test('asks: only a cluster with a tunnel whose proxy opens it may start an ssh t
   assert.equal(openMayAsk(ROUTE, routeMasters({}, world({ tunnel }).clusters)), false);
 });
 
+test('socketFor: a cluster that opens its own ssh tunnel has the socket of that tunnel checked too, whose limit is smaller', () => {
+  const tunnel = { host: 'bastion2.example.com', localPort: 16443, remote: '127.0.0.1:6443' };
+  // A state folder whose kfw- socket fits in 100 bytes, while the tun- socket of an ssh master, 83 at most, does not.
+  const env = { KSPROXY_STATE_DIR: `/${'d'.repeat(80)}` };
+  const forwards = (own) => clusterForwards({
+    env,
+    sessionDir: '/st/session',
+    cluster: (name) => ({ target: { ...TARGET, name, tunnel }, open: true, ...(own ? { own: true } : {}) }),
+    places: () => [ROUTE],
+  });
+  assert.equal(forwards(false).socketFor('k8s-dev'), path.join(env.KSPROXY_STATE_DIR, 's', 'kfw-k8s-dev'));
+  assert.throws(() => forwards(true).socketFor('k8s-dev'), /^Error: socket path too long \(\d+ bytes, limit 83\)/);
+});
+
 test('connector: the address must be "to"; a stream needs a proxy that is open and well, else the cluster is down', async () => {
   const w = world();
   assert.throws(() => w.clusters.connector(ROUTE, 'other.billing.svc:6379'), { message: 'its address is not the one of portforward cache-k8s' });

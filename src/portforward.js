@@ -71,14 +71,30 @@ export function clusterTo(to) {
 }
 
 // What the targets of a file hold, before they are checked, since the entries come first: names maps the name of each
-// target to the key of its kind, and ports holds the ports of the kubernetes targets (proxyPort and tunnel.localPort). An
-// entry whose name or port a target has is refused as the entry, at that field. lists is the object that holds the list
-// of each kind, each a list or absent (kindLists of src/inventory.js: the file, or its "targets"), and keys are the keys
-// of the kinds.
+// target to the key of its kind, ports holds the ports of the kubernetes targets (proxyPort and tunnel.localPort), and
+// kubeconfigs maps the kubeconfig file of each kubernetes target with a name and a path there to that name. An entry
+// whose name or port a target has is refused as the entry, at that field, and a new cluster with the kubeconfig of a
+// target before its ports. lists is the object that holds the list of each kind, each a list or absent (kindLists of
+// src/inventory.js: the file, or its "targets"), and keys are the keys of the kinds.
 export function heldByTargets(lists, keys) {
   const names = new Map(keys.flatMap((key) => (lists[key] ?? []).filter(isObject).map((entry) => [entry.name, key])));
-  const ports = new Set((lists.kubernetes ?? []).filter(isObject).flatMap((entry) => [entry.proxyPort, entry.tunnel?.localPort]));
-  return { names, ports };
+  const kubernetes = (lists.kubernetes ?? []).filter(isObject);
+  const ports = new Set(kubernetes.flatMap((entry) => [entry.proxyPort, entry.tunnel?.localPort]));
+  const kubeconfigs = new Map();
+  for (const entry of kubernetes.filter((one) => typeof one.name === 'string')) {
+    const file = fileOf(entry.kubeconfig);
+    if (file !== null) kubeconfigs.set(file, entry.name);
+  }
+  return { names, ports, kubeconfigs };
+}
+
+// The file of a path as absolutePath takes it, resolved, or null when it is no such path.
+function fileOf(value) {
+  try {
+    return path.resolve(absolutePath(value, 'kubeconfig'));
+  } catch {
+    return null;
+  }
 }
 
 // The ports of a file as an entry sees them: those of the entries and targets checked before it (seen), and those of
@@ -138,6 +154,9 @@ function checkEntry(kindKey, entry, where, {
     checkSshTo(entry.to, where, connection.jumps !== undefined);
   } else {
     const file = path.resolve(absolutePath(entry.kubeconfig, `${where}: kubeconfig`));
+    // That cluster is a kubernetes target of the file, whatever its tunnel: the entry goes through it.
+    const same = held.kubeconfigs.get(file);
+    if (same !== undefined) throw new InventoryError(`${where}: kubeconfig: it is the one of the kubernetes target "${same}": write "target": "${same}"`);
     const first = clusters.get(file);
     connection = kubeConnection(entry, where, portsOf(seenPorts, held.ports, first?.tunnel?.localPort));
     if (first === undefined) clusters.set(file, { name: entry.name, file, ...connection });
@@ -209,14 +228,18 @@ export function checkSharedRoute(route, where, seen, said) {
   if (first === undefined) seen.set(route.host, fields);
   else if (first !== fields) throw new InventoryError(said(where));
 }
-const FORWARD_SHARED = (where) => `${where}: every port forward and every tunnel through one first server must give the same identityFile and options, or none (they share one connection)`;
+// The refusal of the same-server rule for an entry: one with a new server gives the fields itself; one through a target
+// does not, so its text names that target.
+const FORWARD_SHARED = (where, target) => (target === null
+  ? `${where}: every port forward and every tunnel through one first server must give the same identityFile and options, or none (they share one connection)`
+  : `${where}: target: the ssh target "${target}" gives other identityFile or options than another port forward or tunnel through its first server; they share one connection, so give them the same ones`);
 
 // The routes of the entries once the ssh and kubernetes targets are checked (validated holds their lists): each entry
 // gets its route and, through a cluster, its cluster, which are put on it. Through ssh, the route is the connection of
 // its server, or of its target, whose jumps are known now; it is checked with the same-server rule (seen). Through a
 // cluster, the route has the host clusterHost(NAME) and no jumps: NAME is the name of the kubernetes target, or of the
-// new cluster, which is that of its first entry. A new cluster with the kubeconfig of a kubernetes target of the file is
-// refused: that cluster is the target.
+// new cluster, which is that of its first entry (a new cluster with the kubeconfig of a kubernetes target was refused
+// by checkEntry).
 export function settleForwards(section, validated, seen) {
   const byFile = new Map([...section.clusters.values()].map((cluster) => [cluster.file, cluster.name]));
   for (const entry of section.entries.values()) {
@@ -225,19 +248,11 @@ export function settleForwards(section, validated, seen) {
       const server = entry.connection ?? validated.ssh.find((t) => t.name === entry.target);
       entry.route = sshRoute(server);
       if (entry.target !== null) checkSshTo(entry.to, where, entry.route.jumps.length > 0);
-      checkSharedRoute(entry.route, where, seen, FORWARD_SHARED);
+      checkSharedRoute(entry.route, where, seen, (at) => FORWARD_SHARED(at, entry.target));
       entry.cluster = null;
       continue;
     }
-    let name = entry.target;
-    if (name === null) {
-      const file = path.resolve(entry.connection.kubeconfig);
-      const same = validated.kubernetes.find((t) => path.resolve(t.kubeconfig) === file);
-      if (same !== undefined) {
-        throw new InventoryError(`${where}: kubeconfig: it is the one of the kubernetes target "${same.name}": write "target": "${same.name}"`);
-      }
-      name = byFile.get(file);
-    }
+    const name = entry.target ?? byFile.get(path.resolve(entry.connection.kubeconfig));
     entry.cluster = { kubernetes: name, ...entry.place };
     entry.route = { host: clusterHost(name), jumps: [], ...entry.cluster };
   }
@@ -373,19 +388,24 @@ export function forwardWarnings(inventory) {
 // A text about the route of a port forward, such as what ssh said when its connection failed, as it may be shown: the
 // screens, the log and doctor never show the host, the address, the kubeconfig or the route of a port forward. Each word
 // that is not a plain word (letters, digits, "-" and "_", with a little punctuation around them) is HIDDEN, so a host
-// with a dot, an address and a path are, but a page of the docs of ksproxy that a fixed reason names; so is the word
-// after a word that may name a place (to, host, by, from), unless it is a small word of the fixed texts of ksproxy
-// (is, not, the, project), and hidden words that follow each other are one HIDDEN.
+// with a dot, an address and a path are, but a page of the docs of ksproxy that a fixed reason names, the log of the
+// forwards of a cluster (fwd-NAME.log) and the | between the lines of a log; so is the word after a word that may name
+// a place (to, host, by, from), unless it is a small word of the fixed texts of ksproxy (is, not, the, project, check),
+// and hidden words that follow each other are one HIDDEN.
 const HIDDEN = '<hidden>';
-const SHOWN_WORD = /^[([{<"']*[A-Za-z0-9](?:[-_A-Za-z0-9]{0,62}[A-Za-z0-9])?[)\]}>.,;:!?"']*$/;
-const DOCS_PAGE = /^docs\/(kinds\/)?[A-Z0-9a-z-]+\.md[.,;:]?$/;
+const SHOWN = [
+  /^[([{<"']*[A-Za-z0-9](?:[-_A-Za-z0-9]{0,62}[A-Za-z0-9])?[)\]}>.,;:!?"']*$/,
+  /^docs\/(kinds\/)?[A-Z0-9a-z-]+\.md[.,;:]?$/,
+  /^fwd-[A-Za-z0-9_-]+\.log[.,;:]?$/,
+  /^\|$/,
+];
 const NAMING = /^(to|host|hostname|server|for|at|by|via|from|lookup|address|added|resolve)$/i;
-const SMALL_WORD = /^(is|are|was|not|no|the|a|an|its|this|project)$/i;
+const SMALL_WORD = /^(is|are|was|not|no|the|a|an|its|this|project|check|protect)$/i;
 export function hideRoute(text) {
   const said = [];
   let naming = false;
   for (const word of String(text).split(/\s+/).filter((w) => w !== '')) {
-    const hide = (naming && !SMALL_WORD.test(word)) || !(SHOWN_WORD.test(word) || DOCS_PAGE.test(word));
+    const hide = (naming && !SMALL_WORD.test(word)) || !SHOWN.some((shown) => shown.test(word));
     naming = NAMING.test(word.replace(/[^A-Za-z]/g, ''));
     if (!hide) said.push(word);
     else if (said.at(-1) !== HIDDEN) said.push(HIDDEN);

@@ -276,7 +276,7 @@ test('a new server of a port forward: its failure and a shared connection that n
   // The first server fails: the text of ssh, with no word of the first server, as its line is not one of a tunnel.
   const failing = setup({ [HOST_FAIL_KEY]: 'bastion2' });
   const route = { host: 'bastion2', jumps: [], forward: 'orders' };
-  assert.deepEqual(await opening(streamKind, TARGET(streamKind), route, failing), { skipped: 'ssh exited with code 255' });
+  assert.deepEqual(await opening(streamKind, TARGET(streamKind), route, failing), { skipped: 'ssh exited with code 255', firstFailed: true });
   await failing.masters.closeAll();
   // The trial fails with no reason while the shared connection no longer answers.
   const s = setup();

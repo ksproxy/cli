@@ -186,7 +186,7 @@ A service target, or a port for yourself, can reach a service inside this cluste
 
 **The lines at start.** A cluster that is picked opens before the service targets. One that is not picked opens for the port forwards only: it has no row, no proxy of the agent and nothing for the agent. See [The order at start](../TUNNELS.md#through-a-cluster) for each line, such as `SKIPPED its cluster k8s-dev is not open` when the picked cluster failed, and `SKIPPED the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log`.
 
-**The warning about a moved service.** A target through a cluster that does not check the certificate of its service gets a `WARN` line when the rules of the cluster let an agent do more than read, or when the cluster has a reviewer:
+**The warning about a moved service.** A target through a picked cluster that does not check the certificate of its service gets a `WARN` line when the rules of the cluster let an agent do more than read, or when the cluster has a reviewer. A port for yourself through such a cluster gets it too, after its `UP` line, as ksproxy cannot know whether your client checks the certificate. A cluster that is not picked opens for the port forwards only, and no agent reaches it, so it gives no such warning:
 
 ```text
 the rules of k8s-dev let an agent move the service of portforward billing-route to a pod of its own, which then gets the password

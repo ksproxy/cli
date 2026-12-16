@@ -3897,7 +3897,7 @@ flowchart TD
     T5 -->|"yes"| T6["closeTarget at once, the result is late"]
     T5 -->|"no"| T7["the result of open"]
     T2 --> T8{"what openTarget gives?"}
-    T8 -->|"skipped"| T9["FAIL with the text of the SKIPPED line, hidden, and when the first server of its own tunnel failed, firstFailed: its first server failed: TEXT"]
+    T8 -->|"skipped"| T9["FAIL with the text of the SKIPPED line, hidden, and when the first server of its route failed, firstFailed: its first server failed: TEXT"]
     T8 -->|"late"| T10["nothing more"]
     T8 -->|"opened"| T11{"a stop was asked?"}
     T11 -->|"yes"| T13
@@ -6205,7 +6205,7 @@ flowchart TD
 
 The routes through a cluster. A port forward through a cluster, and a target that uses one, reach the service over pod streams (`podStream` of `src/kinds/engines/pod-stream.js`), through the proxy of the forwards of that cluster (`openForwardProxy` of `src/kinds/kubernetes/forward.js`). The cluster is a kubernetes target of the file, or a new cluster of the port forwards. `clusterForwards` keeps that proxy, one per cluster, with the calls that `sharedMasters` of `src/kinds/engines/tunnel.js` has for the ssh connections, and `routeMasters` puts both behind one set of calls by the host of a route, for `start` and `doctor`: `isCluster` tells a host of `clusterHost`, `kubernetes:NAME`, and `nameOf` gives its cluster. `notOpen` and `clusterDown` are the texts of a cluster that is not open, or down. `ownClusterDown` is the DOWN text of a line whose route goes through a cluster that is open for the port forwards only: no target of the start is that cluster, so the text names the reconnect of the line itself, which opens the cluster again: `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. `routeAsks` is false for a route through a cluster and true for any other: the first server of an ssh route may ask a question on the terminal. `asks` of `clusterForwards` is true for a cluster with an ssh tunnel whose proxy opens that tunnel itself (`own`, or `ownTunnel`): that ssh may ask too. `routeMasters` gives it by host, false for an ssh host. `openMayAsk` of a route and `masters` is `routeAsks`, or `asks` of `masters` when it has one: `start` and `ownerPorts` then show the OPENING line at once, before the ssh starts. `placesThrough` gives the places of the routes through one cluster, for its `--accept-paths`.
 
-`movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, allow `any`, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address. It is null for a new cluster, which no agent uses: no kubernetes target of the file has its name.
+`movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, allow `any`, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address. It is null for a new cluster, which no agent uses: no kubernetes target of the file has its name. `start` gives it the kubernetes targets of its selection only, as the inventory: a cluster that is not picked is open for the port forwards only, and no agent reaches it. `ownerPorts` gets it as `moved`, for a WARN line after the UP of a port for the owner, whose client ksproxy does not know.
 
 `cluster` of `clusterForwards`, which `start` and `doctor` give, says what a cluster is for each name: `{ target, open, own, problem }`. `target` is the kubernetes target of that name or the new cluster (`forwardCluster` of `src/portforward.js`). `open` is true while the cluster can take the proxy: for a kubernetes target of the selection of `start`, while its own proxy is open. `own` says that the cluster is open for the port forwards only, a kubernetes target that `start` did not select or a new cluster: its proxy opens the ssh tunnel of the cluster itself (`ownTunnel`) and asks the version of the cluster first (`version`); `doctor` gives `own` for a new cluster only, as it opens every tunnel itself anyway. `problem` is a text that keeps the cluster from opening, such as a tunnel port that another project names (`portTaken` of `src/projects.js`), or undefined. `goneText` of a name and the line `named` is the DOWN text of that line: `clusterDown` for a kubernetes target of the selection, else `ownClusterDown`; `routeMasters` gives it by host, and null for an ssh host, whose text is the caller's.
 
@@ -8509,7 +8509,7 @@ flowchart TD
 
 The exact texts of the two names: `portforwards.kubernetes "billing-pg": name: duplicate name: portforwards.ssh already has an entry of this name`, said before `checkCommon`, which would call the entry a target, and `portforwards.ssh "k8s-dev": name: duplicate name: "kubernetes" already has a target of this name`. A second entry of the same name in one list is `portforwards.ssh "billing-pg": name: duplicate name`. The names of the entries share `seenNames` with the targets of the file, and their ports share `seenPorts`.
 
-`heldByTargets` gives what the targets in the lists that `kindLists` of `src/inventory.js` found, in either form, hold before they are checked, since the entries come first: `names`, the name of each target with the key of its kind, and `ports`, the `proxyPort` and `tunnel.localPort` of each kubernetes target. `portsOf` makes the ports of the file as an entry sees them for `checkPort`: those checked so far (`seenPorts`) and those of the targets, which come later. So a clash with a target is refused at the entry and its field, with the text of `portUsed`: `portforwards.kubernetes "reports": tunnel.localPort: port 16443 is already used elsewhere in the inventory`. Its third value is the tunnel port of the first entry of the same new cluster, which a second entry gives again: that is no port of its own. `checkSshTo` checks the `to` of a way through ssh with `checkTo` of `src/kinds/engines/tunnel.js`, as the `-W` address: `HOST:PORT`, or an IPv6 address in square brackets and a port, without jumps (`portforwards.ssh "cache-route": to: an IPv6 service address cannot be used with jumps`).
+`heldByTargets` gives what the targets in the lists that `kindLists` of `src/inventory.js` found, in either form, hold before they are checked, since the entries come first: `names`, the name of each target with the key of its kind, `ports`, the `proxyPort` and `tunnel.localPort` of each kubernetes target, and `kubeconfigs`, the file of the kubeconfig of each kubernetes target that has a name and a path there (`fileOf`: `absolutePath`, then `path.resolve`, or null), with its name. `portsOf` makes the ports of the file as an entry sees them for `checkPort`: those checked so far (`seenPorts`) and those of the targets, which come later. So a clash with a target is refused at the entry and its field, with the text of `portUsed`: `portforwards.kubernetes "reports": tunnel.localPort: port 16443 is already used elsewhere in the inventory`. Its third value is the tunnel port of the first entry of the same new cluster, which a second entry gives again: that is no port of its own. `checkSshTo` checks the `to` of a way through ssh with `checkTo` of `src/kinds/engines/tunnel.js`, as the `-W` address: `HOST:PORT`, or an IPv6 address in square brackets and a port, without jumps (`portforwards.ssh "cache-route": to: an IPv6 service address cannot be used with jumps`).
 
 ### checkEntry: the fields and the way
 
@@ -8549,7 +8549,9 @@ flowchart TD
     T3 -->|"yes, of another kind"| E3["ERROR: WHERE: target: NAME is not A_KIND target: its kind is KEY"]
     T3 -->|"yes, of this kind"| T4["ssh: checkSshTo of to as without jumps:<br/>the jumps of the target are not known yet, settleForwards checks it again"]
     N1["a new cluster"] --> N2["absolutePath of kubeconfig, then path.resolve: the file of the cluster"]
-    N2 --> N3["kubeConnection of the entry, see src/kinds/kubernetes/index.js, with portsOf:<br/>the tunnel port of the first entry of the same file is not taken"]
+    N2 --> N2k{"held.kubeconfigs has that file: a kubernetes target of the file has it?"}
+    N2k -->|"yes"| E5["ERROR: WHERE: kubeconfig: it is the one of the kubernetes target NAME: write target: NAME"]
+    N2k -->|"no"| N3["kubeConnection of the entry, see src/kinds/kubernetes/index.js, with portsOf:<br/>the tunnel port of the first entry of the same file is not taken"]
     N3 --> N4{"clusters has that file already?"}
     N4 -->|"no"| N5["a new cluster: the name of this entry, the file, kubeconfig and tunnel, kept in clusters"]
     N4 -->|"yes"| N6{"the same tunnel as the first entry, or none as it?"}
@@ -8557,7 +8559,7 @@ flowchart TD
     N6 -->|"no"| E4["ERROR: WHERE: tunnel: must be the one of portforwards.kubernetes FIRST, which has the same kubeconfig: they share one cluster"]
 ```
 
-The real texts put the names in double quotes, as in `portforwards.ssh "cache-route": target: there is no ssh target "billing-pg" in this file` and `portforwards.kubernetes "reports-ui": tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`.
+The real texts put the names in double quotes, as in `portforwards.ssh "cache-route": target: there is no ssh target "billing-pg" in this file` and `portforwards.kubernetes "reports-ui": tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`. The kubeconfig of a target is checked before the ports, so a new cluster that copies the kubeconfig and the tunnel of a kubernetes target gets `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`, not a text about its tunnel port: that cluster is the target, so a second proxy of it is never opened.
 
 ### settleForwards: the routes
 
@@ -8568,20 +8570,18 @@ flowchart TD
     R3 --> R4{"through a target: checkSshTo of to again, with the jumps of the target?"}
     R4 -->|"refused"| E1["ERROR: WHERE: to: an IPv6 service address cannot be used with jumps"]
     R4 -->|"OK, or a new server"| R5{"checkSharedRoute of the route, see below?"}
-    R5 -->|"refused"| E2["ERROR: FORWARD_SHARED: WHERE: every port forward and every tunnel through one first server must give the same identityFile and options, or none"]
+    R5 -->|"refused"| E2["ERROR: FORWARD_SHARED: for a new server WHERE: every port forward and every tunnel through one first server must give the same identityFile and options, or none;<br/>through a target WHERE: target: the ssh target NAME gives other identityFile or options than another port forward or tunnel through its first server"]
     R5 -->|"OK"| R6["no cluster"]
     R2 -->|"kubernetes"| R7{"through a target?"}
     R7 -->|"yes"| R8["the cluster is the kubernetes target of that name"]
-    R7 -->|"no"| R9{"a kubernetes target of the file has the same kubeconfig, after path.resolve?"}
-    R9 -->|"yes"| E3["ERROR: WHERE: kubeconfig: it is the one of the kubernetes target NAME: write target: NAME"]
-    R9 -->|"no"| R10["the cluster is the new cluster of that file, with the name of its first entry"]
+    R7 -->|"no"| R10["the cluster is the new cluster of that file, with the name of its first entry"]
     R8 --> R11["cluster: kubernetes, the name of the cluster, and the place;<br/>route: host clusterHost of that name, no jumps, and the fields of the cluster"]
     R10 --> R11
     R6 --> R12["the route and the cluster put on the entry"]
     R11 --> R12
 ```
 
-`validateInventory` calls it once, before the first kind that is not in `FORWARD_KINDS`, so after the ssh and kubernetes targets and before any target that may name an entry. The real texts end in ` (they share one connection)`, and `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`: that cluster is the target, so a second proxy of it is never opened.
+`validateInventory` calls it once, before the first kind that is not in `FORWARD_KINDS`, so after the ssh and kubernetes targets and before any target that may name an entry. The real text for a new server ends in ` (they share one connection)`. An entry through an ssh target did not write the `identityFile` or the `options` itself, so its text names the target: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other identityFile or options than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
 
 ### checkSharedRoute
 
@@ -8655,14 +8655,14 @@ flowchart TD
 
 ### hideRoute and routeSaid
 
-The screens, the log and doctor never show the host, the address, the kubeconfig or the route of a port forward. A text about its route, such as what ssh said when its connection failed, goes through `hideRoute` first. A word stays when it is a plain word of `SHOWN_WORD`, letters, digits, `-` and `_`, at most 64, with a little punctuation around it, or a page of the docs of ksproxy, `DOCS_PAGE`, such as `docs/TUNNELS.md`. Any other word, such as a host with a dot, an address or a path, becomes `HIDDEN`. So does the word after a word whose letters are one of `NAMING` (`to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from`, `lookup`, `address`, `added`, `resolve`), unless it is one of `SMALL_WORD` (`is`, `are`, `was`, `not`, `no`, `the`, `a`, `an`, `its`, `this`, `project`), the small words of the fixed texts of ksproxy. Hidden words that follow each other are one. `routeSaid` gives a text about a route as it may be shown: through `hideRoute` for the route of a port forward, one with `forward`, else as it is.
+The screens, the log and doctor never show the host, the address, the kubeconfig or the route of a port forward. A text about its route, such as what ssh said when its connection failed, goes through `hideRoute` first. A word stays when it matches one of `SHOWN`: a plain word, letters, digits, `-` and `_`, at most 64, with a little punctuation around it; a page of the docs of ksproxy, such as `docs/TUNNELS.md`; the log of the forwards of a cluster, such as `fwd-k8s-dev.log`; or the `|` that `logTail` puts between the lines of a log. Any other word, such as a host with a dot, an address or a path, becomes `HIDDEN`. So does the word after a word whose letters are one of `NAMING` (`to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from`, `lookup`, `address`, `added`, `resolve`), unless it is one of `SMALL_WORD` (`is`, `are`, `was`, `not`, `no`, `the`, `a`, `an`, `its`, `this`, `project`, `check`, `protect`), the small words of the fixed texts of ksproxy, as in `cannot read <hidden> to check its ports`. Hidden words that follow each other are one. `routeSaid` gives a text about a route as it may be shown: through `hideRoute` for the route of a port forward, one with `forward`, else as it is.
 
 ```mermaid
 flowchart TD
     H1["hideRoute of a text"] --> H2["the words of the text as a string, split at white space"]
     H2 --> H3{"next word: right after a naming word, and not a small word?"}
     H3 -->|"yes"| H6["hidden"]
-    H3 -->|"no"| H4{"a plain word of SHOWN_WORD, or a page of DOCS_PAGE?"}
+    H3 -->|"no"| H4{"a word of SHOWN: a plain word, a page of the docs, fwd-NAME.log, or a bar?"}
     H4 -->|"yes"| H5["said"]
     H4 -->|"no"| H6
     H6 --> H7{"the last word said is HIDDEN already?"}
@@ -8709,7 +8709,7 @@ flowchart TD
 
 ### ownerPorts
 
-`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now`, `changed`, `opening`, `signal`, `taken` and `gone` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `taken` of a port gives why it may not open, as another inventory file or another live session names it, or null: `start` gives `portTaken` of `src/projects.js` with the ports it read once at its begin, and at a reconnect, when `again` is true, with the ports it reads anew, as for a kubernetes target; the default is null. `gone` of a name and a route is the DOWN text of a port whose route does not answer: by default `goneText` of `masters` for the host of a cluster (see `src/kinds/kubernetes/routes.js`), else `routeGone`. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `opening` and `signal`, the stop signal of `start`, are for `noticeOf` of `src/opening-line.js`: `lifecycle` writes the OPENING entry to the log file only, and the line on the screen comes as the one of a target does. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. The UP entry, `target_up`, has the fields of the one of a target: the description, when there is one, and as its `count` the address `127.0.0.1:PORT`, which the table of `start` shows in its last column and a log line after the description. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`, which gives `{ name, description, state }` of each port, for `session.json`.
+`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now`, `changed`, `opening`, `signal`, `taken`, `gone` and `moved` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `taken` of a port gives why it may not open, as another inventory file or another live session names it, or null: `start` gives `portTaken` of `src/projects.js` with the ports it read once at its begin, and at a reconnect, when `again` is true, with the ports it reads anew, as for a kubernetes target; the default is null. `gone` of a name and a route is the DOWN text of a port whose route does not answer: by default `goneText` of `masters` for the host of a cluster (see `src/kinds/kubernetes/routes.js`), else `routeGone`. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `opening` and `signal`, the stop signal of `start`, are for `noticeOf` of `src/opening-line.js`: `lifecycle` writes the OPENING entry to the log file only, and the line on the screen comes as the one of a target does. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. The UP entry, `target_up`, has the fields of the one of a target: the description, when there is one, and as its `count` the address `127.0.0.1:PORT`, which the table of `start` shows in its last column and a log line after the description. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`, which gives `{ name, description, state }` of each port, for `session.json`.
 
 ```mermaid
 flowchart TD
@@ -8729,7 +8729,7 @@ flowchart TD
     O6 -->|"yes"| O7["said: fwd NAME SKIPPED, with hideRoute of the reason of the route or of the message of the connector,<br/>its address is not the one of the entry, or port PORT could not be opened: EADDRINUSE"]
     O6 -->|"no"| O8{"a stop was asked, or closeAll came, while it opened?"}
     O8 -->|"yes"| O9["the port is closed again, SKIPPED stopped"]
-    O8 -->|"no"| O10["said: fwd NAME UP, its description and 127.0.0.1:PORT, then WARN: ownerWarning"]
+    O8 -->|"no"| O10["said: fwd NAME UP, its description and 127.0.0.1:PORT, then WARN: ownerWarning,<br/>and WARN: moved of its route when that gives a text"]
     T2 --> O2
     O7 --> O2
     O9 --> O2
@@ -10585,7 +10585,7 @@ flowchart TD
     O8r -->|"yes: a tunnel step that a stop ended, such as a shared connection that another open started"| O8d
     O8r -->|"no"| O8f{"a wayOut with it?"}
     O8f -->|"yes, said first: say of the context, the ctx.say of open, a line of its own"| O8e
-    O8f -->|"no"| O8e["lifecycle: target_skipped with its text, gives skipped, and firstFailed when the first server of its own tunnel failed"]
+    O8f -->|"no"| O8e["lifecycle: target_skipped with its text, gives skipped, and firstFailed when the first server of its route failed"]
     O8c -->|"the tunnel"| O10["open, next diagram"]
 ```
 
@@ -10683,7 +10683,7 @@ This diagram shows the tunnel of one target, before its kind's `open`: a service
 ```mermaid
 flowchart TD
     U1["openTunnel of kind, target, secrets, route, masters, env, signal, stepMs, listen, extraCaBundle, null when not given"] --> U2{"masters.open of the first server, with the route for its identityFile and options: ok?"}
-    U2 -->|"no"| U3["skipped: routeSaid of its error, hidden for the route of a port forward,<br/>and firstFailed true only for a route of its own tunnel"]
+    U2 -->|"no"| U3["skipped: routeSaid of its error, hidden for the route of a port forward,<br/>and firstFailed true for a route that has a first server, routeAsks: not one through a cluster"]
     U2 -->|"yes"| U4["the control: host, down and closed false, check through masters.check of the host,<br/>gone: goneTextOf of the route for a name"]
     U4 --> U5{"tunnelRuns of the kind is true?"}
     U5 -->|"yes"| U6["runTunnel of masters.runner of the route, and watch, below"]

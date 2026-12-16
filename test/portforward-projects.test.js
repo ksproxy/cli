@@ -40,7 +40,7 @@ test('the files of the new servers and clusters of the port forwards of every ot
       kubernetes: [{ kubeconfig: '/k/reports.yaml', tunnel: { host: 'bastion2', identityFile: '/k/tunnel_key' } }, { target: 'k8s-dev' }],
     },
   });
-  // Under "targets", which is not valid, and a list that is not one: what is there is still kept.
+  // Under "targets", which is not valid: what is there is still kept. A list that is not one is no list of entries.
   write(w, 'ops', { targets: { portforwards: { kubernetes: [{ kubeconfig: '/k/ops.yaml' }] } }, portforwards: { ssh: { identityFile: '/k/not-a-list' } } });
   write(w, 'shop', { portforwards: { ssh: [{ identityFile: '/k/own-file-is-not-other' }] } });
   const inventories = otherInventories(withProject(w.env, 'shop'));
@@ -52,7 +52,7 @@ test('the files of the new servers and clusters of the port forwards of every ot
   assert.deepEqual([...every.files].sort(), ['/k/own_key', ...others].sort());
 });
 
-test('the localPort and the tunnel port of the port forwards of another file, and the ports that a live session holds for its own, are used ports', async () => {
+test('the localPort and the tunnel port of the port forwards of another file are used ports (those of a live session: test/projects-ports.test.js)', async () => {
   const w = await makeWorld();
   write(w, null, {
     portforwards: {

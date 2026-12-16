@@ -162,8 +162,18 @@ export function clusterForwards({
     return { proxy, round, ok: await proxy.last.answer };
   };
 
+  // Whether an open of the proxy of name may start the ssh of a tunnel that asks its own question on the terminal: a
+  // cluster with a tunnel whose proxy opens it (own, or ownTunnel).
+  const asks = (name) => {
+    const found = cluster(name);
+    return (ownTunnel || found.own === true) && Boolean(found.target.tunnel);
+  };
+
   return {
+    // The socket of the proxy of name; for a cluster that opens its ssh tunnel itself, that of the tunnel is checked
+    // first, as its limit is smaller (socketPath throws when a path is too long).
     socketFor(name) {
+      if (asks(name)) socketPath('tun', name, env);
       return socketPath('kfw', name, env);
     },
     open(name, route) {
@@ -222,12 +232,7 @@ export function clusterForwards({
     goneText(name, named) {
       return cluster(name).own === true ? ownClusterDown(named) : clusterDown(name);
     },
-    // Whether an open of the proxy of name may start the ssh of a tunnel that asks its own question on the terminal:
-    // a cluster with a tunnel whose proxy opens it (own, or ownTunnel).
-    asks(name) {
-      const found = cluster(name);
-      return (ownTunnel || found.own === true) && Boolean(found.target.tunnel);
-    },
+    asks,
     async closeAll() {
       shut = true;
       stop.abort();

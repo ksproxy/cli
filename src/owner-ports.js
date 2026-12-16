@@ -163,6 +163,8 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 // run, are those of noticeOf (src/opening-line.js), for the OPENING line on the screen. taken(port, again) gives why the
 // port may not open, as another project names it, or null; again is true at a reconnect. gone(name, route) is the DOWN
 // text of a port whose route does not answer: by default that of its cluster (masters.goneText), else routeGone.
+// moved(route) is the WARN after UP of a port whose route goes through a cluster on which an agent may move the service
+// (movedWarning of src/kinds/kubernetes/routes.js), or null, the default.
 //   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
 //     with the reason. The UP entry has the description of the port and, as its count, the address that the owner
 //     connects to: the last column of the table of start. The OPENING line comes to the screen at once for a route
@@ -181,7 +183,7 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 //   closeAll(): closes every port and opens none from then on.
 export function ownerPorts(forwards, {
   masters, lifecycle, record, listen = listenOwner, now = Date.now, changed = () => {}, opening, signal: stop = NEVER,
-  taken = () => null, gone = (name, route) => masters.goneText(route.host, name) ?? routeGone(name),
+  taken = () => null, gone = (name, route) => masters.goneText(route.host, name) ?? routeGone(name), moved = () => null,
 }) {
   const ports = new Map(forwards.map((f) => [f.name, {
     forward: f, state: 'skipped', port: null, up: true, busy: false, said: new Map(), round: 0,
@@ -249,6 +251,8 @@ export function ownerPorts(forwards, {
     });
     changed();
     line('target_warn', name, ownerWarning(localPort));
+    const warning = moved(one.forward.route);
+    if (warning !== null) line('target_warn', name, warning);
     return `UP on ${address}`;
   };
 
