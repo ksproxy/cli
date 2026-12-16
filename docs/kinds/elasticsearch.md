@@ -34,6 +34,7 @@ Use `userEnv` with `passwordEnv` (basic auth), or `apiKeyEnv` (sent as `Authoriz
 
 - **Flag and label.** `ksproxy start --es a,b`. Label `es`.
 - **Tunnel.** `tunnel` is allowed. No port is opened: each request goes through its own ssh stream to the host and port of `url` (80 or 443 when it names none), the `Host` header is the real host, and with `https` the certificate is still checked against the real host. Plain `http` is allowed and gets the warning that the servers on the route can read and change the traffic. A proxy of the environment is never used for a tunnelled request. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
+- **Port forward.** `portforward` names a port forward of the inventory in place of `tunnel`, and the target keeps its own address, which must be the `to` of the port forward. Not both. See [TUNNELS.md](../TUNNELS.md#the-portforwards-section).
 - **Tool.** `elasticsearch_request { target, method, path, query?, body?, timeout_seconds? }`, with the same inputs as `http_request`.
 - **Words and rules.** The same as for `http`: the method, one word per segment, `+body`. The query is not matched by rules, as for `http`. Rules:
   - `GET /_cat/...` allows `GET /_cat/indices` and `GET /_cat/shards/orders`, and refuses `POST /_cat/indices`.
