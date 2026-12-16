@@ -259,8 +259,11 @@ const hiddenOf = (target, secrets) => [...Object.values(secrets), ...hiddenForms
 function headerHidden(target, secrets) {
   const values = Object.values(target.secretHeaders ?? {}).map((variable) => secrets[variable]);
   const own = [...values, ...values.flatMap(trimmedForms), ...values.flatMap(echoForms)];
-  return [...new Set([...own, ...jsonBodyForms(own)])];
+  return [...new Set([...own, ...jsonBodyForms(own)])].filter((text) => [...text].length >= MIN_HIDDEN);
 }
+
+// A text shorter than this is not hidden, as everywhere else: it would also match ordinary words of a login address.
+const MIN_HIDDEN = 8;
 
 // What the warnings for a secret in the url say is done with it.
 const PATH_WHY = 'the log and session.json show it as [hidden], but the inventory file holds it as written';

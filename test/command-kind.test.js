@@ -555,7 +555,8 @@ test('plain env: every refused name, in three letter cases, and the PAGER except
   const added = ['PROMPT_COMMAND', 'MANPAGER', 'PERL5DB', 'PERL5SHELL', 'JAVA_OPTS', 'GOFLAGS', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'R_PROFILE', 'R_PROFILE_USER',
     'R_ENVIRON', 'R_ENVIRON_USER', 'TERMINFO', 'TERMINFO_DIRS', 'TERMCAP', 'HOSTALIASES', 'LOCPATH', 'NLSPATH', 'INPUTRC', 'LESSKEY', 'TCLLIBPATH', 'PGSERVICEFILE',
     'SSLKEYLOGFILE', 'LIBMYSQL_PLUGINS', 'LIBMYSQL_PLUGIN_DIR', 'MYSQL_HOME', 'PGSYSCONFDIR', 'HGRCPATH', 'ERL_AFLAGS', 'ERL_FLAGS', 'ERL_ZFLAGS', 'TF_PLUGIN_CACHE_DIR',
-    'HELM_DATA_HOME', 'JULIA_LOAD_PATH', 'JULIA_DEPOT_PATH', 'LESS', 'GOTOOLCHAIN', 'CC', 'RUSTC', 'FIREFOX_BROWSER', 'X_BROWSER'];
+    'HELM_DATA_HOME', 'JULIA_LOAD_PATH', 'JULIA_DEPOT_PATH', 'LESS', 'GOTOOLCHAIN', 'CC', 'RUSTC', 'FIREFOX_BROWSER', 'X_BROWSER',
+    'CURL_HOME', 'WGETRC', 'PGPASSFILE', 'KRB5_CONFIG', 'GNUPGHOME', 'BOTO_CONFIG', 'CLOUDSDK_CONFIG', 'HELM_CONFIG_HOME'];
   const extra = [...added, 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'GCP_CREDENTIALS_FILE', 'GIT_ASKPASS', 'KUBE_EDITOR', 'TF_CLI_ARGS_plan', 'PYTHONPATH', 'PYTHONSTARTUP'];
   const refused = (name) => `command "r": env["${name}"]: ${name} makes a program run other code, another file or another program; name another variable`;
   for (const name of [...exact, ...prefixed, ...suffixed, ...extra]) {

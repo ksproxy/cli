@@ -1,7 +1,12 @@
 // The remote MCP server of the e2e tests. server-everything serves Streamable HTTP on 127.0.0.1:3001 only (its
 // default), started by npx from its cache with no network. In front of it, this https server on port 8443 holds the
 // certificate of the run and lets in only requests that carry the bearer token of the run; it drops that header before
-// it passes a request on. Files in /secrets: server.crt, server.key, token.
+// it passes a request on. A second way in is for the target gateway-mcp (e2e/driver/inventory.js), which has no
+// bearer token: a request that carries the header X-Gateway-Key with the key of the run (secretHeaders) is let in too,
+// and the front drops that header as well. Every request is written to /httplog/mcp-requests.log as one JSON line:
+// method, path, status, whether the bearer token and the key were right, wrong or missing, the Host header (the
+// address of the server itself) and the plain header X-Client-Name, never a value, so that the driver can show which requests carried what. Files in /secrets: server.crt, server.key,
+// token, gateway_key.
 import { spawn } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -13,6 +18,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const UPSTREAM = { host: '127.0.0.1', port: 3001 };
 const PORT = 8443;
 const expected = Buffer.from(`Bearer ${fs.readFileSync('/secrets/token', 'utf8').trim()}`);
+const gatewayKey = Buffer.from(fs.readFileSync('/secrets/gateway_key', 'utf8').trim());
+const LOG = '/httplog/mcp-requests.log';
 // Headers of one connection only, which each side sets for itself.
 const HOP = ['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'proxy-connection'];
 
@@ -31,25 +38,34 @@ for (const name of ['SIGTERM', 'SIGINT']) {
   });
 }
 
-const authorized = (header) => {
-  const given = Buffer.from(header ?? '');
-  return given.length === expected.length && timingSafeEqual(given, expected);
+// ok, wrong or none, for a header value against the one the run expects.
+const stateOf = (header, want) => {
+  if (header === undefined) return 'none';
+  const given = Buffer.from(header);
+  return given.length === want.length && timingSafeEqual(given, want) ? 'ok' : 'wrong';
 };
+const logRequest = (req, status, bearer, gateway) => fs.appendFileSync(LOG, `${JSON.stringify({
+  method: req.method, path: req.url, status, bearer, gateway, host: req.headers.host ?? null, client: req.headers['x-client-name'] ?? null,
+})}\n`);
 const without = (headers, names) => Object.fromEntries(Object.entries(headers).filter(([name]) => !names.includes(name)));
 
 const front = https.createServer({
   cert: fs.readFileSync('/secrets/server.crt'),
   key: fs.readFileSync('/secrets/server.key'),
 }, (req, res) => {
-  if (!authorized(req.headers.authorization)) {
+  const bearer = stateOf(req.headers.authorization, expected);
+  const gateway = stateOf(req.headers['x-gateway-key'], gatewayKey);
+  if (bearer !== 'ok' && gateway !== 'ok') {
     console.log(`401 ${req.method} ${req.url}`);
+    logRequest(req, 401, bearer, gateway);
     res.writeHead(401, { 'Content-Type': 'text/plain', 'WWW-Authenticate': 'Bearer' });
     res.end('a valid bearer token is needed\n');
     return;
   }
-  const headers = { ...without(req.headers, ['authorization', 'host', ...HOP]), host: `${UPSTREAM.host}:${UPSTREAM.port}` };
+  const headers = { ...without(req.headers, ['authorization', 'x-gateway-key', 'host', ...HOP]), host: `${UPSTREAM.host}:${UPSTREAM.port}` };
   const out = http.request({ ...UPSTREAM, method: req.method, path: req.url, headers }, (back) => {
     console.log(`${back.statusCode} ${req.method} ${req.url}`);
+    logRequest(req, back.statusCode, bearer, gateway);
     res.writeHead(back.statusCode, without(back.headers, HOP));
     back.pipe(res);
   });

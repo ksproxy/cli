@@ -629,7 +629,7 @@ const HOSTILE_FORMS = [...variants(HOSTILE), 'MARKER'];
 const HOLDS = 'the browser login failed: an address of the login holds the value of a secret header';
 const UNUSABLE_LOGIN = 'the browser login failed: a server of the login gave an answer that cannot be used';
 
-async function hostileOpen(setup) {
+async function hostileOpen(setup, secret = HOSTILE) {
   const savedFetch = connectors.fetch;
   connectors.fetch = loopbackFetch;
   const authOptions = {};
@@ -671,7 +671,7 @@ async function hostileOpen(setup) {
     }, 'mcp "cloudflare"');
     const result = await mcp.open(target, {
       env,
-      secrets: { TENANT_KEY: HOSTILE },
+      secrets: { TENANT_KEY: secret },
       signal: new AbortController().signal,
       say: (text) => said.push(text),
       login: {
@@ -700,7 +700,7 @@ async function hostileOpen(setup) {
       JSON.stringify(result.error ?? null), JSON.stringify(answer), ...said, ...notes, ...opened, JSON.stringify(item.value ?? null),
       JSON.stringify(auth.log), JSON.stringify(elsewhere), ...(fs.existsSync(env.KSPROXY_STATE_DIR) ? filesUnder(env.KSPROXY_STATE_DIR) : []).map((file) => fs.readFileSync(file, 'latin1')),
     ];
-    for (const text of texts) {
+    for (const text of texts.filter(() => secret === HOSTILE)) {
       for (const form of HOSTILE_FORMS) assert.ok(!text.includes(form), `${form} in: ${text.slice(0, 400)}`);
     }
     return {
@@ -725,6 +725,18 @@ test('a hostile server: a scope or a pointer that echoes the secret header is dr
   assert.equal(done.opened.length, 1);
   assert.equal(new URL(done.opened[0]).searchParams.get('scope'), 'read offline_access');
   assert.deepEqual(done.item.value.scopes, ['read', 'offline_access']);
+});
+
+test('a secret header value shorter than 8 characters does not end a login; one of 8 or more still does', { timeout: 60000 }, async () => {
+  // The real addresses of the stand-in hold "authorize" and "token".
+  for (const short of ['to', 'au', 'authori']) {
+    const done = await hostileOpen(() => {}, short);
+    assert.equal(done.result.ok, true, `${short} ${JSON.stringify(done.result)}`);
+    assert.equal(done.opened.length, 1, short);
+    assert.equal(done.answer.exitCode, 0, short);
+  }
+  const long = await hostileOpen(() => {}, 'authoriz');
+  assert.deepEqual(long.result, { ok: false, error: HOLDS });
 });
 
 test('a hostile server: an address of the login, a client id or a token that holds the secret header ends the login', { timeout: 60000 }, async () => {
