@@ -25,7 +25,7 @@ export const WORDS = Object.freeze({
   noLogs: 'No logs',
   noSecrets: 'No secrets',
   charts: Object.freeze({
-    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Calls, last 10 minutes',
+    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Calls, last 10 minutes', logs: 'Logs shown',
   }),
   projects: 'Projects',
   forwards: 'Port forwards',

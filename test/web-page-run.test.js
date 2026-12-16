@@ -362,6 +362,18 @@ test('a click on a row reads its whole record, and a second click before the ans
   assert.deepEqual(w.fetched.at(-1)[1], { headers: { Authorization: `Bearer ${KEY}` } });
   assert.ok(text(w.doc).includes('this machine'));
   assert.equal(where(w.doc, 'class', 'sel').length, 1);
+  // Escape closes the record and gives the focus back to the row; with no record open it does nothing.
+  const opener = rowsOf(w.doc)[0];
+  w.doc.activeElement = null;
+  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
+  assert.equal(w.app.model().ui.selected, null);
+  assert.equal(w.app.model().ui.record, null);
+  assert.equal(w.doc.activeElement, opener);
+  w.doc.activeElement = null;
+  assert.equal(w.doc.fire('keydown', w.doc.body, { key: 'Escape' }).defaultPrevented, false);
+  assert.equal(w.doc.activeElement, null);
+  click(w.doc, rowsOf(w.doc)[0]);
+  await settle();
   // A later click: the answer of the earlier one, if it came last, is dropped.
   click(w.doc, rowsOf(w.doc)[0]);
   click(w.doc, rowsOf(w.doc)[1]);

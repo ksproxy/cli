@@ -74,6 +74,12 @@ test('Targets: the list by project with the port forwards, one target with its r
     assert.ok(text.includes(word), word);
   }
   assert.ok(text.includes('4 up'));
+  // Of the 24 hour labels only every 6th stays, so that they fit at 375 px.
+  const axis = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'axis')[0];
+  const labels = axis.childNodes.map((span) => span.textContent);
+  assert.equal(labels.length, 24);
+  assert.deepEqual(labels.filter((l) => l !== '').length, 4);
+  assert.ok(labels.filter((l) => l !== '').every((l) => Number(l) % 6 === 0));
   assert.ok(text.includes('2 down'));
   // Built-in and block rules count, the log table of the target has no kind and no name.
   const head = byTag(doc.body, 'TH').map((th) => th.textContent);

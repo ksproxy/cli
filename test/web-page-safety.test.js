@@ -98,7 +98,7 @@ test('every word of the list is used on some screen, and every word of the table
   for (const word of allWords()) assert.ok(all.includes(word), `the word "${word}" is not used`);
   // The "Word" column of the table "The words" of the plan.
   const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
-    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Calls, last 10 minutes', 'Program', 'Machine', 'Projects',
+    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Calls, last 10 minutes', 'Logs shown', 'Program', 'Machine', 'Projects',
     'Copy', 'Copy JSON', 'Pause', 'Resume', 'Older', 'Clear', 'No logs', 'No secrets'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);

@@ -87,7 +87,8 @@ const heading = (text, ...more) => ['div', { class: 'head' }, ['h2', {}, text], 
 const legend = () => ['span', { class: 'legend' }, ['span', { class: 'ok' }, WORDS.allowed], ['span', { class: 'den' }, WORDS.denied]];
 
 // The chart of the hours of a list of counts lines, and of its minutes.
-const hourLabel = (slot) => pad(new Date(slot.at).getHours());
+// Only every 6th hour has its label: 24 of them do not fit in a narrow chart.
+const hourLabel = (slot) => (new Date(slot.at).getHours() % 6 === 0 ? pad(new Date(slot.at).getHours()) : '');
 const minuteLabel = (slot) => (new Date(slot.at).getMinutes() % 15 === 0 ? `${pad(new Date(slot.at).getHours())}:${pad(new Date(slot.at).getMinutes())}` : '');
 
 function copyButton(ui, what, label = WORDS.copy) {
@@ -353,7 +354,7 @@ export function logs(model) {
           ['button', {
             type: 'button', class: 'older', 'data-act': 'older', disabled: olderOf(model) === null,
           }, WORDS.older],
-          ['span', { class: 'n' }, String(rows.length)]]),
+          ['span', { class: 'n', title: WORDS.charts.logs, 'aria-label': WORDS.charts.logs }, String(rows.length)]]),
       recordPanel(model)],
     minutePanel(model),
   ];

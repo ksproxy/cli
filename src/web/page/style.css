@@ -192,6 +192,12 @@ h3 { font: 700 14px var(--mono); padding: 12px 12px 4px; }
   h1 { font-size: 28px; }
   .action { grid-template-columns: minmax(0, 1fr); }
   .pause { width: 112px; }
+  /* Time, Kind, Name and Status fit in the box at 375 px; Duration and Command scroll. */
+  th, td { padding: 0 4px; }
+  th.time { width: 84px; }
+  th.kind { width: 36px; }
+  th.name { width: 70px; }
+  th.status { width: 76px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

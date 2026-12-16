@@ -214,6 +214,9 @@ export function start(env) {
     ui.secretFilters = { state: '', project: '' };
   }
 
+  // The row that opened the record, to give the focus back to it when Escape closes the record.
+  let opener = null;
+
   // What a click, or Enter on a focused row, does.
   function activate(el) {
     const act = el.getAttribute('data-act');
@@ -223,6 +226,7 @@ export function start(env) {
     } else if (act === 'clear') {
       clear();
     } else if (act === 'row') {
+      opener = el;
       openRow(el.getAttribute('data-key'));
       return;
     } else if (act === 'older') {
@@ -270,6 +274,14 @@ export function start(env) {
         event.preventDefault();
         activate(row);
       }
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (ui.selected === null) return;
+      ui.selected = null;
+      ui.record = null;
+      render();
+      if (opener !== null && opener.parentNode !== null) opener.focus();
       return;
     }
     if (event.key !== '/' || ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
