@@ -408,7 +408,7 @@ test('no marker secret in the terminal, the log, session.json, AGENT.md, any ans
   assert.equal(checked.code, 0);
   texts.push(checked.text);
   texts.push((await cli(['secrets'], world.env)).text);
-  await waitFor(() => /http +wide +ok/.test(run.proc.stdout.text), 10000, 'the live lines');
+  await waitFor(() => /http +wide +(?:ok|200)/.test(run.proc.stdout.text), 10000, 'the live lines');
   const session = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets.find((t) => t.name === 'wide');
   const sessionText = fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8');
   assert.deepEqual(session.headers, ['X-Scope-OrgID', 'Accept']);

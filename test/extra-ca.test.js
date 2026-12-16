@@ -157,7 +157,7 @@ const ALLOWED = { allowed: true, rule: 'any' };
 const signal = new AbortController().signal;
 const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
 const GOT = {
-  exitCode: 0, stdout: 'HTTP 200\ncontent-type: application/json\n\n{"status":"green","name":"monitoring"}', stderr: '', ownStderr: true, truncated: false, cutOff: false,
+  exitCode: 0, stdout: 'HTTP 200\ncontent-type: application/json\n\n{"status":"green","name":"monitoring"}', stderr: '', ownStderr: true, truncated: false, cutOff: false, httpStatus: 200,
 };
 const basicTarget = (kind) => (baseUrl) => ({
   kind, name: 'svc', baseUrl, auth: { basicUserEnv: USER_VAR, basicPasswordEnv: PASSWORD_VAR }, description: '', allow: 'any',

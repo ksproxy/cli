@@ -20,7 +20,7 @@ const engine = new URL('../src/kinds/engines/http.js', import.meta.url).href;
 const { caCert, cert, key } = caSigned('localhost');
 const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
 const ANSWER = {
-  exitCode: 0, stdout: 'HTTP 200\ncontent-type: (none)\n\nthrough the proxy', stderr: '', ownStderr: true, truncated: false, cutOff: false,
+  exitCode: 0, stdout: 'HTTP 200\ncontent-type: (none)\n\nthrough the proxy', stderr: '', ownStderr: true, truncated: false, cutOff: false, httpStatus: 200,
 };
 
 const closers = [];
