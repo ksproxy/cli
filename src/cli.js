@@ -24,6 +24,7 @@ import { lastCallSummary, lineSubjects, logRows } from './log-read.js';
 import { DEFAULT_FORMAT, makeLogPrinter, parseLogFormat } from './log-format.js';
 import { serve, SERVER_INFO } from './mcp.js';
 import { serveAll } from './mcp-all.js';
+import { parsePortforwardArgs, portforwardCommand } from './portforward-cli.js';
 import { reconnectCommand } from './reconnect-cli.js';
 import { secretsCommand } from './secrets-cli.js';
 import {
@@ -59,8 +60,11 @@ const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTI
 const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`;
 // The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
-// The commands that take the arguments of start, a list of projects and --all-projects among them.
-const START_LIKE = ['start', 'doctor'];
+// The commands that take a list of projects and --all-projects, as start does.
+const START_LIKE = ['start', 'doctor', 'portforward'];
+// The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.
+const PORTFORWARD_USAGE = `  portforward [--project a,b | ${ALL_PROJECTS}] [--all | NAME...]
+${DESCRIPTION_INDENT}open your own ports, without targets; stay in the foreground`;
 // The reconnect line of the usage.
 const RECONNECT_USAGE_LINE = `${'  reconnect [--project NAME] TARGET'.padEnd(DESCRIPTION_INDENT.length)}connect one target of the running start again`;
 const NAMES_OF_ONE = 'target names belong to one project; use them with a single --project';
@@ -103,6 +107,7 @@ ${START_LISTEN_USAGE}
 ${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
 ${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
+${PORTFORWARD_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
   list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
 ${RECONNECT_USAGE_LINE}
@@ -174,7 +179,7 @@ export function takeProject(args, {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
     if (open && arg === ALL_PROJECTS) {
-      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, mcp and mcp-template` };
+      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, portforward, mcp and mcp-template` };
       if (every) return { error: `${ALL_PROJECTS} given twice` };
       if (given) return { error: ALL_AND_ONE };
       every = true;
@@ -696,6 +701,13 @@ export async function main(argv, env = process.env, host = {}) {
       const chosen = projectsOf(taken, env, ctx);
       if (chosen.code !== undefined) return chosen.code;
       return doctor({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
+    }
+    case 'portforward': {
+      const parsed = parsePortforwardArgs(taken.rest, projectCount(taken));
+      if (parsed.error) return usageError(ctx, parsed.error);
+      const chosen = projectsOf(taken, env, ctx);
+      if (chosen.code !== undefined) return chosen.code;
+      return portforwardCommand({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'status':
       return status(projectEnv, ctx);

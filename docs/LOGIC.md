@@ -63,6 +63,7 @@ How to read the diagrams:
 - [src/owner-ports.js](#srcowner-portsjs)
 - [src/projects.js](#srcprojectsjs)
 - [src/raw-inventory.js](#srcraw-inventoryjs)
+- [src/portforward-cli.js](#srcportforward-clijs)
 - [src/reconnect-cli.js](#srcreconnect-clijs)
 - [src/review.js](#srcreviewjs)
 - [src/secret-command.js](#srcsecret-commandjs)
@@ -646,7 +647,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    H1["startHealth after READY"] --> H2{"KSPROXY_HEALTH_MS parses as an integer?"}
+    H1["startHealth after READY: healthEvery of env, which ksproxy portforward uses too"] --> H2{"KSPROXY_HEALTH_MS parses as an integer?"}
     H2 -->|"yes"| H3["interval is that value, at least 200 ms"]
     H2 -->|"no"| H4["interval 30000 ms"]
     H3 --> H5["healthItem of each open slot: one item, kept in the slot and in the refusal of its entry, see refusalFor in the src/start.js section:<br/>up when its record state is up, refused when its refusal came before the health loop started. A reconnect makes a new one, diagram 9.3"]
@@ -2264,7 +2265,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for the screens of `src/interactive/views.js`, where every cell of a row that is not its last goes through it. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for the screens of `src/interactive/views.js`, where every cell of a row that is not its last goes through it. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `PORT_OPEN_EVENT`, `portforward_open`, and `PORT_CLOSE_EVENT`, `portforward_close`, are the entries of `ksproxy portforward` (see the `src/portforward-cli.js` section): `{ ts, event, port, pid }`, the name of the port forward and the pid of the run. They have no `kind` and no `target`, so nothing that tallies the targets of a project counts them. `entryColumns` shows them with the kind `fwd`, the port as the target, the status `OPEN` or `CLOSED` of `PORT_STATUS`, and the detail `ksproxy portforward, pid N`. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2367,10 +2368,12 @@ flowchart TD
     C2 --> C6["target, status from callStatus for a call, STARTED for a call_start,<br/>duration from formatDuration for a call that was not refused, none for a call_start, detail from callDetail,<br/>the line belongs to a target"]
     C5 --> C6
     F3 -->|"list"| L1["kind two dashes, target agent, status LIST, detail list_targets, the line belongs to no target"]
+    F3 -->|"portforward_open or portforward_close"| PF["kind fwd, target the port field, status OPEN or CLOSED, detail ksproxy portforward, pid N, the line belongs to a target"]
     F3 -->|"a lifecycle event"| Z1["continues in: entryColumns, a lifecycle entry"]
     F3 -->|"anything else"| N1["OK: null, nothing is shown"]
     C6 --> Z2["continues in: entryColumns, the address of a network call"]
     L1 --> Z2
+    PF --> Z2
 ```
 
 #### entryColumns, a lifecycle entry
@@ -3047,7 +3050,7 @@ flowchart TD
     MT -->|"yes"| MU["token with the words after it and withProject of the environment and null, see token"]
     MT -->|"no"| MQ{"secrets? It takes no --project either"}
     MQ -->|"yes"| MR["secretsCommand with the words after it and the terminal and the store of the host,<br/>else makeTerminal on stdin, stderr and the process, and vaultAccess of withProject of the environment and null<br/>without everyCredential of it, every valid inventory file, and the name after set when it is a secret name, nameOfSet, see src/secrets-cli.js"]
-    MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start and doctor with a list and with allProjects, for list and reconnect with named, for mcp and mcp-template with allProjects"]
+    MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start, doctor and portforward with a list and with allProjects, for list and reconnect with named, for mcp and mcp-template with allProjects"]
     P1 --> P2{"error?"}
     P2 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
     P2 -->|"no"| P3["withProject of the environment and the project: a copy without any inherited project, then the flag value when given"]
@@ -3056,6 +3059,7 @@ flowchart TD
     M6 -->|"start or doctor"| M8["continues in: main, start"]
     M6 -->|"list"| ML["list with the result of takeProject and withProject of the environment and null, see list"]
     M6 -->|"reconnect"| MC["reconnectCommand with the result of takeProject, withProject of the environment and null, the writers and a usage function that is usageError, and the openBrowser of the host, see src/reconnect-cli.js"]
+    M6 -->|"portforward"| MF["parsePortforwardArgs of the arguments left and projectCount: an error is a usageError, else projectsOf,<br/>then portforwardCommand with them, withProject of the environment and null, and host with the process, see src/portforward-cli.js"]
     M6 -->|"log"| M12["parseLogArgs of the arguments left: an error is a usageError, else showLog with the project environment"]
     M6 -->|"mcp"| M16["continues in: main, mcp"]
     M6 -->|"mcp-template"| M17["continues in: main, mcp-template"]
@@ -3171,7 +3175,7 @@ This diagram shows the flag `--all-projects`. An error ends `takeProject` at onc
 ```mermaid
 flowchart TD
     A1["takeProject, --all-projects"] --> A2{"allProjects, the command takes the flag?"}
-    A2 -->|"no"| A3["ERROR: --all-projects works only with start, doctor, mcp and mcp-template, also when it comes twice or beside --project"]
+    A2 -->|"no"| A3["ERROR: --all-projects works only with start, doctor, portforward, mcp and mcp-template, also when it comes twice or beside --project"]
     A2 -->|"yes"| A4{"--all-projects already given?"}
     A4 -->|"yes"| A5["ERROR: --all-projects given twice"]
     A4 -->|"no"| A6{"--project already given?"}
@@ -3190,8 +3194,8 @@ flowchart TD
     P3 -->|"no"| P4["the value: after the equals sign, or the next argument which is consumed, whatever it is"]
     P4 --> P5{"no value or an empty one?"}
     P5 -->|"yes"| E2["ERROR: --project needs a project name"]
-    P5 -->|"no"| P6{"the value split on commas gives more than one name, and list is false: neither start nor doctor?"}
-    P6 -->|"yes"| E4["ERROR: a list of projects works only with start, the text of every command but start and doctor"]
+    P5 -->|"no"| P6{"the value split on commas gives more than one name, and list is false: neither start, doctor nor portforward?"}
+    P6 -->|"yes"| E4["ERROR: a list of projects works only with start, the text of every command but start, doctor and portforward"]
     P6 -->|"no"| P7{"every name matches PROJECT_RE?"}
     P7 -->|"no"| E3["ERROR: the PROJECT_RULE text, also for an empty name"]
     P7 -->|"yes"| P8{"a name twice?"}
@@ -3207,7 +3211,7 @@ flowchart TD
 
 ### startUsage
 
-This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, list and log, and `[--project NAME | --all-projects]` after mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, then the three `secrets` lines (`secrets`, `secrets set NAME`, `secrets forget NAME`), and has, after `--version`, the option line `--interactive` with the text `show projects, targets and the log in one screen, and act on them`, then the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)`. After the start lines and their text come three more start lines, `START_MANY_USAGE`, `START_EVERY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, `start ... --all-projects` with the text `run every project in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then `LOG_FORMAT_USAGE` stands in the fixed part, right after the two lines of `log [-n N] ...`: `log ... --log-format FORMAT` with the text `the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`. `START_FORMAT_USAGE` comes before `DOCTOR_USAGE`: `start ... --log-format FORMAT` with the text `the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`, a line of its own, as `doctor ...` does not take the flag. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. After the flags of the brokered kinds comes `[--portforward a,b]`, the flag of the ports of the owner (`FORWARD_KEY` of `src/portforward.js`). The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today it ends the line of `--portforward` and `--project`, and `start ... --listen` and `doctor ...` take it as part of `start ...`. In the fixed part, the line `reconnect [--project NAME] TARGET`, with the text `connect one target of the running start again` at the description column (`RECONNECT_USAGE_LINE`), comes right after the `list` line.
+This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, list and log, and `[--project NAME | --all-projects]` after mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, then the three `secrets` lines (`secrets`, `secrets set NAME`, `secrets forget NAME`), and has, after `--version`, the option line `--interactive` with the text `show projects, targets and the log in one screen, and act on them`, then the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)`. After the start lines and their text come three more start lines, `START_MANY_USAGE`, `START_EVERY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, `start ... --all-projects` with the text `run every project in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then `LOG_FORMAT_USAGE` stands in the fixed part, right after the two lines of `log [-n N] ...`: `log ... --log-format FORMAT` with the text `the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`. `START_FORMAT_USAGE` comes before `DOCTOR_USAGE`: `start ... --log-format FORMAT` with the text `the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`, a line of its own, as `doctor ...` does not take the flag. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. Then `PORTFORWARD_USAGE`: `portforward [--project a,b | --all-projects] [--all | NAME...]`, and on the next line, at the description column, `open your own ports, without targets; stay in the foreground`. After the flags of the brokered kinds comes `[--portforward a,b]`, the flag of the ports of the owner (`FORWARD_KEY` of `src/portforward.js`). The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today it ends the line of `--portforward` and `--project`, and `start ... --listen` and `doctor ...` take it as part of `start ...`. In the fixed part, the line `reconnect [--project NAME] TARGET`, with the text `connect one target of the running start again` at the description column (`RECONNECT_USAGE_LINE`), comes right after the `list` line.
 
 ```mermaid
 flowchart TD
@@ -3663,16 +3667,16 @@ flowchart TD
 
 ## src/doctor-folder.js
 
-The temporary state folders of `ksproxy doctor` and the clean-up after a doctor that was killed. `doctor` makes one folder per project in the root state folder (`makeDoctorFolder`): its name is `d-` (`PREFIX`) and six random characters from `fs.mkdtempSync`, so its socket paths are at most 9 bytes longer than those of the default session of `start`, and shorter than those of a project with a name of 6 characters or more. Each folder holds an owner record, `owner.json` (`OWNER`), written by `writeOwner` as `session.json` is: the pid of the process and its start time from `processStartTime`, or null when `ps` cannot tell. A doctor removes its folder when its project is done, but a doctor killed with SIGKILL cannot: its folder stays, and in it a cluster proxy that holds the port of its target with the credential, and the ssh master of a target or of a tunnel. `reapDoctorFolders` stops them and removes the folder; `doctor` calls it after its session pre-checks, `start` before it reaps its own leftovers (diagram 2a.2), so either one cleans up.
+The temporary state folders of `ksproxy doctor` and of `ksproxy portforward`, and the clean-up after one that was killed. `doctor` makes one folder per project in the root state folder (`makeDoctorFolder`): its name is `d-` (`PREFIX`) and six random characters from `fs.mkdtempSync`, so its socket paths are at most 9 bytes longer than those of the default session of `start`, and shorter than those of a project with a name of 6 characters or more. Each folder holds an owner record, `owner.json` (`OWNER`), written by `writeOwner` as `session.json` is: the pid of the process and its start time from `processStartTime`, or null when `ps` cannot tell. A doctor removes its folder when its project is done, but a doctor killed with SIGKILL cannot: its folder stays, and in it a cluster proxy that holds the port of its target with the credential, and the ssh master of a target or of a tunnel. `reapDoctorFolders` stops them and removes the folder; `doctor` calls it after its session pre-checks, `start` before it reaps its own leftovers (diagram 2a.2), so either one cleans up. `ksproxy portforward` makes its folders in the same way, with the prefix `f-` (`FORWARDS_FOLDER`, the third argument `prefix` of `makeDoctorFolder`), one per project of the run, and removes each at its end. A killed one leaves the same things, the ssh tunnel of a cluster included; the next `doctor`, `start` or `ksproxy portforward` cleans them up, as it calls `reapDoctorFolders` before it opens anything.
 
-A folder is a doctor folder only when it is a folder, not a link or a file, its name starts with `d-` and it holds an owner record; it is stale only when `isLive` of `src/session.js` says that the record names no live process. The entries of the root state folder are read with their types, which, as `lstat`, do not follow a link, so a `d-` link is never followed. A folder without a record is left alone while it is recent: a live doctor may be making it. A doctor killed after it made its folder and before it wrote its record leaves a folder that holds nothing, or only the temporary file of the record; once it has not changed for 5 minutes (`ABANDONED_MS`) it is no live doctor's, and `removeAbandoned` removes it. The clean-up first takes each stale folder over (`takeOver`), writing its own owner record in it, all before its first await: another `start` of the same process, as the sessions of several projects run at once, or another process, then finds a live owner and leaves the folder, so each leftover is stopped once.
+A folder is a doctor folder only when it is a folder, not a link or a file, its name starts with `d-` or `f-` (`PREFIXES`) and it holds an owner record; it is stale only when `isLive` of `src/session.js` says that the record names no live process. The entries of the root state folder are read with their types, which, as `lstat`, do not follow a link, so a `d-` or `f-` link is never followed. A folder without a record is left alone while it is recent: a live doctor may be making it. A doctor killed after it made its folder and before it wrote its record leaves a folder that holds nothing, or only the temporary file of the record; once it has not changed for 5 minutes (`ABANDONED_MS`) it is no live doctor's, and `removeAbandoned` removes it. The clean-up first takes each stale folder over (`takeOver`), writing its own owner record in it, all before its first await: another `start` of the same process, as the sessions of several projects run at once, or another process, then finds a live owner and leaves the folder, so each leftover is stopped once.
 
 ### makeDoctorFolder and writeOwner
 
 ```mermaid
 flowchart TD
-    M1["makeDoctorFolder of env and pid"] --> M2["ensureDir of the root state folder, mode 0700"]
-    M2 --> M3["mkdtempSync of root/d-: the folder d- and six random characters, mode 0700"]
+    M1["makeDoctorFolder of env, pid and prefix: d- unless given, f- for ksproxy portforward"] --> M2["ensureDir of the root state folder, mode 0700"]
+    M2 --> M3["mkdtempSync of root/PREFIX: the folder, its prefix and six random characters, mode 0700"]
     M3 --> M4["writeOwner of the folder and pid"]
     M4 --> M5["the folder"]
     W1["writeOwner of folder and pid"] --> W2["processStartTime of pid: its start time in ms, or null"]
@@ -3723,7 +3727,7 @@ flowchart TD
 flowchart TD
     A1["reapDoctorFolders of env, without credentials, and pid"] --> A2{"the root state folder can be read?"}
     A2 -->|"no"| A3["no lines, nothing is made"]
-    A2 -->|"yes"| A4["now, then each entry that is a folder, not a link or a file, by its type,<br/>and whose name starts with d-: takeOver of it for pid and now, all before the first await"]
+    A2 -->|"yes"| A4["now, then each entry that is a folder, not a link or a file, by its type,<br/>and whose name starts with d- or f-: takeOver of it for pid and now, all before the first await"]
     A4 --> A5{"next folder taken over?"}
     A5 -->|"none left"| A9["the lines"]
     A5 -->|"yes"| A6["moved: a copy of env with STATE_FOLDER set to the folder"]
@@ -6045,6 +6049,8 @@ flowchart TD
 
 ### closeCluster, probeVersion, portListening
 
+`portHeld` binds `127.0.0.1` at a port for a moment and closes it again: true when the bind fails with `EADDRINUSE`, false for any other error, which the listen or the connection that follows then says. It makes no connection, so a program that holds the port, such as a `start`, a `ksproxy portforward` or the ssh tunnel of either, is not reached. A program on `0.0.0.0` holds the port on Linux; on macOS the bind works, and only a connection tells. `portBusy` of `src/owner-ports.js` and the tunnel check of `openForwardProxy` of `src/kinds/kubernetes/forward.js` ask `portHeld` first.
+
 ```mermaid
 flowchart TD
     C1["closeCluster of handle, graceMs 2000, killMs 1000"] --> C2{"child still running?"}
@@ -6065,7 +6071,7 @@ flowchart TD
     P3 -->|"status 200"| P4["up"]
     P3 -->|"status 401 or 403"| P5["auth"]
     P3 -->|"other status, timeout or error"| P6["fail"]
-    Q1["portListening of port, timeout 500 ms"] --> Q2{"TCP connect to 127.0.0.1 works in time?"}
+    Q1["portListening of port, timeout 500 ms"] --> Q2{"TCP connect to 127.0.0.1 works in time, from a port of its own other than port?<br/>One from port itself met itself, as loopback can do at a port of the ephemeral range"}
     Q2 -->|"yes"| Q3["true"]
     Q2 -->|"no, error or timeout"| Q4["false"]
 ```
@@ -6164,7 +6170,7 @@ The second kubectl proxy of a cluster: the one of the port forwards of the `port
 
 A proxy of a kubernetes target of the selection that did not start is told by `fwd-NAME.log` for `start`, whose session folder stays while it runs. With `ownTunnel`, for `doctor`, which removes its folder and the log with it at its end, and for a cluster that is open for the port forwards only, the log is not named: `logTail` gives the last 3 lines of the log that are not empty, from its last 4096 bytes, each cut at 200 characters and joined by ` | `, or `, and said nothing`. In those lines each character that is not printable ASCII is `?`, and `plainWords` says only plain words, since no other text of doctor shows the host of a cluster: a word of `PLAIN`, 1 to 20 letters with a little punctuation around them, such as `error:` or `(refused)`. Every other word, such as a link, an address, a path, a number or a name with a dot, a dash, a digit or a quote, is `<hidden>`, and so is the word after a word whose letters hold a word of `SECRET` (`token`, `password`, `passwd`, `pwd`, `secret`, `key`, `bearer`, `basic`, `authorization`, `credential`, so also `apikey:` or `client-secret`), the word after a word whose letters are a word of `NAMED` (`lookup`, `host`, `hostname`, `server`, `for`, `not`, `user`, `username`, `context`, `cluster`, `match`, `via`, `at`, `get`, `post`, also as `server:`), and the next words of a list that such a word begins, while each ends in a comma. A word of punctuation alone, such as `=` or `:`, is hidden and keeps what the word before it began. Hidden words that follow each other are one `<hidden>`. `FORWARD_START_MS`, 10 s, is the limit of the start of a proxy, `startMs`; `clusterForwards` gives it, and a test of `start` gives a longer one through `host.limits.forwardStartMs`.
 
-With `ownTunnel`, for a cluster that is open for the port forwards only and for `ksproxy doctor`, which keeps no cluster open, the ssh tunnel of a cluster that has one is opened first (`openMaster`, as `openCluster` opens it) and closed with the proxy (`closeMaster`); the proxy of the agent is not started. That ssh gets the stop signal, so a stop ends it at once. With `again`, at a reconnect, it also gets `batch`, so it cannot ask a question, as the tunnel of a target at a reconnect. Before anything is started, a kubeconfig file that does not exist is refused with `its kubeconfig file is not found`, without its path, which a port forward never shows. `socketAnswers` tells whether something answers on the socket file; `alive` whether the process has not exited; `waitForExit` waits for its exit up to a limit; `signalGroup` signals its group, or the process alone when that fails.
+With `ownTunnel`, for a cluster that is open for the port forwards only and for `ksproxy doctor`, which keeps no cluster open, the ssh tunnel of a cluster that has one is opened first (`openMaster`, as `openCluster` opens it) and closed with the proxy (`closeMaster`); the proxy of the agent is not started. That ssh gets the stop signal, so a stop ends it at once. With `again`, at a reconnect, it also gets `batch`, so it cannot ask a question, as the tunnel of a target at a reconnect. Before anything is started, a kubeconfig file that does not exist is refused with `its kubeconfig file is not found`, without its path, which a port forward never shows. With `ownTunnel`, a `tunnel.localPort` that is in use already, such as by the same cluster in a `start` or in another `ksproxy portforward`, is refused before ssh runs with `port PORT of its tunnel is already in use`: the words of ssh would name the address. A bind tells first (`portHeld` of `src/kinds/kubernetes/cluster.js`), so the tunnel that holds the port gets no connection; only when the bind works is a connection tried (`portListening`). `socketAnswers` tells whether something answers on the socket file; `alive` whether the process has not exited; `waitForExit` waits for its exit up to a limit; `signalGroup` signals its group, or the process alone when that fails.
 
 ```mermaid
 flowchart TD
@@ -6172,8 +6178,8 @@ flowchart TD
     K -->|"no"| R0
     K -->|"yes"| T{"ownTunnel, and the cluster has an ssh tunnel?"}
     T -->|"no"| B
-    T -->|"yes"| T2["ownTunnel: openMaster of the ssh tunnel of the cluster first, with the signal, and batch when again, kept in handle.tunnel"]
-    T2 -->|"it failed"| R0["closeForwardProxy; FAIL: its kubeconfig file is not found, or ssh tunnel: the error"]
+    T -->|"yes"| T2["ownTunnel: tunnel.localPort held, by portHeld, or answering, by portListening? Else openMaster of the ssh tunnel of the cluster first,<br/>with the signal, and batch when again, kept in handle.tunnel"]
+    T2 -->|"it failed"| R0["closeForwardProxy; FAIL: its kubeconfig file is not found, port PORT of its tunnel is already in use, or ssh tunnel: the error"]
     T2 -->|"opened"| B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs and version;<br/>write the pid file at once, then again with the start time of ps"]
     B --> C{"socketAnswers within startMs, 10 s, while the process lives?"}
     C -->|"no"| R1["closeForwardProxy; FAIL: the kubectl proxy of the forwards did not start; see fwd-NAME.log,<br/>or with ownTunnel, for doctor and for a cluster open for the port forwards only, logTail of that log in place of the name"]
@@ -8688,13 +8694,13 @@ flowchart TD
 
 The ports for the owner. A port forward with a `localPort` gets a listener on `127.0.0.1` at that port while `ksproxy start` runs, so that a browser or a database program of the owner reaches the service. It has no gate: no rule, no review and no record of what is sent. Any program on this machine can use the port, an agent with a shell too. It is no kind and no target: no record, no tool, no AGENT.md and no `list_targets` names it. Only `session.json` lists it, as `forwards`, by its name, its description and its state, for `ksproxy reconnect`. The route is the one of the entry, kept as `portforward:NAME` by `src/inventory.js`, through a new server, an ssh target or a cluster. No line of a port names the host, the address or the route of its entry: a reason that the route gives goes through `hideRoute` of `src/portforward.js`.
 
-`OWNER_LABEL` is the kind column of its lines, `fwd` (`PORT_KIND` of `src/audit.js`). `OWNER_JUMP_CONNECTIONS`, 2, is the most connections at once of a port whose route has ssh jumps; any other port takes `MAX_LISTENER_CONNECTIONS`, 16, of `src/kinds/engines/tunnel.js`. `ownerWarning` is the text of the WARN of an open port, with its number, and `sharedWarning` the text of the WARN that a target gets while the entry it uses has a `localPort`. `routeGone` is the DOWN text of a port whose route through ssh does not answer: `its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. `ownerForwards` gives the entries that have a `localPort`, in the order of the section, each `{ name, description, localPort, route }` with its frozen route, and `withoutLocalPort` the refusal of the first of some names that is no port of the owner, when it is an entry without `localPort`, for `--portforward` in `chooseTargets` of `src/start.js`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. When that first name is not in the section at all, it gives null, and the refusal of an unknown name follows, so the first wrong name is the one said. `listenOwner` opens one port and `ownerPorts` runs all the ports of one start. The inner names are `BACK`, the UP text, `failedText`, the text of the WARN of a connection that failed, `toldReason`, the reason that it names: a fixed text of `REASONS` of a pod stream as it is, any other text, such as the error of an ssh that may name a host, as `SSH_FAILED`, `the stream through ssh failed`, from the set `FIXED`, and `STOPPED`, the reason of a port that a stop cut short. `OWNER_FAILED_MS`, 60 s, is the time in which the same reason of the same port is not said again. `GUARDS` holds `::1`: `listenOwner` holds the same port there too and closes every connection to it at once, so that no other program can listen at `localhost` on IPv6 and get what a browser sends there, which may try `::1` first. `ABSENT` holds the errors of an address that the machine does not have (`EAFNOSUPPORT`, `EADDRNOTAVAIL`): such a guard is passed over. `bound` listens with one server at a host and port, exclusive, and `shutOf` closes one server. `portAnswers` tries a connection to `127.0.0.1` at a port, for at most `PROBE_MS`, 2 s: on macOS a program that listens on `0.0.0.0` answers there while a bind of `127.0.0.1` at its port works, so only a connection tells that the port is taken. A connection whose own port is that port met itself, which loopback can do when nothing listens at a port of the ephemeral range: that is no answer.
+`OWNER_LABEL` is the kind column of its lines, `fwd` (`PORT_KIND` of `src/audit.js`). `OWNER_JUMP_CONNECTIONS`, 2, is the most connections at once of a port whose route has ssh jumps; any other port takes `MAX_LISTENER_CONNECTIONS`, 16, of `src/kinds/engines/tunnel.js`. `ownerWarning` is the text of the WARN of an open port, with its number, and `sharedWarning` the text of the WARN that a target gets while the entry it uses has a `localPort`. `routeGone` is the DOWN text of a port whose route through ssh does not answer: `its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. `ownerForwards` gives the entries that have a `localPort`, in the order of the section, each `{ name, description, localPort, route }` with its frozen route, and `withoutLocalPort` the refusal of the first of some names that is no port of the owner, when it is an entry without `localPort`, for `--portforward` in `chooseTargets` of `src/start.js`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. When that first name is not in the section at all, it gives null, and the refusal of an unknown name follows, so the first wrong name is the one said. `listenOwner` opens one port and `ownerPorts` runs all the ports of one start. The inner names are `BACK`, the UP text, `failedText`, the text of the WARN of a connection that failed, `toldReason`, the reason that it names: a fixed text of `REASONS` of a pod stream as it is, any other text, such as the error of an ssh that may name a host, as `SSH_FAILED`, `the stream through ssh failed`, from the set `FIXED`, and `STOPPED`, the reason of a port that a stop cut short. `OWNER_FAILED_MS`, 60 s, is the time in which the same reason of the same port is not said again. `GUARDS` holds `::1`: `listenOwner` holds the same port there too and closes every connection to it at once, so that no other program can listen at `localhost` on IPv6 and get what a browser sends there, which may try `::1` first. `ABSENT` holds the errors of an address that the machine does not have (`EAFNOSUPPORT`, `EADDRNOTAVAIL`): such a guard is passed over. `bound` listens with one server at a host and port, exclusive, and `shutOf` closes one server. `portAnswers` tries a connection to `127.0.0.1` at a port, for at most `PROBE_MS`, 2 s: on macOS a program that listens on `0.0.0.0` answers there while a bind of `127.0.0.1` at its port works, so only a connection tells that the port is taken. A connection whose own port is that port met itself, which loopback can do when nothing listens at a port of the ephemeral range: that is no answer. `portBusy` is `portHeld` of `src/kinds/kubernetes/cluster.js`, a bind of `127.0.0.1` at the port for a moment that makes no connection, else `portAnswers`: only a port whose bind works is tried with a connection. `listenOwner` checks its port with `portBusy`.
 
 ### listenOwner
 
 ```mermaid
 flowchart TD
-    L1["listenOwner of port, max, connect, ended and guards"] --> L0{"answers: something answers a connection to 127.0.0.1 at port?"}
+    L1["listenOwner of port, max, connect, ended and guards"] --> L0{"portBusy: a bind of 127.0.0.1 at port finds it held,<br/>or, when the bind works, something answers a connection there?"}
     L0 -->|"yes"| L4
     L0 -->|"no"| L2["bound: a net server with allowHalfOpen on 127.0.0.1 only, at port, exclusive"]
     L2 --> L3{"the port and the port of each guard the machine has could be opened?"}
@@ -8713,14 +8719,14 @@ flowchart TD
 
 ### ownerPorts
 
-`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now`, `changed`, `opening`, `signal`, `taken`, `gone` and `moved` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `taken` of a port gives why it may not open, as another inventory file or another live session names it, or null: `start` gives `portTaken` of `src/projects.js` with the ports it read once at its begin, and at a reconnect, when `again` is true, with the ports it reads anew, as for a kubernetes target; the default is null. `gone` of a name and a route is the DOWN text of a port whose route does not answer: by default `goneText` of `masters` for the host of a cluster (see `src/kinds/kubernetes/routes.js`), else `routeGone`. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `opening` and `signal`, the stop signal of `start`, are for `noticeOf` of `src/opening-line.js`: `lifecycle` writes the OPENING entry to the log file only, and the line on the screen comes as the one of a target does. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. The UP entry, `target_up`, has the fields of the one of a target: the description, when there is one, and as its `count` the address `127.0.0.1:PORT`, which the table of `start` shows in its last column and a log line after the description. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`, which gives `{ name, description, state }` of each port, for `session.json`.
+`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now`, `changed`, `opening`, `signal`, `taken`, `gone` and `moved` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `taken` of a port gives why it may not open, as another inventory file or another live session names it, or null: `start` gives `portTaken` of `src/projects.js` with the ports it read once at its begin, and at a reconnect, when `again` is true, with the ports it reads anew, as for a kubernetes target; the default is null. It may also give a promise of one of them, which is awaited: `ksproxy portforward` also asks whether something answers on the port already (`portAnswers`), before the route opens. `gone` of a name and a route is the DOWN text of a port whose route does not answer: by default `goneText` of `masters` for the host of a cluster (see `src/kinds/kubernetes/routes.js`), else `routeGone`. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `opening` and `signal`, the stop signal of `start`, are for `noticeOf` of `src/opening-line.js`: `lifecycle` writes the OPENING entry to the log file only, and the line on the screen comes as the one of a target does. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. The UP entry, `target_up`, has the fields of the one of a target: the description, when there is one, and as its `count` the address `127.0.0.1:PORT`, which the table of `start` shows in its last column and a log line after the description. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`, which gives `{ name, description, state }` of each port, for `session.json`.
 
 ```mermaid
 flowchart TD
     O1["openAll of stopped"] --> O2{"stopped, or closeAll was called?"}
     O2 -->|"yes"| O3["no more ports are opened"]
     O2 -->|"no"| O4["next port: the OPENING entry, with its description when it has one, for the log file"]
-    O4 --> T1{"taken of its localPort gives a text?"}
+    O4 --> T1{"taken of its localPort, awaited, gives a text? A stop that came meanwhile ends openAll at once, and nothing more is said"}
     T1 -->|"yes"| T2["said: fwd NAME SKIPPED: port N is also used by WHERE, give each project its own port,<br/>or cannot read FILE to check its ports. Nothing of the route is opened"]
     T1 -->|"no"| N1{"openMayAsk: a route that may ask on the terminal, a first server or a cluster that opens its own tunnel?"}
     N1 -->|"yes"| N2["now of the notice, awaited: the OPENING line on the screen before the route opens"]
@@ -8761,7 +8767,7 @@ flowchart TD
     R2 -->|"no"| R4["again: fwd NAME REOPEN, then closeOne: the port is closed, its connections with it"]
     R4 --> R5{"a stop was asked?"}
     R5 -->|"yes"| R6["SKIPPED stopped"]
-    R5 -->|"no"| R5a{"taken of its localPort, with again, gives a text?"}
+    R5 -->|"no"| R5a{"taken of its localPort, with again, awaited, gives a text? A stop that came meanwhile gives SKIPPED stopped"}
     R5a -->|"yes"| R5b["said: SKIPPED with that text, the route is not opened again"]
     R5a -->|"no"| R7["masters.openAgain of the route, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
     R7 --> R8["for the command: the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
@@ -8976,6 +8982,99 @@ flowchart TD
     K2 -->|"yes"| K3["OK: null"]
     K2 -->|"no"| K4["KEY is written twice, in targets or in portforwards when it stands there, again at line N, column M: put both into one"]
 ```
+
+## src/portforward-cli.js
+
+Runs `ksproxy portforward [--project a,b | --all-projects] [--all | NAME...]` (`portforwardCommand`). It opens the ports for yourself, the port forwards with a `localPort`, without `start`, without targets and without anything for an agent. It writes no `session.json`, no AGENT.md, no call socket and no control socket. No tool and no `list_targets` names its ports, and a running `start` does not change. It runs in the foreground until Ctrl-C, `SIGTERM` or `SIGHUP`. It reuses the code of `start`: `chooseTargets` for the names, with the texts of `start --portforward`; `routesOf`, `checkRouteSockets`, `chosenNames`, `withoutVariables` and `healthEvery` of `src/start.js`; `ownerPorts` of `src/owner-ports.js` for the ports; `routeMasters`, `clusterForwards` and `movedWarning` of `src/kinds/kubernetes/routes.js` for the routes; `makeStartTable` of `src/start-table.js` for the rows and `makeLogPrinter` of `src/log-format.js` for the other lines.
+
+`main` of `src/cli.js` gives it what `parsePortforwardArgs` and `projectsOf` gave, the environment without a project, and the host with the process. `parsePortforwardArgs` reads the words after the projects. Each flag of `start` (`startFlags`: the flag of each kind, `--portforward`, `-v`, `--verbose`, `--listen`, `--new-token`, `--tls-cert`, `--tls-key`, `--extra-ca-file` and `--log-format`, also with `=VALUE`) is refused with `NOT_HERE`, never ignored. Each is a usage error, exit 2. `choosePorts` gives the ports of one project. With names it calls `chooseTargets` with `portforward` and the names alone, and a process whose input is a terminal, as there is no picker then. The picker is `checkbox` of `src/select.js` on the terminal, unless the host gives `checkbox`, as a test does.
+
+### parsePortforwardArgs and choosePorts
+
+```mermaid
+flowchart TD
+    A1["parsePortforwardArgs of the words and the count of projects, Infinity with --all-projects"] --> A2{"the next word?"}
+    A2 -->|"--all"| A3["all is true, the next word"]
+    A2 -->|"a word without a dash at its start"| A4["a name, the next word"]
+    A2 -->|"another word with a dash"| A5{"its part before an equals sign is a flag of startFlags?"}
+    A5 -->|"yes"| A6["ERROR: NOT_HERE of the flag"]
+    A5 -->|"no"| A7["ERROR: unknown option for portforward: WORD"]
+    A2 -->|"none left"| A8{"all and names?"}
+    A8 -->|"yes"| A9["ERROR: ALL_OR_NAMES"]
+    A8 -->|"no"| A10{"names, and more than one project?"}
+    A10 -->|"yes"| A11["ERROR: NAMES_OF_ONE"]
+    A10 -->|"no"| A12["OK: all and names"]
+    P1["choosePorts of the inventory, the plan, the picker and the label"] --> P2{"names?"}
+    P2 -->|"yes"| P3["chooseTargets of start with the names as portforward alone:<br/>those ports, or its error, such as a name that is unknown or has no localPort"]
+    P2 -->|"no"| P4{"--all, or ownerForwards of the inventory is empty?"}
+    P4 -->|"yes"| P5["ownerForwards: every port forward with a localPort, maybe none"]
+    P4 -->|"no"| P6["the picker: the label, then Which ports for yourself?, each port by its name, with shownDescription of its description"]
+    P6 --> P7["the ports picked, maybe none, or cancelled when the picker was left"]
+```
+
+### projectRun
+
+`projectRun` opens nothing yet. It makes the run of one project: its temporary state folder, its routes, its masters and its ports. Each cluster is open for the port forwards only, as a kubernetes target that `start` did not pick: its proxy opens its ssh tunnel itself and checks the version. A port that another project names, and one that is in use already (`portBusy` of `src/owner-ports.js`), such as the same port in a running `start` of the project, is `SKIPPED` before its route opens. That check makes no connection to a port that a bind finds held, so a running `start` is not reached. `selectionOf` is a selection of `start` with these ports alone. The access log of the project gets one entry when a port first opens and one for each such port when the run closes; a log that cannot be written stops nothing.
+
+```mermaid
+flowchart TD
+    R1["projectRun of the project, its inventory and its ports"] --> R2["ports: usedPorts of the other inventory files and live sessions, read once;<br/>bare: the environment without everyCredential of every valid inventory file"]
+    R2 --> R3["makeDoctorFolder of the root environment, the pid and FORWARDS_FOLDER: f- and six random characters, with owner.json"]
+    R3 --> R4["openEnv: bare with STATE_FOLDER set to the folder; its socket folder and its session folder, mode 0700"]
+    R4 --> R5["routesOf of the inventory and selectionOf of the ports"]
+    R5 --> R6["routeMasters of sharedMasters of openEnv and clusterForwards, the stop signal:<br/>each cluster open and own, its problem portTaken of its tunnel.localPort"]
+    R6 --> R7["ownerPorts of the ports, with masters, lifecycle, a record that does nothing, opening, signal, taken, moved and gone"]
+    R7 --> R8["taken of a port: portTaken of the ports read, else portInUse when portBusy finds it in use, else null"]
+    R7 --> R9["moved: movedWarning of the inventory and the route, for every kubernetes target of the file;<br/>gone: PORT_GONE"]
+    R7 --> R10["lifecycle: the first target_up of a port appends PORT_OPEN_EVENT to the access log of the project;<br/>every line but target_opening is shown"]
+    C1["close of the run: once, the same promise when asked again"] --> C2["closeAll of the ports, then closeAll of the masters"]
+    C2 --> C3["PORT_CLOSE_EVENT for each port that opened"]
+    C3 --> C4["rmSync of the folder, recursive and forced"]
+```
+
+### portforwardCommand
+
+```mermaid
+flowchart TD
+    M1["portforwardCommand of the plan, env and host"] --> M2{"its input is a terminal?"}
+    M2 -->|"no"| M3["ERROR: NEEDS_TERMINAL, 1, before any file is read"]
+    M2 -->|"yes"| M4["loadProject of each project: an error is the label and the error, 1"]
+    M4 --> M5["choosePorts of each project, one after another"]
+    M5 --> M6{"what it gave?"}
+    M6 -->|"an error"| M7["ERROR: that error, 1"]
+    M6 -->|"no port, with --all-projects, not cancelled"| M8["the label and nothing to open: left out, then the next project"]
+    M6 -->|"no port, or cancelled"| M9["ERROR: the label and NONE_HERE without a port for yourself, else nothing selected, 1"]
+    M6 -->|"ports"| M10{"any project with ports, once all are asked?"}
+    M10 -->|"no"| M11["ERROR: NOTHING_ANYWHERE, 1"]
+    M10 -->|"yes"| M12["handlers: SIGINT, SIGTERM, SIGHUP, an error of stdout or stderr, and onFatal ask the stop with a reason"]
+    M12 --> M13["reapDoctorFolders of env without everyCredential, and the pid: what a killed run left, each line printed"]
+    M13 --> M14["the table, then projectRun and checkRouteSockets of each project: an error is the label and its text, 1"]
+    M14 --> M15["the header, then openAll of each project in turn, until a stop is asked"]
+    M15 --> M16{"a stop was asked?"}
+    M16 -->|"no"| M17["finish of the table for every project at once; no port open: NOTHING_OPENED, 1"]
+    M17 --> M18["LEAVE_RUNNING on stdout, then health rounds every healthEvery of env, one after another, until the stop"]
+    M16 -->|"yes"| M19
+    M18 --> M19["session CLOSING and the reason, close of every run, session CLOSED and N ports closed,<br/>0, or 1 after an error that nothing caught"]
+    M19 --> M20["finally: the timer stopped, the table closed, every run closed, the handlers taken off"]
+```
+
+A write that throws marks its stream as closed and asks the stop with the reason `output closed`, as an `error` event of the stream does. The other reasons are `Ctrl-C`, `terminated` and `terminal closed`. `onFatal`, the handler of `uncaughtException` and `unhandledRejection`, asks the stop with `error: MESSAGE`, as `ksproxy doctor` does, the message through `hideRoute` of `src/portforward.js`, as every text that a route may give, and the run then ends with 1: every port and route is closed all the same. What a killed run left is closed with the environment without the credential variables of every valid inventory file. The lines of the end, `session_closing` and `session_end`, belong to the whole run: their name column says `session`, also with several projects. There is no reconnect: a port whose route does not answer is `DOWN` with `PORT_GONE`, and `UP its route answers again` when the health round finds it again, as in `start`.
+
+| Text | Where |
+| --- | --- |
+| `ksproxy portforward needs a terminal: run it in one` | `NEEDS_TERMINAL`: its input is not a terminal, also with names or `--all`, exit 1 |
+| `--ssh is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards` | `NOT_HERE` of the flag, a usage error, exit 2 |
+| `unknown option for portforward: WORD` | another word with a dash, a usage error, exit 2 |
+| `give --all or the names of port forwards, not both` | `ALL_OR_NAMES`, a usage error, exit 2 |
+| `the names of port forwards belong to one project; use them with a single --project` | `NAMES_OF_ONE`, a usage error, exit 2 |
+| `nothing to open: no port forward has a localPort` | `NONE_HERE`, with the label of the project, exit 1 |
+| `nothing selected` | nothing picked, or the picker was left, exit 1 |
+| `[ops] nothing to open: left out` | with `--all-projects`, a project without a port to open, the run goes on |
+| `no project has anything to open` | `NOTHING_ANYWHERE`, exit 1 |
+| `nothing could be opened` | `NOTHING_OPENED`: no port is open once all are tried, exit 1 |
+| `Leave this running. Ctrl-C closes every port.` | `LEAVE_RUNNING`, on stdout |
+| `SKIPPED port PORT could not be opened: EADDRINUSE` | `portInUse`: something holds the port already, or answers on it |
+| `DOWN its route does not answer: if it stays down, end with Ctrl-C and run ksproxy portforward again` | `PORT_GONE`, the DOWN text of every port |
 
 ## src/reconnect-cli.js
 
@@ -10221,7 +10320,7 @@ Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1
 
 The run walks `KINDS` and names no kind: what is particular to a kind sits in its object (the "The session" diagrams of `src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js` and `src/kinds/local/index.js`). The core keeps the skeleton: the stop checks, the empty-allow warning, the order of the lines, the guard that closes a target opened during a stop, the review service, the files, the follower and the health loop. `closeOne` closes one opened target through `closeTarget`: its kind's `close`, bounded by `limits[closeLimit]` and with the kind's `onCloseTimeout` past it; the time limits keep their names `sshCloseMs` and `kubeCloseMs`. `closeStaleSockets` lives in `src/kinds/ssh/master.js` and is no longer exported from here. Before it reaps its own leftovers, the run calls `reapDoctorFolders` of `src/doctor-folder.js` and prints its lines (diagram 2a.2): it prints nothing when no killed doctor left a folder.
 
-Three steps of the run are functions of their own, so that `ksproxy doctor` (`src/doctor.js`) opens and closes a target with the very code of `start`: `prepareTargets` checks the socket paths of a selection (diagram 2a.3), `openTarget` opens one selected target and prints its lines (diagrams 2b and 2b, continued), and `closeTarget` closes one. `start` calls them where the same code stood before, with its own `lifecycle`, its `openGuarded` and an `onOpened` that gives the slot of the target its entry, its secrets, its stop signal and its refusal, so its lines, its audit entries and their order are as before. The parts `start` gives `openTarget` come from one function, `openOptions`, the session record is written by one function, `writeSessionFiles`, and the health item of a slot is made by one function, `healthItem` (see "The slots, openOptions and writeSessionFiles"). `reconnect`, the handle of the control socket, closes one target and opens it again with them, with its credentials looked up fresh by `credentialsOf` (the values in `kept`, which the exported `keptValues` makes from the slots and the variables read at start, then the commands, then the store) and its open run by `openFresh` inside `terminal.ctrlCCancels`; the exported `storeOfReconnect` is the store as a reconnect uses it (Part 1, diagram 9.4). `reviewerKeys` keeps, by the name of each reviewer, what the lookup of start gave for its key.
+Three steps of the run are functions of their own, so that `ksproxy doctor` (`src/doctor.js`) opens and closes a target with the very code of `start`: `prepareTargets` checks the socket paths of a selection (diagram 2a.3), `openTarget` opens one selected target and prints its lines (diagrams 2b and 2b, continued), and `closeTarget` closes one. `start` calls them where the same code stood before, with its own `lifecycle`, its `openGuarded` and an `onOpened` that gives the slot of the target its entry, its secrets, its stop signal and its refusal, so its lines, its audit entries and their order are as before. The parts `start` gives `openTarget` come from one function, `openOptions`, the session record is written by one function, `writeSessionFiles`, and the health item of a slot is made by one function, `healthItem` (see "The slots, openOptions and writeSessionFiles"). `reconnect`, the handle of the control socket, closes one target and opens it again with them, with its credentials looked up fresh by `credentialsOf` (the values in `kept`, which the exported `keptValues` makes from the slots and the variables read at start, then the commands, then the store) and its open run by `openFresh` inside `terminal.ctrlCCancels`; the exported `storeOfReconnect` is the store as a reconnect uses it (Part 1, diagram 9.4). `reviewerKeys` keeps, by the name of each reviewer, what the lookup of start gave for its key. `healthEvery` of the environment is the time between two health rounds: `KSPROXY_HEALTH_MS`, at least 200 ms, else 30 s (Part 1, diagram 5a); `ksproxy portforward` uses it too, with `chooseTargets`, `chosenNames`, `routesOf`, `checkRouteSockets` and `withoutVariables` (see the `src/portforward-cli.js` section).
 
 ```mermaid
 flowchart TD

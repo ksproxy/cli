@@ -60,6 +60,12 @@ const FOLLOW_INTERVAL_MS = 500;
 const RETIRE_MS = 2000;
 const DEFAULT_HEALTH_MS = 30000;
 const MIN_HEALTH_MS = 200;
+// The time between two health rounds: KSPROXY_HEALTH_MS, at least MIN_HEALTH_MS, else DEFAULT_HEALTH_MS. ksproxy
+// portforward uses it too.
+export function healthEvery(env) {
+  const parsed = Number.parseInt(env.KSPROXY_HEALTH_MS ?? '', 10);
+  return Number.isFinite(parsed) ? Math.max(MIN_HEALTH_MS, parsed) : DEFAULT_HEALTH_MS;
+}
 const EMPTY_ALLOW = 'allowlist is empty, every command will be refused';
 const SHORT_SECRET = 8;
 const SHORT_SECRET_WHY = `holds a secret shorter than ${SHORT_SECRET} characters: hiding it in output can give it away`;
@@ -1374,8 +1380,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
 
   const startHealth = () => {
-    const parsed = Number.parseInt(env.KSPROXY_HEALTH_MS ?? '', 10);
-    const every = Number.isFinite(parsed) ? Math.max(MIN_HEALTH_MS, parsed) : DEFAULT_HEALTH_MS;
+    const every = healthEvery(env);
     // One item for each open slot, kept in the slot and in its refusal. An item of a refused target has refused true,
     // and up false as its record is down.
     for (const slot of slots) {

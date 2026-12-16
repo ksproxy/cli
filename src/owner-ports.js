@@ -2,6 +2,7 @@ import net from 'node:net';
 import { PORT_KIND } from './audit.js';
 import { tunnelRoute } from './inventory.js';
 import { MAX_LISTENER_CONNECTIONS, join } from './kinds/engines/tunnel.js';
+import { portHeld } from './kinds/kubernetes/cluster.js';
 import { openMayAsk } from './kinds/kubernetes/routes.js';
 import { REASONS } from './kinds/engines/pod-stream.js';
 import { noticeOf } from './opening-line.js';
@@ -95,6 +96,10 @@ export const portAnswers = (port) => new Promise((resolve) => {
   socket.once('close', () => resolve(answered));
 });
 
+// Whether port is in use at 127.0.0.1: held, as portHeld of src/kinds/kubernetes/cluster.js finds, else answering a connection (portAnswers), as a
+// program on 0.0.0.0 does on macOS. Only a port whose bind works is tried with a connection.
+export const portBusy = async (port) => await portHeld(port) || portAnswers(port);
+
 // The listener of one port: 127.0.0.1 only, at port. Each accepted connection is joined to connect(), while fewer
 // than max are open; any other, and one whose connect throws, is closed at once. Each one that ends is told to
 // ended({ ms, bytesIn, bytesOut }, reason), reason the fixed text of a stream that failed (toldReason of its
@@ -102,9 +107,10 @@ export const portAnswers = (port) => new Promise((resolve) => {
 // closed at once; an address that this machine does not have is passed over. Gives a promise of { close }, rejected
 // when the port, or the port of a guard that the machine has, cannot be opened (nothing stays open then); close ends
 // the port, the guards and every connection, and is fulfilled once they are all gone. Before the listen, a connection
-// to 127.0.0.1 at port is tried: when something answers, the port is taken, rejected as EADDRINUSE.
+// to 127.0.0.1 at port is tried, unless a bind there finds it held (portBusy): either way the port is taken, rejected
+// as EADDRINUSE.
 export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
-  if (await portAnswers(port)) {
+  if (await portBusy(port)) {
     throw Object.assign(new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`), { code: 'EADDRINUSE' });
   }
   const live = new Set();
@@ -161,7 +167,8 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 // listenOwner (a test gives another), now the clock of OWNER_FAILED_MS. changed() is called each time the state of a
 // port changes, right after its line, so that start writes session.json then. opening and signal, the stop signal of the
 // run, are those of noticeOf (src/opening-line.js), for the OPENING line on the screen. taken(port, again) gives why the
-// port may not open, as another project names it, or null; again is true at a reconnect. gone(name, route) is the DOWN
+// port may not open, as another project names it, or null, or a promise of one of them (ksproxy portforward also asks
+// whether something answers on the port, before the route opens); again is true at a reconnect. gone(name, route) is the DOWN
 // text of a port whose route does not answer: by default that of its cluster (masters.goneText), else routeGone.
 // moved(route) is the WARN after UP of a port whose route goes through a cluster on which an agent may move the service
 // (movedWarning of src/kinds/kubernetes/routes.js), or null, the default.
@@ -264,7 +271,9 @@ export function ownerPorts(forwards, {
         name, description, route, localPort,
       } = one.forward;
       line('target_opening', name, description === '' ? undefined : description);
-      const blocked = taken(localPort);
+      const blocked = await taken(localPort);
+      // A stop that came while taken was asked: nothing more is said of this port.
+      if (stopped() || shut) return;
       if (blocked !== null) {
         said(one, blocked);
         continue;
@@ -313,7 +322,8 @@ export function ownerPorts(forwards, {
     changed();
     if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     const { route, localPort } = one.forward;
-    const blocked = taken(localPort, true);
+    const blocked = await taken(localPort, true);
+    if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     if (blocked !== null) return said(one, blocked);
     const first = await masters.openAgain(route.host, route, signal);
     return said(one, await openOne(one, first, () => signal.aborted));

@@ -236,6 +236,12 @@ function callStatus(entry) {
 
 // The kind column of the lines of a port of the owner (src/owner-ports.js), which is no kind.
 export const PORT_KIND = 'fwd';
+// The entries of ksproxy portforward (src/portforward-cli.js): a port that it opened, and closed again, by the name of
+// the port forward (port) and the pid of the run. They have no kind and no target, so that nothing that tallies the
+// targets of a project counts them.
+export const PORT_OPEN_EVENT = 'portforward_open';
+export const PORT_CLOSE_EVENT = 'portforward_close';
+const PORT_STATUS = { [PORT_OPEN_EVENT]: 'OPEN', [PORT_CLOSE_EVENT]: 'CLOSED' };
 
 function lifecycleKind(entry) {
   return KINDS.find((kind) => namesKind(entry, kind))?.label ?? (entry.kind === PORT_KIND ? PORT_KIND : '--');
@@ -273,6 +279,12 @@ function entryColumns(entry, verbose) {
     status = 'LIST';
     detail = 'list_targets';
     ofTarget = false;
+  } else if (Object.hasOwn(PORT_STATUS, event)) {
+    // A port for yourself, by its name as a target: PROJECT/NAME with several projects.
+    kind = PORT_KIND;
+    target = entry.port ?? '';
+    status = PORT_STATUS[event];
+    detail = `ksproxy portforward, pid ${sanitizeForTerminal(entry.pid ?? '?')}`;
   } else if (Object.hasOwn(LIFECYCLE_STATUS, event)) {
     status = LIFECYCLE_STATUS[event];
     if (event.startsWith('session_')) {

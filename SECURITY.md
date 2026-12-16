@@ -15,6 +15,7 @@
 - [What one MCP entry for every project changes](#what-one-mcp-entry-for-every-project-changes)
 - [What the interactive mode changes](#what-the-interactive-mode-changes)
 - [What a portforward through a cluster changes](#what-a-portforward-through-a-cluster-changes)
+- [What `ksproxy portforward` changes](#what-ksproxy-portforward-changes)
 - [What is not in scope](#what-is-not-in-scope)
 - [Hardening the agent](#hardening-the-agent)
 
@@ -177,6 +178,17 @@ A service target, or a port for yourself, can reach its service through a Kubern
 - **An open stream outlives the token.** A stream that is open keeps working after the token of the login ends. New streams then fail.
 - **A `localPort` is open to every program on this machine.** A port forward with a `localPort` listens on `127.0.0.1` with no gate, no rule and no log of what is sent, also for an agent with a shell. Do not give a `localPort` to a service without a login of its own, such as Redis without a password or a database with `trust`, while an agent runs on this machine. A web page in your browser can send requests to `127.0.0.1:PORT` too, so a service whose login is a browser cookie, or that does not check the `Host` header, should not get one either (see [docs/TUNNELS.md](docs/TUNNELS.md#a-port-for-yourself-localport)).
 - **The agent learns nothing of the route.** The table of `start` does not show the `to` of a port forward or the host, port, user, database or URL of a target. The screens, the log, doctor, check and list show the name and the description of a port forward, never its server, its `to`, its kubeconfig or its route. `list_targets` and the session files show what a target with that host and port would show (for postgres and mysql the host, port, database and user, for http the `baseUrl`; for postgres, mysql and redis the host and port come from `to`). The route itself is never shown: not the ssh host, the jumps, the identity file or the options, and, through a cluster, nothing of the place beyond what the target shows. The reasons of a failed route are fixed texts, never the text of the cluster.
+
+## What `ksproxy portforward` changes
+
+`ksproxy portforward` opens your ports for yourself without `ksproxy start` (see [docs/TUNNELS.md](docs/TUNNELS.md#ksproxy-portforward-your-ports-without-a-start)).
+
+- **Nothing for an agent.** It writes no `session.json`, no AGENT.md, no call socket and no control socket, and starts no proxy of an agent. No tool and no `list_targets` names its ports, and a running `start` does not change. Each cluster opens for the port forwards only, as a kubernetes target that `start` did not pick. What an agent gets back from a command does not change.
+- **The check for a terminal is no wall.** Its input must be a terminal, also with names or `--all`. A program can make a terminal, so an agent with a shell of the user who runs ksproxy could open the ports, as it could run `ksproxy start`. The check only keeps a program from running it by mistake. As [Hardening the agent](#hardening-the-agent) says, the agent must not have a shell of that user.
+- **Its ports are open to every program on this machine,** as a `localPort` of `start` is (see the section above).
+- **Its state folder.** Each project of a run gets a temporary folder in the state folder, `f-` and six random characters, private to your user (mode 0700), with the sockets and pid files of its routes. A process that runs as you can reach them, as it can reach those of `start`. The run removes it at its end. What a killed run left is stopped and removed by the next `ksproxy portforward`, `start` or `doctor`, only once the process that made it is gone.
+- **Credentials.** Every command that opens a route, ssh and kubectl, gets the environment without the credential variables of every valid inventory file, as in `start`.
+- **The access log** of each project gets an entry when a port opens and one when it closes, with the name of the port and the pid of the run. Nothing of what is sent is logged, and there is no entry for each connection.
 
 ## What is not in scope
 

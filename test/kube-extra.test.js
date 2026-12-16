@@ -76,6 +76,19 @@ test('a manifest whose file type cannot be read is refused as not a single file'
   }
 });
 
+test('portListening: a connection that met itself, as loopback can do at a port of the ephemeral range, is no answer', async () => {
+  const connectWith = (localPort) => () => {
+    const socket = new EventEmitter();
+    socket.setTimeout = () => {};
+    socket.destroy = () => {};
+    socket.localPort = localPort;
+    setImmediate(() => socket.emit('connect'));
+    return socket;
+  };
+  assert.equal(await portListening(4321, 77, connectWith(4321)), false);
+  assert.equal(await portListening(4321, 77, connectWith(50123)), true);
+});
+
 test('portListening gives up when the connection stays silent past the timeout', async () => {
   const seen = {};
   const connect = (options) => {

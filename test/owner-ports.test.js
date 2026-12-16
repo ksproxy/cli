@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { PassThrough } from 'node:stream';
+import { portHeld } from '../src/kinds/kubernetes/cluster.js';
 import { validateInventory } from '../src/inventory.js';
 import {
-  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, portAnswers,
+  OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, ownerWarning, portAnswers, portBusy,
   sharedWarning,
 } from '../src/owner-ports.js';
 import { chooseTargets, chosenNames, routesOf } from '../src/start.js';
@@ -244,11 +245,9 @@ test('portAnswers: true when something answers at 127.0.0.1; a try that met itse
   }
 });
 
-test('listenOwner first tries a connection to 127.0.0.1 at the port: when something answers, the port is taken', async (t) => {
+test('listenOwner first binds 127.0.0.1 at the port for a moment: a port that is held is taken, and no connection reaches its program', async (t) => {
   const keep = keeper(t);
   const port = await freePort();
-  // A program that answers at the port. On macOS a program on 0.0.0.0 answers at 127.0.0.1 too, while a bind there
-  // would work: only a connection tells.
   let asked = 0;
   const other = net.createServer((socket) => {
     asked += 1;
@@ -256,12 +255,32 @@ test('listenOwner first tries a connection to 127.0.0.1 at the port: when someth
   });
   keep(() => new Promise((resolve) => { other.close(() => resolve()); }));
   await within(new Promise((resolve) => { other.listen(port, '127.0.0.1', resolve); }), 'the listen of the other program');
+  assert.equal(await within(portHeld(port), 'the bind'), true);
   await assert.rejects(listenOwner(port, 2, echo, () => {}, []), {
     code: 'EADDRINUSE', message: `listen EADDRINUSE: address already in use 127.0.0.1:${port}`,
   });
+  assert.equal(asked, 0);
+  // On macOS a program on 0.0.0.0 answers at 127.0.0.1 too, while a bind there works: then only a connection tells.
+  // Here the bind is made to work, and the connection finds the program.
+  t.mock.method(net, 'createServer', () => ({
+    once() {},
+    listen(options, listening) { listening(); },
+    close(closed) { closed(); },
+  }), { times: 1 });
+  await assert.rejects(listenOwner(port, 2, echo, () => {}, []), { code: 'EADDRINUSE' });
   // The server may see the connection a moment after its client did.
   await until(() => asked > 0, 'the connection at the other program');
   assert.equal(asked, 1);
+});
+
+test('portHeld and portBusy: a free port is neither, and the bind of the check is closed again at once', async () => {
+  const port = await freePort();
+  assert.equal(await within(portHeld(port), 'the bind'), false);
+  assert.equal(await within(portBusy(port), 'the check'), false);
+  // The port is free again: a program can listen there.
+  const server = net.createServer();
+  await within(new Promise((resolve) => { server.listen(port, '127.0.0.1', resolve); }), 'the listen after the check');
+  await new Promise((resolve) => { server.close(resolve); });
 });
 
 test('listenOwner tells the fixed reason of a stream that failed, a fixed text for any other, and null for one that did not', async (t) => {
@@ -543,9 +562,10 @@ test('ownerPorts: a route that fails, a connector that throws, a port that is ta
   // A stop asked while the port opens: it is closed again, and says stopped.
   const asked = ports([admin]);
   let calls = 0;
+  // The first two asks are before the open: at the start of the port and after taken.
   await asked.made.openAll(() => {
     calls += 1;
-    return calls > 1;
+    return calls > 2;
   });
   assert.deepEqual(texts(asked.lines).slice(1), ['fwd admin-ui target_skipped stopped']);
   assert.equal(asked.listen.closed, 1);
@@ -662,6 +682,36 @@ test('ownerPorts: each change of the state of a port is told to changed, as its 
   assert.deepEqual(raced.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'up' }]);
   await p.made.closeAll();
   await raced.made.closeAll();
+});
+
+test('ownerPorts: a stop that comes while taken is asked, at the open or at a reconnect, says nothing more of the port', async () => {
+  const [admin] = ownerForwards(inventory);
+  const reason = 'port 15433 could not be opened: EADDRINUSE';
+  let stopped = false;
+  const first = ports([admin], {}, {}, {
+    taken: async () => {
+      stopped = true;
+      return reason;
+    },
+  });
+  await first.made.openAll(() => stopped);
+  assert.deepEqual(first.lines.map((l) => l.event), ['target_opening']);
+  assert.deepEqual(first.masters.calls, []);
+  assert.deepEqual(first.listen.listened, []);
+  const controller = new AbortController();
+  const again = ports([admin], {}, {}, {
+    taken: async (port, asked) => {
+      if (asked !== true) return null;
+      controller.abort();
+      return reason;
+    },
+  });
+  await again.made.openAll(() => false);
+  again.lines.length = 0;
+  assert.deepEqual(await again.made.reconnect('admin-ui', controller.signal), result('SKIPPED stopped', 1));
+  assert.deepEqual(texts(again.lines), ['fwd admin-ui target_reconnect the owner asked to connect this port again']);
+  assert.equal(again.masters.calls.some((c) => c[0] === 'openAgain'), false);
+  await again.made.closeAll();
 });
 
 test('ownerPorts: a port that another project names by the time of a reconnect is SKIPPED with that reason, and its route is not opened again', async () => {

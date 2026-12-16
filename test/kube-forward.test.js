@@ -1,6 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -382,4 +383,30 @@ test('openForwardProxy gives a failure, and leaves nothing, when a step throws; 
   fs.writeFileSync(pidFile, '{}');
   await closeForwardProxy({ child: null, socket: folder, pidFile });
   assert.equal(fs.existsSync(pidFile), false);
+});
+
+test('with its own tunnel, a port of the tunnel that something holds already stops the open before ssh runs, and gets no connection', async () => {
+  let asked = 0;
+  const held = net.createServer((socket) => {
+    asked += 1;
+    socket.destroy();
+  });
+  await new Promise((resolve) => { held.listen(0, '127.0.0.1', resolve); });
+  const { port } = held.address();
+  try {
+    const w = world();
+    const ssh = path.join(w.dir, 'ssh-ran');
+    // An ssh that leaves a file when it runs: it must not.
+    const fake = path.join(w.dir, 'fake-ssh.sh');
+    fs.writeFileSync(fake, `#!/bin/sh\ntouch '${ssh}'\nexit 1\n`, { mode: 0o700 });
+    const cluster = {
+      ...w.cluster, tunnel: { host: 'bastion.example.com', localPort: port, remote: '127.0.0.1:6443' },
+    };
+    const opened = await openForwardProxy(cluster, [svc], { sessionDir: w.sessionDir, ownTunnel: true }, { ...w.env, KSPROXY_SSH: fake });
+    assert.deepEqual(opened, { ok: false, error: `port ${port} of its tunnel is already in use` });
+    assert.equal(fs.existsSync(ssh), false);
+    assert.equal(asked, 0);
+  } finally {
+    await new Promise((resolve) => { held.close(resolve); });
+  }
 });
