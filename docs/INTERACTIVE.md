@@ -67,7 +67,7 @@ The targets of a project:
  enter settings   r reconnect   l log   esc back   ? help   q quit
 ```
 
-No screen shows a field of a connection (no host, port, address, URL, user, database, folder, file, program or tunnel; of a URL only `http` or `https`), nor the connection of an `OPENING` line of the log. Text that a program or a server gives can name a host or a file: the `WARN`, `SKIPPED` and `DOWN` lines and the lines marked `* ` on the Log screen. See [What a target shows](#what-a-target-shows). A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
+No screen shows a field of a connection (no host, port, address, URL, user, database, folder, file, program or tunnel; of a URL only `http` or `https`), nor the connection of an `OPENING` line of the log. Some texts can name a host, a port or a file: the error of an inventory file that is not valid, which can quote a port, the host of a tunnel or the path of the file, and text that a program or a server gives, the `WARN`, `SKIPPED` and `DOWN` lines and the lines marked `* ` on the Log screen. See [What a target shows](#what-a-target-shows). A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
 
 Keys of every screen:
 
@@ -117,7 +117,7 @@ Other texts you may see:
  l log   esc back   ? help   q quit
 ```
 
-The screen of one target shows the word of its state, such as `up`, `down`, `connecting` or `skipped`, then only the fields of the table below, with their value, then its rules. It shows no connection: no host, port, user, database, URL, bootstrap server, tunnel, address, folder or file, and no program. Of a URL, only its scheme shows, as `tls`: `https`, or `http` for plain http without TLS. No other field is shown, also none that a later version adds. A field that has its default is left out. In a file that is not valid, a field of the table that an entry has is shown as `set`.
+The screen of one target shows the word of its state, such as `up`, `down`, `connecting` or `skipped`, then only the fields of the table below, with their value, then its rules. It shows no field of a connection: no host, port, user, database, URL, bootstrap server, tunnel, address, folder or file, and no program. Of a URL, only its scheme shows, as `tls`: `https`, or `http` for plain http without TLS. No other field is shown, also none that a later version adds. A field that has its default is left out. In a file that is not valid, a field of the table that an entry has is shown as `set`, and the error of the file is shown above it, which can quote a port, the host of a tunnel or the path of the file.
 
 | Kind | Shown |
 | --- | --- |

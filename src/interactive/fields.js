@@ -48,7 +48,8 @@ const asAuth = asParts((key) => (key.endsWith('Env') ? asText : undefined));
 const EVERY = { description: asText, maxOutputKiB: asText };
 // The fields of each kind, by the names of the validated target: the variables of a credential (the env of a command
 // names the variables of start that it reads), readOnly and writes, the TLS mode (tls, or the scheme of baseUrl or url),
-// and timeoutSeconds, a limit.
+// and timeoutSeconds, a limit. elasticsearch and rabbitmq write their URL as url in the file, which validate makes
+// baseUrl: url is for an entry of a file that is not valid, which has the keys of the file.
 const SQL = { passwordEnv: asText, readOnly: asText, tls: asText };
 const KIND_FORMATS = {
   ssh: {},
@@ -56,8 +57,8 @@ const KIND_FORMATS = {
   local: {},
   http: { baseUrl: asScheme, auth: asAuth },
   command: { env: asParts(() => asText) },
-  elasticsearch: { baseUrl: asScheme, auth: asAuth },
-  rabbitmq: { baseUrl: asScheme, auth: asAuth },
+  elasticsearch: { baseUrl: asScheme, url: asScheme, auth: asAuth },
+  rabbitmq: { baseUrl: asScheme, url: asScheme, auth: asAuth },
   redis: { tls: asText, userEnv: asText, passwordEnv: asText },
   postgres: SQL,
   mysql: SQL,

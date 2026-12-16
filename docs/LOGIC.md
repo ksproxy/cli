@@ -11565,7 +11565,7 @@ flowchart TD
     H1["helpLines: the keys of every screen, the keys of each one, and the mark of a said line"]
 ```
 
-A section of the screen of one target is apart from the next by an empty line. A long value or rule is wrapped onto the next lines, never cut. The screen shows no connection: only the fields of `fieldsOf`, the state as its word only, such as `down` or `skipped`, and no warning of `ksproxy check`. A reason of a state can name a host, a port or a file, as `kubeconfig not found: FILE` or the error of ssh does, and a warning can name the host, as that of plain http does. The reason is on the `DOWN` or `SKIPPED` line of the Log screen.
+A section of the screen of one target is apart from the next by an empty line. A long value or rule is wrapped onto the next lines, never cut. The screen shows no connection: only the fields of `fieldsOf`, the state as its word only, such as `down` or `skipped`, and no warning of `ksproxy check`. The error of an inventory file that is not valid is shown, on this screen, above the targets and in the list of projects, as `ksproxy list` says it: it can quote a port, the host of a tunnel or the path of the file. A reason of a state can name a host, a port or a file, as `kubeconfig not found: FILE` or the error of ssh does, and a warning can name the host, as that of plain http does. The reason is on the `DOWN` or `SKIPPED` line of the Log screen.
 
 ### logScreen, logRows, attempt and typingFooter
 
@@ -11719,13 +11719,13 @@ The page and the end of a scroll are counted at the size that `putData` was last
 
 The settings of a target as the screen of one target shows them, and its rules. What this file gives is data, never cleaned: `src/interactive/views.js` cleans every text before it shows it. The file imports `DEFAULT_OUTPUT_KIB` and `isObject` of `src/checks.js` and `describeRule` of `src/kinds/mcp/rules.js`. None of them imports this file.
 
-The screens show no connection. The fields that are shown are an allow-list: what a target is and may do. `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target. No other field is shown, also none of a later version: no host, port, user, database, address, URL, folder, file, program, tunnel, option, reviewer or join. Of the URL of a target (`baseUrl`, or `url` of `mcp`) only its scheme shows, `https` or `http`, as the row `tls`, its TLS mode: never its host, port or path. A field that has its default is left out. A credential is never shown: only the name of the variable that holds it, or `SET`, the word `set`, for a field of the list whose value is no name. The rules are shown whole, as the agent sees them too. No warning of `ksproxy check` is shown: one can name the host, as that of plain http does.
+The screens show no connection. The fields that are shown are an allow-list: what a target is and may do. `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target, and `url` of `elasticsearch` and `rabbitmq`, the name of their URL in the file, for an entry of a file that is not valid. No other field is shown, also none of a later version: no host, port, user, database, address, URL, folder, file, program, tunnel, option, reviewer or join. Of the URL of a target (`baseUrl`, or `url` of `mcp`) only its scheme shows, `https` or `http`, as the row `tls`, its TLS mode: never its host, port or path. A field that has its default is left out. A credential is never shown: only the name of the variable that holds it, or `SET`, the word `set`, for a field of the list whose value is no name. The rules are shown whole, as the agent sees them too. No warning of `ksproxy check` is shown: one can name the host, as that of plain http does.
 
 | Kind | Shown |
 | --- | --- |
 | every kind | `description`, `maxOutputKiB` (a limit) |
 | `ssh`, `kubernetes`, `local` | nothing more |
-| `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as the row `tls`, its scheme only; the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
+| `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as the row `tls`, its scheme only, and `url` of `elasticsearch` and `rabbitmq`, which an entry of a file that is not valid has, as `tls` `set`; the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
 | `command` | the names of the variables of start in `env`, as `env.NAME` |
 | `redis` | `tls`, `userEnv`, `passwordEnv` |
 | `postgres`, `mysql` | `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
@@ -11742,7 +11742,7 @@ The defaults that are left out, beyond none, an empty text and an empty object: 
 flowchart TD
     F1["fieldsOf of a Target of readProjects"] --> F2["formatsOf its kind: those of EVERY and of the kind by own. Only those of EVERY for a kind this version does not know"]
     F2 --> F3{"target null: an entry of a file that is not valid?"}
-    F3 -->|"yes"| F4["each key of raw that has a format, as the name of its row and SET: tls for baseUrl and url. No other key"]
+    F3 -->|"yes"| F4["each key of raw that has a format, as the name of its row and SET: tls for baseUrl and url, url also of elasticsearch and rabbitmq. No other key"]
     F3 -->|"no"| F5["each key of the validated target in its order"]
     F5 --> F6{"a format for the key?"}
     F6 -->|"no: kind, allow, block, a connection, a field of a later version"| F7["left out"]
