@@ -233,6 +233,7 @@ export function defaultQuery(sql) {
   return [okPacket()];
 }
 
+// Each connection records closed once its socket closed, after every byte the client sent was read.
 // options: user, password, database, plugin (the user's method: caching_sha2_password or mysql_native_password),
 // cached (the fast form of caching_sha2_password), greet (fields of greeting, or a function of the connection that
 // gives the payload), tls ({ cert, key } to offer TLS), switchTo ({ plugin, data } to change the method once, or a
@@ -252,6 +253,7 @@ export async function mysqlServer(options = {}) {
       commands: [], packets: [], tls: false, handshake: null, sslRequest: null, closedByClient: false, authResponses: [],
     };
     connections.push(connection);
+    socket.on('close', () => { connection.closed = true; });
     let stream = socket;
     let reader = packetReader(stream);
     const send = (seq, payloads) => stream.write(packets(seq, payloads));

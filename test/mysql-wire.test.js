@@ -380,15 +380,17 @@ test('TLS check: ok after a login, noTls and certificate before any login', asyn
 });
 
 // The long form without TLS, which happens only when the server offers no TLS: its way out, and the other causes.
-const FULL_NEEDS_TLS = 'the server asked for the password itself (the long form of caching_sha2_password), which the built-in client sends only over TLS, and this server offers no TLS; turn TLS on in the server. A MySQL server also asks for it for a wrong user or password, and until a login by hand with mysql --get-server-public-key has filled its cache; a MariaDB server asks for it at every login\n';
-// A method that is not spoken: a MySQL server names one of its own for a user that does not exist.
-const notSpoken = (named) => `the server asks for ${named}, which the built-in client does not speak; use the program, or check the user: a MySQL server names a method of its own for a user that does not exist`;
+const FULL_NEEDS_TLS = 'the server asked for the password itself (the long form of caching_sha2_password), which the built-in client sends only over TLS, and this server offers no TLS; turn TLS on in the server. A MySQL server also asks for it for a wrong password or for some users that do not exist, and, for a right one, until a login by hand with mysql --get-server-public-key has filled its cache; MariaDB 11.4 asks for it at every login\n';
+// A method that is not spoken; sha256_password is also what a MySQL server names for some users that do not exist.
+const notSpoken = (named) => `the server asks for ${named}, which the built-in client does not speak; use the program`;
+const SHA256_NOT_SPOKEN = 'the server asks for the login method sha256_password, which the built-in client does not speak; use the program, or check the user: a MySQL server names it for some users that do not exist';
 
 test('the long form of caching_sha2_password without TLS ends the call and names the way out; the password is never sent', async () => {
   const s = await server({ cached: false });
   const result = await through(s);
   assert.equal(result.code, 1);
   assert.equal(result.stderr, FULL_NEEDS_TLS);
+  await waitFor(() => s.connections[0].closed);
   const sent = Buffer.concat(s.connections[0].packets.map((p) => p.payload));
   assert.equal(sent.includes(Buffer.from(PASSWORD)), false);
 });
@@ -404,13 +406,17 @@ const MYSQL_8_4 = recorded(`0a 382e342e313300 07000000 3031323334353637 00 fff7 
 const changeTo = (plugin) => Buffer.concat([Buffer.from([0xfe]), Buffer.from(`${plugin}\0`), Buffer.from('ABCDEFGHIJKLMNOPQRST\0')]);
 const LONG_FORM = Buffer.from([0x01, 0x04]);
 
-// A stand-in that greets with greet and answers the handshake with one packet, then waits for the client to go.
+// A stand-in that greets with greet and answers the handshake with one packet, then keeps what the client sends next.
 function recordedServer(greet, answerOfLogin) {
   return server({
     greet: () => greet,
     login: async (connection, handshake, io) => {
       io.send([answerOfLogin]);
-      await io.reader.next();
+      const next = await io.reader.next();
+      if (next !== null) {
+        connection.packets.push(next);
+        connection.authResponses.push(next.payload);
+      }
       return null;
     },
   });
@@ -429,6 +435,7 @@ test('recorded answers: the long form without TLS from MariaDB 11.4, which asks 
   const fromMysql = await through(mysql, { password: 'not-the-password' });
   assert.deepEqual([fromMysql.code, fromMysql.stderr], [1, FULL_NEEDS_TLS]);
   for (const s of [mariadb, mysql]) {
+    await waitFor(() => s.connections[0].closed);
     const sent = Buffer.concat(s.connections[0].packets.map((p) => p.payload));
     assert.equal(sent.includes(Buffer.from(PASSWORD)), false);
     assert.equal(sent.includes(Buffer.from('not-the-password')), false);
@@ -438,7 +445,8 @@ test('recorded answers: the long form without TLS from MariaDB 11.4, which asks 
 test('recorded answer: MySQL 8.4 names sha256_password, a method of its own, for a user that does not exist', async () => {
   const s = await recordedServer(MYSQL_8_4, changeTo('sha256_password'));
   const result = await through(s, { user: 'nobody' });
-  assert.deepEqual([result.code, result.stderr], [1, `${notSpoken('the login method sha256_password')}\n`]);
+  assert.deepEqual([result.code, result.stderr], [1, `${SHA256_NOT_SPOKEN}\n`]);
+  await waitFor(() => s.connections[0].closed);
   assert.equal(s.connections[0].authResponses.length, 1, 'nothing answered the change');
 });
 
@@ -475,8 +483,9 @@ test('a greeting with a method the client does not speak gets the answer of cach
     greet: { plugin: 'sha256_password', caps: SERVER_CAPS & ~SERVER.SSL }, switchTo: { plugin: 'sha256_password' },
   });
   assert.deepEqual(await through(sha256User), {
-    code: 1, stdout: '', stderr: `${notSpoken('the login method sha256_password')}\n`, raw: Buffer.alloc(0),
+    code: 1, stdout: '', stderr: `${SHA256_NOT_SPOKEN}\n`, raw: Buffer.alloc(0),
   });
+  await waitFor(() => sha256User.connections[0].closed);
   assert.equal(sha256User.connections[0].authResponses.length, 1);
   // The empty password gives an empty answer here too.
   const empty = await server({ password: '', greet: { plugin: 'sha256_password', caps: SERVER_CAPS & ~SERVER.SSL } });
@@ -530,13 +539,14 @@ test('each method that is not spoken is refused and named, mysql_clear_password 
     ['mysql_clear_password', 'the server asked for the password in plain text (mysql_clear_password); the built-in client never sends it; use the program'],
     ['client_ed25519', notSpoken('the login method client_ed25519')],
     ['auth_gssapi_client', notSpoken('the login method auth_gssapi_client')],
-    ['sha256_password', notSpoken('the login method sha256_password')],
+    ['sha256_password', SHA256_NOT_SPOKEN],
     ['bad name\u001b[31m', notSpoken('a login method')],
   ];
   for (const [plugin, text] of cases) {
     const s = await server({ switchTo: { plugin } });
     const result = await through(s);
     assert.deepEqual([result.code, result.stderr], [1, `${text}\n`], plugin);
+    await waitFor(() => s.connections[0].closed);
     assert.equal(s.connections[0].authResponses.length, 1, 'nothing answered the change');
   }
 });
