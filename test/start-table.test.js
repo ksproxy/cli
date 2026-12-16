@@ -101,6 +101,19 @@ test('the summary counts the rows on the screen: a target with only WARN rows is
   assert.deepEqual(written.slice(1), ['\n1 target: 1 with a warning\n\n']);
 });
 
+test('a said line is cut at the width when one is given, as the output of another program is; without a width never', () => {
+  const table = makeStartTable({ targets: TARGETS, projects: [null] });
+  table.header({});
+  const text = `stderr: ${'x'.repeat(100)}`;
+  const head = 'mcp            jira        ';
+  const cut = table.said({ kind: 'mcp', target: 'jira', text }, { project: null, width: 60 });
+  assert.equal(cut, `${head}stderr: ${'x'.repeat(60 - head.length - 9)}…`);
+  assert.equal(cut.length, 60);
+  // A line that fits is whole, and cleaned as any said line.
+  assert.equal(table.said({ kind: 'mcp', target: 'jira', text: 'stderr: a\u001b[2Jb' }, { width: 60 }), `${head}stderr: a\\u001b[2Jb`);
+  assert.equal(table.said({ kind: 'mcp', target: 'jira', text }), `${head}${text}`);
+});
+
 test('no description on any target: no DESCRIPTION column, and a said line begins where ALLOWED does', () => {
   const table = makeStartTable({ targets: [{ project: null, target: 'web1', kind: 'ssh' }], projects: [null] });
   assert.equal(table.header({}), 'KIND  STATUS   NAME  ALLOWED');

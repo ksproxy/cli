@@ -2442,7 +2442,7 @@ flowchart TD
 
 The lines of the live log of `ksproxy start` and of `ksproxy log`, and the lines of `ksproxy doctor`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. No name is ever wider than its column: the agent chooses the target of a refused call, and a name that pushed the status out of its place could pass for the status of a call that ran. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there, and `doctor` of `src/doctor.js` makes one per project and one for the lines of the whole run, with `maxName` `Infinity`.
 
-The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 7 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded unless it is the last field of the pattern, and never cut. `said({ ts, kind, target, text })` gives the line that a target says, never cut and never coloured, so a width and a colour given to it are not used.
+The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 7 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded unless it is the last field of the pattern, and never cut. `said({ ts, kind, target, text }, { width })` gives the line that a target says, never coloured, so a colour given to it is not used, and never cut but at `width` when one is given: `start` gives one only for a line that repeats the output of another program while the table runs (see sayAbout). A JSON line is never cut.
 
 ### parseLogFormat, the checks
 
@@ -9643,7 +9643,7 @@ flowchart TD
     P6 --> P7{"a line, not null?"}
     P7 -->|"no"| P8["nothing: an event that has no line"]
     P7 -->|"yes"| P9["write of the line and its newline with whole, one write"]
-    A1["sayAbout of kind and target: said of the printer with now, the label, the name and the text, never cut"] --> P9
+    A1["sayAbout of kind and target: said of the printer with now, the label, the name and the text,<br/>never cut but a line of output while the table runs, see sayAbout"] --> P9
     P9 --> P10{"the stream has writeWhole: a LineStream of startMany?"}
     P10 -->|"yes"| P11["writeWhole: to the real stream at once, without the prefix of the project, which the line names itself"]
     P10 -->|"no"| P12["write, as any other line"]
@@ -9662,7 +9662,7 @@ flowchart TD
     T2 --> T3["show of an entry: tableRows, the table runs and this project has not opened its targets yet: a line of TABLE_EVENTS,<br/>a target opening, up, skipped, warn or review, is a row of the table with the project and logOptionsFor. Else a log line"]
     T3 --> T4["lifecycle: record, then show, but for target_opening, which goes to the log file only"]
     T4 --> T5["opening, of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal. The stop signal of each open ends its notice, at the begin and at a reconnect"]
-    T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer"]
+    T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer; either cut at the width for a line of output while the table runs"]
     T6 --> T7["finishTable: finish of the table with the project and a write of the summary to stderr, whole.<br/>The summary counts the rows that the table showed, of every project"]
     T7 --> T8["after the session files are written: ownRowsDone, then lastLines, finishTable raced with the stop.<br/>Only the last lines wait for it, see W14. A stop: they are not printed"]
     T8 --> T9["the clean-up: its own table is closed, no summary, as the run failed or stopped. A table of startMany:<br/>finishTable, so that no project waits for one that ended; startMany holds it until the left out line of a project left out.<br/>stopAll has closed it when the run failed"]
@@ -9912,8 +9912,8 @@ flowchart TD
     G1 --> G3["fire: remembers that it fired and aborts every controller kept"]
     G1 --> GD["drop of a signal: its controller is no longer kept, so fire leaves it alone"]
     G3 --> G4["start calls it in requestStop, doctor in its own requestStop, each at the first stop only"]
-    A1["sayAbout of kind and target, given to open as say"] --> A2["say of a text: said of the printer, see The printer of the log lines, with now, the label of the kind, the name of the target and the text"]
-    A2 --> A3["written to stderr with a newline through write, as a log line, so a dead stream drops it, never recorded in the audit log, never clipped"]
+    A1["sayAbout of kind and target, given to open as say"] --> A2["say of a text and how: the width of logOptionsFor of stderr when how.output is true and the table runs,<br/>also for the other projects of startMany once the rows of this one are done; else none, never cut.<br/>While the table runs for this project, said of the table with the project and that width;<br/>else said of the printer with that width, see The printer of the log lines,<br/>with now, the label of the kind, the name of the target and the text"]
+    A2 --> A3["written to stderr with a newline through write, as a log line, so a dead stream drops it, never recorded in the audit log,<br/>never clipped but a line of output while the table runs, cut at the width so that it cannot wrap into a row"]
     A3 --> A4["the kind may keep say and call it later, after open, for this target"]
 ```
 
@@ -10241,7 +10241,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     Y1["reconnectSay of a kind and a target"] --> Y2["say: sayAbout of the kind and the target"]
-    Y2 --> Y3["the function given to the open as ctx.say, called with a text"]
+    Y2 --> Y3["the function given to the open as ctx.say, called with a text and how, which it passes on"]
     Y3 --> Y4{"stopping: a stop has begun?"}
     Y4 -->|"yes"| Y5["nothing is written: what the open says after the stop began, such as the login was not remembered<br/>once the stop ended a question, would come after CLOSING"]
     Y4 -->|"no"| Y6["say of the text: one line on stderr, never in the audit log"]
@@ -10448,7 +10448,7 @@ flowchart TD
     M10 --> M13
     M11 --> M13
     M12 --> M13
-    S1["said of kind, target, text and project"] --> S2["the kind, an empty status, the name, then the text where the description begins, never cut, never coloured"]
+    S1["said of kind, target, text, project and width"] --> S2["the kind, an empty status, the name, then the text where the description begins, never coloured;<br/>cut at width with an ellipsis when a width is given, the output of another program, else never cut"]
 ```
 
 ```mermaid
@@ -16784,7 +16784,7 @@ flowchart TD
     F1["failure of the error"] --> F2{"ctx.signal aborted: a stop was asked?"}
     F2 -->|"yes"| F3["OK false: the start of the MCP server was stopped. Nothing is said"]
     F2 -->|"no"| F4["say: the MCP server failed: the message, every secret hidden"]
-    F4 --> F5["sayTail: the last 20 lines of stderr through tailLines, each said as stderr: LINE"]
+    F4 --> F5["sayTail: the last 20 lines of stderr through tailLines, each said as stderr: LINE with PROGRAM_OUTPUT, output true,<br/>so that the table of start cuts it at the width"]
     F5 --> F6{"local?"}
     F6 -->|"yes"| F7["OK false, the failed text of the table, fixed, for the SKIPPED line and the log"]
     F6 -->|"no"| F8["OK false: the unreached text of the table"]

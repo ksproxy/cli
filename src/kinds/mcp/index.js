@@ -56,6 +56,8 @@ const MAX_ENV = 50;
 const MAX_VALUE_BYTES = 4096;
 const CACHE_VARIABLES = ['XDG_CACHE_HOME', 'UV_CACHE_DIR', 'npm_config_cache'];
 const TAIL_LINES = 20;
+// The second argument of ctx.say for a line that repeats the output of the server.
+const PROGRAM_OUTPUT = Object.freeze({ output: true });
 const TAIL_CHARS = 500;
 const FOLDER_PREFIX = 'mcp-';
 const FAILED = 'the MCP server failed; its last lines are in the start terminal';
@@ -252,9 +254,11 @@ export function tailLines(lines, hidden) {
   return lines.map((line) => clip(hideSecrets(line, hidden), TAIL_CHARS));
 }
 
+// The last lines of the server's stderr, through say: each marked as the output of another program, which the table of
+// start cuts at the width of the terminal.
 function sayTail(say, tail, hidden) {
   if (tail === undefined) return;
-  for (const line of tailLines(tail(TAIL_LINES), hidden)) say(`stderr: ${line}`);
+  for (const line of tailLines(tail(TAIL_LINES), hidden)) say(`stderr: ${line}`, PROGRAM_OUTPUT);
 }
 
 function removeFolder(cwd) {
@@ -471,7 +475,7 @@ async function openOauth(target, ctx) {
   const { signal } = ctx;
   const holder = { live: null };
   let hidden = [];
-  const say = (text) => ctx.say(hideSecrets(text, hidden));
+  const say = (text, how) => ctx.say(hideSecrets(text, hidden), how);
   const options = {
     ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits,
   };

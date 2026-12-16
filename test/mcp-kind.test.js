@@ -71,14 +71,25 @@ function place() {
   };
 }
 
+// said holds every line that the open says, also later through the live object; outputs the ones it marks as the
+// output of the server ({ output: true }), which the table of start cuts at the width.
 async function openWith(target, { env, secrets = {}, signal = new AbortController().signal } = {}) {
   const said = [];
+  const outputs = [];
   const result = await mcp.open(target, {
-    env: env ?? place().env, secrets, signal, say: (text) => said.push(text),
+    env: env ?? place().env,
+    secrets,
+    signal,
+    say: (text, how) => {
+      said.push(text);
+      if (how?.output === true) outputs.push(text);
+    },
   });
   const opened = result.ok ? { kind: 'mcp', target, ...result.extras } : null;
   if (opened !== null) opens.push(opened);
-  return { result, said, opened };
+  return {
+    result, said, outputs, opened,
+  };
 }
 
 test('the kind meets the contract: no flag, the word mcp, and a tool that is never listed but answers', async () => {
@@ -391,10 +402,12 @@ test('open: a server that fails says why and its last stderr lines, every secret
     command: standIn({ secretVar: 'TOKEN_OF_TEST', stderrText: `${lines}\nlast ${'z'.repeat(700)}\n`, exitAt: 1 }),
     env: { TOKEN_OF_TEST: { fromEnv: 'JIRA_TOKEN' } },
   });
-  const { result, said } = await openWith(target, { env, secrets: { JIRA_TOKEN: SECRET } });
+  const { result, said, outputs } = await openWith(target, { env, secrets: { JIRA_TOKEN: SECRET } });
   assert.deepEqual(result, { ok: false, error: 'the MCP server failed; its last lines are in the start terminal' });
   assert.equal(said[0], 'the MCP server failed: the MCP server stopped (exit 3)');
   assert.equal(said.length, 21);
+  // The stderr lines repeat the output of the server, and are marked so; the reason is not.
+  assert.deepEqual(outputs, said.slice(1));
   assert.equal(said[1], 'stderr: line 11 [hidden]');
   assert.equal(said[20], `stderr: last ${'z'.repeat(494)}…`);
   assert.ok(!said.join('\n').includes(SECRET));
@@ -659,7 +672,7 @@ test('onEnd: a server that stops makes the target down and says its last lines, 
     command: standIn({ secretVar: 'TOKEN_OF_TEST', stderrText: 'ready\n', exitAt: 4, exitCode: 7 }),
     env: { TOKEN_OF_TEST: { fromEnv: 'JIRA_TOKEN' } },
   });
-  const { result, said, opened } = await openWith(target, { env, secrets: { JIRA_TOKEN: SECRET } });
+  const { result, said, outputs, opened } = await openWith(target, { env, secrets: { JIRA_TOKEN: SECRET } });
   assert.equal(result.ok, true);
   assert.equal(await mcp.probe(target, { opened }), 'up');
   const answer = await mcp.perform(target, {}, {
@@ -668,6 +681,7 @@ test('onEnd: a server that stops makes the target down and says its last lines, 
   assert.deepEqual(answer, { exitCode: 1, stdout: '', stderr: 'the MCP server stopped (exit 7)' });
   await waitFor(() => said.length === 2, 5000, 'the said lines of the end');
   assert.deepEqual(said, ['the MCP server stopped (exit 7); the target is down', 'stderr: ready']);
+  assert.deepEqual(outputs, ['stderr: ready']);
   assert.equal(await mcp.probe(target, { opened }), 'down');
   assert.equal(mcp.downMessage(target, 'down', opened), 'the MCP server stopped (exit 7)');
   assert.deepEqual(mcp.doctor(opened), { ok: true, detail: '4 tools listed, 1 exported; the credential is checked only by a call' });

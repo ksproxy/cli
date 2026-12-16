@@ -88,8 +88,9 @@ function piecesOf(widths, {
 // says that the run has several projects.
 // header({ width }) gives the header the first time, else null, and null once the table was closed. row(entry, { project,
 // width, color }) gives the row of a lifecycle entry of a target, cut at width and coloured as a log line, and counts it
-// for the summary (stateOf). said({ kind, target, text }, { project }) gives a line that a target says: an empty status,
-// the text where the description begins, never cut. finish(project, write) waits until every project finished, or the
+// for the summary (stateOf). said({ kind, target, text }, { project, width }) gives a line that a target says: an empty
+// status, the text where the description begins, cut at width when one is given (a line that repeats the output of
+// another program), else never cut. finish(project, write) waits until every project finished, or the
 // table was closed: the project that finishes last writes the summary of the rows through write when a target is open
 // (up or with a warning), an empty line before and after it. close() ends the table without a summary and frees every
 // wait. running is true from the header until the end.
@@ -131,11 +132,11 @@ export function makeStartTable({ targets, projects, several = false }) {
         kind: got.kind, status: got.status, name, description, last,
       }), width ?? Infinity, color);
     },
-    said({ kind, target, text }, { project = null } = {}) {
+    said({ kind, target, text }, { project = null, width } = {}) {
       const got = logFields({ kind, target, text }, { project, several, said: true });
       return render(piecesOf({ ...widths, description: 0, withDescription: false }, {
         kind: got.kind, status: '', name: fitName(got, widths.name), last: got.command,
-      }), Infinity, false);
+      }), width ?? Infinity, false);
     },
     async finish(project, write) {
       if (!ended && left.delete(project) && left.size === 0) {
