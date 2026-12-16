@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
+import { hideSecrets } from '../engines/http.js';
 import { STOPPED } from '../engines/mcp-client.js';
 import { MAX_SCOPES, scopesFor } from './discover.js';
 import { clientIdFor } from './oauth-client.js';
 import {
-  askJson, loginUrlProblem, SCOPE_RE, UNUSABLE,
+  askJson, holdsHidden, loginUrlProblem, MIN_HIDDEN, SCOPE_RE, UNUSABLE,
 } from './oauth-http.js';
 
 // Steps 3 to 7 of the browser login: the client id, PKCE and state, the listener on 127.0.0.1 for the answer of the
@@ -127,9 +128,9 @@ function outcomeOf(url, redirectUri, { state, issuer, issRequired }) {
 // Listens on 127.0.0.1 only, at port (0 for a free one), for the answer of the browser at /callback, for one login:
 // { redirectUri, wait, close } or { error } when the port cannot be used. A request that comes before wait is held
 // until wait is called, at most MAX_HELD of them; a further one gets 400 at once.
-// wait({ state, issuer, issRequired, terminal, label, signal, waitMs }) gives { code } or { error }: from the first GET
+// wait({ state, issuer, issRequired, terminal, label, signal, waitMs, hidden }) gives { code } or { error }: from the first GET
 // of /callback that is the answer, from an address pasted into terminal.ask, from the time limit or from signal. Any
-// other request gets 400 and the wait goes on. close frees the port.
+// other request gets 400 and the wait goes on. close frees the port. A note of the wait hides each text of hidden.
 export async function listenForAnswer({ port }) {
   const server = http.createServer();
   const early = [];
@@ -168,7 +169,7 @@ export async function listenForAnswer({ port }) {
 
   // The pasted address, asked until it is the answer or the question ends (a stop, Ctrl-C, the end of input). A wrong
   // address, or one too long, is said and asked again.
-  const askFor = async (terminal, prompt, stop) => {
+  const askFor = async (terminal, prompt, stop, hidden) => {
     for (;;) {
       const typed = await terminal.ask(prompt, { stop });
       if (typed.cancelled || !current.open) return;
@@ -177,12 +178,12 @@ export async function listenForAnswer({ port }) {
         current.end(outcome);
         return;
       }
-      terminal.note(NOT_THE_ANSWER);
+      terminal.note(hideSecrets(NOT_THE_ANSWER, hidden));
     }
   };
 
   const wait = ({
-    state, issuer, issRequired, terminal, label = '', signal, waitMs = WAIT_MS,
+    state, issuer, issRequired, terminal, label = '', signal, waitMs = WAIT_MS, hidden = [],
   }) => new Promise((resolve) => {
     const askStop = new AbortController();
     let asking = Promise.resolve();
@@ -210,7 +211,7 @@ export async function listenForAnswer({ port }) {
     if (current.open && terminal?.canAsk) {
       const prompt = `${label}or paste here the address the browser ended on (hidden): `;
       // A question that fails leaves the callback: the wait goes on.
-      asking = askFor(terminal, prompt, askStop.signal).catch(() => {});
+      asking = askFor(terminal, prompt, askStop.signal, hidden).catch(() => {});
     }
   });
 
@@ -238,15 +239,16 @@ function scopeWords(scope) {
 // expiresAt, scope } } or { error } for an answer that cannot be used: no access token of printable ASCII without a
 // space, a token type that is not Bearer, a refresh token that is not such a text, an expires_in that is not a
 // positive whole number of seconds (or a text of 1 to 10 digits that does not begin with 0), or one too large for a
-// date. refreshToken is null without one, expiresAt null without expires_in.
-export function readTokens(body, now) {
+// date, or a token that holds a text of hidden (a value of a secret header or one of its forms), which the store would
+// keep. refreshToken is null without one, expiresAt null without expires_in.
+export function readTokens(body, now, hidden = []) {
   const unusable = { error: UNUSABLE };
   if (body === null || typeof body !== 'object') return unusable;
   const accessToken = body.access_token;
-  if (typeof accessToken !== 'string' || !TOKEN_TEXT.test(accessToken)) return unusable;
+  if (typeof accessToken !== 'string' || !TOKEN_TEXT.test(accessToken) || holdsHidden(accessToken, hidden)) return unusable;
   if (typeof body.token_type !== 'string' || body.token_type.toLowerCase() !== 'bearer') return unusable;
   const refreshToken = body.refresh_token ?? null;
-  if (refreshToken !== null && (typeof refreshToken !== 'string' || !TOKEN_TEXT.test(refreshToken))) return unusable;
+  if (refreshToken !== null && (typeof refreshToken !== 'string' || !TOKEN_TEXT.test(refreshToken) || holdsHidden(refreshToken, hidden))) return unusable;
   const given = body.expires_in ?? null;
   const expiresIn = typeof given === 'string' && SECONDS_TEXT.test(given) ? Number(given) : given;
   let expiresAt = null;
@@ -268,11 +270,15 @@ export function readTokens(body, now) {
 // owner opens the address shown, or pastes the answer. showAddress(address), given by a reconnect, is called in place
 // of the opener, also without a terminal that can ask: it gives the address to ksproxy reconnect, which shows it and
 // opens the browser, and gives true; false (the address could not be sent) ends the login at once with NOT_GIVEN. The
-// paste question is asked only when the terminal can ask. The listener is closed before the code is traded.
+// paste question is asked only when the terminal can ask. The listener is closed before the code is traded. hidden,
+// the values of the target's secret headers and their forms: a client id or a token that holds one is not used (see
+// holdsHidden), and every note on the terminal, the address too, hides those of MIN_HIDDEN characters or more. A
+// shorter one is not hidden there: the address holds it only inside a longer piece, which hiding would break.
 export async function browserLogin(target, found, {
-  env, terminal, label = '', openBrowser: opener, showAddress, fetchImpl, signal, say, now = () => new Date(), waitMs = WAIT_MS,
+  env, terminal, label = '', openBrowser: opener, showAddress, fetchImpl, signal, say, now = () => new Date(), waitMs = WAIT_MS, hidden = [],
 }) {
   const stopped = { error: STOPPED };
+  const shown = hidden.filter((text) => [...text].length >= MIN_HIDDEN);
   return terminal.exclusive(async () => {
     if (signal?.aborted) return stopped;
     const listener = await listenForAnswer({ port: target.callbackPort ?? 0 });
@@ -283,7 +289,9 @@ export async function browserLogin(target, found, {
     let scopes;
     let verifier;
     try {
-      const client = await clientIdFor({ issuer: found.issuer, redirectUri, registration: found.endpoints.registration }, { env, fetchImpl, signal });
+      const client = await clientIdFor({ issuer: found.issuer, redirectUri, registration: found.endpoints.registration }, {
+        env, fetchImpl, signal, hidden,
+      });
       if (signal?.aborted) return stopped;
       if (client.error !== undefined) return client;
       ({ clientId } = client);
@@ -295,7 +303,7 @@ export async function browserLogin(target, found, {
         authorization: found.endpoints.authorization, clientId, redirectUri, challenge: pair.challenge, state, resource: found.resource, scopes,
       });
       say('open this address in a browser to log in:');
-      terminal.note(address);
+      terminal.note(hideSecrets(address, shown));
       if (showAddress !== undefined) {
         if (showAddress(address) !== true) return { error: NOT_GIVEN };
       } else if (typeof opener === 'function' && terminal.canAsk) {
@@ -304,7 +312,7 @@ export async function browserLogin(target, found, {
       }
       say('waiting for the login in the browser');
       answer = await listener.wait({
-        state, issuer: found.issuer, issRequired: found.issInAnswer, terminal, label, signal, waitMs,
+        state, issuer: found.issuer, issRequired: found.issInAnswer, terminal, label, signal, waitMs, hidden: shown,
       });
     } finally {
       await listener.close();
@@ -321,7 +329,7 @@ export async function browserLogin(target, found, {
     if (signal?.aborted) return stopped;
     if (traded.error !== undefined) return traded;
     if (traded.status < 200 || traded.status > 299) return { error: `the token address refused the code (HTTP ${traded.status})` };
-    const read = readTokens(traded.body, now());
+    const read = readTokens(traded.body, now(), hidden);
     if (read.error !== undefined) return read;
     say('logged in');
     return { tokens: read.tokens, clientId, scopes };

@@ -125,6 +125,8 @@ const KINDS = [
 const ctx = (k, extra = {}) => ({
   secrets: k.secrets, timeoutMs: 5000, maxBytes: 262144, signal: new AbortController().signal, input: k.input, ...extra,
 });
+// The opened entry of a call holds the target, as start makes it, with the tunnel when there is one.
+const performOpened = (kind, target, decision, context) => kind.perform(target, decision, { ...context, opened: { target, ...context.opened } });
 const ALLOWED = { allowed: true, rule: 'any' };
 const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
 const GOT = {
@@ -172,8 +174,8 @@ test('a call through a tunnel sends what a direct call sends but for the Host he
     const direct = await rawServer(OK_JSON);
     const viaStream = await rawServer(OK_JSON);
     const t = tunnelTo(viaStream.port);
-    const plain = await k.kind.perform(k.target(`http://127.0.0.1:${direct.port}/api/`), ALLOWED, ctx(k));
-    const tunnelled = await k.kind.perform(k.target('http://web1.example.com:8080/api/'), ALLOWED, ctx(k, { opened: { tunnel: t.tunnel } }));
+    const plain = await performOpened(k.kind, k.target(`http://127.0.0.1:${direct.port}/api/`), ALLOWED, ctx(k));
+    const tunnelled = await performOpened(k.kind, k.target('http://web1.example.com:8080/api/'), ALLOWED, ctx(k, { opened: { tunnel: t.tunnel } }));
     assert.deepEqual(plain, GOT, k.kind.key);
     assert.deepEqual(tunnelled, GOT, k.kind.key);
     const [sent] = viaStream.requests;
@@ -182,14 +184,14 @@ test('a call through a tunnel sends what a direct call sends but for the Host he
     assert.equal(t.made.length, 1);
     await allClosed(t);
     // An opened entry without a tunnel makes no stream.
-    assert.deepEqual(await k.kind.perform(k.target(`http://127.0.0.1:${direct.port}/api/`), ALLOWED, ctx(k, { opened: { kind: k.kind.key } })), GOT);
+    assert.deepEqual(await performOpened(k.kind, k.target(`http://127.0.0.1:${direct.port}/api/`), ALLOWED, ctx(k, { opened: { kind: k.kind.key } })), GOT);
     assert.equal(t.made.length, 1);
     assert.equal(direct.requests[1].text, direct.requests[0].text);
   }
   // The default port is not written in the Host header, as without a tunnel.
   const s = await rawServer(OK_JSON);
   const t = tunnelTo(s.port, { to: 'web1.example.com:80' });
-  assert.deepEqual(await httpKind.perform(httpTarget('http://web1.example.com/'), ALLOWED, ctx(KINDS[0], { opened: { tunnel: t.tunnel } })), GOT);
+  assert.deepEqual(await performOpened(httpKind, httpTarget('http://web1.example.com/'), ALLOWED, ctx(KINDS[0], { opened: { tunnel: t.tunnel } })), GOT);
   assert.ok(s.requests[0].text.startsWith('GET /x HTTP/1.1\r\nhost: web1.example.com\r\nconnection: close\r\n'));
   await allClosed(t);
 });
@@ -219,7 +221,7 @@ test('https through the tunnel: the certificate is checked against the real name
     for (const k of KINDS) {
       const s = await rawServer(OK_JSON, tlsAt(good));
       const t = tunnelTo(s.port, { to: 'web1.example.com:443' });
-      assert.deepEqual(await k.kind.perform(k.target('https://web1.example.com/api/'), ALLOWED, ctx(k, { opened: { tunnel: t.tunnel } })), GOT, k.kind.key);
+      assert.deepEqual(await performOpened(k.kind, k.target('https://web1.example.com/api/'), ALLOWED, ctx(k, { opened: { tunnel: t.tunnel } })), GOT, k.kind.key);
       assert.equal(s.requests[0].servername, 'web1.example.com');
       assert.equal(s.requests[0].alpn, 'http/1.1');
       assert.ok(s.requests[0].text.startsWith(`GET ${k.path} HTTP/1.1\r\nhost: web1.example.com\r\nconnection: close\r\n`));
@@ -229,7 +231,7 @@ test('https through the tunnel: the certificate is checked against the real name
       // A certificate for another name: refused before a byte of the request, so the credential never left.
       const wrong = await rawServer(OK_JSON, tlsAt(other));
       const w = tunnelTo(wrong.port, { to: 'web1.example.com:443' });
-      assert.deepEqual(await k.kind.perform(k.target('https://web1.example.com/api/'), ALLOWED, ctx(k, { opened: { tunnel: w.tunnel } })), REACH);
+      assert.deepEqual(await performOpened(k.kind, k.target('https://web1.example.com/api/'), ALLOWED, ctx(k, { opened: { tunnel: w.tunnel } })), REACH);
       assert.deepEqual(wrong.requests, []);
       await allClosed(w);
     }
@@ -237,7 +239,7 @@ test('https through the tunnel: the certificate is checked against the real name
     // An address as the host is checked as an address: no server name is sent, and a certificate for a name fails.
     const byIp = await rawServer(OK_JSON, tlsAt(good));
     const ip = tunnelTo(byIp.port, { to: '192.0.2.7:443' });
-    assert.deepEqual(await httpKind.perform(httpTarget('https://192.0.2.7/'), ALLOWED, ctx(KINDS[0], { opened: { tunnel: ip.tunnel } })), REACH);
+    assert.deepEqual(await performOpened(httpKind, httpTarget('https://192.0.2.7/'), ALLOWED, ctx(KINDS[0], { opened: { tunnel: ip.tunnel } })), REACH);
     assert.deepEqual(byIp.requests, []);
     await waitFor(() => byIp.failedHandshakes.length === 1, 5000, 'the handshake to be tried');
     await allClosed(ip);
@@ -248,7 +250,7 @@ test('https through the tunnel: the certificate is checked against the real name
   // An authority this process does not trust: refused, as without a tunnel.
   const unknown = await rawServer(OK_JSON, tlsAt(good));
   const u = tunnelTo(unknown.port, { to: 'web1.example.com:443' });
-  assert.deepEqual(await esKind.perform(KINDS[1].target('https://web1.example.com/'), ALLOWED, ctx(KINDS[1], { opened: { tunnel: u.tunnel } })), REACH);
+  assert.deepEqual(await performOpened(esKind, KINDS[1].target('https://web1.example.com/'), ALLOWED, ctx(KINDS[1], { opened: { tunnel: u.tunnel } })), REACH);
   assert.deepEqual(unknown.requests, []);
   await allClosed(u);
 });
@@ -289,7 +291,7 @@ test('connect() that throws is a clean failed call and a failed check, with no u
       const throwing = { connect() { throw new Error(message); } };
       for (const k of KINDS) {
         for (const baseUrl of ['http://web1.example.com/', 'https://web1.example.com/']) {
-          assert.deepEqual(await k.kind.perform(k.target(baseUrl), ALLOWED, ctx(k, { opened: { tunnel: throwing } })), REACH, `${k.kind.key} ${baseUrl}`);
+          assert.deepEqual(await performOpened(k.kind, k.target(baseUrl), ALLOWED, ctx(k, { opened: { tunnel: throwing } })), REACH, `${k.kind.key} ${baseUrl}`);
           const verdict = await k.kind.doctor({ kind: k.kind.key, target: k.target(baseUrl), tunnel: throwing }, { secrets: k.secrets, timeoutMs: 5000, signal: new AbortController().signal });
           assert.equal(verdict.ok, false);
         }
@@ -321,7 +323,7 @@ test('a stream that ends early or fails ends the call at once with the fixed tex
     for (const extra of [{ [DONE_KEY]: '' }, { [DONE_KEY]: 'not http at all\r\n\r\n' }, { [FAIL_KEY]: '0' }, { [FAIL_KEY]: 'quiet' }]) {
       const t = tunnelTo(s.port, { extra });
       const started = Date.now();
-      assert.deepEqual(await k.kind.perform(k.target(baseUrl), ALLOWED, ctx(k, { opened: { tunnel: t.tunnel } })), REACH, `${baseUrl} ${JSON.stringify(extra)}`);
+      assert.deepEqual(await performOpened(k.kind, k.target(baseUrl), ALLOWED, ctx(k, { opened: { tunnel: t.tunnel } })), REACH, `${baseUrl} ${JSON.stringify(extra)}`);
       assert.ok(Date.now() - started < 4000);
       await allClosed(t);
     }
@@ -333,14 +335,14 @@ test('a reply that breaks, a redirect and the read limit destroy the stream and 
   const k = KINDS[0];
   const broken = await rawServer((socket) => socket.end(Buffer.from('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\npartial', 'latin1')));
   const b = tunnelTo(broken.port);
-  assert.deepEqual(await k.kind.perform(k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: b.tunnel } })), {
+  assert.deepEqual(await performOpened(k.kind, k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: b.tunnel } })), {
     exitCode: 1, stdout: 'HTTP 200\ncontent-type: (none)\n\npartial', stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
   });
   await allClosed(b);
 
   const moved = await rawServer(reply('302 Found', [['location', 'http://other.example.com/']], 'moved'));
   const m = tunnelTo(moved.port);
-  assert.deepEqual(await k.kind.perform(k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: m.tunnel } })), {
+  assert.deepEqual(await performOpened(k.kind, k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: m.tunnel } })), {
     exitCode: 1, stdout: 'HTTP 302\ncontent-type: (none)\n\n', stderr: 'the service answered with a redirect, which is not followed\n', httpStatus: 302,
   });
   assert.equal(moved.requests.length, 1);
@@ -356,7 +358,7 @@ test('a reply that breaks, a redirect and the read limit destroy the stream and 
     more();
   });
   const l = tunnelTo(big.port);
-  const limited = await k.kind.perform(k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { maxBytes: 1000, opened: { tunnel: l.tunnel } }));
+  const limited = await performOpened(k.kind, k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { maxBytes: 1000, opened: { tunnel: l.tunnel } }));
   assert.equal(limited.truncated, true);
   assert.equal(limited.stdout, `HTTP 200\ncontent-type: (none)\n\n${'a'.repeat(1000)}`);
   await allClosed(l);
@@ -367,7 +369,7 @@ test('the time limit and the stop signal destroy the stream and leave no child, 
   const quiet = await rawServer(() => {});
   const t = tunnelTo(quiet.port);
   const started = Date.now();
-  assert.deepEqual(await k.kind.perform(k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { timeoutMs: 300, opened: { tunnel: t.tunnel } })), TIMED_OUT);
+  assert.deepEqual(await performOpened(k.kind, k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { timeoutMs: 300, opened: { tunnel: t.tunnel } })), TIMED_OUT);
   assert.ok(Date.now() - started < 3000);
   await allClosed(t);
 
@@ -377,7 +379,7 @@ test('the time limit and the stop signal destroy the stream and leave no child, 
   try {
     const st = tunnelTo(secure.port);
     const stopper = new AbortController();
-    const running = k.kind.perform(k.target('https://web1.example.com:8080/'), ALLOWED, ctx(k, { signal: stopper.signal, opened: { tunnel: st.tunnel } }));
+    const running = performOpened(k.kind, k.target('https://web1.example.com:8080/'), ALLOWED, ctx(k, { signal: stopper.signal, opened: { tunnel: st.tunnel } }));
     await waitFor(() => secure.requests.length > 0, 10000, 'the request to reach the server through TLS');
     stopper.abort();
     assert.deepEqual(await running, TIMED_OUT);
@@ -386,7 +388,7 @@ test('the time limit and the stop signal destroy the stream and leave no child, 
     // The time limit in the middle of a body over TLS.
     const slow = await rawServer((socket) => socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nstart'), { cert: good.cert, key: good.key });
     const sl = tunnelTo(slow.port);
-    assert.deepEqual(await k.kind.perform(k.target('https://web1.example.com:8080/'), ALLOWED, ctx(k, { timeoutMs: 500, opened: { tunnel: sl.tunnel } })), {
+    assert.deepEqual(await performOpened(k.kind, k.target('https://web1.example.com:8080/'), ALLOWED, ctx(k, { timeoutMs: 500, opened: { tunnel: sl.tunnel } })), {
       exitCode: null, stdout: 'HTTP 200\ncontent-type: (none)\n\nstart', stderr: '', timedOut: true, httpStatus: 200,
     });
     await allClosed(sl);
@@ -397,7 +399,7 @@ test('the time limit and the stop signal destroy the stream and leave no child, 
   const late = tunnelTo(quiet.port);
   const already = new AbortController();
   already.abort();
-  assert.deepEqual(await k.kind.perform(k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { signal: already.signal, opened: { tunnel: late.tunnel } })), TIMED_OUT);
+  assert.deepEqual(await performOpened(k.kind, k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { signal: already.signal, opened: { tunnel: late.tunnel } })), TIMED_OUT);
   assert.equal(late.made.length, 0, 'a stop before the request makes no stream');
 });
 

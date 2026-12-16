@@ -437,13 +437,15 @@ test('encodedForms gives the base64 credential of basic auth and nothing for the
 test('encodedForms gives a bearer token or a header value as it is sent, without the spaces at its ends', () => {
   const bearer = { bearerEnv: 'T' };
   const header = { headerName: 'X-Key', headerEnv: 'H' };
-  assert.deepEqual(encodedForms(bearer, { T: ' tok-1  ' }), ['tok-1']);
+  assert.deepEqual(encodedForms(bearer, { T: ' tok-1  ' }), ['tok-1', '%20tok-1%20%20', '+tok-1++']);
   assert.deepEqual(encodedForms(header, { H: 'hv-1 ' }), ['hv-1']);
   assert.deepEqual(encodedForms(header, { H: ' a ' }), ['a']);
   // A value of spaces only is sent as nothing: there is no form to hide but the value as given.
   assert.deepEqual(encodedForms(bearer, { T: '   ' }), []);
   // The form as a JSON body shows it, after the forms of the values as given.
-  assert.deepEqual(encodedForms(bearer, { T: ' say "hi" ' }), ['say "hi"', ' say \\"hi\\" ', 'say \\"hi\\"']);
+  assert.deepEqual(encodedForms(bearer, { T: ' say "hi" ' }), [
+    'say "hi"', ' say \\"hi\\" ', 'say \\"hi\\"', '%20say%20%22hi%22%20', '+say+%22hi%22+', 'say%20%22hi%22', 'say+%22hi%22',
+  ]);
   // Basic auth sends the spaces inside the base64; a server that decodes and trims them shows the user name and the
   // password without them, so those forms are hidden too. A value of spaces only gives no such form.
   const basic = { basicUserEnv: 'U', basicPasswordEnv: 'P' };

@@ -240,7 +240,7 @@ function ways() {
   const list = [];
   for (const k of HTTP_KINDS) {
     const name = k.kind.key;
-    const call = (baseUrl, opened) => k.kind.perform(k.target(baseUrl), ALLOWED, ctxOf(k.secrets, k.input, opened));
+    const call = (baseUrl, opened) => k.kind.perform(k.target(baseUrl), ALLOWED, ctxOf(k.secrets, k.input, { target: k.target(baseUrl), ...opened }));
     const check = (baseUrl, tunnel) => k.kind.doctor({ kind: name, target: k.target(baseUrl), tunnel }, checkCtx(k.secrets));
     const to = k.kind.tunnelTo(k.target(routed));
     list.push(

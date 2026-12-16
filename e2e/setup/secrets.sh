@@ -135,6 +135,10 @@ node /opt/ksproxy/e2e/setup/mq-definitions.js "$out/mq/definitions.json" "$out/r
 # The stand-in Grafana API: a token that may read, and one that may also add annotations.
 put "$(secret)" grafana/viewer_token runner/grafana_token
 put "$(secret)" grafana/editor_token runner/grafana_notes_token
+# The target gf-wide: its token (sent after the word Token, and read like the viewer's) and its two secret headers.
+put "$(secret)" grafana/wide_token runner/grafana_wide_token
+put "$(secret)" grafana/team_key runner/grafana_team_key
+put "$(secret)" grafana/org_key runner/grafana_org_key
 
 # Elasticsearch: the password of elastic, which only the seed of its container uses, and the user of the target
 # search-rw. The API key of es-logs is made by Elasticsearch at each run (e2e/images/es/start.sh).
@@ -187,6 +191,8 @@ cp "$work/ca.crt" "$out/mq/ca.crt"
 cp "$work/ca.crt" "$out/es/ca.crt"
 put "$(secret)" mcp-remote/token
 cp "$out/mcp-remote/token" "$out/runner/mcp_token"
+# The key that the target gateway-mcp sends in the header X-Gateway-Key in place of the bearer token.
+put "$(secret)" mcp-remote/gateway_key runner/mcp_gateway_key
 
 # Every secret value of the run. A private key is listed by the lines of its base64 body.
 node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
@@ -202,7 +208,9 @@ node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
   "redis reader password=$out/runner/redis_password" "redis ops password=$out/runner/redis_ops_password" \
   "rabbitmq reader password=$out/runner/mq_password" "rabbitmq ops password=$out/runner/mq_ops_password" \
   "rabbitmq seed password=$out/mq/seed_password" "grafana viewer token=$out/grafana/viewer_token" \
-  "grafana editor token=$out/grafana/editor_token" "elastic password=$out/es/elastic_password" \
+  "grafana editor token=$out/grafana/editor_token" "grafana wide token=$out/grafana/wide_token" \
+  "grafana team key=$out/grafana/team_key" "grafana org key=$out/grafana/org_key" \
+  "mcp gateway key=$out/mcp-remote/gateway_key" "elastic password=$out/es/elastic_password" \
   "es search password=$out/es/search_password" "kafka admin password=$out/kafka/admin_password" \
   "kafka reader password=$out/kafka/reader_password" "kafka ops password=$out/kafka/ops_password" \
   "gh read token=$out/runner/gh_read_token" "gh triage token=$out/runner/gh_triage_token" \

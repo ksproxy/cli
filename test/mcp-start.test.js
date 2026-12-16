@@ -1,6 +1,7 @@
 import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { limits } from '../src/kinds/mcp/index.js';
@@ -243,6 +244,70 @@ test('a remote server over plain http to another host: start says a WARN line be
     });
   } finally {
     await server.close();
+  }
+});
+
+// A path secret (http and mcp) and a query secret (mcp) in the address of a target: start, list_targets and a call show
+// them nowhere: not in session.json, the log, the terminal, AGENT.md or any other file of the state folder.
+test('a secret in the path or the query of an address reaches no file, log, terminal or answer, for http and mcp', async () => {
+  const pathMarker = 'ghp_MARKERpath123456';
+  const queryMarker = 'MARKERquery1234567';
+  const stand = await startHttpStandIn({ tools: TOOLS });
+  const seenUrls = [];
+  // The stand-in serves /mcp only: this server hands /m/... to it as /mcp, and answers any other path itself.
+  const front = http.createServer((req, res) => {
+    seenUrls.push(req.url);
+    if (!req.url.startsWith('/m/')) {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(`you asked ${req.url}`);
+      return;
+    }
+    const onward = http.request(stand.url, { method: req.method, headers: { ...req.headers, host: new URL(stand.url).host } }, (back) => {
+      res.writeHead(back.statusCode, back.headers);
+      back.pipe(res);
+    });
+    req.pipe(onward);
+  });
+  await new Promise((resolve) => { front.listen(0, '127.0.0.1', resolve); });
+  const origin = `http://127.0.0.1:${front.address().port}`;
+  try {
+    const world = await mcpWorld([{
+      name: 'rm', url: `${origin}/m/${pathMarker}/mcp?code=${queryMarker}&tools=all`, allow: ['get_issue'],
+    }]);
+    const file = path.join(world.env[CONFIG_KEY], 'inventory.json');
+    fs.writeFileSync(file, JSON.stringify({
+      ...JSON.parse(fs.readFileSync(file, 'utf8')),
+      http: [{
+        name: 'hh', baseUrl: `${origin}/h/${pathMarker}`, description: 'an http service', allow: ['GET /ping'],
+      }],
+    }));
+    const run = start(world);
+    await ready(run);
+    const listed = (await callTool('list_targets', {}, world.env)).text;
+    const answers = [listed];
+    answers.push((await call(world, 'rm', 'get_issue', { issue_key: 'SHOP-1' })).text);
+    const reply = await callTool('http_request', { target: 'hh', method: 'GET', path: '/ping' }, world.env);
+    assert.equal(reply.isError, false, reply.text);
+    answers.push(reply.text);
+    assert.ok(seenUrls.includes(`/h/${pathMarker}/ping`), 'the http call is sent as written');
+    assert.ok(seenUrls.some((url) => url.includes(queryMarker)), 'the mcp query is sent as written');
+    // The files while the session runs, and again after the stop.
+    const shown = [...answers];
+    const files = filesUnder(path.join(world.base, 'st'));
+    assert.ok(files.some((name) => name.endsWith('AGENT.md')) && files.some((name) => name.endsWith('mcp.json')), files.join(', '));
+    for (const name of files) shown.push(fs.readFileSync(name, 'utf8'));
+    shown.push(sessionFile(world, 'session.json'));
+    run.proc.emit('SIGINT');
+    assert.equal(await run.done, 0);
+    shown.push(run.proc.stdout.text, run.proc.stderr.text, fs.readFileSync(world.auditLog, 'utf8'));
+    for (const name of filesUnder(path.join(world.base, 'st'))) shown.push(fs.readFileSync(name, 'utf8'));
+    for (const text of shown) {
+      for (const marker of [pathMarker, queryMarker]) assert.ok(!text.includes(marker), `${marker} in: ${text.slice(0, 200)}`);
+    }
+    assert.ok(shown.some((text) => text.includes('/[hidden]')), 'the path is shown hidden');
+  } finally {
+    await new Promise((resolve) => { front.close(resolve); });
+    await stand.close();
   }
 });
 

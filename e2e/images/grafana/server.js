@@ -5,7 +5,14 @@
 // sent, the Host header, the client's address and the port it came in on), never with the token, so that the driver
 // can show which calls reached the API, from where, and for which host. The same API also listens in plain http on
 // port 80, for the tunnelled plain-http target of the service tunnels (e2e/driver/tunnels.js). Files in /secrets:
-// server.crt, server.key, viewer_token, editor_token. Plain Node, no dependency.
+// server.crt, server.key, viewer_token, editor_token, wide_token, team_key, org_key. Plain Node, no dependency.
+//
+// The target gf-wide of the driver (e2e/driver/http.js) uses the three more files: wide_token is sent as
+// "Authorization: Token <value>" (auth.scheme), and may read like viewer; team_key and org_key arrive in the headers
+// X-Team-Key and X-Org-Key (secretHeaders), and X-Tenant carries a plain text (headers). GET /api/wide answers 200
+// only when all four are right, and says what it saw, never a value; with the query echo=yes it also sends the values
+// back as it got them, the way a server that repeats its request would, so that the driver can see ksproxy hide them.
+// The log has the same four facts, never a value.
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -17,6 +24,10 @@ const LOG = '/httplog/requests.log';
 const MAX_BODY = 64 * 1024;
 const read = (name) => fs.readFileSync(`/secrets/${name}`, 'utf8').trim();
 const tokens = { viewer: Buffer.from(read('viewer_token')), editor: Buffer.from(read('editor_token')) };
+const wideToken = Buffer.from(read('wide_token'));
+const teamKey = Buffer.from(read('team_key'));
+const orgKey = Buffer.from(read('org_key'));
+const TENANT = 'shop-eu';
 
 // The seed, which the driver expects: three dashboards, and the annotations 17 and 18.
 const panel = (id, title, type) => ({ id, title, type });
@@ -33,21 +44,38 @@ let nextAnnotation = 19;
 
 const slug = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-// The role of the bearer token: viewer, editor, none (no header) or wrong.
+const same = (given, expected) => given.length === expected.length && timingSafeEqual(given, expected);
+
+// What a header held: ok (the value of the run), wrong or none.
+const stateOf = (value, expected) => {
+  if (value === undefined) return 'none';
+  return same(Buffer.from(value), expected) ? 'ok' : 'wrong';
+};
+
+// The role of the token: viewer or editor (a bearer token), wide (the token of gf-wide, after the word Token), none (no
+// header) or wrong.
 function roleOf(header) {
   if (header === undefined) return 'none';
   const given = Buffer.from(header);
+  if (same(given, Buffer.from(`Token ${wideToken}`))) return 'wide';
   for (const [role, token] of Object.entries(tokens)) {
     const expected = Buffer.from(`Bearer ${token}`);
-    if (given.length === expected.length && timingSafeEqual(given, expected)) return role;
+    if (same(given, expected)) return role;
   }
   return 'wrong';
 }
 
 // One request: { status, body } for the method, the path segments, the query, the role and the parsed body.
-function answer(method, segments, query, role, body) {
+function answer(method, segments, query, role, body, seen, headers) {
   const route = segments.join('/');
   const denied = { status: 403, body: { message: 'Permission denied' } };
+  if (route === 'api/wide') {
+    if (method !== 'GET') return { status: 405, body: { message: 'Method not allowed' } };
+    const right = role === 'wide' && seen.team === 'ok' && seen.org === 'ok' && seen.tenant === TENANT;
+    const heard = query.get('echo') === 'yes'
+      ? { heard: { authorization: headers.authorization, team: headers['x-team-key'], org: headers['x-org-key'] } } : {};
+    return { status: right ? 200 : 403, body: { scheme: seen.scheme, team: seen.team, org: seen.org, tenant: seen.tenant, ...heard } };
+  }
   if (route === 'api/search') {
     if (method !== 'GET') return { status: 405, body: { message: 'Method not allowed' } };
     const words = (query.get('query') ?? '').toLowerCase();
@@ -109,6 +137,12 @@ function handle(req, res) {
   req.on('end', () => {
     const url = new URL(req.url, 'https://grafana');
     const role = roleOf(req.headers.authorization);
+    const seen = {
+      scheme: req.headers.authorization === undefined ? null : req.headers.authorization.split(' ')[0],
+      team: stateOf(req.headers['x-team-key'], teamKey),
+      org: stateOf(req.headers['x-org-key'], orgKey),
+      tenant: req.headers['x-tenant'] ?? null,
+    };
     const text = Buffer.concat(chunks).toString('utf8');
     let body = null;
     let result;
@@ -120,7 +154,7 @@ function handle(req, res) {
       result ??= { status: 400, body: { message: 'the body is not JSON' } };
     }
     if (result === undefined) {
-      result = answer(req.method, url.pathname.split('/').filter(Boolean), url.searchParams, role, body);
+      result = answer(req.method, url.pathname.split('/').filter(Boolean), url.searchParams, role, body, seen, req.headers);
     }
     fs.appendFileSync(LOG, `${JSON.stringify({
       method: req.method,
@@ -133,6 +167,7 @@ function handle(req, res) {
       host: req.headers.host ?? null,
       from: req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? null,
       port: req.socket.localPort,
+      ...seen,
     })}\n`);
     res.writeHead(result.status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(result.body));

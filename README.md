@@ -7,10 +7,11 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - **Everything is logged,** and Ctrl-C closes all access.
 - **Works with** any MCP client that can run a local command (`ksproxy mcp`), such as Claude Code, and over your network with clients that send a token in a header.
 
-[Homepage](https://ksproxy.github.io/cli/) · [Examples for every kind](docs/EXAMPLES.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
+[Homepage](https://ksproxy.github.io/cli/) · [Examples for every kind](docs/EXAMPLES.md) · [Works with](docs/WORKS-WITH.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
 **Contents**
 
+- [New in 0.18.0](#new-in-0180)
 - [New in 0.17.0](#new-in-0170)
 - [What you can do with it](#what-you-can-do-with-it)
 - [What it is for, and what it is not](#what-it-is-for-and-what-it-is-not)
@@ -22,6 +23,14 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - [Network access](#network-access)
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
+
+## New in 0.18.0
+
+- **More logins and headers for `http`.** `auth.scheme` with `auth.tokenEnv` sends a key after its own word, `secretHeaders` sends secret headers from variables, and `headers` sends plain ones ([the http kind](docs/kinds/http.md)).
+- **Headers for a remote `mcp` server.** `headers` and `secretHeaders` go only to the server's own address, never to an address of its login ([the mcp kind](docs/kinds/mcp.md)).
+- **Plain values in `command`.** `env` may hold a plain text, such as `AWS_REGION`, beside `fromEnv` secrets ([the command kind](docs/kinds/command.md)).
+- **Warnings for secrets in the wrong place.** A header, rule, description, command word or address that looks like a secret gets a warning, and a plain header or env value that looks like one is refused.
+- **Works with.** The tools that were tried on real servers are in [Works with](docs/WORKS-WITH.md).
 
 ## New in 0.17.0
 
@@ -42,8 +51,8 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
 - **Look at a cluster** with `exec`, port forwarding and secrets kept closed unless a rule names them ([kubernetes examples](docs/kinds/kubernetes.md#examples)).
 - **Read a few rows of a database** with a read-only user ([postgres examples](docs/kinds/postgres.md#examples)), or of a SQLite file ([sqlite examples](docs/kinds/sqlite.md#examples)). A database that only a bastion server can reach works too, with the limits in [docs/TUNNELS.md](docs/TUNNELS.md): add `"tunnel": { "host": "bastion1" }` to the target, or name a port forward with `"portforward": "NAME"`.
 - **Count the rows of a large file on a server** and bring back only the number ([ssh examples](docs/kinds/ssh.md#examples), under "Another example").
-- **Call an HTTP API** whose token the agent never sees ([http examples](docs/kinds/http.md#examples)).
-- **Use the tools of an MCP server** through an allow list ([mcp examples](docs/kinds/mcp.md#examples)).
+- **Call an HTTP API** whose token the agent never sees ([http examples](docs/kinds/http.md#examples)). Besides a bearer or basic login, `auth.scheme` with `auth.tokenEnv` sends a key after its own word, `secretHeaders` sends secret headers, and `headers` sends plain ones. The tools that were tried are in [Works with](docs/WORKS-WITH.md).
+- **Use the tools of an MCP server** through an allow list ([mcp examples](docs/kinds/mcp.md#examples)). A remote server can also get fixed headers: `headers` for plain text and `secretHeaders` for a key in a variable. A `command` target takes plain values in `env` (`"AWS_REGION": "eu-west-1"`) beside the secrets named with `fromEnv`.
 - **Log in to a remote MCP server in your browser** (`"login": "oauth"`): ksproxy keeps the login in its encrypted store and renews it, and the agent never sees it ([the browser login](docs/kinds/mcp.md#the-oauth-login-in-a-browser)).
 - **Work behind a company TLS proxy** that replaces certificates with its own: name its root CA with `"extraCaFiles"` in the inventory or `--extra-ca-file` on `ksproxy start` ([trusting a proxy's CA](docs/SERVICES.md#trusting-a-proxys-ca)).
 - **Let your agent propose a target** for you to read and apply: a prompt that makes it answer with one entry, the `ksproxy check` lines and the commands ([agent setup](docs/AGENT-SETUP.md)).

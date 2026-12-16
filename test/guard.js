@@ -29,6 +29,10 @@ mkdirSync(home);
 process.env.HOME = home;
 for (const name of ['KSPROXY_CONFIG_DIR', 'KSPROXY_STATE_DIR', 'XDG_CONFIG_HOME']) delete process.env[name];
 
+// The test runner of Node sets FORCE_COLOR in its test processes when it runs in a terminal. Many tests build the
+// environment of a child from this one and set NO_COLOR, and Node prints a warning on stderr for a process that has both.
+delete process.env.FORCE_COLOR;
+
 // Prints the calls of the keychain programs that were not printed yet.
 let told = '';
 function tell() {

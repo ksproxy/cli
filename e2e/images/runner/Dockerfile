@@ -88,6 +88,7 @@ COPY bin /opt/ksproxy/bin
 COPY src /opt/ksproxy/src
 COPY e2e/setup /opt/ksproxy/e2e/setup
 COPY e2e/driver /opt/ksproxy/e2e/driver
-RUN chmod 0644 /home/node/.ssh/config && ln -s /opt/ksproxy/bin/ksproxy.js /usr/local/bin/ksproxy
+RUN chmod 0644 /home/node/.ssh/config && ln -s /opt/ksproxy/bin/ksproxy.js /usr/local/bin/ksproxy \
+    && install -d -o node -g node -m 0755 /httplog
 USER node
 WORKDIR /home/node
