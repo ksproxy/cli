@@ -1104,12 +1104,13 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (entry.event !== 'target_opening') show(full, stream);
   };
   // opening of openTarget: the OPENING line of a target on the screen, as a row of the table or a log line, its time
-  // the time it is shown, never in the log file; exclusive keeps it out of a question of the terminal. The stop signal
-  // of the open ends its notice: no OPENING line after a stop, also at a reconnect.
+  // the time it is shown, never in the log file; exclusive keeps it out of a question of the terminal, with line, so that
+  // the interactive screen does not step aside for it (src/interactive/terminals.js; any other terminal ignores it). The
+  // stop signal of the open ends its notice: no OPENING line after a stop, also at a reconnect.
   const opening = {
     show: (entry) => show({ ts: new Date().toISOString(), ...entry }),
     ms: limits.openingMs,
-    exclusive: (fn) => terminal.exclusive(fn),
+    exclusive: (fn) => terminal.exclusive(fn, { line: true }),
   };
   // This project's part of the table is done. The project of startMany that finishes last writes the summary, which
   // counts the rows of every project. Gives the wait until every project finished, or the table ended.

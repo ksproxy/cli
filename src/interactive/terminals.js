@@ -61,13 +61,15 @@ export function terminalFor(shared, { signals }) {
   return {
     canAsk: real.canAsk,
     // When the start takes the terminal, the screen steps aside. After a stop nothing steps aside: a block is refused
-    // as the real one refuses it, other work runs without the terminal.
-    exclusive(fn, { hidden = false } = {}) {
+    // as the real one refuses it, other work runs without the terminal. With line, fn only writes a line of the start,
+    // such as OPENING: it waits for its turn, so that it lands in no question, and the screen does not step aside for it.
+    exclusive(fn, { hidden = false, line = false } = {}) {
       return asOwner(() => real.exclusive(() => {
         if (stopped()) {
           if (hidden) throw new Error(QUESTIONS_STOPPED);
           return fn();
         }
+        if (line) return fn();
         return aside(() => (hidden ? untilStopped(fn) : fn()));
       }, { hidden }));
     },

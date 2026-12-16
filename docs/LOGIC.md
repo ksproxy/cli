@@ -9701,7 +9701,7 @@ flowchart TD
     T1["the table: host.table, else one made after the choice from chosenNames, for the project alone. None with --log-format, and none with host.inScreen"] --> T2["before the first target opens: header of the table, written once for every project"]
     T2 --> T3["show of an entry: tableRows, the table runs and this project has not opened its targets yet: a line of TABLE_EVENTS,<br/>a target opening, up, skipped, warn or review, is a row of the table with the project and logOptionsFor. Else a log line"]
     T3 --> T4["lifecycle: record, then show, but for target_opening, which goes to the log file only"]
-    T4 --> T5["opening, of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal. The stop signal of each open ends its notice, at the begin and at a reconnect"]
+    T4 --> T5["opening, of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal with line. The stop signal of each open ends its notice, at the begin and at a reconnect"]
     T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer; either cut at the width for a line of output while the table runs"]
     T6 --> T7["finishTable: finish of the table with the project and a write of the summary to stderr, whole.<br/>The summary counts the rows that the table showed, of every project"]
     T7 --> T8["after the session files are written: ownRowsDone, then lastLines, finishTable raced with the stop.<br/>Only the last lines wait for it, see W14. A stop: they are not printed"]
@@ -10442,7 +10442,7 @@ flowchart TD
 
 ## src/opening-line.js
 
-The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `openingNotice` is used by `noticeOf` of `src/start.js`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it. The time of a question does not count: a timer that fired while a question was open starts again once it ended. `signal`, the stop signal of the open, ends the notice: no line comes after a stop.
+The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `openingNotice` is used by `noticeOf` of `src/start.js`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it. `start` calls it with `line: true`, which only the thin terminal of the interactive screen reads (`terminalFor`): the screen does not step aside for a line. The time of a question does not count: a timer that fired while a question was open starts again once it ended. `signal`, the stop signal of the open, ends the notice: no line comes after a stop.
 
 ```mermaid
 stateDiagram-v2
@@ -11252,11 +11252,12 @@ flowchart TD
     T1["terminalFor of shared and the signals of one start"] --> T2["its own stop, an AbortController, and owner: those signals"]
     T2 --> T3["stopped: its own stop or the stop of the real terminal"]
     T2 --> T4["each call of the real terminal runs with owners set to owner, so its Ctrl-C goes there.<br/>canAsk and ctrlCCancels are those of the real terminal"]
-    X1["exclusive of fn and hidden, false by default"] --> X2["exclusive of the real terminal: its turn in the one queue of all starts"]
+    X1["exclusive of fn, hidden and line, both false by default"] --> X2["exclusive of the real terminal: its turn in the one queue of all starts"]
     X2 --> X3{"stopped at its turn?"}
     X3 -->|"yes, hidden"| X4["THROW QUESTIONS_STOPPED of src/terminal.js: the store gives the store is locked"]
     X3 -->|"yes, not hidden"| X5["fn runs, the screen does not step aside: its questions are cancelled, its notes write nothing"]
-    X3 -->|"no"| X6["aside of the screen: it steps aside when the start takes the terminal, not at the question"]
+    X3 -->|"no, line"| XL["fn runs, the screen does not step aside: fn only writes a line of the start, such as OPENING,<br/>which the stream of the start drops while the screen is full"]
+    X3 -->|"no, no line"| X6["aside of the screen: it steps aside when the start takes the terminal, not at the question"]
     X6 --> X7{"hidden?"}
     X7 -->|"no"| X8["OK: the result of fn"]
     X7 -->|"yes"| X9{"untilStopped: fn ends first, or the own stop?"}

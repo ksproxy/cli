@@ -85,6 +85,34 @@ test('exclusive of a thin terminal steps aside when it takes the terminal: the a
   finish(t);
 });
 
+test('exclusive for a mere line waits its turn, and the screen does not step aside for it; also after a stop', async () => {
+  const t = setup();
+  const shop = terminalFor(t.shared, { signals: standIn() });
+  const billing = terminalFor(t.shared, { signals: standIn() });
+  const seen = [];
+  const line = (text) => () => {
+    seen.push(`${text} ${t.screen.state}`);
+    return text;
+  };
+  assert.equal(await shop.exclusive(line('first'), { line: true }), 'first');
+  assert.deepEqual(seen, ['first full']);
+  assert.equal(t.screen.state, 'full');
+  assert.equal(t.output.normalText(), '');
+  // A question of another start holds the terminal: the line comes after it.
+  const asked = billing.exclusive(() => billing.ask('Code for billing: '));
+  const late = shop.exclusive(line('second'), { line: true });
+  await answer(t, 'Code for billing:', 'xyz\r');
+  assert.deepEqual(seen, ['first full'], 'not in the middle of the question');
+  assert.deepEqual(await asked, { value: 'xyz' });
+  assert.equal(await late, 'second');
+  await goBack(t);
+  shop.stop();
+  assert.equal(await shop.exclusive(line('third'), { line: true }), 'third');
+  assert.equal(seen.at(-1), 'third full');
+  assert.equal(t.screen.state, 'full');
+  finish(t);
+});
+
 test('stop A, then B asks and gets its answer; A started again asks its password', async () => {
   const t = setup();
   const shopSignals = standIn();
