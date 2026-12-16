@@ -229,7 +229,7 @@ test('listenOwner first tries a connection to 127.0.0.1 at the port: when someth
   assert.equal(asked, 1);
 });
 
-test('listenOwner tells the fixed reason of a stream that failed, and null for one that did not', async (t) => {
+test('listenOwner tells the fixed reason of a stream that failed, a fixed text for any other, and null for one that did not', async (t) => {
   const keep = keeper(t);
   const port = await freePort();
   const ended = [];
@@ -253,7 +253,12 @@ test('listenOwner tells the fixed reason of a stream that failed, and null for o
   const bad = await connectTo(port, keep);
   await closedOf(bad);
   await until(() => ended.length === 2, 'the end of the second connection');
-  assert.deepEqual(ended, [null, 'the service has no ready pod']);
+  // The text of an ssh that failed may name a host: only a fixed text is told for it.
+  reason = 'ssh: connect to host bastion1 port 22: Connection refused';
+  const ssh = await connectTo(port, keep);
+  await closedOf(ssh);
+  await until(() => ended.length === 3, 'the end of the third connection');
+  assert.deepEqual(ended, [null, 'the service has no ready pod', 'the stream through ssh failed']);
   await within(listener.close(), 'the close of the listener');
 });
 

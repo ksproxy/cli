@@ -3,6 +3,7 @@ import { PORT_KIND } from './audit.js';
 import { tunnelRoute } from './inventory.js';
 import { MAX_LISTENER_CONNECTIONS, join } from './kinds/engines/tunnel.js';
 import { clusterGoneText } from './kinds/kubernetes/routes.js';
+import { REASONS } from './kinds/engines/pod-stream.js';
 import { FORWARD_KEY, forwardsOf } from './portforward.js';
 
 // The ports of the owner: a portforward entry with localPort gets a listener on 127.0.0.1 at that port while start
@@ -24,6 +25,14 @@ const BACK = 'its route answers again';
 // time is not said again.
 export const OWNER_FAILED_MS = 60000;
 const failedText = (reason) => `a connection failed: ${reason}`;
+// The reason of a stream that failed, as said: a fixed text of a pod stream as it is; any other text, the stderr of an
+// ssh that may name a host, as SSH_FAILED; null for a stream that did not fail.
+const SSH_FAILED = 'the stream through ssh failed';
+const FIXED = new Set(Object.values(REASONS));
+const toldReason = (reason) => {
+  if (reason === null || reason === undefined) return null;
+  return FIXED.has(reason) ? reason : SSH_FAILED;
+};
 const STOPPED = 'stopped';
 
 // The entries of an inventory that validateInventory gave that have a localPort, in the order of the section: { name,
@@ -79,8 +88,8 @@ const answers = (port) => new Promise((resolve) => {
 
 // The listener of one port: 127.0.0.1 only, at port. Each accepted connection is joined to connect(), while fewer
 // than max are open; any other, and one whose connect throws, is closed at once. Each one that ends is told to
-// ended({ ms, bytesIn, bytesOut }, reason), reason the fixed text of a stream that failed (stream.reason of a pod
-// stream), else null. The same port of each address of guards is held too, and each connection to it is
+// ended({ ms, bytesIn, bytesOut }, reason), reason the fixed text of a stream that failed (toldReason of its
+// stream.reason), else null. The same port of each address of guards is held too, and each connection to it is
 // closed at once; an address that this machine does not have is passed over. Gives a promise of { close }, rejected
 // when the port, or the port of a guard that the machine has, cannot be opened (nothing stays open then); close ends
 // the port, the guards and every connection, and is fulfilled once they are all gone. Before the listen, a connection
@@ -107,7 +116,7 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
     live.add(pair);
     pair.done.then(() => {
       live.delete(pair);
-      ended({ ms: Date.now() - began, bytesIn: socket.bytesRead, bytesOut: socket.bytesWritten }, stream.reason ?? null);
+      ended({ ms: Date.now() - began, bytesIn: socket.bytesRead, bytesOut: socket.bytesWritten }, toldReason(stream.reason));
     });
   });
   await bound(server, port, '127.0.0.1');
