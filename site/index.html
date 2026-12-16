@@ -212,8 +212,8 @@ footer li { margin: 0; }
         <tr><td>Local folders</td><td>One listed command inside a folder on your machine.</td></tr>
         <tr><td>Databases</td><td><code>postgres</code>, <code>mysql</code>, <code>sqlite</code>, <code>mongodb</code>, <code>redis</code>: one statement or command, read-only by default where the kind has it. Except for <code>sqlite</code>, the whole connection string can come from a variable, <code>"uriEnv": "SHOP_DB_URI"</code>, so the inventory holds no login. A <code>sqlite</code> file can be on a server too, read by the <code>sqlite3</code> that runs there.</td></tr>
         <tr><td>Queues and search</td><td><code>kafka</code>, <code>rabbitmq</code>, <code>elasticsearch</code>.</td></tr>
-        <tr><td>HTTP APIs and programs</td><td><code>http</code>: any API with a token or basic auth. <code>command</code>: one client program that you name.</td></tr>
-        <tr><td>MCP servers</td><td>The tools you allow of any MCP server, local or remote, under the name <code>TARGET__TOOL</code>. One entry can serve every project: the name is then <code>PROJECT__TARGET__TOOL</code>.</td></tr>
+        <tr><td>HTTP APIs and programs</td><td><code>http</code>: any API with a token or basic auth, its own word before the key (<code>auth.scheme</code>), secret headers (<code>secretHeaders</code>) and plain headers (<code>headers</code>). <code>command</code>: one client program that you name, with plain values in <code>env</code>.</td></tr>
+        <tr><td>MCP servers</td><td>The tools you allow of any MCP server, local or remote (a remote one may get <code>headers</code> and <code>secretHeaders</code>), under the name <code>TARGET__TOOL</code>. One entry can serve every project: the name is then <code>PROJECT__TARGET__TOOL</code>.</td></tr>
       </tbody>
     </table>
   </div>

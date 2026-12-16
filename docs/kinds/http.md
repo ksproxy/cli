@@ -29,13 +29,27 @@ A custom HTTP API: you give the base URL and the credential, and the rules say w
 }
 ```
 
-`auth` is one of three forms, or left out when the API needs no credential:
+`auth` is one of four forms, or left out when the API needs no credential:
 
 | Form | Sends |
 |---|---|
 | `{ "bearerEnv": NAME }` | `Authorization: Bearer <value>` |
 | `{ "basicUserEnv": NAME, "basicPasswordEnv": NAME }` | `Authorization: Basic` with the user and the password |
-| `{ "headerName": "X-Api-Key", "headerEnv": NAME }` | that one header with the value. `headerName` is letters, digits and `-`, and may not be `host`, `content-length`, `transfer-encoding`, `connection`, `cookie`, `authorization`, `accept`, `content-type`, `proxy-authorization`, `proxy-connection` or `trailer`. |
+| `{ "scheme": WORD, "tokenEnv": NAME }` | `Authorization: WORD <value>`, for a service that wants its own word (`GenieKey`, `SSWS`, `Token token=`). `scheme` is letters and `-`, at most 32, then optionally one space and `name=`; no digits. `""` sends the key alone. `Bearer` and `Basic` are refused, with the field to use. A variable that already starts with the word skips the target. |
+| `{ "headerName": "X-Api-Key", "headerEnv": NAME }` | that one header with the value. `headerName` is letters, digits and `-`, and may not be `host`, `content-length`, `transfer-encoding`, `connection`, `cookie`, `authorization`, `accept`, `content-type`, `proxy-authorization`, `proxy-connection` or `trailer`, nor a name that makes a server use another method, path or host (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like). A name that a server or a proxy reads for another purpose (`Keep-Alive`, `Origin`, `Referer`, `X-Forwarded-For`, `Sec-*`) gives a warning. |
+
+`secretHeaders` and `headers` are optional and may stand beside any `auth`:
+
+```json
+{ "name": "datadog", "baseUrl": "https://api.datadoghq.com",
+  "secretHeaders": { "DD-API-KEY": "DD_API_KEY", "DD-APPLICATION-KEY": "DD_APP_KEY" },
+  "headers": { "X-Scope-OrgID": "team1" }, "allow": ["GET /api/v1/monitor"] }
+```
+
+- **`secretHeaders`** maps 1 to 8 header names to variables. A value is printable ASCII, and it is hidden everywhere, as it is, trimmed, inside JSON and percent-encoded.
+- **`headers`** maps 1 to 16 header names to a plain text of 1 to 256 printable ASCII characters, with no space at its ends. It is not hidden. A value that looks like a secret is refused (`put it in a variable and name it in "secretHeaders"`); a weak match is a warning. `Accept` is allowed here and takes the place of ksproxy's own.
+- **Refused names**, in any letter case, in both: the connection and body headers (`Host`, `Content-Length`, `Content-Type`, `Accept-Encoding`, `Range`, `Proxy-*` and the like), `Authorization` (use `auth`), `Cookie`, a header that makes a server use another method, path or host than the rule allowed (`X-HTTP-Method-Override`, `X-Original-URL`, `X-Host` and the like), `Origin`, `Referer`, `Forwarded`, `Via`, `X-Real-IP`, `X-Forwarded-*` and `Sec-*`. A name given twice, or also named by `auth.headerName`, is refused too.
+- `session.json` and the log hold the names of the headers, never the values.
 
 `block` is optional: a list of rules that refuse a request, whatever `allow` holds (see [Block rules](#block-rules)).
 

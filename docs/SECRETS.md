@@ -1,6 +1,6 @@
 # Where a secret comes from
 
-A target needs a secret when its entry names a variable, such as `tokenEnv`, `passwordEnv`, `uriEnv`, `userEnv`, `fromEnv` or `keyEnv`, or when a reviewer has a `keyEnv`. This page says where `ksproxy start`, `ksproxy doctor` and a reconnect of a target look for the value of that variable, and how you can let a command of your password manager give it.
+A target needs a secret when its entry names a variable, such as `tokenEnv`, `passwordEnv`, `uriEnv`, `userEnv`, `fromEnv`, a value of `secretHeaders` or `keyEnv`, or when a reviewer has a `keyEnv`. This page says where `ksproxy start`, `ksproxy doctor` and a reconnect of a target look for the value of that variable, and how you can let a command of your password manager give it.
 
 **Contents**
 
@@ -89,15 +89,15 @@ Every field below holds the name of a variable, never a value. The variable then
 | Kind | Fields | The variable holds |
 |---|---|---|
 | `ssh`, `kubernetes`, `local`, `sqlite`, `kafka` | none | (`kubernetes` and `kafka` name a file, not a variable) |
-| `http` | `auth.bearerEnv`, or `auth.basicUserEnv` with `auth.basicPasswordEnv`, or `auth.headerEnv` | a token, a user name and a password, or the value of a header |
-| `command` | `env.NAME.fromEnv` | the value of one variable of the program |
+| `http` | `auth.bearerEnv`, or `auth.basicUserEnv` with `auth.basicPasswordEnv`, or `auth.headerEnv`, or `auth.tokenEnv` with `auth.scheme`; also each value of `secretHeaders` | a token, a user name and a password, the value of a header, or a key without its scheme word. `headers` holds plain text, not a secret |
+| `command` | `env.NAME.fromEnv` | the value of one variable of the program. A plain text in `env` is not a secret: put no key there |
 | `elasticsearch` | `userEnv` with `passwordEnv`, or `apiKeyEnv` | a user name and a password, or an API key |
 | `rabbitmq` | `userEnv` with `passwordEnv` | a user name and a password |
 | `redis` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
 | `postgres` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
 | `mysql` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
 | `mongodb` | `uriEnv` | the whole connection string |
-| `mcp` | `env.NAME.fromEnv` for a local server; `tokenEnv` and `userEnv` with `login` for a remote one | the value of one variable of the server, a token, a user name |
+| `mcp` | `env.NAME.fromEnv` for a local server; `tokenEnv` and `userEnv` with `login`, and each value of `secretHeaders`, for a remote one | the value of one variable of the server, a token, a user name, the value of a header |
 | a reviewer | `keyEnv` | the key of the model |
 
 How the three fields of a database fit together (`postgres`, `mysql`; `redis` next to `uriEnv` is the same, with a user that is optional):
