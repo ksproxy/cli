@@ -38,7 +38,7 @@ A project is not a wall between your own agents: see "What is not in scope" in [
 - Before anything opens, `start` checks every project. If one check fails, nothing opens, and `start` exits 1 with the message of the first failure.
 - With several projects, each log line names its project: the name column holds `PROJECT/TARGET`, such as `shop/web1` (`default/web1` for the default project). A line that belongs to no target, such as `READY`, shows the project alone. `--log-format` changes these lines: see [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
 - The other lines of one project start with `[NAME] `, such as `[shop] Session folder: ...`, a question for a secret, or `[shop] already running (pid N): skipped`. Lines of the whole run have no name: `[trust] ...`, `[listen] ...`, the `claude mcp add` line for every project, the `claude mcp add` lines of the listener, the passphrase question of the store, and an error such as `no project has anything to open`. The address of a browser login stands alone on its line.
-- The kind flags, such as `--ssh a,b`, need a single project.
+- The kind flags, such as `--ssh a,b`, and `--portforward` need a single project.
 - Without `--all`, the picker runs once per project in a terminal. Outside a terminal, several projects need `--all`.
 - When one project stops, all of them stop, and `start` exits 1.
 - A `ksproxy reconnect` asked while another project of the same `start` is still starting waits until every project is ready, and then runs. Until then it changes nothing, and the target keeps working. If `start` stops first, the command says that the running `start` stopped before the reconnect ended.
@@ -94,7 +94,7 @@ The rules, the review, the limits and the log of each target stay those of its p
 
 With a list such as `--project shop,ops`, a project that already runs, or one with nothing to open, ends the whole `start` with exit 1.
 
-- **The kind flags,** such as `--ssh web1`, need a single project.
+- **The kind flags,** such as `--ssh web1`, and `--portforward` need a single project.
 - **When the inventory file of a running project is broken** (it cannot be read or is not JSON), `start` cannot tell which files and ports that project uses. To be safe, it then opens no `local` target, no Kubernetes cluster and no `sqlite` target with a file on this machine in the other projects. A project that has only such targets is left out.
 - **An old project named `default`** is an error here too, when `inventory.json` exists: see [The name `default`](#the-name-default).
 
