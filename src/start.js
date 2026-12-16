@@ -26,14 +26,16 @@ import { OPENING_MS, noticeOf } from './opening-line.js';
 import { clip } from './text.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
-  reviewSocketPath, rootStateDir, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
+  reviewSocketPath, rootStateDir, sshBin, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
 } from './paths.js';
 import { startCallServer } from './broker.js';
+import { run as runProgram } from './exec.js';
 import { startControlServer } from './control.js';
 import {
   KINDS, cliName, countOf, flaggedKinds, kindByKey,
 } from './kinds/index.js';
 import { openBrowser } from './kinds/mcp/browser-login.js';
+import { askpassServer, terminalQuestion } from './kinds/ssh/askpass.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import {
   everyCredential, everySecretFile, otherInventories, portProblem, portTaken, usedPorts,
@@ -401,17 +403,21 @@ export function withoutVariables(env, names) {
 // a name gives { value }, a text that is not empty, or { error }; the first error is given, and no name after it is
 // looked up. short names, for each value shorter than SHORT_SECRET characters, where it came from: the variable or the
 // file. A variable the kind names in users holds only a user name and is never named. shortForms names the other
-// sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources).
+// sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources). from gives, for each
+// variable, where its value came from (env, command, store or typed) when the lookup says it, for the way out of a
+// secret that a server refused.
 export async function readSecrets(kind, target, lookup) {
-  if (kind.secrets === undefined) return { secrets: {}, short: [], shortForms: [] };
+  if (kind.secrets === undefined) return { secrets: {}, short: [], shortForms: [], from: {} };
   const { env: names, files, users = [] } = kind.secrets(target);
   const secrets = {};
+  const from = {};
   const short = [];
   for (const name of names) {
     const got = await lookup(name);
     if (got.error !== undefined) return { error: got.error };
     const { value } = got;
     secrets[name] = value;
+    from[name] = got.from;
     if (isShort(value) && !users.includes(name)) short.push(name);
   }
   for (const file of files) {
@@ -426,7 +432,76 @@ export async function readSecrets(kind, target, lookup) {
     secrets[file] = text;
     if (isShort(text)) short.push(file);
   }
-  return { secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...short]) };
+  return {
+    secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...short]), from,
+  };
+}
+
+// The line that tells how to replace a secret that a server refused, by where its value came from: the store (a
+// stored or a typed value), the variable, or the command of the inventory. Never the value.
+export function wayOutOf(name, from) {
+  if (from === 'env') return `${name} came from the variable ${name}: change it and start again`;
+  if (from === 'command') return `${name} came from its command in "secrets": change what the command gives and start again`;
+  return `to replace ${name}, run: ksproxy secrets set ${name}`;
+}
+
+const OLD_SSH = 'passwordEnv needs OpenSSH 8.4 or later on this machine';
+const SSH_VERSION_RE = /OpenSSH_(\d+)\.(\d+)/;
+
+// Whether the ssh of this machine is older than OpenSSH 8.4, which ignores SSH_ASKPASS_REQUIRE: one ssh -V. A version
+// that cannot be read, a program that does not run or another ssh, counts as new enough.
+export async function sshTooOld(env) {
+  const got = await runProgram(sshBin(env), ['-V'], { timeoutMs: 5000, env });
+  const match = SSH_VERSION_RE.exec(`${got.stderr}${got.stdout}`);
+  if (match === null) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major < 8 || (major === 8 && minor < 4);
+}
+
+// What start and doctor know about the ssh logins of a project that use a saved password: the server that was
+// asked for by the logins that failed after they got their value, and for the ones that worked, so that one value is
+// never sent twice to the same server in one run. A server is the name of the secret, the host, and the User and Port
+// of options; the text names the target of the first login that failed, never the host. tooOld: the ssh of this machine is older than OpenSSH 8.4.
+export function loginMemory({ tooOld = false } = {}) {
+  const failed = new Set();
+  const worked = new Set();
+  const option = (t, key) => (t.options ?? []).find((item) => item.toLowerCase().startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
+  const serverOf = (t) => [t.passwordEnv, t.host, option(t, 'user'), option(t, 'port')].join('\n');
+  const failedBy = new Map();
+  return {
+    // The reason a target with passwordEnv is not tried, or null.
+    problem(t) {
+      if (t.passwordEnv === undefined) return null;
+      if (tooOld) return OLD_SSH;
+      return failed.has(serverOf(t)) ? `not tried: an earlier login of ${failedBy.get(serverOf(t))} failed after it got ${t.passwordEnv}` : null;
+    },
+    // A login of t that got its value and logged in: the value is right for that server.
+    worked(t) {
+      worked.add(serverOf(t));
+    },
+    // A login of t that got its value and failed: the server is not tried again with it, unless it worked before.
+    failed(t) {
+      if (worked.has(serverOf(t))) return;
+      failed.add(serverOf(t));
+      if (!failedBy.has(serverOf(t))) failedBy.set(serverOf(t), t.name);
+    },
+  };
+}
+
+// The helper of the saved ssh passwords of one project, or null when no chosen ssh target has passwordEnv: its
+// server (one socket in the socket folder, the program file in sessionDir), the terminal question for the other
+// questions of ssh, and the memory of the logins. Gives { askpass, close }, askpass being what the open of a kind gets
+// as ctx.askpass: { login, other, memory }. The ssh version is looked up once, when a chosen target has the field.
+export async function openAskpass({
+  env, sessionDir, terminal, selection,
+}) {
+  if (!selection.ssh.some((t) => t.passwordEnv !== undefined)) return null;
+  const tooOld = await sshTooOld(env);
+  const server = await askpassServer({ env, sessionDir });
+  return {
+    askpass: { login: server.login, other: terminalQuestion(terminal), memory: loginMemory({ tooOld }) },
+    close: server.close,
+  };
 }
 
 const STAND_IN = '\u0001'.repeat(SHORT_SECRET);
@@ -829,10 +904,12 @@ export function upFields(kind, t, opened, entries) {
 // context and the target's secrets, and the secrets themselves; it gives the result of open, or { late } when it
 // closed a target that opened during a stop. An opened target goes to onOpened with its secrets, then UP or the WARN
 // of open, the notes and the short secrets follow; a failed open is SKIPPED with its error. The way out of a failed
-// trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets, warn,
-// short }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the short
-// secrets in the order written (names of variables or files, never a value), { skipped } with the text of the SKIPPED
-// line, or { late }. countEntries(opened) gives the opened entries of the kind in the session for the count of the UP
+// trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line, and so does the way out of a
+// secret that a failed open says it gave to the server (gaveSecret). Gives { opened, secrets, warn, short,
+// unusedSecrets }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the
+// short secrets in the order written (names of variables or files, never a value; none for a kind that is not brokered),
+// unusedSecrets the names that the open says it never used (start does not remember those), { skipped } with the text
+// of the SKIPPED line, or { late }. countEntries(opened) gives the opened entries of the kind in the session for the count of the UP
 // line (upFields), or undefined, the default, as for doctor.
 export async function openTarget(kind, t, {
   lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening, countEntries = () => undefined,
@@ -858,7 +935,9 @@ export async function openTarget(kind, t, {
     // A route through a cluster on which an agent may move the service: moved, the text of movedWarning.
     if (typeof route.moved === 'string') line('target_warn', route.moved);
   }
-  const blocked = portProblem(kind, t, ports);
+  // Before any secret is looked up, so that no value is asked for a target that is not tried: a port another file names, or
+  // at a start a login of an ssh target with a saved password that cannot be tried (loginMemory; no other kind).
+  const blocked = portProblem(kind, t, ports) ?? (kind.key !== 'ssh' || context.reconnect === true ? null : context.askpass?.memory.problem(t) ?? null);
   if (blocked !== null) {
     line('target_skipped', blocked);
     return { skipped: blocked };
@@ -919,6 +998,9 @@ export async function openTarget(kind, t, {
   }
   if (!r.ok) {
     await shut();
+    // A secret that the open gave to the server (gaveSecret, the name): the way out to replace it, said as one line of
+    // its own before SKIPPED.
+    if (typeof r.gaveSecret === 'string') context.say(wayOutOf(r.gaveSecret, secrets.from[r.gaveSecret]));
     line('target_skipped', r.error);
     return { skipped: r.error };
   }
@@ -933,13 +1015,14 @@ export async function openTarget(kind, t, {
     line('target_warn', r.warn);
   }
   for (const note of r.notes ?? []) line('target_warn', note);
-  const short = [
+  // Only a brokered kind hides its secrets in output: for any other kind a short secret is no warning.
+  const short = kind.brokered === true ? [
     ...secrets.short.map((source) => `${source} ${SHORT_SECRET_WHY}`),
     ...secrets.shortForms.map((source) => `${source} ${SHORT_FORM_WHY}`),
-  ];
+  ] : [];
   for (const text of short) line('target_warn', text);
   return {
-    opened, secrets: secrets.secrets, warn: r.warn ?? null, short,
+    opened, secrets: secrets.secrets, warn: r.warn ?? null, short, unusedSecrets: r.unusedSecrets ?? [],
   };
 }
 
@@ -1135,6 +1218,10 @@ export async function start(options, startEnv = process.env, host = {}) {
   // The shared connections of the service tunnels of this start, once the selection is known. Only openFirstServers
   // and a reconnect (masters.openAgain) open one; the stop closes them all (closeAll), after the wait for reconnects.
   let masters = null;
+  // The helper of the saved ssh passwords of this run (openAskpass), or null; closed by cleanup.
+  let askpassRun = null;
+  // The promise of askpassRun while it is made, so that cleanup closes a helper that arrives late.
+  let askpassStart = null;
   // The ports of the owner of this start (ownerPorts of src/owner-ports.js), once masters is made.
   let owners = null;
   // The ports of the port forwards of this start, once the selection is known.
@@ -1251,6 +1338,10 @@ export async function start(options, startEnv = process.env, host = {}) {
       await Promise.all(slots.filter((slot) => slot.state === 'open' && (slot.kind.close !== undefined || slot.opened.tunnel !== undefined))
         .map((slot) => closeOne(slot.kind, slot.opened)));
       if (masters !== null) await masters.closeAll();
+      if (askpassStart !== null) {
+        const made = await askpassStart.catch(() => null);
+        if (made !== null) await made.close();
+      }
       if (!owns) return;
       try {
         clearSession(sessionDirOf(env));
@@ -1716,6 +1807,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           signal,
           say: reconnecting ? reconnectSay(kind, t) : sayAbout(kind, t),
           login,
+          ...(askpassRun === null ? {} : { askpass: askpassRun.askpass }),
           onRefused: refusal.onRefused,
           // Only at a reconnect: a kind may then do what the begin of start does not, such as end its ssh at a stop.
           ...(reconnecting ? { reconnect: true } : {}),
@@ -1752,6 +1844,11 @@ export async function start(options, startEnv = process.env, host = {}) {
 
     try {
       // The header of the table, before the first target opens: once for every project of startMany.
+      // The helper of the saved ssh passwords, only when a chosen ssh target has passwordEnv.
+      askpassStart = (host.openAskpass ?? openAskpass)({
+        env, sessionDir, terminal, selection,
+      });
+      askpassRun = await askpassStart;
       const header = table?.header(logOptionsFor(proc.stderr, env)) ?? null;
       if (header !== null) write('stderr', `${header}\n`, true);
       for (const slot of slots) {
@@ -1784,7 +1881,9 @@ export async function start(options, startEnv = process.env, host = {}) {
         slot.state = 'open';
         slot.server = serverAddressOf(kind, t, () => addressOf(kind, t, slot.secrets));
         // A typed value is remembered only now that its target opened, with UP or a WARN.
-        if (kind.secrets !== undefined) await sources.remember(kind.secrets(t).env);
+        if (kind.secrets !== undefined) {
+          await sources.remember(kind.secrets(t).env.filter((name) => !result.unusedSecrets.includes(name)));
+        }
       }
 
       // The ports of the owner, below the targets; then the warning of each open target that uses the entry of one.

@@ -5,7 +5,7 @@ import {
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkReview,
+  InventoryError, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkReview, checkSecretVariable,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { socketPath, sshBin, startCommand } from '../../paths.js';
@@ -17,12 +17,17 @@ import {
   checkInitList, checkInitRuns, initInput, parseInit, usableInit,
 } from './init.js';
 import { REVIEWED } from '../shared.js';
+import { refusedText } from './login-texts.js';
 
 // The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
 // (src/portforward.js). sshConnection checks them for both.
 export const SSH_CONNECTION_KEYS = Object.freeze(['host', 'identityFile', 'options', 'jumps']);
 // Every key of an ssh target.
-export const SSH_KEYS = Object.freeze(['name', ...SSH_CONNECTION_KEYS, 'init', 'description', 'allow', 'block', 'review']);
+export const SSH_KEYS = Object.freeze(['name', ...SSH_CONNECTION_KEYS, 'passwordEnv', 'init', 'description', 'allow', 'block', 'review']);
+
+// The values of StrictHostKeyChecking with which ssh still asks about an unknown host key or refuses it, in any letter case.
+const HOST_KEY_CHECKED = ['yes', 'true', 'ask'];
+const HOST_KEY_SETTING = /^stricthostkeychecking=(.*)$/i;
 
 const NEEDS_INIT = 'a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, '
   + 'for example "init": ["sh"], because each server on the way would read it';
@@ -149,6 +154,28 @@ export function sshConnection(entry, where) {
     ...(options.length === 0 ? {} : { options }),
     ...(jumps === undefined ? {} : { jumps }),
   };
+}
+
+// The field passwordEnv: undefined when left out, else the name of the variable that holds the password of the login (the
+// rule of the password of a database target). With it, StrictHostKeyChecking in options may only be yes, true or ask:
+// with another value ssh would give the password to any server that answers at that address.
+function checkPasswordEnv(entry, where, options) {
+  if (entry.passwordEnv === undefined) return undefined;
+  const name = checkSecretVariable(entry.passwordEnv, `${where}: passwordEnv`, 'the password');
+  for (const setting of options) {
+    const match = HOST_KEY_SETTING.exec(setting);
+    if (match !== null && !HOST_KEY_CHECKED.includes(match[1].toLowerCase())) {
+      throw new InventoryError(`${where}: passwordEnv: options may set StrictHostKeyChecking only to yes, true or ask: with ${match[1]} ssh would give the password to any server that answers`);
+    }
+  }
+  return name;
+}
+
+// Whether the error of a failed login is one of the two texts that say the server may have refused the value it got: the
+// second password question, or an ssh that ended after it got it. Any other text (a question that was not answered, no
+// terminal, a helper without an answer) says nothing of the value.
+function refusedByServer(error, name) {
+  return error === refusedText(name) || (error.startsWith('ssh exited with code ') && error.endsWith(` after it got ${name}; if the server refused it, replace it`));
 }
 
 // The opener of a group: (, (?:, (?=, (?!, (?<=, (?<!, (?<name> or a modifier group such as (?i: or (?i-s:.
@@ -426,6 +453,7 @@ export default {
   validate(entry, where, { reviewers }) {
     checkKeys(entry, SSH_KEYS, where);
     const connection = sshConnection(entry, where);
+    const passwordEnv = checkPasswordEnv(entry, where, connection.options ?? []);
     const allow = checkAllow(entry, where);
     const block = checkBlock(entry, where);
     if (connection.jumps !== undefined && allow === 'any') {
@@ -435,12 +463,18 @@ export default {
       kind: 'ssh',
       name: entry.name,
       ...connection,
+      ...(passwordEnv === undefined ? {} : { passwordEnv }),
       ...checkInit(entry, where, allow),
       description: entry.description ?? '',
       allow,
       block,
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
+  },
+  // The variable of the saved password, when the entry has one: the first kind that is not brokered and has a secret.
+  // The value is looked up and asked for by start as any other secret, and goes only to the ssh that logs in.
+  secrets(target) {
+    return { env: target.passwordEnv === undefined ? [] : [target.passwordEnv], files: [] };
   },
   // The key file and the known hosts files of options (knownHostsFiles), which no local target may reach. The entries
   // of another inventory file come here as they are written; otherSecretFiles keeps the texts that are paths.
@@ -470,12 +504,40 @@ export default {
   // that ssh cannot ask a question (batch); at the begin of start and in doctor neither, as before.
   // A target with init then sends one echo through init (checkInitRuns), with the stop signal always, as that ssh does
   // not run in the terminal; when it fails the connection is closed again and the target does not open.
+  // A target with passwordEnv, at the begin of start and in doctor (ctx.askpass, from the helper of the project): the
+  // login of that helper with the password, ssh asks through it, and the signal ends the ssh at a stop. The password is
+  // only ever given to that login. A login that ended after it got the value fails with gaveSecret, the name of the
+  // secret, so that start can say how to replace it, and its server is not tried again with it (ctx.askpass.memory); a
+  // login that never asked for it (a key was enough) opens, with a WARN, and the value is not remembered
+  // (unusedSecrets). A reconnect does not use the helper yet.
   async open(t, {
-    env, prepared: socket, signal, reconnect,
+    env, prepared: socket, signal, reconnect, askpass, secrets,
   }) {
+    const saved = t.passwordEnv !== undefined && askpass !== undefined && reconnect !== true;
+    let login;
+    if (saved) {
+      try {
+        login = askpass.login({
+          target: t.name, password: { name: t.passwordEnv, value: secrets[t.passwordEnv] }, other: askpass.other,
+        });
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    }
     const r = await openMaster({
-      socket, host: t.host, identityFile: t.identityFile, options: t.options, ...(reconnect === true ? { signal, batch: true } : {}),
+      socket,
+      host: t.host,
+      identityFile: t.identityFile,
+      options: t.options,
+      ...(reconnect === true ? { signal, batch: true } : {}),
+      ...(saved ? { signal, askpass: login } : {}),
     }, env);
+    const gave = saved && r.password.given;
+    if (gave && r.ok) askpass.memory.worked(t);
+    if (gave && !r.ok && signal?.aborted !== true && refusedByServer(r.error, t.passwordEnv)) {
+      askpass.memory.failed(t);
+      return { ok: false, error: r.error, gaveSecret: t.passwordEnv };
+    }
     if (!r.ok) return r;
     const init = usableInit(t.init);
     if (init !== undefined) {
@@ -487,7 +549,12 @@ export default {
         return { ok: false, error: check.error };
       }
     }
-    return { ok: true, extras: { socket, pid: r.pid } };
+    const unused = saved && !r.password.asked;
+    return {
+      ok: true,
+      extras: { socket, pid: r.pid },
+      ...(unused ? { warn: `${t.passwordEnv} was not needed: ssh logged in without it`, unusedSecrets: [t.passwordEnv] } : {}),
+    };
   },
   // The check of ksproxy doctor: the control connection that open made is still alive. Nothing runs on the server
   // here; the check of init runs in open.

@@ -13,12 +13,14 @@ import {
 // The fields of every target, which validateInventory checks for every kind, and those that a port forward has too.
 const EVERY_KIND = ['maxOutputKiB', 'fileRoots'];
 const BOTH = ['name', 'description'];
+// A field of a target that a port forward does not take yet: passwordEnv of an ssh target, the saved password of its login.
+const TARGET_ONLY = ['passwordEnv'];
 
 test('every key of a target of each kind is a connection field that both take, a field of both, or a field of the agent', () => {
   for (const [kind, keys, connection] of [['ssh', SSH_KEYS, SSH_CONNECTION_KEYS], ['kubernetes', KUBE_KEYS, KUBE_CONNECTION_KEYS]]) {
     assert.deepEqual(CONNECTION_KEYS[kind], connection);
     for (const key of [...keys, ...EVERY_KIND]) {
-      const sorted = [connection.includes(key), BOTH.includes(key), AGENT_KEYS.includes(key)].filter(Boolean).length;
+      const sorted = [connection.includes(key), BOTH.includes(key), AGENT_KEYS.includes(key), TARGET_ONLY.includes(key)].filter(Boolean).length;
       assert.equal(sorted, 1, `${kind}: ${key} is not sorted, or sorted twice: a new field of the kind must be put in one list`);
     }
     for (const key of connection) assert.ok(keys.includes(key), `${kind}: ${key}`);

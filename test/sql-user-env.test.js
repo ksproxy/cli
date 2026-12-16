@@ -113,13 +113,13 @@ test('the kinds still meet the contract with a userEnv entry; secrets, users and
 test('a short user name from a variable gets no warning of a short secret', async () => {
   const lookup = (values) => async (name) => ({ value: values[name] });
   const got = await readSecrets(postgres, onePg(), lookup({ SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'a-long-made-up-password' }));
-  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'a-long-made-up-password' }, short: [], shortForms: [] });
+  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'a-long-made-up-password' }, short: [], shortForms: [], from: { SHOP_DB_USER: undefined, SHOP_DB_PASSWORD: undefined } });
 });
 
 test('a short user and an equal short password: only the password is named as short', async () => {
   const lookup = (values) => async (name) => ({ value: values[name] });
   const got = await readSecrets(postgres, onePg(), lookup({ SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'ro' }));
-  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'ro' }, short: ['SHOP_DB_PASSWORD'], shortForms: [] });
+  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'ro' }, short: ['SHOP_DB_PASSWORD'], shortForms: [], from: { SHOP_DB_USER: undefined, SHOP_DB_PASSWORD: undefined } });
 });
 
 test('the opening line names the variable, never its value', () => {

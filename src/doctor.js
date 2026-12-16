@@ -25,7 +25,7 @@ import {
   FORWARD_KEY, forwardCluster, forwardsOf, hideRoute, newClusters,
 } from './portforward.js';
 import {
-  checkRouteSockets, chooseTargets, chosenNames, closeTarget, namesByKind, openFirstServers, openTarget,
+  checkRouteSockets, chooseTargets, chosenNames, closeTarget, namesByKind, openAskpass, openFirstServers, openTarget,
   prepareTargets, routesOf, stopSignals, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
@@ -368,6 +368,7 @@ export async function doctor(plan, env, host) {
       places,
       cluster,
     }));
+    let askpassRun = null;
     try {
       ensureDir(socketDir(openEnv));
       ensureDir(sessionDir(openEnv));
@@ -378,6 +379,16 @@ export async function doctor(plan, env, host) {
         checkRouteSockets(routes, masters);
       } catch (err) {
         report(project, false, { message: err.message }, heldValues, 'sockets');
+        return;
+      }
+      // The helper of the saved ssh passwords, in the folders of this doctor run, only when a chosen ssh target has
+      // passwordEnv.
+      try {
+        askpassRun = await (host.openAskpass ?? openAskpass)({
+          env: openEnv, sessionDir: sessionDir(openEnv), terminal, selection,
+        });
+      } catch (err) {
+        report(project, false, { message: `the ssh helper could not start: ${err.message}` }, heldValues, 'sockets');
         return;
       }
       let firstServers = false;
@@ -402,6 +413,7 @@ export async function doctor(plan, env, host) {
           login: {
             vault, terminal, project: projectOf(own), browser: false, openBrowser: null,
           },
+          ...(askpassRun === null ? {} : { askpass: askpassRun.askpass }),
         };
         await checkTarget(kind, t, {
           project, lookup, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
@@ -417,6 +429,7 @@ export async function doctor(plan, env, host) {
     } finally {
       // The shared connections of this project live for its run: closed before its temporary folder is removed.
       await masters.closeAll();
+      if (askpassRun !== null) await askpassRun.close();
       fs.rmSync(folder, { recursive: true, force: true });
     }
   };

@@ -13,6 +13,13 @@ if (process.env.KSPROXY_FAKE_SSH_ENV_LOG) {
   fs.appendFileSync(process.env.KSPROXY_FAKE_SSH_ENV_LOG, `${JSON.stringify({ argv, env: process.env })}\n`);
 }
 
+// ssh -V: KSPROXY_FAKE_SSH_VERSION is the text on stderr, as OpenSSH writes its version there; without it the ssh gives
+// no text and ends with 0, as one whose version cannot be read.
+if (argv.length === 1 && argv[0] === '-V') {
+  process.stderr.write(process.env.KSPROXY_FAKE_SSH_VERSION ?? '', () => process.exit(0));
+  await new Promise(() => {});
+}
+
 function valueAfter(flag) {
   const i = argv.indexOf(flag);
   return i === -1 ? undefined : argv[i + 1];

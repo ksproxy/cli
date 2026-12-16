@@ -368,8 +368,8 @@ flowchart TD
     B5a["after the OPENING line"] --> B5s["readSecrets: nothing for a kind without secrets, else each env name of secrets from lookup: its variable, its command,<br/>the store, then one question, see The sources of a secret in src/start.js, then each file it names, one trailing newline dropped.<br/>A stop asked by its end: late, no line for what it gave, not opened, and the loop is left"]
     B5s --> B5t{"no source gives a name, its command failed, the store is locked, a file cannot be read, or is empty?"}
     B5t -->|"yes, open is not called"| B11
-    B5t -->|"no: open gets env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave, the secrets,<br/>signal, which fires when a stop is asked, say, a line about the target on stderr, login, for a kind that logs in through the browser,<br/>and onRefused, for a kind that tells the core of a credential refused after the open, see openTarget and The sources of a secret in start, in src/start.js"| B5k{"kind?"}
-    B5k -->|"ssh"| B6["the host, then 1 jump or then N jumps when the target has jumps,<br/>open: openMaster on the prepared socket ssh-NAME, to the host only, the jumps are not tried,<br/>then with init one echo through init, checkInitRuns, and a failed check closes the connection and is a failed open"]
+    B5t -->|"no: open gets env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave, the secrets,<br/>signal, which fires when a stop is asked, say, a line about the target on stderr, login, for a kind that logs in through the browser, askpass, the helper of the saved ssh passwords when the run has one,<br/>and onRefused, for a kind that tells the core of a credential refused after the open, see openTarget and The sources of a secret in start, in src/start.js"| B5k{"kind?"}
+    B5k -->|"ssh"| B6["the host, then 1 jump or then N jumps when the target has jumps,<br/>open: openMaster on the prepared socket ssh-NAME, to the host only, the jumps are not tried, with the helper of the saved password when the target has passwordEnv, see openAskpass and the ssh kind,<br/>then with init one echo through init, checkInitRuns, and a failed check closes the connection and is a failed open"]
     B5k -->|"kubernetes"| K6["port PORT, open: openCluster"]
     B5k -->|"local"| L6["the folder, open: secretFilesProblem first, then the folder checks of the local kind, awaited like every open"]
     B5k -->|"a kind with secrets"| S6["open of the kind, with its secrets in the context"]
@@ -386,7 +386,7 @@ flowchart TD
     B12 -->|"yes"| B14["WARN: token rejected by the cluster, or cluster did not answer, see kube-NAME.log, or proxy is not answering"]
     B13 --> B15["each note from open as a WARN, from a kind that gives notes, such as local or mcp.<br/>Then a WARN for each name in short from readSecrets: VAR or PATH holds a secret shorter than 8 characters,<br/>then one for each name in shortForms: VAR holds a secret with a part shorter than 8 characters"]
     B14 --> B15
-    B15 --> B1["remember of the env names of its secrets, for a kind with secrets: a typed value is written to the store now,<br/>remembered NAME on stderr. Done: the next slot, back in 2b"]
+    B15 --> B1["remember of the env names of its secrets, for a kind with secrets, but those that open gave as unusedSecrets, such as a password that a key made unneeded:<br/>a typed value is written to the store now, remembered NAME on stderr. Done: the next slot, back in 2b"]
     B11 --> B1
     B8 --> B30["leave the loop, back in 2b"]
 ```
@@ -576,7 +576,8 @@ flowchart TD
     K6 --> K6a
     K6a --> K7["first owners.closeAll, the ports of the owner, then the forwards of the clusters, then in parallel, closeOne for each open slot whose kind has close or whose entry has a tunnel, each bounded by its kind's limit:<br/>closeMaster for each ssh target, at most 15 s each,<br/>closeCluster for each cluster, at most 20 s then SIGKILL of its proxy,<br/>nothing for local targets, the local kind has no close, then the tunnel of the target, at most 5 s"]
     K7 --> K7a["closeAll of the shared connections of the service tunnels, one at a time, each after its open ended"]
-    K7a --> K8{"this run owns the state?"}
+    K7a --> K7b["the helper of the saved ssh passwords, when the run has one: its logins are ended, its socket closed, its program file removed"]
+    K7b --> K8{"this run owns the state?"}
     K8 -->|"no"| K10["CLOSED: N calls, ok, failed and denied counts, once and only after CLOSING"]
     K8 -->|"yes"| K9["clearSession removes session.json"]
     K9 -->|"OK, or it throws: the error is ignored"| K9a["removeBundle removes the bundle of the extra CAs, see src/trust.js, and never throws"]
@@ -3880,10 +3881,10 @@ flowchart TD
     P11a --> P12["ensureDir of the s and session folders of openEnv, then extraCaBundle: writeBundle of that session folder and the result of trustCas,<br/>the bundle of the extra CAs, mode 0600, or null and nothing written without any extra CA file"]
     P12 --> P13{"prepareTargets of the selection with openEnv, then checkRouteSockets, throws?"}
     P13 -->|"yes"| P14["FAIL sockets: its message, no target of this project opens"]
-    P13 -->|"no"| P15{"next selected target, kinds in list order?"}
-    P15 -->|"a stop was asked"| P16["closeAll of the shared connections, then remove the temporary folder, the bundle with it, in every case"]
+    P13 -->|"no: openAskpass of the folders of openEnv, see src/start.js, only when a chosen ssh target has passwordEnv: its own socket and program file, closed before the folder is removed. A throw of it is FAIL sockets, the helper could not start: its message, and no target of this project opens. A value that is not set is the FAIL VAR is not set of every secret here"| P15{"next selected target, kinds in list order?"}
+    P15 -->|"a stop was asked"| P16["closeAll of the shared connections, close of the helper of the saved ssh passwords, then remove the temporary folder, the bundle with it, in every case"]
     P15 -->|"none left"| P18["the port forwards, see Checking the port forwards, then P16"]
-    P15 -->|"yes"| P17["before the first target with a route, openFirstServers as start does, a stop there leaves the loop.<br/>Check the target, see below, with the context of start: openEnv, its session folder, the secret files, their problem,<br/>extraCaBundle, what prepare gave, login, and the tunnel parts route, masters and stepMs for a target with a route"]
+    P15 -->|"yes"| P17["before the first target with a route, openFirstServers as start does, a stop there leaves the loop.<br/>Check the target, see below, with the context of start: openEnv, its session folder, the secret files, their problem,<br/>extraCaBundle, what prepare gave, login, askpass when there is a helper, and the tunnel parts route, masters and stepMs for a target with a route"]
     P17 --> P15
     P14 --> P16
 ```
@@ -4520,7 +4521,7 @@ flowchart TD
 
 The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
-`SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options` and `jumps`: an ssh target has them, and so has a new server of a port forward (`src/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
+`SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options` and `jumps`: an ssh target has them, and so has a new server of a port forward (`src/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `passwordEnv` (an ssh target only, a new server of a port forward has no password field yet), `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps`, `checkPasswordEnv` and `checkInit`), `secrets` (the variable of `passwordEnv`, below), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
 ```mermaid
 flowchart TD
@@ -4539,7 +4540,7 @@ This diagram shows the checks of an ssh entry that come before the rules: the ke
 
 ```mermaid
 flowchart TD
-    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys of SSH_KEYS, name, host, identityFile, options, jumps, init, description, allow, block, review?"}
+    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys of SSH_KEYS, name, host, identityFile, options, jumps, passwordEnv, init, description, allow, block, review?"}
     S1 -->|"no"| E5["ERROR: unknown key"]
     S1 -->|"yes"| C1["sshConnection of the entry and where"]
     C1 --> S2{"host a string of letters, digits, dot, underscore, at and dash,<br/>starting with a letter or digit?"}
@@ -4547,12 +4548,30 @@ flowchart TD
     S2 -->|"yes"| S3["checkIdentityFile at WHERE: identityFile, see src/checks.js, with its errors"]
     S3 --> S4["checkSshOptions at WHERE: options, see src/kinds/ssh/master.js, with its errors"]
     S4 --> S5["checkJumps, see below"]
-    S5 --> S6["OK: host, with identityFile, options and jumps only when they are given"]
+    S5 --> P1["checkPasswordEnv of the entry, the where and the checked options, see below"]
+    P1 --> S6["OK: host, with identityFile, options, jumps and passwordEnv only when they are given"]
     S6 --> A1["checkAllow, any allowed"]
     A1 --> B1["block: checkBlock, an empty list when block is left out, else a copy of the list.<br/>A word rule or a regex rule, and block is a list also when allow is any"]
     B1 --> J3{"jumps given, and allow is any?"}
     J3 -->|"yes"| E12["ERROR: WHERE: jumps: a target with jumps needs a list of rules, not any"]
     J3 -->|"no"| Z1["continues in: checkInit and the review, the target keeps the fields of the connection"]
+```
+
+#### checkPasswordEnv and secrets
+
+This diagram shows the check of the optional `passwordEnv` of an ssh target: the name of the variable that holds the password of the login, which `start` looks up as any secret (the variable, the command of the inventory, the store, one hidden question) and gives only to the ssh that logs in. `checkSecretVariable` of `src/checks.js` gives the same rule of the name as for the password of a database target. With the field, the `StrictHostKeyChecking` of `options` may only be `yes`, `true` or `ask`, in any letter case: with another value ssh would give the password to any server that answers at that address. `secrets` of the kind gives the variable as its only secret, and none without the field; it is the first kind that has secrets and is not brokered.
+
+```mermaid
+flowchart TD
+    Y0["comes from: sshConnection, in validate"] --> W1{"a passwordEnv key?"}
+    W1 -->|"no"| W9["OK: undefined, no passwordEnv in the target"]
+    W1 -->|"yes"| W2["checkSecretVariable at WHERE: passwordEnv, see src/checks.js, with its errors"]
+    W2 --> W3{"an option StrictHostKeyChecking, in any letter case, with a value that is not yes, true or ask, in any letter case?"}
+    W3 -->|"yes"| E31["ERROR: WHERE: passwordEnv: options may set StrictHostKeyChecking only to yes, true or ask"]
+    W3 -->|"no"| W4["OK: the name, kept in the target"]
+    X1["secrets of a target"] --> X2{"passwordEnv?"}
+    X2 -->|"yes"| X3["env: the name, files: none"]
+    X2 -->|"no"| X4["env: none, files: none"]
 ```
 
 #### checkJumps
@@ -4867,15 +4886,23 @@ flowchart TD
     H3["backMessage"] --> H4["connection is back"]
 ```
 
-`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`.
+`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`. A target with `passwordEnv` opens through the helper of the run (`ctx.askpass`, see `openAskpass` in the section of `src/start.js`) at the begin of start and in doctor: it gets a login of the helper with the password, named by the field, and the stop signal, and the ssh asks through the helper (`openMaster`, `askpass`). Without the helper, or at a reconnect, it opens as a target without the field does: a reconnect does not use the saved password yet. A login that gave the value and failed says so with `gaveSecret`, the name of the secret, so that `start` can say how to replace it, and its server is not tried again with it, unless a stop ended the login; both are done (the private `refusedByServer`) only for the two texts that say the server may have refused the value (the second password question, or an ssh that ended after it got it), never for a question that was not answered, no terminal or a helper without an answer, which say nothing of the value and get no way out; a login that gave the value and opened tells the memory that the server works. A login that never asked for the password (a key was enough) opens with a WARN, and gives `unusedSecrets`, so that a typed value is not remembered.
 
 ```mermaid
 flowchart TD
-    O1["open of a target, with its prepared socket"] --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and the signal of the open and batch only when ctx.reconnect is true"]
+    O1["open of a target, with its prepared socket"] --> O1a{"passwordEnv, the helper in the context, and not a reconnect?"}
+    O1a -->|"yes"| O1b["login of the helper: the target name, the password name and value, and other.<br/>It throws when the value is not one line of at most 1023 bytes, or the helper is closed: not ok, with its text, no ssh starts"]
+    O1a -->|"no"| O2
+    O1b --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and the signal of the open and batch only when ctx.reconnect is true, or the signal and the login as askpass"]
     O2 --> O3{"ok?"}
-    O3 -->|"no"| O5["not ok, with the ssh error"]
-    O3 -->|"yes"| O6{"usableInit of the init of the target?"}
-    O6 -->|"no init"| O4["OK: extras with the socket and the pid that openMaster gave, or null"]
+    O3 -->|"no"| O3a{"the login gave the value, no stop was asked, and the error is the server refused NAME or ssh exited with code N after it got NAME?"}
+    O3a -->|"yes"| O3b["the server is marked in the memory, not ok, with the ssh error and gaveSecret"]
+    O3a -->|"no"| O5["not ok, with the ssh error"]
+    O3 -->|"yes"| O3c{"the login gave the value?"}
+    O3c -->|"yes"| O3d["the server is marked as working in the memory"]
+    O3c -->|"no"| O6
+    O3d --> O6{"usableInit of the init of the target?"}
+    O6 -->|"no init"| O4["OK: extras with the socket and the pid that openMaster gave, or null,<br/>and when the login never asked for the password: warn NAME was not needed: ssh logged in without it, and unusedSecrets with the name"]
     O6 -->|"init"| O7["checkInitRuns of the socket, the host, the jumps, init and the signal of the open"]
     O7 --> O8{"ok?"}
     O8 -->|"yes"| O4
@@ -10667,7 +10694,7 @@ flowchart TD
     S6 -->|"no"| S7["ERROR: PATH cannot be read, the error itself is not shown"]
     S6 -->|"yes"| S8{"empty once one trailing newline is dropped?"}
     S8 -->|"yes"| S9["ERROR: PATH is empty"]
-    S8 -->|"no"| S10["OK: each name and each path with its value, and short: each of them whose value has fewer than 8 characters,<br/>isShort, a name in users of secrets left out, as it holds only a user name. Then shortFormSources"]
+    S8 -->|"no"| S10["OK: each name and each path with its value, from: for each name where its value came from (env, command, store or typed), and short: each of them whose value has fewer than 8 characters,<br/>isShort, a name in users of secrets left out, as it holds only a user name. Then shortFormSources"]
     S10 --> S11["kept in the slot of the target when it opens, given to open, probe and perform of that target only.<br/>held and the sources are cleared once every target is opened and every reviewer key looked up"]
 ```
 
@@ -10687,6 +10714,50 @@ flowchart TD
 
 The reviewer keys are looked up through the same sources, so the keys reach only the review service and the secrets only their own target.
 
+### The saved ssh password: openAskpass, loginMemory, sshTooOld and wayOutOf
+
+`openAskpass` is the helper of the saved ssh passwords of one project, for `start` and for `ksproxy doctor` (in the folders of its own run). It gives null when no chosen ssh target has `passwordEnv`: no `ssh -V`, no socket, no program file. Else it runs `sshTooOld` once, makes the server of `src/kinds/ssh/askpass.js` (one per project, its socket `ask-sock` in the socket folder and the program file in the session folder), and gives `{ askpass, close }`; `askpass` is `{ login, other, memory }`, which every `open` of the run gets as `ctx.askpass`: `login` makes the login of one ssh, `other` is the question in the owner's terminal for every question that is not the password question, and `memory` is `loginMemory`. `start` closes it in `cleanup`, also one that is still being made when the stop comes (cleanup waits for it), `doctor` in the `finally` of its project. The value of a secret is never in any of these: only the server's login holds it, and gives it to the helper of the ssh that logs in.
+
+```mermaid
+flowchart TD
+    A1["openAskpass of env, the session folder, the terminal and the selection"] --> A2{"a chosen ssh target has passwordEnv?"}
+    A2 -->|"no"| A3["gives null"]
+    A2 -->|"yes"| A4["sshTooOld of env, once"]
+    A4 --> A5["askpassServer of env and the session folder"]
+    A5 --> A6["gives askpass: login of the server, other: terminalQuestion of the terminal, memory: loginMemory with tooOld,<br/>and close of the server"]
+    S1["sshTooOld of env"] --> S2["run ssh -V, at most 5 s, the text of stderr and stdout"]
+    S2 --> S3{"OpenSSH_MAJOR.MINOR in it?"}
+    S3 -->|"no: no program, no text, another ssh"| S4["false: counts as new enough"]
+    S3 -->|"yes"| S5["true when it is below 8.4"]
+```
+
+`loginMemory` keeps, for one run of a project, which servers a saved password must not be sent to again. A server is the name of the secret, the host, and the `User` and `Port` of `options`, in any letter case of the key. `problem` of a target gives the text of its SKIPPED line or null: a target without `passwordEnv` never has one; with an ssh older than 8.4 it is `passwordEnv needs OpenSSH 8.4 or later on this machine`; after a login to that server that failed after it got the value it is `not tried: an earlier login of TARGET failed after it got NAME`, the name of the first target whose login failed, never its host. `openTarget` asks it for an ssh target only: the other kinds that have a `passwordEnv` are never skipped by it. `worked` and `failed` are told by the `open` of the ssh kind; a server that worked is never marked by `failed`, since the value is right for it. A reconnect does not use `problem` (`openTarget`).
+
+```mermaid
+flowchart TD
+    M1["problem of a target"] --> M2{"passwordEnv?"}
+    M2 -->|"no"| M3["null"]
+    M2 -->|"yes"| M4{"tooOld?"}
+    M4 -->|"yes"| M5["passwordEnv needs OpenSSH 8.4 or later on this machine"]
+    M4 -->|"no"| M6{"its server in failed?"}
+    M6 -->|"yes"| M7["not tried: an earlier login of TARGET failed after it got NAME, the name of the first target that failed, never the host"]
+    M6 -->|"no"| M3
+    M8["failed of a target"] --> M9{"its server in worked?"}
+    M9 -->|"yes"| M10["nothing"]
+    M9 -->|"no"| M11["its server is put in failed"]
+    M12["worked of a target"] --> M13["its server is put in worked"]
+```
+
+`wayOutOf` is the line that `openTarget` says before the SKIPPED line of an open that gave a secret to the server and failed: for a value that came from a variable `NAME came from the variable NAME: change it and start again`, from the command of the inventory `NAME came from its command in "secrets": change what the command gives and start again`, else (the store, a typed value) `to replace NAME, run: ksproxy secrets set NAME`. Never a value.
+
+```mermaid
+flowchart TD
+    W1["wayOutOf of the name and where the value came from"] --> W2{"from?"}
+    W2 -->|"env"| W3["NAME came from the variable NAME: change it and start again"]
+    W2 -->|"command"| W4["NAME came from its command in secrets: change what the command gives and start again"]
+    W2 -->|"store, typed or not told"| W5["to replace NAME, run: ksproxy secrets set NAME"]
+```
+
 ### The sources of a secret in start
 
 This diagram shows where a secret of a selected target or of its reviewer comes from, and when a typed value is remembered. The four sources and the cache of one project are drawn in the section of `src/secret-sources.js`.
@@ -10701,9 +10772,10 @@ flowchart TD
     A4 --> A6["sources: secretSources of held, the secrets of the inventory, bare for a command, the store, the terminal,<br/>ask true, label host.terminalLabel, such as the prefix of the project, a stop signal, say on stderr"]
     A5 --> A6
     A6 --> L1["login, the ctx.login of every open: the store, the terminal, label host.terminalLabel or empty, the project of the run, browser true,<br/>and openBrowser of an address: host.openBrowser of a test, else openBrowser of src/kinds/mcp/browser-login.js, with env bare"]
-    L1 --> B1["each target, in order: openTarget with lookup of a name about the target name, diagram 2b, continued"]
+    L1 --> L2["askpassRun: openAskpass of the run, only when a chosen ssh target has passwordEnv, before the first open, in the try of the run, see below.<br/>Its askpass goes into the context of every open as askpass, and cleanup closes it"]
+    L2 --> B1["each target, in order: openTarget with lookup of a name about the target name, diagram 2b, continued"]
     B1 --> B2{"opened, with UP or a WARN, and the kind has secrets?"}
-    B2 -->|"yes"| B3["await remember of the env names of its secrets: a typed one is written to the store once,<br/>then remembered NAME, or NAME was not remembered: REASON, on stderr, never in the audit log"]
+    B2 -->|"yes"| B3["await remember of the env names of its secrets but those in unusedSecrets of the result: a typed one is written to the store once,<br/>then remembered NAME, or NAME was not remembered: REASON, on stderr, never in the audit log"]
     B2 -->|"no"| B4["nothing is remembered: the target did not open, so its value is asked again at the next start"]
     B3 --> C1["each reviewer key, diagram 2d.1: lookup about the reviewer NAME, then remember at once.<br/>A stop by the end of the lookup or the remember ends the loop, with no review is off line"]
     B4 --> C1
@@ -10825,8 +10897,8 @@ flowchart TD
     O5m --> O5a{"a route, a kind without tunnelRuns, and tunnelChecksCertificate of the kind does not give true for the target?"}
     O5a -->|"yes"| O5b["lifecycle: target_warn NO_CERTIFICATE_WHY, one line,<br/>then the text moved of the tunnel parts when it has one, movedWarning"]
     O5a -->|"no"| O6
-    O5b --> O6{"portProblem gives a text?"}
-    O6 -->|"yes"| O7["lifecycle: target_skipped with it, gives skipped and the text"]
+    O5b --> O6{"portProblem gives a text, or, for an ssh target only and at a start, not a reconnect, the memory of the logins with a saved password, context.askpass.memory.problem, does: ssh older than 8.4, or an earlier login of another target to that server that failed after it got its value? No other kind with a passwordEnv is ever skipped by it"}
+    O6 -->|"yes"| O7["lifecycle: target_skipped with it, gives skipped and the text, before any secret is looked up"]
     O6 -->|"no"| O8s{"readSecrets with lookup, awaited: the signal of the context fired by its end?"}
     O8s -->|"yes"| O8t["gives late: the target is not opened, and no line shows what the lookup gave"]
     O8s -->|"no"| O8{"readSecrets gave an error?"}
@@ -10855,14 +10927,14 @@ flowchart TD
     O10a --> O11{"the result?"}
     O10a -->|"it throws"| O10b["the tunnel closed, then the error thrown again"]
     O11 -->|"late: the caller closed a target opened during a stop"| O12["the tunnel closed, gives late"]
-    O11 -->|"not ok"| O13["the tunnel closed, lifecycle: target_skipped with its error, gives skipped and the error"]
+    O11 -->|"not ok"| O13["the tunnel closed, say of the context with wayOutOf of the secret that open names as gaveSecret and where its value came from, when it names one,<br/>lifecycle: target_skipped with its error, gives skipped and the error"]
     O11 -->|"ok"| O14["the opened entry: kind key, target and the extras of open,<br/>with the tunnel by withTunnel, to onOpened with the secrets"]
     O14 --> O15{"a warn from open?"}
     O15 -->|"no"| O16["lifecycle: target_up with upFields: the description when the target has one,<br/>and the count of countOf with countEntries of the entry"]
     O15 -->|"yes"| O17["lifecycle: target_warn with it"]
-    O16 --> O18["lifecycle: a target_warn for each note, for each name in short with SHORT_SECRET_WHY, for each name in shortForms with SHORT_FORM_WHY"]
+    O16 --> O18["lifecycle: a target_warn for each note, and for a brokered kind only: for each name in short with SHORT_SECRET_WHY, for each name in shortForms with SHORT_FORM_WHY"]
     O17 --> O18
-    O18 --> O19["gives the opened entry, its secrets, warn: the text of the WARN line that replaced UP, else null,<br/>and short: the texts of the WARN lines of the short secrets, in the order written, names and never a value"]
+    O18 --> O19["gives the opened entry, its secrets, warn: the text of the WARN line that replaced UP, else null,<br/>short: the texts of the WARN lines of the short secrets, in the order written, names and never a value, and unusedSecrets: the names that open says it never used, none by default"]
 ```
 
 ### upFields

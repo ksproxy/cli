@@ -148,7 +148,10 @@ test('the contract check holds a brokered kind to perform, and every other kind 
   }
   assert.throws(() => plain({ tunnelListener: true }), /tunnelListener is only for a brokered kind/);
   assert.throws(() => plain({ tunnelRuns: true }), /tunnelRuns is only for a brokered kind/);
-  assert.ok(KINDS.slice(0, 3).every((kind) => kind.brokered === undefined && kind.secrets === undefined));
+  // ssh is not brokered and has secrets since passwordEnv: the saved password of its login. The other two have none.
+  assert.ok(KINDS.slice(0, 3).every((kind) => kind.brokered === undefined));
+  assert.ok(KINDS.slice(1, 3).every((kind) => kind.secrets === undefined));
+  assert.deepEqual(ssh.secrets({}), { env: [], files: [] });
 });
 
 test('the opening line, the DOWN and UP texts and the session fields are today\'s, in today\'s order', () => {
