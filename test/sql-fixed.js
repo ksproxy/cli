@@ -93,6 +93,7 @@ export const MY_FIXED = [
   ['set transaction read write', 'server setting'],
   ['set transaction_read_only = 0', 'server setting'],
   ['set @@session.tx_read_only = 0', 'server setting'],
+  ['set @role = 1, @@global.max_statement_time = 0', 'server setting'], ['set @@role = 1', 'server setting'], ['set @x = 1, role r', 'server setting'],
   ...['user', 'role', 'function', 'procedure', 'event', 'trigger', 'server', 'tablespace', 'logfile', 'instance', 'resource']
     .flatMap((object) => ['create', 'alter', 'drop'].map((verb) => [`${verb} ${object} x`, 'server object'])),
   ['create definer = root@localhost procedure p() select 1', 'server object'],

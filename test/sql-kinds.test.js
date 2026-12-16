@@ -166,6 +166,8 @@ test('what the fixed refusals leave to the rules', () => {
     'create table t (user int)', 'create view v as select user from t', 'alter table t add column c int', 'do 1', "select 'into outfile'",
     'select x into @y from t', 'select load_file from t', 'rename table a to b', 'replace into t values (1)', 'select * from data',
     'select * from backup', 'select restore, admin, plan, query from t', 'trace select * from t', 'vexplain plan select 1',
+    // A user variable is no setting of the server, whatever its name.
+    'set @role = 1', 'set @config = 1', 'SET @ROLE := 1', 'set @`role` = 1', 'set @x = @password', 'set @global = 1, @transaction = 2',
   ];
   for (const text of myOk) assert.equal(mysqlRefusal(readStatement(text, 'mysql')), null, text);
 });
