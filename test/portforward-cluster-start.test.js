@@ -286,3 +286,28 @@ test('--portforward of a port through a cluster that is not picked: SKIPPED with
   assert.doesNotMatch(run.proc.stderr.text, / kube +k8s-dev +OPENING/);
   assert.deepEqual(leftovers(w), []);
 });
+
+test('session.json follows the state of a port of the owner: down when its cluster goes, up again after a reconnect of the cluster', async () => {
+  const w = await world();
+  const [port] = await freePorts(1);
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  raw.portforward.push({ name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: port });
+  fs.writeFileSync(file, JSON.stringify(raw));
+  const forwards = () => JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8')).forwards;
+  const run = launch(w, { kube: ['k8s-dev'], portforward: ['cache-ui'] });
+  await ready(run);
+  try {
+    assert.deepEqual(forwards(), [{ name: 'cache-ui', state: 'up' }]);
+    process.kill(forwardPid(w), 'SIGKILL');
+    await waitFor(() => /fwd +cache-ui +DOWN +its cluster k8s-dev is down: run ksproxy reconnect k8s-dev$/m.test(run.proc.stderr.text), 10000, 'the DOWN line');
+    assert.deepEqual(forwards(), [{ name: 'cache-ui', state: 'down' }]);
+    const again = await reconnect(w, 'k8s-dev');
+    assert.equal(again.code, 0, again.err);
+    await waitFor(() => /fwd +cache-ui +UP +its route answers again$/m.test(run.proc.stderr.text), 10000, 'the port to come back');
+    assert.deepEqual(forwards(), [{ name: 'cache-ui', state: 'up' }]);
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+  assert.deepEqual(leftovers(w), []);
+});
