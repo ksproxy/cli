@@ -10827,8 +10827,8 @@ After the screen is closed it listens to nothing: the caller listens to the sign
 flowchart TD
     O1["open of the callbacks onKey, onResize, onSignal and onEnd, noop each when not given"] --> O2{"state new?"}
     O2 -->|"no, also after close"| O3["ERROR: the screen was opened before"]
-    O2 -->|"yes"| O4["state full, and reading set first: a listener of data makes the input flow. Listen to data, end and error<br/>of the input, resize and error of the output, SIGINT, SIGTERM, SIGHUP, exit and uncaughtExceptionMonitor"]
-    O4 --> O5["write ENTER_FULL: the alternate screen, the cursor hidden, wrapping off, bracketed paste on"]
+    O2 -->|"yes"| O4["state full, and reading set first: a listener of data makes the input flow. Listen to data, end and error<br/>of the input, resize and error of the output, SIGINT, SIGTERM, SIGHUP, SIGCONT, exit and uncaughtExceptionMonitor"]
+    O4 --> O5["write ENTER_FULL: the alternate screen and FULL_MODES, the cursor hidden, wrapping off, bracketed paste on"]
     O5 --> O6["raw mode on, the input resumed"]
     O6 --> O7{"a step threw?"}
     O7 -->|"yes"| O8["close, below: the terminal comes back and the input is paused. Then THROW that error"]
@@ -10850,6 +10850,24 @@ flowchart TD
     E2 -->|"SIGTERM or SIGHUP, the end of the input, an error of either stream"| E11["end: close, then onEnd of the signal, input ended, or the error"]
     E2 -->|"exit or uncaughtExceptionMonitor of the process"| E12["close, final: raw mode off and the input paused, also aside. No onEnd:<br/>the text of a crash comes after it, on the normal screen"]
     E2 -->|"a callback threw"| E13["end with its error, also when it had closed the screen: no error is lost"]
+    E2 -->|"SIGCONT of the process"| E14["onContinue, see SIGCONT below"]
+```
+
+### SIGCONT
+
+The process goes on after a stop, such as `kill -STOP` and then `fg` in the shell. Meanwhile the shell may have written over the screen, shown the cursor, turned bracketed paste off and left raw mode. The terminal of node keeps the raw mode it set last and does nothing when it is asked for that mode again, so raw mode goes off first and then on.
+
+```mermaid
+flowchart TD
+    C1["onContinue, at SIGCONT of the process"] --> C2{"where?"}
+    C2 -->|"the full screen"| C3["write FULL_MODES: the cursor hidden, wrapping off, bracketed paste on.<br/>Not the alternate screen: written twice, it saves the cursor again"]
+    C3 --> C4["raw mode off, then on, forget what was drawn, and paint every row of the latest lines at once"]
+    C2 -->|"aside, the wait for Enter on, no question holds the input"| C5["raw mode off, then readWait: bracketed paste on, raw mode on, the input read"]
+    C2 -->|"aside otherwise: an aside that runs, or a question that holds the input"| C6["nothing: the input is a question's or nobody's"]
+    C4 --> C7{"a step threw?"}
+    C5 --> C7
+    C7 -->|"yes"| C8["end with that error: close, then onEnd"]
+    C7 -->|"no"| C9["OK: the screen goes on as before"]
 ```
 
 ### draw and fitRow
