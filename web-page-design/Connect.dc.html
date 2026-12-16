@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ksproxy agents</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0A5AA8}a:hover{color:#063B70}
+button,select,input{font:inherit}
+:focus-visible{outline:3px solid #0A5AA8;outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.up,.down,.off{display:inline-block;flex:none;box-sizing:border-box;width:10px;height:10px;border-radius:50%}
+.up{background:#17692F}.down{border:3px solid #B3261E}.off{border:1px solid #4C606A}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important;scroll-behavior:auto !important}}
+.choice{display:flex;align-items:center;gap:12px;min-width:0}
+.seg{display:flex;flex-wrap:wrap;gap:1px;min-width:0;background:#8FA3AC;border:1px solid #8FA3AC}
+.pick{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border:0;cursor:pointer}
+.pick[aria-pressed="false"]:hover,.quiet[aria-pressed="false"]:hover{background:#E3EAED !important}
+.pick:focus-visible{position:relative;z-index:1}
+.quiet{min-height:44px;padding:0 14px;border:1px solid #8FA3AC;cursor:pointer}
+.acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
+.seen{display:flex;align-items:center;justify-content:flex-end;gap:8px;width:136px;min-height:24px;box-sizing:border-box}
+@media (max-width:700px){.choice{flex-direction:column;align-items:stretch;gap:6px;width:100%}.acts{justify-content:flex-start;margin-left:0}.seen{order:3;justify-content:flex-start}}
+</style>
+</helmet>
+<div data-page="Connect" style="background: #EDF1F2; color: #10222B; font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; min-height: 640px">
+<header style="background: #10222B; color: #EDF1F2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding: 0 32px">
+<span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 18px; font-weight: 700; padding: 14px 0">ksproxy</span>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 280px">
+<a href="Main.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Overview</a>
+<a href="Connections.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Targets</a>
+<a href="Log.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Logs</a>
+<a href="Secrets.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Secrets</a>
+<a href="Connect.dc.html" aria-current="page" style="color: #10222B; background: #EDF1F2; text-decoration: none; padding: 14px 16px; font-weight: 600">Agents</a>
+</nav>
+</header>
+<main style="max-width: 1376px; margin: 0 auto; padding: 24px 32px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+<h1 style="margin: 0; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em">Agents</h1>
+<section aria-label="Text to copy" style="background: #FDFEFE; border: 1px solid #10222B">
+<div style="display: flex; flex-wrap: wrap; gap: 16px 36px; padding: 16px 20px">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<div role="group" aria-label="{{g.title}}" class="choice">
+<span style="font-size: 14px; color: #3F535D">{{g.title}}</span>
+<div class="seg"><sc-for list="{{g.items}}" as="o" hint-placeholder-count="4"><button type="button" class="pick" aria-pressed="{{o.on}}" title="{{o.tip}}" onClick="{{o.pick}}" style="{{o.style}}"><span aria-hidden="true" style="{{o.dot}}"></span>{{o.name}}</button></sc-for></div>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; align-items: stretch; margin: 0 20px; background: #10222B; color: #EDF1F2"><pre style="flex: 1; min-width: 0; margin: 0; padding: 16px 20px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere">{{p.text}}</pre><button type="button" aria-label="Copy" title="Copy" onClick="{{p.copy}}" style="flex: none; display: flex; align-items: flex-start; justify-content: center; width: 52px; min-height: 56px; padding: 18px 0 0; border: 0; border-left: 1px solid #3F535D; background: #10222B; color: #EDF1F2; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" style="flex: none"><path d="{{p.icon}}"></path></svg></button></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 10px 20px; font-size: 14px">
+<sc-for list="{{p.facts}}" as="f" hint-placeholder-count="2"><span style="display: flex; gap: 10px"><span style="color: #4C606A">{{f.k}}</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; line-height: 21px; overflow-wrap: anywhere">{{f.v}}</span></span></sc-for>
+<sc-if value="{{p.tagA}}" hint-placeholder-val="{{ false }}"><span style="display: flex; flex-wrap: wrap; gap: 8px; color: #5C2500; font-weight: 600"><span title="{{p.tipA}}" style="padding: 3px 10px; background: #FFF1E3; border: 1px solid #E9B98A">{{p.tagA}}</span><sc-if value="{{p.tagB}}" hint-placeholder-val="{{ false }}"><span title="{{p.tipB}}" style="padding: 3px 10px; background: #FFF1E3; border: 1px solid #E9B98A">{{p.tagB}}</span></sc-if></span></sc-if>
+<div class="acts">
+<span role="status" class="seen" style="{{c.style}}"><span aria-hidden="true" style="{{c.dot}}"></span>{{c.text}}</span>
+<button type="button" class="quiet" aria-pressed="{{c.waitOn}}" title="Waits for list_targets" onClick="{{c.toggle}}" style="{{c.look}}">Check</button>
+<sc-if value="{{p.here}}" hint-placeholder-val="{{ true }}"><button type="button" class="quiet" aria-pressed="{{p.fullOn}}" onClick="{{p.toggleFull}}" style="{{p.fullLook}}">Full paths</button></sc-if>
+</div>
+</div>
+</section>
+<section aria-labelledby="now" style="background: #FDFEFE; border: 1px solid #CFD9DD">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; padding: 14px 20px; border-bottom: 1px solid #CFD9DD"><h2 id="now" style="margin: 0; font-size: 18px; font-weight: 650">Network</h2><code style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: #3F535D">192.0.2.20:7443</code></div>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 820px; table-layout: fixed; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; font-variant-numeric: tabular-nums">
+<thead><tr style="font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif; font-size: 14px">
+<th scope="col" style="width: 17%; height: 40px; text-align: left; font-weight: 600; color: #3F535D; padding: 0 8px 0 20px; border-bottom: 1px solid #E1E8EB">Address</th>
+<th scope="col" style="width: 21%; text-align: left; font-weight: 600; color: #3F535D; padding: 0 8px; border-bottom: 1px solid #E1E8EB">Program</th>
+<th scope="col" style="width: 18%; text-align: left; font-weight: 600; color: #3F535D; padding: 0 8px; border-bottom: 1px solid #E1E8EB">State</th>
+<th scope="col" style="width: 14%; text-align: left; font-weight: 600; color: #3F535D; padding: 0 8px; border-bottom: 1px solid #E1E8EB">Last call</th>
+<th scope="col" style="width: 8%; text-align: right; font-weight: 600; color: #3F535D; padding: 0 8px; border-bottom: 1px solid #E1E8EB">Calls</th>
+<th scope="col" style="width: 12%; text-align: left; font-weight: 600; color: #3F535D; padding: 0 8px 0 24px; border-bottom: 1px solid #E1E8EB">Projects</th>
+<th scope="col" style="width: 10%; text-align: right; font-weight: 600; color: #3F535D; padding: 0 20px 0 8px; border-bottom: 1px solid #E1E8EB">Denied</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{clients}}" as="a" hint-placeholder-count="3">
+<tr>
+<th scope="row" style="height: 44px; text-align: left; font-weight: 400; padding: 0 8px 0 20px; border-bottom: 1px solid #E1E8EB">{{a.from}}</th>
+<td style="padding: 0 8px; border-bottom: 1px solid #E1E8EB">{{a.client}}</td>
+<td title="{{a.stateTip}}" style="padding: 0 8px; border-bottom: 1px solid #E1E8EB"><span style="{{a.stateStyle}}"><span aria-hidden="true" style="{{a.dot}}"></span>{{a.state}}</span></td>
+<td style="padding: 0 8px; border-bottom: 1px solid #E1E8EB">{{a.last}}</td>
+<td style="text-align: right; padding: 0 8px; border-bottom: 1px solid #E1E8EB">{{a.calls}}</td>
+<td style="padding: 0 8px 0 24px; border-bottom: 1px solid #E1E8EB">{{a.projects}}</td>
+<td style="text-align: right; padding: 0 20px 0 8px; border-bottom: 1px solid #E1E8EB"><span style="{{a.deniedStyle}}">{{a.denied}}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":640}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { prog: 'claude', place: 'here', scope: 'all', full: false, copied: false, check: '' };
+    this.address = '192.0.2.20:7443';
+  }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  // The text for one choice: { text, file, folder }, and for a project that gives nothing { off }.
+  local(s) {
+    const all = s.scope === 'all';
+    const args = ['mcp'].concat(all ? ['--all-projects'] : s.scope === 'default' ? [] : ['--project', s.scope]);
+    const words = (s.full ? ['/usr/local/bin/node', '--disable-sigusr1', '/usr/local/lib/node_modules/@ksproxy/cli/bin/ksproxy.js'] : ['ksproxy']).concat(args);
+    const json = '{\n  "mcpServers": {\n    "ksproxy": {\n      "command": ' + JSON.stringify(words[0]) + ',\n      "args": [' + words.slice(1).map((w) => JSON.stringify(w)).join(', ') + ']\n    }\n  }\n}';
+    if (s.prog === 'claude') return { text: 'claude mcp add ' + (all ? '-s user ' : '') + 'ksproxy -- ' + words.join(' '), file: '~/.claude.json', folder: all ? 'any' : 'of the agent' };
+    if (s.prog === 'codex') return { text: 'codex mcp add ksproxy -- ' + words.join(' '), file: '~/.codex/config.toml', folder: 'any' };
+    if (s.prog === 'cursor') return { text: json, file: all ? '~/.cursor/mcp.json' : '.cursor/mcp.json', folder: all ? 'any' : 'of the agent' };
+    return { text: json, file: '', folder: '' };
+  }
+  remote(s, scope) {
+    if (scope !== 'billing') return { text: 'ksproxy start --project billing,' + scope + ' --all --web --listen ' + this.address, file: '', folder: '', off: true };
+    const name = 'ksproxy-billing';
+    const url = 'http://' + this.address + '/p/billing/mcp';
+    const json = '{\n  "mcpServers": {\n    "' + name + '": {\n      "url": "' + url + '",\n      "headers": { "Authorization": "Bearer YOUR_TOKEN" }\n    }\n  }\n}';
+    if (s.prog === 'claude') return { text: 'claude mcp add --transport http ' + name + ' ' + url + ' --header "Authorization: Bearer YOUR_TOKEN"', file: '~/.claude.json', folder: 'of the agent' };
+    if (s.prog === 'codex') return { text: '[mcp_servers.' + name + ']\nurl = "' + url + '"\nbearer_token_env_var = "KSP_TOKEN"', file: '~/.codex/config.toml', folder: 'any' };
+    return { text: json, file: s.prog === 'cursor' ? '~/.cursor/mcp.json' : '', folder: s.prog === 'cursor' ? 'any' : '' };
+  }
+  // The sign of a copy button: two sheets, and a tick once it is copied.
+  sheets(done) { return done ? 'M4 10.5 L8 14.5 L16 5.5' : 'M7 7 H16.5 V16.5 H7 Z M13 7 V3.5 H3.5 V13 H7'; }
+  renderVals() {
+    const s = this.state;
+    const here = s.place === 'here';
+    const scope = !here && s.scope === 'all' ? 'billing' : s.scope;
+    const t = here ? this.local(s) : this.remote(s, scope);
+    const set = (x) => { clearTimeout(this.timer); this.setState(Object.assign({ copied: false, check: '' }, x)); };
+    const mono = "; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px";
+    const round = 'flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; ';
+    const look = (on) => on ? 'background: #10222B; color: #EDF1F2' : 'background: #FFFFFF; color: #10222B';
+    const option = (key, now) => (o) => {
+      const on = now === o[0];
+      const live = o[2] === 'running' ? round + 'background: ' + (on ? '#7FD494' : '#17692F') : o[2] === 'stopped' ? round + 'border: 2px solid ' + (on ? '#B9C9CF' : '#4C606A') : 'display: none';
+      return { name: o[1], tip: o[2] || o[1], on: on ? 'true' : 'false', dot: live, pick: () => set({ [key]: o[0] }),
+        style: look(on) + (o[2] ? mono : '') };
+    };
+    const projects = [['billing', 'billing', 'running'], ['default', 'default', 'running'], ['shop', 'shop', 'stopped']];
+    const tags = here ? (s.scope === 'shop' ? [['shop stopped', 'ksproxy start --project shop']] : [])
+      : t.off ? [[scope + ' not listening', 'ksproxy start --listen']] : [['Not encrypted', '--tls-cert and --tls-key'], ['Token needed', 'ksproxy start shows it once']];
+    const tag = (i, k) => tags[i] ? tags[i][k] : '';
+    const gives = !t.off && !(here && s.scope === 'shop');
+    return {
+      groups: [
+        { title: 'Program', items: [['claude', 'Claude Code'], ['codex', 'Codex'], ['cursor', 'Cursor'], ['json', 'JSON']].map(option('prog', s.prog)) },
+        { title: 'Machine', items: [['here', 'This'], ['net', 'Other']].map(option('place', s.place)) },
+        { title: 'Projects', items: (here ? [['all', 'All']] : []).concat(projects).map(option('scope', scope)) }
+      ],
+      p: {
+        text: t.text, here, tagA: tag(0, 0), tipA: tag(0, 1), tagB: tag(1, 0), tipB: tag(1, 1),
+        copy: () => { try { navigator.clipboard.writeText(t.text); } catch (e) {} this.setState({ copied: true }); }, icon: this.sheets(s.copied),
+        facts: [['File', t.file], ['Folder', t.folder]].filter((f) => f[1]).map((f) => ({ k: f[0], v: f[1] })),
+        fullOn: s.full ? 'true' : 'false', toggleFull: () => this.setState({ full: !s.full, copied: false }), fullLook: look(s.full)
+      },
+      c: {
+        text: s.check === 'wait' ? 'list_targets' : s.check === 'seen' ? 'LIST 14:02:17' : '',
+        dot: s.check === '' ? 'display: none' : round + (s.check === 'seen' ? 'background: #17692F' : 'border: 2px solid #4C606A'),
+        style: "font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: " + (s.check === 'seen' ? '#17692F' : '#3F535D'),
+        waitOn: s.check === 'wait' ? 'true' : 'false', look: look(s.check === 'wait'),
+        toggle: () => {
+          clearTimeout(this.timer);
+          if (s.check !== 'wait' && gives) this.timer = setTimeout(() => this.setState({ check: 'seen' }), 6000);
+          this.setState({ check: s.check === 'wait' ? '' : 'wait' });
+        }
+      },
+      clients: [['192.0.2.31', 'claude-code 2.1', 'connected', '', '14:01:50', 35, 'billing', 2], ['192.0.2.44', 'example-agent 0.4', 'not connected', '', 'never', 0, '', 0], ['192.0.2.50', 'unknown', 'wrong token', '3 wrong tokens', 'never', 0, '', 0]].map((a) => {
+        const color = { connected: '#17692F', 'wrong token': '#B3261E' }[a[2]] || '#4C606A';
+        return { from: a[0], client: a[1], state: a[2], stateTip: a[3] || a[2], stateStyle: 'display: flex; align-items: center; gap: 8px; color: ' + color,
+          dot: round + (a[2] === 'connected' ? 'background: ' + color : 'border: ' + (a[3] ? '3px' : '1px') + ' solid ' + color),
+          last: a[4], calls: a[5], projects: a[6], denied: a[7], deniedStyle: a[7] ? 'color: #B3261E' : 'color: #4C606A' };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

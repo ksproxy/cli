@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ksproxy logs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0A5AA8}a:hover{color:#063B70}
+button,select,input{font:inherit}
+select{width:128px;text-overflow:ellipsis}
+@media (max-width:700px){select{width:104px}}
+:focus-visible{outline:3px solid #0A5AA8;outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.up,.down,.off{display:inline-block;flex:none;box-sizing:border-box;width:10px;height:10px;border-radius:50%}
+.up{background:#17692F}.down{border:3px solid #B3261E}.off{border:1px solid #4C606A}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important;scroll-behavior:auto !important}}
+.box{position:relative;isolation:isolate;overflow:auto;scrollbar-gutter:stable;scroll-padding-top:44px;overscroll-behavior:contain}
+.log{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:13px;font-variant-numeric:tabular-nums;color:#10222B}
+.log th{position:sticky;top:0;z-index:2;box-sizing:border-box;height:40px;padding:0 8px;text-align:left;background:#FDFEFE;font-family:ui-sans-serif,system-ui,'Segoe UI',sans-serif;font-size:14px;font-weight:600;color:#3F535D;border-bottom:1px solid #E1E8EB}
+.log td{box-sizing:border-box;height:44px;padding:0 8px;border-bottom:1px solid #E1E8EB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log th:first-child,.log td:first-child{padding-left:20px}
+.log .num{text-align:right}
+.log th:last-child{padding-left:20px}
+.log tbody tr:hover{background:#F3F7F8}
+.log .go{position:relative;padding:0;overflow:visible}
+.ln{display:block;box-sizing:border-box;width:100%;height:43px;margin:0;padding:0 20px;border:0;background:transparent;color:#10222B;font:inherit;line-height:43px;text-align:left;text-decoration:none;white-space:pre;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ln:hover{color:#10222B}
+.ln:focus-visible{outline-offset:-3px}
+.ln::after{content:"";position:absolute;top:0;bottom:0;left:-504px;right:0}
+.min:hover{background:#E1E8EB}
+.flag:hover{text-decoration:underline}
+</style>
+</helmet>
+<div data-page="Log" style="background: #EDF1F2; color: #10222B; font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; min-height: 1340px">
+<header style="background: #10222B; color: #EDF1F2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding: 0 32px">
+<span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 18px; font-weight: 700; padding: 14px 0">ksproxy</span>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 280px">
+<a href="Main.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Overview</a>
+<a href="Connections.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Targets</a>
+<a href="Log.dc.html" aria-current="page" style="color: #10222B; background: #EDF1F2; text-decoration: none; padding: 14px 16px; font-weight: 600">Logs</a>
+<a href="Secrets.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Secrets</a>
+<a href="Connect.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Agents</a>
+</nav>
+</header>
+<main style="max-width: 1376px; margin: 0 auto; padding: 24px 32px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px"><h1 style="margin: 0; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em">Logs</h1><span style="min-width: 76px; color: #3F535D; font-variant-numeric: tabular-nums">{{calls}}</span><span style="min-width: 76px; color: #B3261E; font-variant-numeric: tabular-nums">{{denied}}</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 28px; align-items: stretch">
+<section aria-label="Logs" style="flex: 999 1 640px; min-width: 0; background: #FDFEFE; border: 1px solid #CFD9DD">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #CFD9DD">
+<label title="Search" style="display: flex; align-items: center; gap: 8px; flex: 1 1 130px; box-sizing: border-box; min-height: 46px; padding: 0 12px; border: 1px solid #8FA3AC; background: #FFFFFF; color: #3F535D">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="flex: none"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="M12.8 12.8 L17.5 17.5"></path></svg>
+<input type="search" id="logs-search" aria-label="Search" value="{{find}}" onChange="{{setFind}}" style="flex: 1; min-width: 0; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; color: #10222B">
+</label>
+<div role="group" aria-label="Filters" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; box-sizing: border-box; min-height: 46px; padding: 0 0 0 12px; border: 1px solid #8FA3AC; background: #FFFFFF; color: #3F535D">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" style="flex: none"><path d="M2.5 4 H17.5 L12 10.5 V16.5 L8 14.5 V10.5 Z"></path></svg>
+<label><span class="vh">Project</span><select value="{{project}}" onChange="{{setProject}}" style="height: 44px; border: 0; background: transparent; color: #10222B">
+<option value="all">Project</option>
+<option value="billing">billing</option>
+<option value="default">default</option>
+</select></label>
+<label><span class="vh">Name</span><select value="{{name}}" onChange="{{setName}}" style="height: 44px; border: 0; background: transparent; color: #10222B">
+<option value="all">Name</option>
+<option value="billing/billing-db">billing/billing-db</option>
+<option value="billing/cache">billing/cache</option>
+<option value="billing/invoices-api">billing/invoices-api</option>
+<option value="default/k8s-dev">default/k8s-dev</option>
+<option value="default/crm-db">default/crm-db</option>
+<option value="default/web1">default/web1</option>
+<option value="default/web2">default/web2</option>
+</select></label>
+<label><span class="vh">Status</span><select value="{{status}}" onChange="{{setStatus}}" style="height: 44px; border: 0; background: transparent; color: #10222B">
+<option value="all">Status</option>
+<option value="ok">ok</option>
+<option value="exit">exit</option>
+<option value="TIMEOUT">TIMEOUT</option>
+<option value="ERROR">ERROR</option>
+<option value="DENIED">DENIED</option>
+<option value="UP">UP</option>
+<option value="DOWN">DOWN</option>
+</select></label>
+<button type="button" aria-label="Clear" title="Clear" onClick="{{clearAll}}" style="{{clearStyle}}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5 L15 15 M15 5 L5 15"></path></svg></button>
+</div>
+<button type="button" aria-label="{{pauseSay}}" title="{{pauseSay}}" aria-pressed="{{pausedOn}}" onClick="{{togglePause}}" style="position: relative; display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 92px; min-height: 46px; padding: 0; border: 1px solid #10222B; background: {{pauseBg}}; color: {{pauseFg}}; font-variant-numeric: tabular-nums; cursor: pointer">
+<sc-if value="{{running}}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" style="flex: none"><path d="M7 4.5 V15.5 M13 4.5 V15.5"></path></svg></sc-if>
+<sc-if value="{{paused}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" style="flex: none"><path d="M6.5 4 L15.5 10 L6.5 16 Z"></path></svg></sc-if>
+<span style="position: absolute; right: 6px; width: 26px; text-align: right; font-size: 13px">{{waiting}}</span>
+</button>
+</div>
+<div class="box" id="logs-box" onMouseEnter="{{watch}}" onScroll="{{watch}}" style="height: 656px">
+<table class="log" style="min-width: 760px">
+<thead><tr>
+<th scope="col" style="width: 96px">Time</th>
+<th scope="col" style="width: 56px">Kind</th>
+<th scope="col" style="width: 180px">Name</th>
+<th scope="col" style="width: 84px">Status</th>
+<th scope="col" class="num" style="width: 84px">Duration</th>
+<th scope="col">Command</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="14">
+<tr key="{{r.id}}" style="{{r.row}}">
+<td style="{{r.mark}}">{{r.time}}</td>
+<td>{{r.kind}}</td>
+<td>{{r.name}}</td>
+<td style="{{r.tone}}">{{r.status}}</td>
+<td class="num">{{r.duration}}</td>
+<td class="go"><button type="button" class="ln" aria-pressed="{{r.on}}" aria-label="{{r.say}}" title="{{r.tip}}" onClick="{{r.open}}">{{r.command}}</button></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+<sc-if value="{{none}}" hint-placeholder-val="{{ false }}"><p style="position: absolute; top: 40px; left: 20px; margin: 0; line-height: 44px; font-size: 14px; color: #3F535D">No logs</p></sc-if>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; box-sizing: border-box; padding: 5px 20px; border-top: 1px solid #CFD9DD; font-size: 14px; color: #3F535D">
+<button type="button" onClick="{{showMore}}" style="{{moreStyle}}">Older</button>
+<span style="min-width: 88px; text-align: right; font-variant-numeric: tabular-nums">{{countText}}</span>
+</div>
+</section>
+<section id="one" aria-label="Log line" aria-live="polite" style="flex: 1 1 400px; align-self: flex-start; min-width: 0; box-sizing: border-box; background: #FDFEFE; border: 1px solid #10222B">
+<div style="display: flex; align-items: baseline; gap: 14px; padding: 18px 20px 4px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-variant-numeric: tabular-nums"><strong style="{{one.tone}}">{{one.status}}</strong><span style="font-size: 18px">{{one.duration}}</span><span style="flex: 1; text-align: right; font-size: 14px; color: #3F535D">{{one.time}}</span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 20px 6px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px"><span style="color: #4C606A">{{one.kind}}</span><a href="Connections.dc.html" style="display: inline-flex; align-items: center; min-height: 44px">{{one.name}}</a></div>
+<div style="display: flex; align-items: stretch; background: #10222B; color: #EDF1F2"><code style="flex: 1; min-width: 0; padding: 16px 20px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere">{{one.text}}</code><button type="button" aria-label="Copy" title="Copy" onClick="{{copyText}}" style="flex: none; display: flex; align-items: center; justify-content: center; width: 52px; min-height: 54px; border: 0; border-left: 1px solid #3F535D; background: #10222B; color: #EDF1F2; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" style="flex: none"><path d="{{textIcon}}"></path></svg></button></div>
+<table class="t" style="width: 100%; font-size: 14px"><tbody>
+<sc-for list="{{fields}}" as="x" hint-placeholder-count="4"><tr><th scope="row" style="width: 27%; text-align: left; font-weight: 400; color: #4C606A; padding: 11px 8px 11px 20px; border-bottom: 1px solid #E1E8EB; vertical-align: top">{{x.k}}</th><td title="{{x.tip}}" style="width: 73%; padding: 11px 20px 11px 8px; border-bottom: 1px solid #E1E8EB; overflow-wrap: anywhere; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px">{{x.v}}</td></tr></sc-for>
+</tbody></table>
+<div style="padding: 12px 20px; border-top: 1px solid #E1E8EB"><button type="button" aria-label="Copy JSON" title="Copy JSON" onClick="{{copyJson}}" style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid #8FA3AC; background: #FFFFFF; color: #10222B; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" style="flex: none"><path d="{{jsonIcon}}"></path></svg>JSON</button></div>
+</section>
+</div>
+<section aria-labelledby="permin" style="background: #FDFEFE; border: 1px solid #CFD9DD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 20px; border-bottom: 1px solid #CFD9DD">
+<h2 id="permin" style="margin: 0; font-size: 18px; font-weight: 650">Calls per minute</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; color: #3F535D">
+<span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 12px; height: 14px; background: #0A5AA8"></span>allowed</span>
+<span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 12px; height: 8px; background: #B3261E"></span>denied</span>
+</div>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 640px; padding: 10px 20px 14px; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px 10px; font-size: 13px; color: #4C606A; font-variant-numeric: tabular-nums">
+<div aria-hidden="true" style="position: relative; height: 240px"><span style="position: absolute; right: 0; top: 36px; line-height: 20px">{{peak}}</span><span style="position: absolute; right: 0; top: 176px; line-height: 20px">0</span></div>
+<div style="position: relative; height: 240px">
+<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 46px; border-top: 1px solid #E1E8EB"></div>
+<div role="img" aria-label="{{chartText}}" style="position: absolute; left: 0; right: 0; top: 40px; bottom: 0; display: flex; gap: 2px">
+<sc-for list="{{minutes}}" as="m" hint-placeholder-count="60"><span class="min" title="{{m.tip}}" style="{{m.box}}"><span style="{{m.ok}}"></span><span style="{{m.no}}"></span></span></sc-for>
+</div>
+<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 186px; border-top: 1px solid #8FA3AC"></div>
+<sc-for list="{{flags}}" as="f" hint-placeholder-count="2"><span aria-hidden="true" style="{{f.line}}"></span><button type="button" class="flag" onClick="{{f.open}}" style="{{f.style}}">{{f.text}}</button></sc-for>
+</div>
+<span></span>
+<div aria-hidden="true" style="position: relative; height: 20px"><sc-for list="{{ticks}}" as="k" hint-placeholder-count="5"><span style="{{k.s}}">{{k.n}}</span></sc-for></div>
+</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1340}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const list = this.sample();
+    this.boxId = 'logs-box';
+    this.searchId = 'logs-search';
+    this.state = { now: 0, at: 0, beat: 0, paused: false, hold: false, list, find: '', project: 'all', name: 'all', status: 'all', count: 28, sel: list.find((e) => e.review).id, copied: '' };
+  }
+  // From here to flow() the same text stands in Main.dc.html and Log.dc.html: one sample day, one log table.
+  // The cells are those of logFields in src/audit.js of ksproxy.
+  sample() {
+    this.base = 14 * 3600 + 131;
+    this.targets = [
+      { p: 'billing', n: 'billing-db', k: 'pg', tool: 'postgres_query', key: 'query', n1: 24, from: -2500, to: -45,
+        ok: [['select count(*) from invoices', 'select count(\\*) from invoices', 34], ['select id, total from invoices limit 20', 'select id, total from invoices limit *', 412]] },
+      { p: 'billing', n: 'cache', k: 'rds', tool: 'redis_command', key: 'command', n1: 30, from: -2500, to: -12,
+        ok: [['get invoice:2041', 'get *', 186], ['ttl session:88', 'ttl *', 12]] },
+      { p: 'billing', n: 'invoices-api', k: 'http', tool: 'http_request', key: 'request', n1: 11, from: -2500, to: -60,
+        ok: [['GET /v1/invoices', 'GET /v1/invoices', 5230], ['GET /v1/health', 'GET /v1/health', 41]] },
+      { p: 'default', n: 'k8s-dev', k: 'kube', tool: 'kubectl', key: 'args', n1: 44, from: -3560, to: -30,
+        ok: [['get pods -n web', 'get pods -n web', 742], ['logs deploy/web -n web --tail 50', 'logs deploy/web -n web --tail *', 6104], ['describe pod web-5d9 -n web', 'describe pod * -n web', 3817]] },
+      { p: 'default', n: 'crm-db', k: 'my', tool: 'mysql_query', key: 'query', n1: 22, from: -3500, to: -80,
+        ok: [['select status, count(*) from leads group by status', 'select status, count(\\*) from leads group by status', 96]] },
+      { p: 'default', n: 'web1', k: 'ssh', tool: 'ssh_exec', key: 'command', n1: 18, from: -3500, to: -90,
+        ok: [['uptime', 'uptime', 71], ['df -h /', 'df -h *', 128]] },
+      { p: 'default', n: 'web2', k: 'ssh', tool: 'ssh_exec', key: 'command', n1: 4, from: -3300, to: -1400,
+        ok: [['uptime', 'uptime', 70]] }
+    ];
+    this.serial = 0;
+    let seed = 11;
+    this.rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const list = [];
+    const call = (i, t, which, more) => list.push(Object.assign(this.ran(i, t, which), more || {}));
+    this.targets.forEach((c, i) => { for (let j = 0; j < c.n1; j++) call(i, Math.round(c.to + (c.from - c.to) * Math.pow(this.rnd(), 1.5))); });
+    const no = (i, t, cmd, reason, short, more) => list.push(Object.assign(this.blank(i, t, cmd), { type: 'no', reason, short }, more || {}));
+    const not = (i) => 'not on the allowlist for this target. Allowed: ' + this.targets[i].ok.map((o) => o[1]).join('; ');
+    no(5, -8, 'systemctl restart nginx', not(5), 'not on allowlist');
+    no(0, -39, 'delete from invoices where id = 7', '"delete" can change data or the schema, and this target is read-only', 'read-only target', { net: true });
+    no(3, -179, 'get secret web-tls -n web', 'a secret resource is not allowed here: no rule of this target names it', 'secret resource');
+    no(2, -220, 'DELETE /v1/invoices/7', not(2), 'not on allowlist');
+    no(1, -591, 'flushall', 'FLUSHALL is not allowed here: it changes the whole server or all of its data, and no rule of this target names it', 'server-wide command');
+    no(0, -842, 'select * from salaries limit 5', 'blocked for this target by the rule block[0]: select \\* from salaries ...', 'blocked', { by: 'select \\* from salaries ...', net: true });
+    no(5, -1304, 'systemctl restart nginx', not(5), 'not on allowlist');
+    no(0, -1831, 'update invoices set paid = true', '"update" can change data or the schema, and this target is read-only', 'read-only target');
+    no(3, -3087, 'exec deploy/web -n web -- env', 'blocked for this target by the rule block[0]: exec ...', 'blocked', { by: 'exec ...' });
+    no(3, -8049, 'logs deploy/web -n web --since 48h', not(3), 'model only likely: logs can hold names of customers', { asked: true });
+    no(4, -9606, 'update leads set status = 1', '"update" can change data or the schema, and this target is read-only', 'read-only target');
+    call(3, 0, 0);
+    call(1, -5, 0);
+    call(0, -21, 0, { net: true });
+    call(4, -114, 0);
+    call(2, -16, 0, { cmd: 'GET /v1/invoices/9999', rule: 'GET /v1/invoices/*', http: 404, code: 1, out: 58, net: false });
+    call(5, -27, 1, { cmd: 'df -h /data', ms: 210, out: 0, err: 42, code: 1 });
+    call(5, -52, 0, { cmd: 'certbot certificates', rule: 'certbot certificates', ms: 90, out: 0, err: 39, code: 127 });
+    call(3, -22, 0, { cmd: 'rollout status deploy/web -n web', rule: 'rollout status * -n web', ends: 26, ms: 48200, out: 64 });
+    call(3, -43, 1, { cmd: 'logs deploy/web -n web --tail 5000', ms: 60000, out: 0, code: null, timedOut: true });
+    call(3, -34, 0, { cmd: 'top pods -n web', rule: 'review', ms: 940, out: 388, review: { certainty: 'sure', reason: 'shows usage numbers only' } });
+    const state = (i, t, event, word, message) => list.push(Object.assign(this.blank(i, t, ''), { type: 'state', event, word, message: message || '' }));
+    const start = (p, t, message) => list.push(Object.assign(this.blank(null, t, ''), { p, type: 'state', event: 'session_start', word: 'READY', message }));
+    state(6, -1264, 'target_down', 'DOWN', 'connection lost');
+    [0, 1, 2].forEach((i) => state(i, -2523 + i, 'target_up', 'UP'));
+    start('billing', -2519, '3 targets, pid 48213');
+    list.push(Object.assign(this.blank(null, -2466, 'list_targets'), { p: 'billing', type: 'list', net: true }));
+    [3, 4, 5, 6].forEach((i) => state(i, -17890 + i, 'target_up', 'UP'));
+    state(3, -17883, 'target_review', 'REVIEW', 'reviewer claude, accepts sure');
+    start('default', -17882, '4 targets, pid 47102');
+    for (let j = 0; j < 64; j++) call(3 + j % 4, -3700 - Math.floor(this.rnd() * 14000));
+    return list.sort((a, b) => a.t - b.t);
+  }
+  blank(i, t, cmd) {
+    this.serial += 1;
+    const hex = ('0000000' + ((this.serial * 2654435761) % 4294967296).toString(16)).slice(-8);
+    return { id: this.serial, i, t, cmd, p: i === null ? '' : this.targets[i].p, callId: hex + hex.split('').reverse().join('') };
+  }
+  ran(i, t, which) {
+    const c = this.targets[i];
+    const o = c.ok[which === undefined ? Math.floor(this.rnd() * c.ok.length) : which];
+    return Object.assign(this.blank(i, t, o[0]), { type: 'ok', rule: o[1], out: o[2], err: 0, code: 0, http: c.k === 'http' ? 200 : 0, ms: 100 + Math.round(this.rnd() * 800), net: i < 3 && this.rnd() < 0.4 });
+  }
+  clock(t) {
+    const s = this.base + t;
+    return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => String(x).padStart(2, '0')).join(':');
+  }
+  name(e) { return e.i === null ? e.p : this.targets[e.i].p + '/' + this.targets[e.i].n; }
+  busy(e, at) { return e.ends !== undefined && at < e.ends; }
+  status(e, at) {
+    if (e.type === 'state') return e.word;
+    if (e.type === 'list') return 'LIST';
+    if (e.type === 'no') return 'DENIED';
+    if (this.busy(e, at)) return 'STARTED';
+    if (e.timedOut) return 'TIMEOUT';
+    return e.http ? String(e.http) : e.code === 0 ? 'ok' : 'exit ' + e.code;
+  }
+  duration(e, at) {
+    if (e.type !== 'ok' || this.busy(e, at)) return '';
+    const s = Math.floor(e.ms / 1000);
+    return e.ms < 60000 ? (e.ms / 1000).toFixed(1) + 's' : Math.floor(s / 60) + 'm' + String(s % 60).padStart(2, '0') + 's';
+  }
+  command(e) {
+    const text = e.type === 'state' ? e.message : e.type === 'no' ? e.cmd + '  [' + e.short + ']' : e.review ? e.cmd + '  (model: ' + e.review.reason + ')' : e.cmd;
+    return e.net ? 'from 192.0.2.31  ' + text : text;
+  }
+  tone(x) {
+    if (/^(ok|UP|READY|REVIEW|2\d\d)$/.test(x)) return 'color: #17692F';
+    if (/^(exit .*|TIMEOUT|ERROR|WARN|SKIPPED|[1345]\d\d)$/.test(x)) return 'color: #7A5200';
+    return x === 'DENIED' || x === 'DOWN' ? 'color: #B3261E' : 'color: #10222B';
+  }
+  line(e, at) {
+    const status = this.status(e, at);
+    const command = this.command(e);
+    const all = [this.clock(e.t), this.name(e), status, this.duration(e, at), command].filter((x) => x !== '').join('  ');
+    return { id: e.id, key: e.id, time: this.clock(e.t), kind: e.i === null ? '--' : this.targets[e.i].k, name: this.name(e), status, tone: this.tone(status), duration: this.duration(e, at), command, tip: command || all, say: all, row: '', mark: '' };
+  }
+  fits(s, at) {
+    const text = s.find.trim().toLowerCase();
+    const same = (x) => s.status === 'all' || x === s.status || (s.status === 'ok' && /^2\d\d$/.test(x)) || (s.status === 'exit' && /^(exit |[1345]\d\d$)/.test(x));
+    return (e) => (s.project === 'all' || e.p === s.project) && (s.name === 'all' || (e.i !== null && this.name(e) === s.name)) && same(this.status(e, at))
+      && (text === '' || [this.name(e), this.status(e, at), this.command(e)].join(' ').toLowerCase().includes(text));
+  }
+  // New lines wait while someone reads: the box is scrolled down, or the pointer or the keyboard focus is in it.
+  watched() {
+    const box = this.box && this.box.isConnected ? this.box : typeof document === 'undefined' ? null : document.getElementById(this.boxId);
+    return !!box && (box.scrollTop > 0 || box.matches(':hover') || box.querySelector(':focus-visible') !== null);
+  }
+  // One second. The table moves on at every second one, in one step.
+  tick(s) {
+    const now = s.now + 1;
+    const hold = this.watched();
+    const even = now % 2 === 0;
+    const next = { now, hold, at: even && !s.paused && !hold ? now : s.at, beat: even ? now : s.beat };
+    if (Math.random() > 0.4) return next;
+    const i = Math.floor(Math.random() * 6);
+    let e = this.ran(i, now);
+    if (Math.random() < 0.1) {
+      const old = s.list.filter((r) => r.type === 'no' && r.i === i && !r.asked);
+      if (old.length) e = Object.assign({}, old[0], { id: e.id, callId: e.callId, t: now, net: e.net });
+    }
+    next.list = s.list.concat([e]);
+    return next;
+  }
+  componentDidMount() { this.timer = setInterval(() => this.setState((s) => this.tick(s)), 1000); this.onKey = (e) => this.slash(e); document.addEventListener('keydown', this.onKey); }
+  componentWillUnmount() { clearInterval(this.timer); document.removeEventListener('keydown', this.onKey); }
+  // What the toolbar and the table need.
+  flow(s) {
+    const fits = this.fits(s, s.at);
+    const set = (x) => this.setState(Object.assign({ count: 28 }, x));
+    const mine = s.list.filter((e) => e.t <= s.at && fits(e));
+    const waiting = s.paused || s.hold ? Math.min(999, s.list.filter((e) => e.t > s.at && fits(e)).length) : 0;
+    const calls = s.list.filter((e) => e.t <= s.at && (e.type === 'ok' || e.type === 'no'));
+    return {
+      mine,
+      vals: {
+        calls: calls.length + ' calls', denied: calls.filter((e) => e.type === 'no').length + ' denied',
+        find: s.find, setFind: (e) => set({ find: e.target.value }),
+        project: s.project, setProject: (e) => set({ project: e.target.value, name: 'all' }),
+        name: s.name, setName: (e) => set({ name: e.target.value, project: e.target.value === 'all' ? s.project : e.target.value.split('/')[0] }),
+        status: s.status, setStatus: (e) => set({ status: e.target.value }),
+        paused: s.paused, running: !s.paused, pausedOn: s.paused ? 'true' : 'false',
+        pauseBg: s.paused ? '#10222B' : '#FFFFFF', pauseFg: s.paused ? '#EDF1F2' : '#10222B',
+        waiting: waiting || '',
+        pauseSay: (s.paused ? 'Resume' : 'Pause') + (waiting ? ', ' + waiting + ' new' : ''),
+        togglePause: () => { if (s.paused && this.box) this.box.scrollTop = 0; this.setState(s.paused ? { paused: false, at: s.now } : { paused: true }); },
+        watch: (e) => { this.box = e.currentTarget; },
+        clearAll: () => set({ find: '', project: 'all', name: 'all', status: 'all' }),
+        clearStyle: 'display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; background: transparent; color: #10222B; cursor: pointer; visibility: ' + (s.find.trim() !== '' || s.project !== 'all' || s.name !== 'all' || s.status !== 'all' ? 'visible' : 'hidden'),
+        none: mine.length === 0
+      }
+    };
+  }
+  // The key "/" goes to the search, when no field has the focus. The canvas shows several screens at once, so only the
+  // screen under the pointer, or with the focus, answers.
+  slash(e) {
+    const field = document.getElementById(this.searchId);
+    const on = document.activeElement;
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || !field || (on && (/^(INPUT|SELECT|TEXTAREA)$/.test(on.tagName) || on.isContentEditable))) return;
+    const page = field.closest('[data-page]');
+    if (!page.matches(':hover') && !page.contains(on)) return;
+    e.preventDefault();
+    field.focus();
+  }
+  // The sign of a copy button: two sheets, and a tick once it is copied.
+  sheets(done) { return done ? 'M4 10.5 L8 14.5 L16 5.5' : 'M7 7 H16.5 V16.5 H7 Z M13 7 V3.5 H3.5 V13 H7'; }
+  size(n) { return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KiB'; }
+  json(e, at) {
+    const c = e.i === null ? null : this.targets[e.i];
+    const r = { ts: '2026-12-15T' + this.clock(e.t) + '.000Z' };
+    if (e.type === 'state') return Object.assign(r, { event: e.event }, c ? { kind: c.k, target: c.n } : {}, e.message ? { message: e.message } : {});
+    if (e.type === 'list') return Object.assign(r, { event: 'list', from: '192.0.2.31', client: 'claude-code 2.1' });
+    Object.assign(r, { event: this.busy(e, at) ? 'call_start' : 'call', tool: c.tool, kind: c.k, target: c.n });
+    const words = e.cmd.split(' ');
+    r[c.key] = c.key === 'args' ? words : c.key === 'request' ? { method: words[0], path: words[1], body: false } : e.cmd;
+    if (e.net) Object.assign(r, { from: '192.0.2.31', client: 'claude-code 2.1' });
+    if (e.type === 'no') return Object.assign(r, { decision: 'refused', reason: e.reason, short: e.short });
+    Object.assign(r, { callId: e.callId, decision: 'allowed', rule: e.rule });
+    if (e.review) r.review = e.review;
+    if (this.busy(e, at)) return r;
+    return Object.assign(r, { exitCode: e.code, timedOut: e.timedOut === true, spawnError: null, durationMs: e.ms, stdoutBytes: e.out, stderrBytes: e.err }, e.http ? { httpStatus: e.http } : {});
+  }
+  details(e, at) {
+    const out = [];
+    const add = (k, v, tip) => out.push({ k, v, tip: tip || v });
+    if (e.type !== 'state') add('From', e.net ? '192.0.2.31 claude-code 2.1' : 'this machine');
+    if (e.type === 'no' && !e.asked) add('Reason', e.short, e.reason);
+    if (e.by || e.type === 'ok') add('Rule', e.by || e.rule);
+    if (e.review) add('Reviewer', e.review.certainty + ': ' + e.review.reason);
+    if (e.asked) add('Reviewer', e.short, e.reason);
+    if (this.duration(e, at)) add('Size', this.size(e.out + e.err));
+    return out;
+  }
+  renderVals() {
+    const s = this.state;
+    const { mine, vals } = this.flow(s);
+    const pick = (e) => () => {
+      const el = typeof document === 'undefined' ? null : document.getElementById('one');
+      if (el && el.getBoundingClientRect().top > window.innerHeight) el.scrollIntoView({ block: 'start' });
+      this.setState({ sel: e.id, copied: '' });
+    };
+    const last = Math.floor((this.base + s.at) / 60);
+    const bin = (e) => Math.floor((this.base + e.t) / 60) - last + 59;
+    const bins = Array.from({ length: 60 }, () => [0, 0]);
+    mine.forEach((e) => { const b = bin(e); if (b >= 0 && (e.type === 'ok' || e.type === 'no')) bins[b][e.type === 'no' ? 1 : 0] += 1; });
+    const most = Math.max(...bins.map((b) => Math.max(b[0], 2.8 * b[1])));
+    const peak = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((x) => x >= most) || most;
+    const sum = [0, 1].map((k) => bins.reduce((a, b) => a + b[k], 0));
+    const chosen = s.list.find((e) => e.id === s.sel);
+    const line = this.line(chosen, s.at);
+    const minute = (b) => this.clock((last - 59 + b) * 60 - this.base).slice(0, 5);
+    const shown = mine.slice(-s.count).reverse();
+    const copy = (what, value) => () => { try { navigator.clipboard.writeText(value); } catch (e) {} this.setState({ copied: what }); };
+    const text = chosen.cmd || chosen.message || line.status;
+    return {
+      ...vals,
+      peak, chartText: sum[0] + ' allowed, ' + sum[1] + ' denied',
+      minutes: bins.map((b, i) => ({
+        tip: minute(i) + ', ' + b[0] + ' allowed, ' + b[1] + ' denied',
+        box: 'position: relative; flex: 1; min-width: 0' + (i === bin(chosen) ? '; background: #D6E0E4' : ''),
+        ok: 'position: absolute; left: 0; right: 0; bottom: 54px; background: #0A5AA8; height: ' + Math.round(b[0] * 140 / peak) + 'px',
+        no: 'position: absolute; left: 0; right: 0; top: 147px; background: #B3261E; height: ' + Math.round(b[1] * 140 / peak) + 'px'
+      })),
+      flags: mine.filter((e) => bin(e) >= 0 && (e.event === 'session_start' || e.event === 'target_down')).map((e) => {
+        const left = ((bin(e) + 0.5) / 60 * 100).toFixed(2) + '%';
+        const down = e.word === 'DOWN';
+        const color = down ? '#B3261E' : '#10222B';
+        return { text: this.name(e) + ' ' + e.word, open: pick(e),
+          line: 'position: absolute; top: 0; height: 186px; width: 0; left: ' + left + '; border-left: 2px ' + (down ? 'dashed ' : 'solid ') + color,
+          style: 'position: absolute; top: 0; left: ' + left + '; min-height: 44px; padding: 0 10px; border: 0; background: transparent; white-space: nowrap; font-size: 14px; cursor: pointer; font-weight: 600; color: ' + color };
+      }),
+      ticks: [0, 15, 30, 45, 59].map((b) => ({ n: minute(b), s: 'position: absolute; top: 0; ' + (b === 59 ? 'right: 0' : 'left: ' + (b / 60 * 100) + '%') })),
+      countText: shown.length + ' of ' + mine.length,
+      showMore: () => this.setState({ count: s.count + 28 }),
+      moreStyle: 'min-height: 44px; min-width: 84px; padding: 0 16px; border: 1px solid #8FA3AC; background: #FFFFFF; color: #10222B; cursor: pointer; visibility: ' + (mine.length > shown.length ? 'visible' : 'hidden'),
+      rows: shown.map((e) => Object.assign(this.line(e, s.at), { open: pick(e), on: 'false' }, e.id === s.sel ? { on: 'true', row: 'background: #E3EAED', mark: 'box-shadow: inset 5px 0 0 #10222B' } : {})),
+      one: { status: line.status, tone: 'font-size: 18px; ' + line.tone, duration: line.duration, time: line.time, kind: line.kind, name: line.name, text },
+      fields: this.details(chosen, s.at),
+      copyText: copy('cmd', text), textIcon: this.sheets(s.copied === 'cmd'),
+      copyJson: copy('json', JSON.stringify(this.json(chosen, s.at))), jsonIcon: this.sheets(s.copied === 'json')
+    };
+  }
+}
+</script>
+</body>
+</html>

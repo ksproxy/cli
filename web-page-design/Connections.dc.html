@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ksproxy targets</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0A5AA8}a:hover{color:#063B70}
+button,select,input{font:inherit}
+:focus-visible{outline:3px solid #0A5AA8;outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.up,.down,.off{display:inline-block;flex:none;box-sizing:border-box;width:10px;height:10px;border-radius:50%}
+.up{background:#17692F}.down{border:3px solid #B3261E}.off{border:1px solid #4C606A}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important;scroll-behavior:auto !important}}
+.box{position:relative;isolation:isolate;overflow:auto;scrollbar-gutter:stable;scroll-padding-top:44px;overscroll-behavior:contain}
+.log{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:13px;font-variant-numeric:tabular-nums;color:#10222B}
+.log th{position:sticky;top:0;z-index:2;box-sizing:border-box;height:40px;padding:0 8px;text-align:left;background:#FDFEFE;font-family:ui-sans-serif,system-ui,'Segoe UI',sans-serif;font-size:14px;font-weight:600;color:#3F535D;border-bottom:1px solid #E1E8EB}
+.log td{box-sizing:border-box;height:44px;padding:0 8px;border-bottom:1px solid #E1E8EB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log th:first-child,.log td:first-child{padding-left:20px}
+.log .num{text-align:right}
+.log th:last-child{padding-left:20px}
+.log tbody tr:hover{background:#F3F7F8}
+.log .go{position:relative;padding:0;overflow:visible}
+.ln{display:block;box-sizing:border-box;width:100%;height:43px;margin:0;padding:0 20px;border:0;background:transparent;color:#10222B;font:inherit;line-height:43px;text-align:left;text-decoration:none;white-space:pre;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ln:hover{color:#10222B}
+.ln:focus-visible{outline-offset:-3px}
+.ln::after{content:"";position:absolute;top:0;bottom:0;left:-504px;right:0}
+.pick[aria-pressed="false"]:hover{background:#E3EAED !important}
+</style>
+</helmet>
+<div data-page="Connections" style="background: #EDF1F2; color: #10222B; font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; min-height: 1040px">
+<header style="background: #10222B; color: #EDF1F2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding: 0 32px">
+<span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 18px; font-weight: 700; padding: 14px 0">ksproxy</span>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 280px">
+<a href="Main.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Overview</a>
+<a href="Connections.dc.html" aria-current="page" style="color: #10222B; background: #EDF1F2; text-decoration: none; padding: 14px 16px; font-weight: 600">Targets</a>
+<a href="Log.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Logs</a>
+<a href="Secrets.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Secrets</a>
+<a href="Connect.dc.html" style="color: #EDF1F2; text-decoration: none; padding: 14px 16px">Agents</a>
+</nav>
+</header>
+<main style="max-width: 1376px; margin: 0 auto; padding: 24px 32px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px"><h1 style="margin: 0; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em">Targets</h1><span style="display: flex; align-items: center; gap: 8px; color: #17692F"><span class="up" aria-hidden="true"></span>6 UP</span><span style="display: flex; align-items: center; gap: 8px; color: #B3261E"><span class="down" aria-hidden="true"></span>1 DOWN</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start">
+<nav aria-label="Targets" style="flex: 1 1 270px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex"><label title="Search" style="display: flex; align-items: center; gap: 8px; flex: 1 1 130px; box-sizing: border-box; min-height: 46px; padding: 0 12px; border: 1px solid #8FA3AC; background: #FFFFFF; color: #3F535D">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="flex: none"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="M12.8 12.8 L17.5 17.5"></path></svg>
+<input type="search" id="targets-search" aria-label="Search" value="{{find}}" onChange="{{setFind}}" style="flex: 1; min-width: 0; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; color: #10222B">
+</label></div>
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column">
+<div style="{{g.style}}">{{g.name}}</div>
+<sc-for list="{{g.items}}" as="c" hint-placeholder-count="3">
+<button type="button" class="pick" aria-pressed="{{c.on}}" aria-label="{{c.say}}" onClick="{{c.pick}}" style="{{c.style}}"><span aria-hidden="true" style="{{c.dot}}"></span><span style="flex: 1; min-width: 0">{{c.n}}</span><span style="{{c.sub}}">{{c.kind}}</span><span style="min-width: 4ch; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums">{{c.count}}</span></button>
+</sc-for>
+</div>
+</sc-for>
+<sc-if value="{{nothing}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 12px; line-height: 44px; font-size: 14px; color: #3F535D">No targets</p></sc-if>
+</nav>
+<article aria-label="{{d.full}}" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<section aria-label="Route" style="background: #FDFEFE; border: 1px solid #CFD9DD">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 12px 0 20px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace"><h2 style="margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere">{{d.full}}</h2><span style="color: #4C606A">{{d.k}}</span><span style="{{d.stateStyle}}"><span aria-hidden="true" style="{{d.dot}}"></span>{{d.state}}</span><span style="color: #3F535D; font-variant-numeric: tabular-nums">{{d.since}}</span><button type="button" aria-label="Copy name" title="Copy name" onClick="{{copyName}}" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: auto; border: 1px solid #8FA3AC; background: #FFFFFF; color: #10222B; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" style="flex: none"><path d="{{nameIcon}}"></path></svg></button></div>
+<div style="overflow-x: auto">
+<div style="display: flex; align-items: center; min-width: 640px; box-sizing: border-box; padding: 20px 20px 26px">
+<sc-for list="{{d.route}}" as="hop" hint-placeholder-count="5">
+<span aria-hidden="true" style="{{hop.line}}"><svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="{{hop.color}}" stroke-width="3" style="position: absolute; right: 0; top: -9px"><path d="M2 2 L9 8 L2 14"></path></svg></span>
+<span style="{{hop.box}}">{{hop.name}}</span>
+</sc-for>
+</div>
+</div>
+</section>
+<sc-if value="{{d.open}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; background: #FFF1E3; color: #5C2500; border: 1px solid #E9B98A; padding: 12px 20px; font-weight: 600">Open to every program on this machine</p></sc-if>
+<sc-if value="{{d.again}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px"><span style="font-weight: 600">Reconnect</span><div style="flex: 1 1 260px; display: flex; align-items: stretch; background: #10222B; color: #EDF1F2"><code style="flex: 1; min-width: 0; padding: 11px 16px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px; overflow-wrap: anywhere">{{d.again}}</code><button type="button" aria-label="Copy" title="Copy" onClick="{{copyAgain}}" style="flex: none; display: flex; align-items: center; justify-content: center; width: 52px; min-height: 44px; border: 0; border-left: 1px solid #3F535D; background: #10222B; color: #EDF1F2; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" style="flex: none"><path d="{{againIcon}}"></path></svg></button></div></div></sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch">
+<section aria-labelledby="hours" style="flex: 1 1 340px; min-width: 0; background: #FDFEFE; border: 1px solid #CFD9DD; display: flex; flex-direction: column">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; padding: 14px 20px; border-bottom: 1px solid #CFD9DD"><h2 id="hours" style="margin: 0; font-size: 18px; font-weight: 650">{{d.chart}}</h2><span style="display: flex; gap: 16px; font-size: 14px; font-variant-numeric: tabular-nums"><span style="color: #0A5AA8">{{d.allowed}}</span><span style="color: #B3261E">{{d.denied}}</span></span></div>
+<div role="img" aria-label="{{d.sum}}" style="flex: 1; display: flex; align-items: flex-end; gap: 12px; padding: 16px 20px 12px; min-height: 240px; box-sizing: border-box">
+<sc-for list="{{d.hours}}" as="h" hint-placeholder-count="6"><div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; font-variant-numeric: tabular-nums"><span>{{h.n}}</span><span style="{{h.no}}"></span><span style="{{h.ok}}"></span><span style="color: #4C606A; padding-top: 4px">{{h.h}}</span></div></sc-for>
+</div>
+</section>
+<sc-if value="{{d.isTarget}}" hint-placeholder-val="{{ true }}"><section aria-labelledby="rules" style="flex: 1 1 440px; min-width: 0; background: #FDFEFE; border: 1px solid #CFD9DD">
+<h2 id="rules" style="margin: 0; font-size: 18px; font-weight: 650; padding: 14px 20px; border-bottom: 1px solid #CFD9DD">Rules</h2>
+<div style="display: flex; flex-direction: column; padding: 10px 20px 12px">
+<sc-for list="{{d.rules}}" as="rule" hint-placeholder-count="4">
+<div style="display: grid; grid-template-columns: 20px minmax(0, 1fr) 4ch; gap: 2px 10px; align-items: center; padding: 5px 0; font-size: 13px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace"><svg role="img" aria-label="{{rule.kind}}" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="{{rule.color}}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="{{rule.icon}}"></path></svg><span title="{{rule.tip}}" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{rule.text}}</span><span style="text-align: right; font-variant-numeric: tabular-nums">{{rule.n}}</span><span></span><span aria-hidden="true" style="display: block; background: #E3EAED; height: 8px"><span style="{{rule.bar}}"></span></span><span></span></div>
+</sc-for>
+</div>
+</section></sc-if>
+<sc-if value="{{d.isForward}}" hint-placeholder-val="{{ false }}"><section aria-labelledby="fset" style="flex: 1 1 340px; min-width: 0; background: #FDFEFE; border: 1px solid #CFD9DD">
+<h2 id="fset" style="margin: 0; font-size: 18px; font-weight: 650; padding: 14px 20px; border-bottom: 1px solid #CFD9DD">Settings</h2>
+<table class="t" style="width: 100%; font-size: 14px"><tbody>
+<sc-for list="{{d.settings}}" as="fs" hint-placeholder-count="4"><tr><th scope="row" style="width: 38%; text-align: left; font-weight: 400; color: #4C606A; padding: 11px 8px 11px 20px; border-bottom: 1px solid #E1E8EB; vertical-align: top">{{fs.k}}</th><td style="width: 62%; padding: 11px 20px 11px 8px; border-bottom: 1px solid #E1E8EB; overflow-wrap: anywhere; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px">{{fs.v}}</td></tr></sc-for>
+</tbody></table>
+</section></sc-if>
+</div>
+<sc-if value="{{d.isTarget}}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch">
+<section aria-labelledby="tlogs" style="flex: 999 1 480px; min-width: 0; background: #FDFEFE; border: 1px solid #CFD9DD">
+<h2 id="tlogs" style="margin: 0; padding: 0 20px; font-size: 18px; font-weight: 650; border-bottom: 1px solid #CFD9DD"><a href="Log.dc.html" style="display: inline-flex; align-items: center; min-height: 54px; text-decoration: none">Logs</a></h2>
+<div class="box" id="target-box" style="height: 304px">
+<table class="log" style="min-width: 560px">
+<thead><tr>
+<th scope="col" style="width: 96px">Time</th>
+<th scope="col" style="width: 84px">Status</th>
+<th scope="col" class="num" style="width: 84px">Duration</th>
+<th scope="col">Command</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{d.logs}}" as="r" hint-placeholder-count="6">
+<tr key="{{r.id}}" style="{{r.row}}">
+<td style="{{r.mark}}">{{r.time}}</td>
+<td style="{{r.tone}}">{{r.status}}</td>
+<td class="num">{{r.duration}}</td>
+<td class="go"><a class="ln" href="Log.dc.html" aria-label="{{r.say}}" title="{{r.tip}}">{{r.command}}</a></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+<sc-if value="{{d.noLogs}}" hint-placeholder-val="{{ false }}"><p style="position: absolute; top: 40px; left: 20px; margin: 0; line-height: 44px; font-size: 14px; color: #3F535D">No logs</p></sc-if>
+</div>
+</section>
+<section aria-labelledby="settings" style="flex: 1 1 300px; min-width: 0; background: #FDFEFE; border: 1px solid #CFD9DD">
+<h2 id="settings" style="margin: 0; font-size: 18px; font-weight: 650; padding: 14px 20px; border-bottom: 1px solid #CFD9DD">Settings</h2>
+<table class="t" style="width: 100%; font-size: 14px"><tbody>
+<sc-for list="{{d.settings}}" as="s" hint-placeholder-count="6"><tr><th scope="row" style="width: 40%; text-align: left; font-weight: 400; color: #4C606A; padding: 11px 8px 11px 20px; border-bottom: 1px solid #E1E8EB; vertical-align: top">{{s.k}}</th><td style="width: 60%; padding: 11px 20px 11px 8px; border-bottom: 1px solid #E1E8EB; overflow-wrap: anywhere; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px">{{s.v}}</td></tr></sc-for>
+</tbody></table>
+<sc-if value="{{d.hasSecrets}}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; border-top: 1px solid #E1E8EB; padding: 4px 20px"><sc-for list="{{d.secrets}}" as="secret" hint-placeholder-count="1"><a href="Secrets.dc.html" title="Secret" style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere"><svg role="img" aria-label="Secret" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><circle cx="6.5" cy="13.5" r="3.5"></circle><path d="M9 11 L16.5 3.5 M13.5 6.5 L16 9"></path></svg>{{secret}}</a></sc-for></div></sc-if>
+</section>
+</div></sc-if>
+</article>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { at: 'billing/billing-db', find: '', copied: '' };
+    const pg = [['Access', 'read-only'], ['TLS', 'verify'], ['Time limit', '30 s'], ['Output limit', '256 KiB'], ['Login', 'agent_ro']];
+    const ssh = [['Time limit', '60 s'], ['Output limit', '256 KiB'], ['Login', 'key file']];
+    this.data = {
+      'billing/billing-db': { k: 'pg', via: ['billing-pg', 'bastion1'], to: 'billing-db.internal:5432', since: '13:20', set: pg, secrets: ['BILLING_DB_PASSWORD'] },
+      'billing/cache': { k: 'rds', via: [], to: 'cache.internal:6379', since: '13:20', set: [['TLS', 'on'], ['Time limit', '30 s'], ['Output limit', '256 KiB']], secrets: ['CACHE_USER', 'CACHE_PASSWORD'] },
+      'billing/invoices-api': { k: 'http', via: [], to: 'invoices.example.com', since: '13:20', set: [['TLS', 'verify'], ['Time limit', '30 s'], ['Output limit', '256 KiB'], ['Login', 'X-Api-Key']], secrets: ['INVOICES_API_KEY'] },
+      'default/k8s-dev': { k: 'kube', via: ['bastion1'], to: 'k8s-dev.internal:6443', since: '09:04', set: [['Time limit', '60 s'], ['Output limit', '256 KiB'], ['Login', 'kubeconfig'], ['Reviewer', 'claude, sure']], secrets: ['REVIEW_KEY'] },
+      'default/crm-db': { k: 'my', via: [], to: 'crm-db.internal:3306', since: '09:04', set: pg.map((x) => x[0] === 'TLS' ? ['TLS', 'require'] : x), secrets: ['CRM_DB_PASSWORD'] },
+      'default/web1': { k: 'ssh', via: [], to: 'web1.example.com', since: '09:04', set: ssh, secrets: [] },
+      'default/web2': { k: 'ssh', via: [], to: 'web2.example.com', since: '13:41', set: ssh, secrets: [], down: true, again: 'ksproxy reconnect web2' }
+    };
+    this.forwards = {
+      'default/grafana-ui': { port: '127.0.0.1:3000', first: '127.0.0.1:3000', via: ['k8s-dev'], to: 'grafana.monitoring.svc:3000', since: '09:04', hours: [4, 2, 6, 0, 9, 3], set: [['To', 'grafana.monitoring.svc:3000'], ['Through', 'k8s-dev'], ['Port', '3000'], ['Used by', 'this machine']] },
+      'billing/billing-pg': { port: '', first: 'billing-db', via: ['bastion1'], to: 'billing-db.internal:5432', since: '13:20', hours: [0, 0, 0, 0, 1, 1], set: [['To', 'billing-db.internal:5432'], ['Through', 'bastion1'], ['Port', 'none'], ['Used by', 'billing-db']] }
+    };
+    // The calls of the sample day in Log.dc.html: allowed and denied from 09 to 14 o'clock, the rules, the last log lines.
+    this.live = {
+      'billing/billing-db': { hours: [[0, 0], [0, 0], [0, 0], [0, 0], [19, 2], [6, 1]],
+        rules: [['allow', 'select id, total from invoices limit *', 13], ['allow', 'select count(\\*) from invoices', 12], ['block', 'select \\* from salaries ...', 1], ['built-in', 'read-only target', 2]],
+        logs: [['14:01:50', 'ok', '0.7s', 'from 192.0.2.31  select count(*) from invoices'], ['14:01:32', 'DENIED', '', 'from 192.0.2.31  delete from invoices where id = 7  [read-only target]'], ['14:01:22', 'ok', '0.5s', 'select id, total from invoices limit 20'], ['14:01:20', 'ok', '0.8s', 'select count(*) from invoices'], ['14:01:11', 'ok', '0.2s', 'select id, total from invoices limit 20'], ['14:01:06', 'ok', '0.4s', 'from 192.0.2.31  select id, total from invoices limit 20'], ['14:00:31', 'ok', '0.7s', 'from 192.0.2.31  select id, total from invoices limit 20'], ['13:57:40', 'ok', '0.5s', 'from 192.0.2.31  select id, total from invoices limit 20'], ['13:55:57', 'ok', '0.1s', 'select count(*) from invoices'], ['13:55:12', 'ok', '0.2s', 'from 192.0.2.31  select count(*) from invoices'], ['13:51:35', 'ok', '0.8s', 'from 192.0.2.31  select count(*) from invoices'], ['13:51:31', 'ok', '0.7s', 'select id, total from invoices limit 20']] },
+      'billing/cache': { hours: [[0, 0], [0, 0], [0, 0], [0, 0], [28, 1], [3, 0]],
+        rules: [['allow', 'ttl *', 18], ['allow', 'get *', 13], ['built-in', 'server-wide command', 1]],
+        logs: [['14:02:06', 'ok', '0.4s', 'get invoice:2041'], ['14:01:54', 'ok', '0.2s', 'ttl session:88'], ['14:01:13', 'ok', '0.4s', 'ttl session:88'], ['13:59:51', 'ok', '0.9s', 'from 192.0.2.31  ttl session:88'], ['13:59:41', 'ok', '0.3s', 'from 192.0.2.31  get invoice:2041'], ['13:59:23', 'ok', '0.5s', 'from 192.0.2.31  get invoice:2041'], ['13:59:11', 'ok', '0.6s', 'from 192.0.2.31  ttl session:88'], ['13:58:28', 'ok', '0.7s', 'get invoice:2041'], ['13:55:41', 'ok', '0.8s', 'ttl session:88'], ['13:52:30', 'ok', '0.3s', 'ttl session:88'], ['13:52:20', 'DENIED', '', 'flushall  [server-wide command]'], ['13:52:05', 'ok', '0.3s', 'ttl session:88']] },
+      'billing/invoices-api': { hours: [[0, 0], [0, 0], [0, 0], [0, 0], [11, 1], [1, 0]],
+        rules: [['allow', 'GET /v1/health', 6], ['allow', 'GET /v1/invoices', 5], ['allow', 'GET /v1/invoices/*', 1], ['built-in', 'not on allowlist', 1]],
+        logs: [['14:01:55', '404', '0.4s', 'GET /v1/invoices/9999'], ['13:59:30', '200', '0.4s', 'GET /v1/health'], ['13:58:31', 'DENIED', '', 'DELETE /v1/invoices/7  [not on allowlist]'], ['13:58:20', '200', '0.6s', 'from 192.0.2.31  GET /v1/health'], ['13:54:39', '200', '0.8s', 'GET /v1/health'], ['13:46:18', '200', '0.9s', 'from 192.0.2.31  GET /v1/invoices'], ['13:34:32', '200', '0.3s', 'GET /v1/invoices'], ['13:34:14', '200', '0.8s', 'from 192.0.2.31  GET /v1/invoices'], ['13:28:14', '200', '0.4s', 'from 192.0.2.31  GET /v1/invoices'], ['13:26:34', '200', '0.3s', 'GET /v1/health'], ['13:25:21', '200', '0.2s', 'GET /v1/health'], ['13:21:45', '200', '0.4s', 'from 192.0.2.31  GET /v1/invoices']] },
+      'default/k8s-dev': { hours: [[6, 0], [1, 0], [5, 1], [4, 0], [35, 2], [13, 0]],
+        rules: [['allow', 'describe pod * -n web', 24], ['allow', 'logs deploy/web -n web --tail *', 20], ['allow', 'get pods -n web', 18], ['allow', 'rollout status * -n web', 1], ['reviewer', 'denied', 1], ['reviewer', 'allowed', 1], ['block', 'exec ...', 1], ['built-in', 'secret resource', 1]],
+        logs: [['14:02:11', 'ok', '0.3s', 'get pods -n web'], ['14:01:49', 'STARTED', '', 'rollout status deploy/web -n web'], ['14:01:39', 'ok', '0.8s', 'get pods -n web'], ['14:01:37', 'ok', '0.9s', 'top pods -n web  (model: shows usage numbers only)'], ['14:01:28', 'TIMEOUT', '1m00s', 'logs deploy/web -n web --tail 5000'], ['14:01:21', 'ok', '0.6s', 'get pods -n web'], ['14:01:17', 'ok', '0.4s', 'describe pod web-5d9 -n web'], ['14:01:10', 'ok', '0.7s', 'describe pod web-5d9 -n web'], ['14:01:08', 'ok', '0.7s', 'logs deploy/web -n web --tail 50'], ['14:00:53', 'ok', '0.5s', 'describe pod web-5d9 -n web'], ['14:00:19', 'ok', '0.3s', 'get pods -n web'], ['14:00:13', 'ok', '0.9s', 'describe pod web-5d9 -n web']] },
+      'default/crm-db': { hours: [[3, 0], [4, 0], [2, 1], [7, 0], [19, 0], [4, 0]],
+        rules: [['allow', 'select status, count(\\*) from leads group by status', 39], ['built-in', 'read-only target', 1]],
+        logs: [['14:00:47', 'ok', '0.7s', 'select status, count(*) from leads group by status'], ['14:00:34', 'ok', '0.8s', 'select status, count(*) from leads group by status'], ['14:00:29', 'ok', '0.3s', 'select status, count(*) from leads group by status'], ['14:00:17', 'ok', '0.4s', 'select status, count(*) from leads group by status'], ['13:59:51', 'ok', '0.4s', 'select status, count(*) from leads group by status'], ['13:59:42', 'ok', '0.3s', 'select status, count(*) from leads group by status'], ['13:59:37', 'ok', '0.3s', 'select status, count(*) from leads group by status'], ['13:58:26', 'ok', '0.3s', 'select status, count(*) from leads group by status'], ['13:57:30', 'ok', '0.4s', 'select status, count(*) from leads group by status'], ['13:52:50', 'ok', '0.4s', 'select status, count(*) from leads group by status'], ['13:51:10', 'ok', '0.1s', 'select status, count(*) from leads group by status'], ['13:44:59', 'ok', '0.2s', 'select status, count(*) from leads group by status']] },
+      'default/web1': { hours: [[4, 0], [3, 0], [4, 0], [5, 0], [16, 1], [4, 1]],
+        rules: [['allow', 'uptime', 19], ['allow', 'df -h *', 16], ['allow', 'certbot certificates', 1], ['built-in', 'not on allowlist', 2]],
+        logs: [['14:02:03', 'DENIED', '', 'systemctl restart nginx  [not on allowlist]'], ['14:01:44', 'exit 1', '0.2s', 'df -h /data'], ['14:01:19', 'exit 127', '0.1s', 'certbot certificates'], ['14:00:38', 'ok', '0.7s', 'df -h /'], ['14:00:17', 'ok', '0.1s', 'uptime'], ['13:59:16', 'ok', '0.8s', 'df -h /'], ['13:56:07', 'ok', '0.8s', 'df -h /'], ['13:53:38', 'ok', '0.3s', 'df -h /'], ['13:48:25', 'ok', '0.8s', 'df -h /'], ['13:47:42', 'ok', '0.4s', 'uptime'], ['13:43:08', 'ok', '0.6s', 'df -h /'], ['13:41:30', 'ok', '0.2s', 'uptime']] },
+      'default/web2': { hours: [[6, 0], [2, 0], [4, 0], [4, 0], [4, 0], [0, 0]],
+        rules: [['allow', 'uptime', 20]],
+        logs: [['13:41:07', 'DOWN', '', 'connection lost'], ['13:30:27', 'ok', '0.3s', 'uptime'], ['13:19:12', 'ok', '0.1s', 'uptime'], ['13:19:11', 'ok', '0.5s', 'uptime'], ['13:07:37', 'ok', '0.1s', 'uptime'], ['12:49:02', 'ok', '0.8s', 'uptime'], ['12:46:25', 'ok', '0.4s', 'uptime'], ['12:30:28', 'ok', '0.5s', 'uptime'], ['12:02:02', 'ok', '0.9s', 'uptime'], ['11:53:44', 'ok', '0.8s', 'uptime'], ['11:53:24', 'ok', '0.5s', 'uptime'], ['11:51:35', 'ok', '0.7s', 'uptime']] }
+    };
+  }
+  tone(x) {
+    if (/^(ok|UP|READY|REVIEW|2\d\d)$/.test(x)) return 'color: #17692F';
+    if (/^(exit .*|TIMEOUT|ERROR|WARN|SKIPPED|[1345]\d\d)$/.test(x)) return 'color: #7A5200';
+    return x === 'DENIED' || x === 'DOWN' ? 'color: #B3261E' : 'color: #10222B';
+  }
+  // The sign of a copy button: two sheets, and a tick once it is copied.
+  sheets(done) { return done ? 'M4 10.5 L8 14.5 L16 5.5' : 'M7 7 H16.5 V16.5 H7 Z M13 7 V3.5 H3.5 V13 H7'; }
+  detail(id) {
+    const x = this.data[id] || this.forwards[id];
+    const live = this.live[id] || { hours: x.hours.map((n) => [n, 0]), rules: [], logs: [] };
+    const isTarget = id in this.data;
+    const down = x.down === true;
+    const sums = live.hours.map((h) => h[0] + h[1]);
+    const top = [5, 10, 20, 50, 100, 200, 500].find((n) => n >= Math.max(...sums));
+    const max = Math.max(...live.rules.map((r) => r[2]), 1);
+    const allowed = live.hours.reduce((a, h) => a + h[0], 0);
+    const denied = live.hours.reduce((a, h) => a + h[1], 0);
+    const hops = (isTarget ? ['agents', 'ksproxy'] : [x.first, 'ksproxy']).concat(x.via, [x.to]);
+    const bar = (n, color) => 'width: 100%; background: ' + color + '; height: ' + (n ? Math.max(2, Math.round(n / top * 150)) : 0) + 'px';
+    return {
+      full: id, k: isTarget ? x.k : '', state: down ? 'DOWN' : 'UP', since: x.since, dot: 'flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; ' + (down ? 'border: 3px solid #B3261E' : 'background: #17692F'),
+      stateStyle: 'display: flex; align-items: center; gap: 8px; ' + this.tone(down ? 'DOWN' : 'UP'),
+      isTarget, isForward: !isTarget, open: !!x.port, again: x.again || '',
+      route: hops.map((name, i) => {
+        const last = i === hops.length - 1;
+        const me = name === 'ksproxy';
+        const color = last && down ? '#B3261E' : '#0A5AA8';
+        return { name, color, line: i === 0 ? 'display: none' : 'position: relative; flex: 1 1 32px; min-width: 32px; height: 0; border-top: 3px ' + (last && down ? 'dashed ' : 'solid ') + color,
+          box: 'flex: none; display: flex; align-items: center; min-height: 52px; box-sizing: border-box; padding: 0 16px; border: 2px solid ' + (last && down ? '#B3261E' : '#10222B') + (me ? '; background: #10222B; color: #EDF1F2' : '') + "; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px" };
+      }),
+      settings: x.set.map((s) => ({ k: s[0], v: s[1] })),
+      chart: isTarget ? 'Calls per hour' : 'Opened per hour',
+      allowed: isTarget ? allowed + ' allowed' : '', denied: isTarget ? denied + ' denied' : '', sum: isTarget ? allowed + ' allowed, ' + denied + ' denied' : allowed + ' opened',
+      hours: live.hours.map((h, i) => ({ h: String(9 + i).padStart(2, '0'), n: sums[i], ok: bar(h[0], '#0A5AA8'), no: bar(h[1], '#B3261E') })),
+      rules: live.rules.map((r) => {
+        const ok = r[0] === 'allow' || r[0] === 'reviewer' && r[1] !== 'denied';
+        const color = ok ? '#0A5AA8' : '#B3261E';
+        const word = r[0] === 'built-in' || r[0] === 'reviewer' ? r[0] + '  ' + r[1] : r[1];
+        return { kind: r[0], text: word, tip: r[0] + '  ' + r[1], n: r[2], color, icon: ok ? 'M4 10.5 L8 14.5 L16 5.5' : 'M5 5 L15 15 M15 5 L5 15', bar: 'display: block; height: 8px; width: ' + Math.round(r[2] / max * 100) + '%; background: ' + color };
+      }),
+      logs: live.logs.map((r, i) => ({ id: id + i, key: id + i, time: r[0], status: r[1], tone: this.tone(r[1]), duration: r[2], command: r[3], tip: r[3] || r[1], say: r.filter((v) => v !== '').join('  '), row: '', mark: '' })),
+      noLogs: live.logs.length === 0, secrets: x.secrets || [], hasSecrets: (x.secrets || []).length > 0
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const mono = "font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+    const text = s.find.trim().toLowerCase();
+    const item = (id) => {
+      const x = this.data[id] || this.forwards[id];
+      const on = id === s.at;
+      const down = x.down === true;
+      const live = this.live[id];
+      const count = live ? live.hours.reduce((a, h) => a + h[0] + h[1], 0) : '';
+      return { n: id.split('/')[1], kind: down ? 'DOWN' : x.k || (x.port ? x.port.split(':')[1] : ''), count, on: on ? 'true' : 'false', say: id + (down ? ' DOWN' : ' UP') + (live ? ', ' + count + ' calls' : ''),
+        dot: 'flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; ' + (down ? 'border: 3px solid ' + (on ? '#FFB4A9' : '#B3261E') : 'background: ' + (on ? '#7FD494' : '#17692F')),
+        pick: () => this.setState({ at: id, copied: '' }),
+        style: 'display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px; border: 0; text-align: left; cursor: pointer; font-size: 14px; ' + mono + (on ? '; background: #10222B; color: #EDF1F2' : '; background: transparent; color: #10222B'),
+        sub: 'font-size: 13px; color: ' + (on ? '#B9C9CF' : down ? '#B3261E' : '#4C606A') };
+    };
+    const fits = (id) => text === '' || (id + ' ' + ((this.data[id] || {}).k || '')).toLowerCase().includes(text);
+    const group = (name, ids, own) => ({ name, items: ids.filter(fits).map(item), style: 'padding: 0 12px 6px; font-size: 14px; font-weight: 700' + (own ? '' : '; ' + mono) });
+    const ids = Object.keys(this.data);
+    const groups = [group('billing', ids.filter((i) => i.startsWith('billing/'))), group('default', ids.filter((i) => i.startsWith('default/'))), group('Port forwards', Object.keys(this.forwards), true)].filter((g) => g.items.length > 0);
+    const d = this.detail(s.at);
+    const copy = (what, value) => () => { try { navigator.clipboard.writeText(value); } catch (e) {} this.setState({ copied: what }); };
+    return {
+      find: s.find, setFind: (e) => this.setState({ find: e.target.value }),
+      groups, nothing: groups.length === 0, d,
+      copyName: copy('name', s.at), nameIcon: this.sheets(s.copied === 'name'),
+      copyAgain: copy('again', d.again), againIcon: this.sheets(s.copied === 'again')
+    };
+  }
+}
+</script>
+</body>
+</html>
