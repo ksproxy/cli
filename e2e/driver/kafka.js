@@ -11,6 +11,7 @@ import { clip, logChecks, stdoutOf } from './lib.js';
 export const KAFKA_OWN_SERVER = 'topics --list --bootstrap-server kafka:9093';
 const AUTHORIZER_LOG = '/kafkalog/authorizer.log';
 const users = { 'kafka-prod': 'e2e-kafka-reader', 'kafka-ops': 'e2e-kafka-ops' };
+export const KAFKA_USERS = Object.values(users);
 
 // The rows of kafka-consumer-groups --describe for a group: { topic, partition, current, end, lag }.
 function offsetRows(text, group) {

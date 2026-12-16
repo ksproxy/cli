@@ -9,6 +9,7 @@ import path from 'node:path';
 import { StdioClient, clip, processes, waitFor } from './lib.js';
 import { SESSION_FOLDER, startWeb } from './session.js';
 import { KAFKA_OWN_SERVER } from './kafka.js';
+export { hostValues } from './host-values.js';
 
 // One GET of the page server; headers may replace Host. Gives { status, text } when the answer ends, or, with
 // stream, { status, text(), close() } as soon as the headers came.
@@ -29,30 +30,6 @@ function get(address, urlPath, headers, stream = false) {
     req.on('error', (err) => { if (!stream) reject(err); });
     req.end();
   });
-}
-
-// The words of the inventory that the page must not show: the authority of each url, the host of each target, the
-// words of a tunnel, and each user. A bare host that is also the name of a target or of a kind is left out, as the page
-// names those; the same host with its port is looked for all the same.
-export function hostValues(inventory, targetNames) {
-  const found = new Set();
-  const walk = (value, key) => {
-    if (Array.isArray(value)) {
-      value.forEach((item) => walk(item, key));
-    } else if (value !== null && typeof value === 'object') {
-      Object.entries(value).forEach(([name, item]) => walk(item, name));
-    } else if (typeof value === 'string' && ['host', 'url', 'baseUrl', 'bootstrap', 'jumps', 'user'].includes(key)) {
-      found.add(value);
-      const bare = value.replace(/^[a-z]+:\/\//, '').split('/')[0];
-      const [login, hostPort] = bare.includes('@') ? bare.split('@') : [null, bare];
-      if (login !== null) found.add(login);
-      found.add(hostPort);
-      found.add(hostPort.split(':')[0]);
-    }
-  };
-  walk(inventory, '');
-  const shown = new Set([...targetNames, ...Object.keys(inventory)]);
-  return [...found].filter((word) => word.length > 0 && !shown.has(word) && !/^[a-z]+:\/\//.test(word));
 }
 
 // call is { tool, args, target }: one call through ksproxy mcp that must come as a log line of target. secrets is
@@ -112,7 +89,7 @@ export async function webScenario({
       }
     }).join('\n').replace(/"kind":"[a-z-]{1,12}"/g, '"kind":""');
     const seenHosts = hosts.filter((word) => boundary(word).test(shown));
-    checks.check(`the page sent none of the ${hosts.length} hosts, addresses, ports and users of the targets`,
+    checks.check(`the page sent none of the ${hosts.length} hosts, addresses, ports and users of the targets (${hosts.join(', ')})`,
       hosts.length > 0 && seenHosts.length === 0, `found: ${seenHosts.join(', ')}`);
     const kept = sent;
     stream.close();

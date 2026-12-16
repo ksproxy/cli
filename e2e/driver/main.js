@@ -17,7 +17,7 @@ import { mongodbScenario } from './mongodb.js';
 import { rabbitmqScenario } from './rabbitmq.js';
 import { httpScenario } from './http.js';
 import { elasticsearchScenario } from './elasticsearch.js';
-import { kafkaScenario } from './kafka.js';
+import { KAFKA_USERS, kafkaScenario } from './kafka.js';
 import { commandScenario } from './command.js';
 import { AUDIT_LOG as KUBE_AUDIT_LOG, installKubeconfigs, kubernetesScenario } from './kubernetes.js';
 import { doctorScenario } from './doctor.js';
@@ -275,7 +275,9 @@ if (group.kinds.includes('kubernetes')) {
 
 // The page of start --web, in a run of its own (group b only), whose leak check looks for every secret value and every host.
 const webText = group.web === undefined ? [] : await checks.step('web page: the scenario ran to its end', () => webScenario({
-  checks, env: ownerEnv, call: group.web, secrets, hosts: hostValues(inventory, opened),
+  checks, env: ownerEnv, call: group.web, secrets,
+  // The users of the targets that the inventory does not hold: the search user (from a variable) and the Kafka users (from the client files).
+  hosts: [...new Set([...hostValues(inventory, opened), ...[ownerEnv.ES_SEARCH_USER, ...KAFKA_USERS].filter((word) => typeof word === 'string' && word.length > 0)])],
 }));
 
 const auditText = folderText(LOG_FOLDER);
