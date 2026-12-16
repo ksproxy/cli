@@ -242,10 +242,13 @@ test('connectionOf: each refused string gives its text, which holds no piece of 
   }
 });
 
-test('connectionOf: localhost from a string on mysql is refused, since the mysql client would use the local socket; postgres and a written host keep it', () => {
+test('connectionOf: localhost from a string on mysql is refused without a tunnel, since the mysql client would use the local socket; through a tunnel, on postgres and as a written host it is kept', () => {
   for (const host of ['localhost', 'LocalHost', 'localhost.', 'LOCALHOST.']) {
     assert.deepEqual(connectionOf(oneMy(), M(`mysql://u:p@${host}:3307/${DB}`)), { error: `CRM_DB_URI${STRING_TEXTS.noServer}` }, host);
-    assert.deepEqual(connectionOf(oneMy(), M(`jdbc:mysql://${host}/${DB}?user=u&password=p`)), { error: `CRM_DB_URI${STRING_TEXTS.noServer}` }, host);
+    assert.deepEqual(connectionOf(oneMy(), M(`jdbc:mysql://${host}/${DB}?user=u&password=p`), { tunnel: false }), { error: `CRM_DB_URI${STRING_TEXTS.noServer}` }, host);
+    // Through a tunnel the client gets the loopback address of the tunnel, and the server of the route is the host of the string.
+    const tunnelled = connectionOf(oneMy(), M(`mysql://u:p@${host}:3307/${DB}`), { tunnel: true }).target;
+    assert.deepEqual([tunnelled.host, tunnelled.port], [host, 3307], host);
     assert.equal(connectionOf(onePg(), S(`postgres://u:p@${host}:5433/${DB}`)).target.host, host);
   }
   assert.equal(connectionOf(oneMy(), M(`mysql://u:p@localhost-7f3a.example.test/${DB}`)).target.host, 'localhost-7f3a.example.test');
@@ -383,6 +386,54 @@ test('channel_binding: require is kept on postgres as channelBinding; prefer and
   const plain = psqlInvocation(connectionOf(onePg(), S(URI)).target, 's', options);
   assert.equal('PGCHANNELBINDING' in plain.childEnv, false);
   assert.deepEqual(Object.keys(plain.childEnv), ['PGPASSWORD', 'PGCONNECT_TIMEOUT', 'PGAPPNAME', 'PGOPTIONS', 'PGSSLMODE']);
+});
+
+test('require_auth: a list of known methods is kept on postgres as requireAuth and reaches psql as PGREQUIREAUTH; any other value is refused', () => {
+  const kept = ['scram-sha-256', 'password', 'md5', 'gss', 'sspi', 'none', 'scram-sha-256,md5', '!password', '!password,!md5', '!none', 'md5%2Cscram-sha-256'];
+  for (const value of kept) {
+    const made = connectionOf(onePg(), S(`${URI}?require_auth=${value}`));
+    assert.equal(made.error, undefined, value);
+    assert.equal(made.target.requireAuth, decodeURIComponent(value), value);
+    assert.equal('notes' in made, false, value);
+  }
+  assert.equal(connectionOf(onePg(), S(`${URI}?Require-Auth=gss`)).target.requireAuth, 'gss');
+  // An unknown method, another letter case, a space, an empty method, a method twice, "!" mixed with a method without
+  // it, or the option twice: refused, with a text that holds no part of the string.
+  const REQUIRE_AUTH_UNKNOWN = ' sets the option require_auth to a value that ksproxy does not know; list password, md5, gss, sspi, scram-sha-256 or none, each once, with a "!" in front of all of them or of none';
+  for (const query of ['require_auth=scram-sha-7f3a', 'require_auth=SCRAM-SHA-256', 'require_auth=md5%2C%20gss', 'require_auth=md5%2C', 'require_auth=%2C',
+    'require_auth=md5%2Cmd5', 'require_auth=!md5%2Cgss', 'require_auth=!!md5', 'require_auth=md5&require_auth=gss', 'require_auth=md5&require_auth=']) {
+    const made = connectionOf(onePg(), S(`${URI}?${query}`));
+    assert.deepEqual(made, { error: `SHOP_DB_URI${REQUIRE_AUTH_UNKNOWN}` }, query);
+    for (const piece of PIECES) assert.ok(!made.error.includes(piece), `${query}: ${piece}`);
+  }
+  // An empty value asks for nothing, and is named as not used; on mysql the option is not used.
+  const empty = connectionOf(onePg(), S(`${URI}?require_auth=`));
+  assert.equal('requireAuth' in empty.target, false);
+  assert.deepEqual(empty.notes, ['SHOP_DB_URI: not used: require_auth']);
+  const my = connectionOf(oneMy(), M(`${MY_URI}?require_auth=scram-sha-256`));
+  assert.equal('requireAuth' in my.target, false);
+  assert.deepEqual(my.notes, ['CRM_DB_URI: not used: require_auth']);
+  // psql gets PGREQUIREAUTH only from such a target, beside PGCHANNELBINDING.
+  const options = { password: 'pw', timeoutMs: 30000 };
+  const both = connectionOf(onePg(), S(`${URI}?channel_binding=require&require_auth=!password,!md5`)).target;
+  const env = psqlInvocation(both, 's', options).childEnv;
+  assert.deepEqual([env.PGCHANNELBINDING, env.PGREQUIREAUTH], ['require', '!password,!md5']);
+  assert.equal('PGREQUIREAUTH' in psqlInvocation(connectionOf(onePg(), S(URI)).target, 's', options).childEnv, false);
+});
+
+test('gssencmode: require is refused on postgres with a text that holds no part of the string; any other value is not used', () => {
+  const GSS_REQUIRED = ' sets the option gssencmode to require, which ksproxy does not take from a string; for an encrypted connection set "tls" on the target';
+  for (const query of ['gssencmode=require', 'GSSEncMode=REQUIRE', 'gssencmode=prefer&gssencmode=require']) {
+    for (const tls of [undefined, 'verify']) {
+      const made = connectionOf(onePg({ tls }), S(`${URI}?${query}`));
+      assert.deepEqual(made, { error: `SHOP_DB_URI${GSS_REQUIRED}` }, query);
+      for (const piece of PIECES) assert.ok(!made.error.includes(piece), `${query}: ${piece}`);
+    }
+  }
+  for (const value of ['prefer', 'disable', '']) {
+    assert.deepEqual(connectionOf(onePg(), S(`${URI}?gssencmode=${value}`)).notes, ['SHOP_DB_URI: not used: gssencmode'], value);
+  }
+  assert.deepEqual(connectionOf(oneMy(), M(`${MY_URI}?gssencmode=require`)).notes, ['CRM_DB_URI: not used: gssencmode']);
 });
 
 test('the filled target gives the client what a written entry with the same parts gives, byte for byte', () => {
@@ -538,6 +589,21 @@ test('perform and doctor: the client gets the parts of the string, the password 
   assert.ok(my.argv.includes(`--host=${HOST}`) && my.argv.includes(`--port=${PORT}`) && my.argv.includes(`--user=${USER}`) && my.argv.includes(`--database=${DB}`));
   assert.equal(my.env.MYSQL_PWD, PASSWORD);
   assert.throws(() => call(postgres, pgRecord, S(`postgres://u:p@${HOST},x/${DB}`)), (err) => err.message === NO_CONNECTION);
+  // require_auth reaches psql in a call too.
+  const pgAuth = JSON.parse((await call(postgres, pgRecord, S(`${URI}?require_auth=scram-sha-256`))).stdout);
+  assert.equal(pgAuth.env.PGREQUIREAUTH, 'scram-sha-256');
+  // localhost on mysql: a call through the tunnel of the opened entry goes to the tunnel over TCP; without a tunnel it
+  // cannot be made.
+  const local = M(`mysql://${USER}:${ENCODED}@localhost:3307/${DB}`);
+  const tunnel = { host: '127.0.0.1', port: 40001 };
+  const viaTunnel = JSON.parse((await mysql.perform(myRecord, {}, {
+    env: w.env, secrets: local, timeoutMs: 10000, maxBytes: 65536, signal, input: 'select 1', opened: { tunnel },
+  })).stdout);
+  assert.ok(viaTunnel.argv.includes('--host=127.0.0.1') && viaTunnel.argv.includes('--port=40001') && viaTunnel.argv.includes('--protocol=TCP'), viaTunnel.argv.join(' '));
+  assert.throws(() => call(mysql, myRecord, local), (err) => err.message === NO_CONNECTION);
+  assert.throws(() => mysql.perform(myRecord, {}, {
+    env: w.env, secrets: local, timeoutMs: 10000, maxBytes: 65536, signal, input: 'select 1', opened: {},
+  }), (err) => err.message === NO_CONNECTION);
 
   assert.deepEqual(await postgres.doctor({ kind: 'postgres', target: onePg(), program: fakePsql }, w.ctx(S(URI))), { ok: true, detail: 'select 1 answered' });
   assert.deepEqual(await postgres.doctor({ kind: 'postgres', target: onePg(), program: fakePsql }, w.ctx(S(`postgres://${HOST}/${DB}`))), {
@@ -841,11 +907,12 @@ after(async () => {
 
 // A call of the target, then a connection to the listener of its tunnel while a slow call holds it, until ssh was asked
 // for address; gives the report of the first call.
-async function streamTo(world, target, address) {
-  const report = reportOf(await callTool('postgres_query', { target, query: 'select 1' }, world.agentEnv));
-  const port = Number(report.argv[report.argv.indexOf('--port') + 1]);
+async function streamTo(world, target, address, tool = 'postgres_query') {
+  const report = reportOf(await callTool(tool, { target, query: 'select 1' }, world.agentEnv));
+  const written = report.argv.find((arg) => arg.startsWith('--port='));
+  const port = Number(written === undefined ? report.argv[report.argv.indexOf('--port') + 1] : written.slice('--port='.length));
   assert.ok(port > 0, JSON.stringify(report.argv));
-  const slow = callTool('postgres_query', { target, query: 'select slow', timeout_seconds: 2 }, world.agentEnv);
+  const slow = callTool(tool, { target, query: 'select slow', timeout_seconds: 2 }, world.agentEnv);
   const sshLog = world.env[key('FAKE_SSH_LOG')];
   let socket;
   await waitFor(() => {
@@ -871,19 +938,23 @@ test('start: a target with a string behind a tunnel: the tunnel goes to the host
         name: 'moving', uriEnv: 'MOVING_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' },
       },
     ],
-    mysql: [{ name: 'strict', uriEnv: 'STRICT_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } }],
+    mysql: [
+      { name: 'strict', uriEnv: 'STRICT_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } },
+      { name: 'local', uriEnv: 'LOCAL_DB_URI', allow: ['regex(.*)'], tunnel: { host: 'bastion1' } },
+    ],
     secrets: { MOVING_DB_URI: { command: [process.execPath, fakeSecretCmd] } },
   }, {
     SHOP_DB_URI: URI,
     BROKEN_DB_URI: `postgres://u-7f3a:p4ss-7f3a@${HOST},evil-7f3a.example.test/${DB}`,
     STRICT_DB_URI: `mysql://u-7f3a:p4ss-7f3a@${HOST}/${DB}?ssl-mode=VERIFY_IDENTITY`,
+    LOCAL_DB_URI: `mysql://${USER}:${ENCODED}@localhost:3307/${DB}`,
     FAKE_SECRET_OUT_FILE: movingFile,
     [key('FAKE_SSH_STREAM_PORT')]: String(service.port),
     [key('HEALTH_MS')]: '600000',
   });
   world.env[key('FAKE_SSH_LOG')] = path.join(world.base, 'ssh.log');
   world.env[key('FAKE_SSH_PID_LOG')] = path.join(world.base, 'pids');
-  const run = launch(world, { pg: ['far', 'broken', 'moving'], mysql: ['strict'] });
+  const run = launch(world, { pg: ['far', 'broken', 'moving'], mysql: ['strict', 'local'] });
   runs.add(run);
   await ready(run);
   await waitFor(() => fs.existsSync(world.controlSocket), 20000, 'the control socket');
@@ -901,6 +972,10 @@ test('start: a target with a string behind a tunnel: the tunnel goes to the host
     assert.notEqual(port, PORT);
     assert.equal(pg.env.PGHOSTADDR, '127.0.0.1');
     await streamTo(world, 'far', `${HOST}:${PORT}`);
+    // localhost on mysql through a tunnel: the route goes to localhost of the far side, the client to the tunnel over TCP.
+    assert.deepEqual(openingsOf(world.auditLog, 'local'), ['connection string from LOCAL_DB_URI, read-only, TLS prefer, through bastion1']);
+    const local = await streamTo(world, 'local', 'localhost:3307', 'mysql_query');
+    assert.ok(local.argv.includes('--host=127.0.0.1') && local.argv.includes('--protocol=TCP') && local.argv.includes(`--user=${USER}`), JSON.stringify(local.argv));
     // A reconnect after the command gives a string with another server: the tunnel goes there from then on.
     await streamTo(world, 'moving', `${HOST}:5432`);
     fs.writeFileSync(movingFile, `postgres://other_7f3a:pw-other-7f3a@other-7f3a.example.test:6544/${DB}`);

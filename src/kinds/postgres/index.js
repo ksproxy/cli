@@ -161,8 +161,10 @@ export function psqlInvocation(target, statement, {
       ...(tunnel === undefined ? {} : { PGHOSTADDR: tunnel.host }),
       PGSSLMODE: SSL_MODES[target.tls],
       ...(target.tls === 'verify' ? { PGSSLROOTCERT: target.caFile ?? caBundle ?? 'system' } : {}),
-      // Only a target filled from a connection string with channel_binding=require (see sql-connection.js).
+      // Only a target filled from a connection string with channel_binding=require, or with a require_auth of known
+      // methods (see sql-connection.js).
       ...(target.channelBinding === 'require' ? { PGCHANNELBINDING: 'require' } : {}),
+      ...(target.requireAuth === undefined ? {} : { PGREQUIREAUTH: target.requireAuth }),
     },
   };
 }

@@ -73,6 +73,12 @@ test('validate: userEnv in place of user, never both; one of them is needed; the
     fails(one, { userEnv: 'HOME' }, `${label}: userEnv: HOME is a variable the session needs; name a variable that must hold only the user name`);
     const same = one({}).passwordEnv;
     fails(one, { userEnv: same }, `${label}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
+    // A userEnv named like a password: PASS, PASSWORD, PWD, SECRET or TOKEN is one of the parts of its name between "_".
+    for (const name of ['SHOP_DB_PASSWORD_2', 'PASSWORD', 'DB_PASS', 'PWD_7F3A', 'X_SECRET_USER', 'API_TOKEN', 'DB__PASS']) {
+      fails(one, { userEnv: name }, `${label}: userEnv: ${name} is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name`);
+    }
+    // A part that only holds such a word is fine.
+    for (const name of ['PASSPORT_USER', 'SECRETARY_USER', 'TOKENS_USER', 'USERPASS', 'DB_PWDX_USER']) assert.equal(one({ userEnv: name }).userEnv, name);
     // The other checks of the entry still run, as for a written user.
     fails(one, { shell: 1 }, `${label}: unknown key "shell"`);
     fails(one, { database: '-x' }, `${label}: database: ${NAME_TEXT}`);

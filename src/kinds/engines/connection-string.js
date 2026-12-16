@@ -68,7 +68,8 @@ const SERVER_OPTIONS = new Map([
 const KNOWN_OPTIONS = new Map([
   'schema', 'connection_limit', 'pool_timeout', 'pgbouncer', 'connect_timeout', 'application_name', 'allowPublicKeyRetrieval',
   'require_auth', 'gssencmode', 'channel_binding', 'target_session_attrs', 'currentSchema', 'prepareThreshold',
-  'reWriteBatchedInserts', 'keepalives', 'serverTimezone', 'characterEncoding', 'useUnicode', 'charset', 'socketTimeout', 'sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslcrl', 'sslpassword', 'ssl_ca', 'sslaccept',
+  'reWriteBatchedInserts', 'keepalives', 'serverTimezone', 'characterEncoding', 'useUnicode', 'charset', 'socketTimeout', 'sslsni',
+  'sslcompression', 'gsslib', 'sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslcrl', 'sslpassword', 'ssl_ca', 'sslaccept',
   'useSSL', 'requireSSL', 'verifyServerCertificate', 'tls', 'trustServerCertificate', 'trustCertificateKeyStoreUrl',
   'clientCertificateKeyStoreUrl',
 ].map((name) => [optionKey(name), name]));
@@ -261,10 +262,14 @@ const STORE_OPTIONS = new Set([
   'trustmanagerfactoryprovider', 'fipscompliantjsse',
 ]);
 
+// Options of libpq whose names hold ssl but that ask for no TLS, by key: the server name sent in the handshake, the
+// compression of a TLS connection, and the GSSAPI library on Windows.
+const NOT_TLS_OPTIONS = new Set(['sslsni', 'sslcompression', 'gsslib']);
+
 // Whether an option is a TLS option: its key holds ssl, tls, cert, keystore or truststore (verifyServerCertificate,
-// trustServerCertificate, trustCertificateKeyStoreUrl), or it is one of STORE_OPTIONS. When in doubt a name counts: a
-// TLS option that cannot be read is refused unless the entry names tls.
-export const isTlsOption = (key) => /ssl|tls|cert|keystore|truststore/.test(key) || STORE_OPTIONS.has(key);
+// trustServerCertificate, trustCertificateKeyStoreUrl), or it is one of STORE_OPTIONS, and it is none of
+// NOT_TLS_OPTIONS. When in doubt a name counts: a TLS option that cannot be read is refused unless the entry names tls.
+export const isTlsOption = (key) => !NOT_TLS_OPTIONS.has(key) && (/ssl|tls|cert|keystore|truststore/.test(key) || STORE_OPTIONS.has(key));
 
 const LEVELS = ['nothing', 'require', 'verify', 'unknown'];
 const stronger = (a, b) => (LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b);
@@ -276,9 +281,10 @@ const VERIFY_VALUES = new Set(['verifyca', 'verifyfull', 'verifyidentity', 'stri
 // Options that name a CA file, and options of a client certificate, by their key.
 const CA_FILE_OPTIONS = new Set(['sslrootcert', 'sslca', 'sslcafile', 'sslcacert', 'tlscafile', 'tlscacert']);
 const CLIENT_OPTIONS = new Set(['sslcert', 'sslkey', 'sslpassword', 'sslcertfile', 'sslkeyfile', 'tlscert', 'tlskey', 'tlscertfile', 'tlskeyfile']);
-// The switches whose yes value checks the certificate in the drivers that read them: ssl of PgJDBC and node-postgres,
-// tls of go-sql-driver and the node mariadb driver; useSsl of MariaDB Connector/J and useSSL of Connector/J, unless
-// trustServerCertificate is yes in a mariadb string (trustedServer).
+// The switches whose yes value is read as asking for a checked certificate: ssl and tls, and useSsl (useSSL), unless
+// trustServerCertificate is set in a mariadb string (trustedServer). Drivers differ in what they do with these
+// switches, and some check the certificate; ksproxy takes that stricter reading in every string, so that it never
+// checks less than the program that the string was written for.
 const VERIFY_SWITCHES = new Set(['ssl', 'tls']);
 const USE_SSL = 'usessl';
 
@@ -286,9 +292,10 @@ const USE_SSL = 'usessl';
 export const isCaFileOption = (key) => CA_FILE_OPTIONS.has(key);
 
 // What one TLS option asks for: { level, caFile, clientCertificate }. trusted: the string is of the mariadb scheme and
-// every trustServerCertificate in it is yes (see trustedServer). A CA file of exactly system is the system's CAs, any other a file. In a jdbc: string an empty value of a
-// switch is not nothing: PgJDBC takes ssl= as verify-full, and MariaDB Connector/J an empty boolean as true; so an empty
-// ssl or useSsl counts as yes there, and any other empty switch as unknown. An empty file option is nothing everywhere.
+// every trustServerCertificate in it is set (see trustedServer). A CA file of exactly system is the system's CAs, any
+// other a file. In a jdbc: string an empty value of a switch is not read as nothing, since a jdbc driver may take an
+// empty value as true: an empty ssl or useSsl counts as yes there, the stricter reading, and any other empty switch as
+// unknown. An empty file option is nothing everywhere.
 function optionAsks(option, read, trusted) {
   const value = optionKey(option.value);
   const none = { level: 'nothing', caFile: false, clientCertificate: false };
@@ -310,12 +317,16 @@ function optionAsks(option, read, trusted) {
   return { ...none, level: 'unknown' };
 }
 
-// Whether trustServerCertificate lowers useSsl to require: only MariaDB Connector/J reads it so (the mariadb scheme;
-// Connector/J of jdbc:mysql still checks the certificate with useSSL), and only when the option is there and every one
-// of its values is yes, so that a later false is never passed over.
+// The values of trustServerCertificate that count as set, decoded, in exactly this spelling: not TRUE, yes or on.
+const TRUST_VALUES = new Set(['true', '1']);
+
+// Whether trustServerCertificate lowers useSsl to require: only in a string of the mariadb scheme (in jdbc:mysql and
+// mysql:// useSSL keeps its check), and only when the option is there and every one of its values is true or 1 in
+// exactly this spelling, so that a later false, or a value that a driver may not read as true, is never passed over:
+// such a string is read as one that checks the certificate, which is the stricter reading.
 function trustedServer(read) {
   const trust = read.options.filter((option) => option.key === 'trustservercertificate');
-  return read.scheme === 'mariadb' && trust.length > 0 && trust.every((option) => YES_VALUES.has(optionKey(option.value)));
+  return read.scheme === 'mariadb' && trust.length > 0 && trust.every((option) => TRUST_VALUES.has(option.value));
 }
 
 // What the TLS options of a read string ask for, the strongest of them: { level, caFile, clientCertificate }. level is
@@ -343,12 +354,33 @@ export function channelBinding(read) {
   }, 'nothing');
 }
 
+// The methods that require_auth of libpq names, each of which may stand with a "!" in front.
+const AUTH_METHODS = new Set(['password', 'md5', 'gss', 'sspi', 'scram-sha-256', 'none']);
+
+// What require_auth of a read string asks for: { level: 'nothing' } when it is absent or empty once;
+// { level: 'require', methods } when it is there once and lists methods of AUTH_METHODS as written, comma-separated,
+// each once, with a "!" in front of all of them or of none (methods: the value, decoded); else { level: 'unknown' }.
+export function requireAuth(read) {
+  const given = read.options.filter((option) => option.key === 'requireauth');
+  if (given.length === 0 || (given.length === 1 && given[0].value === '')) return { level: 'nothing' };
+  if (given.length > 1) return { level: 'unknown' };
+  const methods = given[0].value.split(',');
+  const names = methods.map((method) => method.replace(/^!/, ''));
+  const negated = methods.filter((method) => method.startsWith('!')).length;
+  const known = names.every((name) => AUTH_METHODS.has(name)) && new Set(names).size === names.length && (negated === 0 || negated === methods.length);
+  return known ? { level: 'require', methods: given[0].value } : { level: 'unknown' };
+}
+
+// Whether gssencmode of a read string is require, in any letter case and spelling, once or more.
+export const gssRequired = (read) => read.options.some((option) => option.key === 'gssencmode' && optionKey(option.value) === 'require');
+
 // The options of a read string that the kind does not use: { known, others }. known: the names from the fixed list,
 // once each, as the list writes them; others: how many other names, once each. used.tls: the kind uses the TLS
-// options (false when the entry names tls); used.channelBinding: the kind uses channel_binding (postgres).
+// options (false when the entry names tls); used.channelBinding and used.requireAuth: the kind uses channel_binding
+// and require_auth (postgres, when the string asks for them).
 export function unusedOptions(read, used = {}) {
   const keys = [...new Set(read.options.map((option) => option.key))]
-    .filter((key) => !(used.tls && isTlsOption(key)) && !(used.channelBinding && key === 'channelbinding'));
+    .filter((key) => !(used.tls && isTlsOption(key)) && !(used.channelBinding && key === 'channelbinding') && !(used.requireAuth && key === 'requireauth'));
   const known = keys.filter((key) => KNOWN_OPTIONS.has(key)).map((key) => KNOWN_OPTIONS.get(key));
   return { known, others: keys.length - known.length };
 }
@@ -410,6 +442,23 @@ function jdbcPasswords(query) {
   return query === null ? [] : query.split('&').filter((piece) => piece.startsWith('password=')).map((piece) => piece.slice('password='.length));
 }
 
+// Options that hold a secret beside the password, by key: the password of a client key (sslpassword of libpq), of a key
+// store or a trust store of the jdbc drivers, and the passwords of the further factors of a MySQL login. None is used,
+// and none is a guess: in a string that the reader accepts, its value is hidden at any length, as the password is.
+const SECRET_OPTIONS = new Set([
+  'sslpassword', 'trustcertificatekeystorepassword', 'clientcertificatekeystorepassword', 'keystorepassword', 'truststorepassword',
+  'password1', 'password2', 'password3',
+]);
+
+// The values of the options of a query whose key is one of SECRET_OPTIONS, written as they are; a value with a raw "+"
+// also with each "+" as "%20", since some drivers read "+" in a query as a space. Only for a string that the reader
+// accepts, where every piece but an empty one is a name, "=" and a value.
+function secretOptions(query) {
+  return (query ?? '').split('&').map((piece) => OPTION.exec(piece))
+    .filter((match) => match !== null && SECRET_OPTIONS.has(optionKey(match[1])))
+    .flatMap(([, , value]) => (value.includes('+') ? [value, value.replaceAll('+', '%20')] : [value]));
+}
+
 // Every scheme and driver of the three kinds, with "jdbc:": a string that the reader takes so is one whose password
 // is only where the reader reads it.
 const ANY_STRINGS = Object.freeze({
@@ -418,12 +467,12 @@ const ANY_STRINGS = Object.freeze({
   jdbc: true,
 });
 
-// The guesses for a string: none from options when the reader takes it (ANY_STRINGS), since its password is then only
-// in the login or the password option of a jdbc: string, and an option such as passwordCharacterEncoding=UTF-8 would
-// hide UTF-8 everywhere; else loginGuesses and optionSecrets.
-function guessesOf(text) {
-  const read = readConnectionString(text, ANY_STRINGS);
-  return [...loginGuesses(text), ...(read.error === undefined ? [] : optionSecrets(text))];
+// The guesses for a string: none from options when the reader takes it (accepted, with ANY_STRINGS), since its
+// password is then only in the login or the password option of a jdbc: string, and its other secrets only in
+// SECRET_OPTIONS, while an option such as passwordCharacterEncoding=UTF-8 would hide UTF-8 everywhere; else
+// loginGuesses and optionSecrets.
+function guessesOf(text, accepted) {
+  return [...loginGuesses(text), ...(accepted ? [] : optionSecrets(text))];
 }
 
 const both = (value) => [value, looseDecoded(value)];
@@ -434,7 +483,8 @@ const brokenPieces = (value) => (/[@/?#]/.test(value) ? value.split(/[@/?#]/) : 
 // Every text that must be hidden for a connection string. Never throws, also for a broken string or a value that is
 // not a string ([] then). A text of more than MAX_STRING_BYTES, which the reader refuses, gives only itself and its
 // printed forms. Else: the passwords the string gives (that of the cut, and in a jdbc: string the password options),
-// as written and decoded, at any length; the guesses (guessesOf), as written and decoded; the part
+// and in a string that the reader accepts the values of SECRET_OPTIONS, as written and decoded, at any length; the
+// guesses (guessesOf), as written and decoded; the part
 // after a ";" of each of these, decoded or not; the pieces of each raw one between raw "@", "/", "?" and "#"; guesses
 // and parts only of LEAST_PIECE characters or more; then the whole string; then printedForms of each (by default
 // jsonForms; mysql gives batchForms, redis escapeText).
@@ -442,8 +492,10 @@ export function hiddenParts(text, printedForms = (value) => jsonForms([value])) 
   if (typeof text !== 'string' || text === '') return [];
   if (Buffer.byteLength(text) > MAX_STRING_BYTES) return [...new Set([text, ...printedForms(text)])];
   const pieces = cut(text);
-  const sure = [pieces?.password, ...(pieces?.jdbc ? jdbcPasswords(pieces.query) : [])].filter((value) => typeof value === 'string');
-  const guesses = guessesOf(text);
+  const accepted = readConnectionString(text, ANY_STRINGS).error === undefined;
+  const sure = [pieces?.password, ...(pieces?.jdbc ? jdbcPasswords(pieces.query) : []), ...(accepted ? secretOptions(pieces.query) : [])]
+    .filter((value) => typeof value === 'string');
+  const guesses = guessesOf(text, accepted);
   const sureValues = sure.flatMap(both);
   const guessValues = guesses.flatMap(both);
   const derived = [...[...sureValues, ...guessValues].flatMap(afterSemicolon), ...[...sure, ...guesses].flatMap(brokenPieces)];

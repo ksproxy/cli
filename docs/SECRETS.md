@@ -100,12 +100,13 @@ Every field below holds the name of a variable, never a value. The variable then
 | `mcp` | `env.NAME.fromEnv` for a local server; `tokenEnv` and `userEnv` with `login` for a remote one | the value of one variable of the server, a token, a user name |
 | a reviewer | `keyEnv` | the key of the model |
 
-How the three fields of a database fit together (`postgres`, `mysql`; `redis` is the same, with a user that is optional):
+How the three fields of a database fit together (`postgres`, `mysql`; `redis` next to `uriEnv` is the same, with a user that is optional):
 
 - **A whole string:** `uriEnv` alone, with `passwordEnv` when the string holds no password or you want another one. The string gives the server, the port, the user and the database, so `host` and `port` are refused next to it.
 - **User and password apart:** `host`, `database`, `userEnv` and `passwordEnv`. `user` and `userEnv` are not written together.
 - **A string without a login**, such as a `jdbc:` one: `uriEnv`, `userEnv` and `passwordEnv`. A `user` or `userEnv` next to `uriEnv` needs `passwordEnv`, because the password in a string belongs to the user in the string.
-- **One variable for two fields is refused.** The password would then be shown as the user name.
+- **One variable for two fields is refused.** The password would then be shown as the user name. On `redis` this holds next to `uriEnv`; a `redis` entry with `host` keeps the rules of before, and hides the user name as a secret.
+- **A `userEnv` named like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`, gives `userEnv: SHOP_DB_PASSWORD is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name`. So a password swapped into `userEnv` never goes to the client as the user name. `redis` takes any name in `userEnv`, as before.
 
 ```json
 {

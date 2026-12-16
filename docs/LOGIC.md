@@ -1111,7 +1111,7 @@ flowchart TD
     P10 -->|"no"| P12["the server of a string compared, diagram below, then openedAgain of the slot, the WARN of the open and the texts of its<br/>short-secret warnings with the line of another server, if any, and give what it gives"]
 ```
 
-A `postgres`, `mysql` or `redis` target whose connection comes from a string (`uriEnv`) may get another server at a reconnect, as the command or the store gives the string again. The kind never sees the old string, so `start` keeps the server on the slot, `slot.server`, only in memory: the address that `addressOf` gives (the host and port from `tunnelTo` of the kind, with the secrets of the open), lower-cased. `mongodb` has `uriEnv` too but gets no line: its `tunnelTo` refuses strings it opens without a tunnel (srv, several hosts), and it is not called for this. It is set when the open loop opens the slot and at each reconnect that leaves the target open; a failed reconnect, or one whose credential was refused, does not change it. So a later reconnect compares with the server that was last used, and a target skipped at `start` has none to compare with. The line names the variable, never a server, and is written once: on the screen of `start` and in the audit log as `target_warn`, and to the command as a WARN before its result. It is not counted (`add(text, false)`), so the result stays `UP` when nothing else warns. See src/server-change.js.
+A `postgres`, `mysql` or `redis` target whose connection comes from a string (`uriEnv`) may get another server at a reconnect, as the command or the store gives the string again. The kind never sees the old string, so `start` keeps the server on the slot, `slot.server`, only in memory: the address that `addressOf` gives (the host and port from `tunnelTo` of the kind, with the secrets of the open), with its host in one spelling: lower-cased, without a dot at the end, and an IP address in its shortest form, so that the same server written another way gets no line. `mongodb` has `uriEnv` too but gets no line: its `tunnelTo` refuses strings it opens without a tunnel (srv, several hosts), and it is not called for this. It is set when the open loop opens the slot and at each reconnect that leaves the target open; a failed reconnect, or one whose credential was refused, does not change it. So a later reconnect compares with the server that was last used, and a target skipped at `start` has none to compare with. The line names the variable, never a server, and is written once: on the screen of `start` and in the audit log as `target_warn`, and to the command as a WARN before its result. It is not counted (`add(text, false)`), so the result stays `UP` when nothing else warns. See src/server-change.js.
 
 ```mermaid
 flowchart TD
@@ -16192,11 +16192,11 @@ flowchart TD
 
 ### tlsAsked and optionAsks
 
-`tlsAsked` returns an object, `{ level, caFile, clientCertificate }`, not a plain string: `level` is `nothing`, `require`, `verify` or `unknown`; `caFile` says that an option names a CA file, so the entry needs `caFile`; `clientCertificate` says that `sslcert`, `sslkey` or the like is set. `trusted` (`trustedServer`) says that the string is of the `mariadb` scheme and that every `trustServerCertificate` in it has a yes value: only MariaDB Connector/J lowers `useSsl` so, and a later `false` is never passed over. `isCaFileOption` tells `src/kinds/engines/sql-connection.js` which options name a CA file.
+`tlsAsked` returns an object, `{ level, caFile, clientCertificate }`, not a plain string: `level` is `nothing`, `require`, `verify` or `unknown`; `caFile` says that an option names a CA file, so the entry needs `caFile`; `clientCertificate` says that `sslcert`, `sslkey` or the like is set. `trusted` (`trustedServer`) says that the string is of the `mariadb` scheme and that every `trustServerCertificate` in it is `true` or `1` in exactly this spelling, after decoding (`TRUST_VALUES`): only in a `mariadb` string does it lower `useSsl`, and a later `false`, or a value such as `yes` or `TRUE` that a driver may not read as true, is never passed over; such a string is read as one that checks the certificate, the stricter reading. `isCaFileOption` tells `src/kinds/engines/sql-connection.js` which options name a CA file.
 
 ```mermaid
 flowchart TD
-    T1["tlsAsked of a read string: verify for rediss, else nothing, to start with; trusted"] --> T3["each option for which isTlsOption holds: its key holds ssl, tls, cert, keystore or truststore, or it is in STORE_OPTIONS"]
+    T1["tlsAsked of a read string: verify for rediss, else nothing, to start with; trusted"] --> T3["each option for which isTlsOption holds: its key holds ssl, tls, cert, keystore or truststore, or it is in STORE_OPTIONS,<br/>and it is not in NOT_TLS_OPTIONS: sslsni, sslcompression and gsslib ask for no TLS"]
     T3 --> A1{"optionAsks: a CA file option such as sslrootcert or ssl_ca?"}
     A1 -->|"empty"| N1["nothing"]
     A1 -->|"exactly system, as written"| V1["verify"]
@@ -16208,7 +16208,7 @@ flowchart TD
     A8 -->|"yes"| U2["unknown"]
     A8 -->|"no"| A9{"a yes value, or empty in a jdbc: string, of a switch?"}
     A9 -->|"ssl or tls"| V1
-    A9 -->|"useSsl"| A11{"trusted: mariadb scheme, and every trustServerCertificate yes?"}
+    A9 -->|"useSsl"| A11{"trusted: mariadb scheme, and every trustServerCertificate true or 1 in exactly this spelling?"}
     A11 -->|"yes"| Q1["require"]
     A11 -->|"no"| V1
     A9 -->|"no"| A3{"the value by optionKey: disable, allow, prefer, false, 0, no, off or empty?"}
@@ -16222,16 +16222,24 @@ flowchart TD
     A6 -->|"no"| U2
 ```
 
-`stronger` then takes the strongest level of all the options, in the order nothing, require, verify, unknown, and `caFile` or `clientCertificate` when any option has it. A yes value of `ssl` or `tls` checks the certificate in the drivers that read them (PgJDBC, node-postgres, go-sql-driver, the node mariadb driver), in every scheme; `tls=skip-verify` does not, and stays require. `useSsl` of MariaDB Connector/J and `useSSL` of Connector/J check the certificate unless `trustServerCertificate` is yes in a `mariadb` string. In a `jdbc:` string an empty switch is not nothing: PgJDBC takes `ssl=` as verify-full, and MariaDB Connector/J reads an empty boolean as true. `isTlsOption` errs on the safe side: `trustServerCertificate`, `verifyServerCertificate`, `trustCertificateKeyStoreUrl`, `clientCertificateKeyStoreUrl` and the other names of Connector/J, MariaDB Connector/J and PgJDBC count as TLS options, and one that cannot be read is refused unless the entry names `tls`.
+`stronger` then takes the strongest level of all the options, in the order nothing, require, verify, unknown, and `caFile` or `clientCertificate` when any option has it. A yes value of `ssl` or `tls` is read as asking for a checked certificate, in every scheme: drivers differ in what they do with these switches, and ksproxy takes the stricter reading, so that it never checks less than the program the string was written for; `tls=skip-verify` is not, and stays require. `useSsl` and `useSSL` are read the same way, unless `trustServerCertificate` is set (`trusted`) in a `mariadb` string. In a `jdbc:` string an empty switch is not nothing, since a jdbc driver may take an empty value as true: an empty `ssl` or `useSsl` counts as yes, any other empty switch as unknown. `isTlsOption` errs on the safe side: `trustServerCertificate`, `verifyServerCertificate`, `trustCertificateKeyStoreUrl`, `clientCertificateKeyStoreUrl` and the other names of Connector/J, MariaDB Connector/J and PgJDBC count as TLS options, and one that cannot be read is refused unless the entry names `tls`.
 
-### channelBinding, unusedOptions and unusedNote
+### channelBinding, requireAuth, gssRequired, unusedOptions and unusedNote
 
 ```mermaid
 flowchart TD
     C1["channelBinding"] --> C2["require when one says require; prefer, disable and empty add nothing; another value: unknown"]
-    O1["unusedOptions with what the kind uses: TLS options, channel_binding"] --> O2["the rest by key, once each: names from the fixed list as it writes them, the others only counted"]
+    RA1["requireAuth"] --> RA2{"require_auth absent, or there once and empty?"}
+    RA2 -->|"yes"| RA3["level nothing"]
+    RA2 -->|"no"| RA4{"there once, and its value a comma-separated list of AUTH_METHODS as written:<br/>password, md5, gss, sspi, scram-sha-256, none; each once; a ! in front of all or of none?"}
+    RA4 -->|"yes"| RA5["level require, methods: the value as decoded"]
+    RA4 -->|"no, or there twice"| RA6["level unknown"]
+    G1["gssRequired"] --> G2["true when a gssencmode is require by optionKey, in any letter case"]
+    O1["unusedOptions with what the kind uses: TLS options, channel_binding, require_auth"] --> O2["the rest by key, once each: names from the fixed list as it writes them, the others only counted"]
     O2 --> O3["unusedNote: colon, not used: schema, connection_limit and 1 more; or null"]
 ```
+
+`requireAuth` gives an object, `{ level }` with `methods` for `require`, so that a value is never mistaken for a level. The list is compared as written, and a value that ksproxy cannot read is refused rather than dropped, since `require_auth` only makes a login stricter. `sslsni`, `sslcompression` and `gsslib` are on the fixed list of `KNOWN_OPTIONS`, so the note names them.
 
 ### hiddenParts
 
@@ -16242,8 +16250,11 @@ flowchart TD
     H2 -->|"yes"| H11{"more than MAX_STRING_BYTES?"}
     H11 -->|"yes"| H12["the text and its printed forms only, so a long value stays cheap"]
     H11 -->|"no"| H4["sure: the password of cut, and in a jdbc: string jdbcPasswords, the password options as the reader reads them"]
-    H4 --> H5["loginGuesses: after the first colon up to the first raw @ after it, and up to the last raw @;<br/>a string the reader takes has its password only in the login or a jdbc password option, so no other option is guessed:<br/>passwordCharacterEncoding=UTF-8 would hide UTF-8 everywhere"]
-    H5 --> HA{"guessesOf: readConnectionString with ANY_STRINGS, every scheme and driver of the three kinds and jdbc, takes the text?"}
+    H4 --> HB{"accepted: readConnectionString with ANY_STRINGS, every scheme and driver of the three kinds and jdbc, takes the text?"}
+    HB -->|"yes"| HC["sure also: secretOptions, the values as written of SECRET_OPTIONS by optionKey, and with a raw + also with + as a space: sslpassword,<br/>trustCertificateKeyStorePassword, clientCertificateKeyStorePassword, keyStorePassword, trustStorePassword, password1 to password3"]
+    HC --> H5
+    HB -->|"no"| H5["loginGuesses: after the first colon up to the first raw @ after it, and up to the last raw @;<br/>a string the reader takes has its password only in the login or a jdbc password option, and its other secrets only in SECRET_OPTIONS,<br/>so no other option is guessed: passwordCharacterEncoding=UTF-8 would hide UTF-8 everywhere"]
+    H5 --> HA{"guessesOf: accepted?"}
     HA -->|"yes"| H9
     HA -->|"no"| H6["optionSecrets: at most 16 values of the name=value pieces whose name decoded and by optionKey holds pass, pwd, secret or token, pass%77ord too; each up to the next ? and ; and the like, and up to the next and-sign name= or the end"]
     H6 --> H9["both: each as written and as looseDecoded decodes it, escape by escape where the whole does not decode"]
@@ -17089,6 +17100,7 @@ flowchart TD
     V1["validate of an entry"] --> V2{"checkUserEnv: userEnv given?"}
     V2 -->|"yes, with user"| E1["ERROR: give user or userEnv, not both"]
     V2 -->|"yes, a bad name, or the same as passwordEnv"| E2["ERROR: userEnv: must be the name of a variable, or names the same variable as passwordEnv"]
+    V2 -->|"yes, a part of the name between _ in SECRET_NAME_PARTS: PASS, PASSWORD, PWD, SECRET or TOKEN"| E7["ERROR: userEnv: NAME is named like a password; a password belongs in passwordEnv,<br/>and userEnv names the variable of the user name"]
     V2 -->|"no, or fine"| U1{"checkUriEnv: uriEnv given?"}
     U1 -->|"yes, with host or port"| E3["ERROR: give uriEnv or host, not both; give uriEnv or port, not both"]
     U1 -->|"yes, a bad name"| E4["ERROR: uriEnv: must be the name of an environment variable, or a variable the session needs"]
@@ -17112,7 +17124,7 @@ flowchart TD
     W1["shownSecrets of a target"] --> W2["userEnv when there is one, else none: the core does not hide that value in the output of a call"]
     H1["hiddenForms of a target and its secrets"] --> H2{"uriEnv?"}
     H2 -->|"no"| H3["hiddenForms of the kind, as before"]
-    H2 -->|"yes"| H4["the forms of the kind for passwordEnv when there is one, then hiddenParts of the string with the printedForms of the spec:<br/>the password as written and decoded, the guesses of a broken one, the whole string, and their printed forms"]
+    H2 -->|"yes"| H4["the forms of the kind for passwordEnv when there is one, then hiddenParts of the string with the printedForms of the spec:<br/>the password as written and decoded, the values of the options that hold a secret, the guesses of a broken one, the whole string, and their printed forms"]
 ```
 
 ### connectionOf, uriPart and userPart
@@ -17124,7 +17136,7 @@ flowchart TD
     R1 -->|"no"| R0["no part"]
     R1 -->|"yes"| R2{"readConnectionString of the value with the schemes of the kind and the checks of the written fields:<br/>checkDbHost, the port, checkDbName for user and database, also for a part the entry names?"}
     R2 -->|"an error"| E1["the error: VARIABLE and the text of the reader"]
-    R2 -->|"read"| RL{"isLocalhost: mysql, and the host is localhost in any letter case, also with a trailing dot?<br/>the mysql client would use the local socket and drop the port"}
+    R2 -->|"read"| RL{"isLocalhost: mysql without a tunnel, and the host is localhost in any letter case, also with a trailing dot?<br/>the mysql client would use the local socket and drop the port; through a tunnel it connects to the tunnel over TCP"}
     RL -->|"yes"| EL["VARIABLE names no server that ksproxy can use; a written host localhost stays as before"]
     RL -->|"no"| R3{"stringOptions: an error?"}
     R3 -->|"yes"| E1
@@ -17134,7 +17146,7 @@ flowchart TD
     R5 -->|"yes"| E3["VARIABLE holds no password; add passwordEnv to the target"]
     R5 -->|"no"| R6{"the database: of the entry, else of the string; empty?"}
     R6 -->|"yes"| E4["VARIABLE names no database; add database to the target"]
-    R6 -->|"no"| R7["host, the port or the default port of the kind, database, the user of the string unless the entry names one,<br/>passwordEnv, or uriEnv when there is none, and channelBinding require; the password; the notes"]
+    R6 -->|"no"| R7["host, the port or the default port of the kind, database, the user of the string unless the entry names one,<br/>passwordEnv, or uriEnv when there is none, channelBinding require and requireAuth when the string gives them; the password; the notes"]
     R0 --> U1{"userPart: userEnv?"}
     R7 --> U1
     U1 -->|"yes"| U2{"checkDbName of its value?"}
@@ -17153,12 +17165,14 @@ flowchart TD
     O2 -->|"no"| O4{"tlsRefusal of tlsAsked: a text?"}
     O4 -->|"yes"| E1["the error: VARIABLE and the text"]
     O4 -->|"no"| O3
-    O3 --> O5{"postgres: channelBinding of the string?"}
+    O3 --> O5{"postgres, loginOptions of KIND_STRINGS: channelBinding of the string?"}
     O5 -->|"unknown"| E2["CHANNEL_BINDING_UNKNOWN, a text of this file only: VARIABLE sets the option channel_binding to a value that ksproxy does not know;<br/>use require, prefer or disable"]
-    O5 -->|"require"| O6["channelBinding: the filled target gets it"]
-    O5 -->|"nothing, or mysql"| O7["no channelBinding"]
-    O6 --> O8["unusedNote of unusedOptions of withoutUsedTls: the TLS options are named when the entry names tls; else they are used,<br/>but a CA file that the caFile of the entry replaces is named; channel_binding is used only when it is require"]
-    O7 --> O8
+    O5 -->|"require, nothing, or mysql"| OA{"postgres: requireAuth of the string?"}
+    OA -->|"unknown"| E3["REQUIRE_AUTH_UNKNOWN: VARIABLE sets the option require_auth to a value that ksproxy does not know;<br/>list password, md5, gss, sspi, scram-sha-256 or none, each once, with a ! in front of all of them or of none"]
+    OA -->|"require, nothing, or mysql"| OB{"postgres: gssRequired, gssencmode=require in any letter case?"}
+    OB -->|"yes"| E4["GSS_REQUIRED: VARIABLE sets the option gssencmode to require, which ksproxy does not take from a string;<br/>for an encrypted connection set tls on the target"]
+    OB -->|"no, or mysql"| O6["channelBinding require and requireAuth, the methods, when the string gives them: the filled target gets them"]
+    O6 --> O8["unusedNote of unusedOptions of withoutUsedTls: the TLS options are named when the entry names tls; else they are used,<br/>but a CA file that the caFile of the entry replaces is named; channel_binding and require_auth are used only when kept;<br/>any other gssencmode, and on mysql all three, are named"]
     O8 --> O9["the note VARIABLE: not used: sslmode, schema and 1 more, or none"]
 ```
 
@@ -17182,7 +17196,7 @@ flowchart TD
     R6 -->|"yes"| T6["TLS_ASKED.mysqlRequireTunnel: set tls require, or prefer with the MariaDB client"]
 ```
 
-The client of `mysql` is not known when the string is read, so its texts are fixed by the kind and the tunnel, but for an entry that names `"client": "mariadb"`: that client cannot require TLS without a check, so a string that asks for require gets the verify text there. `postgres` checks the certificate against the real host through a tunnel too, so its texts do not change there. The tunnel comes from the caller: `tunnelTo` always has one, `open` has `ctx.tunnel`, the doctor check the tunnel of the entry; `perform` gives none, since its error is the fixed `NO_CONNECTION`. A string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret: it only refuses a target whose entry gives less than it asks.
+The client of `mysql` is not known when the string is read, so its texts are fixed by the kind and the tunnel, but for an entry that names `"client": "mariadb"`: that client cannot require TLS without a check, so a string that asks for require gets the verify text there. `postgres` checks the certificate against the real host through a tunnel too, so its texts do not change there. The tunnel comes from the caller: `tunnelTo` always has one, `open` has `ctx.tunnel`, the doctor check the tunnel of the entry, and `perform` the tunnel of the opened entry (`ctx.opened.tunnel`); there it changes only whether `localhost` on `mysql` makes a connection, since the error of `perform` is the fixed `NO_CONNECTION`. A string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret: it only refuses a target whose entry gives less than it asks.
 
 ### innerOf, stringEntries and namedAddress
 
@@ -17311,14 +17325,13 @@ flowchart TD
     H3 --> T1
     T1 -->|"yes"| T2["and PGSSLMODE verify-full, PGSSLROOTCERT the caFile, else caBundle, the bundle of the extra CAs,<br/>else system for the CAs of this system"]
     T1 -->|"no"| T3["and PGSSLMODE from SSL_MODES: require or prefer, as tls says, and no PGSSLROOTCERT"]
-    T2 --> B1{"channelBinding require on the target, from channel_binding=require of a connection string?"}
+    T2 --> B1["and from a target filled from a connection string, each only when it is there: PGCHANNELBINDING require for<br/>channelBinding, from channel_binding=require; PGREQUIREAUTH, the methods, for requireAuth, from a require_auth of known methods"]
     T3 --> B1
-    B1 -->|"yes"| B2["and PGCHANNELBINDING require"]
-    B1 -->|"no"| B3["no PGCHANNELBINDING: as before"]
+    B1 --> B3["no PGCHANNELBINDING and no PGREQUIREAUTH for any other target: as before"]
 ```
 
 - With a tunnel, libpq connects to `PGHOSTADDR` and the tunnel's port, and still checks the certificate against `--host`, the real name, so `verify` is still a real check through a tunnel. Without a tunnel the arguments and the environment are what they were.
-- `channelBinding` is never on a target of the inventory or of `session.json`: only the filled target that `connectionOf` of `src/kinds/engines/sql-connection.js` makes for a string with `channel_binding=require` has it, so `perform`, the doctor check and the TLS check of open all get `PGCHANNELBINDING`, and every other target gets the environment of before.
+- `channelBinding` and `requireAuth` are never on a target of the inventory or of `session.json`: only the filled target that `connectionOf` of `src/kinds/engines/sql-connection.js` makes for a string with `channel_binding=require`, or with a `require_auth` that `requireAuth` reads, has them, so `perform`, the doctor check and the TLS check of open all get `PGCHANNELBINDING` and `PGREQUIREAUTH`, and every other target gets the environment of before. The methods are fixed words of `AUTH_METHODS`, commas and `!`, never a secret.
 - `verify-full` makes libpq check the certificate against the CA and the host name against the certificate. `PGSSLROOTCERT=system` takes the CAs of this system, as the TLS library of libpq finds them; libpq 16 and later know it (psql 16 and later). Older libpq reads `system` as a file name in the working folder, which does not exist, so the check at open fails and says to name `caFile`. With the bundle of the extra CAs, which `sql-service.js` gives only to a `verify` target without a `caFile`, `PGSSLROOTCERT` is that file, so any libpq reads it and psql 16 is not needed.
 - The child gets only the variables that `runClient` passes, so a `PGSSLMODE` of the environment of `ksproxy start` never reaches psql.
 - psql runs every `--command` in order in one session, and `--single-transaction` wraps them all in one `BEGIN` and `COMMIT`. `SET TRANSACTION READ ONLY` comes first, so the agent's statement runs in a read-only transaction with the time limit set inside it, even when a connection pooler drops `PGOPTIONS` without an error, or refuses it: then `open` learns `startupOptions: false` (see askServer) and psql gets no `PGOPTIONS` at all. The time limit is not in `PGOPTIONS`: PgBouncer refuses `statement_timeout` there and with it every call. Only when `open` found QuestDB (the record's `server`), which takes the time limit only as a startup option, does `PGOPTIONS` hold `-c statement_timeout` too, with the same value; the question at open, which does not know the server yet, never has it. Every path builds its psql through psqlInvocation, the call of the agent (read-only or writes), the question at open and the check of doctor, so each one gets `SET LOCAL statement_timeout`. `Math.max(1, Math.floor(MS / 2), MS - 1000)` is 1 s below the call's limit, or half of it when that is more, so the server usually stops first and says why, as in the mongodb kind, and a short limit still leaves the statement time to run: a call of 1 s gets 500 ms on the server, not 1 ms. It is never 0, which means no limit. `--quiet` keeps the `SET` lines out of the output.
@@ -19999,7 +20012,8 @@ The server of a target whose connection comes from a string (`uriEnv`), for the 
 flowchart TD
     O1["serverAddressOf of a kind, a target and address, a function"] --> O2{"the target has uriEnv, and the kind is postgres, mysql or redis?"}
     O2 -->|"no: also mongodb, whose tunnelTo refuses srv and several hosts"| O3["null, address is not called"]
-    O2 -->|"yes"| O4["address of address(): addressOf of start, the host and port from tunnelTo of the kind, lower-cased,<br/>or null for a refusal of the kind, which a target that opened does not give"]
+    O2 -->|"yes"| O4["address of address(): addressOf of start, the host and port from tunnelTo of the kind, its host in oneSpelling,<br/>or null for a refusal of the kind, which a target that opened does not give"]
+    O4 --> S1["oneSpelling of the host before the last colon: the hostname of new URL of http://HOST/, lower-cased,<br/>127.1 and 0x7f.0.0.1 as 127.0.0.1, an IPv6 address in its shortest form; a host that new URL refuses only lower-cased;<br/>then without one dot at the end"]
     M1["serverMoved of a target, before and now"] --> M2{"before and now are both texts, and differ?"}
     M2 -->|"yes"| M3["now connects to another server (VARIABLE changed), VARIABLE the uriEnv of the target"]
     M2 -->|"no: no server before, none now, or the same"| M4["null: no line"]
