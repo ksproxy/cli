@@ -154,7 +154,7 @@ its cluster k8s-dev is down: run ksproxy reconnect k8s-dev
 ```
 
 - **`ksproxy reconnect k8s-dev`** (the cluster) first ends the second proxy, so its streams end. It then reconnects the cluster, as [kubernetes.md](kinds/kubernetes.md#at-a-reconnect) says, and opens the second proxy again. Each target through it comes back `UP` at its next health check.
-- **`ksproxy reconnect billing-db`** (one target) opens the second proxy again when it does not answer.
+- **`ksproxy reconnect billing-db`** (one target) opens the second proxy again when it does not answer, and asks the namespace of the target again.
 
 ## What the agent sees
 

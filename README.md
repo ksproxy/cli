@@ -59,7 +59,7 @@ npm install -g @ksproxy/cli
 1. **`ksproxy init`** writes a sample inventory to `~/.config/ksproxy/inventory.json` (mode 0600). It never overwrites a file.
 2. **Add your targets,** each with an `allow` list. [docs/EXAMPLES.md](docs/EXAMPLES.md) links to a read-only and a read-and-write target for every kind, on the page of each kind. Test a rule without opening anything: `ksproxy check ssh web1 df -h`. An agent can propose an entry for you to read: see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md).
 3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal. A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store: [docs/SECRETS.md](docs/SECRETS.md).
-4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format`. It checks every target and shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)).
+4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format` and `--portforward`. It checks every target and shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)).
 5. **Connect your agent once** with the line `start` prints. For Claude Code: `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`.
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
@@ -68,8 +68,8 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
-| `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format`), without opening a session. |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](docs/TUNNELS.md#a-port-for-yourself-localport)), `-v`, `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
+| `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |

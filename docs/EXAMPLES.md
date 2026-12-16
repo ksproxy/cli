@@ -84,3 +84,4 @@ The `portforward` section of an inventory names a route once. A target then uses
 
 - **The cluster must be picked and open.** `billing-db` goes through `k8s-dev`, so `k8s-dev` opens first. Its login needs the role in [kubernetes.md](kinds/kubernetes.md#the-role-that-the-forwards-need).
 - **Both targets check the certificate.** With `"tls": "verify"` no server on the route can read the traffic, and no `NO_CERTIFICATE` warning is given.
+- **A port for yourself.** Add `"localPort": 15432` to `orders-route`, and `ksproxy start --portforward orders-route` opens only `127.0.0.1:15432`, for your own database client, with no gate (see [A port for yourself](TUNNELS.md#a-port-for-yourself-localport)).

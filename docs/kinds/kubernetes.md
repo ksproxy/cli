@@ -184,7 +184,7 @@ A service target can reach a service inside this cluster through a `portforward`
 - **Each connection opens one stream** to a port of a pod. The service is asked anew each time, the first ready pod by name is taken, and a named target port is looked up in the pod.
 - **The tunnel of the cluster is the route.** When the kubernetes target has a `tunnel`, the second proxy goes through it too.
 
-**The lines at start.** The cluster must be picked and open. It opens before the service targets. See [The order at start](../TUNNELS.md#through-a-cluster) for each line, such as `SKIPPED its cluster k8s-dev is not picked` and `SKIPPED the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log`.
+**The lines at start.** The cluster must be picked and open. It opens before the service targets. See [The order at start](../TUNNELS.md#through-a-cluster) for each line, such as `SKIPPED its cluster k8s-dev is not picked` (`SKIPPED its cluster k8s-dev is not picked: add --kube k8s-dev` when the targets were chosen by flags) and `SKIPPED the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log`.
 
 **The warning about a moved service.** A target through a cluster that does not check the certificate of its service gets a `WARN` line when the rules of the cluster let an agent do more than read, or when the cluster has a reviewer:
 
@@ -226,7 +226,7 @@ rules:
     verbs: ["get", "create"]
 ```
 
-Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule for `services` or `pods`, the first GET fails at start, and the target is `SKIPPED` with `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. Without the rule for `pods/portforward`, the stream fails, and the target is `SKIPPED` with `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. The same login also serves the proxy of the agent, so its other rights stay what you gave it.
+Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule for `services` or `pods` in its namespace, the GET of that namespace fails at start, and the target is `SKIPPED` with `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. Without the rule for `pods/portforward`, the stream fails, and the target is `SKIPPED` with `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. The same login also serves the proxy of the agent, so its other rights stay what you gave it.
 
 ## At a reconnect
 

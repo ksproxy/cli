@@ -18,7 +18,7 @@ When `ksproxy start` fails, run the same line again with `doctor` in place of `s
 
 ## Arguments
 
-- **Those of `ksproxy start`, but not `--log-format`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file).
+- **Those of `ksproxy start`, but not `--log-format` or `--portforward`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file). Doctor checks no port for yourself, so `--portforward` is a usage error: `unknown option for doctor: --portforward`.
 - **`--new-token`** is accepted with `--listen` only, and then changes nothing. Without `--listen` it is a usage error (exit 2).
 - **Target names** may also be given as plain words (`ksproxy doctor web1 shop-db`). A name is used once in one inventory file, so a name always means one target; the same name in two projects is told apart by `--project`.
 - **With no selection,** doctor checks every target of the selected projects and never shows the picker.
@@ -81,6 +81,8 @@ When a first part of the route fails, the line names the layer. For example:
 ```text
 the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh/id_k8s
 ```
+
+Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line gives the last 3 lines of its log in place of the file name: `the forwards of k8s-dev: the kubectl proxy of the forwards did not start: LINE | LINE | LINE`, or `... did not start, and said nothing`. In those lines every character that is not printable ASCII is `?`, and links, IP addresses, host names, the values of `token=`, `password=`, `secret=` and `key=`, the values after `Bearer` and `Basic`, and long runs that look like a token are `<hidden>`.
 
 The reasons of a failed trial are the fixed texts of [Through a cluster](TUNNELS.md#through-a-cluster). A `portforward` entry through ssh is checked as a target with that `tunnel` is.
 
