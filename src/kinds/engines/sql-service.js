@@ -61,14 +61,14 @@ const READ_HEADS = ['select', 'with', 'values', 'table', '('];
 // The words that start a statement, read or not, after the options of a runner.
 const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'call', 'show', 'kill', 'admin'];
 
-function checkDbHost(value, where) {
+export function checkDbHost(value, where) {
   if (typeof value !== 'string' || value.length > MAX_HOST || !HOST.test(value)) {
     throw new InventoryError(`${where}: host: must be a host name or address of letters, digits, "." and "-", at most ${MAX_HOST} characters, not starting with "-"`);
   }
   return value;
 }
 
-function checkDbName(value, at) {
+export function checkDbName(value, at) {
   if (typeof value !== 'string' || !DB_NAME.test(value)) {
     throw new InventoryError(`${at}: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"`);
   }

@@ -103,6 +103,7 @@ How to read the diagrams:
 - [src/kinds/mongodb/document.js](#srckindsmongodbdocumentjs)
 - [src/kinds/mongodb/script.js](#srckindsmongodbscriptjs)
 - [src/kinds/mongodb/index.js](#srckindsmongodbindexjs)
+- [src/kinds/engines/connection-string.js](#srckindsenginesconnection-stringjs)
 - [src/kinds/engines/sql.js](#srckindsenginessqljs)
 - [src/kinds/engines/sql-service.js](#srckindsenginessql-servicejs)
 - [src/kinds/postgres/index.js](#srckindspostgresindexjs)
@@ -16036,6 +16037,111 @@ flowchart TD
     D3 --> D4{"exit code 0 and the JSON output has ok 1?"}
     D4 -->|"yes"| D5["OK: ping answered"]
     D4 -->|"no"| D6["FAIL: authentication failed, connection refused, could not connect, exited with code N, could not be started, an answer that was not as expected, timed out or stopped"]
+```
+
+## src/kinds/engines/connection-string.js
+
+The reader of the connection string of a database target, for `postgres`, `mysql` and `redis`. It knows nothing of secrets or targets; no kind uses it yet. `POSTGRES_STRINGS`, `MYSQL_STRINGS` and `REDIS_STRINGS` give the schemes, the drivers that may follow a `+`, and whether `jdbc:` may stand in front. One function, `cut`, splits the raw text, and both `readConnectionString` and `hiddenParts` use it, so the two never disagree on where the password is. `new URL` is not used.
+
+Every text (`STRING_TEXTS`, `otherScheme`, `optionRefused`, `unusedNote`, the error of a result) follows the name of the variable directly: a sentence starts with a space, the text of a check with a colon. `describe` joins them: `SHOP_DB_URI cannot be read as a connection string; ...`, `SHOP_DB_URI: user: must be ...`. No text holds a part of the string, only fixed words, the allowed schemes and option names from fixed lists (`listed` joins them as English).
+
+### readConnectionString
+
+```mermaid
+flowchart TD
+    R1["readConnectionString of the text, with schemes, drivers, jdbc and check"] --> R2{"a string, not empty, at most MAX_STRING_BYTES of UTF-8?"}
+    R2 -->|"no"| EC["cannot be read; write @ : / ? and the others as escapes"]
+    R2 -->|"yes"| R3{"laterForm: no :// and key=value, tcp( or unix(, or JSON?"}
+    R3 -->|"yes"| EL["holds a connection string in a form that ksproxy does not read"]
+    R3 -->|"no"| R4{"a control character, or a space at either end?"}
+    R4 -->|"yes"| EC
+    R4 -->|"no"| R5["cut: jdbc: in any case, the scheme, the authority up to the first slash, ? or hash sign, the login before its first @, the server, the path and the query"]
+    R5 --> R6{"schemeOf: an allowed scheme, a driver from the list only without jdbc:, jdbc: only where allowed?"}
+    R6 -->|"no"| ES["otherScheme: does not hold a connection string that starts with the allowed schemes"]
+    R6 -->|"yes"| R7{"a hash sign anywhere, a second @ before the server or a raw @ after it?"}
+    R7 -->|"yes"| EC
+    R7 -->|"no"| R8{"a comma in the server?"}
+    R8 -->|"yes"| EV["names several servers"]
+    R8 -->|"no"| R9{"a percent sign in the server, or no host?"}
+    R9 -->|"yes"| EN["names no server that ksproxy can use"]
+    R9 -->|"no"| R10{"serverOf: a name of letters, digits, dot, dash and underscore, or an IPv6 address in brackets, with a port from 1 to 65535?"}
+    R10 -->|"no"| EC
+    R10 -->|"yes"| R11["the parts and the options, below"]
+```
+
+### readConnectionString: the parts, the options and the checks
+
+```mermaid
+flowchart TD
+    R11a["a server that can be read"] --> R11{"decoded: user, password and database decode, optionsOf: each option a name without escapes, then =, its value decodes; no control character after decoding?"}
+    R11 -->|"no"| EC["cannot be read"]
+    R11 -->|"yes"| R12{"jdbcLogin: in a jdbc: string, user or password given twice?"}
+    R12 -->|"yes"| ET["gives a login in two places"]
+    R12 -->|"no"| R13{"a raw plus in their values?"}
+    R13 -->|"yes"| EC
+    R13 -->|"no"| R14{"an option that changes the server, the login or the database, compared by optionKey?"}
+    R14 -->|"yes"| EO["optionRefused: sets the option NAME, which ksproxy does not take from a string"]
+    R14 -->|"no"| R15{"a login before the server and one in the options?"}
+    R15 -->|"yes"| ET
+    R15 -->|"no"| R16{"failedCheck: each part that the string holds passes the check the caller gave for it?"}
+    R16 -->|"no"| EK["colon, then the text of the written field without the value"]
+    R16 -->|"yes"| R17["scheme, driver, jdbc, host, ipv6, port, user, password, database and the options with name, key and value"]
+```
+
+`fail` makes `{ error }`. `tryDecoded` is `decodeURIComponent` that gives null in place of an error. The checks come from the caller (`check.host`, `check.port`, `check.user`, `check.database`), so this file imports no kind; each throws an Error whose message is the text of the written field, and a `: ` in front is dropped.
+
+### tlsAsked and optionAsks
+
+```mermaid
+flowchart TD
+    T1["tlsAsked of a read string: verify for rediss, else nothing, to start with"] --> T3["each option for which isTlsOption holds: its key holds ssl or tls, or verifyServerCertificate"]
+    T3 --> T4["optionAsks"]
+    T4 --> A1{"a CA file option such as sslrootcert or ssl_ca?"}
+    A1 -->|"empty"| N1["nothing"]
+    A1 -->|"system"| V1["verify"]
+    A1 -->|"a file"| V2["verify, caFile"]
+    A1 -->|"no"| A2{"a client certificate option such as sslcert or sslkey?"}
+    A2 -->|"set"| U1["unknown, clientCertificate"]
+    A2 -->|"empty"| N1
+    A2 -->|"no"| A3{"the value by optionKey: disable, allow, prefer, false, 0, no, off or empty?"}
+    A3 -->|"yes"| N1
+    A3 -->|"no"| A4{"ssl with a yes value in a jdbc: string of postgresql or mariadb, or a yes value of a name that holds verify or check?"}
+    A4 -->|"yes"| V1
+    A4 -->|"no"| A5{"require, true, yes, on, trust, accept_invalid_certs, skip-verify and the like?"}
+    A5 -->|"yes"| Q1["require"]
+    A5 -->|"no"| A6{"verify-ca, verify-full, verify_identity or strict?"}
+    A6 -->|"yes"| V1
+    A6 -->|"no"| U2["unknown"]
+    N1 --> T5["stronger: the strongest of nothing, require, verify, unknown, and caFile or clientCertificate when any option has it"]
+    V1 --> T5
+    V2 --> T5
+    U1 --> T5
+    Q1 --> T5
+    U2 --> T5
+```
+
+### channelBinding, unusedOptions and unusedNote
+
+```mermaid
+flowchart TD
+    C1["channelBinding"] --> C2["require when one says require; prefer, disable and empty add nothing; another value: unknown"]
+    O1["unusedOptions with what the kind uses: TLS options, channel_binding"] --> O2["the rest by key, once each: names from the fixed list as it writes them, the others only counted"]
+    O2 --> O3["unusedNote: colon, not used: schema, connection_limit and 1 more; or null"]
+```
+
+### hiddenParts
+
+```mermaid
+flowchart TD
+    H1["hiddenParts of the text and printedForms, jsonForms when none is given"] --> H2{"a string, not empty?"}
+    H2 -->|"no"| H3["none"]
+    H2 -->|"yes"| H4["the password of cut"]
+    H4 --> H5["loginGuesses: after the first colon up to each raw @, 3 characters or more"]
+    H5 --> H6["optionSecrets: the value of each name=value piece, cut at ? and ; and the like, whose name decoded and by optionKey holds pass, pwd, secret or token, pass%77ord too"]
+    H6 --> H7["for each with a semicolon, Neon, also the part after it"]
+    H7 --> H8["for each with a raw @, slash, ? or hash sign, also its pieces between them of 3 characters or more"]
+    H8 --> H9["each as written and as looseDecoded decodes it, escape by escape where the whole does not decode"]
+    H9 --> H10["the whole text, then printedForms of each, no empty text, each once"]
 ```
 
 ## src/kinds/engines/sql.js
