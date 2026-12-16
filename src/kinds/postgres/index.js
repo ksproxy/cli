@@ -110,8 +110,10 @@ export function postgresServer(value) {
 }
 
 // psql with fixed options, the statement as the one argument after the last --command, the password in the
-// environment. The settings ride on the startup options and are set again inside the one transaction that wraps
-// every --command, because a connection pooler may drop the startup options without an error. The time limit is set
+// environment. The settings ride on the startup options (PGOPTIONS) and are set again inside the one transaction that
+// wraps every --command, because a connection pooler may drop the startup options without an error. PgBouncer refuses
+// them instead unless it tracks each setting: startupOptions false, which open learns from its refusal (PGBOUNCER),
+// leaves PGOPTIONS out, and the settings inside the transaction still hold every call. The time limit is set
 // only inside it (SET LOCAL statement_timeout), on every path, since PgBouncer refuses statement_timeout as a startup
 // option and then refuses every call. It is 1 s below ours, or half of ours when that is more, so that the server
 // usually stops the statement first and says why, and a short limit still leaves the statement time to run; it is
@@ -122,7 +124,7 @@ export function postgresServer(value) {
 // QuestDB refuses. Through a tunnel the port is the tunnel's and PGHOSTADDR is its loopback address, while --host stays the
 // real name, which libpq checks the certificate against.
 export function psqlInvocation(target, statement, {
-  password, timeoutMs, tunnel, caBundle, probe = false,
+  password, timeoutMs, tunnel, caBundle, probe = false, startupOptions = true,
 }) {
   const readOnly = target.readOnly !== false;
   const serverLimit = Math.max(1, Math.floor(timeoutMs / 2), timeoutMs - 1000);
@@ -146,13 +148,17 @@ export function psqlInvocation(target, statement, {
       PGPASSWORD: password,
       PGCONNECT_TIMEOUT: '10',
       PGAPPNAME: 'ksproxy',
-      PGOPTIONS: options.join(' '),
+      ...(startupOptions ? { PGOPTIONS: options.join(' ') } : {}),
       ...(tunnel === undefined ? {} : { PGHOSTADDR: tunnel.host }),
       PGSSLMODE: SSL_MODES[target.tls],
       ...(target.tls === 'verify' ? { PGSSLROOTCERT: target.caFile ?? caBundle ?? 'system' } : {}),
     },
   };
 }
+
+// The refusal of PgBouncer when it does not take the startup options: "unsupported startup parameter: options" before
+// 1.20, and "unsupported startup parameter in options: NAME" from 1.20 for a setting that it does not track.
+const PGBOUNCER = 'unsupported startup parameter';
 
 const PSQL_17 = 'use psql 17 or later: an older psql reads a select through a cursor, which this server refuses or reads whole';
 const VERSION_MS = 5000;
@@ -196,6 +202,7 @@ export default sqlServiceKind({
   program: (target, env) => psqlBin(env),
   invocation: psqlInvocation,
   serverOf: postgresServer,
+  startupRefused: (text) => text.includes(PGBOUNCER),
   notHolding: ['cratedb', 'questdb'],
   doctorAdvice: psqlAdvice,
   checksCertificate: true,

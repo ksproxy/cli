@@ -788,6 +788,139 @@ test('the check at open runs select version() with the settings of a call, and t
   assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n').slice(-5, -2), ['--ssl', '--ssl-verify-server-cert', `--ssl-ca=${w.ca}`]);
 });
 
+// PgBouncer before 1.20 refuses the startup parameter options; 1.20 and later read it and refuse a setting in it that
+// they do not track, by its name.
+const BOUNCER_TEXTS = [
+  'psql: error: connection to server at "db.internal" (192.0.2.10), port 6432 failed: FATAL:  unsupported startup parameter: options',
+  'psql: error: connection to server at "db.internal" (192.0.2.10), port 6432 failed: FATAL:  unsupported startup parameter in options: default_transaction_read_only',
+];
+
+// A psql that fails with text while PGOPTIONS is set; without it, it answers, or fails with after when after is given.
+// Each start adds a line to log: options and PGOPTIONS, or none and the arguments.
+function bouncer(w, name, log, text, after) {
+  return w.script(name, [
+    `if [ -n "\${PGOPTIONS+set}" ]; then echo "options $PGOPTIONS" >> '${log}'; echo '${text}' >&2; exit 2; fi`,
+    `echo "none $*" >> '${log}'`,
+    ...(after === undefined ? [] : [`echo '${after}' >&2`, 'exit 2']),
+    "case \"$*\" in *'select version()'*) printf 'version\\nPostgreSQL 17.2 on x86_64-pc-linux-gnu\\n';; *) printf '?column?\\n1\\n';; esac",
+  ].join('\n'));
+}
+
+test('postgres: a pooler that refuses the startup options gets the question again without them, and every call of the open target goes without them', async () => {
+  const w = openWorld();
+  const log = path.join(w.base, 'bouncer.log');
+  const lines = () => fs.readFileSync(log, 'utf8').trim().split('\n');
+  const IN_TRANSACTION = ['SET TRANSACTION READ ONLY', 'SET LOCAL statement_timeout = 4000', 'SET LOCAL standard_conforming_strings = on'];
+  for (const [i, text] of BOUNCER_TEXTS.entries()) {
+    fs.rmSync(log, { force: true });
+    const program = bouncer(w, `psql-bouncer-${i}`, log, text);
+    const target = onePg();
+    const opened = await postgres.open(target, w.ctx({ KSPROXY_PSQL: program }));
+    assert.deepEqual(opened, { ok: true, extras: { program, server: 'postgres', startupOptions: false } }, text);
+    assert.equal(lines().length, 2, 'asked once more, and only once');
+    assert.equal(lines()[0], 'options -c default_transaction_read_only=on -c standard_conforming_strings=on');
+    // The settings inside the transaction stay on the second try.
+    assert.ok(lines()[1].startsWith('none ') && lines()[1].endsWith(' select version()'), lines()[1]);
+    for (const setting of IN_TRANSACTION) assert.ok(lines()[1].includes(` --command ${setting} `), setting);
+    // A call of the target goes without PGOPTIONS, with every setting inside the transaction; the session record does
+    // not carry it.
+    const entry = { kind: 'postgres', target, ...opened.extras };
+    const record = postgres.record(entry, { reviewed: false });
+    assert.equal(Object.hasOwn(record, 'startupOptions'), false);
+    const call = (input, openedEntry) => postgres.perform(record, {}, {
+      env: w.env, secrets: w.secrets, timeoutMs: 30000, maxBytes: 65536, signal: new AbortController().signal, input, opened: openedEntry,
+    });
+    assert.equal((await call('select 1', entry)).exitCode, 0);
+    assert.equal(lines().length, 3);
+    assert.ok(lines()[2].startsWith('none ') && lines()[2].endsWith(' --command select 1'), lines()[2]);
+    for (const setting of ['SET TRANSACTION READ ONLY', 'SET LOCAL statement_timeout = 29000', 'SET LOCAL standard_conforming_strings = on']) {
+      assert.ok(lines()[2].includes(` --command ${setting} `), setting);
+    }
+    // An entry that did not learn it, as after a reconnect that found a server which takes the options, sends them; a call
+    // never asks again.
+    const { startupOptions, ...fresh } = entry;
+    assert.equal(startupOptions, false);
+    const refused = await call('select 1', fresh);
+    assert.equal(refused.exitCode, 2);
+    assert.equal(lines().length, 4);
+    assert.ok(lines()[3].startsWith('options '), lines()[3]);
+    // doctor: the open entry goes without them at once; the entry of the trial of a tunnel, which open has not seen,
+    // asks once more without them.
+    const doctorCtx = { env: w.env, secrets: w.secrets, timeoutMs: 10000, signal: new AbortController().signal };
+    assert.deepEqual(await postgres.doctor(entry, doctorCtx), { ok: true, detail: 'select 1 answered' });
+    assert.equal(lines().length, 5);
+    assert.ok(lines()[4].startsWith('none ') && lines()[4].includes(' --command SET TRANSACTION READ ONLY '), lines()[4]);
+    assert.deepEqual(await postgres.doctor({ kind: 'postgres', target }, { ...doctorCtx, env: { ...w.env, KSPROXY_PSQL: program } }), { ok: true, detail: 'select 1 answered' });
+    assert.deepEqual(lines().slice(5).map((line) => line.split(' ')[0]), ['options', 'none']);
+    assert.ok(lines()[6].endsWith(' --command select 1'), lines()[6]);
+    // A target that may write sends fewer options, and gets the same second try.
+    fs.rmSync(log, { force: true });
+    assert.deepEqual(await postgres.open(onePg({ readOnly: false }), w.ctx({ KSPROXY_PSQL: program })), {
+      ok: true, extras: { program, server: 'postgres', startupOptions: false },
+    });
+    assert.equal(lines()[0], 'options -c standard_conforming_strings=on');
+    assert.ok(!lines()[1].includes('SET TRANSACTION READ ONLY') && lines()[1].includes(' --command SET LOCAL statement_timeout = 4000 '), lines()[1]);
+  }
+  assert.deepEqual(w.said, []);
+});
+
+test('postgres: no other failure leads to a second try, and the second try is the TLS check when it is the one that answers', async () => {
+  const w = openWorld();
+  const log = path.join(w.base, 'bouncer.log');
+  const lines = () => fs.readFileSync(log, 'utf8').trim().split('\n');
+  const others = [
+    'psql: error: connection to server at "db.internal" (192.0.2.10), port 6432 failed: FATAL:  password authentication failed for user "agent_ro"',
+    'psql: error: connection to server at "db.internal" (192.0.2.10), port 6432 failed: FATAL:  unsupported options startup parameter: only \'-c config=val\' is allowed',
+    'psql: error: connection to server at "db.internal" (192.0.2.10), port 6432 failed: FATAL:  unsupported frontend protocol 3.2: server supports 3.0 to 3.0',
+    'ERROR:  unrecognized configuration parameter "default_transaction_read_only"',
+  ];
+  for (const [i, text] of others.entries()) {
+    fs.rmSync(log, { force: true });
+    const program = bouncer(w, `psql-other-${i}`, log, text);
+    assert.deepEqual(await postgres.open(onePg(), w.ctx({ KSPROXY_PSQL: program })), { ok: true, extras: { program } }, text);
+    assert.equal(lines().length, 1, text);
+    const doctor = await postgres.doctor({ kind: 'postgres', target: onePg(), program }, {
+      env: w.env, secrets: w.secrets, timeoutMs: 10000, signal: new AbortController().signal,
+    });
+    assert.equal(doctor.ok, false, text);
+    assert.equal(lines().length, 2, text);
+  }
+  // The second try fails at TLS: the target is skipped as by the first, with the way out said once.
+  fs.rmSync(log, { force: true });
+  const certOnly = bouncer(w, 'psql-bouncer-cert', log, BOUNCER_TEXTS[0], 'SSL error: certificate verify failed');
+  assert.deepEqual(await postgres.open(onePg({ tls: 'verify', caFile: w.ca }), w.ctx({ KSPROXY_PSQL: certOnly })), { ok: false, error: TLS_TEXT.CERT });
+  assert.deepEqual(w.said, [TLS_TEXT.CA_WAY('db.internal')]);
+  assert.equal(lines().length, 2);
+  // It fails in another way: the target opens as before a failure, and its calls go without the options.
+  const otherAfter = bouncer(w, 'psql-bouncer-down', log, BOUNCER_TEXTS[1], 'FATAL:  database "shop" does not exist');
+  assert.deepEqual(await postgres.open(onePg(), w.ctx({ KSPROXY_PSQL: otherAfter })), { ok: true, extras: { program: otherAfter, startupOptions: false } });
+  assert.equal(lines().length, 4);
+  // A client that fails with the text while PGOPTIONS is not set is never asked a third time, by open or by doctor.
+  const always = w.script('psql-always', `echo start >> '${log}'\necho '${BOUNCER_TEXTS[0]}' >&2\nexit 2`);
+  assert.deepEqual(await postgres.open(onePg(), w.ctx({ KSPROXY_PSQL: always })), { ok: true, extras: { program: always, startupOptions: false } });
+  assert.equal(lines().length, 6);
+  const learned = { kind: 'postgres', target: onePg(), program: always, startupOptions: false };
+  assert.equal((await postgres.doctor(learned, { env: w.env, secrets: w.secrets, timeoutMs: 10000, signal: new AbortController().signal })).ok, false);
+  assert.equal(lines().length, 7);
+  // A question that is stopped is never read, so it is not asked again either.
+  const started = path.join(w.base, 'started');
+  const slow = w.script('psql-bouncer-slow', `echo start >> '${log}'\necho '${BOUNCER_TEXTS[0]}' >&2\necho up > '${started}'\nexec sleep 60`);
+  const controller = new AbortController();
+  const opening = postgres.open(onePg(), w.ctx({ KSPROXY_PSQL: slow }, controller.signal));
+  await waitUntil(() => fs.existsSync(started));
+  controller.abort();
+  assert.deepEqual(await opening, { ok: true, extras: { program: slow } });
+  assert.equal(lines().length, 8);
+  // mysql has no such text: its client is never asked again.
+  const myLog = path.join(w.base, 'my.log');
+  const myProgram = w.script('mysql-bouncer', [
+    "if [ \"$1\" = --version ]; then echo 'mysql  Ver 8.4.3 for Linux on x86_64 (MySQL Community Server - GPL)'; exit 0; fi",
+    `echo start >> '${myLog}'`, `echo 'ERROR 1105 (HY000): unsupported startup parameter: options' >&2`, 'exit 1',
+  ].join('\n'));
+  assert.deepEqual(await mysql.open(oneMy(), w.ctx({ KSPROXY_MYSQL: myProgram })), { ok: true, extras: { program: myProgram, family: 'mysql' } });
+  assert.equal(fs.readFileSync(myLog, 'utf8').trim().split('\n').length, 1);
+});
+
 test('secretFiles: the CA file of each target, so that no local target can reach it; raw entries of another file too', () => {
   const inventory = validateInventory({
     postgres: [pgEntry({ caFile: '/ca/pg.pem' }), pgEntry({ name: 'two' })],

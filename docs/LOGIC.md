@@ -15014,7 +15014,7 @@ flowchart TD
     B1 -->|"no"| B3["null: the target gets exactly what it got before"]
     A1["address"] --> A2["USER at HOST colon PORT slash DATABASE"]
     R1["record"] --> R2["the validated target without its review settings, block only when the list is not empty, the program,<br/>learnedOf the opened, state up, review true when reviewed"]
-    L1["learnedOf of the opened"] --> L2["the family, when open learned one, and the server, when the version answer named one: every call and the doctor check need them"]
+    L1["learnedOf of the opened"] --> L2["the family, when open learned one, and the server, when the version answer named one: every call and the doctor check need them.<br/>startupOptions stays in the opened entry, never in the record"]
     H1["hint"] --> H2{"a description?"}
     H2 -->|"yes"| H3["address, a dash and the description"]
     H2 -->|"no"| H4["address"]
@@ -15050,7 +15050,7 @@ flowchart TD
     O6 -->|"a family"| C1
     O6 -->|"an error and a way out"| S1["say the way out, on a line of its own that is never cut"]
     C1 --> C3{"a failure?"}
-    C3 -->|"no"| K2["OK: the program, caBundle when it is not null, the family and the server when there are, as extras"]
+    C3 -->|"no"| K2["OK: the program, caBundle when it is not null, the family and the server when there are,<br/>and startupOptions false when askServer learned it, as extras"]
     K2 --> K3{"the target is read-only and the server is one of notHolding: cratedb, questdb, tidb, vitess?"}
     K3 -->|"yes"| K4["notes: NOT_HELD, this server does not hold read-only: use an account that may only read, a WARN line of start and doctor"]
     K3 -->|"no"| K5["no notes"]
@@ -15071,7 +15071,10 @@ flowchart TD
     C1["askServer of the spec, the target, the program, env, secrets, signal, tunnel and caBundle"] --> C2["the invocation of the kind for VERSION_QUERY, select version(), with probe true, the password from the secrets, TLS_CHECK_MS, 5 seconds, the tunnel when there is one, and caBundle"]
     C2 --> C3["runClient with the program, at most 16 KiB and the signal of the context"]
     C3 -->|"it throws, the client cannot run at all"| N0["no failure and no server: the target opens"]
-    C3 --> C4{"the time limit or a stop?"}
+    C3 --> B1{"startupRefused: the kind has startupRefused, postgres only, the exit code is not 0, not the time limit or a stop,<br/>and the standard error says unsupported startup parameter?"}
+    B1 -->|"yes, the first try only"| B2["learned: startupOptions false. The invocation again with startupOptions false, which leaves PGOPTIONS out;<br/>the settings inside the transaction stay. runClient once more, as above"]
+    B2 --> C4
+    B1 -->|"no"| C4{"the time limit or a stop?"}
     C4 -->|"yes"| N1["no failure and no server: the target opens, and the text of a client that was stopped is never read"]
     C4 -->|"no"| C5{"exit code 0?"}
     C5 -->|"yes"| V1["no failure; the server is serverOf of the kind on the second line of the answer, the first being the name of the column"]
@@ -15092,6 +15095,7 @@ flowchart TD
     F5 -->|"yes"| R4["the same reason, way out: checked against the CA in caFile and the host name HOST, check caFile and the names in the certificate"]
 ```
 
+- PgBouncer takes a startup setting only when it tracks it: before 1.20 it refuses the startup parameter `options` that holds `PGOPTIONS` (`unsupported startup parameter: options`), and from 1.20 each setting in it that it does not track (`unsupported startup parameter in options: default_transaction_read_only`), and so every call. Only these texts bring the second try, once, without `PGOPTIONS`; `learned` holds `startupOptions: false` whatever the second try gives, and `open` keeps it in the extras of the opened entry, so every call of the target goes without the options until the next open or reconnect, which asks again. A call never tries twice. The settings inside the transaction (`SET TRANSACTION READ ONLY` and the others) are on both tries and on every call, so the target stays read-only without the options; where the server takes them, they stay as a second guard. The session record does not carry it.
 - The question goes through the same client, settings and invocation as a call, so what it shows is what a call would do; only psql gets no `FETCH_COUNT` for it (`probe`), since psql 16 then reads a select through a cursor, which QuestDB refuses. It runs once for every mode; only `verify` and `require` read a failure as a TLS failure. A `prefer` target, which before opened without contacting the server, now asks too, but no answer and no failure skips it.
 - The server's name is read from its answer (see postgresServer and mysqlServer). An answer that names none, a failure, the time limit and a stop leave it unknown, and the target opens as before: then the warning is not given, and mysql sets no time limit on the server.
 - Only a failure about TLS skips the target. A wrong password or a server that is down opens it as before, and the first call shows the error; so does a check that reaches its time limit or is stopped, whose text is never read. With `require` an error that names a certificate, such as `connection requires a valid client certificate`, is not a TLS failure, since nothing checks the certificate there.
@@ -15114,7 +15118,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal, input and the opened entry"] --> P2["invocation of the kind with the target, the query as the agent sent it, the password from the secrets, timeoutMs,<br/>the tunnel and the caBundle of the opened entry, none and null when it has none, and run of the decision, or nothing"]
+    P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal, input and the opened entry"] --> P2["invocation of the kind with the target, the query as the agent sent it, the password from the secrets, timeoutMs,<br/>the tunnel and the caBundle of the opened entry, none and null when it has none, run of the decision, or nothing,<br/>and startupOptions false when the opened entry has it: then psql gets no PGOPTIONS. A call never runs twice"]
     P2 --> P3["runClient with the recorded program, the fixed arguments, the statement as one argument, env, the child environment and the folderPaths of the invocation"]
     P3 --> P4["OK: its result. answerCall hides the password in it before the cut"]
     T1["tool: postgres_query or mysql_query, nameKey target, detailKey query, a string"] --> T2["toolBullet: the tool with target, query and timeout_seconds, run one allowlisted SQL statement on a TITLE target"]
@@ -15175,9 +15179,12 @@ flowchart TD
     D13 -->|"an error and a way out"| D10c["FAIL: the error of clientFamily as the detail, its way out as wayOut"]
     D13 -->|"a family"| D12
     D12 --> D0["the target of opened, with the family. caBundle: the caBundle of opened, which open kept,<br/>else bundleOf the target and ctx.extraCaBundle, for the entry of the trial, which open has not seen"]
-    D0 --> D2["the invocation of the kind for the statement select 1, with the password from the secrets, the time limit,<br/>the tunnel of opened, none when it has none, and caBundle"]
+    D0 --> D2["the invocation of the kind for the statement select 1, with the password from the secrets, the time limit,<br/>the tunnel of opened, none when it has none, caBundle, and startupOptions false when opened has it"]
     D2 --> D3["runClient with the program, 16 KiB at most and the signal"]
-    D3 --> D3a{"exit code not 0, not timed out or stopped, tls verify or require, and tlsFailure of stderr, the target and caBundle gives a failure?"}
+    D3 --> DB{"opened did not have startupOptions false, and startupRefused of the result, as in askServer?"}
+    DB -->|"yes"| DB2["the invocation again with startupOptions false, and runClient once more: its result is the result"]
+    DB -->|"no"| D3a
+    DB2 --> D3a{"exit code not 0, not timed out or stopped, tls verify or require, and tlsFailure of stderr, the target and caBundle gives a failure?"}
     D3a -->|"yes"| D3b["FAIL: its error as the detail, its way out as wayOut, as open's TLS check names them"]
     D3a -->|"no"| D4["clientVerdict named for the kind, with the detail select 1 answered for any exit code 0, and the secret values hidden"]
     D4 --> D5["OK: select 1 answered, or FAIL: authentication failed, connection refused, could not connect, exited with code N, could not be started, timed out or stopped"]
@@ -15188,6 +15195,7 @@ flowchart TD
 - At a start with a tunnel the trial runs this check before `open`, so the entry has no program and no family. `clientOf` finds them as `open` does, and checks the `caFile` as `open` does, with the same text and no way out, so the check works on that entry; an entry that `open` made has them, and nothing runs or is checked again. `caFileError` gives the text of a `caFile` that cannot be read, for `open` and for `clientOf`. The trial learns the family for `prefer` too, as `open` does, because the MariaDB client gets TLS options on `prefer`. The entry of the trial has no `caBundle` either: the core gives the trial `extraCaBundle` in its context, so a `postgres` target that uses the bundle of the extra CAs is checked with it through the tunnel as `open` checks it after; the check of `doctor` after `open` gets the `caBundle` of the entry.
 - A TLS failure gives the reason and the way out of `open`'s TLS check, also when the text of the client names the loopback address and port of a tunnel; the way out names the fields and the host name of the target, never the route or the port. A family that cannot be learned, or the MariaDB client with `require`, gives the way out of `clientFamily`. The trial passes `wayOut` to `openTunnel`, and `openTarget` says it on a line of its own before SKIPPED (`start`) and before SKIPPED and FAIL (`doctor`). The check of `doctor` after `open` keeps only the detail.
 - Any other failure, such as a wrong password or a server that is down, is the client's verdict without a way out; through a tunnel it still skips the target at `start`.
+- A pooler that refuses the startup options gets `select 1` once more without them, as at `open`; an entry that `open` made already has `startupOptions: false` then, and runs once. The trial of a tunnelled target, before `open`, tries both ways, so its result is that of a call after `open`.
 - `doctorAdvice` is a fixed text, never the client's output. It is not asked after a time-out or a stop. The trial of a tunnelled target runs this check too, so the text can reach the SKIPPED line of `start`; the advice of postgres needs the server, which only `open` learns, so it gives none there.
 
 ## src/kinds/postgres/index.js
@@ -15255,7 +15263,7 @@ psql 16 and older read a result with `FETCH_COUNT` through a cursor, which Quest
 
 ```mermaid
 flowchart TD
-    I1["psqlInvocation of the target, the statement, password, timeoutMs, tunnel, caBundle and probe"] --> I4{"readOnly is false?"}
+    I1["psqlInvocation of the target, the statement, password, timeoutMs, tunnel, caBundle, probe and startupOptions, true when not given"] --> I4{"readOnly is false?"}
     I4 -->|"no"| I5["PGOPTIONS: -c default_transaction_read_only=on, -c standard_conforming_strings=on"]
     I4 -->|"no"| S1["settings: SET TRANSACTION READ ONLY, SET LOCAL statement_timeout = the largest of 1, half of MS and MS - 1000, SET LOCAL standard_conforming_strings = on"]
     I4 -->|"yes"| I6["PGOPTIONS: -c standard_conforming_strings=on"]
@@ -15264,7 +15272,7 @@ flowchart TD
     S2 --> I2
     I2 --> I8["then --command and one setting, for each setting in order, then a last --command"]
     I8 --> I3["words: the statement, one argument, so it is always the value of the last --command"]
-    I5 --> I7["child environment: PGPASSWORD the password, PGCONNECT_TIMEOUT 10, PGAPPNAME ksproxy, PGOPTIONS"]
+    I5 --> I7["child environment: PGPASSWORD the password, PGCONNECT_TIMEOUT 10, PGAPPNAME ksproxy,<br/>and PGOPTIONS unless startupOptions is false, after a pooler refused them at open"]
     I6 --> I7
     I7 --> H1{"a tunnel is given?"}
     H1 -->|"yes"| H2["--port is the tunnel's port, and PGHOSTADDR is the tunnel's loopback address, while --host stays the real name"]
@@ -15278,7 +15286,7 @@ flowchart TD
 - With a tunnel, libpq connects to `PGHOSTADDR` and the tunnel's port, and still checks the certificate against `--host`, the real name, so `verify` is still a real check through a tunnel. Without a tunnel the arguments and the environment are what they were.
 - `verify-full` makes libpq check the certificate against the CA and the host name against the certificate. `PGSSLROOTCERT=system` takes the CAs of this system, as the TLS library of libpq finds them; libpq 16 and later know it (psql 16 and later). Older libpq reads `system` as a file name in the working folder, which does not exist, so the check at open fails and says to name `caFile`. With the bundle of the extra CAs, which `sql-service.js` gives only to a `verify` target without a `caFile`, `PGSSLROOTCERT` is that file, so any libpq reads it and psql 16 is not needed.
 - The child gets only the variables that `runClient` passes, so a `PGSSLMODE` of the environment of `ksproxy start` never reaches psql.
-- psql runs every `--command` in order in one session, and `--single-transaction` wraps them all in one `BEGIN` and `COMMIT`. `SET TRANSACTION READ ONLY` comes first, so the agent's statement runs in a read-only transaction with the time limit set inside it, even when a connection pooler drops `PGOPTIONS` without an error. The time limit is not in `PGOPTIONS`: PgBouncer refuses `statement_timeout` there and with it every call. Every path builds its psql through psqlInvocation, the call of the agent (read-only or writes), the question at open and the check of doctor, so each one gets `SET LOCAL statement_timeout`. `Math.max(1, Math.floor(MS / 2), MS - 1000)` is 1 s below the call's limit, or half of it when that is more, so the server usually stops first and says why, as in the mongodb kind, and a short limit still leaves the statement time to run: a call of 1 s gets 500 ms on the server, not 1 ms. It is never 0, which means no limit. `--quiet` keeps the `SET` lines out of the output.
+- psql runs every `--command` in order in one session, and `--single-transaction` wraps them all in one `BEGIN` and `COMMIT`. `SET TRANSACTION READ ONLY` comes first, so the agent's statement runs in a read-only transaction with the time limit set inside it, even when a connection pooler drops `PGOPTIONS` without an error, or refuses it: then `open` learns `startupOptions: false` (see askServer) and psql gets no `PGOPTIONS` at all. The time limit is not in `PGOPTIONS`: PgBouncer refuses `statement_timeout` there and with it every call. Every path builds its psql through psqlInvocation, the call of the agent (read-only or writes), the question at open and the check of doctor, so each one gets `SET LOCAL statement_timeout`. `Math.max(1, Math.floor(MS / 2), MS - 1000)` is 1 s below the call's limit, or half of it when that is more, so the server usually stops first and says why, as in the mongodb kind, and a short limit still leaves the statement time to run: a call of 1 s gets 500 ms on the server, not 1 ms. It is never 0, which means no limit. `--quiet` keeps the `SET` lines out of the output.
 - The fixed list refuses transaction control and `SET TRANSACTION` or `SET SESSION CHARACTERISTICS` unless a rule names the words, and nothing runs after the statement but the `COMMIT`. A named `COMMIT` ends the one transaction after the statement and nothing else runs; a named `SET TRANSACTION READ WRITE` comes after `SET TRANSACTION READ ONLY` in the same transaction, which the server refuses.
 - A statement that cannot run inside a transaction, such as `VACUUM` or `CREATE DATABASE`, fails.
 - `FETCH_COUNT=1000`: psql reads a result 1000 rows at a time instead of holding all of it in memory.
