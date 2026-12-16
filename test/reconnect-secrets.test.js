@@ -235,12 +235,12 @@ test('storeOfReconnect: each use tells first, the text of a store without a term
   assert.equal(calls.length, 5);
 });
 
-test('storeOfReconnect: the store has the five methods it wraps and the three it passes through, and no other', () => {
+test('storeOfReconnect: the store has the five methods it wraps and the four it passes through, and no other', () => {
   const store = vaultAccess({
     env: { PATH: process.env.PATH, [STATE_KEY]: tempDir('ksp-keys-') }, terminal: { canAsk: false }, platform: 'linux',
   });
   const wrapped = ['read', 'write', 'remove', 'list', 'itemPath'];
-  const passed = ['exists', 'needsPassphrase', 'forgetLock'];
+  const passed = ['exists', 'needsPassphrase', 'forgetLock', 'namesIfOpen'];
   assert.deepEqual(Object.keys(store).sort(), [...wrapped, ...passed].sort());
   const calls = [];
   const own = storeOfReconnect(store, () => calls.push('told'));

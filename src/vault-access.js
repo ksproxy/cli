@@ -355,6 +355,19 @@ export function vaultAccess({
         return fileSystemError(err, STORE_NOT_READ);
       }
     },
+    // The secrets of the store, [{ name, since }] with since the written date, sorted by name, and no value, login or
+    // other type: [] when there is no store, null when this object does not hold the key (not unlocked yet, locked, a
+    // key that failed) or the folder cannot be read. It never asks, never calls a program and never makes the store.
+    namesIfOpen() {
+      if (!exists()) return [];
+      if (!settled?.key) return null;
+      try {
+        return listItems(dir, settled.key).items.filter((item) => item.type === 'secret')
+          .map((item) => ({ name: item.name, since: item.written }));
+      } catch {
+        return null;
+      }
+    },
     async itemPath(type, name) {
       const got = await getKey();
       if (got.error) return { error: got.error };

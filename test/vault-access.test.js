@@ -1137,3 +1137,56 @@ test('making a store: its questions are one block, raw mode on once', { timeout:
   assert.deepEqual(f.input.rawCalls, [true, false]);
   assert.equal(f.output.text, `${ASK_NEW_PASSPHRASE}\n${ASK_AGAIN}\n`);
 });
+
+test('namesIfOpen: no store gives [], and it never asks, calls a program or makes the store', () => {
+  const env = setup();
+  const terminal = fakeTerminal();
+  const vault = access(env, 'linux', terminal);
+  assert.deepEqual(vault.namesIfOpen(), []);
+  assert.equal(vault.exists(), false);
+  assert.deepEqual(terminal.asked, []);
+  assert.deepEqual(logOf(env), []);
+});
+
+test('namesIfOpen: a locked store, one not opened yet and a key that failed give null, and ask nothing', async () => {
+  const env = await passphraseStore();
+  // Not used yet by this object: no key is held.
+  const terminal = fakeTerminal();
+  const vault = access(env, 'linux', terminal);
+  assert.equal(vault.namesIfOpen(), null);
+  assert.deepEqual(terminal.asked, []);
+  // No terminal: the store is locked.
+  const locked = access(env, 'linux', fakeTerminal([], false));
+  assert.deepEqual(await locked.read('secret', NAME), { error: LOCKED_NO_TERMINAL });
+  assert.equal(locked.namesIfOpen(), null);
+  // A cancelled question.
+  const cancelled = access(env, 'linux', fakeTerminal([null]));
+  assert.deepEqual(await cancelled.read('secret', NAME), { error: LOCKED });
+  assert.equal(cancelled.namesIfOpen(), null);
+});
+
+test('namesIfOpen: once the key is held, only the secrets, as name and written, sorted, with no value or other type', async () => {
+  const env = setup({ DBUS_SESSION_BUS_ADDRESS: BUS });
+  const vault = access(env, 'linux');
+  const MARK = 'MARKER-store-value-77';
+  assert.deepEqual(await vault.write('secret', 'ZED_TOKEN', MARK), { ok: true });
+  assert.deepEqual(await vault.write('secret', NAME, MARK), { ok: true });
+  assert.deepEqual(await vault.write('login', 'shop/jira', { token: MARK }), { ok: true });
+  assert.deepEqual(vault.namesIfOpen(), [
+    { name: NAME, since: NOW.toISOString() },
+    { name: 'ZED_TOKEN', since: NOW.toISOString() },
+  ]);
+  assert.equal(JSON.stringify(vault.namesIfOpen()).includes(MARK), false);
+  assert.equal(JSON.stringify(vault.namesIfOpen()).includes('shop/jira'), false);
+});
+
+test('namesIfOpen: an unreadable folder gives null', async () => {
+  const env = setup({ DBUS_SESSION_BUS_ADDRESS: BUS });
+  const vault = access(env, 'linux');
+  assert.deepEqual(await vault.write('secret', NAME, 'v1'), { ok: true });
+  const dir = path.join(env[STATE_KEY], 'vault');
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, 'x');
+  // A file where the folder was: the folder cannot be listed, whatever the key.
+  assert.equal(vault.namesIfOpen(), null);
+});

@@ -110,6 +110,7 @@ function setup(o = {}) {
     runner,
     ...(o.commandsOnTerminal === undefined ? {} : { commandsOnTerminal: o.commandsOnTerminal }),
     ...(o.beforeStore === undefined ? {} : { beforeStore: o.beforeStore }),
+    ...(o.now === undefined ? {} : { now: o.now }),
   });
   return {
     sources, terminal, vault, runner, said,
@@ -291,7 +292,9 @@ test('an empty answer is never remembered', async () => {
 });
 
 test('a write that fails says why the name was not remembered, once', async () => {
-  const s = setup({ answers: [VALUES[3]], writeResult: { error: LOCKED } });
+  const s = setup({
+    answers: [VALUES[3]], writeResult: { error: LOCKED }, now: () => { throw new Error('the clock is read'); },
+  });
   await s.sources.lookup(CF, 'cloudflare');
   await s.sources.remember([CF]);
   await s.sources.remember([CF]);
@@ -576,4 +579,137 @@ test('a beforeStore that throws is called again before the next read: the store 
   assert.deepEqual(await s.sources.lookup(JIRA, 'jira'), { value: 'jira-from-store-8888', from: 'store' });
   await s.sources.lookup('SENTRY_TOKEN', 'sentry');
   assert.deepEqual(order, ['beforeStore', 'beforeStore', `read ${JIRA}`, 'read SENTRY_TOKEN']);
+});
+
+// origins: where each looked-up name has its value from, never the value.
+const MARK = 'MARKER-value-9f3a';
+const JIRA_USER = 'JIRA_USER_MARK';
+
+test('origins: each source word, in the order of the first lookup, with a date only for the store', { timeout: 10000 }, async () => {
+  const s = setup({
+    env: { A_ENV: VALUES[0] },
+    commands: { B_CMD: { command: ['op', 'read', 'x'] } },
+    items: { C_STORE: VALUES[2] },
+    answers: [VALUES[3]],
+  });
+  for (const name of ['A_ENV', 'B_CMD', 'C_STORE', 'D_TYPED']) await s.sources.lookup(name, 'shop');
+  assert.deepEqual(await s.sources.origins(), [
+    { name: 'A_ENV', source: 'env', since: null },
+    { name: 'B_CMD', source: 'command', since: null },
+    { name: 'C_STORE', source: 'store', since: '2026-12-01' },
+    { name: 'D_TYPED', source: 'typed', since: null },
+  ]);
+});
+
+test('origins: a typed value remembered afterwards has the date of the write, one not remembered has none', { timeout: 10000 }, async () => {
+  const s = setup({ answers: [VALUES[3], VALUES[4]], now: () => new Date('2026-12-10T08:00:00Z') });
+  await s.sources.lookup(CF, 'cloudflare');
+  await s.sources.lookup(JIRA, 'jira');
+  await s.sources.remember([CF]);
+  assert.deepEqual(await s.sources.origins(), [
+    { name: CF, source: 'typed', since: '2026-12-10T08:00:00.000Z' },
+    { name: JIRA, source: 'typed', since: null },
+  ]);
+});
+
+test('origins: a write that failed leaves a typed value without a date, and the clock is not read', { timeout: 10000 }, async () => {
+  const s = setup({
+    answers: [VALUES[3]], writeResult: { error: LOCKED }, now: () => { throw new Error('the clock is read'); },
+  });
+  await s.sources.lookup(CF, 'cloudflare');
+  await s.sources.remember([CF]);
+  assert.deepEqual(await s.sources.origins(), [{ name: CF, source: 'typed', since: null }]);
+});
+
+test('origins: the default clock gives a date of now for a remembered value', { timeout: 10000 }, async () => {
+  const s = setup({ answers: [VALUES[3]] });
+  await s.sources.lookup(CF, 'cloudflare');
+  await s.sources.remember([CF]);
+  const [one] = await s.sources.origins();
+  assert.ok(Math.abs(Date.now() - Date.parse(one.since)) < 60000);
+});
+
+test('origins: a store item without a written text has no date; errors, empty answers and throws are left out', { timeout: 10000 }, async () => {
+  const s = setup({ readResult: { value: VALUES[2] } });
+  await s.sources.lookup(CF, 'cloudflare');
+  assert.deepEqual(await s.sources.origins(), [{ name: CF, source: 'store', since: null }]);
+  const e = setup({ ask: false });
+  await e.sources.lookup(CF, 'cloudflare');
+  assert.deepEqual(await e.sources.origins(), []);
+  const t = setup();
+  t.vault.read = async () => { throw new Error('boom'); };
+  const failed = t.sources.lookup(CF, 'cloudflare').catch(() => 'threw');
+  assert.equal(await failed, 'threw');
+  assert.deepEqual(await t.sources.origins(), []);
+});
+
+test('origins: a reconnect that finds the name in the store now gives the store, and clear empties it', { timeout: 10000 }, async () => {
+  const first = setup({ env: { [CF]: VALUES[0] } });
+  await first.sources.lookup(CF, 'cloudflare');
+  assert.deepEqual(await first.sources.origins(), [{ name: CF, source: 'env', since: null }]);
+  const items = { [CF]: VALUES[2] };
+  const terminal = fakeTerminal([], { canAsk: false });
+  const fresh = secretSources({
+    held: new Map(), commands: {}, commandEnv: COMMAND_ENV, vault: fakeVault(terminal, items), terminal, ask: false, say: () => {},
+  });
+  await fresh.lookup(CF, 'cloudflare');
+  assert.deepEqual(await fresh.origins(), [{ name: CF, source: 'store', since: '2026-12-01' }]);
+  fresh.clear();
+  assert.deepEqual(await fresh.origins(), []);
+});
+
+test('origins: it starts nothing: no question, no command, no store read; and no value, file or user is in it', { timeout: 10000 }, async () => {
+  const s = setup({
+    env: { A_ENV: `${MARK}-env` },
+    commands: { B_CMD: { command: ['op', 'read', 'x'] } },
+    items: { C_STORE: `${MARK}-store` },
+    answers: [`${MARK}-typed`],
+    out: `${MARK}-cmd\n`,
+  });
+  for (const name of ['A_ENV', 'B_CMD', 'C_STORE', 'D_TYPED']) await s.sources.lookup(name, 'shop');
+  await s.sources.remember(['D_TYPED']);
+  const reads = s.vault.calls.length;
+  const runs = s.runner.calls.length;
+  const asked = s.terminal.asked.length;
+  const out = await s.sources.origins();
+  assert.equal(out.length, 4);
+  assert.equal(JSON.stringify(out).includes(MARK), false);
+  for (const one of out) assert.deepEqual(Object.keys(one), ['name', 'source', 'since']);
+  assert.deepEqual([s.vault.calls.length, s.runner.calls.length, s.terminal.asked.length], [reads, runs, asked]);
+  // A user name or a file that a kind names is never looked up, so it is never in the list.
+  assert.equal(JSON.stringify(out).includes(JIRA_USER), false);
+});
+
+test('origins: a write that failed because a stop was asked says nothing and leaves the typed value without a date', { timeout: 10000 }, async () => {
+  const controller = new AbortController();
+  const s = setup({
+    signal: controller.signal,
+    answers: [VALUES[3]],
+    writeResult: () => {
+      controller.abort();
+      return { error: LOCKED };
+    },
+  });
+  await s.sources.lookup(CF, 'cloudflare');
+  await s.sources.remember([CF]);
+  assert.deepEqual(s.said, []);
+  assert.deepEqual(await s.sources.origins(), [{ name: CF, source: 'typed', since: null }]);
+});
+
+test('origins: names in skip are left out (a users variable), and a lookup that still runs is not waited for', { timeout: 10000 }, async () => {
+  const s = setup({ env: { [JIRA_USER]: 'someone', [CF]: VALUES[0] } });
+  await s.sources.lookup(JIRA_USER, 'jira');
+  await s.sources.lookup(CF, 'cloudflare');
+  assert.deepEqual(s.sources.origins(), [
+    { name: JIRA_USER, source: 'env', since: null },
+    { name: CF, source: 'env', since: null },
+  ]);
+  assert.deepEqual(s.sources.origins([JIRA_USER]), [{ name: CF, source: 'env', since: null }]);
+  assert.deepEqual(s.sources.origins(new Set([JIRA_USER, CF])), []);
+  // A question that is not answered yet: not listed, and origins returns at once.
+  const slow = setup({ answers: [VALUES[3]] });
+  const pending = slow.sources.lookup('SLOW_TOKEN', 'shop');
+  assert.deepEqual(slow.sources.origins(), []);
+  await pending;
+  assert.deepEqual(slow.sources.origins(), [{ name: 'SLOW_TOKEN', source: 'typed', since: null }]);
 });

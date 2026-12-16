@@ -13,7 +13,7 @@ import { runSecretCommand } from './secret-command.js';
 // that lookup before the store is read: it counts as called only once it returned, so the next read calls it again.
 export function secretSources({
   held, commands, commandEnv, vault, terminal, ask, label = '', signal, say, runner,
-  commandsOnTerminal = true, beforeStore = () => {},
+  commandsOnTerminal = true, beforeStore = () => {}, now = () => new Date(),
 }) {
   const cache = new Map();
   const notSet = (name) => ({ error: `${name} is not set` });
@@ -46,7 +46,7 @@ export function secretSources({
 
   // The four sources in order. The store is read outside the lock: its own unlock takes the lock when it asks. After a
   // stop was asked, the store is not read: it could run a keychain program or ask for the passphrase.
-  async function find(name, about) {
+  async function find(name, about, entry) {
     const value = held.get(name);
     if (value) return { value, from: 'env' };
     if (Object.hasOwn(commands, name)) return fromCommand(name);
@@ -63,12 +63,20 @@ export function secretSources({
     if (typeof stored.value !== 'string' || stored.value === '') {
       return { error: `${name}: the remembered value cannot be read; replace it with ksproxy secrets set ${name}` };
     }
+    // The date is kept beside the result, never in it: origins gives it, lookup does not.
+    entry.since = typeof stored.written === 'string' ? stored.written : null;
     return { value: stored.value, from: 'store' };
   }
 
   return {
     lookup(name, about) {
-      if (!cache.has(name)) cache.set(name, { result: find(name, about), remembered: false });
+      if (!cache.has(name)) {
+        const entry = { result: null, remembered: false, since: null, got: null };
+        cache.set(name, entry);
+        entry.result = find(name, about, entry);
+        // Kept once settled, for origins; a rejection is left to the caller of lookup.
+        entry.result.then((got) => { entry.got = got; }, () => {});
+      }
       return cache.get(name).result;
     },
     // Writes the typed values of these names to the store, each at most once, and says what happened, without the value.
@@ -87,12 +95,29 @@ export function secretSources({
           const written = await vault.write('secret', name, got.value);
           // A stop asked while the store was made or written: its answer is the stop's, so no line is shown.
           if (written.error && signal?.aborted) continue;
+          if (!written.error) entry.since = now().toISOString();
           say(written.error ? `${name} was not remembered: ${written.error}` : `remembered ${name}`);
         } catch (err) {
           failure ??= { err };
         }
       }
       if (failure !== null) throw failure.err;
+    },
+    // Where each name that was looked up has its value from, without any value: [{ name, source, since }], in the
+    // order of the first lookup, source one of env, command, store and typed, since the date of the store's item
+    // (store), or of the write of a typed value that remember wrote, else null. A name that has no value (an error, an
+    // empty answer, a lookup that threw) or whose lookup still runs is left out: it waits for nothing, starts nothing,
+    // and asks and reads nothing. skip, an array or a Set of names, leaves those names out: a kind's users variables
+    // (kind.secrets(target).users) are looked up like the others but hold a user name, so the caller gives their union.
+    // Files are never looked up. The caller reads it after the open and before clear.
+    origins(skip = []) {
+      const left = new Set(skip);
+      const out = [];
+      for (const [name, entry] of cache) {
+        if (entry.got === null || entry.got.from === undefined || left.has(name)) continue;
+        out.push({ name, source: entry.got.from, since: entry.since });
+      }
+      return out;
     },
     clear() {
       cache.clear();

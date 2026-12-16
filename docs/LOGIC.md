@@ -1321,7 +1321,7 @@ flowchart TD
     S3 --> S4{"its error is the store is locked: no terminal to ask for the passphrase?"}
     S4 -->|"yes"| S5["give the same result with the error: the store is locked in the running start: stop start and start it again"]
     S4 -->|"no"| S6["give the result unchanged"]
-    S1 --> S7["exists, needsPassphrase and forgetLock are those of the store: none of them unlocks it or gives a text.<br/>A test pins the eight methods of the store, so a new one is wrapped or passed through by a choice"]
+    S1 --> S7["exists, needsPassphrase and forgetLock are those of the store: none of them unlocks it or gives a text.<br/>A test pins the nine methods of the store (namesIfOpen, which never asks, is passed through), so a new one is wrapped or passed through by a choice"]
 ```
 
 The message `{ wait: 'passphrase' }` is sent before the first use of the store that would ask: at most once per reconnect in practice, as after that use the store holds the key or a kept failure and `needsPassphrase` is false. Two reconnects at the same moment that both need the locked store share one question: the second waits for the unlock that the first began, and both send the wait. A Ctrl-C there cancels it for both without stopping `start`, as it runs inside the scope of the first. Once `start` is ready, it looks no secret up itself; the only other use of the store is the renewal of a remembered browser login, whose open already holds the key of the store, so it asks nothing. In `startMany` the projects share the terminal and the store, and a project can be ready while another is still in its begin, where a question of the store is outside any scope, so a Ctrl-C there stops `start`. So a reconnect there waits, before its first step, for `host.everyReady`, which `startMany` settles once every project is ready (diagram 9.2). So a reconnect never joins a question of the store that began outside the scope of a reconnect.
@@ -14194,6 +14194,21 @@ flowchart TD
     F2 -->|"no: the key, any other text, a rejection, or still running"| F4["nothing changes"]
 ```
 
+### namesIfOpen
+
+`namesIfOpen` gives the secrets of the store for the page of the owner, without asking anything: `[{ name, since }]`, sorted by name, `since` being `written` of the item. Only items of type `secret` are listed, and only those two fields: no value, no login and no other type. It is `[]` when there is no `key.json`, and `null` when this object does not hold the key: the first use has not ended, the store is locked, a kept failure or a rejection, or the folder cannot be read. It never asks a question, never calls a keychain program and never makes the store.
+
+```mermaid
+flowchart TD
+    O1["namesIfOpen"] --> O2{"exists: something at key.json?"}
+    O2 -->|"no"| O3["[]"]
+    O2 -->|"yes"| O4{"settled holds a key?"}
+    O4 -->|"no: never used, still running, locked, an error or a rejection"| O5["null"]
+    O4 -->|"yes"| O6["listItems of the folder, only type secret, each as name and since"]
+    O6 -->|"the folder cannot be read"| O5
+    O6 -->|"ok"| O7["the list, sorted by name"]
+```
+
 ### read
 
 ```mermaid
@@ -14431,6 +14446,20 @@ flowchart TD
     R10 -->|"yes"| R11["THROW: the first error, after every other name was handled"]
     R10 -->|"no"| R12["done"]
     C1["clear"] --> C2["every cache entry dropped: a later lookup runs the command or asks again"]
+```
+
+### origins
+
+`origins(skip)` tells where each secret that was looked up has its value from, without any value: `[{ name, source, since }]` in the order of the first lookup, `source` being `env`, `command`, `store` or `typed`. `since` is the `written` date of the store's item for `store`, the time of the write for a typed value that `remember` wrote (`now`, the clock, `new Date()` by default), and `null` for every other case, also for a typed value that was not remembered or whose write failed. A lookup that still runs is left out: `origins` waits for nothing. `skip`, an array or a `Set` of names, leaves names out: the variables that a kind names in `users` are looked up like the others but hold a user name, so the caller gives the union of the `users` of its targets. A file is never looked up, so it is never listed. `origins` is for the caller: `start` is to read it after the open and before `clear` (at a start and at each reconnect), which is wired later; nothing calls it yet.
+
+```mermaid
+flowchart TD
+    G1["origins of skip"] --> G2["for each cache entry in order, its settled result if there is one"]
+    G2 -->|"still running, throws, an error, an empty answer, or the name is in skip"| G3["left out"]
+    G2 -->|"a value with from"| G4["name, source (from) and since: the date kept beside the entry, or null"]
+    G3 --> G2
+    G4 --> G2
+    G2 -->|"done"| G5["the list: no value, nothing waited for, asked or run"]
 ```
 
 ## src/kinds/engines/file-roots.js
