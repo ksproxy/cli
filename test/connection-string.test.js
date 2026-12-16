@@ -34,7 +34,7 @@ const MY = { ...MYSQL_STRINGS, check: SQL_CHECKS };
 const RD = { ...REDIS_STRINGS, check: REDIS_CHECKS };
 
 const NAME = 'SHOP_DB_URI';
-const CANNOT_READ = `${NAME} cannot be read as a connection string; write @ : / ? # % and + in a user name or password as %40 %3A %2F %3F %23 %25 %2B`;
+const CANNOT_READ = `${NAME} cannot be read as a connection string; write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B`;
 const LATER = `${NAME} holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`;
 const PG_SCHEME = `${NAME} does not hold a connection string that starts with postgres:// or postgresql://`;
 const MY_SCHEME = `${NAME} does not hold a connection string that starts with mysql://, mariadb:// or mysql2://`;
@@ -432,12 +432,31 @@ test('tlsAsked follows the whole table of section 3', () => {
   assert.equal(level('rediss://cache.example.test?ssl_cert_reqs=none', RD), 'unknown');
 });
 
-test('isTlsOption: names that hold ssl or tls, and verifyServerCertificate', () => {
+test('isTlsOption: names that hold ssl, tls, cert, keystore or truststore, and the store options of the jdbc drivers', () => {
   assert.equal(isTlsOption('sslmode'), true);
   assert.equal(isTlsOption('usessl'), true);
   assert.equal(isTlsOption('tls'), true);
   assert.equal(isTlsOption('verifyservercertificate'), true);
+  // Connector/J, MariaDB Connector/J and PgJDBC names without ssl or tls in them.
+  for (const name of ['trustCertificateKeyStoreUrl', 'trustCertificateKeyStoreType', 'clientCertificateKeyStoreUrl', 'clientCertificateKeyStorePassword',
+    'trustServerCertificate', 'keyStore', 'keyStoreType', 'trustStore', 'trustStorePassword', 'fallbackToSystemTrustStore', 'fallbackToSystemKeyStore',
+    'fipsCompliantJsse', 'KeyManagerFactoryProvider', 'TrustManagerFactoryProvider', 'serverSslCert', 'sslfactory', 'enabledTLSProtocols']) {
+    assert.equal(isTlsOption(optionKey(name)), true, name);
+  }
   assert.equal(isTlsOption('connecttimeout'), false);
+  assert.equal(isTlsOption('currentschema'), false);
+});
+
+test('tlsAsked: the store options of the jdbc drivers are unknown when set; trustServerCertificate asks for TLS without a check', () => {
+  const base = 'jdbc:mysql://db.example.test/shop';
+  for (const option of ['trustCertificateKeyStoreUrl=file:%2Fetc%2Ftrust.jks', 'clientCertificateKeyStoreUrl=file:%2Fk.p12', 'keyStore=%2Fk.jks',
+    'trustStore=%2Ft.jks', 'fallbackToSystemTrustStore=true', 'fipsCompliantJsse=true', 'serverSslCert=%2Fs.pem']) {
+    assert.equal(level(`${base}?${option}`, MY), 'unknown', option);
+  }
+  assert.equal(level(`${base}?keyStore=`, MY), 'nothing');
+  assert.equal(level(`jdbc:mariadb://db.example.test/shop?trustServerCertificate=true`, MY), 'require');
+  assert.equal(level(`jdbc:mariadb://db.example.test/shop?trustServerCertificate=false`, MY), 'nothing');
+  assert.equal(level(`jdbc:mysql://db.example.test/shop?verifyServerCertificate=true`, MY), 'verify');
 });
 
 test('channelBinding: require, nothing, or unknown', () => {

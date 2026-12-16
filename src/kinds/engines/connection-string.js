@@ -24,7 +24,7 @@ export const REDIS_STRINGS = Object.freeze({ schemes: ['redis', 'rediss'], drive
 // The longest string, in UTF-8 bytes.
 export const MAX_STRING_BYTES = 8192;
 
-const HOW_TO_WRITE = 'write @ : / ? # % and + in a user name or password as %40 %3A %2F %3F %23 %25 %2B';
+const HOW_TO_WRITE = 'write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B';
 export const STRING_TEXTS = Object.freeze({
   cannotRead: ` cannot be read as a connection string; ${HOW_TO_WRITE}`,
   laterForm: ' holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"',
@@ -70,7 +70,8 @@ const KNOWN_OPTIONS = new Map([
   'require_auth', 'gssencmode', 'channel_binding', 'target_session_attrs', 'currentSchema', 'prepareThreshold',
   'reWriteBatchedInserts', 'keepalives', 'serverTimezone', 'characterEncoding', 'useUnicode', 'charset', 'connectTimeout',
   'socketTimeout', 'sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslcrl', 'sslpassword', 'ssl_ca', 'sslaccept',
-  'useSSL', 'requireSSL', 'verifyServerCertificate', 'tls',
+  'useSSL', 'requireSSL', 'verifyServerCertificate', 'tls', 'trustServerCertificate', 'trustCertificateKeyStoreUrl',
+  'clientCertificateKeyStoreUrl',
 ].map((name) => [optionKey(name), name]));
 
 // A control character (C0, DEL, C1), a line or paragraph separator, or half of a surrogate pair.
@@ -252,8 +253,19 @@ export function readConnectionString(text, {
   return failed === null ? read : fail(failed);
 }
 
-// Whether an option is a TLS option: its key holds ssl or tls, or it is verifyServerCertificate.
-export const isTlsOption = (key) => key.includes('ssl') || key.includes('tls') || key === 'verifyservercertificate';
+// Options of the jdbc drivers (Connector/J, MariaDB Connector/J, PgJDBC) that name a key store or a trust store, how one
+// is read, or how the TLS library is chosen, by key: a set one is never read here (unknown).
+const STORE_OPTIONS = new Set([
+  'trustcertificatekeystoreurl', 'trustcertificatekeystoretype', 'trustcertificatekeystorepassword', 'clientcertificatekeystoreurl',
+  'clientcertificatekeystoretype', 'clientcertificatekeystorepassword', 'keystore', 'keystoretype', 'keystorepassword', 'truststore',
+  'truststoretype', 'truststorepassword', 'fallbacktosystemkeystore', 'fallbacktosystemtruststore', 'keymanagerfactoryprovider',
+  'trustmanagerfactoryprovider', 'fipscompliantjsse',
+]);
+
+// Whether an option is a TLS option: its key holds ssl, tls, cert, keystore or truststore (verifyServerCertificate,
+// trustServerCertificate, trustCertificateKeyStoreUrl), or it is one of STORE_OPTIONS. When in doubt a name counts: a
+// TLS option that cannot be read is refused unless the entry names tls.
+export const isTlsOption = (key) => /ssl|tls|cert|keystore|truststore/.test(key) || STORE_OPTIONS.has(key);
 
 const LEVELS = ['nothing', 'require', 'verify', 'unknown'];
 const stronger = (a, b) => (LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b);
@@ -277,6 +289,7 @@ function optionAsks(option, read) {
     return { ...none, level: 'verify', caFile: value !== 'system' };
   }
   if (CLIENT_OPTIONS.has(option.key)) return value === '' ? none : { ...none, level: 'unknown', clientCertificate: true };
+  if (STORE_OPTIONS.has(option.key)) return value === '' ? none : { ...none, level: 'unknown' };
   if (NOTHING_VALUES.has(value)) return none;
   const yes = YES_VALUES.has(value);
   if (read.jdbc && option.key === 'ssl' && JDBC_SSL_VERIFIES.includes(read.scheme) && yes) return { ...none, level: 'verify' };
