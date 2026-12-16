@@ -14833,6 +14833,23 @@ flowchart TD
 
 These give the indexes of the words that an item of a fixed list tests (see judgeFindings).
 
+### heldStart
+
+```mermaid
+flowchart TD
+    S1["heldStart of words"] --> S2{"the first two words are set and statement?"}
+    S2 -->|"no"| S3["-1: no SET STATEMENT"]
+    S2 -->|"yes"| S4{"a word for, and a word after the first one?"}
+    S4 -->|"no"| S5["null: its FOR cannot be found for certain"]
+    S4 -->|"yes"| S6{"the word before that for is value: NEXT VALUE FOR or PREVIOUS VALUE FOR?"}
+    S6 -->|"yes"| S5
+    S6 -->|"no"| S7{"an open or a closing bracket before that for?"}
+    S7 -->|"yes, a value in brackets can hold a FOR of its own"| S5
+    S7 -->|"no"| S8["the index of the word after that for: the first word of the statement that SET STATEMENT runs"]
+```
+
+`SET STATEMENT name = value [, ...] FOR statement` of MariaDB and Percona Server runs the statement after `FOR` with the settings before it. mysqlFindings and firstWriting of sql-service.js judge that statement as one of its own.
+
 ### judgeFindings
 
 A fixed list of a SQL kind is a list of findings `{ at, reason, short }`, in the order of the checks: `at` holds the indexes of the words the check tests. A rule passes a finding when it names every word of `at`; `[-1]` is never named.
@@ -15080,8 +15097,12 @@ flowchart TD
     C5 -->|"yes"| V1["no failure; the server is serverOf of the kind on the second line of the answer, the first being the name of the column"]
     C5 -->|"no"| C6{"tls is prefer?"}
     C6 -->|"yes"| N1
-    C6 -->|"no"| F1["the failure is tlsFailure of the standard error, the target and caBundle, null when not given"]
-    F1 --> F2{"root certificate file system does not exist?"}
+    C6 -->|"no"| F0["the failure is tlsFailure of the standard error, the target and caBundle, drawn below"]
+```
+
+```mermaid
+flowchart TD
+    F1["tlsFailure of the standard error, the target and caBundle, null when not given"] --> F2{"root certificate file system does not exist?"}
     F2 -->|"yes"| R1["this psql cannot use the system's CAs, way out: that needs libpq 16 or later, name the CA in caFile"]
     F2 -->|"no"| F3{"does not support SSL, does not support it, or doesn't support it?"}
     F3 -->|"yes"| R2["the server does not offer TLS, way out: tls MODE needs TLS, set tls to prefer to connect without it"]
@@ -15316,13 +15337,13 @@ flowchart TD
     H1["mysqlFindings of the words"] --> H2{"heldStart of the words"}
     H2 -->|"-1: no SET STATEMENT"| F1
     H2 -->|"null: its FOR cannot be found for certain"| H3["one finding that tests every word: SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here, short set statement"]
-    H2 -->|"the index after FOR"| H4["the settings before FOR: withFirst of those words, each setting word as below, short server setting;<br/>then mysqlFindings of the words after FOR, a statement of its own, each at moved by that index"]
+    H2 -->|"the index after FOR"| H4["settingFindings of the words before FOR, as below;<br/>then mysqlFindings of the words after FOR, a statement of its own, each at moved by that index"]
     F1["statementFindings of the words, in this order"] --> F0["first word of MYSQL_CLIENT_WORDS, the first word: WORD is a command of the mysql client, not SQL, short client command"]
     F0 --> F2["loadFinding: first word load, second data or xml, both, and local when it is the third or fourth word: LOAD DATA and LOAD XML read a file, short load data, localFile with local"]
     F2 --> F3["pairsAt into then outfile or dumpfile, and data or index then directory, both words: they write files on the database server, short server file"]
     F3 --> F4["first word handler, install, uninstall, shutdown, restart, reset, purge, change, start, stop, kill,<br/>flush, grant, revoke, clone, binlog, import,<br/>and of TiDB backup, restore, flashback, admin, cancel, traffic, plan, query or recommend: WORD acts on the server, short server command"]
     F4 --> F5["first word begin, commit, rollback, savepoint, release, lock, unlock, prepare, execute, deallocate or xa: WORD controls the transaction, short transaction control"]
-    F5 --> F6["first word set: withFirst, each of global, persist, persist_only, password, transaction, transaction_read_only, tx_read_only, config, binding, role, max_execution_time, max_statement_time by plainName: not allowed, no rule of this target names it, short server setting"]
+    F5 --> F6["first word set: settingFindings, set and each of global, persist, persist_only, password, transaction, transaction_read_only, tx_read_only,<br/>config, binding, role, max_execution_time, max_statement_time by plainName, but right after a single at sign, a user variable:<br/>not allowed, no rule of this target names it, short server setting"]
     F6 --> F7["first word create, alter, drop or rename: withFirst of headWords, each server object word: WORD of this object can run code, short server object"]
     F7 --> F8["calledFunctions of load_file, sys_exec, sys_eval, sys_get, sys_set: short server function"]
     F8 --> F9["calledFunctions of WAIT_FUNCTIONS: short waiting function"]
