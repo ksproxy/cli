@@ -88,7 +88,18 @@ export async function mysqlScenario({ checks, agent }) {
     connects.length > 0 && connects.every((line) => line.endsWith(' using SSL/TLS')),
     connects.join('\n'),
   );
-  // Each connection first runs the init command of the client: the row limit, and READ ONLY unless readOnly is false.
-  checks.check('the read-only targets ran in a read-only transaction', text.includes('Query\tSET SESSION sql_select_limit=1000; SET SESSION TRANSACTION READ ONLY\n'), 'no SET SESSION TRANSACTION READ ONLY in the log');
-  checks.check('the read-and-write target ran without it', text.includes('Query\tSET SESSION sql_select_limit=1000\n'), 'no init command without READ ONLY in the log');
+  // Each connection first runs the init command of the client: the row limit, the time limit of the server, which a
+  // call has and the question at open, which does not know the server yet, has not, and READ ONLY unless readOnly is
+  // false. So these lines are those of the calls, not of the open.
+  const limit = 'SET SESSION max_statement_time=IF\\(@@max_statement_time=0,(\\d+),LEAST\\(@@max_statement_time,\\1\\)\\)';
+  checks.check(
+    'the read-only targets ran their calls in a read-only transaction, with the time limit on the server',
+    new RegExp(`Query\tSET SESSION sql_select_limit=1000; ${limit}; SET SESSION TRANSACTION READ ONLY\n`).test(text),
+    'no call with max_statement_time and SET SESSION TRANSACTION READ ONLY in the log',
+  );
+  checks.check(
+    'the read-and-write target ran its calls without it, with the time limit on the server',
+    new RegExp(`Query\tSET SESSION sql_select_limit=1000; ${limit}\n`).test(text),
+    'no call with max_statement_time and without READ ONLY in the log',
+  );
 }
