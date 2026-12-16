@@ -99,7 +99,7 @@ const liveSession = (targets, extra = {}) => ({
 
 const projectOf = (env, name) => readProjects(env).projects.find((p) => p.name === name);
 const viewOf = (env, name, options) => sessionView(env, projectOf(env, name), options);
-const statesOf = (view) => Object.fromEntries(view.targets.map((t) => [t.name, t.reason === null ? t.state : `${t.state}: ${t.reason}`]));
+const statesOf = (view) => Object.fromEntries(view.targets.map((t) => [t.name, t.state]));
 
 // A control socket of a running start, served by control.js on the project's path. handle records every request: the
 // screen must never send one that does something.
@@ -330,7 +330,7 @@ test('sessionView: running elsewhere when the process lives and the control sock
     assert.equal(view.pid, process.pid);
     assert.equal(view.startedAt, started);
     assert.deepEqual(view.targets, [{
-      kind: 'ssh', name: 'web1', state: 'up', reason: null, otherRules: false,
+      kind: 'ssh', name: 'web1', state: 'up', otherRules: false,
     }]);
     assert.deepEqual(server.asked, []);
   } finally {
@@ -536,7 +536,7 @@ test('sessionView: a project that starts elsewhere while the screen is open', as
     const fourth = await sessionView(env, project, { last: third });
     assert.equal(fourth.calls, 1);
     assert.equal(fourth.lastCall, at);
-    assert.deepEqual(statesOf(fourth), { web1: 'down: connection lost' });
+    assert.deepEqual(statesOf(fourth), { web1: 'down' });
     // The same last view twice: the lines are not counted twice.
     const again = await sessionView(env, project, { last: third });
     assert.deepEqual(again, fourth);
@@ -553,7 +553,7 @@ test('sessionView: the state of a target is the session file, then the lines aft
     ready(ago(9000)), lineOf('target_down', 'app1', ago(8900), 'connection lost'), closing(ago(8800)), closed(ago(8700)),
     lineOf('target_skipped', 'app1', ago(8000), 'port 5432 is also used'), lineOf('target_up', 'web1', ago(7900)),
     ready(ago(7000)),
-    lineOf('target_down', 'web1', ago(6000), 'connection lost'),
+    lineOf('target_down', 'web1', ago(6000), 'ssh: Could not resolve hostname bastion1'),
     lineOf('target_down', 'db1', ago(5000), 'connection lost'), lineOf('target_recovered', 'db1', ago(4000), 'connection is back'),
     // A line of a target that is no record and no part of the selection, and lines without a kind or a name.
     lineOf('target_down', 'other1', ago(3000), 'connection lost'),
@@ -562,21 +562,25 @@ test('sessionView: the state of a target is the session file, then the lines aft
     { ts: ago(2000), event: 'target_up', kind: 'kube', target: 'web1' },
   ]);
   writeSessionFile(env, 'shop', liveSession([
-    record('web1'), record('db1'), record('app1', { state: 'down', reason: 'invalid_token' }),
+    record('web1'), record('db1'), record('app1', { state: 'down', reason: 'port 18001 is already in use' }),
     { kind: 'kubernetes', name: 'kube1', state: 'auth' }, { kind: 'ssh', name: 'mid1', state: 'connecting' },
   ], { selected: [{ kind: 'ssh', name: 'web1' }, { kind: 'ssh', name: 'gone1' }, { kind: 'ssh', name: 'db1' }] }));
   const view = await viewOf(env, 'shop');
   // The selection's order first, a selected target without a record is skipped, then the other records.
   assert.deepEqual(view.targets.map((t) => t.name), ['web1', 'gone1', 'db1', 'app1', 'kube1', 'mid1']);
   assert.deepEqual(statesOf(view), {
-    web1: 'down: connection lost',
+    web1: 'down',
     gone1: 'skipped',
     db1: 'up',
-    app1: 'down: invalid_token',
+    app1: 'down',
     kube1: 'down',
     mid1: 'connecting',
   });
   assert.equal(view.targets.find((t) => t.name === 'kube1').kind, 'kubernetes');
+  // A state comes without its reason, of a line or of the file: one can name a host, a port or a file, and no screen
+  // shows it. The reason is on the DOWN or SKIPPED line of the log.
+  for (const target of view.targets) assert.deepEqual(Object.keys(target), ['kind', 'name', 'state', 'otherRules']);
+  for (const value of ['bastion1', '18001', 'connection', 'resolve']) assert.ok(!JSON.stringify(view).includes(value), value);
 });
 
 test('sessionView: a target that went down an hour ago, more than 2,000 entries back in an older log file', async () => {
@@ -593,7 +597,7 @@ test('sessionView: a target that went down an hour ago, more than 2,000 entries 
   appendLog(logOf(env, 'shop'), current);
   writeSessionFile(env, 'shop', liveSession([record('web1'), record('db1')]));
   const view = await viewOf(env, 'shop');
-  assert.deepEqual(statesOf(view), { web1: 'down: connection lost', db1: 'up' });
+  assert.deepEqual(statesOf(view), { web1: 'down', db1: 'up' });
   assert.equal(view.calls, 2601);
   assert.equal(view.lastCall, last);
   // The log of the screen keeps the last 2,000 entries: the DOWN line is not among them.
@@ -627,17 +631,17 @@ test('sessionView: after a target_reconnect the session file counts again once i
   // The file is older than the reconnect: it does not count.
   fs.utimesSync(file, new Date(reconnectAt - 10000), new Date(reconnectAt - 10000));
   assert.deepEqual(statesOf(await viewOf(env, 'shop')), {
-    web1: 'connecting', db1: 'up', app1: 'skipped: the reconnect failed inside start',
+    web1: 'connecting', db1: 'up', app1: 'skipped',
   });
   // The file is newer than the reconnect: it counts, and the lines after the reconnect come on top of it.
   fs.utimesSync(file, new Date(reconnectAt + 10000), new Date(reconnectAt + 10000));
   const newer = await viewOf(env, 'shop');
   assert.deepEqual(statesOf(newer), {
-    web1: 'up', db1: 'up', app1: 'skipped: the reconnect failed inside start',
+    web1: 'up', db1: 'up', app1: 'skipped',
   });
   appendLog(logOf(env, 'shop'), [lineOf('target_down', 'web1', ago(10), 'connection lost')]);
   assert.deepEqual(statesOf(await viewOf(env, 'shop', { last: newer })), {
-    web1: 'down: connection lost', db1: 'up', app1: 'skipped: the reconnect failed inside start',
+    web1: 'down', db1: 'up', app1: 'skipped',
   });
 });
 
@@ -711,10 +715,10 @@ test('sessionView: a session.json with wrong types, wrong names and 10,000 targe
   // As status shows them: a record of a kind and name that comes twice has a line each time.
   assert.deepEqual(view.targets.slice(0, 2), [
     {
-      kind: 'ssh', name: 'web1', state: 'down', reason: null, otherRules: true,
+      kind: 'ssh', name: 'web1', state: 'down', otherRules: true,
     },
     {
-      kind: 'ssh', name: 'web1', state: 'up', reason: null, otherRules: false,
+      kind: 'ssh', name: 'web1', state: 'up', otherRules: false,
     },
   ]);
   assert.equal(view.targets[2].name, 't0');
@@ -756,10 +760,10 @@ test('sessionView and followLogs: values too deep for JSON.stringify do not thro
   // A reconnect without a time: the file never counts again, only the lines after it do.
   assert.deepEqual(view.targets, [
     {
-      kind: 'ssh', name: 'web1', state: 'connecting', reason: null, otherRules: true,
+      kind: 'ssh', name: 'web1', state: 'connecting', otherRules: true,
     },
     {
-      kind: 'ssh', name: 'db1', state: 'up', reason: null, otherRules: false,
+      kind: 'ssh', name: 'db1', state: 'up', otherRules: false,
     },
   ]);
   const log = followLogs([projectOf(env, 'shop')], () => {});

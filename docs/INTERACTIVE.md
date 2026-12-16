@@ -67,7 +67,7 @@ The targets of a project:
  enter settings   r reconnect   l log   esc back   ? help   q quit
 ```
 
-The screens show no connection: no host, port, address, URL, user, database, folder, file, program or tunnel. A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
+No screen shows a field of a connection (no host, port, address, URL, user, database, folder, file, program or tunnel; of a URL only `http` or `https`), nor the connection of an `OPENING` line of the log. Text that a program or a server gives can name a host or a file: the `WARN`, `SKIPPED` and `DOWN` lines and the lines marked `* ` on the Log screen. See [What a target shows](#what-a-target-shows). A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
 
 Keys of every screen:
 
@@ -117,7 +117,7 @@ Other texts you may see:
  l log   esc back   ? help   q quit
 ```
 
-The screen of one target shows its state, then only the fields of the table below, with their value, then its rules. It shows no connection: no host, port, user, database, URL, bootstrap server, tunnel, address, folder or file, and no program. No other field is shown, also none that a later version adds. A field that has its default is left out. In a file that is not valid, a field of the table that an entry has is shown as `set`.
+The screen of one target shows the word of its state, such as `up`, `down`, `connecting` or `skipped`, then only the fields of the table below, with their value, then its rules. It shows no connection: no host, port, user, database, URL, bootstrap server, tunnel, address, folder or file, and no program. Of a URL, only its scheme shows, as `tls`: `https`, or `http` for plain http without TLS. No other field is shown, also none that a later version adds. A field that has its default is left out. In a file that is not valid, a field of the table that an entry has is shown as `set`.
 
 | Kind | Shown |
 | --- | --- |
@@ -132,9 +132,9 @@ The screen of one target shows its state, then only the fields of the table belo
 | `kafka` | `writes` |
 | `mcp` | `tls`, the scheme of `url`, for a server with a `url`; the names of the variables of `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` |
 
-**Never shown:** a credential (only the name of the variable that holds it), the plain `env` values, the commands under `secrets`, and the warnings of `ksproxy check`, as one can name the host. The rules are shown whole, since the agent sees them too. The state of a `down` or `skipped` target comes with its reason, as the log has it: that text comes from the program or the server, and it can name a host.
+**Never shown:** a credential (only the name of the variable that holds it), the plain `env` values, the commands under `secrets`, the reason of a state, and the warnings of `ksproxy check`. A reason or a warning can name a host, a port or a file. The reason of a `down` or `skipped` target is on its `DOWN` or `SKIPPED` line on the Log screen. The rules are shown whole, since the agent sees them too.
 
-The Log screen shows what `ksproxy log` shows, but an `OPENING` line ends at the word `OPENING`: the host, address, folder, file, program or tunnel that follows it in the log is left out, and a search does not find it. The log file and `ksproxy log` keep the whole line. A `WARN`, `SKIPPED` or `DOWN` line shows its text as the log has it, so it can name a host.
+The Log screen shows what `ksproxy log` shows, but an `OPENING` line ends at the word `OPENING`: the host, address, folder, file, program or tunnel that follows it in the log is left out, and a search does not find it. The log file and `ksproxy log` keep the whole line. Text that a program or a server gives shows as it came, so it can name a host or a file: the text of a `WARN`, `SKIPPED` or `DOWN` line, and a line marked `* ` that a session said, such as the last lines of an `mcp` server.
 
 All text is cleaned before it is drawn. A name, a command or a reason that an agent wrote cannot move the cursor, colour a cell or write over the next row.
 

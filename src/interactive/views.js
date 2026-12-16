@@ -432,9 +432,10 @@ function targetsScreen(state, size, color) {
 }
 
 // The lines of the screen of one target, in sections apart by an empty line: what it is when it is no target of a
-// valid file, its state, the sentence of other rules, its fields and its rules whole. No warning of ksproxy check: one
-// can name the host of the target, and the screens show no connection. The row is found by its key, else by its kind
-// and name, as when the file became valid or not valid while it was shown.
+// valid file, the word of its state, the sentence of other rules, its fields and its rules whole. The state is its word
+// only, never a reason, and no warning of ksproxy check is shown: a reason or a warning can name the host, a port or a
+// file of the target, and the screens show no connection. The row is found by its key, else by its kind and name, as
+// when the file became valid or not valid while it was shown.
 function targetLines(state, columns) {
   const rows = targetRows(state, state.project);
   const { key, kind, name } = state.target;
@@ -443,7 +444,7 @@ function targetLines(state, columns) {
   const sections = [];
   if (row.item === null) sections.push(note(ONLY_SESSION, columns));
   else if (row.item.target === null) sections.push(note(`${NOT_VALID}${projectOf(state).error}`, columns));
-  if (row.live !== null) sections.push(pair('state', row.live.reason === null ? row.live.state : `${row.live.state}: ${row.live.reason}`, columns));
+  if (row.live !== null) sections.push(pair('state', row.live.state, columns));
   if (row.live?.otherRules === true) sections.push(note(OTHER_RULES, columns));
   if (row.item !== null) {
     sections.push(fieldsOf(row.item).flatMap(({ name, value }) => pair(ascii(name), value, columns)));
