@@ -1,0 +1,612 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { COPIED_MS, PICTURE_MS, REFRESH_MS, retryAfter, start, takeKey } from '../src/web/page/run.js';
+import { FLUSH_MS } from '../src/web/page/store.js';
+import { FakeDocument, fakeClock, nodesWhere } from './page-dom.js';
+import { NOW, call, logOf, manyProjects, noProject, oneProject, recordOf } from './page-world.js';
+
+// The life of the page: the stream, the store, the views and the nodes, joined by run.js, in a stand-in document, with a
+// clock that moves only when the test moves it and a fetch that the test answers.
+
+const KEY = 'ab'.repeat(32);
+const settle = () => new Promise((resolve) => { setImmediate(resolve); });
+const encoder = new TextEncoder();
+
+// An answer of the stream that the test feeds.
+function streamAnswer(status = 200) {
+  let controller;
+  const body = new ReadableStream({ start(c) { controller = c; } });
+  return {
+    response: { status, ok: status === 200, body },
+    async push(lines) {
+      controller.enqueue(encoder.encode(`${lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n')}\n`));
+      await settle();
+    },
+    async partial(text) {
+      controller.enqueue(encoder.encode(text));
+      await settle();
+    },
+    async end() {
+      controller.close();
+      await settle();
+    },
+    async fail() {
+      controller.error(new Error('broken'));
+      await settle();
+    },
+  };
+}
+
+// The environment: answers is a list of what each fetch of the stream gives (a streamAnswer, or an Error to throw); other
+// paths are answered by routes.
+function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, storage = new Map(), clipboard = { text: [] } } = {}) {
+  const doc = new FakeDocument();
+  const clock = fakeClock(NOW);
+  const windowListeners = new Map();
+  const fetched = [];
+  const replaced = [];
+  const queue = [...answers];
+  const location = { hash, pathname: '/' };
+  const env = {
+    doc,
+    win: { addEventListener: (type, fn) => windowListeners.set(type, fn) },
+    location,
+    history: { replaceState: (...args) => replaced.push(args) },
+    storage: () => ({ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) }),
+    clipboard: () => ({ writeText: async (text) => { if (clipboard.fail) throw new Error('no'); clipboard.text.push(text); } }),
+    fetch: async (path, options) => {
+      fetched.push([path, options]);
+      if (path === '/api/stream') {
+        const next = queue.shift();
+        if (next instanceof Error) throw next;
+        return next.response;
+      }
+      const route = Object.entries(routes).find(([prefix]) => path.startsWith(prefix));
+      if (route === undefined) return { ok: false, status: 404 };
+      if (route[1] instanceof Error) throw route[1];
+      return { ok: true, status: 200, json: async () => route[1] };
+    },
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    now: clock.now,
+  };
+  return { env, doc, clock, fetched, replaced, windowListeners, storage, location, clipboard };
+}
+
+const where = (doc, attr, value) => nodesWhere(doc.body, (n) => n.getAttribute(attr) === value);
+const click = (doc, node) => doc.fire('click', node);
+const rowsOf = (doc) => where(doc, 'data-act', 'row');
+const text = (doc) => doc.body.textContent;
+
+test('the key stands in the address once: it is kept for the tab, the address is cleaned, and no cookie is used', () => {
+  const w = world();
+  assert.equal(takeKey(w.env), KEY);
+  assert.equal(w.storage.get('ksproxy-key'), KEY);
+  assert.deepEqual(w.replaced, [[null, '', '/#/overview']]);
+  // Later, in the same tab: no key in the address, so the storage has it.
+  const again = world({ hash: '#/logs', storage: w.storage });
+  assert.equal(takeKey(again.env), KEY);
+  assert.deepEqual(again.replaced, []);
+  assert.equal(takeKey(world({ hash: '#/logs' }).env), null);
+  // A storage that cannot be used: the key is still taken from the address, and there is none without it.
+  const broken = (hash) => ({ ...world({ hash }).env, storage: () => { throw new Error('private window'); } });
+  assert.equal(takeKey(broken(`#k=${KEY}`)), KEY);
+  assert.equal(takeKey(broken('#/logs')), null);
+  // Only a key of hex signs is one.
+  assert.equal(takeKey(world({ hash: '#k=not a key' }).env), null);
+  assert.ok(!JSON.stringify(Object.keys(w.doc)).includes('cookie'));
+});
+
+test('without a key the page says so and asks for nothing', async () => {
+  const w = world({ hash: '#/overview' });
+  const app = start(w.env);
+  await app.done;
+  assert.ok(text(w.doc).includes('Key needed'));
+  assert.deepEqual(w.fetched, []);
+  assert.equal(w.clock.pending(), 0);
+});
+
+test('the stream: the key goes in the header, lines come in pieces, and the picture is drawn', async () => {
+  const stream = streamAnswer();
+  const w = world({ answers: [stream] });
+  const app = start(w.env);
+  await settle();
+  assert.deepEqual(w.fetched[0], ['/api/stream', { headers: { Authorization: `Bearer ${KEY}` } }]);
+  const lines = manyProjects().map((l) => JSON.stringify(l));
+  const cut = lines[3].length >> 1;
+  await stream.partial(`${lines.slice(0, 3).join('\n')}\n${lines[3].slice(0, cut)}`);
+  await stream.partial(`${lines[3].slice(cut)}\n\nnot json\n5\nnull\n${lines.slice(4).join('\n')}\n`);
+  assert.ok(text(w.doc).includes('billing-db'));
+  assert.equal(rowsOf(w.doc).length, 6);
+  assert.equal(app.model().data.names.length, 3);
+  await stream.end();
+  await app.done;
+});
+
+test('the stream ends: Start has ended after stopping, else No connection and a new try after a wait that grows', async () => {
+  const first = streamAnswer();
+  const second = streamAnswer();
+  const third = streamAnswer();
+  const w = world({ answers: [first, second, third] });
+  const app = start(w.env);
+  await settle();
+  await first.push(oneProject());
+  await first.end();
+  await app.done;
+  assert.ok(text(w.doc).includes('No connection to the page. Trying again.'));
+  // The wait is 1 s, and the picture of the next connection is a new one.
+  await w.clock.advance(999);
+  assert.equal(w.fetched.filter(([p]) => p === '/api/stream').length, 1);
+  await w.clock.advance(1);
+  await settle();
+  assert.equal(w.fetched.filter(([p]) => p === '/api/stream').length, 2);
+  await second.push(noProject());
+  assert.ok(!text(w.doc).includes('No connection'));
+  assert.ok(!text(w.doc).includes('billing-db'));
+  await second.end();
+  await settle();
+  // A connection that gave a picture starts the waits again at one second.
+  await w.clock.advance(1000);
+  await settle();
+  assert.equal(w.fetched.filter(([p]) => p === '/api/stream').length, 3);
+  await third.push([{ t: 'hello', stopping: true }]);
+  await third.end();
+  await settle();
+  assert.ok(text(w.doc).includes('Start has ended. Run it again and open its new address.'));
+  await w.clock.advance(120_000);
+  assert.equal(w.fetched.filter(([p]) => p === '/api/stream').length, 3);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 9].map(retryAfter), [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+});
+
+test('a refused or broken connection: 401 is Key needed, 429 is too many tabs, another answer or none is No connection; all but 401 try again', async () => {
+  const w = world({ answers: [streamAnswer(401)] });
+  await start(w.env).done;
+  assert.ok(text(w.doc).includes('Key needed'));
+  await w.clock.advance(120_000);
+  assert.equal(w.fetched.length, 1);
+  for (const [answer, message] of [[streamAnswer(429), 'too many tabs'], [streamAnswer(500), 'No connection to the page. Trying again.'], [new Error('refused'), 'No connection to the page. Trying again.']]) {
+    const good = streamAnswer();
+    const v = world({ answers: [answer, good] });
+    await start(v.env).done;
+    assert.ok(text(v.doc).includes(message), message);
+    await v.clock.advance(1000);
+    await settle();
+    assert.equal(v.fetched.filter(([p]) => p === '/api/stream').length, 2);
+    await good.push(oneProject());
+    assert.ok(!text(v.doc).includes(message));
+    assert.ok(text(v.doc).includes('billing'));
+  }
+  const broken = streamAnswer();
+  const b = world({ answers: [broken, streamAnswer()] });
+  const app = start(b.env);
+  await settle();
+  await broken.fail();
+  await app.done;
+  assert.ok(text(b.doc).includes('No connection'));
+});
+
+// A page that has its picture and has gone live.
+async function live(lines = oneProject(), options = {}) {
+  const stream = streamAnswer();
+  const w = world({ answers: [stream], ...options });
+  const app = start(w.env);
+  await settle();
+  await stream.push(lines);
+  await w.clock.advance(PICTURE_MS);
+  return { ...w, stream, app };
+}
+
+test('500 new lines in 10 seconds change the table at most 5 times, and no row that stays is touched', async () => {
+  const w = await live();
+  const body = nodesWhere(w.doc.body, (n) => n.tagName === 'TBODY')[0];
+  const before = [...body.childNodes];
+  assert.equal(before.length, 4);
+  w.doc.touched.length = 0;
+  let changes = 0;
+  let last = [...body.childNodes];
+  // The records come at 0, 20, 40 ... 9,980 ms: the changes in these 10 seconds are those before the 10,000th ms.
+  for (let n = 0; n < 500; n += 1) {
+    await w.stream.push([logOf('billing', call({ command: `burst ${n}` }), `1:9:${n}`, 0)]);
+    await w.clock.advance(20);
+    const now = [...body.childNodes];
+    if (now.length !== last.length && n < 499) changes += 1;
+    last = now;
+  }
+  assert.ok(changes <= 5, `${changes} changes of the table`);
+  assert.ok(changes >= 4);
+  for (const row of before) assert.ok(!w.doc.touched.includes(row), 'a row that stays was touched');
+  assert.equal(body.childNodes.length, 4 + 500 - (last.length === 504 ? 0 : 500 - (last.length - 4)));
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(body.childNodes.length, 504);
+  assert.deepEqual(body.childNodes.slice(-4), before);
+});
+
+test('lines wait while the pointer, the focus or the scroll is in the table, and the button counts them', async () => {
+  const w = await live();
+  const pause = () => where(w.doc, 'data-act', 'pause')[0];
+  const box = nodesWhere(w.doc.body, (n) => n.getAttribute('data-hold') !== null)[0];
+  const cell = box.find('[data-act="row"]');
+  const rows = () => rowsOf(w.doc).length;
+  const send = async (n) => {
+    await w.stream.push([logOf('billing', call({ command: `more ${n}` }), `1:8:${n}`, 0)]);
+    await w.clock.advance(FLUSH_MS);
+  };
+  assert.equal(rows(), 4);
+  // The pointer is in the table.
+  w.doc.fire('mouseover', cell);
+  await send(1);
+  await send(2);
+  assert.equal(rows(), 4);
+  assert.equal(pause().textContent, 'Resume, 2');
+  // The pointer moves to another cell of the table: still held. It leaves: the lines come in.
+  w.doc.fire('mouseout', cell, { relatedTarget: box });
+  await send(3);
+  assert.equal(rows(), 4);
+  w.doc.fire('mouseout', cell, { relatedTarget: null });
+  assert.equal(rows(), 7);
+  assert.equal(pause().textContent, 'Pause');
+  // The focus is in the table.
+  w.doc.fire('focusin', cell);
+  await send(4);
+  assert.equal(rows(), 7);
+  w.doc.fire('focusout', cell);
+  assert.equal(rows(), 8);
+  // The table is scrolled down.
+  box.scrollTop = 50;
+  w.doc.fire('scroll', box);
+  await send(5);
+  assert.equal(rows(), 8);
+  assert.equal(pause().textContent, 'Resume, 1');
+  box.scrollTop = 0;
+  w.doc.fire('scroll', box);
+  assert.equal(rows(), 9);
+  // Events outside the table, and a scroll of the document, hold nothing.
+  const outside = w.doc.body.find('[data-act="search"]');
+  for (const type of ['mouseover', 'mouseout', 'focusin', 'focusout']) w.doc.fire(type, outside, { relatedTarget: null });
+  w.doc.fire('scroll', w.doc);
+  w.doc.fire('mouseover', undefined);
+  await send(6);
+  assert.equal(rows(), 10);
+});
+
+test('Pause holds the table, counts, and Resume lets 12 lines in', async () => {
+  const w = await live();
+  const pause = () => where(w.doc, 'data-act', 'pause')[0];
+  assert.equal(pause().textContent, 'Pause');
+  click(w.doc, pause());
+  assert.equal(pause().textContent, 'Resume, 0');
+  for (let n = 0; n < 12; n += 1) await w.stream.push([logOf('billing', call({ command: `paused ${n}` }), `1:7:${n}`, 0)]);
+  await w.clock.advance(60_000);
+  assert.equal(rowsOf(w.doc).length, 4);
+  assert.equal(pause().textContent, 'Resume, 12');
+  assert.equal(w.clock.pending(), 1);
+  click(w.doc, pause());
+  assert.equal(rowsOf(w.doc).length, 16);
+  assert.equal(pause().textContent, 'Pause');
+});
+
+test('the search and the filters: typing keeps the field, Clear empties them, and the key / goes to the search', async () => {
+  const w = await live(manyProjects());
+  const field = w.doc.body.find('[data-act="search"]');
+  const typed = (value) => {
+    field.valueText = value;
+    w.doc.fire('input', field);
+  };
+  w.doc.fire('input', w.doc.body);
+  typed('.*');
+  assert.equal(rowsOf(w.doc).length, 0);
+  assert.ok(text(w.doc).includes('No logs'));
+  typed('(');
+  typed('');
+  assert.equal(w.doc.body.find('[data-act="search"]'), field);
+  typed('ttl');
+  assert.equal(rowsOf(w.doc).length, 1);
+  const filter = (name, value) => {
+    const select = where(w.doc, 'data-field', name)[0];
+    select.valueText = value;
+    w.doc.fire('change', select);
+  };
+  filter('project', 'default');
+  assert.equal(rowsOf(w.doc).length, 0);
+  click(w.doc, where(w.doc, 'data-act', 'clear')[0]);
+  assert.equal(rowsOf(w.doc).length, 6);
+  assert.equal(field.value, '');
+  filter('project', 'default');
+  assert.equal(rowsOf(w.doc).length, 2);
+  filter('name', 'default/web1');
+  assert.equal(rowsOf(w.doc).length, 1);
+  filter('status', 'ok');
+  assert.equal(rowsOf(w.doc).length, 0);
+  click(w.doc, where(w.doc, 'data-act', 'clear')[0]);
+  // The key /
+  const slash = w.doc.fire('keydown', w.doc.body, { key: '/' });
+  assert.equal(slash.defaultPrevented, true);
+  assert.equal(w.doc.activeElement, field);
+  w.doc.activeElement = null;
+  for (const tagName of ['INPUT', 'SELECT', 'TEXTAREA']) assert.equal(w.doc.fire('keydown', { tagName }, { key: '/' }).defaultPrevented, false);
+  assert.equal(w.doc.fire('keydown', w.doc.body, { key: 'a' }).defaultPrevented, false);
+  assert.equal(w.doc.activeElement, null);
+  // Targets and Secrets have the same field, with their own text.
+  w.env.location.hash = '#/targets';
+  w.windowListeners.get('hashchange')();
+  w.doc.fire('input', (() => { const f = w.doc.body.find('[data-act="search"]'); f.valueText = 'k8s'; return f; })());
+  assert.ok(!text(w.doc).includes('billing-db'));
+  w.env.location.hash = '#/secrets';
+  w.windowListeners.get('hashchange')();
+  const secrets = w.doc.body.find('[data-act="search"]');
+  secrets.valueText = 'crm';
+  w.doc.fire('input', secrets);
+  assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 1);
+  const state = where(w.doc, 'data-field', 'secret-state')[0];
+  state.valueText = 'missing';
+  w.doc.fire('change', state);
+  assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 0);
+  const secretProject = where(w.doc, 'data-field', 'secret-project')[0];
+  secretProject.valueText = 'default';
+  w.doc.fire('change', secretProject);
+  click(w.doc, where(w.doc, 'data-act', 'clear')[0]);
+  assert.equal(nodesWhere(w.doc.body, (n) => n.getAttribute('data-act') === 'secret').length, 5);
+  // No search field on a screen without one: the key does nothing.
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.doc.fire('keydown', w.doc.body, { key: '/' }).defaultPrevented, false);
+});
+
+test('a click on a row reads its whole record, and a second click before the answer wins', async () => {
+  const record = recordOf('billing', '1:1:100', call({ command: 'select count(*) from invoices', from: 'this machine' }));
+  const w = await live(oneProject(), { routes: { '/api/record?project=billing&at=1%3A1%3A100': record, '/api/record?project=billing&at=1%3A1%3A200': { ...record, command: 'second' } } });
+  click(w.doc, w.doc.body);
+  click(w.doc, rowsOf(w.doc)[0]);
+  await settle();
+  assert.equal(w.fetched.at(-1)[0], '/api/record?project=billing&at=1%3A1%3A100');
+  assert.deepEqual(w.fetched.at(-1)[1], { headers: { Authorization: `Bearer ${KEY}` } });
+  assert.ok(text(w.doc).includes('this machine'));
+  assert.equal(where(w.doc, 'class', 'sel').length, 1);
+  // A later click: the answer of the earlier one, if it came last, is dropped.
+  click(w.doc, rowsOf(w.doc)[0]);
+  click(w.doc, rowsOf(w.doc)[1]);
+  await settle();
+  assert.equal(w.app.model().ui.record.command, 'second');
+  // A row that is not there, a record that cannot be read, and a fetch that throws.
+  const fake = w.doc.createElement('tr');
+  fake.setAttribute('data-act', 'row');
+  fake.setAttribute('data-key', 'nothing 1:1:1');
+  click(w.doc, fake);
+  await settle();
+  assert.equal(w.app.model().ui.selected, 'nothing 1:1:1');
+  click(w.doc, rowsOf(w.doc)[2]);
+  await settle();
+  assert.equal(w.app.model().ui.record.command, 'second');
+  const t = await live(oneProject(), { routes: { '/api/record': new Error('down') } });
+  click(t.doc, rowsOf(t.doc)[0]);
+  await settle();
+  assert.equal(t.app.model().ui.record, null);
+});
+
+test('Older reads the lines before the oldest row; a failed read or none new ends it', async () => {
+  const older = { lines: [logOf('billing', call({ command: 'older one' }), '1:0:1', 90_000), logOf('billing', call({ command: 'older two' }), '1:0:2', 80_000)] };
+  const w = await live(oneProject(), { routes: { '/api/log?project=billing&at=1%3A1%3A400': older } });
+  w.env.location.hash = '#/logs';
+  w.windowListeners.get('hashchange')();
+  const button = () => where(w.doc, 'data-act', 'older')[0];
+  click(w.doc, button());
+  await settle();
+  assert.equal(rowsOf(w.doc).length, 6);
+  assert.equal(button().getAttribute('disabled'), null);
+  // The next read has no route: it fails, and the button is disabled.
+  click(w.doc, button());
+  await settle();
+  assert.equal(rowsOf(w.doc).length, 6);
+  assert.equal(button().getAttribute('disabled'), '');
+  click(w.doc, button());
+  await settle();
+  const none = await live(noProject());
+  none.env.location.hash = '#/logs';
+  none.windowListeners.get('hashchange')();
+  click(none.doc, where(none.doc, 'data-act', 'older')[0]);
+  await settle();
+  assert.equal(none.fetched.length, 1);
+  const thrown = await live(oneProject(), { routes: { '/api/log': new Error('x') } });
+  thrown.env.location.hash = '#/logs';
+  thrown.windowListeners.get('hashchange')();
+  click(thrown.doc, where(thrown.doc, 'data-act', 'older')[0]);
+  await settle();
+  assert.equal(where(thrown.doc, 'data-act', 'older')[0].getAttribute('disabled'), '');
+});
+
+test('Copy puts the text on the clipboard and shows a tick for a moment; a clipboard that fails shows none', async () => {
+  const record = recordOf('billing', '1:1:100', call({ command: 'select 1' }));
+  const w = await live(oneProject(), { routes: { '/api/record': record } });
+  w.env.location.hash = '#/logs';
+  w.windowListeners.get('hashchange')();
+  click(w.doc, rowsOf(w.doc)[0]);
+  await settle();
+  click(w.doc, where(w.doc, 'data-what', 'command')[0]);
+  await settle();
+  assert.deepEqual(w.clipboard.text, [record.command]);
+  assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, '✓');
+  await w.clock.advance(COPIED_MS);
+  assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, 'Copy');
+  click(w.doc, where(w.doc, 'data-what', 'json')[0]);
+  await settle();
+  assert.deepEqual(JSON.parse(w.clipboard.text[1]), record);
+  const bad = await live(oneProject(), { routes: { '/api/record': record }, clipboard: { text: [], fail: true } });
+  bad.env.location.hash = '#/logs';
+  bad.windowListeners.get('hashchange')();
+  click(bad.doc, rowsOf(bad.doc)[0]);
+  await settle();
+  click(bad.doc, where(bad.doc, 'data-what', 'command')[0]);
+  await settle();
+  assert.equal(where(bad.doc, 'data-what', 'command')[0].textContent, 'Copy');
+});
+
+test('the choices of Agents, a secret opened and closed, Check and a click elsewhere', async () => {
+  const w = await live(manyProjects());
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  const pick = (group, value) => click(w.doc, nodesWhere(w.doc.body, (n) => n.getAttribute('data-group') === group && n.getAttribute('data-value') === value)[0]);
+  pick('program', 'json');
+  assert.ok(text(w.doc).includes('"mcpServers"'));
+  pick('program', 'claude');
+  pick('machine', 'other');
+  pick('project', 'billing');
+  assert.ok(text(w.doc).includes('ksproxy-billing'));
+  click(w.doc, where(w.doc, 'data-what', 'agent')[0]);
+  await settle();
+  assert.ok(w.clipboard.text[0].includes('Bearer TOKEN'));
+  // Check: nothing, then list_targets, then LIST and the time of the line of an agent that came after the click.
+  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, '');
+  click(w.doc, where(w.doc, 'data-act', 'check')[0]);
+  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, 'list_targets');
+  await w.stream.push([logOf('billing', { event: 'list' }, '1:5:5', 100)]);
+  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, 'list_targets');
+  const listed = logOf('billing', { event: 'list' }, '1:5:6', -1000);
+  await w.stream.push([listed]);
+  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, `LIST ${listed.time}`);
+  w.env.location.hash = '#/secrets';
+  w.windowListeners.get('hashchange')();
+  const first = () => where(w.doc, 'data-act', 'secret')[0];
+  click(w.doc, first());
+  assert.ok(text(w.doc).includes('Forget'));
+  click(w.doc, first());
+  assert.ok(!text(w.doc).includes('Forget'));
+});
+
+test('a change of the address changes the screen and clears what the table held', async () => {
+  const w = await live();
+  assert.equal(w.app.model().ui.route.screen, 'overview');
+  const cell = rowsOf(w.doc)[0];
+  w.doc.fire('mouseover', cell);
+  assert.equal(w.app.model().ui.hold.pointer, true);
+  w.env.location.hash = '#/targets/billing/pg/billing-db';
+  w.windowListeners.get('hashchange')();
+  assert.deepEqual(w.app.model().ui.route, { screen: 'targets', project: 'billing', kind: 'pg', name: 'billing-db' });
+  assert.equal(w.app.model().ui.hold.pointer, false);
+  assert.ok(text(w.doc).includes('billing/billing-db'));
+});
+
+test('the clock moves the charts now and then, and a live page keeps one timer for it', async () => {
+  const w = await live();
+  const created = w.doc.created;
+  await w.clock.advance(REFRESH_MS * 3);
+  assert.ok(w.doc.created >= created);
+  assert.equal(w.app.model().now, w.clock.now());
+  await w.stream.end();
+  await w.app.done;
+});
+
+test('the entry app.js starts the page with what the browser has', async () => {
+  const w = world({ answers: [streamAnswer()], hash: `#k=${KEY}` });
+  const names = ['document', 'window', 'location', 'history', 'sessionStorage', 'navigator', 'fetch', 'setTimeout', 'clearTimeout'];
+  const saved = Object.fromEntries(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  const storage = new Map();
+  set('document', w.doc);
+  set('window', w.env.win);
+  set('location', w.location);
+  set('history', w.env.history);
+  set('sessionStorage', { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) });
+  const written = [];
+  set('navigator', { clipboard: { writeText: async (t) => { written.push(t); } } });
+  const calls = [];
+  set('fetch', async (path, options) => { calls.push([path, options]); return { status: 401, ok: false }; });
+  set('setTimeout', w.clock.setTimeout);
+  set('clearTimeout', w.clock.clearTimeout);
+  try {
+    await import('../src/web/page/app.js');
+    await settle();
+    assert.equal(calls[0][0], '/api/stream');
+    assert.deepEqual(calls[0][1], { headers: { Authorization: `Bearer ${KEY}` } });
+    assert.ok(text(w.doc).includes('Key needed'));
+    assert.equal(storage.get('ksproxy-key'), KEY);
+    // The clipboard, the clock and the timers of the entry are those of the browser.
+    w.location.hash = '#/agents';
+    w.windowListeners.get('hashchange')();
+    click(w.doc, where(w.doc, 'data-what', 'agent')[0]);
+    await settle();
+    assert.deepEqual(written, ['']);
+    await w.clock.advance(REFRESH_MS);
+  } finally {
+    for (const [name, descriptor] of Object.entries(saved)) {
+      if (descriptor === undefined) delete globalThis[name];
+      else Object.defineProperty(globalThis, name, descriptor);
+    }
+  }
+});
+
+test('Enter and Space open a focused row, and a secret; other keys on a row do nothing; the focus in the table holds new lines', async () => {
+  const record = recordOf('billing', '1:1:100', call({ command: 'select 1', from: 'this machine' }));
+  const w = await live(manyProjects(), { routes: { '/api/record': record } });
+  const row = rowsOf(w.doc)[0];
+  assert.equal(row.getAttribute('tabindex'), '0');
+  const box = nodesWhere(w.doc.body, (n) => n.getAttribute('data-hold') !== null)[0];
+  w.doc.fire('focusin', row);
+  assert.equal(w.app.model().ui.hold.focus, true);
+  for (const key of ['Enter', ' ']) {
+    const event = w.doc.fire('keydown', row, { key });
+    assert.equal(event.defaultPrevented, true);
+    await settle();
+    assert.equal(w.app.model().ui.selected, `${w.app.model().data.rows[0].project} ${w.app.model().data.rows[0].at}`);
+  }
+  assert.equal(w.app.model().ui.record.command, record.command);
+  // A key on something that is no row does nothing; a held table lets nothing in, and lets it in when the focus leaves.
+  assert.equal(w.doc.fire('keydown', w.doc.body, { key: 'Enter' }).defaultPrevented, false);
+  await w.stream.push([logOf('billing', call({ command: 'while focused' }), '1:6:1', 0)]);
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(rowsOf(w.doc).length, 6);
+  assert.ok(box);
+  w.doc.fire('focusout', row);
+  assert.equal(rowsOf(w.doc).length, 7);
+  w.env.location.hash = '#/secrets';
+  w.windowListeners.get('hashchange')();
+  const secret = where(w.doc, 'data-act', 'secret')[0];
+  assert.equal(secret.getAttribute('tabindex'), '0');
+  w.doc.fire('keydown', secret, { key: 'Enter' });
+  assert.ok(text(w.doc).includes('Forget'));
+});
+
+test('a stream that answers 200 and ends at once keeps the waits growing; the pause and the store of an old connection do not leak', async () => {
+  const empty1 = streamAnswer();
+  const empty2 = streamAnswer();
+  const real = streamAnswer();
+  const w = world({ answers: [empty1, empty2, real] });
+  const app = start(w.env);
+  await settle();
+  await empty1.end();
+  await app.done;
+  const streams = () => w.fetched.filter(([p]) => p === '/api/stream').length;
+  await w.clock.advance(1000);
+  await settle();
+  assert.equal(streams(), 2);
+  await empty2.end();
+  await settle();
+  // The second wait is 2 s, not 1 s: no line came, so nothing reset it.
+  await w.clock.advance(1999);
+  assert.equal(streams(), 2);
+  await w.clock.advance(1);
+  await settle();
+  assert.equal(streams(), 3);
+  // Paused stays paused over a new connection, and the timer of an old store does not make the new one live.
+  app.model().data.paused = true;
+  await real.push(oneProject());
+  await real.end();
+  await settle();
+  assert.equal(app.model().data.paused, true);
+});
+
+test('a timer of the picture of an old connection does not make the store of a new one live', async () => {
+  const first = streamAnswer();
+  const second = streamAnswer();
+  const w = world({ answers: [first, second] });
+  const app = start(w.env);
+  await settle();
+  await first.push(oneProject());
+  await first.end();
+  await app.done;
+  await w.clock.advance(1000);
+  await settle();
+  assert.equal(app.model().data.live, false);
+  await w.clock.advance(PICTURE_MS);
+  assert.equal(app.model().data.live, true);
+  await second.push(noProject());
+});

@@ -141,6 +141,15 @@ How to read the diagrams:
 - [src/web/project-lines.js](#srcwebproject-linesjs)
 - [src/web/read.js](#srcwebreadjs)
 - [src/web/tally.js](#srcwebtallyjs)
+- [src/web/page/words.js](#srcwebpagewordsjs)
+- [src/web/page/dom.js](#srcwebpagedomjs)
+- [src/web/page/store.js](#srcwebpagestorejs)
+- [src/web/page/charts.js](#srcwebpagechartsjs)
+- [src/web/page/log-table.js](#srcwebpagelog-tablejs)
+- [src/web/page/agent-text.js](#srcwebpageagent-textjs)
+- [src/web/page/views.js](#srcwebpageviewsjs)
+- [src/web/page/run.js](#srcwebpagerunjs)
+- [src/web/page/app.js](#srcwebpageappjs)
 
 # PART 1: Flows across modules
 
@@ -21107,4 +21116,149 @@ flowchart TD
     C1["countCall of a call"] --> C2{"from firstCounted to an hour after now?"}
     C2 -->|"no"| C3["not counted"]
     C2 -->|"yes"| C4["its hour, minute and ruleOf: allowed or denied; trim the old hours and minutes"]
+```
+
+## src/web/page/words.js
+
+The single list of the words of the page, `WORDS`: the menu, the columns, the buttons, the charts, the words of a rule, of a secret and of a source, the warnings of a danger (at most 8 words each) and the texts of a stream that is gone. `views.js` takes every text of its own from here, and a test looks for each word on some screen. Titles and labels begin with a capital, values do not. `allWords` gives every text of the list, one by one, for those tests.
+
+```mermaid
+flowchart LR
+    W1["views.js and log-table.js"] -->|"a word by its name"| W2["WORDS: frozen lists of texts"]
+    W3["allWords of a list"] --> W4{"a text?"}
+    W4 -->|"yes"| W5["the text"]
+    W4 -->|"no"| W6["allWords of the inner list"]
+```
+
+## src/web/page/dom.js
+
+Makes nodes from a tree of plain arrays, `['td', { class: 'time' }, '14:01:50']`, and changes only what differs. Only `createElement` and `textContent` are used, so no markup is parsed and the text of an agent stays text. `parse` splits a tree into its tag, attributes and children: a tree whose children are all texts is one text, mixed texts are wrapped in a span. `patch` makes the children of a node (the body) the nodes of a list of trees; `patchChildren` does it for any node: a node is used again when its key is the same, or when it has no key, stands at the place and has the same tag, a new node goes in before the place, and the nodes not used are removed at the end, so a row that stays is the same node and is not touched. `create` makes a node and `patchNode` gives it its children (a text only when it changed) and then its attributes, so that a select takes its value after its options. `patchAttributes` writes only the attributes that differ, `setAttribute` writes one (a value goes in as a property, so a search field keeps its cursor), `patchStyle` sets `el.style.x` for each property that differs. `check` refuses an attribute that starts with on, srcdoc, a style given as text, and a link that is not a place of this page.
+
+```mermaid
+flowchart TD
+    A1["patch of the body and a list of trees"] --> A2["patchChildren: the old nodes by key"]
+    A2 --> A3["parse of the next tree"]
+    A3 --> A4{"a node with this key, or at the place with this tag?"}
+    A4 -->|"no"| A5["create: a new node, patchNode, insert before the place"]
+    A4 -->|"yes"| A6["patchNode"]
+    A6 --> A7{"all children texts?"}
+    A7 -->|"yes"| A8["textContent only when the text changed"]
+    A7 -->|"no"| A9["patchChildren of the children"]
+    A8 --> A10["patchAttributes: check, then only what differs, patchStyle"]
+    A9 --> A10
+    A10 --> A11{"stands at the place?"}
+    A11 -->|"yes"| A12["the place moves on"]
+    A11 -->|"no"| A13["moved before the place"]
+    A5 --> A14{"more trees?"}
+    A12 --> A14
+    A13 --> A14
+    A14 -->|"yes"| A3
+    A14 -->|"no"| A15["the nodes left over are removed"]
+```
+
+## src/web/page/store.js
+
+What the page keeps of the stream: the last line of each kind (`hello`, `projects`, `project`, `target`, `forward`, `secrets`, `remembered`, `listener`, `counts`), made by `newStore` and taken by `apply`, and the rows of the log table. Keys are `targetKey`, `forwardKey` and `rowKey`. A `log` line or an `unlog` line does not go into the rows at once: it waits. `release` lets the waiting lines in together (`flush`: the new ones first, the newest first by `byTime`, a started line taken away by its `unlog`, at most `MAX_ROWS` rows) at most once every `FLUSH_MS`, never while the table is held or paused, and never before the picture of the connection has come (`goLive`: until then every batch goes in at once). `nextRelease` says how long until then, `wait` keeps at most `MAX_ROWS` lines waiting (the oldest go, `pending` still counts) and `noteList` remembers the newest `LIST` line of each project when it is taken, which Check uses; `toggle` is the button (Pause, or Resume that lets everything in) and `addOlder` puts older lines of a project below the rows (over `MAX_ROWS` the newest go), or says that there are none.
+
+```mermaid
+flowchart TD
+    S1["apply of a line"] --> S2{"log or unlog?"}
+    S2 -->|"yes"| S3["waiting; pending counts the log lines"]
+    S2 -->|"no"| S4["the last line of its kind replaced"]
+    S5["release now and held"] --> S6{"paused, held, nothing waiting or under FLUSH_MS since the last flush?"}
+    S6 -->|"yes"| S7["false"]
+    S6 -->|"no"| S8["flush: the waiting lines into the rows, oldest last"]
+    S8 --> S9["lastFlush is now once live, else it stays open"]
+    S9 --> S10["true"]
+    S11["toggle"] --> S12{"paused or lines wait?"}
+    S12 -->|"yes"| S13["not paused, flush"]
+    S12 -->|"no"| S14["paused"]
+```
+
+## src/web/page/charts.js
+
+The charts, as plain boxes whose heights are set from the script. `scaleOf` gives the scale in steps only: 5, 10, 20, 50, then 100, 200, 500, 1000 and on, so a chart does not move with every call. `minuteSeries` gives the last n minutes and `hourSeries` the last 24 local hours, each slot `{ at, allowed, denied }`, made by `emptySlots` and filled by `fill` from the buckets of the counts lines, which add up over targets. `peak` is the most calls in one slot, `pct` a share of the scale as a text, and `bars` the tree of a chart: a column for each slot with its denied part on top of its allowed part, and a label under it. `MINUTE_MS` and `HOUR_MS` are the lengths of the slots.
+
+```mermaid
+flowchart TD
+    C1["minuteSeries or hourSeries of lists and now"] --> C2["emptySlots ending with the slot of now"]
+    C2 --> C3["fill: each bucket into the slot that holds its time"]
+    C3 --> C4["peak: the most calls in one slot"]
+    C4 --> C5["scaleOf: the smallest step that holds it"]
+    C5 --> C6["bars: a column for each slot, heights as pct of the scale"]
+```
+
+## src/web/page/log-table.js
+
+The one log table, with its search, filters and button. Overview, Logs and the screen of a target use these functions, so the three tables are the same: the cells arrive finished in the `log` lines (`src/web/state.js` made them with `logFields` of `src/audit.js`, the line of `ksproxy log`), and only the columns shown differ (`ALL_COLUMNS`, and `TARGET_COLUMNS` without kind and name). `shownRows` keeps the rows that pass the search and the filters, and for the screen of a target only its calls; the search is plain text (`haystack` is the lower-case text of a row), so a sign of a regular expression is only a sign. `rowTree` is one row with its key, `logTable` the box of fixed size with the header row that stays and the word that says there is none. `unique` gives the values of a column for a filter, `searchBox` and `filterBox` the fields, `pauseButton` the button with its fixed width (Pause, or Resume with the number that wait) and `logBar` the search, the three filters, the button and Clear.
+
+```mermaid
+flowchart TD
+    L1["shownRows of the rows, ui and a scope"] --> L2{"scope, project, name, status and text all pass?"}
+    L2 -->|"no"| L3["left out"]
+    L2 -->|"yes"| L4["kept"]
+    L4 --> L5["logTable: a header row and rowTree for each row"]
+    L5 --> L6{"no rows?"}
+    L6 -->|"yes"| L7["the word No logs"]
+    L6 -->|"no"| L8["the box"]
+    L9["logBar"] --> L10["searchBox, filterBox for project, name, status, pauseButton, Clear"]
+```
+
+## src/web/page/agent-text.js
+
+The text that Agents gives to copy, built in the browser from the names of the projects and the addresses of the listener. It mirrors `claudeCommand` and `mcpConfig` of `src/agent-md.js` and the command of `src/start-many.js`, and a test compares them for many inputs. The page never has the token: the text holds the word `TOKEN`. `serverWords` gives the words that start the server: `ksproxy mcp ...`, or with full paths the words of `claudeCommand`. `shellWord` quotes a word for the shell. `claudeText` is the command for Claude Code and `jsonText` the JSON. `projectUrl` is the address of a project on the listener, as `projectUrl` of `src/start-many.js`, and `remoteText` the text for another machine, one server for each project. `agentText` chooses among them.
+
+```mermaid
+flowchart TD
+    G1["agentText of the choice"] --> G2{"machine other?"}
+    G2 -->|"yes"| G3{"listener on?"}
+    G3 -->|"no"| G4["no text"]
+    G3 -->|"yes"| G5["remoteText: projectUrl, TOKEN"]
+    G2 -->|"no"| G6{"program claude?"}
+    G6 -->|"yes"| G7["claudeText of serverWords"]
+    G6 -->|"no"| G8["jsonText of serverWords"]
+```
+
+## src/web/page/views.js
+
+The five screens, as pure functions: the model `{ data, ui, now }` gives a tree of plain arrays, and nothing here touches a node, a timer or the network. `page` is the whole page: the header with the menu, a message when the stream is gone, and the screen of the route (`SCREENS`). `routeOf` and `hashOf` turn an address such as `#/targets/billing/pg/billing-db` into a route and back (`decode` leaves a bad escape as it is). `overview` shows what needs the person (`needs`), a lane for each target on one scale (`lanes`), the log table, the projects (`projectRow`), the port forwards (`forwardRows`) and the listener (`clientRow`). `targets` shows the list (`targetList`, `listItem`) and one target (`targetDetail`): the rules with their calls (`ruleRows`), the hours, the settings (`settingRows`), its secrets (`secretNames`) and its logs. `logs` shows the table, `olderOf` (where Older reads), one record (`recordPanel`, `detailRows`, `bytesOf`) and the minutes (`minutePanel`). `secrets` shows `secretRows` found by `shownSecrets` (name, target, project and source, never by value, since the page has none), `secretPanel` with `secretCommands` to copy. `agents` shows the choices (`segment`), the text from `agentOf` and the network (`networkPanel`, `clientState`). `copyOf` gives the text of a copy button. `runningText` says how many projects run, `laneDot` is the dot of a lane with its state as a title, `checkOf` is what Check shows (nothing, `list_targets`, then `LIST` and the time) and `factsOf` the file and folder of the text. The small helpers are `pad`, `clock`, `linkOf`, `descriptionOf`, `countsOf`, `lineOf`, `sum`, `totals`, `callsOf`, `dot`, `stateTree`, `stat`, `callStats`, `title`, `panel`, `heading`, `legend`, `hourLabel`, `minuteLabel`, `copyButton`, `secretText` and `stateWord`. No screen holds a host: the data has none.
+
+```mermaid
+flowchart TD
+    V1["page of the model"] --> V2["header with the menu, the message"]
+    V2 --> V3{"the screen of the route"}
+    V3 -->|"overview"| V4["needs, lanes, logTable, projects, forwards, listener"]
+    V3 -->|"targets"| V5["targetList, targetDetail: rules, hours, settings, secrets, logs"]
+    V3 -->|"logs"| V6["logBar, logTable, Older, recordPanel, minutePanel"]
+    V3 -->|"secrets"| V7["secretRows, shownSecrets, secretPanel"]
+    V3 -->|"agents"| V8["segments, agentOf, networkPanel"]
+```
+
+## src/web/page/run.js
+
+Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: there is no cookie. `newUi` is what the person chose (`noHold` is a table that nothing holds). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. One listener of each kind on the document: a click on a row reads the whole record, Older reads older lines, Copy writes to the clipboard, the search and the filters change what is shown, the key / goes to the search, and the pointer, the focus or the scroll in the table holds the new lines back. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times.
+
+```mermaid
+flowchart TD
+    R1["start of env"] --> R2["takeKey"]
+    R2 --> R3{"a key?"}
+    R3 -->|"no"| R4["the message Key needed"]
+    R3 -->|"yes"| R5["fetch of the stream with the key"]
+    R5 --> R6{"answer?"}
+    R6 -->|"401"| R4
+    R6 -->|"429 or error"| R7["message, retryAfter, a new try"]
+    R6 -->|"ok"| R8["read: lines to the store, draw, tick"]
+    R8 --> R9{"the stream ended after stopping?"}
+    R9 -->|"yes"| R10["Start has ended"]
+    R9 -->|"no"| R7
+```
+
+## src/web/page/app.js
+
+The entry of the page, loaded by `index.html` as a module: it calls `start` of `run.js` with what the browser has (`document`, `window`, `location`, `history`, `sessionStorage`, `navigator.clipboard`, `fetch`, the timers and the clock). It holds nothing else.
+
+```mermaid
+flowchart LR
+    P1["index.html"] --> P2["app.js"]
+    P2 --> P3["start of run.js with the browser"]
 ```

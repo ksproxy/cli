@@ -1,0 +1,337 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { logFields } from '../src/audit.js';
+import { bare } from '../src/log-read.js';
+import { WORDS as PROJECT_WORDS, readProjects } from '../src/interactive/data.js';
+import { listenDir, auditLogPath, inventoryPath, sessionDir, withProject } from '../src/paths.js';
+import { newToken } from '../src/token.js';
+import { PAGE_DIR, PAGE_TYPES, pageFiles } from '../src/web/page-process.js';
+import { makeState } from '../src/web/state.js';
+import { allWords, WORDS } from '../src/web/page/words.js';
+import { apply, newStore, release } from '../src/web/page/store.js';
+import { newUi } from '../src/web/page/run.js';
+import { routeOf } from '../src/web/page/views.js';
+import { logEntries, portEntries } from './golden-entries.js';
+import { CONNECTION, FULL, MARK } from './interactive-fixtures.js';
+import { waitFor } from './start-helpers.js';
+import { tempDir } from './temp.js';
+import { FakeDocument, nodesWhere, texts } from './page-dom.js';
+import { draw, modelOf } from './page-model.js';
+import { NOW, logOf, manyProjects, noProject, oneProject, recordOf, call } from './page-world.js';
+import { logLine } from '../src/web/lines.js';
+
+// What the page may and may not do, over the files themselves.
+
+const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
+
+test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'index.html', 'log-table.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
+  const served = pageFiles();
+  assert.deepEqual(Object.keys(served).sort(), FILES);
+  assert.equal(served['index.html'].type, PAGE_TYPES['.html']);
+  assert.equal(served['style.css'].type, PAGE_TYPES['.css']);
+  assert.equal(served['app.js'].type, PAGE_TYPES['.js']);
+  assert.ok(String(served['index.html'].body).includes('<link rel="stylesheet" href="style.css">'));
+});
+
+test('no file of the page makes markup from text, runs text as code, writes a style as text or holds an address of the internet', () => {
+  const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /https?:\/\//i, /\bimport\s*\(/, /XMLHttpRequest/, /document\.cookie/, /localStorage/, /createContextualFragment/, /DOMParser/];
+  for (const name of FILES) {
+    const source = fs.readFileSync(path.join(PAGE_DIR, name), 'utf8');
+    for (const pattern of banned) assert.ok(!pattern.test(source), `${name} holds ${pattern}`);
+    // A script or a style of the page that is not a file, and an event attribute, would be blocked by the headers.
+    if (name.endsWith('.html')) {
+      assert.deepEqual([...source.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]), ['<script type="module" src="app.js">']);
+      assert.ok(!/<style\b|\sstyle=|\son\w+=/i.test(source));
+    }
+    if (name.endsWith('.js')) {
+      // Only files of the folder are imported, and the nodes are made with createElement and textContent only.
+      for (const [, from] of source.matchAll(/from '([^']+)'/g)) assert.ok(/^\.\/[a-z-]+\.js$/.test(from), `${name} imports ${from}`);
+    }
+    if (name.endsWith('.css')) assert.ok(!/@import|url\(/i.test(source), 'no file is loaded from a style');
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ the words
+
+const SCREENS = ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents'];
+
+// The text that a page shows: its texts, and the placeholders of its fields.
+function shownText(doc) {
+  const placeholders = nodesWhere(doc.body, (n) => n.getAttribute('placeholder') !== null).map((n) => n.getAttribute('placeholder'));
+  return [...texts(doc.body), ...placeholders];
+}
+
+// Everything that a page holds: its texts and the value of every attribute (title, href, aria-label, data-...).
+function shown(doc) {
+  return [...texts(doc.body), ...nodesWhere(doc.body, () => true).flatMap((n) => [...n.attributes.values()].map(String))];
+}
+
+// The scenes that show everything the page can show.
+function scenes() {
+  const record = recordOf('billing', '1:1:100', call({ rule: 'review', review: { certainty: 'sure', reason: 'only reads' }, from: 'this machine', stdoutBytes: 4 }));
+  const refused = recordOf('billing', '1:1:100', call({ decision: 'refused', short: 'not on allowlist', reason: 'a reason' }));
+  const out = [];
+  for (const hash of [...SCREENS, '#/targets/billing/pg/billing-db', '#/targets/billing/fwd/grafana-ui']) {
+    out.push([hash, modelOf(manyProjects(), hash)]);
+    out.push([hash, modelOf(noProject(), hash)]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.record = record; ui.selected = 'billing 1:1:100'; ui.copied = 'command'; ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; data.pending = 3; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.secret = '\u0000OLD_API_TOKEN'; data.paused = true; ui.record = refused; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.agent.program = 'json'; ui.secret = 'default\u0000CRM_DB_PASSWORD'; data.listener = { ...data.listener, tls: true }; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; data.listener = { on: false }; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.agent.program = 'json'; ui.check = 0; data.lists.set('billing', { ms: NOW + 5, time: '10:00:00' }); })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.check = NOW + 1; data.lists.clear(); })]);
+  }
+  return out;
+}
+
+test('every word of the list is used on some screen, and every word of the table of the plan is in the list', () => {
+  const everything = new Set();
+  for (const [, model] of scenes()) for (const text of shown(draw(model))) everything.add(text);
+  for (const key of ['ended', 'lost', 'tabs', 'key']) for (const text of shown(draw(modelOf(noProject(), '#/overview', (ui) => { ui.message = key; })))) everything.add(text);
+  const all = [...everything].join('\n');
+  for (const word of allWords()) assert.ok(all.includes(word), `the word "${word}" is not used`);
+  // The "Word" column of the table "The words" of the plan.
+  const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
+    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Calls, last 10 minutes', 'Program', 'Machine', 'Projects',
+    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Older', 'Clear', 'No logs', 'No secrets'];
+  const listed = allWords().join('\n').toLowerCase();
+  for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
+  // DENIED is a status, and the words of a project are those of the interactive screen: they come with the data.
+  assert.ok(all.includes('DENIED'));
+  for (const word of [PROJECT_WORDS.here, PROJECT_WORDS.elsewhere, PROJECT_WORDS.stopped]) assert.ok(all.includes(word), word);
+  // The words that the plan forbids are not in the list.
+  // The column "Never" of the plan. "up" is also the state of a target, which the CLI spells so: it stands in the list as such.
+  const never = ['ran', 'refused', 'stopped', 'blocked', 'live', 'fixed', 'fine', 'remembered', 'Log', 'Connections', 'Live log', 'Connect an agent', 'Took', 'Pick', 'Runs on', 'Sees', 'Comes from', 'Goes to', 'Remove', 'Remember', 'No line matches', 'Records', 'entries', 'request', 'server', 'connection'];
+  assert.deepEqual(allWords(WORDS.states), ['up', 'down']);
+  // (The text of the stream that is gone has the words of the plan: No connection to the page.)
+  const ownList = allWords({ ...WORDS, messages: {} });
+  const wholeWords = ownList.flatMap((w) => w.toLowerCase().split(/[^a-z']+/));
+  for (const word of never) assert.ok(!wholeWords.includes(word.toLowerCase()) && !ownList.map((w) => w.toLowerCase()).includes(word.toLowerCase()), word);
+  for (const word of ['Connections', 'Live log', 'Connect an agent', 'Took', 'Comes from', 'Goes to', 'No line matches']) assert.ok(!all.includes(word), word);
+});
+
+test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
+  const capital = ['menu', 'columns', 'filters', 'search', 'pause', 'resume', 'older', 'clear', 'copy', 'copyJson', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
+    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
+  const lower = ['summary', 'states', 'calls', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
+  const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
+  const leaves = (value) => (typeof value === 'string' ? [value] : allWords(value));
+  for (const path of capital) for (const word of leaves(at(path))) assert.match(word, /^[A-Z]/, path);
+  for (const path of lower) for (const word of leaves(at(path))) assert.match(word, /^[a-z]/, path);
+  assert.equal(WORDS.brand, 'ksproxy');
+  for (const word of leaves(WORDS.warnings)) assert.ok(word.split(' ').length <= 8, word);
+  // Everything in the list is in one of the two groups, apart from the brand, the tick and the other words of agents.
+  const grouped = new Set([...capital, ...lower].map((p) => p.split('.')[0]));
+  const rest = Object.keys(WORDS).filter((key) => !grouped.has(key));
+  assert.deepEqual(rest.sort(), ['brand', 'check', 'copied', 'files']);
+  for (const word of leaves(WORDS.agents)) assert.match(word, /^[A-Z]/);
+  assert.ok(Object.values(WORDS.messages).every((m) => m.split(' ').length <= 12));
+});
+
+// The words of its own that a screen shows: the texts and placeholders that are made of the words of the list, counted once
+// each, so that a table of 100 rows does not count 100 times. Data is not counted.
+function ownWords(doc) {
+  const vocabulary = new Set(allWords().flatMap((w) => w.toLowerCase().split(/[\s,]+/)).filter((w) => /[a-z]/.test(w) && w !== 'ksproxy'));
+  const own = new Set(['ksproxy']);
+  for (const text of shownText(doc)) {
+    for (const token of text.toLowerCase().split(/[\s,:]+/)) if (vocabulary.has(token)) own.add(token);
+  }
+  return own;
+}
+
+test('at most 40 words of its own on each screen, data not counted', () => {
+  const counts = [];
+  for (const [hash, model] of scenes()) {
+    const own = ownWords(draw(model));
+    counts.push([hash, own.size]);
+    assert.ok(own.size <= 40, `${hash}: ${own.size} words: ${[...own].join(' ')}`);
+  }
+  assert.ok(counts.every(([, n]) => n >= 6));
+});
+
+test('no sentence: a text of its own is a word or a few, only a warning is longer', () => {
+  const sentences = allWords().filter((w) => /[.!?]$/.test(w));
+  assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost].sort());
+  const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
+  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.files.here].sort());
+});
+
+// ------------------------------------------------------------------------------------------------ the cells
+
+test('the cells of the page are those of logFields, for every entry of the golden test and the port events', () => {
+  const entries = [...logEntries(), ...portEntries()];
+  assert.ok(entries.length > 100, String(entries.length));
+  let lines = 0;
+  for (const [label, entry] of entries) {
+    for (const options of [{ project: null, several: true, verbose: false }, { project: 'shop', several: true, verbose: false }]) {
+      const cells = logFields(entry, options);
+      if (cells === null) continue;
+      lines += 1;
+      const line = logLine({ project: options.project ?? 'default', at: '1:1:1', ms: 1, cells });
+      // The line of the stream holds the finished cells, cut only when they are longer than the table holds.
+      assert.equal(line.time, cells.time, label);
+      assert.equal(line.kind, cells.kind, label);
+      assert.equal(line.name, cells.name, label);
+      assert.equal(line.status, cells.status, label);
+      assert.equal(line.duration, cells.duration, label);
+      assert.equal(line.command, cells.command.length > 300 ? `${cells.command.slice(0, 299)}…` : cells.command, label);
+      // And the table shows exactly those cells, in the order of the columns.
+      const doc = draw(modelOf([{ t: 'projects', names: ['shop'], problem: false }, line]));
+      const row = nodesWhere(doc.body, (n) => n.tagName === 'TR' && n.getAttribute('data-act') === 'row')[0];
+      assert.deepEqual(row.childNodes.map((td) => td.textContent), [line.time, line.kind, line.name, line.status, line.duration, line.command], label);
+    }
+  }
+  assert.ok(lines > 150, String(lines));
+  // A connection of a port has no line at all.
+  assert.equal(logFields(portEntries()[2][1], { several: true }), null);
+});
+
+test('state.js makes the lines of the golden entries: the line of the stream equals logFields', async () => {
+  const root = tempDir('ks-page-golden-');
+  const env = { KSPROXY_CONFIG_DIR: path.join(root, 'config'), KSPROXY_STATE_DIR: path.join(root, 'state') };
+  fs.mkdirSync(path.dirname(inventoryPath(withProject(env, 'shop'))), { recursive: true });
+  fs.writeFileSync(inventoryPath(withProject(env, 'shop')), JSON.stringify({ targets: { ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }] } }));
+  const file = auditLogPath(withProject(env, 'shop'));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const now = Date.now();
+  const entries = [...logEntries(), ...portEntries()].filter(([, entry]) => entry.ts !== undefined).slice(0, 120)
+    .map(([label, entry], i) => [label, { ...entry, ts: new Date(now - (200 - i) * 1000).toISOString() }]);
+  fs.writeFileSync(file, entries.map(([, entry]) => `${JSON.stringify(entry)}\n`).join(''));
+  const state = makeState(env, { followMs: 20, sessionMs: 40, waitMs: 300 });
+  state.open(() => {});
+  try {
+    await waitFor(() => state.picture().some((l) => l.t === 'log'), 5000, 'the first read');
+    const logs = state.picture().filter((l) => l.t === 'log');
+    const expected = entries.map(([, entry]) => logFields(bare(entry), { project: 'shop', several: true })).filter((cells) => cells !== null);
+    assert.ok(expected.length > 50);
+    const text = (cells) => [cells.kind, cells.name, cells.status, cells.duration, cells.command.length > 300 ? `${cells.command.slice(0, 299)}…` : cells.command];
+    assert.deepEqual(logs.map((l) => [l.kind, l.name, l.status, l.duration, l.command]).sort(), expected.map(text).sort());
+    // The page draws these lines as they are.
+    const store = newStore();
+    for (const line of state.picture()) apply(store, line);
+    release(store, 0, false);
+    assert.equal(store.rows.length, expected.length);
+  } finally {
+    state.close();
+  }
+});
+
+// ------------------------------------------------------------------------------------------------- no host
+
+const NEVER = [MARK, ...CONNECTION.filter((piece) => piece !== '18082')];
+
+test('no screen holds a host, a port, a user, a database, a folder, a file, a program, a tunnel or a jump of a target', async () => {
+  const full = {
+    ...FULL,
+    extraCaFiles: [`/home/someone/${MARK}-ca.pem`],
+    portforwards: { ssh: [{ ...FULL.portforwards.ssh[0], description: 'shop tunnel' }] },
+  };
+  const root = tempDir('ks-page-host-');
+  const env = { KSPROXY_CONFIG_DIR: path.join(root, 'config'), KSPROXY_STATE_DIR: path.join(root, 'state') };
+  for (const name of ['shop', 'default']) {
+    const file = inventoryPath(withProject(env, name === 'default' ? null : name));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(full));
+  }
+  const ts = (ms) => new Date(Date.now() - ms).toISOString();
+  const opening = (kind, target, ago) => ({ ts: ts(ago), event: 'target_opening', kind, target, message: `${MARK} web1.example.com:22 via bastion1` });
+  const logFile = auditLogPath(withProject(env, 'shop'));
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  const entries = [
+    opening('ssh', 'web1', 9000), opening('pg', 'pg', 8000), opening('kube', 'kube1', 7000), opening('fwd', 'shop-way', 6000),
+    { ts: ts(5000), event: 'target_up', kind: 'ssh', target: 'web1' },
+    { ts: ts(4000), event: 'session_start', pid: process.pid },
+    { ts: ts(300), tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime', decision: 'allowed', rule: 'uptime', exitCode: 0, durationMs: 300 },
+    { ts: ts(200), tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'reboot', decision: 'refused', short: 'not on allowlist', reason: 'no' },
+  ];
+  fs.writeFileSync(logFile, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''));
+  const items = readProjects(env).projects.find((p) => p.name === 'shop').targets;
+  const dir = sessionDir(withProject(env, 'shop'));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({
+    version: 1,
+    project: 'shop',
+    pid: process.pid,
+    startedAt: ts(60000),
+    targets: items.filter((t) => t.kind !== 'mcp').map((t) => ({ ...t.target, kind: t.kind, state: 'up', extra: MARK })),
+    forwards: [{ name: 'shop-way', description: MARK, state: 'up' }],
+    secret: MARK,
+  }));
+  fs.mkdirSync(listenDir(env), { recursive: true });
+  newToken(env);
+  fs.writeFileSync(path.join(listenDir(env), 'listen.json'), JSON.stringify({
+    version: 1, pid: process.pid, addresses: ['127.0.0.1:7777'], tls: true, secret: MARK, clients: [{
+      from: '127.0.0.1', client: 'claude-code', firstSeen: null, lastCall: null, calls: 2, open: 1, wrong: 1, projects: ['shop'], secret: MARK,
+    }],
+  }));
+  const state = makeState(env, { followMs: 20, sessionMs: 40, waitMs: 300 });
+  state.told({ project: 'shop' });
+  state.told({ secrets: { project: 'shop', items: [{ name: 'PG_PASS', source: 'command', since: '2026-12-01', value: MARK, command: [MARK] }] } });
+  state.told({ remembered: [{ name: 'OLD', since: '2026-10-03', value: MARK }] });
+  state.open(() => {});
+  try {
+    await waitFor(() => {
+      const picture = state.picture();
+      return picture.some((l) => l.t === 'listener' && l.on) && picture.some((l) => l.t === 'project' && l.project === 'shop' && l.word === PROJECT_WORDS.here);
+    }, 5000, 'the picture').catch((err) => {
+      const types = {};
+      for (const l of state.picture()) types[l.t] = (types[l.t] ?? 0) + 1;
+      throw new Error(`${err.message}: ${JSON.stringify(types)} ${JSON.stringify(state.picture().filter((l) => l.t === 'project' || l.t === 'listener'))}`);
+    });
+    const lines = state.picture();
+    assert.ok(lines.filter((l) => l.t === 'target').length > 30);
+    const store = newStore();
+    for (const line of lines) apply(store, line);
+    release(store, 0, false);
+    const records = new Map(lines.filter((l) => l.t === 'log').map((l) => [`${l.project} ${l.at}`, state.record(l.project, l.at)]));
+    const everyTarget = [...store.targets.values()].map((t) => `#/targets/${t.project}/${t.kind}/${t.name}`);
+    const forwards = [...store.forwards.values()].map((f) => `#/targets/${f.project}/fwd/${f.name}`);
+    let screens = 0;
+    for (const hash of [...SCREENS, ...everyTarget, ...forwards]) {
+      for (const [key, record] of [[null, null], ...records]) {
+        for (const machine of ['here', 'other']) {
+          const ui = newUi(routeOf(hash));
+          ui.record = record;
+          ui.selected = key;
+          ui.agent.machine = machine;
+          ui.secret = [...store.secrets.values()].flatMap((s) => s.items.map((i) => `${s.project}\u0000${i.name}`))[0] ?? null;
+          const text = JSON.stringify(shown(draw({ data: store, ui, now: Date.now() })));
+          for (const piece of NEVER) assert.ok(!text.includes(piece), `${hash}: ${piece}`);
+          screens += 1;
+          if (key !== null && hash !== '#/logs') break;
+        }
+      }
+    }
+    assert.ok(screens > 200);
+    // The settings are those of fieldsOf: what the page shows of a target is there, and only that.
+    const targetsText = JSON.stringify(shown(draw({ data: store, ui: newUi(routeOf('#/targets/shop/pg/pg')), now: Date.now() })));
+    assert.ok(targetsText.includes('shop db'));
+    assert.ok(targetsText.includes('readOnly'));
+  } finally {
+    state.close();
+  }
+});
+
+test('no screen holds a host, in a text or in any attribute, when the lines hold a marker in every field that a later version could add', () => {
+  const extra = { host: `${MARK}-host`, url: `${MARK}-url`, tunnel: `${MARK}-tunnel`, user: `${MARK}-user`, raw: { host: `${MARK}-raw` } };
+  const lines = manyProjects().map((l) => (['target', 'project', 'forward', 'secrets', 'counts', 'log', 'listener'].includes(l.t) ? { ...l, ...extra } : l));
+  for (const hash of [...SCREENS, '#/targets/billing/pg/billing-db', '#/targets/billing/fwd/grafana-ui']) {
+    const doc = draw(modelOf(lines, hash, (ui) => { ui.record = { ...recordOf('billing', '1:1:100', call()), ...extra }; ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; }));
+    assert.ok(!JSON.stringify(shown(doc)).includes(MARK), hash);
+    assert.ok(doc.body.textContent.length > 50);
+  }
+  assert.ok(new FakeDocument().body.textContent === 'old text of the file');
+  assert.ok(logOf('billing', call(), '1:1:1').t === 'log');
+});
+
+test('shown holds the value of every attribute, so a title with the raw line would be seen', () => {
+  const doc = draw(modelOf(oneProject(), '#/logs'));
+  const all = shown(doc);
+  assert.ok(all.includes('#/logs'));
+  assert.ok(all.some((v) => v === 'Search'));
+  assert.ok(all.some((v) => v.includes('reboot')));
+});
