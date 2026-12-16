@@ -7,8 +7,10 @@ import {
 
 const ESC = '\u001b';
 const CSI = `${ESC}[`;
-// The full screen: the alternate screen, the cursor hidden, automatic wrapping off, bracketed paste on.
-const ENTER_FULL = `${CSI}?1049h${CSI}?25l${CSI}?7l${CSI}?2004h`;
+// The modes of the full screen: the cursor hidden, automatic wrapping off, bracketed paste on.
+const FULL_MODES = `${CSI}?25l${CSI}?7l${CSI}?2004h`;
+// The full screen: the alternate screen and its modes.
+const ENTER_FULL = `${CSI}?1049h${FULL_MODES}`;
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen. It is
 // written only after ENTER_FULL: the normal screen puts the cursor back where it was at ENTER_FULL.
 const LEAVE_FULL = `${CSI}0m${CSI}?2004l${CSI}?7h${CSI}?25h${CSI}?1049l`;
@@ -281,10 +283,33 @@ export function makeScreen({
     else end(name);
   }]);
   const onExit = () => close({ final: true });
+  // A SIGCONT: the process goes on after a stop, and the shell may have changed the terminal meanwhile: written over the
+  // screen, shown the cursor, turned bracketed paste off, left raw mode. On the full screen, its modes are written again,
+  // not the alternate screen (written twice, it saves the cursor again), raw mode goes on again, and every row is
+  // painted again. At the wait for Enter, its raw mode and bracketed paste go on again (readWait). Raw mode goes off
+  // first: the terminal of node does nothing when it is asked for the mode it set last, also when another program
+  // changed the terminal since. Aside otherwise, the input is a question's or nobody's: nothing changes.
+  const onContinue = () => {
+    if (state === 'full') {
+      safely(() => {
+        output.write(FULL_MODES);
+        input.setRawMode(false);
+        input.setRawMode(true);
+        drawn = [];
+        paint();
+      });
+    } else if (waiting && !lent) {
+      safely(() => {
+        input.setRawMode(false);
+        readWait();
+      });
+    }
+  };
   const listening = [
     [input, 'data', onData], [input, 'end', onInputEnd], [input, 'error', onStreamError],
     [output, 'resize', onResize], [output, 'error', onStreamError],
     ...onSignals.map(([name, fn]) => [proc, name, fn]),
+    [proc, 'SIGCONT', onContinue],
     [proc, 'exit', onExit], [proc, 'uncaughtExceptionMonitor', onExit],
   ];
 

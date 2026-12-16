@@ -817,6 +817,73 @@ test('each signal: SIGINT is told and the screen stays; SIGTERM and SIGHUP close
   assert.equal(aside.input.isPaused(), true);
 });
 
+// What a shell may do to the terminal while the screen's process is stopped: write its prompt over the screen, show the
+// cursor, turn wrapping on and bracketed paste off, and leave raw mode. The calls of raw mode before SIGCONT are
+// forgotten.
+function shellWasHere(t) {
+  t.output.write('\u001b[1;1H$ fg\u001b[?25h\u001b[?7h\u001b[?2004l');
+  t.input.setRawMode(false);
+  t.input.rawCalls.length = 0;
+}
+
+test('SIGCONT on the full screen: raw mode and the codes again, but not the alternate screen, and every row painted', async () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  t.screen.draw(['main', 'rows']);
+  shellWasHere(t);
+  assert.deepEqual(t.output.screenRows(), ['$ fg', 'rows', '', '', '']);
+  t.proc.emit('SIGCONT');
+  // Raw mode off and on: the terminal of node does nothing for the mode it set last.
+  assert.deepEqual(t.input.rawCalls, [false, true]);
+  assert.equal(t.input.isRaw, true);
+  assert.equal(t.output.cursorShown, false);
+  assert.equal(t.output.wrap, false);
+  assert.equal(t.output.paste, true);
+  assert.deepEqual(t.output.switches, ['alternate']);
+  assert.deepEqual(t.output.screenRows(), ['main', 'rows', '', '', '']);
+  assert.equal(t.screen.painted, 1);
+  t.input.write('k');
+  await until(() => t.told.keys.length === 1, 'a key');
+  // At the wait for Enter: its raw mode and bracketed paste again, and it still waits.
+  await t.screen.aside(() => {});
+  shellWasHere(t);
+  t.proc.emit('SIGCONT');
+  assert.deepEqual(t.input.rawCalls, [false, true]);
+  assert.equal(t.output.paste, true);
+  assert.equal(t.screen.state, 'aside');
+  t.input.write('\r');
+  await until(() => t.screen.state === 'full', 'the full screen again');
+  // Aside while fn runs, and while a question holds the input: nothing changes.
+  await t.screen.aside(() => {
+    t.input.rawCalls.length = 0;
+    t.proc.emit('SIGCONT');
+    t.screen.reader.stop();
+    t.proc.emit('SIGCONT');
+    t.screen.reader.again();
+    assert.deepEqual(t.input.rawCalls, []);
+  });
+  t.input.write('\r');
+  await until(() => t.screen.state === 'full', 'the full screen once more');
+  t.screen.close();
+  cameBack(t);
+  t.input.rawCalls.length = 0;
+  t.proc.emit('SIGCONT');
+  assert.deepEqual(t.input.rawCalls, []);
+});
+
+test('SIGCONT: raw mode that cannot come back ends the screen', () => {
+  const t = setup();
+  t.screen.open(t.handlers);
+  const err = new Error('raw mode failed');
+  t.input.rawFail = err;
+  t.input.rawFailWhen = true;
+  t.proc.emit('SIGCONT');
+  assert.equal(t.screen.state, 'closed');
+  assert.deepEqual(t.told.ends, [err]);
+  t.input.rawFail = undefined;
+  cameBack(t);
+});
+
 test('the end of input and an error of either stream close the screen and are told', async () => {
   const t = setup();
   t.screen.open(t.handlers);
