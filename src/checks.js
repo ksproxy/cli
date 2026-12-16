@@ -72,11 +72,13 @@ export function checkKeys(obj, allowed, where) {
   }
 }
 
+export const portUsed = (where, value) => new InventoryError(`${where}: port ${value} is already used elsewhere in the inventory`);
+
 export function checkPort(value, where, seenPorts) {
   if (!Number.isInteger(value) || value < 1024 || value > 65535) {
     throw new InventoryError(`${where}: must be an integer between 1024 and 65535`);
   }
-  if (seenPorts.has(value)) throw new InventoryError(`${where}: port ${value} is already used elsewhere in the inventory`);
+  if (seenPorts.has(value)) throw portUsed(where, value);
   seenPorts.add(value);
 }
 

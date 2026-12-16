@@ -8,7 +8,7 @@ import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
 import {
-  FORWARD_KEY, checkForwardAddress, checkForwards, keepForwards, takeForward, validateForwarded,
+  FORWARD_KEY, checkForwardAddress, checkForwards, heldByTargets, keepForwards, takeForward, validateForwarded,
 } from './portforward.js';
 import { readLimitedFile } from './trust.js';
 
@@ -203,7 +203,9 @@ export function validateInventory(raw) {
   const seenNames = new Map();
   // The portforward entries come first, so that a target can name one; the route of each entry is kept as
   // "portforward:NAME", for its key files, the port of the owner and, through ssh, the same-server rule.
-  const forwards = checkForwards(raw[FORWARD_KEY], { seenNames, seenPorts: ctx.seenPorts, clusters: clusterNames(raw) });
+  const forwards = checkForwards(raw[FORWARD_KEY], {
+    seenNames, seenPorts: ctx.seenPorts, clusters: clusterNames(raw), held: heldByTargets(raw, KINDS.map((kind) => kind.key)),
+  });
   for (const forward of forwards.values()) {
     if (forward.cluster === null) checkSharedRoute(forward.route, `${FORWARD_KEY} "${forward.name}"`, shared);
     routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route, forward));

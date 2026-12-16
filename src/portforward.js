@@ -1,5 +1,5 @@
 import {
-  InventoryError, checkCommon, checkKeys, checkPort, isObject,
+  InventoryError, checkCommon, checkKeys, checkPort, isObject, portUsed,
 } from './checks.js';
 import { checkTo, checkTunnel } from './kinds/engines/tunnel.js';
 
@@ -45,11 +45,21 @@ export function clusterTo(to) {
   };
 }
 
+// What the targets of a raw inventory hold, before they are checked, since the entries come first: names maps the name
+// of each target to the key of its kind, and ports holds the ports of the kubernetes targets (proxyPort and
+// tunnel.localPort). An entry whose name or localPort a target has is refused as the entry, at that field. keys are
+// the keys of the kinds.
+export function heldByTargets(raw, keys) {
+  const names = new Map(keys.flatMap((key) => (raw[key] ?? []).filter(isObject).map((entry) => [entry.name, key])));
+  const ports = new Set((raw.kubernetes ?? []).filter(isObject).flatMap((entry) => [entry.proxyPort, entry.tunnel?.localPort]));
+  return { names, ports };
+}
+
 // One entry, after checkCommon: { name, description, to, localPort, cluster, route }. cluster is the name of the
 // kubernetes target and its place ({ kubernetes, namespace, service, pod?, port }), or null; route is the ssh route that
 // checkTunnel gives or, through a cluster, the place with the host clusterHost(NAME) and no jumps. clusters holds the
-// names of the kubernetes targets of the file.
-function checkEntry(entry, where, { clusters, seenPorts }) {
+// names of the kubernetes targets of the file, held what heldByTargets gives.
+function checkEntry(entry, where, { clusters, seenPorts, held }) {
   checkKeys(entry, FORWARD_KEYS, where);
   const { tunnel } = entry;
   if (!isObject(tunnel)) throw new InventoryError(`${where}: ${NEEDS_TUNNEL}`);
@@ -78,21 +88,29 @@ function checkEntry(entry, where, { clusters, seenPorts }) {
       throw new InventoryError(`${where}: to: ${err.message}`);
     }
   }
-  if (localPort !== null) checkPort(localPort, `${where}: localPort`, seenPorts);
+  if (localPort !== null) {
+    checkPort(localPort, `${where}: localPort`, seenPorts);
+    if (held.ports.has(localPort)) throw portUsed(`${where}: localPort`, localPort);
+  }
   return {
     name: entry.name, description: entry.description ?? '', to: entry.to, localPort, cluster, route,
   };
 }
 
 // The section: a Map of the name of each entry to what checkEntry gives, in the order of the section. The names share
-// seenNames with the targets of the file, and the local ports share seenPorts with their ports.
-export function checkForwards(raw, { seenNames, seenPorts, clusters }) {
+// seenNames with the targets of the file, and the local ports share seenPorts with their ports; held is what
+// heldByTargets gives.
+export function checkForwards(raw, {
+  seenNames, seenPorts, clusters, held,
+}) {
   if (raw === undefined) return new Map();
   if (!Array.isArray(raw)) throw new InventoryError(`inventory: ${FORWARD_KEY}: must be an array`);
   const out = new Map();
   raw.forEach((entry, i) => {
     const where = checkCommon(FORWARD_KEY, entry, i, seenNames);
-    out.set(entry.name, checkEntry(entry, where, { clusters, seenPorts }));
+    const holder = held.names.get(entry.name);
+    if (holder !== undefined) throw new InventoryError(`${where}: name: duplicate name: "${holder}" already has a target of this name`);
+    out.set(entry.name, checkEntry(entry, where, { clusters, seenPorts, held }));
   });
   return out;
 }
