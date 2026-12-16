@@ -60,6 +60,22 @@ function bound(server, port, host) {
 const shutOf = (server) => new Promise((resolve) => {
   server.close(resolve);
 });
+// The longest wait of the try below: on loopback an answer or a refusal comes at once.
+const PROBE_MS = 2000;
+// Whether something answers a connection to 127.0.0.1 at port: a promise of true or false. On macOS a program that
+// listens on 0.0.0.0 answers there too, while a bind of 127.0.0.1 at its port works: only a connection tells.
+const answers = (port) => new Promise((resolve) => {
+  let answered = false;
+  const socket = net.connect(port, '127.0.0.1');
+  socket.setTimeout(PROBE_MS);
+  socket.once('timeout', socket.destroy);
+  socket.on('error', () => {});
+  socket.once('connect', () => {
+    answered = true;
+    socket.destroy();
+  });
+  socket.once('close', () => resolve(answered));
+});
 
 // The listener of one port: 127.0.0.1 only, at port. Each accepted connection is joined to connect(), while fewer
 // than max are open; any other, and one whose connect throws, is closed at once. Each one that ends is told to
@@ -67,8 +83,12 @@ const shutOf = (server) => new Promise((resolve) => {
 // stream), else null. The same port of each address of guards is held too, and each connection to it is
 // closed at once; an address that this machine does not have is passed over. Gives a promise of { close }, rejected
 // when the port, or the port of a guard that the machine has, cannot be opened (nothing stays open then); close ends
-// the port, the guards and every connection, and is fulfilled once they are all gone.
+// the port, the guards and every connection, and is fulfilled once they are all gone. Before the listen, a connection
+// to 127.0.0.1 at port is tried: when something answers, the port is taken, rejected as EADDRINUSE.
 export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
+  if (await answers(port)) {
+    throw Object.assign(new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`), { code: 'EADDRINUSE' });
+  }
   const live = new Set();
   const server = net.createServer({ allowHalfOpen: true }, (socket) => {
     if (live.size >= max) {

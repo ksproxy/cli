@@ -186,7 +186,6 @@ test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect tha
     return echo();
   }, (sizes) => ended.push(sizes), []);
   keep(() => listener.close());
-  await assert.rejects(listenOwner(port, 2, echo, () => {}, []), { code: 'EADDRINUSE' });
   const a = await connectTo(port, keep);
   const b = await connectTo(port, keep);
   a.write('PING\n');
@@ -202,6 +201,7 @@ test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect tha
   assert.equal(ended[0].bytesOut, 5);
   assert.equal(typeof ended[0].ms, 'number');
   fail = true;
+  await assert.rejects(listenOwner(port, 2, echo, () => {}, []), { code: 'EADDRINUSE' });
   const refused = await connectTo(port, keep);
   await closedOf(refused);
   const closing = listener.close();
@@ -209,6 +209,24 @@ test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect tha
   await within(closing, 'the close of the listener');
   await closedOf(b);
   await assert.rejects(connectTo(port, keep), { code: 'ECONNREFUSED' });
+});
+
+test('listenOwner first tries a connection to 127.0.0.1 at the port: when something answers, the port is taken', async (t) => {
+  const keep = keeper(t);
+  const port = await freePort();
+  // A program that answers at the port. On macOS a program on 0.0.0.0 answers at 127.0.0.1 too, while a bind there
+  // would work: only a connection tells.
+  let asked = 0;
+  const other = net.createServer((socket) => {
+    asked += 1;
+    socket.destroy();
+  });
+  keep(() => new Promise((resolve) => { other.close(() => resolve()); }));
+  await within(new Promise((resolve) => { other.listen(port, '127.0.0.1', resolve); }), 'the listen of the other program');
+  await assert.rejects(listenOwner(port, 2, echo, () => {}, []), {
+    code: 'EADDRINUSE', message: `listen EADDRINUSE: address already in use 127.0.0.1:${port}`,
+  });
+  assert.equal(asked, 1);
 });
 
 test('listenOwner tells the fixed reason of a stream that failed, and null for one that did not', async (t) => {
