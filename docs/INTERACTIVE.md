@@ -123,14 +123,14 @@ The screen of one target shows its state, then only the fields of the table belo
 | --- | --- |
 | every kind | `description`, `maxOutputKiB` |
 | `ssh`, `kubernetes`, `local` | nothing more |
-| `http`, `elasticsearch`, `rabbitmq` | the names of the credential variables in `auth` |
+| `http`, `elasticsearch`, `rabbitmq` | `tls`, the scheme of `baseUrl` or `url`; the names of the credential variables in `auth` |
 | `command` | the names of the variables of `env` |
 | `redis` | `tls`, `userEnv`, `passwordEnv` |
 | `postgres`, `mysql` | `passwordEnv`, `readOnly`, `tls` |
 | `sqlite` | `readOnly` |
 | `mongodb` | `uriEnv`, `writes` |
 | `kafka` | `writes` |
-| `mcp` | the names of the variables of `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` |
+| `mcp` | `tls`, the scheme of `url`, for a server with a `url`; the names of the variables of `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` |
 
 **Never shown:** a credential (only the name of the variable that holds it), the plain `env` values, the commands under `secrets`, and the warnings of `ksproxy check`, as one can name the host. The rules are shown whole, since the agent sees them too. The state of a `down` or `skipped` target comes with its reason, as the log has it: that text comes from the program or the server, and it can name a host.
 

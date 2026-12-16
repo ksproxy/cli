@@ -359,6 +359,12 @@ test('the screen of one target: its settings from the list of fields, its rules 
   assert.equal(ssh.at(-1), ' l log   esc back   ? help   q quit');
   const pgAt = full.findIndex((item) => item.kind === 'postgres');
   const pg = view(go(base, 'enter', ...Array(pgAt).fill('j'), 'enter'), { columns: 80, rows: 40, color: false });
+  // The TLS mode of a target with a URL: only its scheme, https or plain http.
+  for (const [name, scheme] of [['api', 'https'], ['es1', 'https'], ['mq1', 'http'], ['remote', 'https'], ['oauth1', 'http']]) {
+    const at = full.findIndex((item) => item.name === name);
+    const lines = view(go(base, 'enter', ...Array(at).fill('j'), 'enter'), { columns: 80, rows: 40, color: false });
+    assert.ok(lines.includes(` tls                    ${scheme}`), `${name}:\n${lines.join('\n')}`);
+  }
   // No warning of ksproxy check, such as that of plain http, which names the host.
   for (const name of ['pg', 'mq1']) {
     const at = full.findIndex((item) => item.name === name);

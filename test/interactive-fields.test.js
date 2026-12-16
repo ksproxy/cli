@@ -19,12 +19,13 @@ const FULL_ROWS = {
   'ssh web1': ['description=web box', 'maxOutputKiB=2048'],
   'kubernetes kube1': ['description=lab cluster'],
   'local infra': ['description=infra folder'],
-  // Of auth, only the names of the variables: the name of the header is no credential variable.
-  'http api': ['auth.headerEnv=API_KEY', 'description=status api'],
+  // Of auth, only the names of the variables: the name of the header is no credential variable. Of the URL, only its
+  // scheme, as the TLS mode: never its host, port or path.
+  'http api': ['tls=https', 'auth.headerEnv=API_KEY', 'description=status api'],
   'command report': ['env.CHILD_TOKEN=REPORT_TOKEN', 'description=reports'],
-  'elasticsearch es1': ['auth.apiKeyEnv=ES_KEY', 'description=search'],
-  'elasticsearch es2': ['auth.basicUserEnv=ES_USER', 'auth.basicPasswordEnv=ES_PASS'],
-  'rabbitmq mq1': ['auth.basicUserEnv=MQ_USER', 'auth.basicPasswordEnv=MQ_PASS', 'description=queues'],
+  'elasticsearch es1': ['tls=https', 'auth.apiKeyEnv=ES_KEY', 'description=search'],
+  'elasticsearch es2': ['tls=https', 'auth.basicUserEnv=ES_USER', 'auth.basicPasswordEnv=ES_PASS'],
+  'rabbitmq mq1': ['tls=http', 'auth.basicUserEnv=MQ_USER', 'auth.basicPasswordEnv=MQ_PASS', 'description=queues'],
   'redis cache': ['tls=true', 'userEnv=R_USER', 'passwordEnv=R_PASS', 'description=cache'],
   // tls verify is the default of a target with a caFile.
   'postgres pg': ['passwordEnv=PG_PASS', 'readOnly=false', 'description=shop db'],
@@ -34,8 +35,8 @@ const FULL_ROWS = {
   'kafka events': ['writes=true', 'description=events'],
   // A plain value of env is not shown, the variable of a fromEnv is.
   'mcp jira': ['description=tickets', 'timeoutSeconds=30', 'env.JIRA_URL=set', 'env.JIRA_TOKEN=JIRA_TOKEN'],
-  'mcp remote': ['tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER'],
-  'mcp oauth1': [],
+  'mcp remote': ['tls=https', 'tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER'],
+  'mcp oauth1': ['tls=http'],
 };
 
 test('the fields of a target of each kind: only those of the list, never a marked value, never a connection', () => {
@@ -55,17 +56,17 @@ test('the list of fields: the description, the names of the credential variables
     ssh: [],
     kubernetes: [],
     local: [],
-    http: ['auth'],
+    http: ['baseUrl', 'auth'],
     command: ['env'],
-    elasticsearch: ['auth'],
-    rabbitmq: ['auth'],
+    elasticsearch: ['baseUrl', 'auth'],
+    rabbitmq: ['baseUrl', 'auth'],
     redis: ['tls', 'userEnv', 'passwordEnv'],
     postgres: sql,
     mysql: sql,
     sqlite: ['readOnly'],
     mongodb: ['uriEnv', 'writes'],
     kafka: ['writes'],
-    mcp: ['env', 'tokenEnv', 'userEnv', 'timeoutSeconds'],
+    mcp: ['url', 'env', 'tokenEnv', 'userEnv', 'timeoutSeconds'],
   });
 });
 
@@ -85,17 +86,17 @@ test('a target with only what it needs shows its needed fields: every default is
     ssh: [[]],
     kubernetes: [[]],
     local: [[]],
-    http: [[]],
+    http: [['tls=https']],
     command: [[]],
-    elasticsearch: [[]],
-    rabbitmq: [[]],
+    elasticsearch: [['tls=https']],
+    rabbitmq: [['tls=http']],
     redis: [[]],
     postgres: [['passwordEnv=PG_PASS']],
     mysql: [['passwordEnv=MY_PASS']],
     sqlite: [[]],
     mongodb: [['uriEnv=MONGO_URI']],
     kafka: [[]],
-    mcp: [[], []],
+    mcp: [[], ['tls=https']],
   };
   const given = {
     description: '', maxOutputKiB: 256, fileRoots: [], block: [],
@@ -151,7 +152,11 @@ test('a field of a later version is not shown; a value of another type in a fiel
   assert.deepEqual(rows(odd), ['env.A=set']);
   const [http] = targetsOf({ http: MINIMAL.http });
   const badAuth = { ...http, target: { ...http.target, baseUrl: `not a url ${MARK}-33`, auth: 'bearer' } };
-  assert.deepEqual(rows(badAuth), ['auth=set']);
+  assert.deepEqual(rows(badAuth), ['tls=set', 'auth=set']);
+  // A URL of another scheme, or no text: no scheme of it is shown.
+  for (const baseUrl of [`ftp://web1.example.com/${MARK}-34`, 5]) {
+    assert.deepEqual(rows({ ...http, target: { ...http.target, baseUrl } }), ['tls=set'], String(baseUrl));
+  }
   // A kind that this version does not know shows the fields of every kind only.
   const unknown = {
     kind: 'later', name: 'x1', target: { name: 'x1', where: `${MARK}-35`, description: 'later box', allow: [] }, raw: null, tunnel: false,
@@ -170,6 +175,12 @@ test('an entry of a file that is not valid shows each field of the list that it 
   };
   assert.deepEqual(rows(pg), ['passwordEnv=set', 'readOnly=set']);
   assert.deepEqual(rows({ ...pg, kind: 'later' }), []);
+  // The URL of an entry of a URL kind shows as the row of its TLS mode, as set: no name of a URL field.
+  const api = {
+    kind: 'http', name: 'api', target: null, raw: { baseUrl: `https://${MARK}-45`, description: 'api' }, tunnel: false,
+  };
+  assert.deepEqual(rows(api), ['tls=set', 'description=set']);
+  assert.deepEqual(rows({ ...api, kind: 'mcp', raw: { url: `http://${MARK}-46` } }), ['tls=set']);
   assert.equal(rulesOf(item), null);
 });
 
