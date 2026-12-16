@@ -379,13 +379,67 @@ test('TLS check: ok after a login, noTls and certificate before any login', asyn
   assert.equal(plain.connections[0].handshake, null);
 });
 
+// The long form without TLS, which happens only when the server offers no TLS: its way out, and the other causes.
+const FULL_NEEDS_TLS = 'the server asked for the password itself (the long form of caching_sha2_password), which the built-in client sends only over TLS, and this server offers no TLS; turn TLS on in the server. A MySQL server also asks for it for a wrong user or password, and until a login by hand with mysql --get-server-public-key has filled its cache; a MariaDB server asks for it at every login\n';
+// A method that is not spoken: a MySQL server names one of its own for a user that does not exist.
+const notSpoken = (named) => `the server asks for ${named}, which the built-in client does not speak; use the program, or check the user: a MySQL server names a method of its own for a user that does not exist`;
+
 test('the long form of caching_sha2_password without TLS ends the call and names the way out; the password is never sent', async () => {
   const s = await server({ cached: false });
   const result = await through(s);
   assert.equal(result.code, 1);
-  assert.equal(result.stderr, 'the server asked for the password itself (the long form of caching_sha2_password), which the built-in client sends only over TLS; set "tls" to "verify" (with "require" a false server in the middle can still get it), or let the program log in once so that the server keeps the login in its cache\n');
+  assert.equal(result.stderr, FULL_NEEDS_TLS);
   const sent = Buffer.concat(s.connections[0].packets.map((p) => p.payload));
   assert.equal(sent.includes(Buffer.from(PASSWORD)), false);
+});
+
+// Answers recorded from real servers without TLS, with a made-up connection id and scramble: the greeting of
+// MariaDB 11.4 (mysql_native_password, its own capabilities in the bytes kept free) and of MySQL 8.4
+// (caching_sha2_password); a change of method with a scramble of 20 bytes and a NUL; the request for the long form.
+const recorded = (hex) => Buffer.from(hex.replace(/\s/g, ''), 'hex');
+const MARIADB_11_4 = recorded(`0a 31312e342e31342d4d6172696144422d756275323430342d6c6f6700 07000000 3031323334353637 00 fef7 08 0200 ff81 15
+  000000000000 1d000000 38396162636465666768696a00 6d7973716c5f6e61746976655f70617373776f726400`);
+const MYSQL_8_4 = recorded(`0a 382e342e313300 07000000 3031323334353637 00 fff7 08 0200 ff9f 15 00000000000000000000 38396162636465666768696a00
+  63616368696e675f736861325f70617373776f726400`);
+const changeTo = (plugin) => Buffer.concat([Buffer.from([0xfe]), Buffer.from(`${plugin}\0`), Buffer.from('ABCDEFGHIJKLMNOPQRST\0')]);
+const LONG_FORM = Buffer.from([0x01, 0x04]);
+
+// A stand-in that greets with greet and answers the handshake with one packet, then waits for the client to go.
+function recordedServer(greet, answerOfLogin) {
+  return server({
+    greet: () => greet,
+    login: async (connection, handshake, io) => {
+      io.send([answerOfLogin]);
+      await io.reader.next();
+      return null;
+    },
+  });
+}
+
+test('recorded answers: the long form without TLS from MariaDB 11.4, which asks for it at every login, and from MySQL 8.4 for a wrong password', async () => {
+  // MariaDB changes to caching_sha2_password with a new scramble, takes its answer, and asks for the long form.
+  const mariadb = await server({
+    greet: () => MARIADB_11_4, switchTo: { plugin: 'caching_sha2_password', data: Buffer.from('ABCDEFGHIJKLMNOPQRST\0') }, cached: false,
+  });
+  const fromMariadb = await through(mariadb);
+  assert.deepEqual([fromMariadb.code, fromMariadb.stderr], [1, FULL_NEEDS_TLS]);
+  assert.equal(mariadb.connections[0].handshake.plugin, 'mysql_native_password');
+  assert.deepEqual(mariadb.connections[0].authResponses.map((response) => response.length), [20, 32]);
+  const mysql = await recordedServer(MYSQL_8_4, LONG_FORM);
+  const fromMysql = await through(mysql, { password: 'not-the-password' });
+  assert.deepEqual([fromMysql.code, fromMysql.stderr], [1, FULL_NEEDS_TLS]);
+  for (const s of [mariadb, mysql]) {
+    const sent = Buffer.concat(s.connections[0].packets.map((p) => p.payload));
+    assert.equal(sent.includes(Buffer.from(PASSWORD)), false);
+    assert.equal(sent.includes(Buffer.from('not-the-password')), false);
+  }
+});
+
+test('recorded answer: MySQL 8.4 names sha256_password, a method of its own, for a user that does not exist', async () => {
+  const s = await recordedServer(MYSQL_8_4, changeTo('sha256_password'));
+  const result = await through(s, { user: 'nobody' });
+  assert.deepEqual([result.code, result.stderr], [1, `${notSpoken('the login method sha256_password')}\n`]);
+  assert.equal(s.connections[0].authResponses.length, 1, 'nothing answered the change');
 });
 
 test('mysql_native_password: as the method of the greeting, and as the one the server changes to', async () => {
@@ -421,7 +475,7 @@ test('a greeting with a method the client does not speak gets the answer of cach
     greet: { plugin: 'sha256_password', caps: SERVER_CAPS & ~SERVER.SSL }, switchTo: { plugin: 'sha256_password' },
   });
   assert.deepEqual(await through(sha256User), {
-    code: 1, stdout: '', stderr: 'the server asks for the login method sha256_password, which the built-in client does not speak; use the program\n', raw: Buffer.alloc(0),
+    code: 1, stdout: '', stderr: `${notSpoken('the login method sha256_password')}\n`, raw: Buffer.alloc(0),
   });
   assert.equal(sha256User.connections[0].authResponses.length, 1);
   // The empty password gives an empty answer here too.
@@ -474,10 +528,10 @@ test('one change of the method; a second is refused', async () => {
 test('each method that is not spoken is refused and named, mysql_clear_password before anything is sent', async () => {
   const cases = [
     ['mysql_clear_password', 'the server asked for the password in plain text (mysql_clear_password); the built-in client never sends it; use the program'],
-    ['client_ed25519', 'the server asks for the login method client_ed25519, which the built-in client does not speak; use the program'],
-    ['auth_gssapi_client', 'the server asks for the login method auth_gssapi_client, which the built-in client does not speak; use the program'],
-    ['sha256_password', 'the server asks for the login method sha256_password, which the built-in client does not speak; use the program'],
-    ['bad name\u001b[31m', 'the server asks for a login method, which the built-in client does not speak; use the program'],
+    ['client_ed25519', notSpoken('the login method client_ed25519')],
+    ['auth_gssapi_client', notSpoken('the login method auth_gssapi_client')],
+    ['sha256_password', notSpoken('the login method sha256_password')],
+    ['bad name\u001b[31m', notSpoken('a login method')],
   ];
   for (const [plugin, text] of cases) {
     const s = await server({ switchTo: { plugin } });

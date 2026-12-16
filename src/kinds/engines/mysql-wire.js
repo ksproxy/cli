@@ -48,7 +48,9 @@ const METHOD_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const TOO_OLD = 'the server does not speak the protocol of MySQL 5.5 or later; use the program';
 const NO_FILE = 'the server asked for a file of this machine; the built-in client sends none';
 const CLEAR_TEXT = 'the server asked for the password in plain text (mysql_clear_password); the built-in client never sends it; use the program';
-const FULL_NEEDS_TLS = 'the server asked for the password itself (the long form of caching_sha2_password), which the built-in client sends only over TLS; set "tls" to "verify" (with "require" a false server in the middle can still get it), or let the program log in once so that the server keeps the login in its cache';
+// The long form comes without TLS only from a server that offers none (prefer). A MySQL server also asks for it for a
+// wrong user or password, as the fast form cannot pass then; MariaDB 11.4 keeps no cache and asks at every login.
+const FULL_NEEDS_TLS = 'the server asked for the password itself (the long form of caching_sha2_password), which the built-in client sends only over TLS, and this server offers no TLS; turn TLS on in the server. A MySQL server also asks for it for a wrong user or password, and until a login by hand with mysql --get-server-public-key has filled its cache; a MariaDB server asks for it at every login';
 const SWITCHED_TWICE = 'the server asked to change the login method twice';
 const LOCKED = 'the account of the user is locked; an administrator of the server unlocks it with ALTER USER ... ACCOUNT UNLOCK';
 const TOO_LONG = 'the statement is longer than 16 MiB';
@@ -201,11 +203,12 @@ export function cachingSha2Password(password, scramble) {
 
 const METHODS = { [NATIVE]: nativePassword, [SHA2]: cachingSha2Password };
 
-// The error of a login method that the built-in client does not answer; its name only when it looks like one.
+// The error of a login method that the built-in client does not answer; its name only when it looks like one. A MySQL
+// server names a method of its own, such as sha256_password, for a user that does not exist.
 function methodError(name) {
   if (name === CLEAR) return new WireError(CLEAR_TEXT);
   const named = METHOD_NAME.test(name) ? `the login method ${name}` : 'a login method';
-  return new WireError(`the server asks for ${named}, which the built-in client does not speak; use the program`);
+  return new WireError(`the server asks for ${named}, which the built-in client does not speak; use the program, or check the user: a MySQL server names a method of its own for a user that does not exist`);
 }
 
 // An ERR packet: its number, its SQLSTATE (HY000 when it has none) and its message, as bytes.
