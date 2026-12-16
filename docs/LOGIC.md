@@ -4992,14 +4992,14 @@ flowchart TD
     P3 -->|"yes"| P4["thrown: start prints the error, exit 1"]
     P3 -->|"no"| P5["OK: nothing prepared"]
     M1["openingMessage of a target"] --> M2["port PORT"]
-    O1["open of a target, the session folder and env"] --> O2["openCluster, see src/kinds/kubernetes/cluster.js, with the signal of the open as stop,<br/>and as signal with batch, for the tunnel, only when ctx.reconnect is true"]
+    O1["open of a target, the session folder and env"] --> O2["openCluster, see src/kinds/kubernetes/cluster.js, with group true and the signal of the open as stop only when ctx.inScreen is true,<br/>and the signal as signal with batch, for the tunnel, only when ctx.reconnect is true"]
     O2 --> O3{"ok?"}
     O3 -->|"no"| O4["not ok, with the error"]
     O3 -->|"yes"| O5{"state from probeVersion up?"}
     O5 -->|"yes"| O6["OK: extras with the handle, and secretFilesProblem true when the context set it"]
     O5 -->|"no"| O7["OK: the same extras, and warn: downMessage of the target and that state"]
     C1["close of an opened cluster, closeLimit kubeCloseMs, closeMs 20000"] --> C2["closeCluster of the handle"]
-    C3["onCloseTimeout of an opened cluster, when its limit passes"] --> C4["SIGKILL to the proxy child"]
+    C3["onCloseTimeout of an opened cluster, when its limit passes"] --> C4["killProxy of the handle: SIGKILL to the proxy, with its group inside the screen"]
     D1["record of an opened cluster, see the diagram below"]
     F1["sessionFiles of the opened clusters"] --> F2["kubeconfig: kubeconfigText of their names and proxy ports, also when there are none"]
     H1["downMessage of a target and a state"] --> H2{"state?"}
@@ -5467,7 +5467,7 @@ flowchart TD
 
 ## src/kinds/kubernetes/cluster.js
 
-The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRefusal`, `verbRefusal`, `secretWord`, `terminatorAt` and `takesNext`, `localPathRefusal`, `kustomizeRefusal` with `closedRule`, `flagCheck` with `bundleFlag`, and `fromFileRefusal` and `fromFilePath` for `--from-file`), the proxy process (`openCluster`, `closeCluster` with `signalProxy`, `probeVersion`, `portListening`, `reapStaleProxies` with `signalStale`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS` and `rejectPaths`, `kubectlArgs`), and `lockWarnings`. `deadRules` and `ruleList` give `rejectPaths` and `lockWarnings` the allow rules that a block rule has not made dead. `blockRuleWarnings`, with `leadingText` and `neverMatches`, warns of a block rule that can only match a call that the gate refuses. The reader of the rules for the second lock and its warnings: `ruleReadings`, `leadingPlaces`, `alternativeItems`, `groupEnd`, `splitTop`, `unescaped`, `resourceWords`, `openSecret`, `namedWords`, `heldPlaces`, `pieceText`, `pieceRuns`, `mentionsSecret` and `commandPart`, with the constants `PLAIN_PIECE`, `QUANTIFIER`, `ZERO_TIMES`, `GROUP_PREFIX`, `OPEN_PART`, `NO_READING` and `MAX_READINGS`. The lock, the "names" warning and the "holds" warning all ask `namedInPattern` of `src/allowlist.js` whether the gate can name a word. `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
+The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRefusal`, `verbRefusal`, `secretWord`, `terminatorAt` and `takesNext`, `localPathRefusal`, `kustomizeRefusal` with `closedRule`, `flagCheck` with `bundleFlag`, and `fromFileRefusal` and `fromFilePath` for `--from-file`), the proxy process (`openCluster`, `closeCluster` with `killProxy` and `signalProxy`, `probeVersion`, `portListening`, `reapStaleProxies`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS` and `rejectPaths`, `kubectlArgs`), and `lockWarnings`. `deadRules` and `ruleList` give `rejectPaths` and `lockWarnings` the allow rules that a block rule has not made dead. `blockRuleWarnings`, with `leadingText` and `neverMatches`, warns of a block rule that can only match a call that the gate refuses. The reader of the rules for the second lock and its warnings: `ruleReadings`, `leadingPlaces`, `alternativeItems`, `groupEnd`, `splitTop`, `unescaped`, `resourceWords`, `openSecret`, `namedWords`, `heldPlaces`, `pieceText`, `pieceRuns`, `mentionsSecret` and `commandPart`, with the constants `PLAIN_PIECE`, `QUANTIFIER`, `ZERO_TIMES`, `GROUP_PREFIX`, `OPEN_PART`, `NO_READING` and `MAX_READINGS`. The lock, the "names" warning and the "holds" warning all ask `namedInPattern` of `src/allowlist.js` whether the gate can name a word. `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
 
 The gate takes `named` in its options: one boolean per argument, true when the rule that `decideNamed` of `src/allowlist.js` tries writes that argument (`matchNamed`). Nothing is named by default, and then the gate decides as before this option, with new texts. A named argument passes the built-in lists. `CLOSED_FLAGS` (`--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s`, `--proxy-url`), the verb `config`, the shape of the arguments, the verb first and the path checks of `manifestRoots` and `fileRoots` hold for every argument. `NOT_NAMED` is the end of a text that a rule could open: no rule of this target names it. The verb `config` is refused with the short reason `verb "config" unavailable`, and a word of `CLOSED_FLAGS` with `flag NAME unavailable`, as before. `ADDRESS_FLAGS` (`--server`, `-s`, `--proxy-url`) are the closed flags that choose where the call goes, which ksproxy decides for the target: their text says so, and the other closed flags are set by ksproxy. A refusal that no rule can lift (a verb that is not first, `config`, a word of `CLOSED_FLAGS`, a combined word that may hold `-f`, a `--` right after a flag) also holds `never: true`, which `ruleWarnings` of `src/kinds/kubernetes/index.js` reads; `decideNamed` drops it. For a verb outside `VERBS`, `EVERY_VERB_FLAGS` (`-n`, `--namespace`) are the only flags that pass without a rule naming them, and `CONTAINER_VERBS` (`exec`, `run`, `debug`) are the verbs whose words after `--` are a command for a container. `PATH_LIKE` is a word that starts with a slash, a dot or a tilde, or holds a scheme and two slashes.
 
@@ -5819,7 +5819,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["openCluster of target, sessionDir, stop, the stop signal of the run, and signal and batch, only at a reconnect"] --> O2{"kubeconfig file exists?"}
+    O1["openCluster of target, sessionDir, signal and batch, only at a reconnect,<br/>and group and stop, the stop signal of the run, only inside the interactive screen"] --> O2{"kubeconfig file exists?"}
     O2 -->|"no"| X1["FAIL: kubeconfig not found: PATH"]
     O2 -->|"yes"| O3{"portListening on the proxy port already?"}
     O3 -->|"yes"| X2["FAIL: port PORT is already in use"]
@@ -5828,18 +5828,18 @@ flowchart TD
     O5 --> O6{"ok?"}
     O6 -->|"no"| X3["FAIL: ssh tunnel: the ssh error, or the reason about the identity file"]
     O6 -->|"yes"| O6a["the tunnel is the host, the socket and the pid that openMaster gave, or null, never the identityFile or the options"]
-    O6a --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target,<br/>in a process group of its own, output appended to kube-NAME.log in the session folder"]
+    O6a --> O7["spawn kubectl proxy with proxyArgs and rejectPaths of the allow and block of the target, output appended to kube-NAME.log<br/>in the session folder. With group, in a process group of its own, without the terminal. Without, in the group of ksproxy, as before"]
     O4 -->|"no"| O7
-    O7 --> O7a["a stop of the run sends SIGINT to the group of the proxy at once, signalProxy: the poll sees it exit, or the probe fails.<br/>Until the proxy exits or fails to start, or openCluster gives one that runs. A stop that came before the spawn does nothing"]
+    O7 --> O7a["with stop, a stop of the run sends SIGINT to the group of the proxy at once, signalProxy: the poll sees it exit, or the probe fails.<br/>Until the proxy exits or fails to start, or openCluster gives one that runs. A stop that came before the spawn does nothing"]
     O7a --> O8{"the child has a pid?"}
-    O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin"]
+    O8 -->|"yes"| O9["write kube-NAME.pid in the socket folder: pid, processStartTime and program, the base name of kubectlBin,<br/>and group true with group"]
     O8 -->|"no"| O10["poll portListening every 250 ms for up to 10 s,<br/>stop early when the child exits or errors"]
     O9 --> O10
     O10 --> O11{"listening?"}
     O11 -->|"no"| O12["closeCluster"]
     O12 --> X4["FAIL: kubectl proxy did not start, see kube-NAME.log"]
     O11 -->|"yes"| O13["probeVersion"]
-    O13 --> OK1["OK: ok, state up, auth or fail, child, tunnel, pid file"]
+    O13 --> OK1["OK: ok, state up, auth or fail, child, tunnel, pid file, and group true with group"]
     O7 -->|"an error thrown from here on"| O14["closeCluster"]
     O14 --> X5["FAIL: the error message"]
 ```
@@ -5849,9 +5849,9 @@ flowchart TD
 ```mermaid
 flowchart TD
     C1["closeCluster of handle, graceMs 2000, killMs 1000"] --> C2{"child still running?"}
-    C2 -->|"yes"| C3["signalProxy SIGTERM, then waitForExit: wait for the exit event at most graceMs"]
+    C2 -->|"yes"| C3["SIGTERM to the proxy alone, so that a browser that a login opened lives on,<br/>then waitForExit: wait for the exit event at most graceMs"]
     C3 --> C4{"still running?"}
-    C4 -->|"yes"| C5["signalProxy SIGKILL, then waitForExit at most killMs, so that its port is free for the proxy of a reconnect"]
+    C4 -->|"yes"| C5["killProxy, then waitForExit at most killMs, so that its port is free for the proxy of a reconnect"]
     C4 -->|"no"| C6{"tunnel?"}
     C5 --> C6
     C2 -->|"no"| C6
@@ -5873,14 +5873,19 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    G1["signalProxy of child and signal"] --> G2["process.kill of minus the pid of the child: the signal to the process group of the proxy,<br/>which holds what the proxy started, such as the credential plugin of a kubeconfig"]
+    G1["signalProxy of child and signal, for a proxy of the screen"] --> G2["process.kill of minus the pid of the child: the signal to the process group of the proxy,<br/>which holds what the proxy started, such as the credential plugin of a kubeconfig"]
     G2 -->|"OK"| G3["done"]
     G2 -->|"throws: the child leads no group or has no pid, which only a test gives"| G4["child.kill of the signal: the child alone"]
+    K1["killProxy of the child and group of a handle"] --> K2{"group true, a proxy of the screen?"}
+    K2 -->|"yes"| K3["signalProxy of SIGKILL: the proxy with its group"]
+    K2 -->|"no, a proxy of ksproxy start"| K4["SIGKILL to the child alone, as before"]
 ```
 
-The proxy runs in a process group of its own (`detached`), as a tunnel and an `mcp` server do: a Ctrl-C at the terminal goes to the group of ksproxy and never reaches it. The interactive screen runs several starts in its one process, and a Ctrl-C meant for one of them, or for the screen, must not end the cluster of another. `closeCluster` ends it with what it started, at the stop of its start, at a start that fails after it opened, at a reconnect and at an open that fails after the spawn; a close that takes longer than its limit kills the proxy itself (`onCloseTimeout` in `src/kinds/kubernetes/index.js`). A ksproxy that is killed leaves it running, as before; the next start finds it by its pid file and stops it (`reapStaleProxies` below). The pid in the record is also the id of its group, so the reaper signals that group, and what the proxy started ends with it (`signalStale`).
+Inside the interactive screen the proxy runs in a process group of its own (`group`, which makes it `detached`), as a tunnel and an `mcp` server do: a Ctrl-C at the terminal goes to the group of the screen and never reaches it. The screen runs several starts in its one process, and a Ctrl-C meant for one of them, or for the screen, must not end the cluster of another. The screen tells `start` so with the host option `inScreen`, `start` gives it to the open of each target, and the kind passes `group` and `stop` (the open of `src/kinds/kubernetes/index.js`). A proxy in a group of its own has no terminal, so a credential step of a kubeconfig that asks in the terminal fails there. In a plain `ksproxy start` the proxy runs as before: in the group of ksproxy, with its terminal, and a Ctrl-C at the terminal reaches it.
 
-A stop of the run while `openCluster` waits for the port or for `probeVersion` (Ctrl-C, SIGTERM, any stop that `start` gives the open of a target as its signal, `stop` here) sends SIGINT to the group of the proxy at once. In the group of ksproxy, the proxy got a Ctrl-C at the terminal itself, so the open ended at once, and so it still does, with the same lines: when the proxy ends before its port listens, the open fails with `kubectl proxy did not start; see kube-NAME.log`, a SKIPPED line; when it ends while it is probed, the open gives its result after the stop and `start` closes it with no line. The listener goes (`forget`) when the proxy exits or fails to start, since its pid may be another's by then, and when `openCluster` gives a proxy that runs: from then on `closeCluster` ends it. The ssh of a tunnel gets no stop at a normal open, as before: only `signal`, which comes only at a reconnect, goes to it.
+`closeCluster` ends the proxy at the stop of its start, at a start that fails after it opened, at a reconnect and at an open that fails after the spawn. Its SIGTERM goes to the proxy alone, so a browser that a login opened lives on; the SIGKILL after `graceMs` goes as `killProxy` sends it: with the group for a proxy of the screen, so that what it started ends with it, and to the proxy alone for one of `ksproxy start`, as before. A close that takes longer than its limit kills the proxy the same way (`onCloseTimeout` in `src/kinds/kubernetes/index.js`). A ksproxy that is killed leaves it running, as before; the next start finds it by its pid file and stops it (`reapStaleProxies` below).
+
+Only inside the screen (`stop`): a stop of the run while `openCluster` waits for the port or for `probeVersion` (Ctrl-C, SIGTERM, any stop that `start` gives the open of a target as its signal) sends SIGINT to the group of the proxy at once, what a Ctrl-C at the terminal gives a proxy of `ksproxy start`. The open then ends at once, with the lines of `ksproxy start`: when the proxy ends before its port listens, the open fails with `kubectl proxy did not start; see kube-NAME.log`, a SKIPPED line; when it ends while it is probed, the open gives its result after the stop and `start` closes it with no line. The listener goes (`forget`) when the proxy exits or fails to start, since its pid may be another's by then, and when `openCluster` gives a proxy that runs: from then on `closeCluster` ends it. In `ksproxy start` a SIGTERM to ksproxy alone does not reach the proxy while it opens, as before: the open ends when the wait or the probe ends, and the close sends SIGTERM. The ssh of a tunnel gets no stop at a normal open, as before: only `signal`, which comes only at a reconnect, goes to it.
 
 ### versionCheck and versionAnswer
 
@@ -5905,7 +5910,7 @@ flowchart TD
 
 ### reapStaleProxies
 
-`commandLine` and `pidGone` are drawn in the `src/session.js` section. The record names one pid, the proxy's. The proxy leads a process group of its own, so each signal goes to that group, and so to what the proxy started, such as the credential plugin of a kubeconfig (`signalStale`). Only the checks of the pid come first: the start time and the command line.
+`commandLine` and `pidGone` are drawn in the `src/session.js` section. The record names one pid, the proxy's. SIGTERM goes to that pid alone, as before. A proxy of the screen leads a process group of its own, and its record says `group: true`: the SIGKILL then goes to that group, and so to what the proxy started, such as the credential plugin of a kubeconfig, as `killProxy` does. A record of `ksproxy start` has no `group`, and its SIGKILL goes to the pid alone, as before. Only the checks of the pid come first: the start time and the command line.
 
 ```mermaid
 flowchart TD
@@ -5921,25 +5926,16 @@ flowchart TD
     R7 -->|"yes"| R8["commandLine of src/session.js: ps -ww -o command= -p PID, 2 s timeout,<br/>the whole output trimmed when ps exits 0, else null"]
     R8 --> R9{"isProxyCommand: known, and contains the word proxy with a space on each side,<br/>or is exactly the program name of the record, a text, for a kubectl that hides its arguments?"}
     R9 -->|"no"| R14
-    R9 -->|"yes"| R10{"signalStale of SIGTERM works?"}
+    R9 -->|"yes"| R10{"SIGTERM to the pid alone works?"}
     R10 -->|"no"| R14
     R10 -->|"yes"| R11["count it, then every 50 ms for up to 2 s check whether the pid is gone"]
     R11 --> R12{"pidGone of src/session.js: signal 0 fails with ESRCH?"}
-    R12 -->|"no"| R13["signalStale of SIGKILL, errors ignored"]
+    R12 -->|"no"| R13["SIGKILL, errors ignored: to minus the pid, its process group, when the record says group true, else to the pid alone"]
     R12 -->|"yes"| R14
     R13 --> R14
     R14 --> R15{"more pid files?"}
     R15 -->|"yes"| R4
     R15 -->|"no"| R16["OK: the number signalled"]
-```
-
-```mermaid
-flowchart TD
-    G1["signalStale of kill, pid and signal, after the checks of the pid passed"] --> G2["kill of minus the pid: the signal to the process group that the proxy leads,<br/>which holds what it started, such as the credential plugin of a kubeconfig"]
-    G2 -->|"OK"| G3["done"]
-    G2 -->|"throws: no such group, a proxy of an older version leads none"| G4["kill of the pid: the proxy alone"]
-    G4 -->|"OK"| G3
-    G4 -->|"throws"| G5["THROW: reapStaleProxies goes on as for a signal that fails"]
 ```
 
 ### Builders and hardRefusal
@@ -9877,7 +9873,7 @@ flowchart TD
     O18 --> O19["gives the opened entry, its secrets, warn: the text of the WARN line that replaced UP, else null,<br/>and short: the texts of the WARN lines of the short secrets, in the order written, names and never a value"]
 ```
 
-In `start`, the parts come from `openOptions` of the slot of the target: `open` is `openGuarded` with `closeOne` for a kind that has `close`, `onOpened` gives the slot the entry, its secrets, its stop signal and its refusal (the open loop, or a reconnect, then makes the slot open), the `lookup` is the one the caller of `openOptions` gave, and `lifecycle` records the entry in the audit log and prints it; a late result leaves the open loop. Every entry carries the kind's label and the target's name. The context that the caller gives holds `signal` and `say` for the target (see namesByKind, stopSignals and sayAbout), and `extraCaBundle`, the path of the bundle of the extra CAs or null, which only the `postgres` and `mysql` kinds read; every other kind's `openingMessage` takes the target alone and leaves the context. The opened entry, with the extras of `open`, goes on to `close`, `record`, `sessionFiles`, `probe`, `downMessage` and `perform`; the core never writes it to a file. Its `tunnel` is not enumerable, so no spread and no JSON of the entry carries it, and it is set after the extras, so no `open` can replace it.
+In `start`, the parts come from `openOptions` of the slot of the target: `open` is `openGuarded` with `closeOne` for a kind that has `close`, `onOpened` gives the slot the entry, its secrets, its stop signal and its refusal (the open loop, or a reconnect, then makes the slot open), the `lookup` is the one the caller of `openOptions` gave, and `lifecycle` records the entry in the audit log and prints it; a late result leaves the open loop. Every entry carries the kind's label and the target's name. The context that the caller gives holds `signal` and `say` for the target (see namesByKind, stopSignals and sayAbout), `extraCaBundle`, the path of the bundle of the extra CAs or null, which only the `postgres` and `mysql` kinds read, and `inScreen`, true only for a start of the interactive screen (`host.inScreen`), which only the `kubernetes` kind reads: it runs its proxy in a process group of its own there; every other kind's `openingMessage` takes the target alone and leaves the context. The opened entry, with the extras of `open`, goes on to `close`, `record`, `sessionFiles`, `probe`, `downMessage` and `perform`; the core never writes it to a file. Its `tunnel` is not enumerable, so no spread and no JSON of the entry carries it, and it is set after the extras, so no `open` can replace it.
 
 ### prepareTargets, openGuarded, closeOne and closeTarget
 
@@ -10036,7 +10032,7 @@ flowchart TD
     C1["closeTarget of kind, opened entry, env, limits"] --> C2{"the kind has close?"}
     C2 -->|"yes"| C3["bounded: close of the kind, at most limits under its closeLimit, else its closeMs"]
     C3 --> C4{"the limit passed?"}
-    C4 -->|"yes"| C5["onCloseTimeout of the kind when it has one: SIGKILL of the cluster proxy"]
+    C4 -->|"yes"| C5["onCloseTimeout of the kind when it has one: SIGKILL of the cluster proxy, killProxy"]
     C4 -->|"no"| C6
     C5 --> C6{"tunnelControl of the entry?"}
     C2 -->|"no"| C6
@@ -10070,7 +10066,7 @@ flowchart TD
     L3 --> O1["openOptions of the slot and a lookup: a new refusal from refusalFor of the kind and the target, a new signal of stopSignals"]
     O1 --> O2["tunnel: the route, the shared connections and tunnelStepMs, only when the slot has a route"]
     O2 --> O3["lookup: the one the caller gave, none for a reconnect. ports: the used ports"]
-    O3 --> O4["context: env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave,<br/>the new signal, sayAbout of the kind and the target, login, and onRefused of the new refusal,<br/>and reconnect true only for a reconnect"]
+    O3 --> O4["context: env, the session folder, the secret files and their problem, extraCaBundle, what prepare gave,<br/>the new signal, sayAbout of the kind and the target, login, and onRefused of the new refusal,<br/>reconnect true only for a reconnect, and inScreen true only when host.inScreen is true, inside the interactive screen"]
     O4 --> O5["lifecycle of the run, or reconnectLine for a reconnect, and open through openGuarded,<br/>with closeOne for a kind that has close. For a reconnect only: an open that failed once the new signal fired is not ok, late,<br/>whatever its error, so no SKIPPED line comes for it. In the open loop a failed open keeps its error, also at a stop"]
     O5 --> O6["onOpened of the entry and its secrets: the slot gets the entry, the secrets, the new signal and the new refusal"]
     O6 --> O7["the open loop, when openTarget gave an entry: the slot becomes open. A reconnect makes it open itself, diagram 9.3"]
@@ -11782,7 +11778,7 @@ Names of the plan that differ in the code: `postgres` has no `client`, only `mys
 
 The actions of `ksproxy --interactive`, each on its own: a start of one project inside the process of the screen (`startProject`), the one store that those starts share (`screenStore`), doctor as a program of its own (`runDoctor`) and a reconnect as `ksproxy reconnect` does it (`runReconnect`). The main loop of `src/interactive/index.js` asks its questions first and then calls them. `STOP_ELSEWHERE` is the text of `x` on a project that runs in another terminal, and `quitQuestion` the question of a quit while projects of the screen run: `This stops shop. Quit? y/n`, with the names in the order of the alphabet as `listed` joins them (`a`, `a and b`, `a, b and c`). The file imports `start` of `src/start.js`, `nameOf` of `src/start-many.js`, `reconnectCommand` of `src/reconnect-cli.js`, `checkbox` of `src/select.js`, `vaultAccess` and `LOCKED` of `src/vault-access.js`, `pidAlive` of `src/session.js`, `NODE_FLAGS` of `src/agent-md.js`, `terminalFor` of `src/interactive/terminals.js`, `withProject` of `src/paths.js` and `openBrowser` of `src/kinds/mcp/browser-login.js`. None of them imports this file.
 
-A start of the screen gets the hooks of `startMany` (`several`, a stop as a promise, `ready`, `everyReady`, a terminal of its own, `terminalLabel`, the credentials of every project, `ended`) and those of the screen alone: `extraCasMore`, so that its extra CA files add to those of the others (`src/trust.js`); `said`, so that the lines a session says and does not log are kept for the Log screen; `checkbox`, the picker of the targets on the real input, run as a question of its thin terminal; and `vault`, the store of `screenStore`. `start` calls `ended` when its clean-up begins, also of a run that ended on its own, where it does not stop its terminal itself: here `ended` stops the thin terminal of that start then, so its questions end and its notes write nothing from then on. That terminal is its own, so no other project is touched.
+A start of the screen gets the hooks of `startMany` (`several`, a stop as a promise, `ready`, `everyReady`, a terminal of its own, `terminalLabel`, the credentials of every project, `ended`) and those of the screen alone: `extraCasMore`, so that its extra CA files add to those of the others (`src/trust.js`); `inScreen`, so that the proxy of a cluster runs in a process group of its own, where a Ctrl-C at the terminal of the screen does not reach it (`openCluster` in `src/kinds/kubernetes/cluster.js`); `said`, so that the lines a session says and does not log are kept for the Log screen; `checkbox`, the picker of the targets on the real input, run as a question of its thin terminal; and `vault`, the store of `screenStore`. `start` calls `ended` when its clean-up begins, also of a run that ended on its own, where it does not stop its terminal itself: here `ended` stops the thin terminal of that start then, so its questions end and its notes write nothing from then on. That terminal is its own, so no other project is touched.
 
 | Text | Where |
 | --- | --- |
@@ -11893,7 +11889,7 @@ flowchart TD
 flowchart TD
     P1["startProject of a project, null for the default"] --> P2["wrapper: standIn with the prefix of its name, shown once the screen closed,<br/>or while it is aside for this project, talking of talkers"]
     P2 --> P3["thin: terminalFor with the wrapper as its signals, each of its asides one of this project,<br/>picker: its own signals, a hold of the gate"]
-    P3 --> P4["start of the env of the project, with the hooks of startMany and of the screen"]
+    P3 --> P4["start of the env of the project, with the hooks of startMany and of the screen,<br/>among them extraCasMore and inScreen"]
     P4 --> P5{"how does it go?"}
     P5 -->|"ready"| P6["release of the gate, opened gives true"]
     P5 -->|"it throws"| P7["ksproxy: the message, on its stderr, code 1"]

@@ -11,7 +11,8 @@ import { kubectlBin, socketPath } from '../../paths.js';
 import { checkSshOptions, knownHostsFiles } from '../ssh/master.js';
 import { sessionProtected } from '../local/folder.js';
 import {
-  READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening, reapStaleProxies, versionCheck,
+  READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, killProxy, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening,
+  reapStaleProxies, versionCheck,
 } from './cluster.js';
 import { REVIEWED } from '../shared.js';
 
@@ -203,11 +204,16 @@ export default {
   // secretFilesProblem is set when another inventory file could not be read: record then marks the protected files of
   // a target with fileRoots as unknown, so that --from-file is refused.
   async open(t, {
-    sessionDir, env, signal, reconnect, secretFilesProblem,
+    sessionDir, env, signal, reconnect, secretFilesProblem, inScreen,
   }) {
     // At a reconnect the stop signal of the open goes to the ssh of its tunnel, which cannot ask a question, as for an
-    // ssh target. At every open it ends the proxy while open waits for it (stop).
-    const r = await openCluster(t, { sessionDir, stop: signal, ...(reconnect === true ? { signal, batch: true } : {}) }, env);
+    // ssh target. Inside the interactive screen (inScreen) the proxy runs in a process group of its own, and the stop
+    // signal ends it while open waits for it (stop). In ksproxy start it runs as before, with the terminal.
+    const r = await openCluster(t, {
+      sessionDir,
+      ...(inScreen === true ? { group: true, stop: signal } : {}),
+      ...(reconnect === true ? { signal, batch: true } : {}),
+    }, env);
     if (!r.ok) return r;
     const extras = secretFilesProblem ? { handle: r, secretFilesProblem: true } : { handle: r };
     return { ok: true, extras, ...(r.state === 'up' ? {} : { warn: downMessage(t, r.state) }) };
@@ -222,7 +228,7 @@ export default {
     return closeCluster(o.handle, env);
   },
   onCloseTimeout(o) {
-    o.handle.child?.kill('SIGKILL');
+    killProxy(o.handle);
   },
   // A target with fileRoots also keeps the files that ksproxy protects, as a local target does, and whether they were
   // unknown; a target without the key is recorded as before.

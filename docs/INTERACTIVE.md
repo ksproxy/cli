@@ -151,6 +151,8 @@ Other answers:
 
 **Start** runs `ksproxy start` for that project inside the screen. You can start more than one project. Each project has its own questions, its own stop, and its own targets and log.
 
+**A cluster** (a `kubernetes` target) runs its `kubectl proxy` without the terminal in the screen, so that a Ctrl-C on the screen does not end it. A kubeconfig whose login asks in the terminal, for a password or a code, cannot ask there, and the cluster does not open. Start that project with `ksproxy start` in a terminal of its own, or log in first, so that the login does not ask. A browser that the login opened stays open when the cluster stops or reconnects, unless `kubectl proxy` does not end in time and has to be killed.
+
 **Doctor** runs as its own program, `ksproxy doctor --project NAME`, on the normal screen. It makes its own terminal and its own store, so it asks the passphrase of the store once more.
 
 **Reconnect** of a project of this screen waits until no start opens and no doctor runs, so that no question joins another. A reconnect of a project of another terminal does not wait. Its login questions and its wait for the passphrase work as in [RECONNECT.md](RECONNECT.md).
@@ -218,7 +220,7 @@ The check for a terminal is no wall. A program can make a terminal, so an agent 
 
 ## Trust and extra CA files
 
-Each start trusts the extra CA files of its own project, as `ksproxy start` does. In the screen, one process runs all the projects. Once a later project adds its CA files, every TLS connection of the process trusts them, also those of projects that started earlier. The line `[trust]` says so.
+Each start trusts the extra CA files of its own project, as `ksproxy start` does. In the screen, one process runs all the projects. Once a later project adds its CA files, every TLS connection of the process trusts them, also those of projects that started earlier. The line `[trust]` says so. The process still trusts them after that project stops, until the screen closes.
 
 The bundle of the `psql` and `mysql` clients of each project holds only the system CAs and its own, as a start of that project alone. A project without extra CA files says no `[trust]` line.
 

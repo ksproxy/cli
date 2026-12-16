@@ -320,6 +320,7 @@ export function startProject(project, {
     allCredentials: credentials(),
     several: true,
     extraCasMore: true,
+    inScreen: true,
     ended: () => thin.stop(),
     said: (said) => keep({
       project, time: Date.parse(said.ts), kind: said.kind, target: said.target, text: said.text,
