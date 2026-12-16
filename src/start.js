@@ -405,15 +405,27 @@ export function withoutVariables(env, names) {
 // file. A variable the kind names in users holds only a user name and is never named. shortForms names the other
 // sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources). from gives, for each
 // variable, where its value came from (env, command, store or typed) when the lookup says it, for the way out of a
-// secret that a server refused.
-export async function readSecrets(kind, target, lookup) {
-  if (kind.secrets === undefined) return { secrets: {}, short: [], shortForms: [], from: {} };
-  const { env: names, files, users = [] } = kind.secrets(target);
+// secret that a server refused. At a reconnect (reconnect true) a name that the kind gives in optionalAtReconnect may
+// have no value: its error is kept in missing, by name, and the next name is looked up; else missing is empty.
+export async function readSecrets(kind, target, lookup, { reconnect = false } = {}) {
+  if (kind.secrets === undefined) {
+    return {
+      secrets: {}, short: [], shortForms: [], from: {}, missing: {},
+    };
+  }
+  const {
+    env: names, files, users = [], optionalAtReconnect = [],
+  } = kind.secrets(target);
   const secrets = {};
   const from = {};
+  const missing = {};
   const short = [];
   for (const name of names) {
     const got = await lookup(name);
+    if (got.error !== undefined && reconnect && optionalAtReconnect.includes(name)) {
+      missing[name] = got.error;
+      continue;
+    }
     if (got.error !== undefined) return { error: got.error };
     const { value } = got;
     secrets[name] = value;
@@ -433,7 +445,7 @@ export async function readSecrets(kind, target, lookup) {
     if (isShort(text)) short.push(file);
   }
   return {
-    secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...short]), from,
+    secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...short]), from, missing,
   };
 }
 
@@ -462,6 +474,7 @@ export async function sshTooOld(env) {
 // asked for by the logins that failed after they got their value, and for the ones that worked, so that one value is
 // never sent twice to the same server in one run. A server is the name of the secret, the host, and the User and Port
 // of options; the text names the target of the first login that failed, never the host. tooOld: the ssh of this machine is older than OpenSSH 8.4.
+// A reconnect looks the value up again and may try again: for it only tooOld is a problem.
 export function loginMemory({ tooOld = false } = {}) {
   const failed = new Set();
   const worked = new Set();
@@ -469,11 +482,11 @@ export function loginMemory({ tooOld = false } = {}) {
   const serverOf = (t) => [t.passwordEnv, t.host, option(t, 'user'), option(t, 'port')].join('\n');
   const failedBy = new Map();
   return {
-    // The reason a target with passwordEnv is not tried, or null.
-    problem(t) {
+    // The reason a target with passwordEnv is not tried, or null; at a reconnect only an ssh that is too old.
+    problem(t, { reconnect = false } = {}) {
       if (t.passwordEnv === undefined) return null;
       if (tooOld) return OLD_SSH;
-      return failed.has(serverOf(t)) ? `not tried: an earlier login of ${failedBy.get(serverOf(t))} failed after it got ${t.passwordEnv}` : null;
+      return !reconnect && failed.has(serverOf(t)) ? `not tried: an earlier login of ${failedBy.get(serverOf(t))} failed after it got ${t.passwordEnv}` : null;
     },
     // A login of t that got its value and logged in: the value is right for that server.
     worked(t) {
@@ -936,13 +949,15 @@ export async function openTarget(kind, t, {
     if (typeof route.moved === 'string') line('target_warn', route.moved);
   }
   // Before any secret is looked up, so that no value is asked for a target that is not tried: a port another file names, or
-  // at a start a login of an ssh target with a saved password that cannot be tried (loginMemory; no other kind).
-  const blocked = portProblem(kind, t, ports) ?? (kind.key !== 'ssh' || context.reconnect === true ? null : context.askpass?.memory.problem(t) ?? null);
+  // a login of an ssh target with a saved password that cannot be tried (loginMemory; no other kind). At a reconnect only
+  // an ssh that is too old counts: the value is looked up again and may be tried again.
+  const reconnect = context.reconnect === true;
+  const blocked = portProblem(kind, t, ports) ?? (kind.key === 'ssh' ? context.askpass?.memory.problem(t, { reconnect }) ?? null : null);
   if (blocked !== null) {
     line('target_skipped', blocked);
     return { skipped: blocked };
   }
-  const secrets = await readSecrets(kind, t, lookup);
+  const secrets = await readSecrets(kind, t, lookup, { reconnect });
   // A stop asked by the time the secrets were looked up: the target is not opened, and what the lookup gave, which may
   // be the answer the stop gave it, is not shown as a reason.
   if (context.signal.aborted) return { late: true };
@@ -967,7 +982,7 @@ export async function openTarget(kind, t, {
     if (made.late) return { late: true };
     // At a reconnect, a tunnel step that failed once the stop signal fired ended at the stop, whatever its text (such
     // as a shared connection that another open started and the stop ended): late, so that nothing of it is said.
-    if (made.skipped !== undefined && context.reconnect === true && context.signal.aborted) return { late: true };
+    if (made.skipped !== undefined && reconnect && context.signal.aborted) return { late: true };
     if (made.skipped !== undefined) {
       // The way out of a failed trial, said as the open of the kind says one: a line of its own before SKIPPED.
       if (made.wayOut !== undefined) context.say(made.wayOut);
@@ -979,7 +994,9 @@ export async function openTarget(kind, t, {
   const control = tunnel === undefined ? undefined : tunnelControl({ tunnel });
   const shut = () => (control === undefined ? undefined : control.close());
   // The result of open is always awaited; the listener of a tunnel accepts connections while it runs.
-  const ctx = tunnel === undefined ? { ...context, secrets: secrets.secrets } : { ...context, secrets: secrets.secrets, tunnel };
+  // A secret that a reconnect goes without reaches open as missingSecrets, with the error of its lookup.
+  const own = Object.keys(secrets.missing).length === 0 ? { secrets: secrets.secrets } : { secrets: secrets.secrets, missingSecrets: secrets.missing };
+  const ctx = tunnel === undefined ? { ...context, ...own } : { ...context, ...own, tunnel };
   const release = control === undefined ? () => {} : control.hold();
   let r;
   try {

@@ -358,6 +358,8 @@ if (argv.includes('-M') && masterWait !== undefined && fs.existsSync(masterWait)
 //   kbdint84  "Password: " (the same with OpenSSH 8.4)
 //   hostkey   the question on an unknown host key, of several lines; only "yes" goes on, else "Host key verification
 //             failed." and 255
+//   code      "(alice@HOST) Verification code: " (a one-time code of keyboard-interactive); only
+//             KSPROXY_FAKE_SSH_ASK_CODE goes on, else "alice@HOST: Permission denied (keyboard-interactive)." and 255
 //   hang      waits until it is killed, and lets SIGTERM pass, as an ssh that is stuck
 //   jump      a child process, as the ssh of a ProxyJump, with the words "-l alice -p 2222 -W [HOST]:2222 jump1" and
 //             another pid, asks "alice@jump1's password: "; it ends with 0 when it got KSPROXY_FAKE_SSH_ASK_JUMP_PASSWORD,
@@ -366,7 +368,9 @@ if (argv.includes('-M') && masterWait !== undefined && fs.existsSync(masterWait)
 // after it that ask a password are not taken; an answer that is wrong or empty goes on to the next password step, as a
 // server that asks again with another method (PAM asks twice: kbdint,password). When no password step logged in:
 // "alice@HOST: Permission denied (publickey,password,keyboard-interactive)." and 255. With -o BatchMode=yes first
-// among the -o BatchMode settings no password or host key question is asked, as ssh then asks none.
+// among the -o BatchMode settings no password, code or host key question is asked, as ssh then asks none.
+// KSPROXY_FAKE_SSH_ASK_FILE names a file: while it is there, its text (without the line end) takes the place of
+// KSPROXY_FAKE_SSH_ASK, so that a test can change the steps of a running start, as before a reconnect.
 // As ssh: SSH_ASKPASS runs with one argument, the question, only with SSH_ASKPASS_REQUIRE=force; the answer is its
 // first line, cut at CR or LF and at 1023 bytes, and it is empty when the program fails. KSPROXY_FAKE_SSH_ASK_LOG
 // names a file: one line { pid, argv, prompt, right } per question, as JSON; the answer itself is never written.
@@ -417,9 +421,17 @@ function loginFails(text) {
   return new Promise(() => {});
 }
 
-// The steps of KSPROXY_FAKE_SSH_ASK for the host of this -M; resolves once logged in.
+// The steps of a -M: the text of the file KSPROXY_FAKE_SSH_ASK_FILE while it is there, else KSPROXY_FAKE_SSH_ASK, or
+// undefined without either.
+function askStepsText() {
+  const file = process.env.KSPROXY_FAKE_SSH_ASK_FILE;
+  if (file !== undefined && fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+  return process.env.KSPROXY_FAKE_SSH_ASK;
+}
+
+// The steps of askStepsText for the host of this -M; resolves once logged in.
 async function askSteps(host) {
-  const steps = process.env.KSPROXY_FAKE_SSH_ASK.split(',');
+  const steps = askStepsText().split(',');
   const setting = argv.find((a, i) => argv[i - 1] === '-o' && /^batchmode=/i.test(a));
   const batch = setting !== undefined && /=yes$/i.test(setting);
   let loggedIn = false;
@@ -435,6 +447,11 @@ async function askSteps(host) {
       });
       const code = await new Promise((resolve) => { child.on('exit', (c) => resolve(c)); });
       if (code !== 0) await loginFails('Connection closed by UNKNOWN port 65535');
+    } else if (step === 'code') {
+      const prompt = `(alice@${host}) Verification code: `;
+      const right = !batch && (await askpassAnswer(prompt)) === process.env.KSPROXY_FAKE_SSH_ASK_CODE;
+      if (!batch) logAsk(prompt, right);
+      if (!right) await loginFails(`alice@${host}: Permission denied (keyboard-interactive).`);
     } else if (step === 'hang') {
       process.on('SIGTERM', () => {});
       await new Promise(() => { setInterval(() => {}, 60000); });
@@ -466,7 +483,7 @@ if (argv[0] === '-F' && argv[1] === '/dev/null') {
 } else if (argv.includes('-M')) {
   if (process.env.KSPROXY_FAKE_SSH_FAIL_HOST && process.env.KSPROXY_FAKE_SSH_FAIL_HOST === last) process.exit(255);
   if (hostRefused()) process.exit(255);
-  if (process.env.KSPROXY_FAKE_SSH_ASK !== undefined) await askSteps(last);
+  if (askStepsText() !== undefined) await askSteps(last);
   const opt = argv.find((a, i) => argv[i - 1] === '-o' && a.startsWith('ControlPath='));
   if (!opt) process.exit(64);
   const socket = opt.slice('ControlPath='.length);

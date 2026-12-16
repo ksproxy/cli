@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **A saved password for an `ssh` server:** the field `passwordEnv` of an `ssh` target names the secret that holds the login password. It is typed once, hidden, kept in the store, and used again at each `start` and `doctor`; every other question of `ssh` (a host key, a code) is asked in your terminal. With the field, `StrictHostKeyChecking` in `options` may only be `yes`, `true` or `ask`. Needs OpenSSH 8.4 or later on this machine. A key is still the better way. A `reconnect` and the tunnels do not use the field yet.
+- **A saved password for an `ssh` server:** the field `passwordEnv` of an `ssh` target names the secret that holds the login password. It is typed once, hidden, kept in the store, and used again at each `start` and `doctor`; every other question of `ssh` (a host key, a code) is asked in your terminal. With the field, `StrictHostKeyChecking` in `options` may only be `yes`, `true` or `ask`. A `reconnect` looks the value up again and gives it once; any other question then ends that login, since a reconnect cannot ask, and with an `identityFile` and no value found it tries the key alone, as before. Needs OpenSSH 8.4 or later on this machine. A key is still the better way. The tunnels do not use the field yet.
 
 ## [0.17.0] - 2026-12-16
 

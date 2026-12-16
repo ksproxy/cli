@@ -45,9 +45,11 @@ test('with passwordEnv, StrictHostKeyChecking may only be yes, true or ask, in a
   }
 });
 
-test('secrets gives the variable, or nothing without the field', () => {
+test('secrets gives the variable, or nothing without the field; with an identityFile a reconnect may go without it', () => {
   assert.deepEqual(ssh.secrets(check({ ...base, passwordEnv: NAME })), { env: [NAME], files: [] });
   assert.deepEqual(ssh.secrets(check(base)), { env: [], files: [] });
+  assert.deepEqual(ssh.secrets(check({ ...base, passwordEnv: NAME, identityFile: '/keys/id_web1' })), { env: [NAME], files: [], optionalAtReconnect: [NAME] });
+  assert.deepEqual(ssh.secrets(check({ ...base, identityFile: '/keys/id_web1' })), { env: [], files: [] });
 });
 
 test('record, the agent section and the opening text never name the variable', () => {
@@ -158,17 +160,142 @@ test('open: a value that is not one line is refused before ssh starts, with no v
   assert.deepEqual(w.master(), []);
 });
 
-test('open: without the helper, or at a reconnect, the words and the environment are those of before', async (t) => {
+test('open: without the helper the words and the environment are those of before', async (t) => {
   const w = await world(t, { steps: null });
   const noHelper = await ssh.open(target(), w.ctx({ askpass: undefined }));
   assert.equal(noHelper.ok, true);
-  const again = await ssh.open(target(), w.ctx({ reconnect: true }));
-  assert.equal(again.ok, true);
-  const [first, second] = w.master();
+  const [first] = w.master();
   assert.equal(first.includes('BatchMode=no') || first.includes('BatchMode=yes'), false);
-  assert.ok(second.includes('BatchMode=yes'));
-  assert.equal(second.includes('BatchMode=no'), false);
   assert.equal(w.asked(), 0);
+});
+
+// The environment that the fake ssh logged for each -M, in order.
+const masterEnvs = (w) => fs.readFileSync(path.join(w.root, 'env.log'), 'utf8').trim().split('\n').map((one) => JSON.parse(one))
+  .filter((one) => one.argv.includes('-M')).map((one) => one.env);
+
+test('open at a reconnect: an entry without the field opens as before, with BatchMode=yes and no question', async (t) => {
+  const w = await world(t, { steps: null });
+  const r = await ssh.open(check(base), w.ctx({ reconnect: true }));
+  assert.equal(r.ok, true);
+  const [words] = w.master();
+  assert.ok(words.includes('BatchMode=yes'));
+  assert.equal(words.includes('BatchMode=no') || words.includes('NumberOfPasswordPrompts=1'), false);
+  const [env] = masterEnvs(w);
+  assert.equal(env.SSH_ASKPASS, '/usr/bin/false');
+  assert.equal('KSPROXY_ASK_TOKEN' in env, false);
+});
+
+test('open at a reconnect: the saved value logs in through the helper, without BatchMode=yes', async (t) => {
+  const w = await world(t);
+  let others = 0;
+  const r = await ssh.open(target(), w.ctx({
+    reconnect: true,
+    askpass: {
+      login: w.server.login,
+      other: async () => {
+        others += 1;
+        return 'yes';
+      },
+      memory: w.memory,
+    },
+  }));
+  assert.equal(r.ok, true);
+  assert.equal('warn' in r, false);
+  const [words] = w.master();
+  assert.match(words.join(' '), /-o BatchMode=no -o NumberOfPasswordPrompts=1 -o ControlPath=/);
+  assert.equal(words.includes('BatchMode=yes'), false);
+  const [env] = masterEnvs(w);
+  assert.match(env.SSH_ASKPASS, /ssh-askpass$/);
+  assert.equal(env.SSH_ASKPASS_REQUIRE, 'force');
+  assert.equal(w.asked(), 1);
+  assert.equal(others, 0);
+});
+
+test('open at a reconnect: every other question ends the login, the terminal is never asked', async (t) => {
+  for (const steps of ['hostkey,password', 'password,code', 'jump,password']) {
+    const w = await world(t, { steps });
+    let others = 0;
+    const r = await ssh.open(target(), w.ctx({
+      reconnect: true,
+      askpass: {
+        login: w.server.login,
+        other: async () => {
+          others += 1;
+          return 'yes';
+        },
+        memory: w.memory,
+      },
+    }));
+    assert.equal(r.ok, false, steps);
+    assert.equal(r.error, 'ssh asked a question that a reconnect cannot answer', steps);
+    assert.equal('gaveSecret' in r, false, steps);
+    assert.equal(others, 0, steps);
+  }
+});
+
+test('open at a reconnect: a value the server refused fails with the text after it got NAME and the secret named', async (t) => {
+  const w = await world(t);
+  const r = await ssh.open(target(), w.ctx({ reconnect: true, secrets: { [NAME]: 'wrong horse 17' } }));
+  assert.deepEqual(r, { ok: false, error: `ssh exited with code 255 after it got ${NAME}; if the server refused it, replace it`, gaveSecret: NAME });
+  assert.equal(w.asked(), 1);
+});
+
+test('open at a reconnect: a stop during the login ends as stopped and leaves no ssh behind', async (t) => {
+  const w = await world(t, { steps: 'password,hang' });
+  const stop = new AbortController();
+  const opening = ssh.open(target(), w.ctx({ reconnect: true, signal: stop.signal }));
+  for (let i = 0; i < 500 && w.asked() === 0; i += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const { pid } = JSON.parse(fs.readFileSync(path.join(w.root, 'ask.log'), 'utf8').trim().split('\n')[0]);
+  stop.abort();
+  const r = await opening;
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'stopped');
+  assert.equal('gaveSecret' in r, false);
+  let gone = false;
+  for (let i = 0; i < 100 && !gone; i += 1) {
+    try {
+      process.kill(pid, 0);
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+    } catch {
+      gone = true;
+    }
+  }
+  assert.equal(gone, true);
+});
+
+test('open at a reconnect: with an identityFile and no value, the key alone is tried as before, with BatchMode=yes', async (t) => {
+  const w = await world(t, { steps: null });
+  const keyFile = path.join(w.root, 'id_web1');
+  fs.writeFileSync(keyFile, 'not a key\n');
+  const withKey = check({ ...base, passwordEnv: NAME, identityFile: keyFile });
+  const missing = { [NAME]: `${NAME} is not set` };
+  const r = await ssh.open(withKey, w.ctx({ reconnect: true, secrets: {}, missingSecrets: missing }));
+  assert.equal(r.ok, true);
+  assert.equal('warn' in r, false);
+  const [words] = w.master();
+  assert.ok(words.includes('BatchMode=yes'));
+  assert.equal(words.includes('BatchMode=no'), false);
+  const [env] = masterEnvs(w);
+  assert.equal(env.SSH_ASKPASS, '/usr/bin/false');
+  assert.equal('KSPROXY_ASK_TOKEN' in env, false);
+
+  // A key that is no longer enough: ssh cannot ask for the password, and the text says why it was not given.
+  const v = await world(t, { steps: 'password' });
+  const failed = await ssh.open(withKey, v.ctx({ reconnect: true, secrets: {}, missingSecrets: missing }));
+  assert.deepEqual(failed, { ok: false, error: `ssh exited with code 255; the key alone was tried: ${NAME} is not set` });
+  assert.equal(v.asked(), 0);
+});
+
+test('open at a reconnect: with an identityFile and the value, the helper is used and the key comes first', async (t) => {
+  const w = await world(t);
+  const keyFile = path.join(w.root, 'id_web1');
+  fs.writeFileSync(keyFile, 'not a key\n');
+  const r = await ssh.open(check({ ...base, passwordEnv: NAME, identityFile: keyFile }), w.ctx({ reconnect: true }));
+  assert.equal(r.ok, true);
+  const [words] = w.master();
+  assert.ok(words.includes('BatchMode=no'));
+  assert.equal(words.some((word) => word.startsWith('PreferredAuthentications')), false);
+  assert.equal(w.asked(), 1);
 });
 
 test('open: a closed helper is a failed open with its own text', async (t) => {

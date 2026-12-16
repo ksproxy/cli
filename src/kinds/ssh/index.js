@@ -472,9 +472,14 @@ export default {
     };
   },
   // The variable of the saved password, when the entry has one: the first kind that is not brokered and has a secret.
-  // The value is looked up and asked for by start as any other secret, and goes only to the ssh that logs in.
+  // The value is looked up and asked for by start as any other secret, and goes only to the ssh that logs in. With an
+  // identityFile too, a reconnect may go without it (optionalAtReconnect): the key alone is then tried, as before the
+  // field, since a key that works must not fail for want of a password it does not need.
   secrets(target) {
-    return { env: target.passwordEnv === undefined ? [] : [target.passwordEnv], files: [] };
+    if (target.passwordEnv === undefined) return { env: [], files: [] };
+    return {
+      env: [target.passwordEnv], files: [], ...(target.identityFile === undefined ? {} : { optionalAtReconnect: [target.passwordEnv] }),
+    };
   },
   // The key file and the known hosts files of options (knownHostsFiles), which no local target may reach. The entries
   // of another inventory file come here as they are written; otherSecretFiles keeps the texts that are paths.
@@ -504,21 +509,26 @@ export default {
   // that ssh cannot ask a question (batch); at the begin of start and in doctor neither, as before.
   // A target with init then sends one echo through init (checkInitRuns), with the stop signal always, as that ssh does
   // not run in the terminal; when it fails the connection is closed again and the target does not open.
-  // A target with passwordEnv, at the begin of start and in doctor (ctx.askpass, from the helper of the project): the
-  // login of that helper with the password, ssh asks through it, and the signal ends the ssh at a stop. The password is
-  // only ever given to that login. A login that ended after it got the value fails with gaveSecret, the name of the
-  // secret, so that start can say how to replace it, and its server is not tried again with it (ctx.askpass.memory); a
-  // login that never asked for it (a key was enough) opens, with a WARN, and the value is not remembered
-  // (unusedSecrets). A reconnect does not use the helper yet.
+  // A target with passwordEnv (ctx.askpass, from the helper of the project): the login of that helper with the
+  // password, ssh asks through it, and the signal ends the ssh at a stop. The password is only ever given to that login.
+  // At the begin of start and in doctor every other question goes to the owner's terminal (askpass.other); at a
+  // reconnect there is none (other null), so any other question ends the login, and the ssh has no BatchMode=yes, which
+  // would switch the password off. A login that ended after it got the value fails with gaveSecret, the name of the
+  // secret, so that start can say how to replace it, and its server is not tried again with it in this start
+  // (ctx.askpass.memory; a reconnect asks it only whether ssh is too old); a login that never asked for it (a key was enough) opens, with
+  // a WARN, and the value is not remembered (unusedSecrets). At a reconnect a target with an identityFile whose value
+  // was not found (ctx.missingSecrets, see optionalAtReconnect of secrets) opens as a target without the field: the
+  // key alone, batch; when that fails, the text says why the password was not given.
   async open(t, {
-    env, prepared: socket, signal, reconnect, askpass, secrets,
+    env, prepared: socket, signal, reconnect, askpass, secrets, missingSecrets,
   }) {
-    const saved = t.passwordEnv !== undefined && askpass !== undefined && reconnect !== true;
+    const missing = missingSecrets?.[t.passwordEnv];
+    const saved = t.passwordEnv !== undefined && askpass !== undefined && missing === undefined;
     let login;
     if (saved) {
       try {
         login = askpass.login({
-          target: t.name, password: { name: t.passwordEnv, value: secrets[t.passwordEnv] }, other: askpass.other,
+          target: t.name, password: { name: t.passwordEnv, value: secrets[t.passwordEnv] }, other: reconnect === true ? null : askpass.other,
         });
       } catch (err) {
         return { ok: false, error: err.message };
@@ -529,9 +539,10 @@ export default {
       host: t.host,
       identityFile: t.identityFile,
       options: t.options,
-      ...(reconnect === true ? { signal, batch: true } : {}),
+      ...(reconnect === true && !saved ? { signal, batch: true } : {}),
       ...(saved ? { signal, askpass: login } : {}),
     }, env);
+    if (!r.ok && missing !== undefined) return { ok: false, error: `${r.error}; the key alone was tried: ${missing}` };
     const gave = saved && r.password.given;
     if (gave && r.ok) askpass.memory.worked(t);
     if (gave && !r.ok && signal?.aborted !== true && refusedByServer(r.error, t.passwordEnv)) {

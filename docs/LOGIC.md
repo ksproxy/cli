@@ -4559,7 +4559,7 @@ flowchart TD
 
 #### checkPasswordEnv and secrets
 
-This diagram shows the check of the optional `passwordEnv` of an ssh target: the name of the variable that holds the password of the login, which `start` looks up as any secret (the variable, the command of the inventory, the store, one hidden question) and gives only to the ssh that logs in. `checkSecretVariable` of `src/checks.js` gives the same rule of the name as for the password of a database target. With the field, the `StrictHostKeyChecking` of `options` may only be `yes`, `true` or `ask`, in any letter case: with another value ssh would give the password to any server that answers at that address. `secrets` of the kind gives the variable as its only secret, and none without the field; it is the first kind that has secrets and is not brokered.
+This diagram shows the check of the optional `passwordEnv` of an ssh target: the name of the variable that holds the password of the login, which `start` looks up as any secret (the variable, the command of the inventory, the store, one hidden question) and gives only to the ssh that logs in. `checkSecretVariable` of `src/checks.js` gives the same rule of the name as for the password of a database target. With the field, the `StrictHostKeyChecking` of `options` may only be `yes`, `true` or `ask`, in any letter case: with another value ssh would give the password to any server that answers at that address. `secrets` of the kind gives the variable as its only secret, and none without the field; it is the first kind that has secrets and is not brokered. With an `identityFile` too it names the variable in `optionalAtReconnect`: a reconnect that finds no value tries the key alone, as before the field, so a key that works never fails for want of a password it does not need (`readSecrets` in the section of `src/start.js`).
 
 ```mermaid
 flowchart TD
@@ -4570,7 +4570,9 @@ flowchart TD
     W3 -->|"yes"| E31["ERROR: WHERE: passwordEnv: options may set StrictHostKeyChecking only to yes, true or ask"]
     W3 -->|"no"| W4["OK: the name, kept in the target"]
     X1["secrets of a target"] --> X2{"passwordEnv?"}
-    X2 -->|"yes"| X3["env: the name, files: none"]
+    X2 -->|"yes"| X5{"identityFile?"}
+    X5 -->|"no"| X3["env: the name, files: none"]
+    X5 -->|"yes"| X6["env: the name, files: none, optionalAtReconnect: the name"]
     X2 -->|"no"| X4["env: none, files: none"]
 ```
 
@@ -4886,16 +4888,18 @@ flowchart TD
     H3["backMessage"] --> H4["connection is back"]
 ```
 
-`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`. A target with `passwordEnv` opens through the helper of the run (`ctx.askpass`, see `openAskpass` in the section of `src/start.js`) at the begin of start and in doctor: it gets a login of the helper with the password, named by the field, and the stop signal, and the ssh asks through the helper (`openMaster`, `askpass`). Without the helper, or at a reconnect, it opens as a target without the field does: a reconnect does not use the saved password yet. A login that gave the value and failed says so with `gaveSecret`, the name of the secret, so that `start` can say how to replace it, and its server is not tried again with it, unless a stop ended the login; both are done (the private `refusedByServer`) only for the two texts that say the server may have refused the value (the second password question, or an ssh that ended after it got it), never for a question that was not answered, no terminal or a helper without an answer, which say nothing of the value and get no way out; a login that gave the value and opened tells the memory that the server works. A login that never asked for the password (a key was enough) opens with a WARN, and gives `unusedSecrets`, so that a typed value is not remembered.
+`open` of a target. The check of `init` gets the stop signal of the open always, at the begin of start and in doctor too, as its ssh does not run in the terminal and Ctrl-C does not reach it. Its texts are drawn in the section of `src/kinds/ssh/init.js`. A target with `passwordEnv` opens through the helper of the run (`ctx.askpass`, see `openAskpass` in the section of `src/start.js`): it gets a login of the helper with the password, named by the field, and the stop signal, and the ssh asks through the helper (`openMaster`, `askpass`). At the begin of start and in doctor every other question of ssh goes to the owner's terminal (`other` of the helper); at a reconnect `other` is null, so any other question (a host key, a one-time code, a jump) ends the login with `ssh asked a question that a reconnect cannot answer`, and the ssh gets no `BatchMode=yes`, which would switch the password off. The value of a reconnect was looked up again by `openFresh` of `start` just before. Without the helper it opens as a target without the field does. At a reconnect, a target with an `identityFile` whose value was not found (`ctx.missingSecrets`, by `optionalAtReconnect` of `secrets`) opens with the key alone, as a target without the field (batch, no helper); when that fails, its error gets `; the key alone was tried: ` and the error of the lookup, such as `NAME is not set`. A login that gave the value and failed says so with `gaveSecret`, the name of the secret, so that `start` can say how to replace it, and its server is not tried again with it in this start (a reconnect asks the memory only whether ssh is too old), unless a stop ended the login; both are done (the private `refusedByServer`) only for the two texts that say the server may have refused the value (the second password question, or an ssh that ended after it got it), never for a question that was not answered, no terminal or a helper without an answer, which say nothing of the value and get no way out; a login that gave the value and opened tells the memory that the server works. A login that never asked for the password (a key was enough) opens with a WARN, and gives `unusedSecrets`, so that a typed value is not remembered.
 
 ```mermaid
 flowchart TD
-    O1["open of a target, with its prepared socket"] --> O1a{"passwordEnv, the helper in the context, and not a reconnect?"}
-    O1a -->|"yes"| O1b["login of the helper: the target name, the password name and value, and other.<br/>It throws when the value is not one line of at most 1023 bytes, or the helper is closed: not ok, with its text, no ssh starts"]
+    O1["open of a target, with its prepared socket"] --> O1a{"passwordEnv, the helper in the context, and its value not in ctx.missingSecrets?"}
+    O1a -->|"yes"| O1b["login of the helper: the target name, the password name and value, and other: the one of the helper, null at a reconnect.<br/>It throws when the value is not one line of at most 1023 bytes, or the helper is closed: not ok, with its text, no ssh starts"]
     O1a -->|"no"| O2
-    O1b --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and the signal of the open and batch only when ctx.reconnect is true, or the signal and the login as askpass"]
+    O1b --> O2["openMaster on that socket, to the host only, with its identityFile and options, the jumps are not tried,<br/>and with the login: the signal and the login as askpass, never batch; without it the signal of the open and batch only when ctx.reconnect is true"]
     O2 --> O3{"ok?"}
-    O3 -->|"no"| O3a{"the login gave the value, no stop was asked, and the error is the server refused NAME or ssh exited with code N after it got NAME?"}
+    O3 -->|"no"| O3m{"the value in ctx.missingSecrets: the key alone was tried?"}
+    O3m -->|"yes"| O3n["not ok: the ssh error, then ; the key alone was tried: and the error of its lookup"]
+    O3m -->|"no"| O3a{"the login gave the value, no stop was asked, and the error is the server refused NAME or ssh exited with code N after it got NAME?"}
     O3a -->|"yes"| O3b["the server is marked in the memory, not ok, with the ssh error and gaveSecret"]
     O3a -->|"no"| O5["not ok, with the ssh error"]
     O3 -->|"yes"| O3c{"the login gave the value?"}
@@ -10686,15 +10690,18 @@ flowchart TD
     W1 --> W2{"no names?"}
     W2 -->|"yes"| W3["the environment as it is"]
     W2 -->|"no"| W4["a copy without those variables, the run uses it from here on"]
-    S1["readSecrets of kind, target, lookup, after the OPENING line"] --> S2{"the kind has secrets?"}
-    S2 -->|"no"| S3["OK: no secrets"]
+    S1["readSecrets of kind, target, lookup and reconnect, after the OPENING line"] --> S2{"the kind has secrets?"}
+    S2 -->|"no"| S3["OK: no secrets, missing empty"]
     S2 -->|"yes"| S4{"each env name in order, awaited: lookup gives a value?"}
-    S4 -->|"no"| S5["ERROR: the error of lookup, VAR is not set or a text of the command or of the store, no later name is looked up"]
+    S4 -->|"no"| S4a{"a reconnect, and the name in optionalAtReconnect of secrets?"}
+    S4a -->|"yes"| S4b["missing gets the name with the error of lookup, and the next name is looked up"]
+    S4b --> S4
+    S4a -->|"no"| S5["ERROR: the error of lookup, VAR is not set or a text of the command or of the store, no later name is looked up"]
     S4 -->|"yes"| S6{"each file: it can be read?"}
     S6 -->|"no"| S7["ERROR: PATH cannot be read, the error itself is not shown"]
     S6 -->|"yes"| S8{"empty once one trailing newline is dropped?"}
     S8 -->|"yes"| S9["ERROR: PATH is empty"]
-    S8 -->|"no"| S10["OK: each name and each path with its value, from: for each name where its value came from (env, command, store or typed), and short: each of them whose value has fewer than 8 characters,<br/>isShort, a name in users of secrets left out, as it holds only a user name. Then shortFormSources"]
+    S8 -->|"no"| S10["OK: each name and each path with its value, from: for each name where its value came from (env, command, store or typed), missing: the names a reconnect goes without, and short: each of them whose value has fewer than 8 characters,<br/>isShort, a name in users of secrets left out, as it holds only a user name. Then shortFormSources"]
     S10 --> S11["kept in the slot of the target when it opens, given to open, probe and perform of that target only.<br/>held and the sources are cleared once every target is opened and every reviewer key looked up"]
 ```
 
@@ -10731,15 +10738,15 @@ flowchart TD
     S3 -->|"yes"| S5["true when it is below 8.4"]
 ```
 
-`loginMemory` keeps, for one run of a project, which servers a saved password must not be sent to again. A server is the name of the secret, the host, and the `User` and `Port` of `options`, in any letter case of the key. `problem` of a target gives the text of its SKIPPED line or null: a target without `passwordEnv` never has one; with an ssh older than 8.4 it is `passwordEnv needs OpenSSH 8.4 or later on this machine`; after a login to that server that failed after it got the value it is `not tried: an earlier login of TARGET failed after it got NAME`, the name of the first target whose login failed, never its host. `openTarget` asks it for an ssh target only: the other kinds that have a `passwordEnv` are never skipped by it. `worked` and `failed` are told by the `open` of the ssh kind; a server that worked is never marked by `failed`, since the value is right for it. A reconnect does not use `problem` (`openTarget`).
+`loginMemory` keeps, for one run of a project, which servers a saved password must not be sent to again. A server is the name of the secret, the host, and the `User` and `Port` of `options`, in any letter case of the key. `problem` of a target gives the text of its SKIPPED line or null: a target without `passwordEnv` never has one; with an ssh older than 8.4 it is `passwordEnv needs OpenSSH 8.4 or later on this machine`; after a login to that server that failed after it got the value it is `not tried: an earlier login of TARGET failed after it got NAME`, the name of the first target whose login failed, never its host. `openTarget` asks it for an ssh target only: the other kinds that have a `passwordEnv` are never skipped by it. `worked` and `failed` are told by the `open` of the ssh kind; a server that worked is never marked by `failed`, since the value is right for it. At a reconnect (`problem` with `reconnect` true, from `openTarget`) only an ssh older than 8.4 is a problem: a reconnect looks the value up again and may try again, also a server that an earlier login refused.
 
 ```mermaid
 flowchart TD
-    M1["problem of a target"] --> M2{"passwordEnv?"}
+    M1["problem of a target, and reconnect"] --> M2{"passwordEnv?"}
     M2 -->|"no"| M3["null"]
     M2 -->|"yes"| M4{"tooOld?"}
     M4 -->|"yes"| M5["passwordEnv needs OpenSSH 8.4 or later on this machine"]
-    M4 -->|"no"| M6{"its server in failed?"}
+    M4 -->|"no"| M6{"not a reconnect, and its server in failed?"}
     M6 -->|"yes"| M7["not tried: an earlier login of TARGET failed after it got NAME, the name of the first target that failed, never the host"]
     M6 -->|"no"| M3
     M8["failed of a target"] --> M9{"its server in worked?"}
@@ -10897,9 +10904,9 @@ flowchart TD
     O5m --> O5a{"a route, a kind without tunnelRuns, and tunnelChecksCertificate of the kind does not give true for the target?"}
     O5a -->|"yes"| O5b["lifecycle: target_warn NO_CERTIFICATE_WHY, one line,<br/>then the text moved of the tunnel parts when it has one, movedWarning"]
     O5a -->|"no"| O6
-    O5b --> O6{"portProblem gives a text, or, for an ssh target only and at a start, not a reconnect, the memory of the logins with a saved password, context.askpass.memory.problem, does: ssh older than 8.4, or an earlier login of another target to that server that failed after it got its value? No other kind with a passwordEnv is ever skipped by it"}
+    O5b --> O6{"portProblem gives a text, or, for an ssh target only, the memory of the logins with a saved password, context.askpass.memory.problem, does: ssh older than 8.4, or, not at a reconnect, an earlier login of another target to that server that failed after it got its value? No other kind with a passwordEnv is ever skipped by it"}
     O6 -->|"yes"| O7["lifecycle: target_skipped with it, gives skipped and the text, before any secret is looked up"]
-    O6 -->|"no"| O8s{"readSecrets with lookup, awaited: the signal of the context fired by its end?"}
+    O6 -->|"no"| O8s{"readSecrets with lookup and whether it is a reconnect, awaited: the signal of the context fired by its end?"}
     O8s -->|"yes"| O8t["gives late: the target is not opened, and no line shows what the lookup gave"]
     O8s -->|"no"| O8{"readSecrets gave an error?"}
     O8 -->|"yes"| O9["lifecycle: target_skipped with it, gives skipped and the text"]
@@ -10923,7 +10930,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O10["open of the caller with the call: kind.open of the target and the context with the secrets,<br/>and the tunnel as ctx.tunnel when there is one, and the secrets, always awaited"] --> O10a["the listener's gate of the tunnel is held while it runs, released after.<br/>start of the notice before it, unless the tunnel started it, end of the notice after it however it ends:<br/>the timer runs only while the tunnel and the kind open the target"]
+    O10["open of the caller with the call: kind.open of the target and the context with the secrets,<br/>missingSecrets when readSecrets left a name out at a reconnect, with the error of its lookup,<br/>and the tunnel as ctx.tunnel when there is one, and the secrets, always awaited"] --> O10a["the listener's gate of the tunnel is held while it runs, released after.<br/>start of the notice before it, unless the tunnel started it, end of the notice after it however it ends:<br/>the timer runs only while the tunnel and the kind open the target"]
     O10a --> O11{"the result?"}
     O10a -->|"it throws"| O10b["the tunnel closed, then the error thrown again"]
     O11 -->|"late: the caller closed a target opened during a stop"| O12["the tunnel closed, gives late"]

@@ -455,7 +455,8 @@ test('openTarget: a reconnect is never skipped by the memory of the logins; a lo
       return { ok: false, error: 'ssh exited with code 255 after it got WEB1_PASSWORD', gaveSecret: NAME };
     },
   };
-  const memory = { problem: () => 'not tried: earlier' };
+  const memory = loginMemory();
+  memory.failed(entry({ name: 'web0' }));
   const context = (more) => ({
     env: {}, signal: new AbortController().signal, say: (text) => said.push(text), ...more,
   });
@@ -463,13 +464,90 @@ test('openTarget: a reconnect is never skipped by the memory of the logins; a lo
   const skipped = await openTarget(kind, entry(), {
     ...base, context: context({ askpass: { memory } }), open,
   });
-  assert.deepEqual(skipped, { skipped: 'not tried: earlier' });
+  assert.deepEqual(skipped, { skipped: `not tried: an earlier login of web0 failed after it got ${NAME}` });
   assert.deepEqual(said, []);
   const reconnect = await openTarget(kind, entry(), {
     ...base, context: context({ askpass: { memory }, reconnect: true }), open,
   });
   assert.equal(reconnect.skipped, 'ssh exited with code 255 after it got WEB1_PASSWORD');
   assert.deepEqual(said, [`to replace ${NAME}, run: ksproxy secrets set ${NAME}`]);
+});
+
+test('openTarget: at a reconnect an ssh older than 8.4 still skips the target before any lookup', async () => {
+  let looked = 0;
+  const logged = [];
+  const got = await openTarget({ key: 'ssh', label: 'ssh', openingMessage: () => 'h' }, entry(), {
+    lookup: async () => {
+      looked += 1;
+      return { value: VALUE };
+    },
+    ports: new Map(),
+    lifecycle: (one) => logged.push(`${one.event} ${one.message}`),
+    onOpened() {},
+    open: (call) => call(),
+    context: {
+      env: {}, signal: new AbortController().signal, say() {}, askpass: { memory: loginMemory({ tooOld: true }) }, reconnect: true,
+    },
+  });
+  assert.deepEqual(got, { skipped: 'passwordEnv needs OpenSSH 8.4 or later on this machine' });
+  assert.equal(looked, 0);
+});
+
+test('openTarget: a secret that a reconnect may go without reaches open as missingSecrets, never at a start', async () => {
+  const kind = {
+    key: 'ssh',
+    label: 'ssh',
+    secrets: () => ({ env: [NAME], files: [], optionalAtReconnect: [NAME] }),
+    openingMessage: () => 'web1.example.com',
+    async open(t, ctx) {
+      seen.push(ctx);
+      return { ok: true, extras: {} };
+    },
+  };
+  const seen = [];
+  const parts = (reconnect, lookup) => ({
+    lookup,
+    ports: new Map(),
+    lifecycle() {},
+    onOpened() {},
+    open: (call) => call(),
+    context: {
+      env: {}, signal: new AbortController().signal, say() {}, ...(reconnect ? { reconnect: true } : {}),
+    },
+  });
+  const notSet = async () => ({ error: `${NAME} is not set` });
+  const opened = await openTarget(kind, entry({ identityFile: '/keys/id_web1' }), parts(true, notSet));
+  assert.ok(opened.opened);
+  assert.deepEqual(seen[0].secrets, {});
+  assert.deepEqual(seen[0].missingSecrets, { [NAME]: `${NAME} is not set` });
+  const atStart = await openTarget(kind, entry({ identityFile: '/keys/id_web1' }), parts(false, notSet));
+  assert.deepEqual(atStart, { skipped: `${NAME} is not set` });
+  await openTarget(kind, entry(), parts(true, async () => ({ value: VALUE, from: 'store' })));
+  assert.equal('missingSecrets' in seen[1], false);
+  assert.deepEqual(seen[1].secrets, { [NAME]: VALUE });
+});
+
+test('readSecrets: at a reconnect only a name of optionalAtReconnect may be missing, with its error kept', async () => {
+  const kind = { secrets: () => ({ env: ['A_ONE', 'A_TWO'], files: [], optionalAtReconnect: ['A_ONE'] }) };
+  const lookup = async (name) => (name === 'A_ONE' ? { error: 'A_ONE is not set' } : { value: 'value of A_TWO', from: 'env' });
+  const again = await readSecrets(kind, {}, lookup, { reconnect: true });
+  assert.deepEqual(again.secrets, { A_TWO: 'value of A_TWO' });
+  assert.deepEqual(again.missing, { A_ONE: 'A_ONE is not set' });
+  assert.deepEqual(again.from, { A_TWO: 'env' });
+  assert.deepEqual(await readSecrets(kind, {}, lookup), { error: 'A_ONE is not set' });
+  const strict = { secrets: () => ({ env: ['A_ONE'], files: [] }) };
+  assert.deepEqual(await readSecrets(strict, {}, lookup, { reconnect: true }), { error: 'A_ONE is not set' });
+  assert.deepEqual((await readSecrets({}, {}, null)).missing, {});
+  assert.deepEqual((await readSecrets(kind, {}, async (name) => ({ value: `v ${name}`, from: 'env' }), { reconnect: true })).missing, {});
+});
+
+test('loginMemory: at a reconnect only an ssh older than 8.4 is a problem, never an earlier login that failed', () => {
+  const memory = loginMemory();
+  memory.failed(entry());
+  assert.match(memory.problem(entry()), /^not tried/);
+  assert.equal(memory.problem(entry(), { reconnect: true }), null);
+  assert.equal(loginMemory({ tooOld: true }).problem(entry(), { reconnect: true }), 'passwordEnv needs OpenSSH 8.4 or later on this machine');
+  assert.equal(loginMemory({ tooOld: true }).problem({ name: 'x', host: 'h' }, { reconnect: true }), null);
 });
 
 test('openTarget: the memory of the ssh logins never skips a kind other than ssh, whatever its passwordEnv', async () => {
