@@ -1,13 +1,14 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { main } from '../src/cli.js';
 import { reconnectCommand } from '../src/reconnect-cli.js';
 import { callTool } from '../src/tools.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import {
-  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
+  cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 
 // A real start of a redis target whose portforward entry goes through a kubernetes target: the fake kubectl serves the
@@ -210,4 +211,78 @@ test('ksproxy check warns at a target through a cluster on which an agent may mo
   const checked = fakeProcess();
   await main(['check', 'redis', 'cache', 'GET', 'k1'], w.env, { process: checked });
   assert.doesNotMatch(checked.stderr.text, /move the service/);
+});
+
+// Two ports of the owner through one cluster, each in a namespace of its own: the login may not read the second one.
+async function portsWorld() {
+  const [cachePort, webPort] = await freePorts(2);
+  const w = await world({
+    objects: {
+      [`${NS}/pods?labelSelector=${encodeURIComponent('app=cache')}`]: [200, { items: [] }],
+      '/api/v1/namespaces/web/services/web1': [403, { kind: 'Status', message: 'forbidden: User "ops@example.com"' }],
+    },
+  });
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  raw.portforward.push(
+    { name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: cachePort },
+    { name: 'web-ui', to: 'web1.web.svc:80', tunnel: { kubernetes: 'k8s-dev' }, localPort: webPort },
+  );
+  fs.writeFileSync(file, JSON.stringify(raw));
+  return { w, cachePort, webPort };
+}
+const FORBIDDEN = 'the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md';
+const shortly = (port) => new Promise((resolve, reject) => {
+  const socket = net.connect(port, '127.0.0.1');
+  const timer = setTimeout(() => {
+    socket.destroy();
+    reject(new Error(`port ${port}: no close within 5000 ms`));
+  }, 5000);
+  socket.once('error', () => {});
+  socket.once('close', () => {
+    clearTimeout(timer);
+    resolve();
+  });
+});
+
+test('a port whose namespace the login may not read is skipped with the reason; a failed stream of an open port says one WARN', async () => {
+  const { w, cachePort, webPort } = await portsWorld();
+  const run = launch(w, { kube: ['k8s-dev'], portforward: ['cache-ui', 'web-ui'] });
+  await ready(run);
+  try {
+    const err = () => run.proc.stderr.text;
+    assert.match(err(), new RegExp(`fwd +cache-ui +UP +on 127\\.0\\.0\\.1:${cachePort}$`, 'm'));
+    assert.match(err(), new RegExp(`fwd +web-ui +SKIPPED +the forwards of k8s-dev: ${FORBIDDEN.replace(/\./g, '\\.')}$`, 'm'));
+    assert.doesNotMatch(err(), /ops@example\.com|forbidden:/);
+    await assert.rejects(new Promise((resolve, reject) => {
+      const socket = net.connect(webPort, '127.0.0.1');
+      socket.once('connect', () => {
+        socket.destroy();
+        resolve();
+      });
+      socket.once('error', reject);
+    }), { code: 'ECONNREFUSED' });
+    // The service has no ready pod: each connection is closed, and the reason is said once.
+    await shortly(cachePort);
+    const warned = () => err().split('\n').filter((line) => / fwd +cache-ui +WARN +a connection failed: /.test(line));
+    await waitFor(() => warned().length === 1, 10000, 'the WARN of the failed stream');
+    assert.match(warned()[0], /a connection failed: the service has no ready pod$/);
+    await shortly(cachePort);
+    await waitFor(() => fs.readFileSync(w.auditLog, 'utf8').split('\n').filter((l) => l.includes('"forward_connection"')).length === 2, 10000, 'the second connection in the log');
+    assert.equal(warned().length, 1, 'the same reason is not said again within a minute');
+    const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
+    assert.deepEqual(session.forwards, [{ name: 'cache-ui', state: 'up' }, { name: 'web-ui', state: 'skipped' }]);
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+  assert.deepEqual(leftovers(w), []);
+});
+
+test('--portforward of a port through a cluster that is not picked: SKIPPED with the flag to add, and the cluster is not opened', async () => {
+  const { w } = await portsWorld();
+  const run = launch(w, { portforward: ['cache-ui'] });
+  assert.equal(await run.done, 1);
+  assert.match(run.proc.stderr.text, /fwd +cache-ui +SKIPPED +its cluster k8s-dev is not picked: add --kube k8s-dev$/m);
+  assert.doesNotMatch(run.proc.stderr.text, / kube +k8s-dev +OPENING/);
+  assert.deepEqual(leftovers(w), []);
 });
