@@ -132,6 +132,10 @@ How to read the diagrams:
 - [src/kinds/mcp/login.js](#srckindsmcploginjs)
 - [src/server-change.js](#srcserver-changejs)
 - [src/web/server.js](#srcwebserverjs)
+- [src/web/process.js](#srcwebprocessjs)
+- [src/web/page-process.js](#srcwebpage-processjs)
+- [src/web/main.js](#srcwebmainjs)
+- [src/web/state.js](#srcwebstatejs)
 
 # PART 1: Flows across modules
 
@@ -20844,4 +20848,116 @@ flowchart TD
     L1["startPage"] --> L2["limits merged, files copied to buffers, keyDigest of the key"]
     L2 --> L3["server of node http: keepAliveTimeout 5 s, headersTimeout and requestTimeout 10 s, maxHeadersCount 50"]
     L3 --> L4["listen on port 0 of 127.0.0.1, then the Host and Origin names with the real port"]
+```
+
+## src/web/process.js
+
+The page process of `ksproxy start --web`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process ended` (all in `REASONS`), or `no address within 5 s`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeFlags` the flags this Node takes, with `--allow-net` from Node 26 on, and `permissionFlags` the permission flags.
+
+Lines that come in the same chunk as the address wait until the promise is resolved, and are given to `onLine` on the next turn, so that `onLine` can use the page it got; an end of the page in that moment waits for them too. A `close()` before that turn drops both. A throw of `onLine` or `onEnd` is ignored, and a throw anywhere after the spawn kills the child and gives `the page process did not start`.
+
+Two limits of Node's permission switch, accepted: Node follows a symbolic link that lies inside an allowed folder, also into the store, so the check of real paths in `permissionFlags` covers only the allowed folders themselves; and the switch does not stop the page from sending signals with `process.kill`. Only someone who can already write the owner's folders can place such a link.
+
+Neither the child nor its pipes keep `start` alive: they are `unref`'d, and only the timer of the wait for the address holds the process. A page that ends while nothing else holds `start` gives no `onEnd`, since `start` ends too.
+
+### openPage, from the spawn to the address
+
+```mermaid
+flowchart TD
+    O1["openPage"] --> O2{"realpath of codeDir works?"}
+    O2 -->|"no"| F1["failed: the code folder cannot be read"]
+    O2 -->|"yes"| O3["permissionFlags of env, the real code folder and allowed"]
+    O3 -->|"error"| F2["failed: that reason"]
+    O3 -->|"flags"| O4["spawn node: --disable-sigusr1, --max-old-space-size=64, the flags, CODE/src/web/main.js"]
+    O4 -->|"throws"| F3["failed: the page process did not start"]
+    O4 --> O5["first: error listeners on the child, stdin and stdout; then unref of all three"]
+    O5 --> O6["setPriority of the pid to 10, a throw ignored"]
+    O6 --> O7["timer of readyMs, the one wait of start"]
+    O7 --> W1{"what comes first?"}
+    W1 -->|"a line: ready with a port 1 to 65535 and 64 hex characters"| R1["address http://127.0.0.1:PORT/ with the key after the number sign, with send and close"]
+    W1 -->|"another line, not JSON or longer than 64 KiB"| W1
+    W1 -->|"error of the child"| F3
+    W1 -->|"exit"| F4["failed: the page process ended"]
+    W1 -->|"the timer"| F5["SIGKILL, failed: no address within 5 s"]
+```
+
+### After the address: send, close, onLine and onEnd
+
+```mermaid
+flowchart TD
+    S1["send of an object"] --> S2{"closed, not JSON, or longer than 64 KiB?"}
+    S2 -->|"yes"| S3["dropped"]
+    S2 -->|"no"| S4["one line on stdin, no wait"]
+    S4 --> S5{"more than 64 KiB wait in stdin?"}
+    S5 -->|"yes"| C1
+    C1["close"] --> C2{"closed already?"}
+    C2 -->|"yes"| C3["nothing"]
+    C2 -->|"no"| C4{"the child has not ended?"}
+    C4 -->|"yes"| C5["kill of the pid with SIGKILL, a throw ignored"]
+    C4 --> C6["stdin and stdout destroyed, nothing waited for"]
+    L1["a line of the page"] --> L2{"a plain object and not closed?"}
+    L2 -->|"yes"| L3["onLine"]
+    E1["exit of the page after its address"] --> E2{"close was asked?"}
+    E2 -->|"no"| E3["closed, onEnd once"]
+    E2 -->|"yes"| E4["nothing: no WARN"]
+    P1["error of the child, stdin or stdout after the address, EPIPE too"] --> P2["ignored: never an error of start"]
+```
+
+### permissionFlags
+
+```mermaid
+flowchart TD
+    P1["permissionFlags of env, codeDir and allowed"] --> P2{"allowed has --permission?"}
+    P2 -->|"no"| P3["error: this Node has no permission switch"]
+    P2 -->|"yes"| P4["folders: CODE/src, CONFIG/projects, ROOT/session, ROOT/logs, ROOT/p, ROOT/listen"]
+    P4 --> P5["files: CODE/package.json, CONFIG/inventory.json"]
+    P5 --> P6{"a comma or a star in one of them?"}
+    P6 -->|"yes"| P7["error: a folder name holds a comma or a star"]
+    P6 -->|"no"| P8{"the store ROOT/vault, as written or by its real path, inside one of the folders, or one of them inside it?"}
+    P8 -->|"yes"| P9["error: the store would be readable"]
+    P8 -->|"no"| P10["--permission, --allow-fs-read=FOLDER/* for each folder, --allow-fs-read=FILE for each file"]
+    P10 --> P11{"allowed has --allow-net, as on Node 26?"}
+    P11 -->|"yes"| P12["and --allow-net"]
+```
+
+## src/web/page-process.js
+
+The code that runs inside the page process; `src/web/main.js` calls `runPage(process)`. `runPage` reads the lines that `start` sends on standard input and gives each plain object to `state.told`, starts the server of `src/web/server.js` with a new random key and the state of `makeState(env)`, and writes `{"ready":{"port":N,"key":"KEY"}}` once on standard output. Its second argument holds the stand-ins of the tests: `make`, `start`, `files` and `key`. `pageFiles` gives the files of `PAGE_DIR`, `src/web/page/`, that have a type of `PAGE_TYPES`; while that folder does not exist it gives a small `index.html` of its own (`PLACEHOLDER`). Lines and their limit come from `lineSplitter` and `parseLine` of `src/web/process.js`.
+
+### runPage
+
+```mermaid
+flowchart TD
+    R1["runPage of proc"] --> R2["state from make of proc.env"]
+    R2 --> R3["listeners: end, close and error of stdin, error of stdout: end with code 0"]
+    R3 --> R4["each line of stdin: a plain object goes to state.told, a throw ignored; others dropped"]
+    R4 --> R5["start the server with the key, the files and the state"]
+    R5 -->|"throws"| R6["end with code 1, no ready line"]
+    R5 -->|"stdin ended meanwhile"| R7["the new server closed, no ready line"]
+    R5 -->|"ok"| R8["one line on stdout: ready with port and key"]
+    E1["end of a code, once"] --> E2["close of the server, not waited for"]
+    E2 --> E3["proc.exit at once"]
+    F1["pageFiles of a folder"] --> F2{"the folder exists?"}
+    F2 -->|"no"| F3["the placeholder index.html"]
+    F2 -->|"yes"| F4["each plain file with a type of PAGE_TYPES, read once"]
+```
+
+## src/web/main.js
+
+The program of the page process: one call, `runPage(process)` of `src/web/page-process.js`. `openPage` of `src/web/process.js` starts it with the permission switch, so a test runs it without the switch to count its coverage.
+
+```mermaid
+flowchart TD
+    M1["node with the permission flags runs src/web/main.js"] --> M2["runPage of process"]
+```
+
+## src/web/state.js
+
+A placeholder until task 3 of the web page replaces this file. `makeState` gives a state with nothing in it, with the methods that the server and `runPage` use: `open`, `close`, `told`, `picture` (an empty list), `older` and `record` (null) and `projects` (an empty list). It reads nothing.
+
+```mermaid
+flowchart TD
+    S1["makeState of env"] --> S2["open, close, told: nothing"]
+    S1 --> S3["picture and projects: empty lists"]
+    S1 --> S4["older and record: null, so the server answers 404"]
 ```

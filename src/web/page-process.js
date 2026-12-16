@@ -1,0 +1,79 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startPage } from './server.js';
+import { makeState } from './state.js';
+import { lineSplitter, parseLine } from './process.js';
+
+// The code that runs inside the page process of ksproxy start --web (src/web/main.js calls runPage). It reads the lines
+// that start sends on standard input, starts the page server with a new key, and writes its address once on standard
+// output. When start ends, also by kill -9, its end of the pipe closes, and the page ends at once.
+
+// The fixed files of the page, read once at the start.
+export const PAGE_DIR = fileURLToPath(new URL('./page/', import.meta.url));
+export const PAGE_TYPES = Object.freeze({
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+});
+// Served while the folder of the page does not exist yet.
+const PLACEHOLDER = { 'index.html': { type: PAGE_TYPES['.html'], body: '<!doctype html>\n<title>ksproxy</title>\n' } };
+
+// The files of the page folder that have a type of PAGE_TYPES, by name; the placeholder when there is no folder.
+export function pageFiles(dir = PAGE_DIR) {
+  if (!fs.existsSync(dir)) return PLACEHOLDER;
+  const files = {};
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const type = PAGE_TYPES[path.extname(entry.name)];
+    if (entry.isFile() && type !== undefined) {
+      files[entry.name] = { type, body: fs.readFileSync(path.join(dir, entry.name)) };
+    }
+  }
+  return files;
+}
+
+// Runs the page in proc ({ env, stdin, stdout, exit }). Each line from start goes to state.told; the end or an error
+// of standard input, or an error of standard output, ends the process at once with code 0. A server that cannot
+// start ends it with code 1, and start then sees no address.
+export async function runPage(proc, {
+  make = makeState, start = startPage, files = pageFiles(), key = crypto.randomBytes(32).toString('hex'),
+} = {}) {
+  const state = make(proc.env);
+  let page = null;
+  let ended = false;
+  function end(code) {
+    if (ended) return;
+    ended = true;
+    if (page !== null) page.close();
+    proc.exit(code);
+  }
+  proc.stdout.on('error', () => end(0));
+  proc.stdin.on('error', () => end(0));
+  proc.stdin.on('end', () => end(0));
+  proc.stdin.on('close', () => end(0));
+  proc.stdin.setEncoding('utf8');
+  proc.stdin.on('data', lineSplitter((text) => {
+    const line = parseLine(text);
+    if (line === null) return;
+    try {
+      state.told(line);
+    } catch {
+      // a line the state cannot take is dropped
+    }
+  }));
+  let opened;
+  try {
+    opened = await start({ key, files, state });
+  } catch {
+    end(1);
+    return;
+  }
+  if (ended) {
+    opened.close();
+    return;
+  }
+  page = opened;
+  proc.stdout.write(`${JSON.stringify({ ready: { port: page.port, key } })}\n`);
+}
