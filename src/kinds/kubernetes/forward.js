@@ -103,23 +103,31 @@ async function placeProblem(socket, place, timeoutMs, signal) {
 
 // What a proxy that did not start said, for ksproxy doctor, whose folder and the log in it go when it ends: the last
 // TAIL_LINES lines of the log that are not empty, each cut at TAIL_WIDTH, joined by " | ", from its last TAIL_BYTES.
-// Every character that is not printable ASCII is "?", and what may be a link, an address, a host name or a credential
-// is HIDDEN, as no other text of doctor shows the host of a cluster.
+// Every character that is not printable ASCII is "?", and only plain words are said, as no other text of doctor shows
+// the host of a cluster: a word of PLAIN, letters with a little punctuation around them. Every other word (a link, an
+// address, a path, a number, a name with a dot, a dash, a digit or a quote) is HIDDEN, and so is the word after a word
+// of SECRET, the word after a bare word of NAMED, and the words of a list that such a word begins (each one ending in
+// a comma). Hidden words that follow each other are one HIDDEN.
 const TAIL_BYTES = 4096;
 const TAIL_LINES = 3;
 const TAIL_WIDTH = 200;
 const HIDDEN = '<hidden>';
-const HEX = '[0-9a-f]{1,4}';
-const MASKS = [
-  [/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, HIDDEN],
-  [/(token|password|passwd|pwd|secret|key)(\s*[=:]\s*)\S+/gi, `$1$2${HIDDEN}`],
-  [/\b(bearer|basic)(\s+)\S+/gi, `$1$2${HIDDEN}`],
-  [/\[[0-9a-f:.%]*:[0-9a-f:.%]*\]/gi, HIDDEN],
-  [/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, HIDDEN],
-  [new RegExp(`(?:${HEX}:){1,7}:(?:${HEX}(?::${HEX})*)?|::(?:${HEX}(?::${HEX})*)?|\\b(?:${HEX}:){2,7}${HEX}\\b`, 'gi'), HIDDEN],
-  [/\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*\b/gi, HIDDEN],
-  [/[A-Za-z0-9+/_=-]{24,}/g, HIDDEN],
-];
+const PLAIN = /^[-([{<]*[A-Za-z]{1,20}[)\]}>.,;:!?]*$/;
+const SECRET = /^[^A-Za-z]*(token|password|passwd|pwd|secret|key|bearer|basic|authorization|credentials?)[^A-Za-z]*$/i;
+const NAMED = /^(lookup|host|server|for|not|user|username|context|cluster)$/i;
+const plainWords = (line) => {
+  const said = [];
+  let naming = false;
+  let before = '';
+  for (const word of line.split(' ').filter((w) => w !== '')) {
+    const hide = !PLAIN.test(word) || SECRET.test(before) || naming;
+    naming = NAMED.test(word) || (naming && word.endsWith(','));
+    before = word;
+    if (!hide) said.push(word);
+    else if (said.at(-1) !== HIDDEN) said.push(HIDDEN);
+  }
+  return said.join(' ');
+};
 function logTail(file) {
   const fd = fs.openSync(file, 'r');
   let text;
@@ -133,7 +141,7 @@ function logTail(file) {
     fs.closeSync(fd);
   }
   const lines = text.split(/[\r\n]+/)
-    .map((line) => MASKS.reduce((done, [mask, put]) => done.replace(mask, put), line.replace(/[^\x20-\x7e]/g, '?')).trim())
+    .map((line) => plainWords(line.replace(/[^\x20-\x7e]/g, '?')))
     .filter((line) => line !== '').slice(-TAIL_LINES).map((line) => line.slice(0, TAIL_WIDTH).trim());
   return lines.length === 0 ? ', and said nothing' : `: ${lines.join(' | ')}`;
 }
