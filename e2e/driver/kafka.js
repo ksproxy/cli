@@ -6,6 +6,9 @@
 // decisions of its authorizer on each request, which show which calls reached it and which user made them.
 import { clip, logChecks, stdoutOf } from './lib.js';
 
+// The one statement of the run in which the agent types the address of the broker itself. The page shows an agent's own
+// text as typed, so the leak check of the web page leaves out exactly this text.
+export const KAFKA_OWN_SERVER = 'topics --list --bootstrap-server kafka:9093';
 const AUTHORIZER_LOG = '/kafkalog/authorizer.log';
 const users = { 'kafka-prod': 'e2e-kafka-reader', 'kafka-ops': 'e2e-kafka-ops' };
 
@@ -64,7 +67,7 @@ export async function kafkaScenario({ checks, agent }) {
     '"--delete" is a write flag and writes are off for this target', decision('topics --delete --topic orders', 'kafka-prod', 'DELETE', 'Topic:LITERAL:orders', ANY));
   await refused('kafka-prod', 'topics --create --topic orders-retry --partitions 6 --replication-factor 1', 'writes is off',
     '"--create" is a write flag and writes are off for this target', decision('topics --create --topic orders-retry', 'kafka-prod', 'CREATE', 'Topic:LITERAL:orders-retry', ANY));
-  await refused('kafka-prod', 'topics --list --bootstrap-server kafka:9093', 'the user fixes the server',
+  await refused('kafka-prod', KAFKA_OWN_SERVER, 'the user fixes the server',
     'the option --bootstrap-server is set by ksproxy for this target and cannot be given');
 
   checks.begin('kafka: kafka-ops, may create orders-retry and reset billing (e2e-kafka-ops)');

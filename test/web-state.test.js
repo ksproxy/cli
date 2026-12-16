@@ -684,6 +684,32 @@ test('a project added later is read and followed; one that is gone is no longer;
   }
 });
 
+test('the text an agent typed stands in its log line as typed, and nothing of the connection of the target leaves with it', () => {
+  const BOOTSTRAP = 'kafka-broker-mark.example.com:9093';
+  const HOST = 'es-host-mark.example.com';
+  const env = world({
+    default: { targets: { kafka: [{ name: 'kafka-prod', bootstrap: BOOTSTRAP, allow: ['topics --list'] }], elasticsearch: [{ name: 'es-prod', url: `https://${HOST}:9200`, allow: ['GET /'] }] } },
+  });
+  const typed = 'topics --list --bootstrap-server kafka:9093';
+  appendLog(auditLogPath(withProject(env, null)), [ready(), {
+    ts: ago(900), tool: 'kafka_exec', kind: 'kafka', target: 'kafka-prod', command: typed, decision: 'refused', short: 'option set by ksproxy', reason: 'the option --bootstrap-server is set by ksproxy for this target and cannot be given',
+  }, {
+    ts: ago(800), tool: 'elasticsearch_request', kind: 'es', target: 'es-prod', request: { method: 'GET', path: '/' }, decision: 'allowed', rule: 'GET /', exitCode: 0, durationMs: 10, httpStatus: 200,
+  }]);
+  const state = makeState(env, FAST);
+  state.open(() => {});
+  const lines = state.picture();
+  state.close();
+  const texts = JSON.stringify(lines);
+  assert.equal(ofType(lines, 'project')[0].error, null);
+  assert.ok(ofType(lines, 'target').every((l) => l.rules !== null));
+  const refusal = ofType(lines, 'log').find((l) => l.target === 'kafka-prod');
+  assert.equal(refusal.command, `${typed}  [option set by ksproxy]`);
+  assert.equal(refusal.kind, 'kfk');
+  assert.equal(ofType(lines, 'log').find((l) => l.target === 'es-prod').kind, 'es');
+  for (const piece of [BOOTSTRAP, 'kafka-broker-mark', HOST, 'es-host-mark', '9200']) assert.equal(texts.includes(piece), false, piece);
+});
+
 test('records: a call whole with its detail, a line of no entry, and a place that is no line', () => {
   const env = world();
   const long = `${'y'.repeat(500)} end`;
