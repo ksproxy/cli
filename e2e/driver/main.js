@@ -21,6 +21,7 @@ import { kafkaScenario } from './kafka.js';
 import { commandScenario } from './command.js';
 import { AUDIT_LOG as KUBE_AUDIT_LOG, installKubeconfigs, kubernetesScenario } from './kubernetes.js';
 import { doctorScenario } from './doctor.js';
+import { hostValues, webScenario } from './web.js';
 import { installCaFile, sqlTlsScenario } from './sql-tls.js';
 import { SQLITE_TUNNELLED, installSqliteFiles, sqliteScenario } from './sqlite.js';
 import {
@@ -62,6 +63,8 @@ const GROUPS = {
     ],
     tunnelled: [['es', 'es-tunnel']],
     httpsTargets: ['es-logs', 'search-rw', 'es-tunnel'],
+    // The one call that the page of start --web must show as a log line (group b only: the stand-in gh needs no server).
+    web: { tool: 'command_exec', args: { target: 'gh-shop', command: 'issue list -R example/shop' }, target: 'gh-shop' },
   },
   // The kubeconfig of each kubernetes target holds the CA of the cluster, so doctor needs no CA of the run.
   c: {
@@ -270,6 +273,11 @@ if (group.kinds.includes('kubernetes')) {
   keep('hard-kill-terminal.txt', `${killed.output()}\n--- next start ---\n${next.output()}`);
 }
 
+// The page of start --web, in a run of its own (group b only), whose leak check looks for every secret value and every host.
+const webText = group.web === undefined ? [] : await checks.step('web page: the scenario ran to its end', () => webScenario({
+  checks, env: ownerEnv, call: group.web, secrets, hosts: hostValues(inventory, opened),
+}));
+
 const auditText = folderText(LOG_FOLDER);
 checks.begin('secrets');
 checks.check(`the leak check looks for ${Object.keys(secrets).length} secret values of the run`, Object.keys(secrets).length >= 10, JSON.stringify(Object.keys(secrets)));
@@ -282,6 +290,7 @@ leakChecks(checks, {
   'the listener folder (only a hash of the token)': folderText(path.join(STATE, 'listen')),
   'the terminal output of start': session.output(),
   'the output of doctor': (doctorText ?? []).join('\n'),
+  ...(group.web === undefined ? {} : { 'the terminal output and the data of the page of start --web': (webText ?? []).join('\n') }),
   'the output of doctor and start for the targets without caFile': (tlsText ?? []).join('\n'),
   ...(group.tunnels ? { 'the output of start for the project tunnels': tunnelText ?? '' } : {}),
   ...(group.tunnels ? { 'the output of start for the wrong ssh password': passwordText ?? '' } : {}),

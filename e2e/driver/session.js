@@ -127,3 +127,45 @@ export async function startPlain(env, extra = []) {
   };
 }
 
+
+// ksproxy start --all --web as the owner runs it, in a terminal made by script. Resolves once start is ready and says
+// where its page is, with the address of the page (127.0.0.1 and its port) and the key from its line "Web page:".
+const PAGE_LINE = /Web page: http:\/\/(127\.0\.0\.1:\d+)\/#k=(\S+)/;
+export async function startWeb(env) {
+  const command = 'ksproxy start --all --web';
+  const child = spawn('script', ['--quiet', '--flush', '--return', '--command', command, '/dev/null'], {
+    env: {
+      PATH: process.env.PATH, HOME, LANG: 'C.UTF-8', TERM: 'dumb', SHELL: '/bin/bash', ...env,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let text = '';
+  const take = (chunk) => {
+    text += chunk.toString('utf8').replace(/\r/g, '');
+  };
+  child.stdout.on('data', take);
+  child.stderr.on('data', take);
+  const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
+  let ended = null;
+  exited.then((how) => { ended = how; });
+  await waitFor(() => {
+    if (ended !== null) throw new Error(`start ended (${JSON.stringify(ended)}) before it was ready`);
+    return text.includes('Leave this running.') && PAGE_LINE.test(text);
+  }, { ms: 180000, what: 'start to be ready and to show the page' }).catch((err) => {
+    child.kill('SIGKILL');
+    throw new Error(`${err.message}; its terminal:\n${text}`);
+  });
+  const [, address, key] = PAGE_LINE.exec(text);
+  return {
+    address,
+    key,
+    output: () => text,
+    async stop(ms = 30000) {
+      child.stdin.write('\x03');
+      const timer = setTimeout(() => child.kill('SIGKILL'), ms);
+      const how = await exited;
+      clearTimeout(timer);
+      return how;
+    },
+  };
+}
