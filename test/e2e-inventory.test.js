@@ -29,3 +29,15 @@ test('e2e inventory: the new http and mcp targets stand under their own kinds', 
   assert.ok(wholeInventory.mcp.some((target) => target.name === 'gateway-mcp'));
   assert.ok(!wholeInventory.redis.some((target) => target.name === 'gf-wide'));
 });
+
+test('e2e drivers: no two Grafana searches use the same words, so the log of the stand-in tells the targets apart', async () => {
+  const fs = await import('node:fs');
+  const words = [];
+  for (const file of ['http.js', 'tunnels.js']) {
+    const text = fs.readFileSync(new URL(`../e2e/driver/${file}`, import.meta.url), 'utf8');
+    for (const match of text.matchAll(/query: \{ query: '([^']+)' \}/g)) words.push(match[1]);
+    for (const match of text.matchAll(/\b(?:search|read)\('[a-z-]+', '([^']+)'/g)) words.push(match[1]);
+  }
+  assert.ok(words.length >= 7, `found only ${words.length} search words`);
+  assert.deepEqual(words.filter((word, i) => words.indexOf(word) !== i), []);
+});

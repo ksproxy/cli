@@ -80,7 +80,7 @@ export async function httpScenario({ checks, agent }) {
     name: 'the server got the word Token, both secret headers and the plain header, each right',
   });
   await allowed('gf-wide', 'GET', '/api/search', {
-    query: { query: 'overview' },
+    query: { query: 'shop overview' },
     expect: (body) => JSON.stringify(body?.map((d) => d.uid)) === '["shop-overview"]',
     name: 'allowed: GET /api/search with the Token scheme, which the server takes like a bearer token',
   });
