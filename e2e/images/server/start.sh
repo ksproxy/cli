@@ -2,6 +2,7 @@
 # Starts the ssh server for one login with the keys of this run, which the service make-secrets put in /secrets:
 # host_key, authorized_keys, and on web1 also app_key and known_hosts, the key and the host key for the jump to app1,
 # and wrong_key, a key that app1 does not accept (for the tunnel with a wrong jump key, e2e/driver/tunnels.js).
+# E2E_PASSWORD_USER and E2E_JUMP_USER add logins for the saved ssh passwords (see below).
 # $1 is the login: ops on web1, opsuser on app1; on web1 its authorized_keys also holds the second key of ops, limited
 # to one forced command (see e2e/setup/secrets.sh). With E2E_FORWARDING=yes (app1 only) the server allows TCP forwarding,
 # which the last server of a service tunnel needs; sshd keeps the first value it reads, so the setting goes in a file
@@ -31,6 +32,28 @@ if [ -n "${E2E_FORWARD_USER:-}" ]; then
   install -m 0600 -o "$fwd" -g "$fwd" /secrets/fwd_authorized_keys "$fwd_home/.ssh/authorized_keys"
   printf '\nMatch User %s\n  AllowTcpForwarding yes\n' "$fwd" >> /etc/ssh/sshd_config
   users="$users $fwd"
+fi
+# E2E_PASSWORD_USER: a login with a password and no key, the saved ssh password of docs/kinds/ssh.md. The password is the
+# file /secrets/password, and only this login may use one (the Match block, at the end of the main file as above). Only
+# the password method is on, so a wrong value ends the login with one failure.
+if [ -n "${E2E_PASSWORD_USER:-}" ]; then
+  pw=$E2E_PASSWORD_USER
+  useradd --create-home --shell /bin/bash "$pw"
+  printf '%s:%s\n' "$pw" "$(cat /secrets/password)" | chpasswd
+  printf '\nMatch User %s\n  PasswordAuthentication yes\n  AuthenticationMethods password\n' "$pw" >> /etc/ssh/sshd_config
+  users="$users $pw"
+fi
+# E2E_JUMP_USER (web1 only): a login with the key of the runner (/secrets/jump_authorized_keys) that may forward a stream
+# to app1:22 and nothing else, so that a ProxyJump through web1 reaches app1 while "ops" still may not forward.
+if [ -n "${E2E_JUMP_USER:-}" ]; then
+  jump=$E2E_JUMP_USER
+  useradd --create-home --shell /bin/bash "$jump"
+  usermod --password '*' "$jump"
+  jump_home=$(getent passwd "$jump" | cut -d: -f6)
+  install -d -m 0700 -o "$jump" -g "$jump" "$jump_home/.ssh"
+  install -m 0600 -o "$jump" -g "$jump" /secrets/jump_authorized_keys "$jump_home/.ssh/authorized_keys"
+  printf '\nMatch User %s\n  AllowTcpForwarding yes\n  PermitOpen app1:22\n  PermitTTY no\n  ForceCommand /bin/false\n' "$jump" >> /etc/ssh/sshd_config
+  users="$users $jump"
 fi
 printf 'AllowUsers %s\n' "$users" > /etc/ssh/sshd_config.d/20-login.conf
 if [ "${E2E_FORWARDING:-no}" = yes ]; then

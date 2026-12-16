@@ -30,6 +30,7 @@ import {
   LOG_FOLDER, SESSION_FOLDER, STATE, pidsOf, startPlain, startSession,
 } from './session.js';
 import { sshScenario } from './ssh.js';
+import { passwordFileChecks, sshPasswordProjectScenario } from './ssh-password.js';
 import {
   ROUTE_VALUES, TUNNELLED_TARGETS, esTunnelScenario, installLimitedHosts, limitedKeysScenario, stillListening,
   tunnelProjectScenario, tunnelScenario, tunnelSsh,
@@ -120,6 +121,8 @@ const ownerEnv = {
   SHOP_DB_URI: secretFile('shop_db_uri'),
   SHOP_INNER_DB_URI: secretFile('shop_inner_db_uri'),
   SHOP_DB_USER: secretFile('shop_db_user'),
+  WEB1_PASSWORD: secretFile('web1_password'),
+  APP1_PASSWORD: secretFile('app1_password'),
   EVERYTHING_TOKEN: secretFile('mcp_token'),
   CRM_DB_PASSWORD: secretFile('crm_db_password'),
   CRM_DB_RW_PASSWORD: secretFile('crm_db_rw_password'),
@@ -231,6 +234,10 @@ const doctorText = await checks.step('doctor: the scenario ran to its end', () =
 const tlsText = sqlTls ? await checks.step('sql tls: the scenario ran to its end', () => sqlTlsScenario({ checks, env: ownerEnv })) : [];
 // The routes of the tunnels that cannot work, in a project of their own, through start.
 const tunnelText = group.tunnels ? await checks.step('tunnels, project: the scenario ran to its end', () => tunnelProjectScenario({ checks, env: ownerEnv })) : '';
+// The saved ssh passwords (group a only): a wrong one, in a project of its own, through start.
+const passwordText = group.tunnels ? await checks.step('ssh passwords, project: the scenario ran to its end', () => sshPasswordProjectScenario({
+  checks, env: { ...ownerEnv, WEB1_WRONG_PASSWORD: secretFile('web1_wrong_password') },
+})) : '';
 const leftByDoctor = await leftOver('the processes of doctor to end');
 checks.check('doctor leaves no ssh connection, MCP server, client program or kubectl proxy', leftByDoctor.length === 0, leftByDoctor.join('\n'));
 
@@ -273,8 +280,18 @@ leakChecks(checks, {
   'the output of doctor': (doctorText ?? []).join('\n'),
   'the output of doctor and start for the targets without caFile': (tlsText ?? []).join('\n'),
   ...(group.tunnels ? { 'the output of start for the project tunnels': tunnelText ?? '' } : {}),
+  ...(group.tunnels ? { 'the output of start for the wrong ssh password': passwordText ?? '' } : {}),
   ...(group.kinds.includes('kubernetes') ? { 'the audit log of the API server': fs.readFileSync(KUBE_AUDIT_LOG, 'utf8') } : {}),
 }, secrets, session.token);
+
+// The three passwords of logins, in every file and process of the runner (group a only: the servers are there).
+if (group.tunnels) {
+  passwordFileChecks(checks, {
+    'web1 login password': secretFile('web1_password'),
+    'app1 login password': secretFile('app1_password'),
+    'wrong login password': secretFile('web1_wrong_password'),
+  });
+}
 
 keep('start-terminal.txt', session.output());
 keep('agent-stdio.txt', agent.seen.join('\n'));

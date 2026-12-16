@@ -32,8 +32,15 @@ cp "$work/app_key" "$out/web1/app_key"
 # A key on web1 that app1 does not accept: the jump of the tunnel pg-badkey (e2e/driver/tunnels.js) names it.
 cp "$work/wrong_key" "$out/web1/wrong_key"
 echo "app1 $(cut -d' ' -f1,2 "$work/app1_host.pub")" > "$out/web1/known_hosts"
+# The runner knows the host key of app1 too: the ssh target app1-pw reaches it with a ProxyJump through web1, and a
+# password is given only to a server whose host key ssh has checked (e2e/driver/ssh-password.js).
+echo "app1 $(cut -d' ' -f1,2 "$work/app1_host.pub")" >> "$out/runner/known_hosts"
 cp "$work/app1_host" "$out/app1/host_key"
 cp "$work/app_key.pub" "$out/app1/authorized_keys"
+
+# The key of the runner also opens the login jumper on web1, the only login there that may forward a stream, and only to
+# app1:22 (start.sh): the ProxyJump of the ssh target app1-pw.
+cp "$work/runner_key.pub" "$out/web1/jump_authorized_keys"
 
 # The two lines of docs/TUNNELS.md, "Keys limited on the servers", on web1 (e2e/driver/tunnels.js). Without jumps: the
 # key of the login fwd, the only one that may forward on web1 (start.sh), may open a stream to grafana:443 only and
@@ -76,6 +83,13 @@ put "$rw" inner-db/agent_rw_password
 put "postgres://agent_ro:$ro@db:5432/shop" runner/shop_db_uri
 put "postgres://agent_ro:$ro@inner-db:5432/shop" runner/shop_inner_db_uri
 put agent_ro runner/shop_db_user
+
+# The saved ssh passwords (docs/kinds/ssh.md): the login pwuser has a password on web1 and another one on app1, and
+# nothing else (start.sh sets it and allows a password for that login only). The runner gets both, and a third value that
+# no server holds, for the wrong password case (e2e/driver/ssh-password.js).
+put "$(secret)" web1/password runner/web1_password
+put "$(secret)" app1/password runner/app1_password
+put "$(secret)" runner/web1_wrong_password
 
 # MariaDB: root only from inside its container, and the two logins of the mysql examples.
 put "$(secret)" crm-db/root_password
@@ -206,6 +220,8 @@ node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
   "es search password=$out/es/search_password" "kafka admin password=$out/kafka/admin_password" \
   "kafka reader password=$out/kafka/reader_password" "kafka ops password=$out/kafka/ops_password" \
   "gh read token=$out/runner/gh_read_token" "gh triage token=$out/runner/gh_triage_token" \
+  "web1 login password=$out/runner/web1_password" "app1 login password=$out/runner/app1_password" \
+  "wrong login password=$out/runner/web1_wrong_password" \
   "runner key=$work/runner_key" "app key=$work/app_key" "fwd key=$work/fwd_key" "jmp key=$work/jmp_key" "web1 host key=$work/web1_host" \
   "app1 host key=$work/app1_host" "CA key=$work/ca.key" "mcp-remote key=$work/mcp-remote.key" \
   "cache key=$work/cache.key" "mq key=$work/mq.key" "grafana key=$work/grafana.key" "es key=$work/es.key" \

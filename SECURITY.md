@@ -16,6 +16,7 @@
 - [What the interactive mode changes](#what-the-interactive-mode-changes)
 - [What a portforward through a cluster changes](#what-a-portforward-through-a-cluster-changes)
 - [What `ksproxy portforward` changes](#what-ksproxy-portforward-changes)
+- [What a saved ssh password changes](#what-a-saved-ssh-password-changes)
 - [What is not in scope](#what-is-not-in-scope)
 - [Hardening the agent](#hardening-the-agent)
 
@@ -189,6 +190,20 @@ A service target, or a port for yourself, can reach its service through a Kubern
 - **Its state folder.** Each project of a run gets a temporary folder in the state folder, `f-` and six random characters, private to your user (mode 0700), with the sockets and pid files of its routes. A process that runs as you can reach them, as it can reach those of `start`. The run removes it at its end. What a killed run left is stopped and removed by the next `ksproxy portforward`, `start` or `doctor`, only once the process that made it is gone.
 - **Credentials.** Every command that opens a route, ssh and kubectl, gets the environment without the credential variables of every valid inventory file, as in `start`.
 - **The access log** of each project gets an entry when a port opens and one when it closes, with the name of the port and the pid of the run. Nothing of what is sent is logged, and there is no entry for each connection.
+
+## What a saved ssh password changes
+
+A key is still the better way: a password can be typed into a wrong place and guessed, a key cannot. The field `passwordEnv` (see [docs/kinds/ssh.md](docs/kinds/ssh.md#a-saved-password)) is for a server where you cannot install a key.
+
+- **The password is in the memory of `ksproxy start` while it runs,** as every other credential it holds. It is not an argument, a variable of `ssh`, a file, a line of a log or an error text, and the agent never sees it.
+- **Only the server itself gets it, after `ssh` checked its host key.** `start` gives the value to the one `ssh` it started for that server, through a private socket, and only when that `ssh` asks the password question. A jump, the `ssh` that a `ProxyJump` starts, a question that only looks like a password question and every other question (an unknown host key, a one-time code, a passphrase) never get it: they are asked in your terminal, hidden, or end the login. With `passwordEnv`, `StrictHostKeyChecking` in `options` may only be `yes`, `true` or `ask`. Your own `~/.ssh/config` can still set it to a weaker value: ksproxy does not read that file.
+- **No empty saved password is sent.** When the helper cannot answer, the `ssh` that asks is ended (see the point on `ps` below).
+- **A refused value is sent once** to a server in one `start` of one project, so a wrong password does not lock the account. Separate `start --project` runs, `ksproxy doctor` and `ksproxy portforward` each may send it once. The same server under another host alias, or with an explicit `Port`, counts as another server.
+- **Enter alone at a question that does not look like a password question** (for example `LDAP Password:` of a jump, or a prompt in another language) sends an empty answer to that question: this is a decision of the owner, and it is kept. The saved password itself is never sent empty.
+- **The kill of the asking `ssh` relies on `ps`** showing `ssh` in its command line. A `KSPROXY_SSH` wrapper must `exec` the real `ssh`, else the kill cannot be relied on.
+- **During a login another process of the same user can read the token** that ties a question to that login. Such a process is out of scope already (see "What is not in scope"): it can read the memory of `start` and the files of the same user. The token is not the password, belongs to one login and is worth nothing after it.
+- **With a store in the keychain** a program that runs as you can ask the keychain for the key and read the remembered value, as for every secret (see "What the encrypted store changes").
+- **A program of your own in place of `ssh`** (`KSPROXY_SSH`) must `exec` the real `ssh`. Otherwise the helper does not know the `ssh` that asks: the value is not given, the question is asked in your terminal, and a reconnect fails.
 
 ## What is not in scope
 

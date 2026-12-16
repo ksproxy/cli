@@ -81,4 +81,21 @@ export async function sshScenario({ checks, agent }) {
     !listed.isError && listed.text.includes('"app1"') && !listed.text.includes('app_key') && !listed.text.includes('opsuser'),
     clip(listed.text, 2000),
   );
+
+  // docs/kinds/ssh.md, "A saved password": two logins with a password and no key, the second behind a ProxyJump. The
+  // password came from the variable of start; the leak check at the end of the run looks for it everywhere.
+  checks.begin('ssh: saved passwords (web1-pw, app1-pw)');
+  await allowed('web1-pw', 'hostname', (text) => /^--- stdout ---\nweb1$/m.test(text), 'allowed: hostname runs on web1 as the login with a password');
+  await allowed('web1-pw', 'uptime', (text) => text.includes('load average'));
+  await allowed('app1-pw', 'hostname', (text) => /^--- stdout ---\napp1$/m.test(text), 'allowed: hostname runs on app1, by ProxyJump, as the login with a password');
+  await allowed('app1-pw', 'uptime', (text) => text.includes('load average'));
+  await refused('web1-pw', 'systemctl restart nginx', 'no rule allows a restart');
+  await refused('app1-pw', 'df -h', 'no rule of app1-pw names df');
+  const withPassword = await agent.call('list_targets');
+  checks.check(
+    'list_targets shows web1-pw and app1-pw without their login, jump or password variable',
+    !withPassword.isError && withPassword.text.includes('"web1-pw"') && withPassword.text.includes('"app1-pw"')
+      && !/pwuser|jumper|ProxyJump|PASSWORD/.test(withPassword.text),
+    clip(withPassword.text, 2000),
+  );
 }
