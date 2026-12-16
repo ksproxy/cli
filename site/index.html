@@ -265,17 +265,21 @@ footer li { margin: 0; }
 
 <section aria-labelledby="log">
   <h2 id="log">You see everything</h2>
-  <p><code>ksproxy start</code> shows what it opens as a table, with no host or address of a target, then one line per call. <code>ksproxy log</code> shows the lines later, and every call is kept in an audit file.</p>
+  <p><code>ksproxy start</code> shows what it opens as a table, with no column for the host or address of a target, then one line per call. <code>ksproxy log</code> shows the lines later, and every call is kept in an audit file.</p>
   <div class="codeblock">
     <pre tabindex="0"><code>KIND  STATUS   NAME        DESCRIPTION         ALLOWED
-ssh   UP       web1        Shop web server     2 rules
+ssh   UP       web1        production web box  3 rules
 pg    UP       billing-db  Billing, read only  1 rule
 fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 fwd   WARN     billing-ui                      port 18080 is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.
 
 2 targets: 2 up; 1 port: 1 up
 
-12:19:19  ssh   web1        ok          0.1s  uptime
+Connect your agent (once): ksproxy mcp-template claude
+
+Leave this running. Ctrl-C closes every connection.
+
+12:19:19  ssh   web1        ok          0.1s  df -h
 12:19:20  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]
 12:19:31  pg    billing-db  ok          0.2s  select count(*) from invoices
 12:41:01  --    session     CLOSED            3 calls: 2 ok, 0 failed, 1 denied</code></pre>
@@ -285,7 +289,7 @@ fwd   WARN     billing-ui                      port 18080 is open to every progr
     <pre tabindex="0"><code>ksproxy log --log-format '{time} {status} {name} {command}'
 ksproxy log --log-format json</code></pre>
   </div>
-  <p>Or watch all your projects in one screen, and start, stop or reconnect them from it:</p>
+  <p>Or watch all your projects in one screen, start and stop them, and reconnect their targets from it:</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>ksproxy --interactive</code></pre>
   </div>
@@ -333,7 +337,7 @@ ksproxy log --log-format json</code></pre>
     <li><strong>A rule is only as safe as the program it allows.</strong> <code>find</code>, <code>awk</code>, <code>vim</code>, <code>git</code> and <code>sudo</code> can run other commands.</li>
     <li><strong>Output is returned as it is.</strong> Only the credentials that ksproxy holds are hidden in it. A secret that a program or a service prints reaches the agent.</li>
     <li><strong>A local command or a local MCP server runs as you,</strong> without a sandbox. Give local targets the shortest allow list of all.</li>
-    <li><strong>A port for yourself has no gate.</strong> While <code>start</code> runs, every program on this machine can use a <code>localPort</code>, an agent with a shell too.</li>
+    <li><strong>A port for yourself has no gate.</strong> While <code>start</code> runs, every program on this machine can use a <code>localPort</code>, an agent with a shell too, and so can a web page in your browser.</li>
   </ul>
   <p>TLS to a service is your choice. On a <code>postgres</code> target, <code>"tls": "verify"</code> checks the certificate of the service. When a target sits behind a server and does not check the certificate, <code>ksproxy start</code> prints a warning, since the servers on the way can read the traffic.</p>
   <p>The full list is in <a href="https://github.com/ksproxy/cli/blob/main/SECURITY.md">SECURITY.md</a>.</p>

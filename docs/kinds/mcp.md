@@ -44,7 +44,7 @@ The agent uses the tools of an MCP server without holding its credential:
 
 - **Local (`command`) or remote (`url`,** with `login` `none`, `token`, `basic` or `oauth`, a login in your browser). Secrets go in `env` with `fromEnv`, or in `login`.
 - **Pin the version:** package runners need an exact version. The pin does not fix the package's dependencies.
-- **Tools appear as `TARGET__TOOL`.** Reconnect the agent's ksproxy server once after you add your first `mcp` target. `ksproxy start` ends with the hint `ksproxy mcp-template claude`, the command that prints the line that adds ksproxy to your agent ([PROJECTS.md](../PROJECTS.md#one-mcp-entry-for-every-project)).
+- **Tools appear as `TARGET__TOOL`.** Reconnect the agent's ksproxy server once after you add your first `mcp` target. After its table, `ksproxy start` prints the hint `ksproxy mcp-template claude`, the command that prints the line that adds ksproxy to Claude Code ([PROJECTS.md](../PROJECTS.md#one-mcp-entry-for-every-project)).
 - **A local server is third-party code that runs as you,** and a rule cannot limit what a query (JQL, a search) reads.
 
 Details: the rest of this page and [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
