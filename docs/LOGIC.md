@@ -12874,7 +12874,7 @@ flowchart TD
     H2 --> H3{"stopped, or its name followed already?"}
     H3 -->|"yes"| H4["nothing"]
     H3 -->|"no"| H5["firstRead of its logFile, each entry kept by keep in a new list"]
-    H5 --> H6["startFollower of src/start.js from end, every intervalMs, with no size limit: it never renames a log"]
+    H5 --> H6["startFollower of src/log-follow.js from end, every intervalMs, with no size limit: it never renames a log"]
     H6 --> H7{"stop not asked, and a line that parses to an object?"}
     H7 -->|"no: also a line of the last read of a stop, or a number, a text, a list or null"| H8["dropped, neither kept nor given"]
     H7 -->|"yes"| H9["keep, then onEntry of the Item"]
