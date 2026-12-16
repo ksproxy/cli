@@ -467,8 +467,9 @@ export function agentOf(model) {
   const every = project === 'all';
   const chosen = every ? data.names : [project];
   const listener = data.listener.on && data.listener.addresses.length > 0 ? data.listener : { on: false };
+  const paths = data.paths !== null && typeof data.paths.nodePath === 'string' && typeof data.paths.binPath === 'string' ? data.paths : null;
   const text = chosen.length === 0 ? '' : agentText({
-    program, machine, projects: chosen, every, listener,
+    program, machine, projects: chosen, every, listener, full: ui.full && machine === 'here' ? paths : null,
   });
   let warnings = [];
   if (machine === 'other' && !listener.on) warnings = chosen.map((name) => `${name} ${WORDS.warnings.notListening}`);
@@ -527,7 +528,10 @@ export function agents(model) {
         ...factsOf(ui).map(([label, value]) => ['span', { class: 'fact', key: label }, ['span', { class: 'lbl' }, label], ['span', { class: 'mono' }, value]]),
         ...warnings.map((warning) => ['span', { class: 'warn', key: warning }, warning]),
         ['span', { class: 'seen', role: 'status' }, checkOf(model)],
-        ['button', { type: 'button', class: 'quiet', 'data-act': 'check' }, a.check]]),
+        ['button', { type: 'button', class: 'quiet', 'data-act': 'check' }, a.check],
+        ...(ui.agent.machine === 'here' && data.paths !== null ? [['button', {
+          type: 'button', class: ui.full ? 'quiet on' : 'quiet', 'aria-pressed': String(ui.full), 'data-act': 'full',
+        }, a.full]] : [])]),
     data.listener.on ? networkPanel(data) : null,
   ];
 }

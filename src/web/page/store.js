@@ -18,6 +18,7 @@ export const newStore = () => ({
   secrets: new Map(),
   remembered: null,
   listener: { on: false },
+  paths: null,
   counts: new Map(),
   rows: [],
   // The lines that wait: log lines and unlog lines, in order; pending counts the log lines among them.
@@ -59,6 +60,7 @@ export function apply(store, line) {
     case 'secrets': store.secrets.set(line.project, line); break;
     case 'remembered': store.remembered = line.items; break;
     case 'listener': store.listener = line; break;
+    case 'paths': store.paths = { nodePath: line.node, binPath: line.bin }; break;
     case 'counts': store.counts.set(targetKey(line.project, line.kind, line.name), line); break;
     case 'log': wait(store, line); store.pending += 1; noteList(store, line); break;
     case 'unlog': wait(store, line); break;

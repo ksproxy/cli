@@ -42,6 +42,7 @@ export function newUi(route) {
     agent: { program: 'claude', machine: 'here', project: 'all' },
     copied: null,
     check: null,
+    full: false,
     message: null,
     hold: noHold(),
   };
@@ -232,6 +233,8 @@ export function start(env) {
       ui.secret = ui.secret === id ? null : id;
     } else if (act === 'agent') {
       ui.agent[el.getAttribute('data-group')] = el.getAttribute('data-value');
+    } else if (act === 'full') {
+      ui.full = !ui.full;
     } else if (act === 'check') {
       ui.check = env.now();
     } else if (act === 'copy') {

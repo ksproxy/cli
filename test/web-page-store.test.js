@@ -242,3 +242,19 @@ test('older rows are kept over the cap: the newest go instead', () => {
   assert.deepEqual(store.rows.slice(-2).map((r) => r.at), ['1:1:2', '1:1:1']);
   assert.notEqual(store.rows[0].at, `1:1:${MAX_ROWS + 9999}`);
 });
+
+test('the paths line is kept as nodePath and binPath, and the text of Agents uses them only when asked', () => {
+  const store = newStore();
+  assert.equal(store.paths, null);
+  apply(store, { t: 'paths', node: '/opt/node/bin/node', bin: '/opt/ksproxy/bin/ksproxy.js' });
+  assert.deepEqual(store.paths, { nodePath: '/opt/node/bin/node', binPath: '/opt/ksproxy/bin/ksproxy.js' });
+  const full = store.paths;
+  const base = {
+    program: 'claude', machine: 'here', projects: ['billing'], every: false, listener: { on: false },
+  };
+  assert.equal(agentText(base), 'claude mcp add ksproxy -- ksproxy mcp --project billing');
+  assert.equal(agentText({ ...base, full }), claudeCommand(full.nodePath, full.binPath, { project: 'billing', everyProject: false }));
+  assert.equal(agentText({ ...base, every: true, full }), claudeCommand(full.nodePath, full.binPath, { project: null, everyProject: true }));
+  assert.equal(agentText({ ...base, program: 'json', projects: ['default'], full }), JSON.stringify(mcpConfig(full.nodePath, full.binPath, null, false), null, 2));
+  assert.equal(agentText({ ...base, program: 'json', every: true, full }), JSON.stringify(mcpConfig(full.nodePath, full.binPath, null, true), null, 2));
+});

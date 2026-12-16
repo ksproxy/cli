@@ -5,8 +5,9 @@ import { shownRows } from '../src/web/page/log-table.js';
 import { clock } from '../src/web/page/views.js';
 import { addOlder } from '../src/web/page/store.js';
 import { logFields } from '../src/audit.js';
+import { claudeCommand, mcpConfig } from '../src/agent-md.js';
 import {
-  NOW, call, logOf, manyProjects, noProject, oneProject, recordOf,
+  BIN_PATH, NODE_PATH, NOW, call, logOf, manyProjects, noProject, oneProject, recordOf,
 } from './page-world.js';
 import { draw, modelOf, tableRows } from './page-model.js';
 import { byTag, nodesWhere, tagsOf, texts } from './page-dom.js';
@@ -449,4 +450,33 @@ test('a listener without an address shows no text and a warning, and does not th
 test('log rows and secret rows can be focused', () => {
   const rows = nodesWhere(draw(modelOf(manyProjects(), '#/logs')).body, (n) => n.getAttribute('data-act') === 'row');
   assert.ok(rows.every((r) => r.getAttribute('tabindex') === '0'));
+});
+
+test('Agents: Full paths is a toggle button beside Check; on, the text is that of claudeCommand and mcpConfig; not for the other machine or without paths', () => {
+  const button = (model) => nodesWhere(draw(model).body, (n) => n.getAttribute('data-act') === 'full');
+  const off = modelOf(manyProjects(), '#/agents');
+  const [b] = button(off);
+  assert.equal(b.tagName, 'BUTTON');
+  assert.equal(b.textContent, 'Full paths');
+  assert.equal(b.getAttribute('aria-pressed'), 'false');
+  assert.equal(b.getAttribute('type'), 'button');
+  assert.ok(b.getAttribute('tabindex') === null || Number(b.getAttribute('tabindex')) >= 0);
+  const acts = nodesWhere(draw(off).body, (n) => n.getAttribute('class') === 'acts')[0];
+  const order = nodesWhere(acts, (n) => n.tagName === 'BUTTON').map((n) => n.getAttribute('data-act'));
+  assert.deepEqual(order, ['check', 'full']);
+  assert.equal(agentOf(off).text, 'claude mcp add -s user ksproxy -- ksproxy mcp --all-projects');
+  const on = modelOf(manyProjects(), '#/agents', (ui) => { ui.full = true; });
+  assert.equal(button(on)[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(agentOf(on).text, claudeCommand(NODE_PATH, BIN_PATH, { project: null, everyProject: true }));
+  assert.equal(copyOf(on, 'agent'), agentOf(on).text);
+  const json = modelOf(manyProjects(), '#/agents', (ui) => { ui.full = true; ui.agent.program = 'json'; ui.agent.project = 'billing'; });
+  assert.equal(agentOf(json).text, JSON.stringify(mcpConfig(NODE_PATH, BIN_PATH, 'billing', false), null, 2));
+  const other = modelOf(manyProjects(), '#/agents', (ui) => { ui.full = true; ui.agent.machine = 'other'; });
+  assert.equal(button(other).length, 0);
+  assert.ok(!agentOf(other).text.includes(NODE_PATH));
+  const none = modelOf(manyProjects(), '#/agents', (ui, data) => { ui.full = true; data.paths = null; });
+  assert.equal(button(none).length, 0);
+  assert.equal(agentOf(none).text, agentOf(off).text);
+  const bad = modelOf(manyProjects(), '#/agents', (ui, data) => { ui.full = true; data.paths = { nodePath: null, binPath: BIN_PATH }; });
+  assert.equal(agentOf(bad).text, agentOf(off).text);
 });

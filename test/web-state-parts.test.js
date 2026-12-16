@@ -143,3 +143,9 @@ test('tokenDates: none, a token, and a named pipe or a large file in its place w
   if (spawnSync('mkfifo', [tokenPath(env)]).status !== 0) return;
   assert.deepEqual(tokenDates(env), { state: 'unreadable', created: null, expires: null });
 });
+
+test('pathsLine takes node and bin field by field, and clips or nulls what is no text', async () => {
+  const { pathsLine } = await import('../src/web/lines.js');
+  assert.deepEqual(pathsLine({ node: '/opt/node/bin/node', bin: '/opt/ksproxy/bin/ksproxy.js', host: 'x' }), { t: 'paths', node: '/opt/node/bin/node', bin: '/opt/ksproxy/bin/ksproxy.js' });
+  assert.deepEqual(pathsLine({ node: 1, bin: null }), { t: 'paths', node: null, bin: null });
+});

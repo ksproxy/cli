@@ -53,11 +53,11 @@ export function remoteText(program, tls, addresses, projects) {
 // The text of a choice of the Agents screen: program claude or json, machine here or other, projects the list of the
 // names that the text is for (every is true for all of them). The listener is its line of the stream.
 export function agentText({
-  program, machine, projects, every, listener,
+  program, machine, projects, every, listener, full = null,
 }) {
   if (machine === 'other') {
     return listener.on ? remoteText(program, listener.tls, listener.addresses, projects) : '';
   }
-  const options = every ? { everyProject: true } : { project: projects[0] === 'default' ? null : projects[0] };
+  const options = every ? { everyProject: true, full } : { project: projects[0] === 'default' ? null : projects[0], full };
   return program === 'claude' ? claudeText(options) : jsonText(options);
 }

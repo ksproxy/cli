@@ -156,7 +156,7 @@ test('the state that runPage makes has the methods the server uses; closed, it h
   assert.equal(state.older('shop', '1:2:3'), null);
   assert.equal(state.record('shop', '1:2:3'), null);
   assert.equal(state.open(() => {}), undefined);
-  assert.deepEqual(state.picture().map((line) => line.t), ['hello', 'projects', 'listener']);
+  assert.deepEqual(state.picture().map((line) => line.t), ['hello', 'projects', 'listener', 'paths']);
   assert.equal(state.close(), undefined);
   assert.deepEqual(state.picture(), []);
 });

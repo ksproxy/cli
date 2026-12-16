@@ -20,7 +20,7 @@ import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { FakeDocument, nodesWhere, texts } from './page-dom.js';
 import { draw, modelOf } from './page-model.js';
-import { NOW, logOf, manyProjects, noProject, oneProject, recordOf, call } from './page-world.js';
+import { BIN_PATH, NODE_PATH, NOW, logOf, manyProjects, noProject, oneProject, recordOf, call } from './page-world.js';
 import { logLine } from '../src/web/lines.js';
 
 // What the page may and may not do, over the files themselves.
@@ -84,6 +84,8 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; data.listener = { on: false }; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.agent.program = 'json'; ui.check = 0; data.lists.set('billing', { ms: NOW + 5, time: '10:00:00' }); })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.check = NOW + 1; data.lists.clear(); })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.program = 'json'; ui.check = 0; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.project = 'billing'; })]);
   }
   return out;
 }
@@ -334,4 +336,18 @@ test('shown holds the value of every attribute, so a title with the raw line wou
   assert.ok(all.includes('#/logs'));
   assert.ok(all.some((v) => v === 'Search'));
   assert.ok(all.some((v) => v.includes('reboot')));
+});
+
+test('the paths of node and of the script are on the Agents screen only, and only with Full paths on, for the machine here', () => {
+  const lines = manyProjects();
+  for (const hash of [...SCREENS, '#/targets/billing/pg/billing-db', '#/targets/billing/fwd/grafana-ui']) {
+    for (const full of [false, true]) {
+      for (const machine of ['here', 'other']) {
+        const text = JSON.stringify(shown(draw(modelOf(lines, hash, (ui) => { ui.full = full; ui.agent.machine = machine; })))).concat(JSON.stringify(shown(draw(modelOf(lines, hash, (ui) => { ui.full = full; ui.agent.machine = machine; ui.agent.program = 'json'; })))));
+        const there = text.includes(NODE_PATH) && text.includes(BIN_PATH);
+        assert.equal(text.includes(NODE_PATH), text.includes(BIN_PATH), hash);
+        assert.equal(there, hash === '#/agents' && full && machine === 'here', `${hash} ${full} ${machine}`);
+      }
+    }
+  }
 });

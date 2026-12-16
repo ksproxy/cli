@@ -496,7 +496,7 @@ test('a target of each kind, a port forward and extraCaFiles with marks: only fi
     await waitFor(() => latest(s, 'listener')?.on === true && latest(s, 'project', (l) => l.project === 'shop')?.word === 'running here', 5000, 'the sessions');
     appendLog(logOf(env), [opening('ssh', 'web1')]);
     await waitFor(() => ofType(s.changes, 'log').length > 0, 5000, 'the OPENING line as it comes');
-    const lines = [...s.state.picture(), ...s.changes];
+    const lines = [...s.state.picture(), ...s.changes].filter((l) => l.t !== 'paths');
     const openings = [...new Map(ofType(lines, 'log').filter((l) => l.status === 'OPENING').map((l) => [`${l.project} ${l.at}`, l])).values()];
     assert.equal(openings.length, 6);
     const records = openings.map((l) => s.state.record(l.project, l.at));
@@ -941,6 +941,42 @@ test('the names start tells are at most 1,000, and a secret file of a kind is ne
     assert.deepEqual(leaks(s.changes), []);
   } finally {
     ssh.secrets = saved;
+    s.state.close();
+  }
+});
+
+test('the paths line: once, in the picture, only node and bin, whatever the options hold; in no other line, record, older line or error', async () => {
+  const NODE = '/opt/node/bin/node';
+  const BIN = '/opt/ksproxy/bin/ksproxy.js';
+  const env = world({ shop: { targets: { ssh: [web1] } }, broken: '{ not json' });
+  appendLog(logOf(env), [ready(), call()]);
+  const s = opened(env, {
+    node: NODE, bin: BIN, extra: 'x', host: 'web1.example.com',
+  });
+  try {
+    const picture = s.state.picture();
+    assert.deepEqual(ofType(picture, 'paths'), [{ t: 'paths', node: NODE, bin: BIN }]);
+    assert.deepEqual(Object.keys(ofType(picture, 'paths')[0]), ['t', 'node', 'bin']);
+    await settle(150);
+    const log = ofType(picture, 'log')[0];
+    const others = [...picture.filter((l) => l.t !== 'paths'), ...s.changes, ...s.state.older('shop', log.at), s.state.record('shop', log.at)];
+    assert.ok(ofType(picture, 'project').some((l) => l.error !== null));
+    for (const l of others) assert.ok(!JSON.stringify(l).includes('/opt/'), JSON.stringify(l));
+    assert.equal(ofType(s.changes, 'paths').length, 0);
+  } finally {
+    s.state.close();
+  }
+});
+
+test('the paths line by default: this node and bin/ksproxy.js of this tree', () => {
+  const env = world();
+  const s = opened(env);
+  try {
+    const [line] = ofType(s.state.picture(), 'paths');
+    assert.equal(line.node, process.execPath);
+    assert.equal(line.bin, path.join(path.dirname(new URL('../package.json', import.meta.url).pathname), 'bin', 'ksproxy.js'));
+    assert.ok(fs.existsSync(line.bin));
+  } finally {
     s.state.close();
   }
 });

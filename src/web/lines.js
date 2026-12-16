@@ -26,6 +26,9 @@ const kindName = (item) => ({ kind: text(item.kind), name: text(item.name) });
 
 export const helloLine = ({ stopping }) => ({ t: 'hello', stopping: stopping === true });
 
+// The absolute paths of node and of the ksproxy script, for the Full paths view of Agents only: nothing else gets them.
+export const pathsLine = ({ node, bin }) => ({ t: 'paths', node: text(node, RECORD_MAX), bin: text(bin, RECORD_MAX) });
+
 export const projectsLine = ({ names, problem }) => ({ t: 'projects', names: texts(names), problem: problem === true });
 
 export function projectLine(p) {

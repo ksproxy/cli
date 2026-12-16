@@ -14,6 +14,7 @@
 - [What the encrypted store changes](#what-the-encrypted-store-changes)
 - [What one MCP entry for every project changes](#what-one-mcp-entry-for-every-project-changes)
 - [What the interactive mode changes](#what-the-interactive-mode-changes)
+- [What the web page changes](#what-the-web-page-changes)
 - [What a portforward through a cluster changes](#what-a-portforward-through-a-cluster-changes)
 - [What `ksproxy portforward` changes](#what-ksproxy-portforward-changes)
 - [What is not in scope](#what-is-not-in-scope)
@@ -164,6 +165,10 @@ ksproxy can remember a secret in a private encrypted store, the folder `vault` i
 - **The check for a terminal is no wall.** A program can make a terminal, so an agent with a shell of the user who runs ksproxy could open the screen, as it could run the commands. As [Hardening the agent](#hardening-the-agent) says, the agent must not have a shell of the user who runs ksproxy.
 - **All text an agent wrote is shown cleaned.** Names, commands, reasons and `session.json` can hold what an agent wrote. No text can move the cursor, colour a cell or write over the next row.
 - **Extra CA files:** in the screen one process runs every project, so once a later project adds its extra CA files, every TLS connection of the process trusts them, also those of projects that started earlier. Start such projects with `ksproxy start` if that matters to you. See [Trust and extra CA files](docs/INTERACTIVE.md#trust-and-extra-ca-files).
+
+## What the web page changes
+
+The web page of `ksproxy start --web` shows the absolute path of `node` and of the `ksproxy` script (as `process.execPath` and `bin/ksproxy.js` give them) only on its Agents screen, when you turn on **Full paths**, so that the command you copy has no need of `PATH`. The two paths go only to the local page behind its key; they never go to the log, to the agent or to any file. (This section is to be extended by the documentation of the web page.)
 
 ## What a portforward through a cluster changes
 

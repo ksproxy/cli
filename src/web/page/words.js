@@ -54,7 +54,7 @@ export const WORDS = Object.freeze({
     rule: 'Rule', reason: 'Reason', from: 'From', reviewer: 'Reviewer', size: 'Size',
   }),
   agents: Object.freeze({
-    program: 'Program', machine: 'Machine', projects: 'Projects', file: 'File', folder: 'Folder', all: 'All', claude: 'Claude Code', json: 'JSON', here: 'This', other: 'Other', check: 'Check',
+    program: 'Program', machine: 'Machine', projects: 'Projects', file: 'File', folder: 'Folder', all: 'All', claude: 'Claude Code', json: 'JSON', here: 'This', other: 'Other', check: 'Check', full: 'Full paths',
   }),
   summary: Object.freeze({ of: 'of', projects: 'projects', running: 'running' }),
   states: Object.freeze({ up: 'up', down: 'down' }),

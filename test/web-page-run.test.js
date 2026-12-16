@@ -610,3 +610,27 @@ test('a timer of the picture of an old connection does not make the store of a n
   assert.equal(app.model().data.live, true);
   await second.push(noProject());
 });
+
+test('Full paths toggles by click and by keyboard focus order, and puts the paths into the copied text', async () => {
+  const w = await live(manyProjects());
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  const full = () => where(w.doc, 'data-act', 'full')[0];
+  assert.equal(full().tagName, 'BUTTON');
+  assert.equal(full().getAttribute('aria-pressed'), 'false');
+  assert.ok(!text(w.doc).includes('/opt/node/bin/node'));
+  click(w.doc, full());
+  assert.equal(full().getAttribute('aria-pressed'), 'true');
+  assert.ok(text(w.doc).includes('/opt/node/bin/node --disable-sigusr1 /opt/ksproxy/bin/ksproxy.js mcp --all-projects'));
+  click(w.doc, where(w.doc, 'data-what', 'agent')[0]);
+  await settle();
+  assert.ok(w.clipboard.text[0].includes('/opt/ksproxy/bin/ksproxy.js'));
+  w.env.location.hash = '#/overview';
+  w.windowListeners.get('hashchange')();
+  assert.ok(!text(w.doc).includes('/opt/node/bin/node'));
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  click(w.doc, full());
+  assert.equal(full().getAttribute('aria-pressed'), 'false');
+  assert.ok(!text(w.doc).includes('/opt/node/bin/node'));
+});

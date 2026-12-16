@@ -1,6 +1,6 @@
 import { logFields } from '../src/audit.js';
 import {
-  countsLine, forwardLine, helloLine, listenerLine, logLine, projectLine, projectsLine, recordLine, rememberedLine, secretsLine, targetLine,
+  countsLine, forwardLine, helloLine, listenerLine, logLine, pathsLine, projectLine, projectsLine, recordLine, rememberedLine, secretsLine, targetLine,
 } from '../src/web/lines.js';
 
 // Made-up lines of the stream of the web page, as src/web/state.js gives them, for the tests of the page. Built with the
@@ -55,9 +55,14 @@ export function countsOf(project, kind, name, extra = {}) {
 }
 
 // One project, billing, that runs here with three targets, a port forward and secrets.
+// Made-up paths of node and of the script: never real ones.
+export const NODE_PATH = '/opt/node/bin/node';
+export const BIN_PATH = '/opt/ksproxy/bin/ksproxy.js';
+
 export function oneProject() {
   return [
     helloLine({ stopping: false }),
+    pathsLine({ node: NODE_PATH, bin: BIN_PATH }),
     projectsLine({ names: ['billing'], problem: false }),
     projectLine({
       project: 'billing', word: 'running here', own: true, error: null, startedAt: SINCE, calls: 5, lastCall: SINCE, more: 0,

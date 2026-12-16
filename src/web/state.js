@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { logFields } from '../audit.js';
 import { isObject } from '../checks.js';
 import {
@@ -13,7 +14,7 @@ import {
 import { forwardsOf } from '../portforward.js';
 import { SESSION_FILE, pidAlive } from '../session.js';
 import {
-  countsLine, helloLine, listenerLine, logLine, projectsLine, recordLine, rememberedLine, unlogLine,
+  countsLine, helloLine, listenerLine, logLine, pathsLine, projectsLine, recordLine, rememberedLine, unlogLine,
 } from './lines.js';
 import {
   forwardLines, itemsOf, keyOf, labelOf, outName, projectLineOf, secretsLineOf, settingsOf, targetLines,
@@ -51,6 +52,8 @@ import {
 //   {t:'remembered', items:[{name, since}]|null}                   null: the store is locked
 //   {t:'listener', on, addresses, tls, token:{state,created,expires}, clients:[{from, client, connected, lastCall,
 //       calls, wrong, projects}]}                                   only on when a live listener wrote listen.json
+//   {t:'paths', node, bin}   the absolute paths of node and of bin/ksproxy.js; only in the picture, once; only for the
+//       Full paths view of Agents; never in a log line, a record or an error
 //   {t:'counts', project, kind, name, hours:[{at,allowed,denied}], minutes:[...], rules:[{rule,allowed,denied}]}
 //       at the start of the hour or minute in ms; rule allow[N], allow, block[N], block, built-in or reviewer; kind --
 //       and name 'unknown name' for calls to a name the project does not know
@@ -60,7 +63,7 @@ import {
 //   {t:'unlog', project, at}                                       the STARTED line of a call that has ended goes
 //   {t:'record', project, at, ...the cells, command whole, detail:{...}}   only as the answer of record
 // The picture is hello, projects, then for each project its project, target, forward and secrets lines, remembered,
-// listener, the counts and the log lines, oldest first. Changes are lines of the same types, unlog too: a project,
+// listener, paths, the counts and the log lines, oldest first. Changes are lines of the same types, unlog too: a project,
 // target, forward, secrets, remembered, listener or hello line whose JSON did not change is not sent again; a counts line
 // whenever a call changed it; each new log line once. A project, target or forward that is gone is no longer in the
 // list of its projects or project line: no line says that it went.
@@ -134,6 +137,7 @@ function cellsOf(entry, name, verbose) {
 export function makeState(env, {
   followMs = FOLLOW_MS, sessionMs = SESSION_MS, waitMs = CONTROL_WAIT_MS, now = Date.now,
   max = { lines: MAX_LINES, bytes: MAX_BYTES }, live = ({ pid }) => pidAlive(pid),
+  node = process.execPath, bin = fileURLToPath(new URL('../../bin/ksproxy.js', import.meta.url)),
 } = {}) {
   const told = {
     own: new Set(), secrets: new Map(), remembered: undefined, stopping: false,
@@ -202,6 +206,7 @@ export function makeState(env, {
     }
     if (told.remembered !== undefined) out.push(['remembered', rememberedLine({ items: told.remembered })]);
     out.push(['listener', listenerLine(r.listener)]);
+    out.push(['paths', pathsLine({ node, bin })]);
     return out;
   }
 
