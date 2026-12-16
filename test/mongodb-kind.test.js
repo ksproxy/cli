@@ -598,6 +598,7 @@ test('the session functions: hint, opening line, secrets, open with the checks o
   for (const text of [
     'database `shop`', `Allowed commands: ${ALLOW.join('; ')}`, 'Extended JSON', '`find orders`', 'Writes are off',
     '`$where`', '`$currentOp`', 'at most 100 documents', 'more results exist',
+    'An open cursor is closed, or, when the close fails or another server of the set answers it, left to end on the server by itself',
     '- `$lookup`, `$graphLookup` and `$unionWith` are refused on this target, because they read collections other than the one the rules see. So is `create` with `viewOn` or `pipeline`, which makes a view over another collection.',
     'a top-level key that starts with `$`, and `lsid`, `txnNumber`, `autocommit` and `startTransaction`, are refused',
     'find, aggregate, count, distinct, listCollections, collStats and dbStats stop on the server just before the call\'s time limit, and so does the command inside explain',

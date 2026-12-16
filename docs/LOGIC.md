@@ -12528,11 +12528,11 @@ flowchart TD
 
 ### httpVerdict and statusWhy
 
-`statusWhy` gives the words after the status: `: authentication failed` for 401, `: logged in, but not allowed` for 403 when a credential was sent and `: not allowed` without one, and nothing for another status.
+`statusWhy` gives the words after the status: `: authentication failed` for 401, `: not allowed` for 403, with or without a credential, as the role of the user, a proxy or an access policy may refuse it, and nothing for another status.
 
 ```mermaid
 flowchart TD
-    V1["httpVerdict of the result of send, the request, describe, hidden, the signal and whether a credential was sent"] --> V2{"timedOut?"}
+    V1["httpVerdict of the result of send, the request, describe, hidden and the signal"] --> V2{"timedOut?"}
     V2 -->|"yes"| V3["FAIL: stopped or timed out"]
     V2 -->|"no"| V4{"exit code not 0?"}
     V4 -->|"yes"| V5{"a status line in the output?"}
@@ -12541,9 +12541,7 @@ flowchart TD
     V12 -->|"no"| V6["FAIL: could not connect"]
     V5 -->|"yes"| V7{"the status? The body is never shown"}
     V7 -->|"401"| V14["FAIL: HTTP 401 from the request: authentication failed"]
-    V7 -->|"403"| V15{"a credential was sent?"}
-    V15 -->|"yes"| V16["FAIL: HTTP 403 from the request: logged in, but not allowed"]
-    V15 -->|"no"| V17["FAIL: HTTP 403 from the request: not allowed"]
+    V7 -->|"403"| V17["FAIL: HTTP 403 from the request: not allowed"]
     V7 -->|"another"| V18["FAIL: HTTP status from the request"]
     V4 -->|"no"| V8["describe of the JSON body after the head, null when it does not parse or throws"]
     V8 --> V9{"a detail?"}
@@ -12870,8 +12868,8 @@ The `elasticsearch` kind: key `elasticsearch`, flag `es`, label `es`, tool `elas
 
 | Refusal | The words it tests |
 | --- | --- |
-| a segment of `BANNED`, with the OpenSearch prefix `_opendistro` and its plugins that change the cluster, run code, send data out or start jobs | that segment |
-| a segment of `PAIRS` with its later segment: `_nodes` with `shutdown` or `reload_secure_settings`, `_search` with `pipeline`, `_plugins` with `geospatial` | both segments |
+| a segment of `BANNED`, with `_data_frame`, the older prefix of `_transform` in Elasticsearch 7, `_rank_eval`, which runs search templates held as text, the OpenSearch prefix `_opendistro` and its plugins that change the cluster, run code, send data out or start jobs | that segment |
+| a segment of `PAIRS` with its later segment: `_nodes` with `shutdown` or `reload_secure_settings`, `_search` with `pipeline` or `template`, `_msearch` with `template`, `_plugins` with `geospatial` | both segments |
 | a segment of `WRITE_PAIRS` with its later segment, a method other than GET: `_cluster` with `settings`, `reroute`, `decommission` or `routing`, `_query` with `settings` | the method and both segments |
 | a query name `source` or `source_content_type` | the exact query name, by `+query:` |
 | DELETE with `_all` first | the method and the first segment |
@@ -12890,9 +12888,9 @@ The `elasticsearch` kind: key `elasticsearch`, flag `es`, label `es`, tool `elas
 ```mermaid
 flowchart TD
     S1["segmentRefusals of the method and the plain segments"] --> S2["for each segment i in order"]
-    S2 --> S3{"one of BANNED: the Elasticsearch words, _opendistro<br/>and the OpenSearch plugin words such as _ism, _sm, _ml, _sql?"}
+    S2 --> S3{"one of BANNED: the Elasticsearch words with _data_frame and _rank_eval, _opendistro<br/>and the OpenSearch plugin words such as _ism, _sm, _ml, _sql, _directquery?"}
     S3 -->|"yes"| R1["item: WORD refused, testing segment i"]
-    S3 -->|"no"| S4["for each pair of PAIRS whose first segment is segment i:<br/>_nodes shutdown, _nodes reload_secure_settings, _search pipeline, _plugins geospatial"]
+    S3 -->|"no"| S4["for each pair of PAIRS whose first segment is segment i:<br/>_nodes shutdown, _nodes reload_secure_settings, _search pipeline, _search template,<br/>_msearch template, _plugins geospatial"]
     R1 --> S4
     S4 --> R2["an item for each later segment j that is its second, laterAt, testing segments i and j"]
     R2 --> S5{"a method other than GET?"}
@@ -12920,7 +12918,7 @@ flowchart TD
     F6 -->|"no"| F7
     D3 --> F7{"a body?"}
     F7 -->|"no"| O1["OK: the items"]
-    F7 -->|"yes"| F8["scanBody of the parsed body: an item for each refused key, testing the exact key,<br/>index delete refused for remove_index in any letter case, search pipeline refused for search_pipeline, else script in body refused with the key clipped to 64,<br/>then, when deep, a closed item: body too deep"]
+    F7 -->|"yes"| F8["scanBody of the parsed body: an item for each refused key, testing the exact key,<br/>index delete refused for remove_index in any letter case, search pipeline refused for search_pipeline, wrapper query refused for wrapper,<br/>else script in body refused with the key clipped to 64,<br/>then, when deep, a closed item: body too deep"]
     F8 --> O1
     G1["fixedRefusal of the request, named and the endings"] --> G2["firstRefusal of fixedRefusals with the word elasticsearch"]
 ```
@@ -12936,7 +12934,7 @@ flowchart TD
     B6 -->|"yes"| B7["OK: the keys found so far, deep"]
     B6 -->|"no"| B8{"an array?"}
     B8 -->|"yes"| B9["each item at the next depth joins the work"]
-    B8 -->|"no"| B10{"isRefusedKey of each key: its lower-cased name holds script, or is runtime_mappings, runtime, remove_index or search_pipeline?"}
+    B8 -->|"no"| B10{"isRefusedKey of each key: its lower-cased name holds script, or is runtime_mappings, runtime, remove_index, search_pipeline or wrapper?"}
     B10 -->|"yes"| B11["the key name joins the keys found"]
     B10 -->|"no"| B12["its value at the next depth joins the work"]
     B11 --> B12
@@ -12948,10 +12946,12 @@ flowchart TD
 
 | Short reason | When it is given |
 | --- | --- |
-| `WORD refused` | a segment is one of `BANNED`: `_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, `_opendistro`, `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore`, `_wlm`, the word in place of WORD |
+| `WORD refused` | a segment is one of `BANNED`: `_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, `_data_frame`, `_rank_eval`, `_opendistro`, `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_directquery`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore`, `_wlm`, the word in place of WORD |
 | `node shutdown refused` | `_nodes`, then `shutdown` in a later segment, any method |
 | `secure settings reload refused` | `_nodes`, then `reload_secure_settings` in a later segment, any method |
 | `search pipeline refused` | `_search`, then `pipeline` in a later segment, any method, or a body with a key `search_pipeline`, in any letter case, at any depth |
+| `search template refused` | `_search` or `_msearch`, then `template` in a later segment, any method |
+| `wrapper query refused` | a body with a key `wrapper`, in any letter case, at any depth |
 | `ip2geo refused` | `_plugins`, then `geospatial` in a later segment, any method |
 | `cluster settings change refused` | `_cluster`, then `settings` in a later segment, a method other than GET |
 | `cluster reroute refused` | `_cluster`, then `reroute` in a later segment, a method other than GET |
@@ -14427,7 +14427,7 @@ flowchart TD
     N6 --> N8["refused unless the rule names them with an ending such as find orders +key:$where: the keys and stages anywhere. $out and $merge write, or do not run without writes"]
     N7 --> N8
     N8 --> N13["the protocol keys at the top are refused"]
-    N13 --> N9["results are bounded to 100, getMore too, a cursor is closed, maxTimeMS of the timed commands and of the command inside explain"]
+    N13 --> N9["results are bounded to 100, getMore too, a cursor is closed or left to end on the server by itself,<br/>maxTimeMS of the timed commands and of the command inside explain"]
     N9 --> N14{"joins?"}
     N14 -->|"yes"| N15["the join stages read other collections and are never reviewed"]
     N14 -->|"no"| N16["the join stages are refused on this target, and so is create with viewOn or pipeline"]

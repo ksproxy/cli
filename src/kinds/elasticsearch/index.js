@@ -6,20 +6,28 @@ import { METHOD_OVERRIDES } from '../engines/http.js';
 
 const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license',
   '_xpack',
+  // Elasticsearch 7: the older prefix of _transform, _data_frame/transforms, which 7.x still answers.
+  '_data_frame',
+  // The ranking evaluation runs search templates held as Mustache text, which the scan of the body cannot read.
+  '_rank_eval',
   // OpenSearch: its older prefix _opendistro whole, as _xpack, and the plugins that change the cluster, run code, send data
   // out or start jobs, under _plugins and _opendistro alike: index state and snapshot management (the twins of _ilm and
-  // _slm), ML Commons, SQL and PPL with their data sources and async queries, alerting, notifications, replication, rollup,
-  // transform, security analytics, anomaly detection, flow framework, k-NN, reports, performance analyzer, learning to
-  // rank, search relevance, remote store restore (the twin of a snapshot restore) and workload management.
-  '_opendistro', '_ism', '_sm', '_ml', '_sql', '_ppl', '_async_query', '_datasources', '_alerting', '_notifications', '_replication',
+  // _slm), ML Commons, SQL and PPL with their data sources, async queries and direct queries to a data source, alerting,
+  // notifications, replication, rollup, transform, security analytics, anomaly detection, flow framework, k-NN, reports,
+  // performance analyzer, learning to rank, search relevance, remote store restore (the twin of a snapshot restore) and
+  // workload management.
+  '_opendistro', '_ism', '_sm', '_ml', '_sql', '_ppl', '_async_query', '_datasources', '_directquery', '_alerting', '_notifications', '_replication',
   '_rollup', '_transform', '_security_analytics', '_anomaly_detection', '_flow_framework', '_knn', '_reports', '_performanceanalyzer',
   '_ltr', '_search_relevance', '_remotestore', '_wlm'];
 // A segment with a later segment, refused with any method: [segment, later segment, what, short]. A search pipeline can
-// run a script or a model, as an ingest pipeline does; an IP2Geo data source fetches from an outside address.
+// run a script or a model, as an ingest pipeline does; a search template holds the search as Mustache text, so the scan
+// of the body sees none of its keys; an IP2Geo data source fetches from an outside address.
 const PAIRS = [
   ['_nodes', 'shutdown', 'shutting a node down', 'node shutdown refused'],
   ['_nodes', 'reload_secure_settings', 'reloading secure settings', 'secure settings reload refused'],
   ['_search', 'pipeline', 'search pipelines', 'search pipeline refused'],
+  ['_search', 'template', 'a search template, which holds the search as text that is not checked,', 'search template refused'],
+  ['_msearch', 'template', 'a multi search template, which holds the searches as text that is not checked,', 'search template refused'],
   ['_plugins', 'geospatial', 'IP2Geo data sources', 'ip2geo refused'],
 ];
 // The same with any method but GET, which then also tests the method.
@@ -36,9 +44,10 @@ const SEARCH_ENDS = ['_search', '_count', '_msearch'];
 // settings, and Elasticsearch 7 still routes typed and plural forms such as /logs/_mapping/_doc and /logs/_doc/_mappings.
 const READ_ONLY_SEGMENTS = ['_mapping', '_mappings', '_settings'];
 // A body key is refused when its lower-cased name holds "script", or is one of these: runtime fields run a script,
-// remove_index in an _aliases action deletes an index, and search_pipeline holds an OpenSearch pipeline for this one
-// search, whose processors can call a model, as a stored one under _search/pipeline can.
-const BODY_KEYS = ['runtime_mappings', 'runtime', 'remove_index', 'search_pipeline'];
+// remove_index in an _aliases action deletes an index, search_pipeline holds an OpenSearch pipeline for this one
+// search, whose processors can call a model, as a stored one under _search/pipeline can, and wrapper holds a whole
+// query as base64 text, a script query too, which the scan cannot read.
+const BODY_KEYS = ['runtime_mappings', 'runtime', 'remove_index', 'search_pipeline', 'wrapper'];
 // Query names that Elasticsearch reads as the request body and its type, which would skip the body scan and +body.
 const BODY_PARAMS = ['source', 'source_content_type'];
 const MAX_BODY_DEPTH = 32;
@@ -135,6 +144,7 @@ export function fixedRefusals({
     const lower = key.toLowerCase();
     if (lower === 'remove_index') found.push(fixedItem('a "remove_index" key in the body, which deletes an index,', 'index delete refused', [], { key }));
     else if (lower === 'search_pipeline') found.push(fixedItem(`a "${key}" key in the body, a search pipeline,`, 'search pipeline refused', [], { key }));
+    else if (lower === 'wrapper') found.push(fixedItem(`a "${key}" key in the body, a query written as base64 text that is not checked,`, 'wrapper query refused', [], { key }));
     else found.push(fixedItem(`a "${clip(key, 64)}" key in the body`, 'script in body refused', [], { key }));
   }
   if (scan.deep) found.push(fixedItem(`a body nested more than ${MAX_BODY_DEPTH} levels`, 'body too deep', [], { closed: true }));
@@ -171,13 +181,13 @@ export default httpServiceKind({
   toolBullet: '- `elasticsearch_request { target, method, path, query?, body?, timeout_seconds? }` - send one request to an Elasticsearch target.',
   toolDescription: 'Send one request to an Elasticsearch target the user opened. The user fixed the host and the credential; give the method and the path, and optionally a query and a JSON body. Each request is checked against the target\'s allowlist and logged.',
   refusedNote: `Refused: any path with a ${and(code(BANNED))} segment, ${pairsText(PAIRS)}; with any method but GET: ${pairsText(WRITE_PAIRS)}; `
-    + 'DELETE on an index, on `_all` or on a path with a `_data_stream` segment, any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it, a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index` or `search_pipeline`, and the query names `source` and `source_content_type`, which carry a request body.',
+    + 'DELETE on an index, on `_all` or on a path with a `_data_stream` segment, any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it, a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index`, `search_pipeline` or `wrapper`, and the query names `source` and `source_content_type`, which carry a request body.',
   endings: {
     key: isRefusedKey,
-    keysText: 'a rule may name a key of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings or search_pipeline',
+    keysText: 'a rule may name a key of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings, search_pipeline or wrapper',
     queryNames: [...BODY_PARAMS, ...METHOD_OVERRIDES],
     formText: ', +key:NAME to name a key of the body and +query:NAME to name a query name',
   },
-  endingsNote: '`+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings` or `search_pipeline`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.',
+  endingsNote: '`+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings`, `search_pipeline` or `wrapper`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.',
   fixedRefusal,
 });

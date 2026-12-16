@@ -232,7 +232,6 @@ export function httpServiceKind(spec) {
         describe: spec.doctorDescribe,
         hidden: hiddenOf(secrets, encodedForms(engineAuth(target.auth), secrets)),
         signal,
-        credential: target.auth !== null,
       });
     },
     checkInput: httpKind.checkInput,
