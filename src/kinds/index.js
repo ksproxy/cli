@@ -35,12 +35,14 @@ export const secretFilesOf = (inventory) => KINDS.flatMap(
   (kind) => (kind.secretFiles === undefined ? [] : kind.secretFiles(inventory[kind.key])),
 );
 
-// What a target allows, for its UP line: the count of its kind (count(target, opened), such as the tools of an MCP
-// server), else the count of its rules (countRules). A count of the kind that throws, or gives no text, falls back.
-export function countOf(kind, target, opened) {
+// What a target allows, for its UP line: the count of its kind (count(target, opened, { entries }), such as the tools of
+// an MCP server; entries are the opened entries of its kind in the session, this one with them, or undefined when the
+// caller has none), else the count of its rules (countRules). A count of the kind that throws, or gives no text, falls
+// back.
+export function countOf(kind, target, opened, entries) {
   if (typeof kind.count === 'function') {
     try {
-      const own = kind.count(target, opened);
+      const own = kind.count(target, opened, { entries });
       if (typeof own === 'string' && own !== '') return own;
     } catch {
       // the rules then

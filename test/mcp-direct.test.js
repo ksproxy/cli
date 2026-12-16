@@ -252,7 +252,9 @@ function openedEntry(name, sizes, { keep = sizes.length, said = [] } = {}) {
   }));
   return {
     target: { name, timeoutSeconds: 30 },
-    live: { exported, toolNames: exported.slice(0, keep).map((item) => item.tool), say: (text) => said.push([name, text]) },
+    live: {
+      exported, listedCount: sizes.length, toolNames: exported.slice(0, keep).map((item) => item.tool), say: (text) => said.push([name, text]),
+    },
   };
 }
 const fileNames = (text) => JSON.parse(text).tools.map((t) => `${t.target}:${t.tool}`);
@@ -368,6 +370,32 @@ test('sessionFiles of mcp: an entry cut by the write of another target keeps tha
   assert.deepEqual(c.live.toolNames, JSON.parse(files[0].text).tools.filter((t) => t.target === 'c').map((t) => t.tool));
   const used = JSON.parse(files[0].text).tools.reduce((sum, t) => sum + Buffer.byteLength(JSON.stringify(t.definition)), 0);
   assert.ok(used <= SESSION_BUDGET, 'the file within its budget');
+});
+
+test('count of mcp: the tools that the agent gets after the cut at 1 MiB, by the entries of the session; the same as the file', () => {
+  const mcp = kindByKey('mcp');
+  const big = 400 * 1024;
+  const a = openedEntry('a', [big]);
+  const b = openedEntry('b', [big, big, 100]);
+  // Alone, or without the entries, every exported tool.
+  assert.equal(mcp.count(b.target, b), '3 of 3 tools');
+  assert.equal(mcp.count(b.target, b, { entries: [b] }), '3 of 3 tools');
+  assert.equal(mcp.count(a.target, a, { entries: [a] }), '1 of 1 tool');
+  // After a, b gets what a leaves: its first tool; once the budget is reached no later tool comes, the small one too.
+  assert.equal(mcp.count(b.target, b, { entries: [a, b] }), '1 of 3 tools');
+  // A target after b does not change what b gets.
+  const c = openedEntry('c', [big]);
+  assert.equal(mcp.count(b.target, b, { entries: [a, b, c] }), '1 of 3 tools');
+  assert.equal(mcp.count(c.target, c, { entries: [a, b, c] }), '0 of 1 tool');
+  // count cuts nothing and says nothing; the write that follows gives each the tools that count gave.
+  assert.deepEqual(b.live.toolNames, ['t0', 't1', 't2']);
+  const tools = JSON.parse(mcp.sessionFiles([a, b, c], {})[0].text).tools;
+  assert.deepEqual(['a', 'b', 'c'].map((name) => tools.filter((t) => t.target === name).length), [1, 1, 0]);
+  // A reconnect of a: the written b and c keep what they have, counted first, and the new entry gets what they leave.
+  const a2 = openedEntry('a', [big, big, big]);
+  assert.equal(mcp.count(a2.target, a2, { entries: [a2, b, c] }), '1 of 3 tools');
+  const again = JSON.parse(mcp.sessionFiles([a2, b, c], {})[0].text).tools;
+  assert.equal(again.filter((t) => t.target === 'a').length, 1);
 });
 
 test('a name that a fixed tool has, or that comes twice, is neither listed nor routed', async () => {

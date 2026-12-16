@@ -33,7 +33,9 @@ test('countOf: a local target counts its programs after its rules', () => {
 test('countOf: an MCP target counts the tools it exports of the tools its server listed', () => {
   const mcp = kindByKey('mcp');
   const opened = (exported, listed) => ({
-    kind: 'mcp', target: { name: 'jira' }, live: { exported: Array.from({ length: exported }, (_, i) => ({ tool: `t${i}` })), listedCount: listed },
+    kind: 'mcp', target: { name: 'jira' }, live: {
+      exported: Array.from({ length: exported }, (_, i) => ({ tool: `t${i}`, definition: { name: `t${i}` } })), listedCount: listed,
+    },
   });
   const t = { name: 'jira', allow: ['a'] };
   assert.equal(countOf(mcp, t, opened(10, 63)), '10 of 63 tools');

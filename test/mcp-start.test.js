@@ -534,6 +534,33 @@ test('block through start and check: a blocked call is refused and never sent, a
   assert.equal(await run.done, 0);
 });
 
+test('the count of an MCP row is the number of tools that the agent gets, after the cut at 1 MiB of the session', async () => {
+  // Ten tools of about 60 KB each a server: the first target fits whole, the second gets what is left of 1 MiB.
+  const heavy = Array.from({ length: 10 }, (_, i) => ({
+    name: `heavy_${i}`,
+    description: `Heavy ${i}`,
+    inputSchema: { type: 'object', properties: { key: { type: 'string', examples: ['x'.repeat(60000)] } } },
+  }));
+  const allow = heavy.map((tool) => tool.name);
+  const world = await mcpWorld([mcpTarget('ha', standIn({ tools: heavy }), { allow }), mcpTarget('hb', standIn({ tools: heavy }), { allow })]);
+  const run = start(world);
+  await ready(run);
+  const { tools } = JSON.parse(sessionFile(world, 'mcp-tools.json'));
+  const given = (name) => tools.filter((t) => t.target === name).length;
+  assert.equal(given('ha'), 10);
+  assert.ok(given('hb') > 0 && given('hb') < 10, String(given('hb')));
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('mcp', 'UP', 'ha', 'ha server +10 of 10 tools'));
+  assert.match(err, rowRe('mcp', 'UP', 'hb', `hb server +${given('hb')} of 10 tools`));
+  // The audit log keeps the same count.
+  const up = fs.readFileSync(world.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    .filter((e) => e.event === 'target_up').map((e) => [e.target, e.count]);
+  assert.deepEqual(up, [['ha', '10 of 10 tools'], ['hb', `${given('hb')} of 10 tools`]]);
+  assert.match(err, new RegExp(`${10 - given('hb')} more tools are not exported: the tools of a session take at most 1 MiB`));
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
 test('while the table runs, a stderr line of a server is cut at the width of the terminal; its reason is never cut', async () => {
   const server = standIn();
   const failing = standIn({ stderrText: `bad ${'x'.repeat(200)}\n`, exitAt: 1 });
