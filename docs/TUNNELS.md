@@ -338,7 +338,7 @@ A port forward with a `localPort` is a port for you, the owner. While `ksproxy s
 
 `ksproxy start --portforward billing-ui` then opens only this port, on `127.0.0.1:18080`.
 
-- **`--portforward a,b` names it,** as the kind flags name targets: alone, only those ports open, with no picker and no target; with kind flags, such as `ksproxy start --kube k8s-dev --portforward billing-ui`, both open. It is also chosen with `--all`, in the picker (a group `portforward` of its own, with the question "Which ports for yourself?"), or by the picks of `start` for several projects. A name that is not in the section stops `start` before anything opens: `unknown portforward target "NAME"; known portforward targets: ...`, and so does a port forward without `localPort`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. `ksproxy doctor` opens no port for yourself, so it refuses the flag.
+- **`--portforward a,b` names it,** as the kind flags name targets: alone, only those ports open, with no picker and no target; with kind flags, such as `ksproxy start --kube k8s-dev --portforward billing-ui`, both open. It is also chosen with `--all`, in the picker (a group `portforward` of its own, with the question "Which ports for yourself?"), or by the picks of `start` for several projects. A name that is not in the section stops `start` before anything opens: `unknown portforward target "NAME"; known portforward targets: ...`, and so does a port forward without `localPort`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. `ksproxy doctor` opens no port for yourself, so it refuses the flag. To open these ports without a `start`, run [`ksproxy portforward`](#ksproxy-portforward-your-ports-without-a-start).
 - **Other projects.** The `localPort` of each port forward, and the `tunnel.localPort` of each new cluster, count as used ports for every other project, from its file and, while it runs, from its `session.json` (`forwardPorts`). A port that another project names is `SKIPPED port PORT is also used by project NAME; give each project its own port`.
 - **It has no gate.** There is no rule and no review, and no word of what is sent is logged. It takes at most 16 connections at once, and at most 2 when the route has ssh jumps. A further connection is closed at once. An open connection that is silent is never cut, and one whose client ended its side keeps its place until the service closes too.
 - **It is no target.** No tool, no AGENT.md and no `list_targets` names it. A target that uses the same port forward does not use this port: it has its own gated port, or none.
@@ -359,6 +359,32 @@ A port forward with a `localPort` is a port for you, the owner. While `ksproxy s
 - **The audit log** has one `forward_connection` entry for each connection, with the time, the kind `fwd`, the name of the port forward, `ms`, `bytesIn` and `bytesOut`, and never the content. `session.json` lists the ports as `forwards`, with `name`, `description` and `state`, so that `ksproxy reconnect` can find them, and their ports as `forwardPorts`, so that another project does not take one meanwhile. The state there changes each time the line on the screen does.
 
 This is no protection. An agent with a shell on this machine can find an open port and use it, with no rule in the way. Do not give a `localPort` to a service that has no login of its own, such as Redis without a password or a database with `trust`, while an agent runs on this machine. A web page in your browser can also send requests to `127.0.0.1:PORT`, so a service whose login is a browser cookie, or that does not check the `Host` header, should not get a `localPort` either.
+
+### ksproxy portforward: your ports without a start
+
+`ksproxy portforward` opens your ports for yourself and nothing else. It opens no target and gives an agent nothing.
+
+```text
+ksproxy portforward billing orders          these two ports
+ksproxy portforward --all                   every port with a localPort
+ksproxy portforward                         the picker asks
+ksproxy portforward --project ops --all     every port of the project ops
+ksproxy portforward --all-projects --all    every port of every project
+```
+
+- **Which ports.** Names open those port forwards. `--all` opens every one with a `localPort`. With neither, the picker asks `Which ports for yourself?`, as `start` does. A name that is not in the section, or one without `localPort`, stops the command before anything opens, with the texts of `start --portforward`.
+- **Projects.** It takes `--project NAME`, a list such as `--project shop,ops`, and `--all-projects`. Names belong to one project: with several projects, give `--all`, or pick in the picker of each project. With `--all-projects`, a project without a port for yourself is left out: `[ops] nothing to open: left out`.
+- **No other option.** The kind flags and the other options of `start` are refused, never ignored: `--kube is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`.
+- **A terminal.** Its input must be a terminal, also with names or `--all`: `ksproxy portforward needs a terminal: run it in one`. This only keeps a program from running it by mistake. It is no protection: a program can make a terminal.
+- **What it shows.** The rows of the ports in `start`: the kind `fwd`, the state, the name, the description and the address you connect to. Never `to`, the host or the route. Then `Leave this running. Ctrl-C closes every port.`
+- **The end.** Ctrl-C, `SIGTERM` and `SIGHUP` close every port, and it ends with exit code 0. When no port could open, it says `nothing could be opened` and ends with 1.
+- **Nothing for an agent.** It writes no `session.json` and no AGENT.md, and opens no socket of `start`. No tool and no `list_targets` names its ports. A running `start` does not change.
+- **Beside a start.** It runs beside a `start` of the same project, and two of it can run at once. Each has its own temporary state folder. A port that is open already, for example in the running `start`, is `SKIPPED port PORT could not be opened: EADDRINUSE`. A port of another project is `SKIPPED port PORT is also used by project NAME; give each project its own port`. A cluster whose `tunnel.localPort` is in use already is `SKIPPED the forwards of NAME: port PORT of its tunnel is already in use`, so its ports do not open in a second run at the same time. What a killed run left is cleaned up by the next `ksproxy portforward`, `start` or `doctor`.
+- **The routes** open as in `start`. Each cluster opens for the port forwards only, also one that is a kubernetes target, with its version check and its ssh tunnel. The warning of a moved service comes when any kubernetes target on the same kubeconfig file lets an agent do more than read, as any `start` of the project may pick it.
+- **When a route drops.** It comes back by itself where `start` does that, and the row says `UP its route answers again`. Otherwise the port stays `DOWN its route does not answer: if it stays down, end with Ctrl-C and run ksproxy portforward again`. There is no `ksproxy reconnect` for it.
+- **The access log** of each project gets `portforward_open` when a port opens and `portforward_close` when it closes, with the name of the port and the pid of the run. `ksproxy log` shows them as `fwd NAME OPEN ksproxy portforward, pid N` and `CLOSED`. There is no entry for each connection. Each entry is one append of one line, so two runs, or a run and a `start`, write to one log safely.
+
+What is said above about a port for yourself holds here too: it is open to every program on this machine.
 
 ### Through ssh
 

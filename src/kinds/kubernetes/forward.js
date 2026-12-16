@@ -8,6 +8,7 @@ import {
 } from '../../paths.js';
 import { processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
+import { portListening } from './cluster.js';
 import { REASONS, apiGet } from '../engines/pod-stream.js';
 
 // The second kubectl proxy of a cluster: the one of its port forwards. It listens on a socket file in the private
@@ -221,6 +222,9 @@ export async function openForwardProxy(cluster, places, {
     // Said without its path, which a port forward never shows.
     if (!fs.existsSync(cluster.kubeconfig)) throw new Error('its kubeconfig file is not found');
     if (ownTunnel && cluster.tunnel) {
+      // A port of the tunnel that something holds already, such as the same cluster in a start or in another ksproxy
+      // portforward: said as it is, before ssh runs, whose own words would name the address.
+      if (await portListening(cluster.tunnel.localPort)) throw new Error(`port ${cluster.tunnel.localPort} of its tunnel is already in use`);
       const tunnelSocket = socketPath('tun', cluster.name, env);
       const opened = await openMaster({
         socket: tunnelSocket,

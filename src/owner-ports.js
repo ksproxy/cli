@@ -161,7 +161,8 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 // listenOwner (a test gives another), now the clock of OWNER_FAILED_MS. changed() is called each time the state of a
 // port changes, right after its line, so that start writes session.json then. opening and signal, the stop signal of the
 // run, are those of noticeOf (src/opening-line.js), for the OPENING line on the screen. taken(port, again) gives why the
-// port may not open, as another project names it, or null; again is true at a reconnect. gone(name, route) is the DOWN
+// port may not open, as another project names it, or null, or a promise of one of them (ksproxy portforward also asks
+// whether something answers on the port, before the route opens); again is true at a reconnect. gone(name, route) is the DOWN
 // text of a port whose route does not answer: by default that of its cluster (masters.goneText), else routeGone.
 // moved(route) is the WARN after UP of a port whose route goes through a cluster on which an agent may move the service
 // (movedWarning of src/kinds/kubernetes/routes.js), or null, the default.
@@ -264,7 +265,7 @@ export function ownerPorts(forwards, {
         name, description, route, localPort,
       } = one.forward;
       line('target_opening', name, description === '' ? undefined : description);
-      const blocked = taken(localPort);
+      const blocked = await taken(localPort);
       if (blocked !== null) {
         said(one, blocked);
         continue;
@@ -313,7 +314,7 @@ export function ownerPorts(forwards, {
     changed();
     if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
     const { route, localPort } = one.forward;
-    const blocked = taken(localPort, true);
+    const blocked = await taken(localPort, true);
     if (blocked !== null) return said(one, blocked);
     const first = await masters.openAgain(route.host, route, signal);
     return said(one, await openOne(one, first, () => signal.aborted));
