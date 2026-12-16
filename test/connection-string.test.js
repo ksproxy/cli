@@ -120,6 +120,9 @@ const READ = [
   ['redis://[2001:DB8::1]', RD, {
     scheme: 'redis', host: '2001:DB8::1', ipv6: true, user: '', password: '', database: '',
   }],
+  // A port with leading zeros is its number; a host with a dot at its end is kept, as a written host is.
+  ['postgres://shop:Zq7-made-up@db.example.test:05432/shop', PG, { port: 5432 }],
+  ['postgres://shop:Zq7-made-up@db.example.test./shop', PG, { host: 'db.example.test.' }],
 ];
 
 test('readConnectionString reads each form of section 6', () => {
@@ -171,6 +174,7 @@ const REFUSED = [
   ['postgresql+psycopg2+asyncpg://shop:Zq7-made-up@db.example.test/shop', PG, PG_SCHEME],
   ['jdbc:postgresql+psycopg2://shop:Zq7-made-up@db.example.test/shop', PG, PG_SCHEME],
   ['jdbc:jdbc:postgresql://db.example.test/shop', PG, PG_SCHEME],
+  ['jdbc:postgresql:shop', PG, PG_SCHEME],
   ['mysql+srv://shop:Zq7-made-up@db.example.test/shop', MY, MY_SCHEME],
   ['postgres://shop:Zq7-made-up@db.example.test/shop', MY, MY_SCHEME],
   ['redis+sentinel://Zq7-made-up@cache.example.test/0', RD, RD_SCHEME],
@@ -217,6 +221,9 @@ const REFUSED = [
   ['postgres://shop:Zq7-made-up@db.example.test/shop?=require', PG, CANNOT_READ],
   ['postgres://shop:Zq7-made-up@db.example.test/shop?1ssl=require', PG, CANNOT_READ],
   ['postgres://shop:Zq7-made-up@db.example.test/shop?ssl%6dode=require', PG, CANNOT_READ],
+  ['postgres://shop:Zq7-made-up@db.example.test/shop?h%6Fst=other.example.test', PG, CANNOT_READ],
+  ['postgres://shop:Zq7-made-up@db.example.test:+1/shop', PG, CANNOT_READ],
+  ['postgres://shop:Zq7-made-up@db.example.test:0x10/shop', PG, CANNOT_READ],
   ['jdbc:postgresql://db.example.test/shop?user=shop&pass%77ord=Zq7-made-up', PG, CANNOT_READ],
   ['jdbc:postgresql://db.example.test/shop?user=shop&amp;sslmode=disable', PG, CANNOT_READ],
   ['jdbc:postgresql://db.example.test/shop?user=shop&password=Zq7+made-up', PG, CANNOT_READ],
@@ -248,6 +255,15 @@ const REFUSED = [
   ['postgres://shop:Zq7-made-up@db.example.test/shop?options=-csearch_path%3Dx', PG, option('options')],
   ['mysql://shop:Zq7-made-up@db.example.test/shop?socket=/tmp/x.sock', MY, option('socket')],
   ['mysql://shop:Zq7-made-up@db.example.test/shop?unix_socket=/tmp/x.sock', MY, option('unixSocket')],
+  ['postgres://shop:Zq7-made-up@db.example.test/shop?PGHOST=other.example.test', PG, option('pghost')],
+  ['postgres://shop:Zq7-made-up@db.example.test/shop?pgport=5433', PG, option('pgport')],
+  ['postgres://shop:Zq7-made-up@db.example.test/shop?pgdbname=other', PG, option('pgdbname')],
+  ['postgres://shop:Zq7-made-up@db.example.test/shop?servicefile=/tmp/x', PG, option('servicefile')],
+  ['mysql://shop:Zq7-made-up@db.example.test/shop?localSocket=/tmp/x', MY, option('localSocket')],
+  ['mysql://shop:Zq7-made-up@db.example.test/shop?pipe=x', MY, option('pipe')],
+  ['jdbc:mariadb://db.example.test/shop?namedPipe=x', MY, option('namedPipe')],
+  ['jdbc:mysql://db.example.test/shop?protocol=pipe', MY, option('protocol')],
+  ['postgres://shop:Zq7-made-up@db.example.test/shop?sslhostname=other.example.test', PG, option('sslhostname')],
   ['jdbc:postgresql://db.example.test/shop?User=shop', PG, option('user')],
   ['jdbc:postgresql://db.example.test/shop?user=shop&PASSWORD=Zq7-made-up', PG, option('password')],
   // A login in two places.
@@ -285,6 +301,7 @@ test('readConnectionString refuses each string of section 2 with its text', () =
 const OWN_WORDS = new Set([
   ...POSTGRES_STRINGS.schemes, ...MYSQL_STRINGS.schemes, ...REDIS_STRINGS.schemes, 'jdbc', 'host', 'hostaddr', 'port', 'user', 'username',
   'password', 'dbname', 'database', 'databasename', 'service', 'passfile', 'options', 'socket', 'unix_socket',
+  'pghost', 'pgport', 'pgdbname', 'servicefile', 'localsocket', 'pipe', 'namedpipe', 'protocol', 'sslhostname',
 ]);
 
 test('no text of a refusal holds a piece of the string', () => {
@@ -490,6 +507,46 @@ test('hiddenParts: Neon, jdbc options, option names spelled with escapes, and ot
   assertHides(hiddenParts('shop:Zq7-made-up@tcp(db.example.test:3306)/shop'), ['Zq7-made-up']);
   assertHides(hiddenParts('postgres://db.example.test/shop?api_token=Zq7-tok&client_secret=Zq7-sec'), ['Zq7-tok', 'Zq7-sec']);
   assert.ok(!hiddenParts('postgres://shop@db.example.test/shop?application_name=Zq7-name').includes('Zq7-name'));
+});
+
+test('hiddenParts: an encoded ";" is split after decoding, in the login and in a password option', () => {
+  assertHides(hiddenParts('postgres://shop:endpoint%3Dep-cool-1%3BZq7-made-up@ep.example.test/shop'), ['Zq7-made-up', 'endpoint=ep-cool-1;Zq7-made-up']);
+  assertHides(hiddenParts('jdbc:postgresql://db.example.test/shop?user=shop&password=ab%3Bcdef'), ['ab%3Bcdef', 'ab;cdef', 'cdef']);
+});
+
+test('hiddenParts: a guess of less than 3 characters is left out, the password that is read never is', () => {
+  const parts = hiddenParts('postgres://shop:Zq7-made-up@db.example.test/shop?pgbouncer_token_mode=1&api_token=ab');
+  assert.ok(!parts.includes('1'));
+  assert.ok(!parts.includes('ab'));
+  assert.ok(hiddenParts('jdbc:postgresql://db.example.test/shop?user=shop&password=ab').includes('ab'));
+  assert.ok(hiddenParts('jdbc:postgresql://db.example.test/shop?user=shop&password=a%3Bb').includes('a;b'));
+});
+
+test('hiddenParts: a password option broken by a raw "&" is hidden up to the next option', () => {
+  assertHides(hiddenParts('jdbc:postgresql://db.example.test/shop?user=shop&password=Zq7&rest-pw'), ['Zq7&rest-pw']);
+  assertHides(hiddenParts('jdbc:postgresql://db.example.test/shop?password=Zq7&rest-pw&user=shop'), ['Zq7&rest-pw']);
+  assert.ok(!hiddenParts('jdbc:postgresql://db.example.test/shop?password=Zq7-made-up&user=shop').includes('Zq7-made-up&user=shop'));
+});
+
+test('hiddenParts stays fast and short for a long string', () => {
+  const huge = `postgres://${'@:'.repeat(32760)}`;
+  let start = performance.now();
+  assert.deepEqual(hiddenParts(huge), [huge]);
+  assert.ok(performance.now() - start < 200);
+  const most = `postgres://${'@:'.repeat((MAX_STRING_BYTES - 11) / 2 - 1)}@x`;
+  assert.ok(Buffer.byteLength(most) <= MAX_STRING_BYTES);
+  start = performance.now();
+  const parts = hiddenParts(most);
+  assert.ok(performance.now() - start < 200);
+  assert.ok(parts.length < 20, String(parts.length));
+  const options = `postgres://db.example.test/shop?${'password=Zq7-made-up?'.repeat(380)}`;
+  assert.ok(Buffer.byteLength(options) <= MAX_STRING_BYTES);
+  start = performance.now();
+  assert.ok(hiddenParts(options).length < 200);
+  assert.ok(performance.now() - start < 200);
+  // Over the limit: the text and its printed forms only.
+  const quoted = `postgres://shop:Zq7"@db.example.test/${'a'.repeat(MAX_STRING_BYTES)}`;
+  assert.deepEqual(hiddenParts(quoted), [quoted, quoted.replace('"', '\\"')]);
 });
 
 test('hiddenParts hides the likely pieces of a broken string, and never throws', () => {

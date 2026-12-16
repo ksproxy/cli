@@ -60,7 +60,8 @@ export const optionKey = (name) => name.toLowerCase().replace(/[-_]/g, '');
 // Options that would change the server, the login or the database, by their key; the value is the name as printed.
 const SERVER_OPTIONS = new Map([
   'host', 'hostaddr', 'port', 'user', 'username', 'password', 'dbname', 'database', 'databaseName', 'db', 'service',
-  'passfile', 'options', 'socket', 'unixSocket',
+  'passfile', 'options', 'socket', 'unixSocket', 'pghost', 'pgport', 'pgdbname', 'servicefile', 'localSocket', 'pipe',
+  'namedPipe', 'protocol', 'sslhostname',
 ].map((name) => [optionKey(name), name]));
 // The options that a note on unused options may name, by their key. Any other name is only counted: in a broken string
 // it could be a piece of the password.
@@ -334,45 +335,70 @@ function looseDecoded(text) {
 }
 
 const SECRET_NAME = /pass|pwd|secret|token/;
-// The least length of a piece that hiddenParts adds for a broken string, beside the password of the cut itself.
+// The least length of a guess, and of a piece of one, that hiddenParts adds beside the passwords the string gives.
 const LEAST_PIECE = 3;
+// The most values that optionSecrets takes, so that a long string full of options stays cheap.
+const MOST_OPTION_GUESSES = 16;
+const PIECE_END = /[?&;#,\s]/;
+const NEXT_OPTION = /&[A-Za-z][A-Za-z0-9_.-]*=/;
+const OPTION_NAMES = /(?:^|[?&;#,\s])([^?&;#,\s=]+)=/g;
 
-// The texts after the first ":" up to each raw "@", after the scheme: the password, also when a raw "@", "/", "?" or
-// "#" broke the string. Only those of LEAST_PIECE characters or more.
+// The text after the first ":" up to the first raw "@" after it, and up to the last raw "@", after the scheme: the
+// password, also when a raw "@", "/", "?" or "#" broke the string. Two at most, whatever the number of "@".
 function loginGuesses(text) {
   const start = text.indexOf('://');
   const rest = start === -1 ? text : text.slice(start + 3);
   const colon = rest.indexOf(':');
-  const guesses = [];
-  for (let at = rest.indexOf('@'); at !== -1; at = rest.indexOf('@', at + 1)) {
-    if (colon !== -1 && colon < at) guesses.push(rest.slice(colon + 1, at));
-  }
-  return guesses.filter((guess) => guess.length >= LEAST_PIECE);
+  const first = colon === -1 ? -1 : rest.indexOf('@', colon);
+  if (first === -1) return [];
+  return [rest.slice(colon + 1, first), rest.slice(colon + 1, rest.lastIndexOf('@'))];
 }
 
-// The values of every name=value piece whose name, decoded as far as it can be and compared as optionKey compares,
-// holds pass, pwd, secret or token: password, PassWord, pass%77ord, sslpassword, Pwd of .NET. The pieces are cut at
-// ? & ; # , and spaces, anywhere in the text.
+// The values of the name=value pieces whose name, decoded as far as it can be and compared as optionKey compares,
+// holds pass, pwd, secret or token: password, PassWord, pass%77ord, sslpassword, Pwd of .NET. A name stands at the start
+// or after ? & ; # , or a space. Each gives two values: up to the next of these signs, and up to the next &name= or the
+// end, for a password with a raw "&". At most MOST_OPTION_GUESSES values.
 function optionSecrets(text) {
-  return text.split(/[?&;#,\s]/).flatMap((piece) => {
-    const equal = piece.indexOf('=');
-    if (equal === -1 || !SECRET_NAME.test(optionKey(looseDecoded(piece.slice(0, equal))))) return [];
-    return [piece.slice(equal + 1)];
-  });
+  const found = [];
+  for (const match of text.matchAll(OPTION_NAMES)) {
+    if (found.length >= MOST_OPTION_GUESSES) break;
+    if (SECRET_NAME.test(optionKey(looseDecoded(match[1])))) {
+      const rest = text.slice(match.index + match[0].length);
+      const end = rest.search(PIECE_END);
+      const next = rest.search(NEXT_OPTION);
+      found.push(end === -1 ? rest : rest.slice(0, end), next === -1 ? rest : rest.slice(0, next));
+    }
+  }
+  return found;
 }
+
+// The values of the password options of a jdbc: query as the reader reads them, written as they are.
+function jdbcPasswords(query) {
+  return query === null ? [] : query.split('&').filter((piece) => piece.startsWith('password=')).map((piece) => piece.slice('password='.length));
+}
+
+const both = (value) => [value, looseDecoded(value)];
+// The part after the first ";" (Neon's endpoint=...;password), and the pieces between raw "@", "/", "?" and "#".
+const afterSemicolon = (value) => (value.includes(';') ? [value.slice(value.indexOf(';') + 1)] : []);
+const brokenPieces = (value) => (/[@/?#]/.test(value) ? value.split(/[@/?#]/) : []);
 
 // Every text that must be hidden for a connection string. Never throws, also for a broken string or a value that is
-// not a string ([] then). It gives the password of the cut and every guess at a password (loginGuesses, optionSecrets);
-// for one with a ";" (Neon's endpoint=...;password) also the part after it; for one with a raw "@", "/", "?" or "#" also
-// its pieces between them of LEAST_PIECE characters or more; each as written and decoded; then the whole string; and
-// printedForms of each of these (by default jsonForms; mysql gives batchForms, redis escapeText).
+// not a string ([] then). A text of more than MAX_STRING_BYTES, which the reader refuses, gives only itself and its
+// printed forms. Else: the passwords the string gives (that of the cut, and in a jdbc: string the password options),
+// as written and decoded, at any length; the guesses (loginGuesses, optionSecrets), as written and decoded; the part
+// after a ";" of each of these, decoded or not; the pieces of each raw one between raw "@", "/", "?" and "#"; guesses
+// and parts only of LEAST_PIECE characters or more; then the whole string; then printedForms of each (by default
+// jsonForms; mysql gives batchForms, redis escapeText).
 export function hiddenParts(text, printedForms = (value) => jsonForms([value])) {
   if (typeof text !== 'string' || text === '') return [];
-  const own = cut(text)?.password ?? null;
-  const guesses = [...(own === null ? [] : [own]), ...loginGuesses(text), ...optionSecrets(text)]
-    .flatMap((guess) => (guess.includes(';') ? [guess, guess.slice(guess.indexOf(';') + 1)] : [guess]));
-  const pieces = guesses.flatMap((guess) => (/[@/?#]/.test(guess) ? guess.split(/[@/?#]/).filter((piece) => piece.length >= LEAST_PIECE) : []));
-  const values = [...guesses, ...pieces].flatMap((value) => [value, looseDecoded(value)]);
-  const all = [...new Set([...values, text])].filter((value) => value !== '');
+  if (Buffer.byteLength(text) > MAX_STRING_BYTES) return [...new Set([text, ...printedForms(text)])];
+  const pieces = cut(text);
+  const sure = [pieces?.password, ...(pieces?.jdbc ? jdbcPasswords(pieces.query) : [])].filter((value) => typeof value === 'string');
+  const guesses = [...loginGuesses(text), ...optionSecrets(text)];
+  const sureValues = sure.flatMap(both);
+  const guessValues = guesses.flatMap(both);
+  const derived = [...[...sureValues, ...guessValues].flatMap(afterSemicolon), ...[...sure, ...guesses].flatMap(brokenPieces)];
+  const long = [...guessValues, ...derived].filter((value) => value.length >= LEAST_PIECE);
+  const all = [...new Set([...sureValues, ...long, text])].filter((value) => value !== '');
   return [...new Set([...all, ...all.flatMap((value) => printedForms(value))])];
 }
