@@ -14,21 +14,23 @@ MySQL and MariaDB.
 
 ```json
 {
-  "mysql": [
-    {
-      "name": "crm-db",
-      "host": "crm-db.internal.example",
-      "port": 3306,
-      "database": "crm",
-      "user": "agent_ro",
-      "passwordEnv": "CRM_DB_PASSWORD",
-      "client": "mysql",
-      "readOnly": true,
-      "caFile": "~/certs/db-ca.pem",
-      "description": "crm database, read only",
-      "allow": ["show tables", "describe customers", "select \\* from customers where id = *"]
-    }
-  ]
+  "targets": {
+    "mysql": [
+      {
+        "name": "crm-db",
+        "host": "crm-db.internal.example",
+        "port": 3306,
+        "database": "crm",
+        "user": "agent_ro",
+        "passwordEnv": "CRM_DB_PASSWORD",
+        "client": "mysql",
+        "readOnly": true,
+        "caFile": "~/certs/db-ca.pem",
+        "description": "crm database, read only",
+        "allow": ["show tables", "describe customers", "select \\* from customers where id = *"]
+      }
+    ]
+  }
 }
 ```
 

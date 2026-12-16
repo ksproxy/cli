@@ -14,16 +14,18 @@ A custom HTTP API: you give the base URL and the credential, and the rules say w
 
 ```json
 {
-  "http": [
-    {
-      "name": "grafana",
-      "baseUrl": "https://grafana.example.com",
-      "auth": { "bearerEnv": "GRAFANA_TOKEN" },
-      "description": "dashboards, read only",
-      "allow": ["GET /api/search", "GET /api/dashboards/uid/*", "POST /api/ds/query +body"],
-      "block": ["DELETE /...", "regex(.*admin.*)"]
-    }
-  ]
+  "targets": {
+    "http": [
+      {
+        "name": "grafana",
+        "baseUrl": "https://grafana.example.com",
+        "auth": { "bearerEnv": "GRAFANA_TOKEN" },
+        "description": "dashboards, read only",
+        "allow": ["GET /api/search", "GET /api/dashboards/uid/*", "POST /api/ds/query +body"],
+        "block": ["DELETE /...", "regex(.*admin.*)"]
+      }
+    ]
+  }
 }
 ```
 

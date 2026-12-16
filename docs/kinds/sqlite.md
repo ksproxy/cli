@@ -14,15 +14,17 @@ A SQLite database file, read with the `sqlite3` client. The file is on this mach
 
 ```json
 {
-  "sqlite": [
-    {
-      "name": "shop-file",
-      "file": "/srv/shop/data.db",
-      "readOnly": true,
-      "description": "shop data, read only",
-      "allow": ["select count(\\*) from orders", "select \\* from orders where id = *", "select \\* from pragma_table_info('orders')"]
-    }
-  ]
+  "targets": {
+    "sqlite": [
+      {
+        "name": "shop-file",
+        "file": "/srv/shop/data.db",
+        "readOnly": true,
+        "description": "shop data, read only",
+        "allow": ["select count(\\*) from orders", "select \\* from orders where id = *", "select \\* from pragma_table_info('orders')"]
+      }
+    ]
+  }
 }
 ```
 

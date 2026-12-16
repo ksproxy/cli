@@ -14,16 +14,18 @@ Any one client program that you name. ksproxy does not know what the program doe
 
 ```json
 {
-  "command": [
-    {
-      "name": "disk-report",
-      "program": "/usr/local/bin/report",
-      "args": ["--format", "text"],
-      "env": { "REPORT_TOKEN": { "fromEnv": "REPORT_TOKEN" } },
-      "description": "disk usage report",
-      "allow": ["usage *", "summary", "regex(usage (daily|weekly))"]
-    }
-  ]
+  "targets": {
+    "command": [
+      {
+        "name": "disk-report",
+        "program": "/usr/local/bin/report",
+        "args": ["--format", "text"],
+        "env": { "REPORT_TOKEN": { "fromEnv": "REPORT_TOKEN" } },
+        "description": "disk usage report",
+        "allow": ["usage *", "summary", "regex(usage (daily|weekly))"]
+      }
+    ]
+  }
 }
 ```
 

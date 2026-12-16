@@ -37,9 +37,9 @@ Before you add a local server, read "What the MCP server changes" in [SECURITY.m
 The agent uses the tools of an MCP server without holding its credential:
 
 ```json
-{ "mcp": [{ "name": "jira", "command": ["uvx", "mcp-atlassian@0.24.8"],
-            "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" } },
-            "allow": ["jira_get_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }] }] }
+{ "targets": { "mcp": [{ "name": "jira", "command": ["uvx", "mcp-atlassian@0.24.8"],
+                         "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" } },
+                         "allow": ["jira_get_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }] }] } }
 ```
 
 - **Local (`command`) or remote (`url`,** with `login` `none`, `token`, `basic` or `oauth`, a login in your browser). Secrets go in `env` with `fromEnv`, or in `login`.
@@ -53,36 +53,38 @@ Details: the rest of this page and [SECURITY.md](../../SECURITY.md#what-the-mcp-
 
 ```json
 {
-  "mcp": [
-    {
-      "name": "jira",
-      "description": "Jira of jira.example.com",
-      "command": ["uvx", "mcp-atlassian@0.24.8"],
-      "env": {
-        "JIRA_URL": "https://jira.example.com",
-        "JIRA_USERNAME": "someone@example.com",
-        "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" }
+  "targets": {
+    "mcp": [
+      {
+        "name": "jira",
+        "description": "Jira of jira.example.com",
+        "command": ["uvx", "mcp-atlassian@0.24.8"],
+        "env": {
+          "JIRA_URL": "https://jira.example.com",
+          "JIRA_USERNAME": "someone@example.com",
+          "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" }
+        },
+        "allow": [
+          "jira_get_issue",
+          "jira_search",
+          { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }
+        ]
       },
-      "allow": [
-        "jira_get_issue",
-        "jira_search",
-        { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }
-      ]
-    },
-    {
-      "name": "gh",
-      "command": ["github-mcp-server", "stdio", "--read-only", "--toolsets", "issues"],
-      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": { "fromEnv": "GH_TOKEN" } },
-      "allow": [{ "tool": "list_issues", "arguments": { "owner": "example", "repo": "shop" } }]
-    },
-    {
-      "name": "ghremote",
-      "url": "https://api.githubcopilot.com/mcp/x/issues/readonly",
-      "login": "token",
-      "tokenEnv": "GH_TOKEN",
-      "allow": ["list_issues"]
-    }
-  ]
+      {
+        "name": "gh",
+        "command": ["github-mcp-server", "stdio", "--read-only", "--toolsets", "issues"],
+        "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": { "fromEnv": "GH_TOKEN" } },
+        "allow": [{ "tool": "list_issues", "arguments": { "owner": "example", "repo": "shop" } }]
+      },
+      {
+        "name": "ghremote",
+        "url": "https://api.githubcopilot.com/mcp/x/issues/readonly",
+        "login": "token",
+        "tokenEnv": "GH_TOKEN",
+        "allow": ["list_issues"]
+      }
+    ]
+  }
 }
 ```
 

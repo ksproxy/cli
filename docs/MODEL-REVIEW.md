@@ -30,26 +30,28 @@ Any provider with an OpenAI-compatible chat API works. Review is off by default 
       "keyEnv": "GROQ_API_KEY"
     }
   },
-  "ssh": [
-    {
-      "name": "web1",
-      "host": "web1.example.com",
-      "allow": ["uptime", "df -h"],
-      "review": {
-        "reviewer": "groq",
-        "policy": "read-only diagnostics, no restarts, no file contents",
-        "accept": ["sure"]
+  "targets": {
+    "ssh": [
+      {
+        "name": "web1",
+        "host": "web1.example.com",
+        "allow": ["uptime", "df -h"],
+        "review": {
+          "reviewer": "groq",
+          "policy": "read-only diagnostics, no restarts, no file contents",
+          "accept": ["sure"]
+        }
       }
-    }
-  ],
-  "local": [
-    {
-      "name": "infra",
-      "cwd": "~/projects/infra",
-      "allow": ["git status"],
-      "review": { "reviewer": "groq", "policy": "read-only", "programs": ["ls", "wc"] }
-    }
-  ]
+    ],
+    "local": [
+      {
+        "name": "infra",
+        "cwd": "~/projects/infra",
+        "allow": ["git status"],
+        "review": { "reviewer": "groq", "policy": "read-only", "programs": ["ls", "wc"] }
+      }
+    ]
+  }
 }
 ```
 

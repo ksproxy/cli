@@ -12,21 +12,23 @@ A `postgres` target is a PostgreSQL database, reached with `psql`. The agent sen
 
 ```json
 {
-  "postgres": [
-    {
-      "name": "shop-db",
-      "host": "db.internal.example",
-      "port": 5432,
-      "database": "shop",
-      "user": "agent_ro",
-      "passwordEnv": "SHOP_DB_PASSWORD",
-      "readOnly": true,
-      "tls": "verify",
-      "caFile": "~/certs/db-ca.pem",
-      "description": "shop database, read only",
-      "allow": ["select \\* from orders where id = *", "select count(\\*) from orders", "show server_version", "select ..."]
-    }
-  ]
+  "targets": {
+    "postgres": [
+      {
+        "name": "shop-db",
+        "host": "db.internal.example",
+        "port": 5432,
+        "database": "shop",
+        "user": "agent_ro",
+        "passwordEnv": "SHOP_DB_PASSWORD",
+        "readOnly": true,
+        "tls": "verify",
+        "caFile": "~/certs/db-ca.pem",
+        "description": "shop database, read only",
+        "allow": ["select \\* from orders where id = *", "select count(\\*) from orders", "show server_version", "select ..."]
+      }
+    ]
+  }
 }
 ```
 

@@ -12,17 +12,19 @@ An `elasticsearch` target is the REST API of an Elasticsearch cluster. The agent
 
 ```json
 {
-  "elasticsearch": [
-    {
-      "name": "es-logs",
-      "url": "https://es.internal.example.com:9200",
-      "userEnv": "ES_USER",
-      "passwordEnv": "ES_PASSWORD",
-      "description": "logs, read only",
-      "allow": ["GET /_cluster/health", "GET /_cat/...", "GET /logs-*/_search", "POST /*/_search +body", "GET /*/_mapping"],
-      "block": ["DELETE /...", "regex(.*_security.*)"]
-    }
-  ]
+  "targets": {
+    "elasticsearch": [
+      {
+        "name": "es-logs",
+        "url": "https://es.internal.example.com:9200",
+        "userEnv": "ES_USER",
+        "passwordEnv": "ES_PASSWORD",
+        "description": "logs, read only",
+        "allow": ["GET /_cluster/health", "GET /_cat/...", "GET /logs-*/_search", "POST /*/_search +body", "GET /*/_mapping"],
+        "block": ["DELETE /...", "regex(.*_security.*)"]
+      }
+    ]
+  }
 }
 ```
 
