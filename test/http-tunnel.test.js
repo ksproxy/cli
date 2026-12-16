@@ -128,7 +128,7 @@ const ctx = (k, extra = {}) => ({
 const ALLOWED = { allowed: true, rule: 'any' };
 const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
 const GOT = {
-  exitCode: 0, stdout: 'HTTP 200\ncontent-type: application/json\n\n{"status":"green","name":"opsreader"}', stderr: '', ownStderr: true, truncated: false, cutOff: false,
+  exitCode: 0, stdout: 'HTTP 200\ncontent-type: application/json\n\n{"status":"green","name":"opsreader"}', stderr: '', ownStderr: true, truncated: false, cutOff: false, httpStatus: 200,
 };
 const TIMED_OUT = {
   exitCode: null, stdout: '', stderr: '', timedOut: true,
@@ -334,14 +334,14 @@ test('a reply that breaks, a redirect and the read limit destroy the stream and 
   const broken = await rawServer((socket) => socket.end(Buffer.from('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\npartial', 'latin1')));
   const b = tunnelTo(broken.port);
   assert.deepEqual(await k.kind.perform(k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: b.tunnel } })), {
-    exitCode: 1, stdout: 'HTTP 200\ncontent-type: (none)\n\npartial', stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true,
+    exitCode: 1, stdout: 'HTTP 200\ncontent-type: (none)\n\npartial', stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
   });
   await allClosed(b);
 
   const moved = await rawServer(reply('302 Found', [['location', 'http://other.example.com/']], 'moved'));
   const m = tunnelTo(moved.port);
   assert.deepEqual(await k.kind.perform(k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: m.tunnel } })), {
-    exitCode: 1, stdout: 'HTTP 302\ncontent-type: (none)\n\n', stderr: 'the service answered with a redirect, which is not followed\n',
+    exitCode: 1, stdout: 'HTTP 302\ncontent-type: (none)\n\n', stderr: 'the service answered with a redirect, which is not followed\n', httpStatus: 302,
   });
   assert.equal(moved.requests.length, 1);
   await allClosed(m);
@@ -387,7 +387,7 @@ test('the time limit and the stop signal destroy the stream and leave no child, 
     const slow = await rawServer((socket) => socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nstart'), { cert: good.cert, key: good.key });
     const sl = tunnelTo(slow.port);
     assert.deepEqual(await k.kind.perform(k.target('https://web1.example.com:8080/'), ALLOWED, ctx(k, { timeoutMs: 500, opened: { tunnel: sl.tunnel } })), {
-      exitCode: null, stdout: 'HTTP 200\ncontent-type: (none)\n\nstart', stderr: '', timedOut: true,
+      exitCode: null, stdout: 'HTTP 200\ncontent-type: (none)\n\nstart', stderr: '', timedOut: true, httpStatus: 200,
     });
     await allClosed(sl);
   } finally {

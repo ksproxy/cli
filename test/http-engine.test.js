@@ -49,6 +49,10 @@ function route(req, res, body) {
       res.write('half of it');
       setTimeout(() => res.destroy(), 50);
       return;
+    case '/p/status':
+      res.writeHead(Number(url.searchParams.get('status')), { 'content-type': 'text/plain' });
+      res.end('body');
+      return;
     case '/p/missing':
       res.writeHead(404, { 'content-type': 'application/json' });
       res.end('{"error":"not found"}');
@@ -506,6 +510,7 @@ test('send: the reply is the status, the content type and the body; other reply 
     ownStderr: true,
     truncated: false,
     cutOff: false,
+    httpStatus: 200,
   });
   const headers = await sendTo('/headers');
   assert.equal(headers.stdout, 'HTTP 200\ncontent-type: application/json;charset=utf-8\n\n{"ok":true}');
@@ -513,10 +518,24 @@ test('send: the reply is the status, the content type and the body; other reply 
   assert.equal((await sendTo('/plain')).stdout, 'HTTP 200\ncontent-type: (none)\n\nno type');
   const missing = await sendTo('/missing');
   assert.equal(missing.exitCode, 1);
+  assert.equal(missing.httpStatus, 404);
   assert.equal(missing.stdout, 'HTTP 404\ncontent-type: application/json\n\n{"error":"not found"}');
   const head = await sendTo('/echo', { method: 'HEAD' });
   assert.equal(head.exitCode, 0);
   assert.equal(head.stdout, 'HTTP 200\ncontent-type: application/json\n\n');
+});
+
+test('send: httpStatus is the status of every answer that came, and only of those', async () => {
+  for (const [status, exitCode] of [[200, 0], [201, 0], [299, 0], [404, 1], [500, 1]]) {
+    const result = await sendTo('/status', { request: { query: { status } } });
+    assert.equal(result.httpStatus, status);
+    assert.equal(result.exitCode, exitCode, String(status));
+  }
+  // A cut-off answer keeps its status, with exit code 1: the log shows exit 1 for it.
+  const cut = await sendTo('/reset');
+  assert.deepEqual([cut.httpStatus, cut.exitCode, cut.cutOff], [200, 1, true]);
+  // No answer at all: no status.
+  assert.ok(!('httpStatus' in (await sendTo('/slow-head', { timeoutMs: 300 }))));
 });
 
 test('send: a redirect is never followed and is reported as an error, without a second request', async () => {
@@ -533,6 +552,7 @@ test('send: a redirect is never followed and is reported as an error, without a 
       exitCode: 1,
       stdout: `HTTP ${status}\ncontent-type: text/html\n\n`,
       stderr: 'the service answered with a redirect, which is not followed\n',
+      httpStatus: status,
     }, String(status));
     assert.equal(seen.length, before + 1, `one request only for ${status}`);
     assert.ok(!result.stdout.includes('127.0.0.2'));
@@ -555,7 +575,7 @@ test('send: a large reply is cut at the limit, a slow one ends at the time limit
   assert.ok(Date.now() - started < 2500);
   started = Date.now();
   assert.deepEqual(await sendTo('/slow-body', { timeoutMs: 300 }), {
-    exitCode: null, stdout: 'HTTP 200\ncontent-type: text/plain\n\nfirst part,', stderr: '', timedOut: true,
+    exitCode: null, stdout: 'HTTP 200\ncontent-type: text/plain\n\nfirst part,', stderr: '', timedOut: true, httpStatus: 200,
   });
   assert.ok(Date.now() - started < 2500);
 
@@ -564,7 +584,7 @@ test('send: a large reply is cut at the limit, a slow one ends at the time limit
   assert.equal((await sendTo('/slow-head', { signal: stopper.signal, timeoutMs: 5000 })).timedOut, true);
 
   assert.deepEqual(await sendTo('/reset'), {
-    exitCode: 1, stdout: 'HTTP 200\ncontent-type: text/plain\n\nhalf of it', stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true,
+    exitCode: 1, stdout: 'HTTP 200\ncontent-type: text/plain\n\nhalf of it', stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
   });
   const closed = http.createServer();
   await new Promise((resolve) => { closed.listen(0, '127.0.0.1', resolve); });

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A web answer's code, such as 404, now shows in the log in place of `exit 1`** (and 200 in place of `ok`), for the `http`, `elasticsearch` and `rabbitmq` kinds, in `ksproxy log`, in `ksproxy start`, on the interactive screen and on the web page. A 2xx code is green and any other code is yellow. A call that got no answer, or whose 2xx answer was cut off, still shows `exit 1`, and `TIMEOUT` stays. The answer that the agent gets does not change. The log entry has a new field, `httpStatus`.
+
 ## [0.17.0] - 2026-12-16
 
 ### Added

@@ -272,6 +272,24 @@ test('the brokered path writes call_start before perform runs, and the end entry
   assert.equal(end.callId, start.callId);
 });
 
+test('the end entry of a brokered call carries httpStatus when the result has a whole number from 100 to 599, and no other', async () => {
+  for (const httpStatus of [100, 200, 201, 404, 500, 599]) {
+    state.perform = () => ({
+      exitCode: httpStatus < 300 ? 0 : 1, stdout: 'ran', stderr: '', httpStatus,
+    });
+    await ask();
+    assert.equal(entries().at(-1).httpStatus, httpStatus);
+  }
+  for (const httpStatus of [99, 600, 1.5, '404', null, undefined]) {
+    state.perform = () => ({
+      exitCode: 1, stdout: 'ran', stderr: '', httpStatus,
+    });
+    const answer = await ask();
+    assert.ok(!('httpStatus' in entries().at(-1)), String(httpStatus));
+    assert.equal(answer.text.startsWith('exit code: 1\n'), true);
+  }
+});
+
 test('a refused brokered call, or one the session stopped before it ran, writes no call_start and has no callId', async () => {
   await ask('write x');
   const stopped = new AbortController();

@@ -186,7 +186,9 @@ const STATUS_COLOR = {
   FAIL: RED,
 };
 
+// The status of a call that shows a web answer's code, such as 404: three digits, 100 to 599. 2xx is green, the rest yellow.
 export function statusColor(status) {
+  if (/^[1-5]\d\d$/.test(status)) return status.startsWith('2') ? GREEN : YELLOW;
   if (status.startsWith('exit ')) return YELLOW;
   return STATUS_COLOR[status];
 }
@@ -226,10 +228,21 @@ function callDetail(entry, verbose) {
   return parts.length === 0 ? text : `${text}  (${parts.join(', ')})`;
 }
 
+// The status code of the web answer of a call entry, a whole number from 100 to 599, or undefined for anything else.
+export function httpStatusOf(entry) {
+  const code = entry.httpStatus;
+  return Number.isInteger(code) && code >= 100 && code <= 599 ? code : undefined;
+}
+
+// The word of the status column of a call: DENIED, ERROR, TIMEOUT, then the code of a web answer when the exit code agrees
+// with it (2xx with 0, any other with 1; an answer that was cut off has exit code 1), then ok or exit N. The one place
+// that makes it: ksproxy log, the terminal of start, the interactive screen and the web page all come here.
 function callStatus(entry) {
   if (entry.decision === 'refused') return 'DENIED';
   if (entry.spawnError !== undefined && entry.spawnError !== null) return 'ERROR';
   if (entry.timedOut) return 'TIMEOUT';
+  const code = httpStatusOf(entry);
+  if (code !== undefined && entry.exitCode === (code < 300 ? 0 : 1)) return String(code);
   if (entry.exitCode === 0) return 'ok';
   return clip(`exit ${sanitizeForTerminal(entry.exitCode ?? '?')}`, 12);
 }

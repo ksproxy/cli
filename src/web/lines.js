@@ -1,4 +1,4 @@
-import { statusColor } from '../audit.js';
+import { httpStatusOf, statusColor } from '../audit.js';
 import { isObject } from '../checks.js';
 import { clip } from '../text.js';
 
@@ -120,7 +120,7 @@ export const unlogLine = ({ project, at }) => ({ t: 'unlog', project: text(proje
 
 // The fields of an entry that one record shows beside its cells, each only when it has the type it should.
 const DETAIL_TEXTS = ['event', 'rule', 'decision', 'short', 'reason', 'from', 'client', 'callId'];
-const DETAIL_NUMBERS = ['exitCode', 'durationMs', 'stdoutBytes', 'stderrBytes', 'httpStatus'];
+const DETAIL_NUMBERS = ['exitCode', 'durationMs', 'stdoutBytes', 'stderrBytes'];
 
 function detailOf(entry) {
   const detail = {};
@@ -130,6 +130,8 @@ function detailOf(entry) {
   for (const name of DETAIL_NUMBERS) {
     if (Number.isFinite(entry[name])) detail[name] = entry[name];
   }
+  const httpStatus = httpStatusOf(entry);
+  if (httpStatus !== undefined) detail.httpStatus = httpStatus;
   if (typeof entry.timedOut === 'boolean') detail.timedOut = entry.timedOut;
   if (isObject(entry.review)) {
     detail.review = { certainty: text(entry.review.certainty, 64), reason: text(entry.review.reason, RECORD_MAX) };

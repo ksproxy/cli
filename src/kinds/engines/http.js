@@ -900,7 +900,8 @@ export function hideSecrets(text, values) {
 // stdout is HTTP STATUS, the content type, an empty line and the body as text, cut at maxBytes. cutOff is true when
 // the body stopped before its end, as truncated is when it reached maxBytes. The body is decoded as fetch decoded it,
 // and maxBytes counts the decoded bytes. connect: see exchange. The reply is released at the end (the reply and the
-// agent of the request destroyed), so no socket stays.
+// agent of the request destroyed), so no socket stays. httpStatus is the status of the answer, for the log; an answer
+// that never came has none.
 // Without connect, the login of a proxy of the environment is hidden in stdout (proxyLoginForms): a proxy may show it.
 // The global agents of node:http and node:https share one proxyEnv.
 export async function send({
@@ -938,7 +939,9 @@ export async function send({
   const head = `HTTP ${status}\ncontent-type: ${contentTypeOf(response)}\n\n`;
   if (status >= 300 && status < 400) {
     release();
-    return { exitCode: 1, stdout: shown(head), stderr: REDIRECT };
+    return {
+      exitCode: 1, stdout: shown(head), stderr: REDIRECT, httpStatus: status,
+    };
   }
   const decoders = decodersOf(codings);
   const read = await readLimited(decoders.length === 0 ? response : pipeline(response, ...decoders, () => {}), maxBytes);
@@ -946,7 +949,7 @@ export async function send({
   const ok = status >= 200 && status < 300;
   if (read.failed && stop.aborted) {
     return {
-      exitCode: null, stdout: shown(head + read.text), stderr: '', timedOut: true,
+      exitCode: null, stdout: shown(head + read.text), stderr: '', timedOut: true, httpStatus: status,
     };
   }
   return {
@@ -956,5 +959,6 @@ export async function send({
     ownStderr: true,
     truncated: read.truncated,
     cutOff: read.failed,
+    httpStatus: status,
   };
 }

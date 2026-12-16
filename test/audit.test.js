@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  appendAudit, formatDuration, logOptionsFor,
-  readAuditEntries, sanitizeForTerminal,
+  appendAudit, formatDuration, httpStatusOf, logOptionsFor,
+  readAuditEntries, sanitizeForTerminal, statusColor,
 } from '../src/audit.js';
 import { clip } from '../src/text.js';
 import { logLine } from './log-line.js';
@@ -259,6 +259,42 @@ const COLORS = [
   [null, { event: 'session_end', message: 'm' }, 'CLOSED'],
   [null, { event: 'list' }, 'LIST'],
 ];
+
+const WEB = { kind: 'http', tool: 'http_request', target: 'api', command: 'GET /x', decision: 'allowed', durationMs: 1 };
+const statusOfWeb = (extra) => logLine({ ts: TS, event: 'call', ...WEB, ...extra }, { color: true }).match(/\u001b\[(\d+)m(\S+(?: \S+)?)\u001b\[0m/).slice(1);
+
+test('a web answer shows its code in place of ok or exit 1, only when the exit code agrees', () => {
+  const cases = [
+    [{ exitCode: 0, httpStatus: 200 }, ['32', '200']],
+    [{ exitCode: 0, httpStatus: 201 }, ['32', '201']],
+    [{ exitCode: 1, httpStatus: 301 }, ['33', '301']],
+    [{ exitCode: 1, httpStatus: 302 }, ['33', '302']],
+    [{ exitCode: 1, httpStatus: 404 }, ['33', '404']],
+    [{ exitCode: 1, httpStatus: 500 }, ['33', '500']],
+    // An answer that was cut off has exit code 1: the exit code stays.
+    [{ exitCode: 1, httpStatus: 200 }, ['33', 'exit 1']],
+    [{ exitCode: 0, httpStatus: 404 }, ['32', 'ok']],
+    [{ exitCode: 2, httpStatus: 500 }, ['33', 'exit 2']],
+    // TIMEOUT comes before the code; a call with no answer is exit 1.
+    [{ exitCode: null, timedOut: true, httpStatus: 200 }, ['33', 'TIMEOUT']],
+    [{ exitCode: 1 }, ['33', 'exit 1']],
+    [{ exitCode: 0 }, ['32', 'ok']],
+    ...[99, 600, 1.5, '404', null, 404.0001, -404, true].map((httpStatus) => [{ exitCode: 1, httpStatus }, ['33', 'exit 1']]),
+    ...[99, 600, 1.5, '200', null].map((httpStatus) => [{ exitCode: 0, httpStatus }, ['32', 'ok']]),
+  ];
+  for (const [extra, expected] of cases) assert.deepEqual(statusOfWeb(extra), expected, JSON.stringify(extra));
+  assert.deepEqual(statusOfWeb({ decision: 'refused', short: 's', httpStatus: 200 }), ['31', 'DENIED']);
+  assert.deepEqual(statusOfWeb({ exitCode: null, spawnError: 'x', httpStatus: 200 }), ['33', 'ERROR']);
+  assert.equal(statusColor('100'), '33');
+  assert.equal(statusColor('599'), '33');
+  assert.equal(statusColor('299'), '32');
+  assert.equal(statusColor('600'), undefined);
+  assert.equal(statusColor('2000'), undefined);
+  assert.equal(httpStatusOf({ httpStatus: 100 }), 100);
+  assert.equal(httpStatusOf({ httpStatus: 599 }), 599);
+  assert.equal(httpStatusOf({ httpStatus: 600 }), undefined);
+  assert.equal(httpStatusOf({}), undefined);
+});
 
 test('the log line with color wraps only the status column', () => {
   for (const [code, entry, word] of COLORS) {

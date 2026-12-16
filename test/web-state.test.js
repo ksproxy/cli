@@ -707,6 +707,27 @@ test('records: a call whole with its detail, a line of no entry, and a place tha
   }
 });
 
+test('records and lines: the code of a web answer shows as the status, and an httpStatus out of range is ignored', () => {
+  const env = world();
+  const web = { kind: 'http', tool: 'http_request', target: 'api' };
+  appendLog(logOf(env), [
+    call({ ...web, command: 'GET /a', exitCode: 0, httpStatus: 201 }),
+    call({ ...web, command: 'GET /b', exitCode: 1, httpStatus: 404 }),
+    ...[99, 600, 1.5, '404', null].map((httpStatus) => call({ ...web, command: 'GET /c', exitCode: 1, httpStatus })),
+  ]);
+  const s = opened(env);
+  try {
+    const lines = ofType(s.state.picture(), 'log');
+    assert.deepEqual(lines.map((l) => [l.status, l.color]), [
+      ['201', 'green'], ['404', 'yellow'], ['exit 1', 'yellow'], ['exit 1', 'yellow'], ['exit 1', 'yellow'], ['exit 1', 'yellow'], ['exit 1', 'yellow'],
+    ]);
+    assert.equal(s.state.record('shop', lines[1].at).detail.httpStatus, 404);
+    for (const line of lines.slice(2)) assert.ok(!('httpStatus' in s.state.record('shop', line.at).detail));
+  } finally {
+    s.state.close();
+  }
+});
+
 test('older gives OLDER_LINES lines, from older files too', () => {
   const env = world();
   const dir = logDir(own(env, 'shop'));

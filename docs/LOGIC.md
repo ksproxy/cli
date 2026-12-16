@@ -996,7 +996,7 @@ flowchart TD
     P2 -->|"a reconnect cut the entry, the server signal did not fire"| P6b["abort the signal, REFUSE: target reconnected, reason the target was connected again during the call,<br/>the answer REFUSED WORD NAME: the call failed inside the session, audited with the callId"]
     P3 -->|"no"| P7{"validResult: exitCode an integer or null, stdout and stderr strings?"}
     P7 -->|"no"| R1
-    P7 -->|"yes"| P9["audit: the callId, decision allowed, rule, review, exitCode, timedOut, spawnError null, durationMs, stdoutBytes and stderrBytes before the cut"]
+    P7 -->|"yes"| P9["audit: the callId, decision allowed, rule, review, exitCode, httpStatus (only when the result has a whole number from 100 to 599), timedOut, spawnError null, durationMs, stdoutBytes and stderrBytes before the cut"]
     P5 --> P9
     P9 --> P8["fitStreams with fitOf, not counted, ended unless timed out, cutOff or truncated, stderr ended when ownStderr: fitBrokered on each stream: hide every secret value and form, and every text hiddenTexts gives after perform,<br/>a stream that did not end on its own or reached the read limit loses its last cutRoom bytes, every count before scrubOutput, at most the visible limit shown. See fitBrokered in the src/tools.js section"]
     P8 -->|"the hiding or the scrub throws"| PF["outputFailed: exit code N or timed out, then the output could not be shown, isError true, the call is audited already"]
@@ -2284,7 +2284,7 @@ A regex block rule is tried with a dot that also matches a line break and U+2028
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for the screens of `src/interactive/views.js`, where every cell of a row that is not its last goes through it. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `PORT_OPEN_EVENT`, `portforward_open`, and `PORT_CLOSE_EVENT`, `portforward_close`, are the entries of `ksproxy portforward` (see the `src/portforward-cli.js` section): `{ ts, event, port, pid }`, the name of the port forward and the pid of the run. They have no `kind` and no `target`, so nothing that tallies the targets of a project counts them. `entryColumns` shows them with the kind `fwd`, the port as the target, the status `OPEN` or `CLOSED` of `PORT_STATUS`, and the detail `ksproxy portforward, pid N`. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none; a web answer's code is green for 2xx and yellow for any other. `httpStatusOf` gives the `httpStatus` of an entry when it is a whole number from 100 to 599, else `undefined`: `callStatus`, the record of the web page and the write of `src/tools.js` all use it, so a value out of range is never shown. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for the screens of `src/interactive/views.js`, where every cell of a row that is not its last goes through it. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `PORT_OPEN_EVENT`, `portforward_open`, and `PORT_CLOSE_EVENT`, `portforward_close`, are the entries of `ksproxy portforward` (see the `src/portforward-cli.js` section): `{ ts, event, port, pid }`, the name of the port forward and the pid of the run. They have no `kind` and no `target`, so nothing that tallies the targets of a project counts them. `entryColumns` shows them with the kind `fwd`, the port as the target, the status `OPEN` or `CLOSED` of `PORT_STATUS`, and the detail `ksproxy portforward, pid N`. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2439,7 +2439,9 @@ flowchart TD
     S4 -->|"yes"| S5["ERROR"]
     S4 -->|"no"| S6{"timedOut?"}
     S6 -->|"yes"| S7["TIMEOUT"]
-    S6 -->|"no"| S8{"exitCode is 0?"}
+    S6 -->|"no"| S11{"httpStatus a whole number from 100 to 599 (httpStatusOf),<br/>and exitCode 0 for a 2xx, exitCode 1 for any other?"}
+    S11 -->|"yes"| S12["the code, such as 404"]
+    S11 -->|"no"| S8{"exitCode is 0?"}
     S8 -->|"yes"| S9["ok"]
     S8 -->|"no"| S10["exit and the code sanitized, a question mark when missing, clipped to 12"]
 ```
@@ -2488,10 +2490,10 @@ flowchart TD
     U2 -->|"yes"| U4{"under 60000?"}
     U4 -->|"yes"| U5["seconds with one decimal and s, like 0.4s"]
     U4 -->|"no"| U6["minutes, m, two-digit seconds, s, like 1m05s"]
-    S1["statusColor of status"] --> S2{"starts with exit and a space?"}
+    S1["statusColor of status"] --> S2{"starts with exit and a space,<br/>or three digits 100 to 599 but not 2xx?"}
     S2 -->|"yes"| S3["yellow"]
     S2 -->|"no"| S4{"the status?"}
-    S4 -->|"ok, OK, UP, READY, REVIEW"| S5["green"]
+    S4 -->|"ok, OK, UP, READY, REVIEW, a 2xx code"| S5["green"]
     S4 -->|"TIMEOUT, ERROR, WARN, SKIPPED"| S6["yellow"]
     S4 -->|"DENIED, DOWN, FAIL"| S7["red"]
     S4 -->|"any other status"| S8["no colour: undefined"]
@@ -7364,7 +7366,7 @@ flowchart TD
     C2 --> H1["the head: HTTP STATUS, a new line, content-type: contentTypeOf the reply, an empty line"]
     H1 --> H3{"a status from 300 to 399?"}
     H3 -->|"yes"| H4["release, the body is not read and no second request is made"]
-    H4 --> H5["OK: exit code 1, the head, stderr the service answered with a redirect, which is not followed. The location is never shown"]
+    H4 --> H5["OK: exit code 1, the head, stderr the service answered with a redirect, which is not followed. The location is never shown. httpStatus is the status"]
     S1["every stdout with text in this diagram, never stderr: shown of it"] --> S2{"any form of a proxy login?"}
     S2 -->|"no"| S3["the text as it is"]
     S2 -->|"yes"| S4["hideSecrets of the text and the forms: each covered run becomes the word hidden in square brackets,<br/>so a proxy that shows the request head gives no login to the agent"]
@@ -7372,11 +7374,11 @@ flowchart TD
     L0 --> L1["readLimited of the decoded body: chunks while the total of decoded bytes stays within maxBytes, the chunk that passes it is cut to fit, truncated is set and the stream is left and destroyed. A body of exactly maxBytes is not truncated"]
     L1 --> L4["release: destroy the reply and every socket of the agent, so no connection stays"]
     L4 --> L2{"the stream broke, the connection or a decoder?"}
-    L2 -->|"yes, and stop fired"| T1["OK: timed out, exit code null, the head and the part read"]
-    L2 -->|"yes, another error"| F1["OK: exit code 1, the head and the part read, stderr the reply was cut off, ownStderr, cutOff: the body did not end on its own"]
+    L2 -->|"yes, and stop fired"| T1["OK: timed out, exit code null, the head and the part read, httpStatus the status"]
+    L2 -->|"yes, another error"| F1["OK: exit code 1, the head and the part read, stderr the reply was cut off, ownStderr, cutOff: the body did not end on its own, httpStatus the status"]
     L2 -->|"no"| L3{"a status from 200 to 299?"}
-    L3 -->|"yes"| O1["OK: exit code 0, the head and the body as UTF-8 text, empty stderr, ownStderr, truncated when it was cut"]
-    L3 -->|"no"| O2["OK: exit code 1, the same: a 404 is a failed call, not a refusal"]
+    L3 -->|"yes"| O1["OK: exit code 0, the head and the body as UTF-8 text, empty stderr, ownStderr, truncated when it was cut, httpStatus the status"]
+    L3 -->|"no"| O2["OK: exit code 1, the same: a 404 is a failed call, not a refusal, httpStatus the status. An answer that never came has no httpStatus"]
 ```
 
 ### widenNoProxy, noProxyForms, proxyEnvOf and proxyLoginForms
@@ -13451,7 +13453,7 @@ flowchart TD
     Y0["visibleLimit of the target as session.json has it: outputKiB times 1024, 262144 by default, at most 4 MiB"] --> Y1["command of the kind, with the target, the decision and dir, env, session and the input,<br/>gives program, args and options, drawn in the kind sections"]
     Y1 --> YS["auditStart: a new callId on the entry of the call, then the call_start entry, see auditStart and allowedFields"]
     YS --> Y5["run program and args with the timeout in ms, at most the read limit,<br/>readLimit of the visible limit and no hidden texts, the visible limit plus 32768, bytes kept per stream, the last END_RING bytes of each stream, 53248, the kind's options,<br/>and the signal when given: its abort kills the process group at once, the result is audited as any other"]
-    Y5 --> Y6["audit: the entry of the call, with from and client when there is an origin and the callId, allowedFields: decision allowed, rule, review certainty and reason when reviewed,<br/>then exitCode, timedOut, spawnError, durationMs, stdoutBytes, stderrBytes. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
+    Y5 --> Y6["audit: the entry of the call, with from and client when there is an origin and the callId, allowedFields: decision allowed, rule, review certainty and reason when reviewed,<br/>then exitCode, httpStatus (only when the result of an HTTP engine has a whole number from 100 to 599), timedOut, spawnError, durationMs, stdoutBytes, stderrBytes. A failed audit write prints ksproxy: could not write audit log: MESSAGE on stderr and the answer is unchanged"]
     Y6 --> Y7["fitStreams with fitOf: no secret values, counted, ended unless timed out, cut off by the grace or the signal aborted:<br/>fitCounted on stdout and stderr, scrubOutput, drop the end of a stream that reached the read limit, cut to the visible limit"]
     Y7 -->|"the hiding or the scrub throws, after the audit"| YF["outputFailed: the first line of formatResult with no output and no cut line, then the output could not be shown, isError true"]
     Y7 --> Y8["streamsText within the visible limit: could not start, or timed out after N s, or exit code N, then a cut line for each cut stream<br/>and the hint of the kind, then a stdout and a stderr section when not empty. See The cut line, the end part and the hint"]
@@ -21031,7 +21033,7 @@ flowchart TD
 
 ## src/web/lines.js
 
-The constructors of every line that leaves the page process. Each takes the values it needs by name and checks their type: `text` (a text clipped to a length, else null), `count` (a whole number of 0 or more, else 0), `whole` (a whole number, else null), `texts` (the texts of a list), `kindName` (kind and name of an object). None of them spreads or copies an object it is given, so a field that a file, a log entry or a later version of ksproxy adds never goes out by itself. `helloLine`, `projectsLine`, `projectLine`, `targetLine` (with `fieldRows` and `ruleRows`, the rows of `fieldsOf` and `rulesOf` as they are), `forwardLine`, `countsLine` (with `bucket`), `logLine`, `unlogLine`, `recordLine`, `secretsLine`, `rememberedLine` and `listenerLine` (never the digest of the token) make one line each; the list of the lines and their fields stands at the top of `src/web/state.js`. `cellsOf` takes the cells of `logFields`, adds the colour of `statusColor` by name (green, yellow, red) and cuts the command to `CELL_MAX` (300) in the stream and in older lines, and to 32 KiB in a record. `detailOf` gives the detail of a record: the texts `event`, `rule`, `decision`, `short`, `reason`, `from`, `client`, `callId`, the numbers `exitCode`, `durationMs`, `stdoutBytes`, `stderrBytes`, `httpStatus`, `timedOut`, and the certainty and reason of `review`, each only when it has its type.
+The constructors of every line that leaves the page process. Each takes the values it needs by name and checks their type: `text` (a text clipped to a length, else null), `count` (a whole number of 0 or more, else 0), `whole` (a whole number, else null), `texts` (the texts of a list), `kindName` (kind and name of an object). None of them spreads or copies an object it is given, so a field that a file, a log entry or a later version of ksproxy adds never goes out by itself. `helloLine`, `projectsLine`, `projectLine`, `targetLine` (with `fieldRows` and `ruleRows`, the rows of `fieldsOf` and `rulesOf` as they are), `forwardLine`, `countsLine` (with `bucket`), `logLine`, `unlogLine`, `recordLine`, `secretsLine`, `rememberedLine` and `listenerLine` (never the digest of the token) make one line each; the list of the lines and their fields stands at the top of `src/web/state.js`. `cellsOf` takes the cells of `logFields`, adds the colour of `statusColor` by name (green, yellow, red) and cuts the command to `CELL_MAX` (300) in the stream and in older lines, and to 32 KiB in a record. `detailOf` gives the detail of a record: the texts `event`, `rule`, `decision`, `short`, `reason`, `from`, `client`, `callId`, the numbers `exitCode`, `durationMs`, `stdoutBytes`, `stderrBytes`, `httpStatus` (only a whole number from 100 to 599), `timedOut`, and the certainty and reason of `review`, each only when it has its type.
 
 ```mermaid
 flowchart TD

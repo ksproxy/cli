@@ -624,6 +624,9 @@ test('a session: every fixed refusal stays away from the service, every audit on
   const refused = calls.filter((e) => e.decision === 'refused').map((e) => e.short);
   assert.deepEqual(refused.slice(0, REFUSALS.length), REFUSALS.map(([, , , short]) => short));
   assert.equal(calls.at(-1).rule, 'review');
+  // The answer's status goes into the entry of every call that reached the service; a refused call has none.
+  assert.ok(calls.some((e) => e.decision === 'allowed' && e.httpStatus === 200));
+  assert.ok(calls.filter((e) => e.decision === 'refused').every((e) => !('httpStatus' in e)));
   const audit = fs.readFileSync(world.auditLog, 'utf8');
   assert.ok(!audit.includes('"index"'), 'the body is not in the log');
   for (const text of everythingOf(world, run, replies)) {

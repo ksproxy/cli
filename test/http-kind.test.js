@@ -504,8 +504,14 @@ test('a session with an http target: rules on the wire, refusals before the serv
   });
   assert.deepEqual(calls[1].request, { method: 'POST', path: '/api/ds/query', body: true });
   assert.equal(calls.at(-1).request, null);
-  assert.match(run.proc.stdout.text, /http +g1 +ok .*GET \/api\/search\?query=QUERY-VALUE-9&limit=5\n/);
-  assert.match(run.proc.stdout.text, /http +g1 +ok .*POST \/api\/ds\/query \+body/);
+  // The status of the answer goes into the entry, a 3xx too; a refused call has none.
+  const statusOf = (path) => calls.find((e) => e.request?.path === path && e.decision === 'allowed').httpStatus;
+  assert.deepEqual([statusOf('/api/search'), statusOf('/missing'), statusOf('/redirect')], [200, 404, 302]);
+  assert.ok(calls.filter((e) => e.decision === 'refused').every((e) => !('httpStatus' in e)));
+  assert.match(run.proc.stdout.text, /http +g1 +404 .*GET \/missing/);
+  assert.match(run.proc.stdout.text, /http +g1 +302 .*GET \/redirect/);
+  assert.match(run.proc.stdout.text, /http +g1 +200 .*GET \/api\/search\?query=QUERY-VALUE-9&limit=5\n/);
+  assert.match(run.proc.stdout.text, /http +g1 +200 .*POST \/api\/ds\/query \+body/);
 
   const everything = [run.proc.stdout.text, run.proc.stderr.text, ...replies, fs.readFileSync(world.auditLog, 'utf8')];
   for (const file of filesUnder(path.join(world.base, 'st'))) everything.push(fs.readFileSync(file, 'utf8'));

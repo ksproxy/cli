@@ -75,7 +75,7 @@ const call = (port, input, extra = {}) => send({
 });
 const GET = { method: 'GET', path: '/x' };
 const okWith = (stdout, extra = {}) => ({
-  exitCode: 0, stdout, stderr: '', ownStderr: true, truncated: false, cutOff: false, ...extra,
+  exitCode: 0, stdout, stderr: '', ownStderr: true, truncated: false, cutOff: false, httpStatus: Number(/^HTTP (\d+)/.exec(stdout)[1]), ...extra,
 });
 const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
 const TIMED_OUT_RESULT = {
@@ -200,7 +200,7 @@ test('the encodings fetch decoded, the last first; an unknown one gives the body
 
 test('a body that does not decode is cut off; more than five encodings, a HEAD and a 204 as fetch had them', async (t) => {
   const cut = (text) => ({
-    exitCode: 1, stdout: `HTTP 200\ncontent-type: (none)\n\n${text}`, stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true,
+    exitCode: 1, stdout: `HTTP 200\ncontent-type: (none)\n\n${text}`, stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
   });
   const at = async (answer, input = GET) => {
     const server = await rawServer(answer);
@@ -242,7 +242,7 @@ test('the content type: every value joined, latin1, without control characters; 
   assert.deepEqual(await at(reply('299 Odd', [], 'x')), okWith('HTTP 299\ncontent-type: (none)\n\nx'));
   assert.deepEqual(await at(reply('600 Odd', [], 'x')), okWith('HTTP 600\ncontent-type: (none)\n\nx', { exitCode: 1 }));
   assert.deepEqual(await at(raw('HTTP/1.1 304 Not Modified\r\ncontent-type: text/plain\r\n\r\n')), {
-    exitCode: 1, stdout: 'HTTP 304\ncontent-type: text/plain\n\n', stderr: 'the service answered with a redirect, which is not followed\n',
+    exitCode: 1, stdout: 'HTTP 304\ncontent-type: text/plain\n\n', stderr: 'the service answered with a redirect, which is not followed\n', httpStatus: 304,
   });
   assert.deepEqual(await at(rawThenEnd('HTTP/1.0 200 OK\r\n\r\nuntil the end')), okWith('HTTP 200\ncontent-type: (none)\n\nuntil the end'));
   assert.deepEqual(await at(reply('200 OK', [['x-big', 'a'.repeat(17000)]], 'x')), REACH);
@@ -257,7 +257,7 @@ test('the time limit stops a compressed body too, and a stop before the start se
   t.after(server.close);
   const started = Date.now();
   assert.deepEqual(await call(server.port, GET, { timeoutMs: 300 }), {
-    exitCode: null, stdout: 'HTTP 200\ncontent-type: (none)\n\npartial', stderr: '', timedOut: true,
+    exitCode: null, stdout: 'HTTP 200\ncontent-type: (none)\n\npartial', stderr: '', timedOut: true, httpStatus: 200,
   });
   assert.ok(Date.now() - started < 2500);
   await until(() => server.sockets.size === 0, 'the connection closed at the time limit');

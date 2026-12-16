@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { run } from './exec.js';
-import { appendAudit } from './audit.js';
+import { appendAudit, httpStatusOf } from './audit.js';
 import { liveSession } from './session.js';
 import { readSessionTools } from './session-tools.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
@@ -947,6 +947,8 @@ export async function answerCall(request, {
     ...entry,
     ...allowedFields(decision, reviewed),
     exitCode: result.exitCode,
+    // Only a whole number from 100 to 599, from an engine that speaks HTTP.
+    ...(httpStatusOf(result) === undefined ? {} : { httpStatus: result.httpStatus }),
     timedOut,
     spawnError: null,
     durationMs: Date.now() - started,
