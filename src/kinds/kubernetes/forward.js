@@ -106,23 +106,27 @@ async function placeProblem(socket, place, timeoutMs, signal) {
 // Every character that is not printable ASCII is "?", and only plain words are said, as no other text of doctor shows
 // the host of a cluster: a word of PLAIN, letters with a little punctuation around them. Every other word (a link, an
 // address, a path, a number, a name with a dot, a dash, a digit or a quote) is HIDDEN, and so is the word after a word
-// of SECRET, the word after a bare word of NAMED, and the words of a list that such a word begins (each one ending in
-// a comma). Hidden words that follow each other are one HIDDEN.
+// that has a word of SECRET in its letters (apikey, client-secret), the word after a word whose letters are a word of
+// NAMED (server:, context), and the words of a list that such a word begins (each one ending in a comma). A word of
+// punctuation alone (= or :) between them is hidden and keeps that. Hidden words that follow each other are one HIDDEN.
 const TAIL_BYTES = 4096;
 const TAIL_LINES = 3;
 const TAIL_WIDTH = 200;
 const HIDDEN = '<hidden>';
 const PLAIN = /^[-([{<]*[A-Za-z]{1,20}[)\]}>.,;:!?]*$/;
-const SECRET = /^[^A-Za-z]*(token|password|passwd|pwd|secret|key|bearer|basic|authorization|credentials?)[^A-Za-z]*$/i;
-const NAMED = /^(lookup|host|server|for|not|user|username|context|cluster)$/i;
+const SECRET = /token|password|passwd|pwd|secret|key|bearer|basic|authorization|credential/i;
+const NAMED = /^(lookup|host|hostname|server|for|not|user|username|context|cluster|match|via|at|get|post)$/i;
 const plainWords = (line) => {
   const said = [];
+  let secret = false;
   let naming = false;
-  let before = '';
   for (const word of line.split(' ').filter((w) => w !== '')) {
-    const hide = !PLAIN.test(word) || SECRET.test(before) || naming;
-    naming = NAMED.test(word) || (naming && word.endsWith(','));
-    before = word;
+    const hide = !PLAIN.test(word) || secret || naming;
+    const letters = word.replace(/[^A-Za-z]/g, '');
+    if (/[A-Za-z0-9]/.test(word)) {
+      secret = SECRET.test(letters);
+      naming = NAMED.test(letters) || (naming && word.endsWith(','));
+    }
     if (!hide) said.push(word);
     else if (said.at(-1) !== HIDDEN) said.push(HIDDEN);
   }

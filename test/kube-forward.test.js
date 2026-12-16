@@ -191,7 +191,7 @@ test('with ownTunnel (doctor, whose folder goes) a proxy that did not start is t
     error: 'the kubectl proxy of the forwards did not start: '
       + '<hidden> error: Get <hidden> dial tcp <hidden> connect: refused'
       + ' | <hidden> dial tcp <hidden> and <hidden> no route'
-      + ' | <hidden> Authorization: <hidden> end?',
+      + ' | <hidden> end?',
   });
   for (const part of ['example.com', '192.0.2', '2001:db8', 's3cr3t', 'abc.def', 'eyJ', '\u001b', '\u202e']) {
     assert.equal(opened.error.includes(part), false, part);
@@ -209,12 +209,31 @@ test('with ownTunnel (doctor, whose folder goes) a proxy that did not start is t
   assert.deepEqual(hidden, {
     ok: false,
     error: 'the kubectl proxy of the forwards did not start: '
-      + 'server: <hidden> certificate is valid for <hidden>'
-      + ' | <hidden> context <hidden> password <hidden> lookup <hidden>'
+      + 'server: <hidden> is valid for <hidden>'
+      + ' | <hidden> context <hidden> password <hidden>'
       + ' | kubectl said <hidden> ok',
   });
   for (const part of ['kube-api', 'kubemaster', 'prodapi', 'ops-admin', 'prod-us', 'hunter', 'abc123', 'apiserver', 'Abcdefghij']) {
     assert.equal(hidden.error.includes(part), false, part);
+  }
+  // A word of NAMED or SECRET counts with punctuation around it or as a part of a word, and a word of punctuation alone
+  // between it and the name keeps it.
+  const shapes = [
+    'error: context was not found for specified context: prodctx',
+    'server: kubemaster host = kubehost user: alice password = hunter apikey: hunter client-secret hunter',
+    'but wanted to match kubemaster via proxyhost at gatewayhost; Get apihost',
+  ].join('\n');
+  const shaped = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1', KSPROXY_FAKE_KUBECTL_SAY: shapes });
+  const shown = await openForwardProxy(shaped.cluster, [svc], { sessionDir: shaped.sessionDir, ownTunnel: true }, shaped.env);
+  assert.deepEqual(shown, {
+    ok: false,
+    error: 'the kubectl proxy of the forwards did not start: '
+      + 'error: context <hidden> not <hidden> for <hidden> context: <hidden>'
+      + ' | server: <hidden> host <hidden> user: <hidden> password <hidden> apikey: <hidden>'
+      + ' | but wanted to match <hidden> via <hidden> at <hidden> Get <hidden>',
+  });
+  for (const part of ['prodctx', 'kubemaster', 'kubehost', 'alice', 'hunter', 'proxyhost', 'gatewayhost', 'apihost']) {
+    assert.equal(shown.error.includes(part), false, part);
   }
   // A long line is cut, and only the last lines are said.
   const long = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1', KSPROXY_FAKE_KUBECTL_SAY: `${'x '.repeat(3000)}\na\nb\nc\n${'y '.repeat(150)}\n` });
