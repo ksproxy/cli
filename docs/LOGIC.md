@@ -8628,7 +8628,7 @@ Runs `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]` and `ksproxy secrets 
 
 ```mermaid
 flowchart TD
-    S1["secretsCommand of args, ctx and the host with terminal, vault, fetchImpl and lockLimits"] --> S2{"no words, or set with one word after it and at most one more, or forget with exactly one word after it?"}
+    S1["secretsCommand of args, ctx and the host with terminal, vault, fetchImpl and lockLimits"] --> S2{"no words, or set with one word after it and at most one more that is not --help or -h, or forget with exactly one word after it?"}
     S2 -->|"no"| S3["usage error: SECRETS_USAGE and the usage text on stderr, 2"]
     S2 -->|"no words"| S4["listCommand, see below"]
     S2 -->|"set or forget"| SA{"forget, and the word is PROJECT/TARGET: one slash, PROJECT_RE for the first part, NAME_RE for the second?"}
