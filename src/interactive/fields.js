@@ -7,7 +7,7 @@ import { describeRule } from '../kinds/mcp/rules.js';
 // the variables that hold a credential, whether it may write, its TLS mode and its limits. No host, port, user, database,
 // address, URL, folder, file, program, tunnel or option, and no field that the lists do not name, also none of a later
 // version: of the URL of a target, only its scheme shows, https or http, as its TLS mode. A field that has its default
-// is left out. A credential is never shown, only the name of its variable, or SET for a field of the list whose value
+// is left out, but a tls that an entry with uriEnv names itself. A credential is never shown, only the name of its variable, or SET for a field of the list whose value
 // is no name. The rules are shown whole, as the agent sees them too. No warning of ksproxy check: one can name the
 // host, as that of plain http does.
 
@@ -91,6 +91,10 @@ const DEFAULTS = {
   mcp: { timeoutSeconds: 60 },
 };
 
+// Whether the entry itself names tls beside uriEnv: then a default value is shown too, since the entry asks for less
+// than the string may ask for. The validated target knows it as tlsNamed, which is read here and never copied.
+const namesTlsBesideString = (name, target) => name === 'tls' && target.uriEnv !== undefined && target.tlsNamed === true;
+
 // Whether a value is the default of its field: none, an empty text or object, or the default given (of the owner, when
 // it is a function). No field of the lists holds a list.
 function isDefault(value, given, owner) {
@@ -116,7 +120,7 @@ export function fieldsOf(item) {
   }
   const defaults = { ...DEFAULTS.every, ...own(DEFAULTS, item.kind) };
   return Object.entries(item.target).filter(([name]) => Object.hasOwn(formats, name))
-    .filter(([name, value]) => !isDefault(value, own(defaults, name), item.target))
+    .filter(([name, value]) => namesTlsBesideString(name, item.target) || !isDefault(value, own(defaults, name), item.target))
     .flatMap(([name, value]) => formats[name](name, value))
     .map(([name, value]) => ({ name, value }));
 }

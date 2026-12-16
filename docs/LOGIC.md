@@ -11984,7 +11984,7 @@ The screens show no connection. The fields that are shown are an allow-list: wha
 | `kafka` | `writes` |
 | `mcp` | `url` as the row `tls`, its scheme only; the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit) |
 
-The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the screen has nothing of them, and `tlsNamed` is no field of the list.
+The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the screen has nothing of them. `tlsNamed` is no field of the list, but `fieldsOf` reads it: a `tls` of such an entry that the entry names shows also with its default value, since it asks for less than the string may ask for; an entry that does not name `tls` shows no row.
 
 ### fieldsOf, formatsOf and isDefault
 
@@ -11997,7 +11997,9 @@ flowchart TD
     F5 --> F6{"a format for the key?"}
     F6 -->|"no: kind, allow, block, a connection, a field of a later version"| F7["left out"]
     F6 -->|"yes"| F8{"isDefault, with the default of DEFAULTS for every kind and for the kind?"}
-    F8 -->|"yes"| F7
+    F8 -->|"yes"| F8b{"tls of an entry with uriEnv, and the entry names tls (tlsNamed)?"}
+    F8b -->|"yes"| F9
+    F8b -->|"no"| F7
     F8 -->|"no"| F9["its rows by the format, each as name and value"]
     D1["isDefault of a value, the default given and the target"] --> D2{"none, an empty text or an empty object?"}
     D2 -->|"yes"| D3["true"]

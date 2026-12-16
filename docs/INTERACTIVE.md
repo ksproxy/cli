@@ -117,7 +117,7 @@ Other texts you may see:
  l log   esc back   ? help   q quit
 ```
 
-The screen of one target shows the word of its state, such as `up`, `down`, `connecting` or `skipped`, then only the fields of the table below, with their value, then its rules. It shows no field of a connection: no host, port, user, database, URL, bootstrap server, tunnel, address, folder or file, and no program. Of a URL, only its scheme shows, as `tls`: `https`, or `http` for plain http without TLS. No other field is shown, also none that a later version adds. A field that has its default is left out. In a file that is not valid, a field of the table that an entry has is shown as `set`, and the error of the file is shown above it, which can quote a port, the host of a tunnel or the path of the file.
+The screen of one target shows the word of its state, such as `up`, `down`, `connecting` or `skipped`, then only the fields of the table below, with their value, then its rules. It shows no field of a connection: no host, port, user, database, URL, bootstrap server, tunnel, address, folder or file, and no program. Of a URL, only its scheme shows, as `tls`: `https`, or `http` for plain http without TLS. No other field is shown, also none that a later version adds. A field that has its default is left out, but a `tls` that an entry with `uriEnv` writes itself is shown, also with its default value (`prefer`, or `false` for `redis`), because it asks for less than the string may ask for. In a file that is not valid, a field of the table that an entry has is shown as `set`, and the error of the file is shown above it, which can quote a port, the host of a tunnel or the path of the file.
 
 | Kind | Shown |
 | --- | --- |

@@ -138,14 +138,16 @@ test('a target with only what it needs shows its needed fields: every default is
     }],
   });
   assert.deepEqual(rows(reviewed[0]), []);
-  // An entry with uriEnv has the same defaults, and what its string gives is no field: only the variable shows.
+  // An entry with uriEnv has the same defaults, and what its string gives is no field: only the variable shows. A tls
+  // that the entry names beside uriEnv shows, also with its default value, since it asks for less than the string may ask for.
+  const written = { redis: 'tls=false', postgres: 'tls=prefer', mysql: 'tls=prefer' };
   for (const kind of ['redis', 'postgres', 'mysql']) {
     const entry = { name: 'one', uriEnv: 'SHOP_URI' };
     const spelled = {
       ...entry, name: 'two', ...given, ...defaults[kind],
     };
     delete spelled.port;
-    assert.deepEqual(targetsOf({ [kind]: [entry, spelled] }).map(rows), [['uriEnv=SHOP_URI'], ['uriEnv=SHOP_URI']], kind);
+    assert.deepEqual(targetsOf({ [kind]: [entry, spelled] }).map(rows), [['uriEnv=SHOP_URI'], [written[kind], 'uriEnv=SHOP_URI']], kind);
   }
   const named = targetsOf({ redis: [{ name: 'one', uriEnv: 'SHOP_URI', tls: true }], postgres: [{ name: 'two', uriEnv: 'SHOP_URI', tls: 'verify' }] });
   assert.deepEqual(named.map(rows), [['tls=true', 'uriEnv=SHOP_URI'], ['tls=verify', 'uriEnv=SHOP_URI']]);
