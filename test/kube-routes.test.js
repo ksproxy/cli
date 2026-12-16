@@ -31,7 +31,7 @@ function world({
   let moving = 0;
   const log = [];
   const state = {
-    own, open, problem: undefined, healthy: null, next: null, wait: null, healthWait: null, seen: [],
+    own, open, problem: undefined, healthy: null, next: null, wait: null, healthWait: null, seen: [], again: [],
   };
   let made = 0;
   const io = {
@@ -60,12 +60,15 @@ function world({
   const clusters = clusterForwards({
     env: { KSPROXY_STATE_DIR: '/st' },
     sessionDir: '/st/session',
-    cluster: (name) => ({
-      target: { ...TARGET, name, ...(tunnel === undefined ? {} : { tunnel }) },
-      open: state.open,
-      ...(state.own ? { own: true } : {}),
-      ...(state.problem === undefined ? {} : { problem: state.problem }),
-    }),
+    cluster: (name, again) => {
+      state.again.push(again === true);
+      return {
+        target: { ...TARGET, name, ...(tunnel === undefined ? {} : { tunnel }) },
+        open: state.open,
+        ...(state.own ? { own: true } : {}),
+        ...(state.problem === undefined ? {} : { problem: state.problem }),
+      };
+    },
     places: () => places,
     ...(ownTunnel === undefined ? {} : { ownTunnel }),
     io,
@@ -92,6 +95,8 @@ test('a cluster that is open for the port forwards only: its proxy opens its tun
   assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: `the forwards of k8s-dev: ${w.state.problem}` });
   assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: false, error: `the forwards of k8s-dev: ${w.state.problem}` });
   assert.deepEqual(w.log, [], 'nothing was opened');
+  // A reconnect asks the cluster with again true, so that start reads the ports of the other projects again.
+  assert.deepEqual(w.state.again, [false, true]);
   w.state.problem = undefined;
   w.state.next = {
     ok: true, handle: { socket: '/s/own' }, problem: null, version: 'v1.31.2',
@@ -444,7 +449,9 @@ test('the texts of a route through a cluster, its places, and the warning of a c
   assert.equal(clusterDown('k8s-dev'), 'its cluster k8s-dev is down: run ksproxy reconnect k8s-dev');
   const routes = new Map([['redis:a', ROUTE], ['redis:b', { host: 'bastion1', jumps: [] }], ['redis:c', { ...ROUTE, kubernetes: 'k8s-prod' }]]);
   assert.deepEqual(placesThrough(routes, 'k8s-dev'), [ROUTE]);
-  const inventory = (allow, extra = {}) => ({ kubernetes: [{ name: 'k8s-dev', allow, ...extra }] });
+  const inventory = (allow, extra = {}) => ({ kubernetes: [{
+    name: 'k8s-dev', kubeconfig: '/home/u/.kube/dev.yaml', allow, ...extra,
+  }] });
   assert.equal(movedWarning(inventory(['get pods'], {}), undefined), null);
   assert.equal(movedWarning(inventory(['get pods']), { host: 'bastion1', jumps: [] }), null);
   assert.equal(movedWarning(inventory(['get pods', 'logs *', ' describe svc']), ROUTE), null);
@@ -455,6 +462,19 @@ test('the texts of a route through a cluster, its places, and the warning of a c
   assert.equal(movedWarning(inventory(['get pods'], { review: { reviewer: 'r1' } }), ROUTE), text);
   // A new cluster of the port forwards, which no agent uses: no kubernetes target has its name.
   assert.equal(movedWarning(inventory('any'), { ...ROUTE, kubernetes: 'reports' }), null);
+  // Only the targets that an agent may use count, and each one on the same kubeconfig file reaches the cluster under
+  // another name too: the first one with such rules is named.
+  const read = { name: 'k8s-dev', kubeconfig: '/home/u/.kube/dev.yaml', allow: ['get pods'] };
+  const admin = { name: 'k8s-admin', kubeconfig: '/home/u/.kube/../.kube/dev.yaml', allow: 'any' };
+  const elsewhere = { name: 'k8s-prod', kubeconfig: '/home/u/.kube/prod.yaml', allow: 'any' };
+  const both = { kubernetes: [read, admin, elsewhere] };
+  const adminText = 'the rules of k8s-admin let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password';
+  assert.equal(movedWarning(both, ROUTE), adminText, 'by default every target of the file may be used');
+  assert.equal(movedWarning(both, ROUTE, [admin]), adminText, 'k8s-dev is open for the port forwards only, k8s-admin is picked');
+  assert.equal(movedWarning(both, ROUTE, [read]), null, 'k8s-admin is not picked');
+  assert.equal(movedWarning(both, ROUTE, [elsewhere]), null, 'another kubeconfig file');
+  assert.equal(movedWarning(both, ROUTE, []), null);
+  assert.equal(movedWarning(both, { ...ROUTE, kubernetes: 'k8s-admin' }, [read]), null);
 });
 
 test('forwardsAgain: the result of a reconnect of a cluster, and a WARN when its forwards did not open again', () => {

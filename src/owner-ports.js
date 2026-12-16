@@ -168,7 +168,8 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 //   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
 //     with the reason. The UP entry has the description of the port and, as its count, the address that the owner
 //     connects to: the last column of the table of start. The OPENING line comes to the screen at once for a route
-//     through ssh, which may ask its own question, and late for one through a cluster; when a stop comes by then, the
+//     whose open may start an ssh that asks its own question (openMayAsk of src/kinds/kubernetes/routes.js), and late
+//     for any other one through a cluster; when a stop comes by then, the
 //     route is not opened and nothing more is said. A port that another project names, whose route is not open, or that
 //     is taken, is skipped. A reason that the route gives is said without a host, an address or a path (hideRoute). A
 //     connection whose stream fails with a fixed reason gets a WARN with it, once for each reason of a port within

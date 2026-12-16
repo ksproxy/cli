@@ -329,6 +329,23 @@ test('a reconnect of a port reads the ports of the other projects again: one tha
   }
 });
 
+test('a reconnect of a port through a new cluster reads the ports again: a tunnel port that another file names since the start is SKIPPED', async () => {
+  const w = await world();
+  const run = launch(w, { portforward: ['reports'] });
+  await ready(run);
+  try {
+    assert.match(run.proc.stderr.text, rowRe('fwd', 'UP', 'reports', '.*'));
+    const projects = path.join(w.env[key('CONFIG', 'DIR')], 'projects');
+    fs.mkdirSync(projects, { recursive: true });
+    fs.writeFileSync(path.join(projects, 'ops.json'), JSON.stringify({ kubernetes: [{ tunnel: { localPort: w.ports[5] } }] }));
+    const again = await reconnect(w, 'reports');
+    assert.equal(again.code, 1, again.out);
+    assert.equal(again.out, `fwd reports SKIPPED the forwards of reports: port ${w.ports[5]} is also used by project ops; give each project its own port\n`);
+  } finally {
+    assert.equal(await stopWith(run), 0);
+  }
+});
+
 test('ksproxy doctor tests each new server and cluster of the port forwards, without a host or a path; list names them with their description', async () => {
   const w = await world();
   const proc = fakeProcess();

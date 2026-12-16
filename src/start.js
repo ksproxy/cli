@@ -530,8 +530,9 @@ export function checkRouteSockets(routes, masters) {
 // The first-server phase: each distinct first server of routes, one at a time in their order, opened once through
 // masters with the identityFile and options of its first route (the inventory gives every route to one host the same
 // ones); stopped() is asked before each. A failure is kept by masters and skips the targets behind it later, until a
-// reconnect of one of them opens that connection again. A route through a cluster has no server that could ask: its way
-// opens with the first target that uses it, so that a slow one gets the OPENING line of that target.
+// reconnect of one of them opens that connection again. A route through a cluster is left out: its way opens with the
+// first target or port that uses it, so that a slow one, or the ssh tunnel of a cluster that opens it itself, gets the
+// OPENING line of that target or port first (openMayAsk).
 export async function openFirstServers(routes, masters, stopped) {
   const first = new Map();
   for (const route of routes.values()) if (routeAsks(route) && !first.has(route.host)) first.set(route.host, route);
@@ -1610,9 +1611,9 @@ export async function start(options, startEnv = process.env, host = {}) {
     // The routes through a cluster go to the proxy of its forwards: while the kubernetes target of that name is open,
     // when it is in the selection; else the cluster, a kubernetes target that is not picked or a new cluster of the port
     // forwards, is open for the port forwards only (own), and its tunnel needs a port that no other project names.
-    // An agent can reach a cluster only as a kubernetes target of this start: movedWarning looks at those alone, so a
-    // cluster that is open for the port forwards only gives no warning that an agent may move a service.
-    const picked = { kubernetes: selection.kubernetes };
+    // An agent can reach a cluster only as a kubernetes target of this start: movedWarning looks at those alone, by the
+    // kubeconfig file, so a cluster that only the port forwards use gives a warning only when a picked target reaches it
+    // through the same file.
     const ownClusters = [...new Set([...routes.values()].map((route) => route.kubernetes).filter((name) => name !== undefined))]
       .filter((name) => !selection.kubernetes.some((k) => k.name === name));
     masters = routeMasters(sharedMasters(env), clusterForwards({
@@ -1621,12 +1622,15 @@ export async function start(options, startEnv = process.env, host = {}) {
       signal: signals.signal(),
       startMs: limits.forwardStartMs,
       places: (name) => placesThrough(routes, name),
-      cluster: (name) => {
+      cluster: (name, again) => {
         const slot = slots.find((one) => one.kind.key === 'kubernetes' && one.target.name === name);
         if (slot !== undefined) return { target: slot.target, open: slot.state === 'open' };
+        // At a reconnect the ports of the other files and live sessions are read again, as for a kubernetes target.
         const target = forwardCluster(inventory, name);
+        const port = target.tunnel?.localPort;
+        const used = again === true && port !== undefined ? usedPorts(env, otherInventories(env)) : ports;
         return {
-          target, open: true, own: true, problem: portTaken(target.tunnel?.localPort, ports) ?? undefined,
+          target, open: true, own: true, problem: portTaken(port, used) ?? undefined,
         };
       },
     }));
@@ -1645,7 +1649,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       opening,
       // At a reconnect the ports of the other files and live sessions are read again, as for a kubernetes target.
       taken: (port, again) => portTaken(port, again === true ? usedPorts(env, otherInventories(env)) : ports),
-      moved: (route) => movedWarning(picked, route),
+      moved: (route) => movedWarning(inventory, route, selection.kubernetes),
       signal: signals.signal(),
       changed: () => {
         if (sessionLive) writeSessionFiles({ kinds: [] });
@@ -1693,7 +1697,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       const signal = signals.signal();
       return {
         tunnel: slot.route === undefined ? undefined : {
-          route: slot.route, masters, stepMs: limits.tunnelStepMs, moved: movedWarning(picked, slot.route),
+          route: slot.route, masters, stepMs: limits.tunnelStepMs, moved: movedWarning(inventory, slot.route, selection.kubernetes),
         },
         lookup,
         ports,

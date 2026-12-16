@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { isRegexRule } from '../../allowlist.js';
 import { socketPath } from '../../paths.js';
 import { CLUSTER_HOST } from '../../portforward.js';
@@ -27,7 +28,7 @@ const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
 export const ASK_REUSE_MS = 2000;
 
 // The proxies of the forwards of one start (or one doctor run, or one ksproxy portforward), one per cluster:
-//   cluster(name): { target, open, own, problem }. target is the kubernetes target of that name, or the new cluster
+//   cluster(name, again): { target, open, own, problem }; again is true when openAgain asks. target is the kubernetes target of that name, or the new cluster
 //     (forwardCluster of src/portforward.js); open is true while the cluster can take the proxy: for a target of the
 //     selection, while its own proxy is open. own: the cluster is open for the port forwards only (a kubernetes target
 //     that is not in the selection, or a new cluster): its proxy opens the ssh tunnel of the cluster itself, lets GET
@@ -71,10 +72,11 @@ export function clusterForwards({
     return proxies.get(name);
   };
 
-  // The cluster of name when it can take a proxy now, or the result that says why not.
-  const reach = (name) => {
+  // The cluster of name when it can take a proxy now, or the result that says why not. again: for a reconnect, so that
+  // the problem of a cluster for the port forwards only is found with the ports that the other projects name then.
+  const reach = (name, again = false) => {
     if (shut) return { result: CLOSED };
-    const found = cluster(name);
+    const found = cluster(name, again);
     if (found.problem !== undefined) return { result: { ok: false, error: `the forwards of ${name}: ${found.problem}` } };
     if (!found.open) return { result: { ok: false, error: notOpen(name) } };
     return { found, proxy: entryOf(name) };
@@ -183,7 +185,7 @@ export function clusterForwards({
       return forRoute(proxy.opening, name, proxy, route);
     },
     openAgain(name, signal, route) {
-      const { found, proxy, result } = reach(name);
+      const { found, proxy, result } = reach(name, true);
       if (result !== undefined) return Promise.resolve(result);
       if (proxy.busy) return forRoute(proxy.opening, name, proxy, route);
       return forRoute(begin(proxy, async () => {
@@ -286,8 +288,8 @@ export function placesThrough(routes, name) {
 }
 
 
-// Whether the open of a route may start an ssh that can ask its own question on the terminal: every route but one through
-// a cluster, which its own target opened before.
+// Whether the open of a route starts an ssh of its own that can ask a question on the terminal: every route but one
+// through a cluster. Such a route may start the ssh tunnel of its cluster all the same: openMayAsk.
 export const routeAsks = (route) => !isCluster(route.host);
 
 // routeAsks, or a route through a cluster whose proxy opens its ssh tunnel itself (masters.asks of routeMasters): the
@@ -298,13 +300,18 @@ export const openMayAsk = (route, masters) => routeAsks(route) || masters.asks?.
 // is not one of READ_VERBS, a regex rule, allow "any", or a reviewer, as the plan asks (a reviewer of a cluster is
 // asked only about reading verbs today, but that may change). Such an agent may change
 // the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. The
-// caller shows it only for a target that does not check the certificate of its service. Null when there is none, and
-// for a new cluster of the port forwards, which no agent uses: no kubernetes target of the file has its name.
-export function movedWarning(inventory, route) {
+// caller shows it only for a target that does not check the certificate of its service. reach: the kubernetes targets
+// that an agent may use, those of the selection for start, every one of the file by default. Each of them on the same
+// kubeconfig file as the cluster of the route reaches that cluster, under another name too: the first one with such
+// rules is named. Null when there is none, and for a new cluster of the port forwards: validateInventory refuses one on
+// the kubeconfig of a kubernetes target. A file of another name for the same API server cannot be told.
+export function movedWarning(inventory, route, reach = inventory.kubernetes) {
   if (route?.kubernetes === undefined) return null;
   const cluster = inventory.kubernetes.find((k) => k.name === route.kubernetes);
   if (cluster === undefined) return null;
-  const reads = Array.isArray(cluster.allow) && cluster.allow.every((rule) => !isRegexRule(rule) && READ_VERBS.has(rule.trim().split(/\s+/)[0]));
-  if (reads && !cluster.review) return null;
-  return `the rules of ${cluster.name} let an agent move the service of portforward ${route.forward} to a pod of its own, which then gets the password`;
+  const file = path.resolve(cluster.kubeconfig);
+  const reads = (k) => Array.isArray(k.allow) && k.allow.every((rule) => !isRegexRule(rule) && READ_VERBS.has(rule.trim().split(/\s+/)[0]));
+  const mover = reach.find((k) => path.resolve(k.kubeconfig) === file && (!reads(k) || Boolean(k.review)));
+  if (mover === undefined) return null;
+  return `the rules of ${mover.name} let an agent move the service of portforward ${route.forward} to a pod of its own, which then gets the password`;
 }
