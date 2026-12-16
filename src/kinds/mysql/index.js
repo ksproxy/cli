@@ -195,7 +195,8 @@ const noopAdvice = (target, program, result) => (target.readOnly !== false && re
 
 // The time limit of the server, a session setting, by the server that the question at open named: MariaDB knows
 // max_statement_time, in seconds, for every statement; MySQL, Percona Server and TiDB know max_execution_time, in
-// milliseconds, which stops only a SELECT. Each refuses the other's name, and a refused setting would stop every call,
+// milliseconds, which stops only a SELECT on MySQL and Percona Server, only a statement that reads on TiDB 6.4.0 and
+// later, and every statement on an older TiDB. Each refuses the other's name, and a refused setting would stop every call,
 // so a server that is not known gets none, as before; so does Vitess, which takes the name and does not pass it on.
 // The setting keeps a smaller limit that the owner set on the server or the account; 0 there means none.
 function serverLimit(server, timeoutMs) {
