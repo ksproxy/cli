@@ -6,10 +6,11 @@ import http from 'node:http';
 import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
-import { readAuditEntries } from '../src/audit.js';
+import { PORT_KIND, readAuditEntries } from '../src/audit.js';
 import { validateInventory } from '../src/inventory.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { connectors } from '../src/kinds/mcp/index.js';
+import { sharedWarning } from '../src/owner-ports.js';
 import { NO_CERTIFICATE_WHY } from '../src/start.js';
 import { vaultAccess } from '../src/vault-access.js';
 import { startService } from './fixtures/kind-tunnelled.js';
@@ -196,7 +197,7 @@ const shortCommand = (w) => {
 // variables of its start, and what it must show. shows holds the texts that the screen must have besides the warnings
 // of the rules (the notes of an open, the warnings of a route, of a secret, of a review, of a login); up the names of
 // the targets with an UP row (all by default); opening the targets whose OPENING entry in the audit log keeps the
-// connection.
+// connection; ports gives the name of each port of the owner with the pattern of the end of its UP row.
 const CASES = [
   {
     kind: 'ssh',
@@ -496,6 +497,31 @@ const CASES = [
     opening: ['maria'],
   },
   {
+    // The route and the address from portforward entries: one that a target uses and that is a port of the owner too,
+    // and a port of the owner alone. The rows of a port show the local address, and nothing of its entry.
+    kind: 'postgres',
+    env: { NC_PASSWORD: SECRET, [key('PSQL')]: fixture('fake-psql.js') },
+    more: () => ({
+      portforward: [
+        {
+          name: 'pg-way', to: `${HOST}:${PORT}`, tunnel: route(), localPort: stand.ownPorts[0], description: 'made-up port',
+        },
+        {
+          name: 'web-ui', to: `${HOST}:${PORT}`, tunnel: route(), localPort: stand.ownPorts[1],
+        },
+      ],
+    }),
+    targets: async () => {
+      stand.ownPorts = await freePorts(2);
+      return [{
+        name: 'pgf', portforward: 'pg-way', database: DB, user: USER, passwordEnv: 'NC_PASSWORD', allow: ['select ...'],
+      }];
+    },
+    shows: [NO_CERTIFICATE_WHY, sharedWarning('pg-way')],
+    opening: ['pgf'],
+    ports: () => [['pg-way', `made-up port +127\\.0\\.0\\.1:${stand.ownPorts[0]}`], ['web-ui', `127\\.0\\.0\\.1:${stand.ownPorts[1]}`]],
+  },
+  {
     // A file on this machine in a folder named by the markers, and a file on the last server of a route.
     kind: 'sqlite',
     targets: (w) => {
@@ -732,6 +758,7 @@ async function check(one, w, targets, run, login) {
     for (const warning of kind.ruleWarnings(target)) assert.ok(shows(screen, target.name, warning), `${warning}\n${screen}`);
   }
   for (const text of one.shows ?? []) assert.ok(screen.includes(text), `${text}\n${screen}`);
+  for (const [name, rest] of one.ports?.() ?? []) assert.match(screen, rowRe(PORT_KIND, 'UP', name, rest), screen);
   // No marker shows, but in the one address of a browser login.
   assert.equal(login.opened.length, one.login ? 1 : 0);
   assert.deepEqual(markersOn(screen, login.opened), []);

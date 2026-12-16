@@ -8,6 +8,7 @@ import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith, trackDir,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 import { noChildLeft } from './tunnel-helpers.js';
 
@@ -58,7 +59,12 @@ test('two postgres targets through one ssh entry open through one shared connect
   try {
     const err = run.proc.stderr.text;
     assert.equal(/SKIPPED/.test(err), false, err);
-    assert.match(err, /pg +billing-db +OPENING +agent_ro@db1\.example\.com:5433\/billing, read-only, TLS prefer, through bastion1, then 1 jump\n/);
+    // The connection and the route are in the log only: the OPENING row, which comes at once for a route whose first
+    // server may ask, has the description alone, here none.
+    assert.deepEqual(openingsOf(w.auditLog, 'billing-db'), ['agent_ro@db1.example.com:5433/billing, read-only, TLS prefer, through bastion1, then 1 jump']);
+    assert.match(err, rowRe('pg', 'OPENING', 'billing-db'));
+    assert.match(err, rowRe('pg', 'UP', 'billing-db', '1 rule'));
+    for (const part of ['db1.example.com', '5433', ...PARTS]) assert.ok(!err.includes(part), `${part} in ${err}`);
     const masters = fs.readFileSync(w.env[key('FAKE_SSH_LOG')], 'utf8').trim().split('\n')
       .filter((line) => JSON.parse(line).includes('-M'));
     assert.equal(masters.length, 1, 'one shared connection for the two targets');

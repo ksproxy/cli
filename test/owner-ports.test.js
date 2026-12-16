@@ -251,6 +251,8 @@ test('listenOwner first tries a connection to 127.0.0.1 at the port: when someth
   await assert.rejects(listenOwner(port, 2, echo, () => {}, []), {
     code: 'EADDRINUSE', message: `listen EADDRINUSE: address already in use 127.0.0.1:${port}`,
   });
+  // The server may see the connection a moment after its client did.
+  await until(() => asked > 0, 'the connection at the other program');
   assert.equal(asked, 1);
 });
 
@@ -361,7 +363,8 @@ function ports(forwards, masterState = {}, listenState = {}, extra = {}) {
   };
 }
 const result = (text, end) => [{ line: `fwd admin-ui ${text}` }, { end }];
-const texts = (lines) => lines.map((l) => `${l.kind} ${l.target} ${l.event} ${l.message ?? ''}`.trim());
+// Each line as text: its message or, for UP, the description and the count, which the table shows in its last columns.
+const texts = (lines) => lines.map((l) => [l.kind, l.target, l.event, l.message, l.description, l.count].filter((part) => part !== undefined).join(' '));
 
 test('ownerPorts: openAll says OPENING, UP and the warning of an open port; at most 2 connections with jumps, 16 without', async () => {
   const owners = ownerForwards(inventory);
@@ -369,12 +372,19 @@ test('ownerPorts: openAll says OPENING, UP and the warning of an open port; at m
   await p.made.openAll(() => false);
   assert.deepEqual(texts(p.lines), [
     'fwd admin-ui target_opening the admin page',
-    'fwd admin-ui target_up on 127.0.0.1:15433',
+    'fwd admin-ui target_up the admin page 127.0.0.1:15433',
     `fwd admin-ui target_warn ${ownerWarning(15433)}`,
     'fwd jump-ui target_opening',
-    'fwd jump-ui target_up on 127.0.0.1:15434',
+    'fwd jump-ui target_up 127.0.0.1:15434',
     `fwd jump-ui target_warn ${ownerWarning(15434)}`,
   ]);
+  // The UP entry has the fields of the one of a target: its count is the last column of the table.
+  assert.deepEqual(p.lines[1], {
+    event: 'target_up', kind: 'fwd', target: 'admin-ui', description: 'the admin page', count: '127.0.0.1:15433',
+  });
+  assert.deepEqual(p.lines[4], {
+    event: 'target_up', kind: 'fwd', target: 'jump-ui', count: '127.0.0.1:15434',
+  });
   assert.equal(OWNER_LABEL, 'fwd');
   assert.deepEqual(p.listen.listened, [[15433, MAX_LISTENER_CONNECTIONS], [15434, OWNER_JUMP_CONNECTIONS]]);
   assert.deepEqual(p.masters.calls.filter((c) => c[0] === 'connector'), [
@@ -396,6 +406,64 @@ test('ownerPorts: openAll says OPENING, UP and the warning of an open port; at m
   // Nothing opens after closeAll.
   await p.made.openAll(() => false);
   assert.equal(p.listen.listened.length, 2);
+});
+
+test('ownerPorts: the OPENING line on the screen comes before a route through ssh opens, late for one through a cluster, and never after the result or a stop', async () => {
+  const [admin, cache] = ownerForwards(validateInventory({
+    kubernetes: [{
+      name: 'k8s-dev', kubeconfig: '/home/me/kubeconfig-dev.yaml', proxyPort: 8011, allow: ['get pods'],
+    }],
+    portforward: [ADMIN, {
+      name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: 16379, description: 'the cache',
+    }],
+  }));
+  // The lines that a screen gets, each with whether the route was asked to open by then.
+  const screen = (forward, ms, extra = {}) => {
+    const shown = [];
+    const opening = {
+      ms, exclusive: (fn) => Promise.resolve().then(fn), show: (entry) => shown.push([entry, made.masters.calls.length > 0]),
+    };
+    const made = ports([forward], {}, {}, { opening, ...extra });
+    return { ...made, shown };
+  };
+  const row = (target, message) => ({
+    event: 'target_opening', kind: 'fwd', target, message,
+  });
+
+  // An ssh may ask its own question: the line is there before the route opens, and once only.
+  const ssh = screen(admin, 0, { signal: new AbortController().signal });
+  await ssh.made.openAll(() => false);
+  assert.deepEqual(ssh.shown, [[row('admin-ui', 'the admin page'), false]]);
+  // A port without a description: an empty text, as for a target.
+  const plain = screen(ownerForwards(inventory)[1], 0);
+  await plain.made.openAll(() => false);
+  assert.deepEqual(plain.shown, [[row('jump-ui', ''), false]]);
+
+  // Nothing asks on the way through a cluster: a quick open has no line, a slow one gets it while it opens.
+  const quick = screen(cache, 600000);
+  await quick.made.openAll(() => false);
+  assert.deepEqual(quick.shown, []);
+  const slow = screen(cache, 1);
+  slow.listen.during = () => until(() => slow.shown.length > 0, 'the late OPENING line');
+  await slow.made.openAll(() => false);
+  assert.deepEqual(slow.shown, [[row('cache-ui', 'the cache'), true]]);
+
+  // An open that throws: no line comes after it.
+  const thrown = screen(cache, 1);
+  thrown.masters.open = async () => {
+    throw new Error('boom');
+  };
+  await assert.rejects(thrown.made.openAll(() => false), /boom/);
+  // A stop while the line waits for its turn: no line, the route is not opened, and nothing more is said.
+  const stop = new AbortController();
+  stop.abort();
+  const stopped = screen(admin, 0, { signal: stop.signal });
+  await stopped.made.openAll(() => false);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.deepEqual(thrown.shown, []);
+  assert.deepEqual(stopped.shown, []);
+  assert.deepEqual(stopped.masters.calls, []);
+  assert.deepEqual(texts(stopped.lines), ['fwd admin-ui target_opening the admin page']);
 });
 
 test('ownerPorts: a stream that fails says one WARN with its fixed reason; the same reason within a minute is not said again', async () => {
@@ -579,7 +647,7 @@ test('ownerPorts: a reconnect closes the port, opens its route again and the por
   assert.deepEqual(await p.made.reconnect('admin-ui', signal), result('UP on 127.0.0.1:15433', 0));
   assert.deepEqual(texts(p.lines), [
     'fwd admin-ui target_reconnect the owner asked to connect this port again',
-    'fwd admin-ui target_up on 127.0.0.1:15433',
+    'fwd admin-ui target_up the admin page 127.0.0.1:15433',
     `fwd admin-ui target_warn ${ownerWarning(15433)}`,
   ]);
   assert.equal(p.listen.closed, 1);

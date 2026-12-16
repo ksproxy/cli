@@ -189,6 +189,42 @@ test('several projects: the name is PROJECT/TARGET, the summary counts every pro
   assert.equal(written.length, 1);
 });
 
+test('the ports of the owner: rows of the kind fwd, the local address in the last column, counted apart from the targets', async () => {
+  const targets = [
+    { project: null, target: 'billing-db', kind: 'pg', description: 'Billing' },
+    { project: null, target: 'admin-ui', kind: 'fwd', description: 'The admin page' },
+    { project: null, target: 'jump-ui', kind: 'fwd', description: '' },
+  ];
+  const table = makeStartTable({ targets, projects: [null] });
+  // The widths take the ports in, so that no row of one moves a column.
+  assert.equal(table.header({}), 'KIND  STATUS   NAME        DESCRIPTION     ALLOWED');
+  assert.equal(table.row(entry('target_up', 'postgres', 'billing-db', { description: 'Billing', count: '2 rules' })), 'pg    UP       billing-db  Billing         2 rules');
+  assert.equal(table.row(entry('target_opening', 'fwd', 'admin-ui', { message: 'The admin page' })), 'fwd   OPENING  admin-ui    The admin page');
+  assert.equal(table.row(entry('target_up', 'fwd', 'admin-ui', { description: 'The admin page', count: '127.0.0.1:15432' })), 'fwd   UP       admin-ui    The admin page  127.0.0.1:15432');
+  assert.equal(table.row(entry('target_warn', 'fwd', 'admin-ui', { message: 'a warning' })), `fwd   WARN     admin-ui${' '.repeat(20)}a warning`);
+  assert.equal(table.row(entry('target_skipped', 'fwd', 'jump-ui', { message: 'port 15434 could not be opened: EADDRINUSE' })), `fwd   SKIPPED  jump-ui${' '.repeat(21)}port 15434 could not be opened: EADDRINUSE`);
+  const written = [];
+  await table.finish(null, (text) => written.push(text));
+  assert.deepEqual(written, ['\n1 target: 1 up; 2 ports: 1 up, 1 skipped\n\n']);
+
+  // Only ports, and only one of them: no part for the targets. A skipped target beside an open port: both are said.
+  const only = makeStartTable({ targets: targets.slice(1, 2), projects: [null] });
+  only.header({});
+  only.row(entry('target_up', 'fwd', 'admin-ui', { count: '127.0.0.1:15432' }));
+  await only.finish(null, (text) => written.push(text));
+  const beside = makeStartTable({ targets, projects: [null] });
+  beside.header({});
+  beside.row(entry('target_skipped', 'postgres', 'billing-db', { message: 'no' }));
+  beside.row(entry('target_up', 'fwd', 'admin-ui', { count: '127.0.0.1:15432' }));
+  await beside.finish(null, (text) => written.push(text));
+  // Nothing open, neither a target nor a port: no summary.
+  const none = makeStartTable({ targets, projects: [null] });
+  none.header({});
+  none.row(entry('target_skipped', 'fwd', 'admin-ui', { message: 'no' }));
+  await none.finish(null, (text) => written.push(text));
+  assert.deepEqual(written.slice(1), ['\n1 port: 1 up\n\n', '\n1 target: 1 skipped; 1 port: 1 up\n\n']);
+});
+
 test('close ends the table without a summary and frees every project that waits', async () => {
   const table = makeStartTable({ targets: TARGETS, projects: ['a', 'b'], several: true });
   table.header({});

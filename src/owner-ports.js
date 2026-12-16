@@ -2,8 +2,9 @@ import net from 'node:net';
 import { PORT_KIND } from './audit.js';
 import { tunnelRoute } from './inventory.js';
 import { MAX_LISTENER_CONNECTIONS, join } from './kinds/engines/tunnel.js';
-import { clusterGoneText } from './kinds/kubernetes/routes.js';
+import { clusterGoneText, routeAsks } from './kinds/kubernetes/routes.js';
 import { REASONS } from './kinds/engines/pod-stream.js';
+import { noticeOf } from './opening-line.js';
 import { FORWARD_KEY, forwardsOf } from './portforward.js';
 
 // The ports of the owner: a portforward entry with localPort gets a listener on 127.0.0.1 at that port while start
@@ -34,6 +35,8 @@ const toldReason = (reason) => {
   return FIXED.has(reason) ? reason : SSH_FAILED;
 };
 const STOPPED = 'stopped';
+// The stop signal of a caller that gives none: it never fires.
+const NEVER = new AbortController().signal;
 
 // The entries of an inventory that validateInventory gave that have a localPort, in the order of the section: { name,
 // description, localPort, route }. The route is the frozen one of the entry, with forward and expect, never shown.
@@ -155,9 +158,13 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 // The ports of the owner of one start. forwards is what ownerForwards gave for the selection; masters the routes of
 // start (routeMasters); lifecycle prints and logs a line; record only logs an entry; signal() gives a stop signal, as
 // stopSignals does. listen is listenOwner (a test gives another), now the clock of OWNER_FAILED_MS. changed() is called
-// each time the state of a port changes, right after its line, so that start writes session.json then.
+// each time the state of a port changes, right after its line, so that start writes session.json then. opening and
+// signal, the stop signal of start, are those of noticeOf (src/opening-line.js), for the OPENING line on the screen.
 //   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
-//     with the reason. A port whose route is not open, or that is taken, is skipped. A connection whose stream fails
+//     with the reason. The UP entry has the description of the port and, as its count, the address that the owner
+//     connects to: the last column of the table of start. The OPENING line comes to the screen at once for a route
+//     through ssh, which may ask its own question, and late for one through a cluster; when a stop comes by then, the
+//     route is not opened and nothing more is said. A port whose route is not open, or that is taken, is skipped. A connection whose stream fails
 //     with a fixed reason gets a WARN with it, once for each reason of a port within OWNER_FAILED_MS.
 //   opened(name): whether that port is open; list(): { name, state } of each, for session.json, state up, down or
 //     skipped; has(name): whether name is a port of this start.
@@ -168,7 +175,7 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 //     port is open; while a reconnect of it runs already, an error and end 1.
 //   closeAll(): closes every port and opens none from then on.
 export function ownerPorts(forwards, {
-  masters, lifecycle, record, listen = listenOwner, now = Date.now, changed = () => {},
+  masters, lifecycle, record, listen = listenOwner, now = Date.now, changed = () => {}, opening, signal: stop = NEVER,
 }) {
   const ports = new Map(forwards.map((f) => [f.name, {
     forward: f, state: 'skipped', port: null, up: true, busy: false, said: new Map(), round: 0,
@@ -223,25 +230,38 @@ export function ownerPorts(forwards, {
 
   // The lines of one open: the result, then the warning of an open port.
   const said = (one, reason) => {
-    const { name, localPort } = one.forward;
+    const { name, description, localPort } = one.forward;
     if (reason !== null) {
       one.state = 'skipped';
       line('target_skipped', name, reason);
       changed();
       return `SKIPPED ${reason}`;
     }
-    line('target_up', name, `on 127.0.0.1:${localPort}`);
+    const address = `127.0.0.1:${localPort}`;
+    lifecycle({
+      event: 'target_up', kind: OWNER_LABEL, target: name, ...(description === '' ? {} : { description }), count: address,
+    });
     changed();
     line('target_warn', name, ownerWarning(localPort));
-    return `UP on 127.0.0.1:${localPort}`;
+    return `UP on ${address}`;
   };
 
   const openAll = async (stopped) => {
     for (const one of ports.values()) {
       if (stopped() || shut) return;
-      const { forward } = one;
-      line('target_opening', forward.name, forward.description === '' ? undefined : forward.description);
-      said(one, await openOne(one, await masters.open(forward.route.host, forward.route), stopped));
+      const { name, description, route } = one.forward;
+      line('target_opening', name, description === '' ? undefined : description);
+      const notice = noticeOf({ kind: OWNER_LABEL, name, description }, opening, stop);
+      let reason;
+      try {
+        if (routeAsks(route)) await notice.now();
+        if (stop.aborted) return;
+        notice.start();
+        reason = await openOne(one, await masters.open(route.host, route), stopped);
+      } finally {
+        notice.end();
+      }
+      said(one, reason);
     }
   };
 

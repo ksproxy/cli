@@ -1,4 +1,4 @@
-import { logFields, sanitizeForTerminal } from './audit.js';
+import { PORT_KIND, logFields, sanitizeForTerminal } from './audit.js';
 import { fitName, placesOf, render } from './log-format.js';
 import { PROJECT_DEFAULT } from './paths.js';
 
@@ -88,7 +88,8 @@ function piecesOf(widths, {
 // says that the run has several projects.
 // header({ width }) gives the header the first time, else null, and null once the table was closed. row(entry, { project,
 // width, color }) gives the row of a lifecycle entry of a target, cut at width and coloured as a log line, and counts it
-// for the summary (stateOf). said({ kind, target, text }, { project, width }) gives a line that a target says: an empty
+// for the summary (stateOf). The last column of an UP row is the count of its entry: what a target allows, or the local
+// address of a port of the owner (kind fwd). said({ kind, target, text }, { project, width }) gives a line that a target says: an empty
 // status, the text where the description begins, cut at width when one is given (a line that repeats the output of
 // another program), else never cut. finish(project, write) waits until every project finished, or the
 // table was closed: the project that finishes last writes the summary of the rows through write when a target is open
@@ -98,8 +99,9 @@ export function makeStartTable({ targets, projects, several = false }) {
   const widths = widthsOf(targets, several);
   const descriptions = new Map(targets.map((item) => [nameOf(item.project, item.target, several), descriptionOf(item)]));
   const left = new Set(projects);
-  // The state of each target that has a row, by project and target: what the summary counts.
-  const states = new Map();
+  // The state of each target, and of each port of the owner, that has a row, by project and name: what the summary
+  // counts. A name is used once in a project, also among the ports.
+  const states = { targets: new Map(), ports: new Map() };
   let started = false;
   let ended = false;
   let release;
@@ -120,8 +122,9 @@ export function makeStartTable({ targets, projects, several = false }) {
     },
     row(entry, { project = null, width, color = false } = {}) {
       const key = JSON.stringify([project, entry.target]);
-      const state = stateOf(entry.event, states.get(key));
-      if (state !== undefined) states.set(key, state);
+      const own = entry.kind === PORT_KIND ? states.ports : states.targets;
+      const state = stateOf(entry.event, own.get(key));
+      if (state !== undefined) own.set(key, state);
       const got = fields(entry, project);
       const name = fitName(got, widths.name);
       const description = WITH_DESCRIPTION.has(entry.event) ? descriptions.get(got.name) ?? '' : '';
@@ -140,9 +143,8 @@ export function makeStartTable({ targets, projects, several = false }) {
     },
     async finish(project, write) {
       if (!ended && left.delete(project) && left.size === 0) {
-        const counts = { up: 0, warned: 0, skipped: 0 };
-        for (const state of states.values()) counts[state] += 1;
-        if (counts.up + counts.warned > 0) write(`\n${summaryText(counts)}\n\n`);
+        const all = [...states.targets.values(), ...states.ports.values()];
+        if (all.some((state) => state !== 'skipped')) write(`\n${summaryText(states)}\n\n`);
         end();
       }
       await done;
@@ -164,12 +166,19 @@ function stateOf(event, before) {
   return before;
 }
 
-// The summary of the table: N targets: U up, W with a warning, S skipped, each part left out when it is 0. N counts the
-// targets that have a row that counts.
-function summaryText({ up, warned, skipped }) {
-  const total = up + warned + skipped;
-  const parts = [[up, 'up'], [warned, 'with a warning'], [skipped, 'skipped']]
-    .filter(([count]) => count > 0)
-    .map(([count, word]) => `${count} ${word}`);
-  return `${total} ${total === 1 ? 'target' : 'targets'}: ${parts.join(', ')}`;
+// The part of the summary for the states of one sort, word its name: N targets: U up, W with a warning, S skipped, each
+// count left out when it is 0. N counts those that have a row that counts.
+function partText(states, word) {
+  const count = (wanted) => states.filter((state) => state === wanted).length;
+  const parts = [[count('up'), 'up'], [count('warned'), 'with a warning'], [count('skipped'), 'skipped']]
+    .filter(([number]) => number > 0)
+    .map(([number, text]) => `${number} ${text}`);
+  return `${states.length} ${word}${states.length === 1 ? '' : 's'}: ${parts.join(', ')}`;
+}
+
+// The summary of the table: the part of the targets, then the one of the ports of the owner, which are no targets,
+// such as "3 targets: 2 up, 1 skipped; 1 port: 1 up". A sort without any is left out.
+function summaryText({ targets, ports }) {
+  return [[targets, 'target'], [ports, 'port']].filter(([states]) => states.size > 0)
+    .map(([states, word]) => partText([...states.values()], word)).join('; ');
 }

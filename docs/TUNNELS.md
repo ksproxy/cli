@@ -315,7 +315,15 @@ An entry with a `localPort` is a port for you, the owner. While `ksproxy start` 
 - **`--portforward a,b` names it,** as the kind flags name targets: alone, only those ports open, with no picker and no target; with kind flags, such as `ksproxy start --kube k8s-dev --portforward billing-ui`, both open. It is also chosen with `--all`, in the picker (a group `portforward` of its own, with the question "Which ports for yourself?"), or by the picks of `start` for several projects. A name that is not in the section stops `start` before anything opens: `unknown portforward target "NAME"; known portforward targets: ...`, and so does an entry without `localPort`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. `ksproxy doctor` checks no port for yourself, so it refuses the flag.
 - **It has no gate.** There is no rule and no review, and no word of what is sent is logged. It takes at most 16 connections at once, and at most 2 when the route has ssh jumps. A further connection is closed at once. An open connection that is silent is never cut, and one whose client ended its side keeps its place until the service closes too.
 - **It is no target.** No tool, no AGENT.md and no `list_targets` names it. A target that uses the same entry does not use this port: it has its own gated port, or none.
-- **The lines on the screen** have `fwd` in the kind column. The port opens below the targets: `fwd web1-ui OPENING`, then `UP on 127.0.0.1:PORT`. At every start it also prints `WARN port PORT is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.` A target that uses the same entry gets `WARN while NAME has a localPort, these rules bind no agent with a shell`.
+- **Its rows in the table of `start`** have `fwd` in the column `KIND`, below the targets. The last column of the `UP` row is the address you connect to. A row never shows `to` or the route. The summary counts the ports apart: `1 target: 1 up; 1 port: 1 up`.
+
+  ```text
+  KIND  STATUS   NAME        DESCRIPTION         ALLOWED
+  pg    UP       billing-db  Billing, read only  1 rule
+  fwd   UP       billing-ui  The billing page    127.0.0.1:18080
+  ```
+
+- **Its warnings.** At every start the port prints `WARN port PORT is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.` A target that uses the same entry gets `WARN while NAME has a localPort, these rules bind no agent with a shell`.
 - **A port that cannot open** is `SKIPPED port PORT could not be opened: EADDRINUSE` when another program has it, or `SKIPPED` and the reason of the route when the route fails. Before it listens, ksproxy tries a connection to `127.0.0.1` at that port: when something answers, also a program that listens on `0.0.0.0`, the port is taken.
 - **A connection that fails** with a reason gives `fwd NAME WARN a connection failed: REASON`, for example `the service has no ready pod` through a cluster, or `the stream through ssh failed`. The same reason of the same port is not said again within 60 seconds.
 - **Health.** `DOWN its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again` (through a cluster, the down text of the cluster), and `UP its route answers again`.
@@ -343,7 +351,7 @@ For each cluster that a selected target goes through, `ksproxy start` runs a sec
 - **The stream stays open until either side closes it.** Ending the write does not close the stream: it stays open until the other side or the client closes it. An open stream keeps working after the token of the login ends. A new stream then fails. A stream that is cut in the middle of a message fails with `the cluster broke the stream protocol`.
 - **A leftover is cleaned up.** A second proxy left by a `start` that was killed is stopped at the next start, from its pid file `fwd-NAME.pid`, as the proxy of the agent is. The pid file is written right after the proxy is started, and Ctrl-C while the proxy starts ends that start at once.
 
-**The order at start.** The kubernetes target must be picked and open, and it opens before the service targets. The `OPENING` line of a target through a cluster ends with `, through the cluster k8s-dev`. Then:
+**The order at start.** The kubernetes target must be picked and open, and it opens before the service targets. The table of `start` shows nothing of the way; the `OPENING` entry of the target in the log file ends with `, through the cluster k8s-dev`. The rows that can follow:
 
 | Line | When |
 |---|---|

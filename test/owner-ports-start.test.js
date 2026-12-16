@@ -12,6 +12,7 @@ import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 import { noChildLeft } from './tunnel-helpers.js';
 
@@ -110,15 +111,24 @@ test('--all opens the ports of the owner below the targets, with their warnings;
     const err = run.proc.stderr.text;
     assert.equal(/SKIPPED/.test(err), false, err);
     const lines = err.split('\n');
-    const up = (name) => lines.findIndex((line) => new RegExp(`^\\S+ +fwd +${name} +UP `).test(line));
-    assert.ok(up('admin-ui') > lines.findIndex((line) => / pg +billing-db +UP/.test(line)), 'the ports come below the targets');
-    assert.match(err, /fwd +admin-ui +OPENING +the admin page$/m);
-    assert.match(err, new RegExp(`fwd +admin-ui +UP +on 127\\.0\\.0\\.1:${adminPort}$`, 'm'));
-    assert.ok(lines.some((line) => / fwd +admin-ui +WARN +/.test(line) && line.endsWith(ownerWarning(adminPort))), err);
-    assert.match(err, new RegExp(`fwd +jump-ui +WARN +port ${jumpPort} is open to every program on this machine, also to an agent with a shell\\. No rule and no log of what is sent\\.$`, 'm'));
-    assert.match(err, new RegExp(`pg +billing-db +WARN +${sharedWarning('admin-ui')}$`, 'm'));
-    // No line of a port shows its route or its address.
-    for (const line of lines.filter((l) => / fwd /.test(l))) {
+    const up = (kind, name) => lines.findIndex((line) => new RegExp(`^${kind} +UP +${name} `).test(line));
+    assert.ok(up('pg', 'billing-db') > 0 && up('fwd', 'admin-ui') > up('pg', 'billing-db'), 'the ports come below the targets');
+    assert.match(err, rowRe('fwd', 'OPENING', 'admin-ui', 'the admin page'));
+    // The row of a port: its description and, in the last column, the address that the owner connects to.
+    assert.match(err, rowRe('fwd', 'UP', 'admin-ui', `the admin page +127\\.0\\.0\\.1:${adminPort}`));
+    assert.match(err, rowRe('fwd', 'UP', 'jump-ui', `127\\.0\\.0\\.1:${jumpPort}`));
+    assert.ok(lines.some((line) => /^fwd +WARN +admin-ui +/.test(line) && line.endsWith(ownerWarning(adminPort))), err);
+    assert.match(err, rowRe('fwd', 'WARN', 'jump-ui', `port ${jumpPort} is open to every program on this machine, also to an agent with a shell\\. No rule and no log of what is sent\\.`));
+    assert.match(err, rowRe('pg', 'WARN', 'billing-db', sharedWarning('admin-ui')));
+    assert.ok(err.includes('\n\n1 target: 1 up; 2 ports: 2 up\n\n'), err);
+    // Every row of the table keeps its columns: the status and the name begin at the same place in each.
+    const table = lines.slice(lines.findIndex((line) => line.startsWith('KIND ')), lines.indexOf('1 target: 1 up; 2 ports: 2 up') - 1);
+    const place = table[0].indexOf('NAME');
+    for (const row of table) assert.match(row.slice(place), /^(NAME|billing-db|admin-ui|jump-ui)( |$)/, row);
+    // No row of a port shows its route or its address.
+    const rows = lines.filter((l) => /^fwd /.test(l));
+    assert.equal(rows.length, 6, err);
+    for (const line of rows) {
       for (const part of ['bastion1', 'db1', 'app_key', 'opsuser', '192.0.2.10']) assert.ok(!line.includes(part), line);
     }
 
@@ -177,7 +187,8 @@ test('a project with only ports of the owner starts; a port that is taken is ski
   const run = launch(w, { named: { portforward: ['admin-ui'] } });
   await ready(run);
   try {
-    assert.match(run.proc.stderr.text, /fwd +admin-ui +OPENING$/m);
+    assert.match(run.proc.stderr.text, rowRe('fwd', 'OPENING', 'admin-ui'));
+    assert.ok(run.proc.stderr.text.includes('\n\n1 port: 1 up\n\n'), run.proc.stderr.text);
     const socket = await connectTo(port);
     assert.equal(await answerOf(socket, 'PING'), 'PONG\n');
     socket.destroy();
@@ -190,7 +201,7 @@ test('a project with only ports of the owner starts; a port that is taken is ski
   try {
     const taken = launch(w, { all: true });
     assert.equal(await taken.done, 1);
-    assert.match(taken.proc.stderr.text, new RegExp(`fwd +admin-ui +SKIPPED +port ${port} could not be opened: EADDRINUSE$`, 'm'));
+    assert.match(taken.proc.stderr.text, rowRe('fwd', 'SKIPPED', 'admin-ui', `port ${port} could not be opened: EADDRINUSE`));
     assert.match(taken.proc.stderr.text, /nothing could be opened/);
   } finally {
     await new Promise((resolve) => { busy.close(resolve); });
@@ -221,7 +232,7 @@ test('ksproxy start --portforward NAME opens only that port, with no picker and 
   await ready(alone);
   try {
     const err = alone.proc.stderr.text;
-    assert.match(err, new RegExp(`fwd +admin-ui +UP +on 127\\.0\\.0\\.1:${adminPort}$`, 'm'));
+    assert.match(err, rowRe('fwd', 'UP', 'admin-ui', `127\\.0\\.0\\.1:${adminPort}`));
     assert.doesNotMatch(err, /other-ui|billing-db/);
     const socket = await connectTo(adminPort);
     assert.equal(await answerOf(socket, 'PING'), 'PONG\n');
@@ -237,9 +248,9 @@ test('ksproxy start --portforward NAME opens only that port, with no picker and 
   await ready(both);
   try {
     const err = both.proc.stderr.text;
-    assert.match(err, / pg +billing-db +UP/);
-    assert.match(err, new RegExp(`fwd +other-ui +UP +on 127\\.0\\.0\\.1:${otherPort}$`, 'm'));
-    assert.doesNotMatch(err, /admin-ui +(OPENING|UP)/);
+    assert.match(err, rowRe('pg', 'UP', 'billing-db', '1 rule'));
+    assert.match(err, rowRe('fwd', 'UP', 'other-ui', `127\\.0\\.0\\.1:${otherPort}`));
+    assert.doesNotMatch(err, /(OPENING|UP) +admin-ui/);
   } finally {
     assert.equal(await stopWith(both), 0);
   }

@@ -11,6 +11,7 @@ import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 // A real start of a redis target whose portforward entry goes through a kubernetes target: the fake kubectl serves the
 // proxy of the agent on its port and the proxy of the forwards on its socket file, whose pod streams reach a stand-in
@@ -83,13 +84,17 @@ const leftovers = (w) => (fs.existsSync(w.socketDir) ? fs.readdirSync(w.socketDi
 
 test('a redis target through a cluster: the trial and the calls go over pod streams; nothing of the entry reaches the agent', async () => {
   const w = await world();
-  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] }, { limits: NO_LATE_OPENING });
   await ready(run);
   try {
     const err = run.proc.stderr.text;
     assert.equal(/SKIPPED/.test(err), false, err);
-    assert.match(err, /rds +cache +OPENING +.*, through the cluster k8s-dev$/m);
-    assert.match(err, /rds +cache +WARN +the servers on the route can read and change the traffic/);
+    // The route is in the log only. Nothing can ask on a way through a cluster, so a quick open has no OPENING row, and
+    // the table never shows the address or the route.
+    assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through the cluster k8s-dev$/);
+    assert.doesNotMatch(err, /rds +OPENING|through the cluster|billing\.svc|6379/);
+    assert.match(err, rowRe('rds', 'WARN', 'cache', 'the servers on the route can read and change the traffic.*'));
+    assert.match(err, rowRe('rds', 'UP', 'cache', '2 rules'));
     assert.doesNotMatch(err, /move the service/);
     assert.deepEqual(w.service.commands, [['AUTH', PASSWORD], ['PING']]);
     const answer = await callTool('redis_command', { target: 'cache', command: 'get k1' }, w.agentEnv);
@@ -108,21 +113,55 @@ test('a redis target through a cluster: the trial and the calls go over pod stre
   assert.deepEqual(leftovers(w), []);
 });
 
+test('a way through a cluster that opens slowly: the OPENING row of its target shows the description alone; one that fails ends with SKIPPED', async () => {
+  const w = await world();
+  const [port] = await freePorts(1);
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  raw.redis[0].description = 'the cache';
+  raw.portforward.push({
+    name: 'cache-ui', to: 'cache.billing.svc:6379', tunnel: { kubernetes: 'k8s-dev' }, localPort: port, description: 'the cache page',
+  });
+  fs.writeFileSync(file, JSON.stringify(raw));
+  // The proxy of the forwards listens after a moment: its start is the slow part of the open of the target.
+  w.env.KSPROXY_FAKE_KUBECTL_SLOW = '300';
+  const run = launch(w, { all: true }, { limits: { openingMs: 20 } });
+  await ready(run);
+  const err = run.proc.stderr.text;
+  assert.equal(await stopWith(run), 0);
+  assert.match(err, rowRe('rds', 'OPENING', 'cache', 'the cache'));
+  assert.match(err, rowRe('rds', 'UP', 'cache', 'the cache +2 rules'));
+  assert.ok(err.indexOf('rds   OPENING') < err.indexOf('rds   UP'), err);
+  assert.match(err, rowRe('fwd', 'UP', 'cache-ui', `the cache page +127\\.0\\.0\\.1:${port}`));
+  assert.doesNotMatch(err, /through the cluster|billing\.svc|6379/);
+
+  // A way that does not open: the timer ends with it, and SKIPPED is the last row of the target.
+  w.env.KSPROXY_FAKE_KUBECTL_EXIT = '1';
+  const failed = launch(w, { all: true }, { limits: { openingMs: 1000 } });
+  await ready(failed);
+  await new Promise((resolve) => { setTimeout(resolve, 1200); });
+  const rows = failed.proc.stderr.text.split('\n').filter((line) => line.startsWith('rds '));
+  assert.match(rows.at(-1), /^rds +SKIPPED +cache +the cache +the forwards of k8s-dev: the kubectl proxy of the forwards did not start/);
+  assert.equal(failed.proc.stderr.text.includes('OPENING  cache'), false, failed.proc.stderr.text);
+  assert.equal(await stopWith(failed), 0);
+  assert.deepEqual(leftovers(w), []);
+});
+
 test('a cluster whose rules write: the warning of a moved service; a cluster not picked, and a login that fails, skip the target', async () => {
   const w = await world({ allow: ['get pods', 'delete pod *'] });
   const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /rds +cache +WARN +the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password$/m);
+  assert.match(run.proc.stderr.text, rowRe('rds', 'WARN', 'cache', 'the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password'));
   assert.equal(await stopWith(run), 0);
 
   const alone = launch(w, { redis: ['cache'] });
   assert.equal(await alone.done, 1);
-  assert.match(alone.proc.stderr.text, /rds +cache +SKIPPED +its cluster k8s-dev is not picked: add --kube k8s-dev$/m);
+  assert.match(alone.proc.stderr.text, rowRe('rds', 'SKIPPED', 'cache', 'its cluster k8s-dev is not picked: add --kube k8s-dev'));
 
   const login = await world({ objects: { [`${NS}/services/cache`]: [401, { kind: 'Status' }] } });
   const denied = launch(login, { kube: ['k8s-dev'], redis: ['cache'] });
   await ready(denied);
-  assert.match(denied.proc.stderr.text, /rds +cache +SKIPPED +the forwards of k8s-dev: the login of the cluster was refused or failed$/m);
+  assert.match(denied.proc.stderr.text, rowRe('rds', 'SKIPPED', 'cache', 'the forwards of k8s-dev: the login of the cluster was refused or failed'));
   assert.equal(await stopWith(denied), 0);
   assert.deepEqual(leftovers(login), []);
 });
@@ -188,7 +227,7 @@ test('a cluster that does not open skips its targets; a reconnect of a cluster t
   fs.rmSync(shut.kubeconfig);
   const run = launch(shut, { kube: ['k8s-dev'], redis: ['cache'] });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /rds +cache +SKIPPED +its cluster k8s-dev is not open$/m);
+  assert.match(run.proc.stderr.text, rowRe('rds', 'SKIPPED', 'cache', 'its cluster k8s-dev is not open'));
 
   const w = await world();
   w.env.KSPROXY_FAKE_KUBECTL_API_FILE = path.join(w.base, 'api.json');
@@ -264,8 +303,8 @@ test('a port whose namespace the login may not read is skipped with the reason; 
   await ready(run);
   try {
     const err = () => run.proc.stderr.text;
-    assert.match(err(), new RegExp(`fwd +cache-ui +UP +on 127\\.0\\.0\\.1:${cachePort}$`, 'm'));
-    assert.match(err(), new RegExp(`fwd +web-ui +SKIPPED +the forwards of k8s-dev: ${FORBIDDEN.replace(/\./g, '\\.')}$`, 'm'));
+    assert.match(err(), rowRe('fwd', 'UP', 'cache-ui', `127\\.0\\.0\\.1:${cachePort}`));
+    assert.match(err(), rowRe('fwd', 'SKIPPED', 'web-ui', `the forwards of k8s-dev: ${FORBIDDEN.replace(/\./g, '\\.')}`));
     assert.doesNotMatch(err(), /ops@example\.com|forbidden:/);
     await assert.rejects(new Promise((resolve, reject) => {
       const socket = net.connect(webPort, '127.0.0.1');
@@ -295,8 +334,9 @@ test('--portforward of a port through a cluster that is not picked: SKIPPED with
   const { w } = await portsWorld();
   const run = launch(w, { portforward: ['cache-ui'] });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /fwd +cache-ui +SKIPPED +its cluster k8s-dev is not picked: add --kube k8s-dev$/m);
-  assert.doesNotMatch(run.proc.stderr.text, / kube +k8s-dev +OPENING/);
+  assert.match(run.proc.stderr.text, rowRe('fwd', 'SKIPPED', 'cache-ui', 'its cluster k8s-dev is not picked: add --kube k8s-dev'));
+  assert.doesNotMatch(run.proc.stderr.text, /kube +[A-Z]+ +k8s-dev/);
+  assert.deepEqual(openingsOf(w.auditLog, 'k8s-dev'), []);
   assert.deepEqual(leftovers(w), []);
 });
 

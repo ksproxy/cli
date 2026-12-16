@@ -354,7 +354,7 @@ flowchart TD
 
 The pattern warning is advice: the rule still works. WHERE is `project NAME`, or `the default inventory`, and the real text has a semicolon before `give each project its own port`.
 
-Before the first target that has a route (a service target with `tunnel`, or a target of a kind with `tunnelRuns`, today `sqlite`, whose client runs on the last server), every first server of this start is opened once, one at a time, with a stop check before each; a stop there leaves the loop, and cleanup closes what opened. The OPENING line of such a target adds the route, and one WARN follows when its kind does not check the certificate of the service. No such WARN is printed for a target of a kind with `tunnelRuns`: it reaches no service and has no certificate, and the servers on its route are trusted as the jumps of an ssh target are. See "The service tunnels" in the section of `src/start.js`.
+Before the first target that has a route (a service target with `tunnel`, or a target of a kind with `tunnelRuns`, today `sqlite`, whose client runs on the last server), every first server of this start is opened once, one at a time, with a stop check before each; a stop there leaves the loop, and cleanup closes what opened. A way through a cluster has no first server that could ask: it opens with the first target that uses it, so that a slow one gets the OPENING line of that target. The OPENING entry of such a target in the log file adds the route, and one WARN follows when its kind does not check the certificate of the service. No such WARN is printed for a target of a kind with `tunnelRuns`: it reaches no service and has no certificate, and the servers on its route are trusted as the jumps of an ssh target are. See "The service tunnels" in the section of `src/start.js`.
 
 ### 2b, continued: opening one target
 
@@ -6116,7 +6116,7 @@ flowchart TD
 
 ## src/kinds/kubernetes/routes.js
 
-The routes through a cluster. A target whose `portforward` entry names a `kubernetes` target reaches its service over pod streams (`podStream` of `src/kinds/engines/pod-stream.js`), through the proxy of the forwards of that cluster (`openForwardProxy` of `src/kinds/kubernetes/forward.js`). `clusterForwards` keeps that proxy, one per cluster, with the calls that `sharedMasters` of `src/kinds/engines/tunnel.js` has for the ssh connections, and `routeMasters` puts both behind one set of calls by the host of a route: `isCluster` tells a host of `clusterHost`, `kubernetes:NAME`, and `nameOf` gives its cluster. `notPicked`, `notOpen` and `clusterDown` are the texts of a cluster that is not in the selection, not open, or down; with `byFlags`, which `start` gives when the flags of its command line chose the targets, `notPicked` names the flag to add too (`its cluster k8s-dev is not picked: add --kube k8s-dev`, the flag of `kindByKey` of `kubernetes`); `clusterGoneText` gives the last for the host of a cluster and null for an ssh host, and `clusterRouteText` what the OPENING line says. `placesThrough` gives the places of the routes through one cluster, for its `--accept-paths`.
+The routes through a cluster. A target whose `portforward` entry names a `kubernetes` target reaches its service over pod streams (`podStream` of `src/kinds/engines/pod-stream.js`), through the proxy of the forwards of that cluster (`openForwardProxy` of `src/kinds/kubernetes/forward.js`). `clusterForwards` keeps that proxy, one per cluster, with the calls that `sharedMasters` of `src/kinds/engines/tunnel.js` has for the ssh connections, and `routeMasters` puts both behind one set of calls by the host of a route: `isCluster` tells a host of `clusterHost`, `kubernetes:NAME`, and `nameOf` gives its cluster. `notPicked`, `notOpen` and `clusterDown` are the texts of a cluster that is not in the selection, not open, or down; with `byFlags`, which `start` gives when the flags of its command line chose the targets, `notPicked` names the flag to add too (`its cluster k8s-dev is not picked: add --kube k8s-dev`, the flag of `kindByKey` of `kubernetes`); `clusterGoneText` gives the last for the host of a cluster and null for an ssh host, and `clusterRouteText` what the OPENING entry of the log file says, never a line on the screen. `routeAsks` is false for a route through a cluster, whose own target opened before, and true for any other: its first server may ask a question on the terminal. `placesThrough` gives the places of the routes through one cluster, for its `--accept-paths`.
 
 `movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, allow `any`, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address.
 
@@ -8497,19 +8497,25 @@ flowchart TD
 
 ### ownerPorts
 
-`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now` and `changed` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`.
+`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now`, `changed`, `opening` and `signal` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `opening` and `signal`, the stop signal of `start`, are for `noticeOf` of `src/opening-line.js`: `lifecycle` writes the OPENING entry to the log file only, and the line on the screen comes as the one of a target does. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. The UP entry, `target_up`, has the fields of the one of a target: the description, when there is one, and as its `count` the address `127.0.0.1:PORT`, which the table of `start` shows in its last column and a log line after the description. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`.
 
 ```mermaid
 flowchart TD
     O1["openAll of stopped"] --> O2{"stopped, or closeAll was called?"}
     O2 -->|"yes"| O3["no more ports are opened"]
-    O2 -->|"no"| O4["next port: fwd NAME OPENING, with its description when it has one"]
-    O4 --> O5["openOne: masters.open of the route, then masters.connector, then listen of localPort"]
+    O2 -->|"no"| O4["next port: the OPENING entry, with its description when it has one, for the log file"]
+    O4 --> N1{"routeAsks: a route that may ask on the terminal, so not one through a cluster?"}
+    N1 -->|"yes"| N2["now of the notice, awaited: the OPENING line on the screen before the route opens"]
+    N1 -->|"no"| N3["start of the notice: the line only when the open takes long"]
+    N2 --> N4{"a stop came meanwhile?"}
+    N3 --> N4
+    N4 -->|"yes"| O3
+    N4 -->|"no"| O5["openOne: masters.open of the route, then masters.connector, then listen of localPort.<br/>Then the end of the notice, however it ended"]
     O5 --> O6{"the route failed, the connector threw, or the port is taken?"}
     O6 -->|"yes"| O7["said: fwd NAME SKIPPED, with the reason of the route, the message of the connector (its address is not the one of the entry) or port PORT could not be opened: EADDRINUSE"]
     O6 -->|"no"| O8{"a stop was asked, or closeAll came, while it opened?"}
     O8 -->|"yes"| O9["the port is closed again, SKIPPED stopped"]
-    O8 -->|"no"| O10["said: fwd NAME UP on 127.0.0.1:PORT, then WARN: ownerWarning"]
+    O8 -->|"no"| O10["said: fwd NAME UP, its description and 127.0.0.1:PORT, then WARN: ownerWarning"]
     C1["check, at the end of each health round"] --> C2["each port that is not skipped and not busy: masters.check of the host of its route"]
     C2 --> C3{"the answer differs from the state kept?"}
     C3 -->|"no, or the port was skipped or reconnected meanwhile, its round"| C4["nothing is said"]
@@ -8528,7 +8534,7 @@ flowchart TD
     R4 --> R5{"a stop was asked?"}
     R5 -->|"yes"| R6["SKIPPED stopped"]
     R5 -->|"no"| R7["masters.openAgain of the route, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
-    R7 --> R8["the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
+    R7 --> R8["for the command: the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
     X1["closeAll"] --> X2["shut is set, then closeOne of every port"]
 ```
 
@@ -10289,7 +10295,7 @@ flowchart TD
 
 ### openTarget
 
-This diagram shows how one selected target is opened, for `start` and for `ksproxy doctor`, up to the `open` of its kind. The caller gives `lookup`, which gives the value of a name or why there is none, the used `ports`, the `context` of `open` without the secrets, `lifecycle` that prints one entry, `open`, `onOpened`, optionally `onSecrets`, `tunnel` for a target with a route: `{ route, masters, stepMs, moved }`, `opening`, the OPENING line on the screen: `{ show, ms, exclusive }` from `start`, none from `doctor` (see noticeOf), and optionally `countEntries`, which gives for the opened entry the opened entries of its kind in the session for the count of the `UP` line, from `start`; without it, as for `doctor`, the count gets none.
+This diagram shows how one selected target is opened, for `start` and for `ksproxy doctor`, up to the `open` of its kind. The caller gives `lookup`, which gives the value of a name or why there is none, the used `ports`, the `context` of `open` without the secrets, `lifecycle` that prints one entry, `open`, `onOpened`, optionally `onSecrets`, `tunnel` for a target with a route: `{ route, masters, stepMs, moved }`, `opening`, the OPENING line on the screen: `{ show, ms, exclusive }` from `start`, none from `doctor` (see noticeOf in the `src/opening-line.js` section), and optionally `countEntries`, which gives for the opened entry the opened entries of its kind in the session for the count of the `UP` line, from `start`; without it, as for `doctor`, the count gets none.
 
 ```mermaid
 flowchart TD
@@ -10298,7 +10304,7 @@ flowchart TD
     O2 -->|"no"| O4["lifecycle: a target_warn for each warning of ruleWarnings of the kind, else of allowWarnings"]
     O3 --> O4
     O4 --> O5["lifecycle: target_opening with openingMessage of the target and the context, and for a route a comma and routeText of it.<br/>start writes it to the log file only. noticeOf: the notice of the OPENING line on the screen"]
-    O5 --> O5n{"a route, or sshMayAsk of the kind gives true: the open may start an ssh that can ask?"}
+    O5 --> O5n{"a route that may ask, routeAsks, so not one through a cluster; without a route, sshMayAsk of the kind?"}
     O5n -->|"yes"| O5m["now of the notice, awaited: the line at once, once no question of the terminal is open"]
     O5n -->|"no"| O5a
     O5m --> O5a{"a route, a kind without tunnelRuns, and tunnelChecksCertificate of the kind does not give true for the target?"}
@@ -10317,9 +10323,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O8b["the tunnel of a target with a route"] --> O8c["openTunnel of the kind, the target, the secrets, the route parts, the env, the signal and the extraCaBundle of the context"]
-    O8c -->|"late"| O8d["gives late"]
-    O8c -->|"skipped"| O8r{"reconnect in the context, and its signal fired?"}
+    O8b["the tunnel of a target with a route: start of the notice before it"] --> O8c["openTunnel of the kind, the target, the secrets, the route parts, the env, the signal and the extraCaBundle of the context"]
+    O8c -->|"it gives no tunnel, or throws"| O8n["end of the notice"]
+    O8n -->|"late"| O8d["gives late"]
+    O8n -->|"skipped"| O8r{"reconnect in the context, and its signal fired?"}
     O8r -->|"yes: a tunnel step that a stop ended, such as a shared connection that another open started"| O8d
     O8r -->|"no"| O8f{"a wayOut with it?"}
     O8f -->|"yes, said first: say of the context, the ctx.say of open, a line of its own"| O8e
@@ -10329,7 +10336,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O10["open of the caller with the call: kind.open of the target and the context with the secrets,<br/>and the tunnel as ctx.tunnel when there is one, and the secrets, always awaited"] --> O10a["the listener's gate of the tunnel is held while it runs, released after.<br/>start of the notice before it, end of the notice after it however it ends: the timer runs only meanwhile"]
+    O10["open of the caller with the call: kind.open of the target and the context with the secrets,<br/>and the tunnel as ctx.tunnel when there is one, and the secrets, always awaited"] --> O10a["the listener's gate of the tunnel is held while it runs, released after.<br/>start of the notice before it, unless the tunnel started it, end of the notice after it however it ends:<br/>the timer runs only while the tunnel and the kind open the target"]
     O10a --> O11{"the result?"}
     O10a -->|"it throws"| O10b["the tunnel closed, then the error thrown again"]
     O11 -->|"late: the caller closed a target opened during a stop"| O12["the tunnel closed, gives late"]
@@ -10343,14 +10350,10 @@ flowchart TD
     O18 --> O19["gives the opened entry, its secrets, warn: the text of the WARN line that replaced UP, else null,<br/>and short: the texts of the WARN lines of the short secrets, in the order written, names and never a value"]
 ```
 
-### noticeOf and upFields
+### upFields
 
 ```mermaid
 flowchart TD
-    N1["noticeOf of kind, target, opening and the stop signal of the open"] --> N2{"opening given?"}
-    N2 -->|"no, doctor"| N3["a notice that does nothing"]
-    N2 -->|"yes"| N4["openingNotice of src/opening-line.js with ms and exclusive of opening, and the signal:<br/>a stop ends the notice, so no OPENING line comes after it, also at a reconnect"]
-    N4 --> N5["its line: show of opening with target_opening, the label, the name,<br/>and the description of the target as message, empty without one, never the connection"]
     U1["upFields of kind, target, the opened entry and the entries of its kind"] --> U2["description: the one of the target when it is a text that is not empty, else no field"]
     U2 --> U3["count: countOf of src/kinds/index.js with those entries"]
 ```
@@ -10389,7 +10392,7 @@ flowchart TD
     F1["the loop of start or doctor reaches a target"] --> F2{"it has a route, and the first servers were not opened yet?"}
     F2 -->|"yes"| F3["openFirstServers of all the routes, masters and stopped"]
     F2 -->|"no"| F6["openTarget, with the tunnel parts route, masters and stepMs for a target with a route"]
-    F3 --> F4["for each distinct first server, in the order of the routes: a stop asked? then return,<br/>else masters.open with its first route, for the identityFile and options, awaited, one at a time"]
+    F3 --> F4["for each distinct first server, in the order of the routes, but for a route through a cluster, routeAsks:<br/>a stop asked? then return,<br/>else masters.open with its first route, for the identityFile and options, awaited, one at a time"]
     F4 --> F5{"a stop was asked?"}
     F5 -->|"yes"| F7["leave the loop: cleanup closes every shared connection after its open ended"]
     F5 -->|"no"| F6
@@ -10776,7 +10779,7 @@ flowchart TD
 
 ## src/opening-line.js
 
-The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `openingNotice` is used by `noticeOf` of `src/start.js`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it. `start` calls it with `line: true`, which only the thin terminal of the interactive screen reads (`terminalFor`): the screen does not step aside for a line. The time of a question does not count: a timer that fired while a question was open starts again once it ended. `signal`, the stop signal of the open, ends the notice: no line comes after a stop.
+The `OPENING` line of one target on the screen of `ksproxy start`. The log file gets the `OPENING` entry at once, with the connection; the screen shows a line, with the description of the target and never the connection, only for an open that takes longer than `OPENING_MS` (2 seconds, `limits.openingMs` in tests), or at once for an open that may start an ssh that can ask its own question on the terminal. `noticeOf` makes the notice of one target for `openTarget` of `src/start.js`, and of one port of the owner for `ownerPorts` of `src/owner-ports.js`, from `openingNotice`. `exclusive` is `terminal.exclusive` of `src/terminal.js`: the line waits while a question of the terminal is open, so that it never lands in it. `start` calls it with `line: true`, which only the thin terminal of the interactive screen reads (`terminalFor`): the screen does not step aside for a line. The time of a question does not count: a timer that fired while a question was open starts again once it ended. `signal`, the stop signal of the open, ends the notice: no line comes after a stop.
 
 ```mermaid
 stateDiagram-v2
@@ -10802,9 +10805,19 @@ flowchart TD
     W2 -->|"no: the open ended meanwhile, also during a question"| W4["nothing"]
 ```
 
+```mermaid
+flowchart TD
+    N1["noticeOf of the label, the name and the description, of opening and the stop signal of the open"] --> N2{"opening given?"}
+    N2 -->|"no, doctor"| N3["a notice that does nothing"]
+    N2 -->|"yes"| N4["openingNotice with ms and exclusive of opening, and the signal:<br/>a stop ends the notice, so no OPENING line comes after it, also at a reconnect"]
+    N4 --> N5["its line: show of opening with target_opening, the label, the name,<br/>and the description as message, empty without one, never the connection"]
+```
+
 ## src/start-table.js
 
-The table of the opening part of `ksproxy start` in the default format: a header, one row for each line of a target while the targets open, and a summary. Every text goes through `logFields` of `src/audit.js`, so it is cleaned as a log line is; a row is cut and coloured by `render` of `src/log-format.js`, the name column by `fitName`. `makeStartTable` gives `header`, `row`, `said`, `finish`, `close` and `running`. `shownDescription` gives a description as the table shows it, cleaned and cut to 40 places, `''` without one; the picker of `chooseTargets` in `src/start.js` shows the same text beside the name of a target. The helpers are private: `placesIn` and `padPlaces` count and pad by places on a terminal (`placesOf`: a sign of no place counts 0, a wide sign 2), `cutPlaces` cuts a text to some places with an ellipsis, `nameOf` gives PROJECT/TARGET with several projects, `descriptionOf` the shown description of a target or a line, `widthsOf` the widths of the columns, `piecesOf` the pieces of one line, and `summaryText` the summary.
+The table of the opening part of `ksproxy start` in the default format: a header, one row for each line of a target while the targets open, and a summary. Every text goes through `logFields` of `src/audit.js`, so it is cleaned as a log line is; a row is cut and coloured by `render` of `src/log-format.js`, the name column by `fitName`. `makeStartTable` gives `header`, `row`, `said`, `finish`, `close` and `running`. `shownDescription` gives a description as the table shows it, cleaned and cut to 40 places, `''` without one; the picker of `chooseTargets` in `src/start.js` shows the same text beside the name of a target. The helpers are private: `placesIn` and `padPlaces` count and pad by places on a terminal (`placesOf`: a sign of no place counts 0, a wide sign 2), `cutPlaces` cuts a text to some places with an ellipsis, `nameOf` gives PROJECT/TARGET with several projects, `descriptionOf` the shown description of a target or a line, `widthsOf` the widths of the columns, `piecesOf` the pieces of one line, `partText` the part of the summary for the targets or for the ports, and `summaryText` the summary.
+
+A port of the owner (kind `fwd`, `ownerPorts` of `src/owner-ports.js`) has rows of the same shape below the targets. Its UP row shows its description and, in the last column, the address that the owner connects to: `fwd   UP       admin-ui  the admin page  127.0.0.1:15432`. No row shows its `to` or its route. The ports are among the chosen names, so the widths take them in, and the table stays as it is when one is slow, skipped, goes down or comes back: a DOWN or UP of the health round is a log line after the table. The summary counts them apart, since a port is no target: `3 targets: 2 up, 1 skipped; 1 port: 1 up`.
 
 ```mermaid
 flowchart TD
@@ -10814,10 +10827,10 @@ flowchart TD
     M3 -->|"yes"| M5["the column, each description padded by places"]
     M4 --> M6["header: the first time only, and not after close: KIND STATUS NAME DESCRIPTION ALLOWED, never coloured, cut at the width"]
     M5 --> M6
-    M6 --> M7["row of an entry: stateOf the event and the state of the target before, by project and target, kept when it gives one;<br/>then logFields with the project and several, the name by fitName"]
+    M6 --> M7["row of an entry: stateOf the event and the state of the target or the port before, by project and name, kept when it gives one,<br/>the ones of the kind fwd apart;<br/>then logFields with the project and several, the name by fitName"]
     M7 --> M8{"the event?"}
     M8 -->|"opening"| M9["the description, the last column empty"]
-    M8 -->|"up"| M10["the description, the count of the entry in the last column"]
+    M8 -->|"up"| M10["the description, the count of the entry in the last column:<br/>what the target allows, or the local address of a port"]
     M8 -->|"skipped"| M11["the description, the reason in the last column"]
     M8 -->|"warn or review"| M12["no description, the text in the last column"]
     M9 --> M13["render: cut at the width with an ellipsis, the status coloured as in a log line, the last column never padded"]
@@ -10834,7 +10847,7 @@ flowchart TD
     F2 -->|"no"| F3["the project done"]
     F3 --> F4{"every project done?"}
     F4 -->|"no"| F6
-    F4 -->|"yes"| F5["the states of the targets counted: up, warned, skipped.<br/>When a target is up or warned: write of an empty line, summaryText, an empty line. Then the end"]
+    F4 -->|"yes"| F5["the states of the targets and of the ports counted: up, warned, skipped.<br/>When one is up or warned: write of an empty line, summaryText, an empty line. Then the end"]
     F5 --> F6
     C1["close"] --> C2["the end without a summary: running is false, every wait of finish ends"]
     ST1["stateOf of an event and the state before"] --> ST2{"the event?"}
@@ -10842,7 +10855,7 @@ flowchart TD
     ST2 -->|"skipped"| ST4["skipped, whatever came before"]
     ST2 -->|"warn"| ST5["the state before, or warned for a target without one:<br/>a target that opened with a warning in place of UP; a warning of a rule before UP or SKIPPED is then replaced"]
     ST2 -->|"opening or review"| ST6["the state before: not counted by itself"]
-    T1["summaryText of up, warned and skipped"] --> T2["N targets: U up, W with a warning, S skipped, each part left out when it is 0,<br/>N their sum, 1 target for one"]
+    T1["summaryText of the states"] --> T2["partText of the targets, then of the ports, joined with a semicolon, one without any left out:<br/>N targets: U up, W with a warning, S skipped, each count left out when it is 0, N their sum, 1 target for one"]
 ```
 
 ## src/start-many.js

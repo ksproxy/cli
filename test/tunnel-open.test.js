@@ -118,6 +118,11 @@ test('openFirstServers opens each first server once, in order, and stops when as
   assert.deepEqual(first.filter((argv) => argv.includes('-M')).map((argv) => argv.at(-1)), ['bastion1']);
   await masters.closeAll();
   await other.masters.closeAll();
+  // A route through a cluster has no first server that could ask: its way opens with the first target that uses it.
+  const hosts = [];
+  const CLUSTER = { host: 'kubernetes:k8s-dev', jumps: [], kubernetes: 'k8s-dev' };
+  await openFirstServers(new Map([['tvs:a', CLUSTER], ['tvs:b', ROUTE]]), { open: async (host) => hosts.push(host) }, () => false);
+  assert.deepEqual(hosts, ['bastion1']);
 });
 
 test('a stream kind: the tunnel is { connect }, the trial runs through it, and close leaves no ssh', async () => {

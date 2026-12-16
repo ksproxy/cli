@@ -57,3 +57,21 @@ export function openingNotice({
     end,
   };
 }
+
+// The notice of the open of one target, or of one port of the owner, for the caller that opens it: opening is { show(entry),
+// ms, exclusive } of start, or undefined for a caller that shows none (doctor). kind is the label, name and description
+// those of the target. The line shows the description, never the connection, which only the OPENING entry of the log file
+// holds. signal is the stop signal of the open: no line after a stop.
+export function noticeOf({ kind, name, description }, opening, signal) {
+  if (opening === undefined) return { now: async () => {}, start() {}, end() {} };
+  // A description that is not a text, which no kind gives today, is shown as none.
+  const message = (typeof description === 'string' && description) || '';
+  return openingNotice({
+    show: () => opening.show({
+      event: 'target_opening', kind, target: name, message,
+    }),
+    ms: opening.ms,
+    exclusive: opening.exclusive,
+    signal,
+  });
+}

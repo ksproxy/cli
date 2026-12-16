@@ -265,10 +265,14 @@ export function clusterGoneText(host) {
   return isCluster(host) ? clusterDown(nameOf(host)) : null;
 }
 
-// What the OPENING line says of a route through a cluster, or null for another route.
+// What the OPENING entry of the log file says of a route through a cluster, or null for another route.
 export function clusterRouteText(route) {
   return route.kubernetes === undefined ? null : `through the cluster ${route.kubernetes}`;
 }
+
+// Whether the open of a route may start an ssh that can ask its own question on the terminal: every route but one through
+// a cluster, which its own target opened before.
+export const routeAsks = (route) => !isCluster(route.host);
 
 // The warning of a target whose route goes through a cluster on which an agent may do more than read: a rule whose verb
 // is not one of READ_VERBS, a regex rule, allow "any", or a reviewer, as the plan asks (a reviewer of a cluster is

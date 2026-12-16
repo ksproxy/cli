@@ -13,14 +13,14 @@ import {
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
 import {
-  clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, placesThrough, routeMasters,
+  clusterForwards, clusterGoneText, clusterRouteText, forwardsAgain, movedWarning, placesThrough, routeAsks, routeMasters,
 } from './kinds/kubernetes/routes.js';
 import { FORWARD_KEY, clusterHost } from './portforward.js';
 import {
   OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning, withoutLocalPort,
 } from './owner-ports.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
-import { OPENING_MS, openingNotice } from './opening-line.js';
+import { OPENING_MS, noticeOf } from './opening-line.js';
 import { clip } from './text.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
@@ -516,10 +516,11 @@ export function checkRouteSockets(routes, masters) {
 // The first-server phase: each distinct first server of routes, one at a time in their order, opened once through
 // masters with the identityFile and options of its first route (the inventory gives every route to one host the same
 // ones); stopped() is asked before each. A failure is kept by masters and skips the targets behind it later, until a
-// reconnect of one of them opens that connection again.
+// reconnect of one of them opens that connection again. A route through a cluster has no server that could ask: its way
+// opens with the first target that uses it, so that a slow one gets the OPENING line of that target.
 export async function openFirstServers(routes, masters, stopped) {
   const first = new Map();
-  for (const route of routes.values()) if (!first.has(route.host)) first.set(route.host, route);
+  for (const route of routes.values()) if (routeAsks(route) && !first.has(route.host)) first.set(route.host, route);
   for (const [host, route] of first) {
     if (stopped()) return;
     await masters.open(host, route);
@@ -785,24 +786,6 @@ export function stopSignals() {
   };
 }
 
-// The OPENING line of a target on the screen, for openTarget: opening is { show(entry), ms, exclusive } of the caller,
-// or undefined for a caller that shows none (doctor). The line shows the description of the target, never the
-// connection, which only the OPENING entry of the log file holds. signal is the stop signal of the open: no line after
-// a stop.
-function noticeOf(kind, t, opening, signal) {
-  if (opening === undefined) return { now: async () => {}, start() {}, end() {} };
-  // A description that is not a text, which no kind gives today, is shown as none.
-  const description = (typeof t.description === 'string' && t.description) || '';
-  return openingNotice({
-    show: () => opening.show({
-      event: 'target_opening', kind: kind.label, target: t.name, message: description,
-    }),
-    ms: opening.ms,
-    exclusive: opening.exclusive,
-    signal,
-  });
-}
-
 // The fields of the UP entry of an opened target: its description when it has one, and what it allows (countOf, with
 // entries, the opened entries of its kind in the session with this one, when the caller gives them).
 export function upFields(kind, t, opened, entries) {
@@ -836,9 +819,10 @@ export async function openTarget(kind, t, {
   }
   const connection = kind.openingMessage(t, context);
   line('target_opening', route === undefined ? connection : `${connection}, ${routeText(route.route)}`);
-  const notice = noticeOf(kind, t, opening, context.signal);
-  // An open that may start an ssh that can ask its own question: the line at once, before that ssh starts.
-  if (route !== undefined || kind.sshMayAsk?.(t) === true) await notice.now();
+  const notice = noticeOf({ kind: kind.label, name: t.name, description: t.description }, opening, context.signal);
+  // An open that may start an ssh that can ask its own question: the line at once, before that ssh starts. Nothing asks
+  // on a route through a cluster, which its own target opened before: its line comes late, as for any slow open.
+  if (route === undefined ? kind.sshMayAsk?.(t) === true : routeAsks(route.route)) await notice.now();
   // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
   if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) {
     line('target_warn', NO_CERTIFICATE_WHY);
@@ -860,10 +844,18 @@ export async function openTarget(kind, t, {
   }
   onSecrets(secrets.secrets);
   let tunnel;
+  // The timer of the OPENING line runs only while the tunnel and then the kind open the target, and ends with them,
+  // however they end.
+  notice.start();
   if (route !== undefined) {
-    const made = await openTunnel(kind, t, secrets.secrets, {
-      ...route, env: context.env, signal: context.signal, extraCaBundle: context.extraCaBundle,
-    });
+    let made;
+    try {
+      made = await openTunnel(kind, t, secrets.secrets, {
+        ...route, env: context.env, signal: context.signal, extraCaBundle: context.extraCaBundle,
+      });
+    } finally {
+      if (made?.tunnel === undefined) notice.end();
+    }
     if (made.late) return { late: true };
     // At a reconnect, a tunnel step that failed once the stop signal fired ended at the stop, whatever its text (such
     // as a shared connection that another open started and the stop ended): late, so that nothing of it is said.
@@ -882,8 +874,6 @@ export async function openTarget(kind, t, {
   const ctx = tunnel === undefined ? { ...context, secrets: secrets.secrets } : { ...context, secrets: secrets.secrets, tunnel };
   const release = control === undefined ? () => {} : control.hold();
   let r;
-  // The timer of the OPENING line runs only while the kind opens the target, and ends with the open, however it ends.
-  notice.start();
   try {
     r = await open(() => kind.open(t, ctx), secrets.secrets);
   } catch (err) {
@@ -1610,6 +1600,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       masters,
       lifecycle: (entry) => reconnectLine(entry),
       record,
+      opening,
+      signal: signals.signal(),
       changed: () => {
         if (sessionLive) writeSessionFiles({ kinds: [] });
       },

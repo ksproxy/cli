@@ -587,7 +587,7 @@ test('--listen with --portforward of one project: the ports come by the flag, so
   const [port] = await freePorts(1);
   const run = startRun(['--project', 'kube', '--portforward', 'cache-ui', '--listen', `127.0.0.1:${port}`], w, { process: ttyProcess() });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /fwd +cache-ui +SKIPPED +its cluster k8s-dev is not picked: add --kube k8s-dev$/m);
+  assert.match(run.proc.stderr.text, rowRe('fwd', 'SKIPPED', 'cache-ui', 'its cluster k8s-dev is not picked: add --kube k8s-dev'));
 });
 
 test('one token serves both projects: the lines, calls through each URL, the events, and Ctrl-C closes the listener before the sessions', async () => {
