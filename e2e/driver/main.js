@@ -9,7 +9,7 @@ import path from 'node:path';
 import { inventory as wholeInventory } from './inventory.js';
 import { leakChecks, folderText } from './leaks.js';
 import { listenScenario } from './listen.js';
-import { mcpScenario } from './mcp.js';
+import { mcpHeadersScenario, mcpScenario } from './mcp.js';
 import { postgresScenario } from './postgres.js';
 import { mysqlScenario } from './mysql.js';
 import { redisScenario } from './redis.js';
@@ -46,12 +46,12 @@ const GROUPS = {
     scenarios: [
       ['ssh', sshScenario], ['postgres', postgresScenario], ['mysql', mysqlScenario], ['sqlite', sqliteScenario],
       ['redis', redisScenario], ['mongodb', mongodbScenario], ['rabbitmq', rabbitmqScenario], ['http', httpScenario],
-      ['mcp', mcpScenario], ['tunnels', tunnelScenario], ['keys limited', limitedKeysScenario],
+      ['mcp', mcpScenario], ['mcp headers', mcpHeadersScenario], ['tunnels', tunnelScenario], ['keys limited', limitedKeysScenario],
       ['network access', listenScenario],
     ],
     tunnels: true,
     tunnelled: [...TUNNELLED_TARGETS, ...SQLITE_TUNNELLED],
-    httpsTargets: ['everything-net', 'grafana', 'gf-tunnel'],
+    httpsTargets: ['everything-net', 'gateway-mcp', 'grafana', 'gf-wide', 'gf-tunnel'],
   },
   b: {
     kinds: ['elasticsearch', 'kafka', 'command'],
@@ -143,6 +143,10 @@ const ownerEnv = {
   MQ_OPS_PASSWORD: secretFile('mq_ops_password'),
   GRAFANA_TOKEN: secretFile('grafana_token'),
   GRAFANA_NOTES_TOKEN: secretFile('grafana_notes_token'),
+  GRAFANA_WIDE_TOKEN: secretFile('grafana_wide_token'),
+  GRAFANA_TEAM_KEY: secretFile('grafana_team_key'),
+  GRAFANA_ORG_KEY: secretFile('grafana_org_key'),
+  MCP_GATEWAY_KEY: secretFile('mcp_gateway_key'),
   ES_SEARCH_USER: secretFile('es_search_user'),
   ES_SEARCH_PASSWORD: secretFile('es_search_password'),
   ...(esApiKey === undefined ? {} : { ES_LOGS_API_KEY: esApiKey }),
@@ -174,7 +178,7 @@ const listTools = async () => (await agent.request('tools/list')).result.tools;
 // The tools of the mcp targets come once the session has listed them.
 const tools = group.kinds.includes('mcp') ? await waitFor(async () => {
   const list = await listTools();
-  return list.some((tool) => tool.name === 'everything-net__echo') ? list : null;
+  return ['everything-net__echo', 'gateway-mcp__echo'].every((name) => list.some((tool) => tool.name === name)) ? list : null;
 }, { ms: 20000, what: 'the tools of the mcp targets in tools/list' }).catch(listTools) : await listTools();
 // "Which tools the agent sees" in docs/SERVICES.md: the tool of a service kind only when the inventory has one.
 const serviceTools = {

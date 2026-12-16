@@ -3,8 +3,7 @@ import path from 'node:path';
 import {
   logOptionsFor, rotatedLogs, sanitizeForTerminal,
 } from './audit.js';
-import { allowWarnings } from './allowlist.js';
-import { absolutePath, checkSecretVariable } from './checks.js';
+import { absolutePath, checkSecretVariable, targetWarnings } from './checks.js';
 import { claudeCommand, mcpConfig } from './agent-md.js';
 import { doctor } from './doctor.js';
 import { NOTHING_AFTER, interactive } from './interactive/index.js';
@@ -562,7 +561,7 @@ function check(args, env, ctx) {
     err(`unknown ${kindArg} target "${name}"; known: ${list.map((t) => t.name).join(', ') || 'none'}`);
     return 2;
   }
-  const warnings = kindOfArg.ruleWarnings === undefined ? allowWarnings(target.allow) : kindOfArg.ruleWarnings(target);
+  const warnings = targetWarnings(kindOfArg, target);
   for (const warning of warnings) err(`WARNING: ${kindOfArg.key} "${target.name}": ${warning}`);
   for (const warning of forwardWarnings(inventory)) err(`WARNING: ${warning}`);
   // A target through a cluster on which an agent may move its service, as start warns at its open.

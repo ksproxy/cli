@@ -1,6 +1,7 @@
 import { describeAllow, isRegexRule } from '../../allowlist.js';
 import {
-  InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable, isObject, plainHttpWarnings,
+  InventoryError, addressHidden, addressWarnings, checkAllow, checkHeaderFields, checkKeys, checkReview, checkSecretVariable, headerWarnings,
+  isObject, plainHttpWarnings, shownAddress,
 } from '../../checks.js';
 import { hostAnswers } from './reach.js';
 import {
@@ -10,15 +11,25 @@ import { clip } from '../../text.js';
 import { REVIEWED } from '../shared.js';
 import {
   BODY_WORD, METHOD_OVERRIDES, PAGING_HINT, authHeader, authProblem, authSecrets, connectOf, decideRequest, encodedForms,
-  endingProblem, headerNameProblem, readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem, send, splitRule,
-  urlAddress, validateBaseUrl,
+  endingProblem, extraHeaders, headerNameProblem, headerNameWarnings, readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem,
+  secretHeadersProblem, send, splitRule, trimmedForms, urlAddress, validateBaseUrl,
 } from '../engines/http.js';
 
-const HTTP_KEYS = ['name', 'baseUrl', 'auth', 'description', 'allow', 'block', 'review'];
-const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['headerName', 'headerEnv']];
-const HOLDS = {
-  bearerEnv: 'the token', basicUserEnv: 'the user name', basicPasswordEnv: 'the password', headerEnv: 'the header value',
+const HTTP_KEYS = ['name', 'baseUrl', 'auth', 'description', 'allow', 'block', 'review', 'headers', 'secretHeaders'];
+const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['headerName', 'headerEnv'], ['scheme', 'tokenEnv']];
+// The scheme of the scheme form: letters and "-", then, when the service wants it, one space and name= ("Token token="); 32
+// characters at most; empty sends the key alone.
+const SCHEME_RE = /^(?:[A-Za-z-]+(?: [A-Za-z-]+=)?)?$/;
+const MAX_SCHEME = 32;
+const SCHEME_USE = {
+  bearer: 'is sent by "bearerEnv": use auth {"bearerEnv": NAME}',
+  basic: 'is sent by "basicUserEnv" and "basicPasswordEnv": use auth {"basicUserEnv": NAME, "basicPasswordEnv": NAME}',
 };
+const HOLDS = {
+  bearerEnv: 'the token', basicUserEnv: 'the user name', basicPasswordEnv: 'the password', headerEnv: 'the header value', tokenEnv: 'the key',
+};
+// What a warning for a secret in the address says is done with it.
+export const ADDRESS_WHY = 'the log, session.json and the answers show it as [hidden], but the inventory file holds it as written; a secret that must stay private belongs in a variable that the auth fields name';
 const NOT_FOR_REVIEW = 'a request with a body is not sent to the reviewer, who cannot see the body';
 const MAX_AUDITED_QUERY = 1024;
 const QUERY_TYPES = ['string', 'number', 'boolean'];
@@ -46,7 +57,15 @@ function checkAuth(auth, where) {
   const at = `${where}: auth`;
   const form = isObject(auth) ? AUTH_FORMS.find((f) => sameKeys(f, Object.keys(auth))) : undefined;
   if (form === undefined) {
-    throw new InventoryError(`${at}: must be {"bearerEnv": NAME}, {"basicUserEnv": NAME, "basicPasswordEnv": NAME} or {"headerName": HEADER, "headerEnv": NAME}`);
+    throw new InventoryError(`${at}: must be {"bearerEnv": NAME}, {"basicUserEnv": NAME, "basicPasswordEnv": NAME}, {"headerName": HEADER, "headerEnv": NAME} or {"scheme": SCHEME, "tokenEnv": NAME}`);
+  }
+  if (form[0] === 'scheme') {
+    const { scheme } = auth;
+    const word = typeof scheme === 'string' ? scheme.split(' ')[0].toLowerCase() : '';
+    if (SCHEME_USE[word] !== undefined) throw new InventoryError(`${at}.scheme: ${scheme.split(' ')[0]} ${SCHEME_USE[word]}`);
+    if (typeof scheme !== 'string' || scheme.length > MAX_SCHEME || !SCHEME_RE.test(scheme)) {
+      throw new InventoryError(`${at}.scheme: must be letters and "-", at most 32 characters, and then, when the service wants it, one space and name= (Token token=); "" sends the key alone`);
+    }
   }
   if (form[0] === 'headerName') {
     const problem = headerNameProblem(auth.headerName);
@@ -65,10 +84,21 @@ function checkRules(allow, where) {
   });
 }
 
+// A header name that auth gives (the header form) may not be given in headers or secretHeaders too, in any letter case: the
+// request would carry the name twice.
+function sameHeaderName(auth, fields, where) {
+  const name = auth?.headerName?.toLowerCase();
+  for (const field of ['secretHeaders', 'headers']) {
+    const twin = Object.keys(fields[field] ?? {}).find((other) => other.toLowerCase() === name);
+    if (twin !== undefined) throw new InventoryError(`${where}: ${field}["${twin}"]: the name is also given in auth.headerName; names that differ only in letter case are the same name`);
+  }
+}
+
 function authText(auth) {
   if (auth === null) return 'no auth';
   if (auth.bearerEnv !== undefined) return `bearer token from ${auth.bearerEnv}`;
   if (auth.basicUserEnv !== undefined) return `basic auth from ${auth.basicUserEnv} and ${auth.basicPasswordEnv}`;
+  if (auth.scheme !== undefined) return `key ${auth.scheme === '' ? 'alone' : `with scheme ${auth.scheme}`} from ${auth.tokenEnv}`;
   return `header ${auth.headerName} from ${auth.headerEnv}`;
 }
 
@@ -100,6 +130,8 @@ export default {
     checkKeys(entry, HTTP_KEYS, where);
     const baseUrl = validateBaseUrl(entry.baseUrl, `${where}: baseUrl`);
     const auth = checkAuth(entry.auth, where);
+    const headerFields = checkHeaderFields(entry, where, { mcp: false });
+    sameHeaderName(auth, headerFields, where);
     const allow = checkAllow(entry, where);
     checkRules(allow, where);
     const block = checkHttpBlock(entry, where, 'GET /api/search');
@@ -108,6 +140,7 @@ export default {
       name: entry.name,
       baseUrl,
       auth,
+      ...headerFields,
       description: entry.description ?? '',
       allow,
       block,
@@ -115,15 +148,20 @@ export default {
     };
   },
   secrets(target) {
-    return authSecrets(target.auth);
+    const own = authSecrets(target.auth);
+    return { ...own, env: [...new Set([...own.env, ...Object.values(target.secretHeaders ?? {})])] };
   },
   // The warnings of start and check: those of the rules, the block rules first, and one for plain http to a host that
   // is not this machine.
   ruleWarnings(target) {
-    return [...httpRuleWarnings(target), ...plainHttpWarnings(target.baseUrl, 'baseUrl')];
+    const header = target.auth?.headerName === undefined ? [] : headerNameWarnings(target.auth.headerName, 'auth.headerName');
+    return [
+      ...httpRuleWarnings(target), ...plainHttpWarnings(target.baseUrl, 'baseUrl'), ...header,
+      ...addressWarnings(target.baseUrl, 'baseUrl', ADDRESS_WHY), ...headerWarnings(target.headers),
+    ];
   },
   openingMessage(target) {
-    return `${target.baseUrl}, ${authText(target.auth)}`;
+    return `${shownAddress(target.baseUrl)}, ${authText(target.auth)}`;
   },
   // The service address for a tunnel: the host and port of baseUrl, which holds no secret.
   tunnelTo(target) {
@@ -134,7 +172,7 @@ export default {
     return new URL(target.baseUrl).protocol === 'https:';
   },
   open(target, { secrets }) {
-    const problem = authProblem(target.auth, secrets);
+    const problem = authProblem(target.auth, secrets) ?? secretHeadersProblem(target.secretHeaders, secrets);
     return problem === null ? { ok: true, extras: {} } : { ok: false, error: problem };
   },
   // The check of ksproxy doctor: the host answers on its port, through the tunnel when the target has one. No request
@@ -150,8 +188,10 @@ export default {
       description: target.description,
       allow: target.allow,
       ...blockField(target),
-      baseUrl: target.baseUrl,
+      baseUrl: shownAddress(target.baseUrl),
       auth: target.auth,
+      ...(target.headers === undefined ? {} : { headers: Object.keys(target.headers) }),
+      ...(target.secretHeaders === undefined ? {} : { secretHeaders: Object.keys(target.secretHeaders) }),
       state: 'up',
       ...(reviewed ? { review: true } : {}),
     };
@@ -182,12 +222,16 @@ export default {
   }) {
     const request = readRequest(input);
     return send({
-      baseUrl: target.baseUrl, headers: authHeader(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
+      baseUrl: opened.target.baseUrl, headers: { ...extraHeaders(opened.target, secrets), ...authHeader(target.auth, secrets) }, ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
     });
   },
   // The base64 credential of basic auth and the secrets as a JSON body shows them, which the core hides with the values.
   hiddenForms(target, secrets) {
-    return encodedForms(target.auth, secrets);
+    return encodedForms(target.auth, secrets, target.secretHeaders === undefined ? [] : Object.values(secrets).flatMap(trimmedForms));
+  },
+  // The pieces of the address that look like a secret, from the opened entry: the session record shows them as [hidden].
+  hiddenNow(opened) {
+    return addressHidden(opened?.target?.baseUrl);
   },
   // ksproxy check http NAME METHOD PATH [+body]: the words as the request the tool would get.
   checkInput(words) {

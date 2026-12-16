@@ -818,3 +818,40 @@ test('openBrowser: open on macOS, xdg-open on a Linux desktop, else nothing', ()
   assert.equal(openBrowser(address, { platform: 'darwin', spawnImpl: () => { throw new Error('EAGAIN'); } }), false);
   assert.equal(openBrowser('-x'), false);
 });
+
+test('hidden: every note hides it, also the address shown, and a token that holds it is not used', LIMIT, async () => {
+  const auth = await authServer();
+  const secret = 'tnt-MARKER-browser-77';
+  // An address that holds it (discover never gives one): the note hides it, the opener gets the address as it is.
+  const found = foundOf(auth, { endpoints: { ...foundOf(auth).endpoints, authorization: `${auth.base}/authorize?t=${secret}` } });
+  const t = fakeTerminal();
+  const p = player();
+  const result = await run(t, found, { openBrowser: p.open, hidden: [secret] });
+  assert.equal(result.tokens.accessToken, auth.issued()[0]);
+  assert.ok(p.opened[0].includes(secret));
+  const notes = t.events.filter((event) => event.startsWith('note '));
+  assert.equal(notes.length, 1);
+  assert.ok(notes[0].includes('t=[hidden]'), notes[0]);
+  assert.ok(!t.events.join('\n').includes('MARKER'));
+  // A pasted address that is not the answer: its note goes through the same list.
+  const pasted = fakeTerminal();
+  const k = keeper();
+  // A text of 8 characters or more is hidden there; a shorter one, which the login matches only as a whole piece, is not.
+  const waiting = run(pasted, foundOf(auth), { openBrowser: k.open, hidden: ['the answer', 'that'], waitMs: 2000 });
+  await pasted.asks(1);
+  pasted.type({ value: 'http://127.0.0.1:1/other' });
+  await pasted.asks(2);
+  assert.ok(pasted.events.includes('note that address is not [hidden] of this login'), pasted.events.join('\n'));
+  assert.deepEqual(await waiting, { error: NO_ANSWER });
+});
+
+test('readTokens: an access or a refresh token that holds a hidden text cannot be used', () => {
+  const now = new Date('2026-12-04T10:00:00Z');
+  const good = { access_token: 'at-1-x', token_type: 'Bearer', refresh_token: 'rt-1-x' };
+  assert.equal(readTokens(good, now, ['tnt-MARKER']).tokens.accessToken, 'at-1-x');
+  assert.deepEqual(readTokens({ ...good, access_token: 'at-tnt-MARKER' }, now, ['tnt-MARKER']), { error: UNUSABLE });
+  assert.deepEqual(readTokens({ ...good, refresh_token: 'rt-tnt-MARKER' }, now, ['tnt-MARKER']), { error: UNUSABLE });
+  // A text shorter than 8 characters: only a token that is that whole text.
+  assert.equal(readTokens({ ...good, access_token: 'at-MARKER' }, now, ['MARKER']).tokens.accessToken, 'at-MARKER');
+  assert.deepEqual(readTokens({ ...good, access_token: 'MARKER' }, now, ['MARKER']), { error: UNUSABLE });
+});

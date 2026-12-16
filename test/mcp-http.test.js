@@ -514,7 +514,9 @@ test('ping: up for a result, a JSON-RPC error or a 429; refused for a 401; down 
   assert.equal(await client.ping(), 'up');
   server.options.status = 401;
   assert.equal(await client.ping(), 'refused');
-  for (const status of [403, 404, 500, 503]) {
+  server.options.status = 403;
+  assert.equal(await client.ping(), 'forbidden');
+  for (const status of [404, 500, 503]) {
     server.options.status = status;
     assert.equal(await client.ping(), 'down', String(status));
   }

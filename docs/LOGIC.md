@@ -2847,7 +2847,7 @@ With `acks` (a session whose `session.json` says `callGo`), the request carries 
 
 ## src/checks.js
 
-The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required.
+The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required. `sessionVariable` is the test of a name that the session needs (PATH, HOME, KUBECONFIG and the like, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`); `checkSecretVariable` and the `env` check of the `command` kind use it.
 
 ### checkSecretVariable
 
@@ -3037,6 +3037,102 @@ flowchart TD
     O1["outputKiB of a target"] --> O2{"maxOutputKiB an integer from DEFAULT_OUTPUT_KIB, 256, to MAX_OUTPUT_KIB, 4096?"}
     O2 -->|"yes"| O3["OK: that number"]
     O2 -->|"no: absent, out of range, not an integer, any other type"| O4["OK: 256, the default"]
+```
+
+### secretLike, the one check for "this looks like a secret"
+
+`secretLike` of a name and a value gives `value`, `name`, `maybe` or null. Every field that ksproxy writes down or shows uses it: the address of a target, the words of a command, a plain `env` value of an `mcp` server, a rule and a description. The text never holds the value. `nameLooksSecret` reads the name, `partsOf` splits it at dash, underscore and capital letters into lower case parts, and `singular` and `isOne` let a part match with or without a plural `s`. `valueLooksSecret` reads the value, with `addressHoldsSecret` for an address with a user part or a query name that looks like a secret, and `queryHasSecretName` for the `?name=` and `&name=` pieces, which counts only in a text that starts with a URL scheme. `looksRandom` is the test for `maybe`. `secretStrength` of a name and a value gives `strong` for a `value`, or for a `name` with a value of 12 characters or more, `weak` for a `name` with a short value and for a `maybe`, and null for nothing. A field that takes plain values refuses a `strong` one and warns for a `weak` one; the fields that exist now only warn.
+
+```mermaid
+flowchart TD
+    L1["secretLike of a name and a value"] --> L2{"valueLooksSecret: a scheme word Bearer, Basic or Token and a word of 12 characters or more,<br/>sk- and 20 characters or more, a known start of a token, or an address with a user part or a query name that looks like a secret?"}
+    L2 -->|"yes"| L3["RESULT: value"]
+    L2 -->|"no"| L4{"nameLooksSecret of the name?"}
+    L4 -->|"yes"| L5["RESULT: name"]
+    L4 -->|"no"| L6{"looksRandom: 20 characters or more, letters and digits, no space, slash, colon or dot, not a UUID?"}
+    L6 -->|"yes"| L7["RESULT: maybe"]
+    L6 -->|"no"| L8["RESULT: null"]
+```
+
+```mermaid
+flowchart TD
+    N1["nameLooksSecret of a name"] --> N2["partsOf: split at dash, underscore and capitals, lower case"]
+    N2 --> N3{"a part webhook and a part url?"}
+    N3 -->|"yes"| N4["RESULT: true"]
+    N3 -->|"no"| N5{"no part, or the last part is type, name, user, email, mode, affinity, version, id, url, host, region or file, also as a plural?"}
+    N5 -->|"yes"| N6["RESULT: false"]
+    N5 -->|"no"| N7{"a part from the list authorization, bearer, token, secret, password, passwd, pass, pwd, passphrase, passcode, pat, cred, credential, jwt, assertion, cookie, sig, signature, dsn, apikey, accesskey, secretkey,<br/>or key or code after api, app, application, access, secret, private, auth, signing, encryption, master or license,<br/>or connection before string?"}
+    N7 -->|"yes"| N4
+    N7 -->|"no"| N8{"one part of more than 6 characters that ends in password, passwd, passphrase, passcode, secret, token, apikey, accesskey, secretkey or credential, also as a plural (PGPASSWORD, MYSQLPASSWORD), or the part auth after rediscli (REDISCLI_AUTH)?"}
+    N8 -->|"yes"| N4
+    N8 -->|"no"| N6
+```
+
+### textPieces, textHoldsSecret, secretTextWarnings and targetWarnings
+
+A rule, a description and a word of a command are cut by `textPieces`: the whole text, the pieces cut at spaces, equals signs, round brackets and quotes, and those cut again at a slash, so that a path with a token and an option with an address with a user part are both found. `textHoldsSecret` (with `holdsSecretText`) is true when `secretLike` gives `value` for the text, one of its pieces or one of its words cut at spaces, brackets and quotes only (so an address with a query stays whole), when a word Bearer, Basic or Token is followed by a word of 12 characters or more, or when a word `name=value` has a `strong` `secretStrength` for its name and value (a value of 12 characters or more for a name that looks like a secret). `ruleTexts` gives the strings of a rule that is a string, a list or an object. `secretTextWarnings` of a target gives one warning for the description and one for each rule of `allow` and `block` that holds a secret, by field and rule number, never the text. `targetWarnings` of a kind and a target is what `ksproxy start` and `ksproxy check` print: the warnings of the kind, or those of the allow rules when the kind has none, then those of `secretTextWarnings`.
+
+```mermaid
+flowchart TD
+    T1["targetWarnings of a kind and a target"] --> T2["the ruleWarnings of the kind, or allowWarnings of the allow rules when the kind has none"]
+    T2 --> T3["secretTextWarnings: the description, then each rule of allow and each rule of block, by ruleTexts"]
+    T3 --> T4{"textHoldsSecret: a piece or a word that secretLike calls value, a scheme word and a word of 12 characters or more, or a name=value that secretStrength calls strong?"}
+    T4 -->|"yes"| T5["WARNING: FIELD holds a text that looks like a secret, the field with the rule number, never the text"]
+    T4 -->|"no"| T6["no warning"]
+```
+
+### addressFindings, shownAddress, queryValues, addressHidden and addressWarnings
+
+The address of a target is sent as the inventory has it. `addressFindings` of an address gives the pieces of its path and the values of its query that look like a secret, as places `path[N]` and `query[N]` with the texts to hide, as written and decoded (`unescaped` decodes percent escapes, and leaves a broken one as it is). A path piece has no name, a query value is read with its name. `shownAddress` is the address without its query, with each such path piece as `[hidden]`: what the opening line, `session.json` and the log hold for an `http`, `elasticsearch`, `rabbitmq` and `mcp` target. `queryValues` gives the values of the query of 8 characters or more, as written and decoded, and `addressHidden` those with the path pieces: the texts that a call hides in answers. `addressWarnings` gives one warning for each finding, with the field and place and a reason, never the text.
+
+```mermaid
+flowchart TD
+    A1["addressFindings of an address"] --> A2{"an address that parses?"}
+    A2 -->|"no"| A3["RESULT: no finding"]
+    A2 -->|"yes"| A4["each piece of the path and each pair of the query, counted from 0, decoded by unescaped"]
+    A4 --> A5{"secretLike of the piece with no name, or of the value with its name, is not null?"}
+    A5 -->|"yes"| A6["FOUND: the place, with the text as written and decoded"]
+    A5 -->|"no"| A7["nothing"]
+    A6 --> A8["shownAddress: origin and path, a found path piece as hidden, no query"]
+    A6 --> A9["addressHidden: the found path pieces, and queryValues of 8 characters or more"]
+    A6 --> A10["addressWarnings: FIELD.PLACE looks like a secret, and why"]
+```
+
+### headerGroup
+
+`headerGroup` of a header name, in any letter case, gives the group of the table of names that a header may not take or that change what a server does with a request: `connection`, `body`, `login`, `route` (another method, path or host than the rule allowed), `who` and `mcp`; null for any other name. `headerNameProblem` of the http engine refuses the group `route`, and `headerNameWarnings` warns for `connection`, `body`, `login` and `who`.
+
+```mermaid
+flowchart TD
+    G1["headerGroup of a name"] --> G2["the name in lower case"]
+    G2 --> G3{"in a group list or with its start: proxy-, x-forwarded-, sec-, mcp-?"}
+    G3 -->|"yes"| G4["RESULT: the first group that holds it"]
+    G3 -->|"no"| G5["RESULT: null"]
+```
+
+### headerNameRefusal, headerPlace, checkHeaderFields and headerWarnings
+
+The header fields `headers` (plain texts, 1 to 16) and `secretHeaders` (header to the name of a variable, 1 to 8) are checked by one function for the `http` kind and for a remote `mcp` server. `headerNameRefusal` of a name and the options `mcp` and `plain` gives the reason a name is refused, from the group of `headerGroup`, or null. The group `mcp` (`mcp-*`, `last-event-id`) is refused only with `mcp` true; `accept` is allowed only as a plain header of an `http` target (`plain` true, `mcp` false), where it takes the place of the one ksproxy sends. `MAX_HEADERS` holds the two limits, 16 for `headers` and 8 for `secretHeaders`. `headerPlace` writes the place of an entry as `headers["X-Key"]`, or as `headers[#N]` for a name that is not a header name, which is never shown. `headerWarnings` gives one warning for each plain header whose `secretStrength` is `weak`, by place, never the value.
+
+```mermaid
+flowchart TD
+    K1["checkHeaderFields of an entry, where and mcp"] --> K2{"for each of secretHeaders and headers that the entry has: an object of 1 to 8 or 1 to 16 entries?"}
+    K2 -->|"no"| E1["ERROR: FIELD: must be an object of 1 to N entries"]
+    K2 -->|"yes"| K3{"the name is 1 to 64 letters, digits and dash?"}
+    K3 -->|"no"| E2["ERROR: a header name is letters, digits and dash"]
+    K3 -->|"yes"| K4{"headerNameRefusal of the name gives a reason?"}
+    K4 -->|"yes"| E3["ERROR: the place and the reason of its group"]
+    K4 -->|"no"| K5{"the name in lower case is in the other field or earlier already?"}
+    K5 -->|"yes"| E4["ERROR: the name is also given in the other place, names that differ only in letter case are the same name"]
+    K5 -->|"no"| K6{"which field?"}
+    K6 -->|"secretHeaders"| K7["checkSecretVariable of the value, holding the header value"]
+    K6 -->|"headers"| K8{"1 to 256 printable ASCII characters, no space at its ends?"}
+    K8 -->|"no"| E5["ERROR: must be 1 to 256 printable ASCII characters, with no space at its ends"]
+    K8 -->|"yes"| K9{"secretStrength of name and value is strong?"}
+    K9 -->|"yes"| E6["ERROR: looks like a secret, put it in a variable and name it in secretHeaders"]
+    K9 -->|"no"| K10["kept as written, a weak one is a warning of headerWarnings"]
+    K7 --> K11["RESULT: the fields the entry has, as plain objects"]
+    K10 --> K11
 ```
 
 ## src/cli.js
@@ -3549,7 +3645,7 @@ flowchart TD
     C5 -->|"any other error"| C7["rethrown"]
     C5 -->|"no"| C8{"a target of that kind with that name?"}
     C8 -->|"no"| C9["print unknown KIND target NAME and known: the names joined by comma and space, or none when the kind has no targets, 2"]
-    C8 -->|"yes"| W1["ruleWarnings of the kind for the target when the kind has it, else allowWarnings of its allow list"]
+    C8 -->|"yes"| W1["targetWarnings of the kind and the target, in the src/checks.js section: ruleWarnings of the kind when it has it, else allowWarnings of its allow list, then the warnings for a description or a rule that holds a secret"]
     W1 --> W2{"a rule at index N has a warning?"}
     W2 -->|"yes"| W3["print on stderr, one line per such rule: WARNING: KEY 'NAME': allow[N]: the warning, as in start"]
     W2 -->|"no"| W4
@@ -5739,6 +5835,19 @@ flowchart TD
     M1["MAX_JSON_DEPTH, 64 levels"] --> M2["the limit of the mcp arguments in readCall, the http body in readBody and the exported input schema in definitionOf"]
 ```
 
+### echoForms
+
+`echoForms` of a secret value gives the forms in which a server may print it back, that the core hides with the value: each one of 8 characters or more, and none that is the value itself. A value or form shorter than 8 characters is not hidden, as a short value is not, and `ksproxy start` already says so. `decodedKey` reads a value that is base64 of an id, a colon and a key (an Elasticsearch API key) and gives the decoded text, or null for any other value. `urlForms` of a text gives it percent-encoded with capital letters and with small letters, in the strict way (`!'()*` written too) and as form text, where a space is a plus sign.
+
+```mermaid
+flowchart TD
+    F1["echoForms of a value"] --> F2["the parts: the token after a scheme word Bearer, Basic, Token, ApiKey or Key and a space; decodedKey of the value and its key part after the colon"]
+    F2 --> F3["the bases: the value, the value without the spaces and line ends at its ends, and the parts, each of 8 characters or more"]
+    F3 --> F4["the forms: the parts, then urlForms of each base"]
+    F4 --> F5["OK: each form once, of 8 characters or more, not the value itself"]
+    F5 --> F6["used by encodedForms of the http engine, the hiddenForms of the mcp kind for a local server and of the command kind"]
+```
+
 ## src/kinds/kubernetes/cluster.js
 
 The Kubernetes side: the gate (`hardRefusalDetail`, `hardRefusal`, with `argsRefusal`, `verbRefusal`, `secretWord`, `terminatorAt` and `takesNext`, `localPathRefusal`, `kustomizeRefusal` with `closedRule`, `flagCheck` with `bundleFlag`, and `fromFileRefusal` and `fromFilePath` for `--from-file`), the proxy process (`openCluster`, `closeCluster` with `killProxy` and `signalProxy`, `probeVersion`, `portListening`, `reapStaleProxies`, which uses `commandLine` and `pidGone` of `src/session.js`, where they moved from here) and the builders (`kubeconfigText`, `proxyArgs` with `REJECT_PATHS` and `rejectPaths`, `kubectlArgs`), and `lockWarnings`. `deadRules` and `ruleList` give `rejectPaths` and `lockWarnings` the allow rules that a block rule has not made dead. `blockRuleWarnings`, with `leadingText` and `neverMatches`, warns of a block rule that can only match a call that the gate refuses. The reader of the rules for the second lock and its warnings: `ruleReadings`, `leadingPlaces`, `alternativeItems`, `groupEnd`, `splitTop`, `unescaped`, `resourceWords`, `openSecret`, `namedWords`, `heldPlaces`, `pieceText`, `pieceRuns`, `mentionsSecret` and `commandPart`, with the constants `PLAIN_PIECE`, `QUANTIFIER`, `ZERO_TIMES`, `GROUP_PREFIX`, `OPEN_PART`, `NO_READING` and `MAX_READINGS`. The lock, the "names" warning and the "holds" warning all ask `namedInPattern` of `src/allowlist.js` whether the gate can name a word. `READ_VERBS` is the subset of verbs (`get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events`, `cluster-info`) that `src/tools.js` may send to the reviewer when no rule matches; any other verb is refused without asking.
@@ -7187,7 +7296,9 @@ flowchart TD
     A2 -->|"basicUserEnv and basicPasswordEnv"| A5["both, user first"]
     A2 -->|"headerName and headerEnv"| A6["headerEnv"]
     H1["headerNameProblem of name"] --> H2{"1 to 64 letters, digits and dashes, and not host, content-length,<br/>transfer-encoding, connection, cookie, authorization, accept, content-type, proxy-authorization, proxy-connection or trailer in any case?<br/>Node sets proxy-authorization and proxy-connection for a plain http request to a proxy, and refuses trailer when the request ends. A name that is not a string is a problem too"}
-    H2 -->|"yes"| H3["null"]
+    H2 -->|"yes"| H5{"a name of the group route of headerGroup, another method, path or host than the rule allowed?"}
+    H5 -->|"no"| H3["null"]
+    H5 -->|"yes"| H6["is a name that can make the server use another method, path or host than the rule allowed, so it is refused"]
     H2 -->|"no"| H4["must be letters, digits and dash, and not one of those"]
     P1["authProblem of auth and the secrets"] --> P2{"which form?"}
     P2 -->|"null"| P3["null"]
@@ -7200,6 +7311,30 @@ flowchart TD
     P8 -->|"yes"| P3
     P8 -->|"no"| P9["VAR holds a character that is not allowed: a newline cannot split a header, and an empty value is refused the same way"]
     G1["authHeader of auth and the secrets"] --> G2["null: no header. bearer: authorization Bearer TOKEN.<br/>basic: authorization Basic and base64 of user, colon, password. header: the lower-cased name and the value"]
+```
+
+The scheme form of auth, `{"scheme": WORD, "tokenEnv": NAME}`, is read by the same functions. `schemePrefix` of the scheme is what goes before the key: the word and a space, the scheme as it is when it ends in `=` (`Token token=`), nothing for the empty scheme. `authVariables` gives `tokenEnv`, `authHeader` gives `authorization` with the prefix and the key, and `authProblem` also skips the target when the variable already starts with the prefix in any letter case (`NAME already starts with "SCHEME"; the variable holds the key alone`). `encodedForms` hides the whole text of that header, as built and as sent (without the spaces at its ends), and the key without them, and takes a list of more forms (the trimmed forms of secret headers). `secretHeadersProblem` gives the skip text for a variable of `secretHeaders` that holds no printable ASCII or only spaces, and `extraHeaders` of a target and the secrets gives its plain headers and secret headers with lower case names, for one request; the auth header is added over them. `requestHeaders` sends the `accept` of the headers when they hold one, else its own.
+
+```mermaid
+flowchart TD
+    S1["authProblem of the scheme form"] --> S2{"the key printable ASCII, not empty?"}
+    S2 -->|"no"| S3["VAR holds a character that is not allowed"]
+    S2 -->|"yes"| S4{"scheme not empty, and the key starts with schemePrefix of it in any letter case?"}
+    S4 -->|"yes"| S5["VAR already starts with SCHEME, the variable holds the key alone"]
+    S4 -->|"no"| S6["null"]
+    X1["secretHeadersProblem of secretHeaders and secrets"] --> X2{"a variable not printable ASCII, or only spaces?"}
+    X2 -->|"yes"| X3["VAR holds a character that is not allowed"]
+    X2 -->|"no"| X4["null"]
+    X5["extraHeaders of the target and the secrets"] --> X6["plain headers, then secret headers read from their variables, names in lower case"]
+```
+
+`headerNameWarnings` of a header name and a field gives one warning when the name is in the group `connection`, `body`, `login` or `who` of `headerGroup` (`src/checks.js`), a name that ksproxy, the server or a proxy reads for another purpose than a login and that `headerNameProblem` lets through; it gives none for any other name.
+
+```mermaid
+flowchart TD
+    W1["headerNameWarnings of a name and a field"] --> W2{"headerGroup of the name is connection, body, login or who?"}
+    W2 -->|"yes"| W3["one warning: FIELD this header name is read by ksproxy, the server or a proxy for another purpose than a login"]
+    W2 -->|"no"| W4["no warning"]
 ```
 
 ### hideSecrets, sentValue, trimmedForms and encodedForms
@@ -7230,7 +7365,7 @@ flowchart TD
     E7 -->|"yes"| E4["no own form: the core hides the value as given anyway"]
     E7 -->|"no"| E8["that form: a server that shows the header back shows it"]
     E2 -->|"no auth"| E4
-    E9 --> E5["OK: the own forms, then jsonBodyForms of every secret value and of the own form: each as a JSON body shows it"]
+    E9 --> E5["OK: the own forms, then jsonBodyForms of every secret value and of the own form: each as a JSON body shows it, then echoForms of every secret value"]
     E4 --> E5
     E8 --> E5
     V1["sentValue of a header value"] --> V2["OK: the value without spaces, tabs or line ends at its two ends, as fetch sent it.<br/>requestHeaders sends every value so, and encodedForms hides a secret so"]
@@ -7535,6 +7670,22 @@ flowchart TD
     L1 --> L2["OK: kind http, name, baseUrl with a trailing slash, auth or null, description or empty, allow, block, review"]
 ```
 
+### Scheme auth, headers and secretHeaders
+
+`checkAuth` has a fourth form, `{"scheme": WORD, "tokenEnv": NAME}`: the scheme is letters and `-`, then optionally one space and `name=` (`Token token=`), at most 32 characters, or empty to send the key alone. A scheme whose first word is Bearer or Basic in any letter case is refused with the field to use. `validate` also calls `checkHeaderFields` of `src/checks.js` with `mcp` false, and `sameHeaderName` refuses a name of `headers` or `secretHeaders` that is the `auth.headerName` in any letter case. `secrets` lists the variable of auth and each variable of `secretHeaders` once. `open` skips the target for the problem of `authProblem` or `secretHeadersProblem`. `record` holds the header names of both fields, never a value or a variable name. `perform` sends `extraHeaders` of `opened.target` and then the auth header, so that ksproxy's own wins. `hiddenForms` adds the trimmed forms of every secret when the target has `secretHeaders`. `ruleWarnings` adds `headerWarnings` of the plain headers.
+
+```mermaid
+flowchart TD
+    A1["checkAuth, scheme form"] --> A2{"the first word of the scheme is bearer or basic in any case?"}
+    A2 -->|"yes"| E1["ERROR: auth.scheme: Bearer is sent by bearerEnv, Basic by basicUserEnv and basicPasswordEnv"]
+    A2 -->|"no"| A3{"a text of at most 32 characters: letters and dash, then optionally one space and name=, or empty?"}
+    A3 -->|"no"| E2["ERROR: auth.scheme: must be letters and dash, at most 32 characters, one space and name= at most"]
+    A3 -->|"yes"| A4["checkSecretVariable of tokenEnv, holding the key"]
+    H1["sameHeaderName of auth and the header fields"] --> H2{"a name of secretHeaders or headers equals auth.headerName in lower case?"}
+    H2 -->|"yes"| E3["ERROR: the name is also given in auth.headerName"]
+    H2 -->|"no"| H3["OK"]
+```
+
 ### checkRules
 
 ```mermaid
@@ -7568,13 +7719,14 @@ flowchart TD
 ```mermaid
 flowchart TD
     S1["secrets of a target"] --> S2["authSecrets of its auth, in the engine section"]
-    O1["openingMessage"] --> O2["the base URL, a comma, then authText: no auth, bearer token from VAR,<br/>basic auth from VAR and VAR, or header NAME from VAR"]
+    O1["openingMessage"] --> O2["shownAddress of the base URL, in the src/checks.js section, a comma, then authText: no auth, bearer token from VAR,<br/>basic auth from VAR and VAR, or header NAME from VAR"]
     P1["open of the target with its secrets"] --> P2{"authProblem gives a problem?"}
     P2 -->|"yes"| P3["FAIL: VAR holds a character that is not allowed, the target is skipped"]
     P2 -->|"no"| P4["OK: nothing to hold open"]
-    R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>baseUrl, auth with the variable names only, state up, review true when reviewed"]
+    R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>shownAddress of baseUrl, auth with the variable names only, state up, review true when reviewed"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
-    W1["ruleWarnings of a target, for start and check"] --> W2["httpRuleWarnings of the target, see the http-block section, then plainHttpWarnings of baseUrl at the field baseUrl, in the src/checks.js section"]
+    W1["ruleWarnings of a target, for start and check"] --> W2["httpRuleWarnings of the target, see the http-block section, then plainHttpWarnings of baseUrl at the field baseUrl, then headerNameWarnings of the header form of auth at auth.headerName, then addressWarnings of baseUrl with ADDRESS_WHY"]
+    N1["hiddenNow of the opened entry"] --> N2["addressHidden of the baseUrl of the opened target: a piece of the path that looks like a secret, which the record shows as hidden"]
 ```
 
 ### doctor, tunnelTo and tunnelChecksCertificate
@@ -7596,10 +7748,12 @@ flowchart TD
 ```mermaid
 flowchart TD
     P1["perform of the recorded target, the decision, the secrets, timeoutMs, maxBytes, the signal, the input and the opened entry"] --> P2["readRequest of the input again, the same request that was decided"]
-    P2 --> P3["send with the base URL, authHeader of the auth and the secrets, the request, the limits, the signal and connectOf of the opened entry: through its tunnel when it has one"]
+    P2 --> P3["send with the baseUrl of the opened target, as written, the recorded one when there is no opened target, authHeader of the auth and the secrets, the request, the limits, the signal and connectOf of the opened entry: through its tunnel when it has one"]
     P3 --> P4["OK: the result of send as it is, nothing hidden here"]
-    H1["hiddenForms of the target and the secrets"] --> H2["encodedForms of the auth: the base64 credential of basic auth, which the core hides with the values, and jsonBodyForms of the secret values and of that credential: each as a JSON body shows it"]
+    H1["hiddenForms of the target and the secrets"] --> H2["encodedForms of the auth: the base64 credential of basic auth, which the core hides with the values, and jsonBodyForms of the secret values and of that credential: each as a JSON body shows it, and echoForms of the secret values"]
 ```
+
+`ADDRESS_WHY` is the text that the warnings for a secret in the address end with: the log, `session.json` and the answers show it as `[hidden]`, but the inventory file holds it as written, so a secret that must stay private belongs in a variable that the auth fields name. `elasticsearch` and `rabbitmq` use it too.
 
 ### The tool, checkInput and the notes
 
@@ -11016,7 +11170,7 @@ This diagram shows how one selected target is opened, for `start` and for `kspro
 flowchart TD
     O1["openTarget of kind, target and the caller's parts"] --> O2{"allow is a list and empty?"}
     O2 -->|"yes"| O3["lifecycle: target_warn EMPTY_ALLOW"]
-    O2 -->|"no"| O4["lifecycle: a target_warn for each warning of ruleWarnings of the kind, else of allowWarnings"]
+    O2 -->|"no"| O4["lifecycle: a target_warn for each warning of targetWarnings of the kind and the target, in the src/checks.js section: ruleWarnings of the kind, else allowWarnings, then the warnings for a description or a rule that holds a secret"]
     O3 --> O4
     O4 --> O5["lifecycle: target_opening with openingMessage of the target and the context, and for a route a comma and routeText of it.<br/>start writes it to the log file only. noticeOf: the notice of the OPENING line on the screen"]
     O5 --> O5n{"a route that may ask, openMayAsk: a first server or a cluster that opens its own tunnel; without a route, sshMayAsk of the kind?"}
@@ -15003,23 +15157,49 @@ flowchart TD
     Y1["comes from: checkArgs"] --> N1{"env absent?"}
     N1 -->|"yes"| N2["no variables"]
     N1 -->|"no"| N3{"an object of at most 50 entries?"}
-    N3 -->|"no"| E1["ERROR: env: must be an object of at most 50 variables, each fromEnv NAME"]
-    N3 -->|"yes"| N4["for each entry, at is env and the name clipped to 64 as JSON in square brackets"]
-    N4 --> N5["checkSecretVariable of the child name: capitals, digits and _, not KSPROXY_, not PATH, HOME, LANG,<br/>NODE_OPTIONS or another variable the session needs"]
-    N5 --> N6{"starts with LD_ or DYLD_?"}
+    N3 -->|"no"| E1["ERROR: env: must be an object of at most 50 variables, each a text or fromEnv NAME"]
+    N3 -->|"yes"| N4["for each entry, at is env and the name clipped to 64 as JSON in square brackets.<br/>name: letters, digits and _, not starting with a digit (the pattern of mcp), so TF_VAR_region works;<br/>two names that differ only in letter case are refused"]
+    N4 --> N5b{"in capitals: KSPROXY_, PATH, HOME, LANG, NODE_OPTIONS or another variable the session needs?"}
+    N5b -->|"yes"| E5["ERROR: NAME is a variable the session needs or one of ksproxy's own"]
+    N5b -->|"no"| N6{"in capitals starts with LD_ or DYLD_?"}
     N6 -->|"yes"| E2["ERROR: NAME changes how programs are loaded, name another variable"]
-    N6 -->|"no"| N7{"the value an object with exactly the key fromEnv?"}
-    N7 -->|"no"| E3["ERROR: must be fromEnv NAME"]
+    N6 -->|"no"| N6b{"the value a text?"}
+    N6b -->|"yes"| N6f["the text checks of Plain env values below, then kept in plainEnv, apart from the secrets"]
+    N6b -->|"no"| N7{"the value an object with exactly the key fromEnv?"}
+    N7 -->|"no"| E3["ERROR: must be a text or fromEnv NAME"]
     N7 -->|"yes"| N8["checkSecretVariable of the source name at .fromEnv, kept as the source of the child name"]
-    N2 --> L1["checkCommandAllow"]
+    N6f --> L1["checkCommandAllow"]
     N8 --> L1
+    N2 --> L1
     L1 --> L2{"allow is any?"}
     L2 -->|"yes"| E4["ERROR: allow: any is not supported for command targets, list the commands"]
     L2 -->|"no"| L3["checkAllow without any: absent is empty, rules are checked and regex rules compiled"]
     L3 --> LA["each regex rule: see checkCommandAllow, lookarounds"]
     LA --> LB["checkBlock of the entry: an empty list when block is absent, else each rule checked like an allow rule, a regex rule with a lookaround is fine"]
     LB --> L4["checkReview without programs"]
-    L4 --> L5["OK: kind command, name, program, args, env as child to source names, description or empty, allow, block, review"]
+    L4 --> L5["OK: kind command, name, program, args, env as child to source names, plainEnv as name to text, description or empty, allow, block, review"]
+```
+
+### Plain env values: refusedName, switchesOffPager, warnedName and envWarnings
+
+A plain text in `env` is kept in `plainEnv`; `perform` reads it from `opened.target`, and the record (`session.json`) and the log hold its names only. It is not hidden in answers. `refusedName` compares in capitals, so `https_proxy` and `HTTPS_PROXY` are one name. The list is `REFUSED_EXACT` (names such as `BASH_ENV`, `PAGER`, `JAVA_HOME`, `GOFLAGS`), `REFUSED_PREFIXES` (`PYTHON`, `GIT_`, `GEM_`, `BUNDLE_`, `LUA_`, `TF_CLI_ARGS`, `BASH_FUNC_`) and `REFUSED_SUFFIXES` (`_EDITOR`, `_PAGER`, `_BROWSER`, `_ASKPASS`, `_CONFIG_FILE`, `_CREDENTIALS_FILE`). `sessionVariable` of `src/checks.js` is the name test that `checkSecretVariable` and `checkEnv` share: PATH, HOME and the other names that the session needs, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`.
+
+```mermaid
+flowchart TD
+    R0["a text value of env"] --> R0b{"at most 4096 bytes, no control character (U+0000 to U+001F, U+007F to U+009F)?"}
+    R0b -->|"no"| R0c["ERROR: a text value is at most 4096 bytes, without control characters"]
+    R0b -->|"yes"| R1["name and text of a plain env value"]
+    R1 --> R2{"refusedName: an exact name of the list, a prefix (PYTHON, GIT_, GEM_, ...) or a suffix (_EDITOR, _PAGER, _BROWSER, _ASKPASS, _CONFIG_FILE, ...)?"}
+    R2 -->|"no"| R5["allowed"]
+    R2 -->|"yes"| R3{"switchesOffPager: the text is empty and the name is PAGER or ends in _PAGER?"}
+    R3 -->|"yes"| R5
+    R3 -->|"no"| R4["ERROR: NAME makes a program run other code, another file or another program"]
+    R5 --> R6{"secretStrength of name and text is strong?"}
+    R6 -->|"yes"| R7["ERROR: looks like a secret, put it in a variable of ksproxy start and name it with fromEnv"]
+    R6 -->|"no"| R8["kept in plainEnv"]
+    W1["ruleWarnings: envWarnings of the target"] --> W2["fromEnv entry with a refusedName: warning, it still loads"]
+    W1 --> W3["warnedName in capitals: a name that ends in _PROXY or _HOST, holds _ENDPOINT, _CA_BUNDLE, PGHOST, PGHOSTADDR, SSL_CERT_FILE, SSL_CERT_DIR, PGSSLMODE with a plain text disable, allow or prefer, a name that switches a check of a certificate off: warning"]
+    W1 --> W4["plain text with secretStrength weak: warning"]
 ```
 
 ### checkCommandAllow, lookarounds
@@ -15125,6 +15305,10 @@ flowchart TD
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
 ```
 
+### hiddenForms
+
+`hiddenForms` of a command target and its secrets gives the forms of a secret that a program may print, where they differ from the value: `trimmedForms` of each value (without the spaces, tabs and line ends at its ends), `jsonBodyForms` of the values and of those forms (each as JSON writes it inside a string), and `echoForms` of each value (the token after a scheme word, and the percent and form encodings). The core hides them with the values before the cut of an answer.
+
 ### ruleWarnings, neverBlocks and blockIndex
 
 ```mermaid
@@ -15134,6 +15318,7 @@ flowchart TD
     W3 --> W4["the slow and never warnings sorted by the number of the block rule, first"]
     W4 --> W5["allowWarnings of allow: slow patterns of allow"]
     W5 --> W6["the dead allow warnings, last"]
+    W6 --> W7["then one warning for each fixed argument N that textHoldsSecret, in the src/checks.js section: args N holds a text that looks like a secret, the arguments are written whole to session.json and the log, so put the secret in env with fromEnv"]
     N1["neverBlocks of the target"] --> N2["the names: program and its last path part. written: the first words of the word rules of allow"]
     N2 --> N3["for each block rule N"]
     N3 --> N4["neverBlocksText of the rule"]
@@ -15326,12 +15511,13 @@ flowchart TD
     V4 --> V5["checkAllow, then checkRules with the kind's example and pathOptions, then checkHttpBlock with the same,<br/>see the http-block section, then checkReview without programs"]
     V5 --> V6["OK: the kind, name, baseUrl with a trailing slash, auth or null, description or empty, allow, block, review"]
     S1["secrets of a target"] --> S2["authSecrets of engineAuth of its auth, in the engine section"]
-    N1["openingMessage"] --> N2["the base URL, a comma, then authText"]
-    X1["ruleWarnings of a target, for start and check"] --> X2["httpRuleWarnings of the target and pathOptions, see the http-block section,<br/>then plainHttpWarnings of baseUrl at the field url, in the src/checks.js section"]
+    N1["openingMessage"] --> N2["shownAddress of the base URL, in the src/checks.js section, a comma, then authText"]
+    X1["ruleWarnings of a target, for start and check"] --> X2["httpRuleWarnings of the target and pathOptions, see the http-block section,<br/>then plainHttpWarnings of baseUrl at the field url, in the src/checks.js section, then addressWarnings of baseUrl at the field url with ADDRESS_WHY"]
     O1["open of the target with its secrets"] --> O2{"authProblem of engineAuth gives a problem?"}
     O2 -->|"yes"| O3["FAIL: VAR holds a character that is not allowed, the target is skipped"]
     O2 -->|"no"| O4["OK: nothing to hold open"]
-    R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>baseUrl, auth with the variable names only, state up, review true when reviewed"]
+    R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>shownAddress of baseUrl, auth with the variable names only, state up, review true when reviewed"]
+    N3["hiddenNow of the opened entry"] --> N4["addressHidden of the baseUrl of the opened target: a piece of the path that looks like a secret"]
     U1["tunnelTo of a target"] --> U2["urlAddress of baseUrl, in the engine section: host and port, 80 or 443 when none is written"]
     C1["tunnelChecksCertificate of a target"] --> C2{"baseUrl is https?"}
     C2 -->|"yes"| C3["true: the certificate is always checked, against the real host"]
@@ -15356,9 +15542,9 @@ flowchart TD
     D5 -->|"yes"| D6["OK: the decision with argv"]
     D5 -->|"no"| D7["OK: the refusal with argv and notReviewed: a request with a body is not sent to the reviewer, who cannot see the body"]
     P1["perform of the target, the decision and the call context"] --> P2["readRequest of the input with pathOptions again, the same request that was decided"]
-    P2 --> P3["headersOf the auth and the secrets, then send with the base URL, the request, the limits, the signal and connectOf of the opened entry: through its tunnel when it has one"]
+    P2 --> P3["headersOf the auth and the secrets, then send with the baseUrl of the opened target, as written, the recorded one when there is no opened target, the request, the limits, the signal and connectOf of the opened entry: through its tunnel when it has one"]
     P3 --> P4["OK: the result of send as it is, nothing hidden here"]
-    H1["hiddenForms of the target and the secrets"] --> H2["encodedForms of engineAuth of the auth: the base64 credential of basic auth, and jsonBodyForms of the secret values and of that credential: each as a JSON body shows it"]
+    H1["hiddenForms of the target and the secrets"] --> H2["encodedForms of engineAuth of the auth: the base64 credential of basic auth, and jsonBodyForms of the secret values and of that credential: each as a JSON body shows it, and echoForms of the secret values"]
 ```
 
 ### httpServiceKind, the notes and the tool
@@ -15386,7 +15572,7 @@ The doctor check of the two http kinds. The kind's spec gives `doctorPath` and `
 flowchart TD
     D1["doctor of opened and the context"] --> D2["readRequest of GET and the path of the spec, with pathOptions"]
     D2 --> D3["send to the base URL with the headers of the target, the time limit of the context, 16 KiB at most, the signal and connectOf of the entry: through its tunnel when it has one"]
-    D3 --> D4["httpVerdict with GET and the path as the request, the describe of the spec, and the hidden texts: the secret values and the base64 forms of the credential"]
+    D3 --> D4["httpVerdict with GET and the path as the request, the describe of the spec, and the hidden texts: the secret values, the base64 forms of the credential and addressHidden of the baseUrl"]
     D4 --> D5["OK or FAIL: ok and a short detail"]
 ```
 
@@ -18886,9 +19072,9 @@ The MCP client engine: `ksproxy start` talks to one MCP server through it (the `
 
 Both take `hidden`, the texts the caller hides (the kind gives the secret values of the target and their forms, `hiddenOf`, and for a browser login the one list of the login, to which each token is added as it comes, so the engine reads it again at each use). Every server text the engine shows, an error of `initialize`, `server/discover` or `tools/list`, `serverInfo`, the name of an argument in a header refusal and the lines of `stderrTail`, has them hidden before it is cleaned or clipped, through `shownText`, which the kind uses too. So a clip never cuts a secret that the server wrote whole in two. Nothing is dropped from such a text for being a start of a secret, at its end or at the clip: the agent can make a server repeat its own words in an error message or a link, and a drop there would tell whether a guess starts a secret. `dropCut` is used only by `stderrLines`, for the stderr of a server in the owner's terminal, which the agent never gets.
 
-The client it gives: `era` (the version in use), `serverInfo` (`name` and `version`), `listTools({ signal })` giving `{ tools, capped }`, `callTool(name, args, { timeoutMs, maxBytes, signal })` giving one of `{ result, truncated }`, `{ rpcError: { code, message } }`, `{ inputRequired: true }`, `{ timedOut: true }`, `{ tooLarge: true }` or `{ ended: { code, signal } }`, `ping({ signal })` giving `'up'` or `'down'` (over HTTP also `'refused'`), `stderrTail(lines)`, `onEnd(callback)` and `close()`, a promise of the end.
+The client it gives: `era` (the version in use), `serverInfo` (`name` and `version`), `listTools({ signal })` giving `{ tools, capped }`, `callTool(name, args, { timeoutMs, maxBytes, signal })` giving one of `{ result, truncated }`, `{ rpcError: { code, message } }`, `{ inputRequired: true }`, `{ timedOut: true }`, `{ tooLarge: true }` or `{ ended: { code, signal } }`, `ping({ signal })` giving `'up'` or `'down'` (over HTTP also `'refused'` and `'forbidden'`), `stderrTail(lines)`, `onEnd(callback)` and `close()`, a promise of the end.
 
-`connectHttp({ url, headers, onUnauthorized, fetchImpl, signal, limitMs, maxMessageBytes })` gives the same client without `stderrTail`. Its `callTool` may also give `{ httpError: { status, retryAfter } }` (any status that is not 2xx, a redirect too; `retryAfter` in seconds or null; the body is never read; a 401 or a 403 also carries `challenge`, `parseChallenge` of its `WWW-Authenticate` header from `src/kinds/mcp/oauth-http.js`, or null), `{ unreachable: true }` or `{ unreachable: true, reason }` (fetch failed; `reason` is a fixed text chosen by the code of the error only, see `reachReason`) or `{ cutOff: true }` (the answer ended or broke before it came); a value the server wants in a header that cannot go there as it is gives `{ rpcError: { code: -32602, message } }` and nothing is sent. `ping` is `'up'` for a 429 too, and `'refused'` for a 401, the server's refusal of the credential. The end comes only from `close`, with `code` and `signal` null. `headers()` is asked before every request, for the token, and waited for when it gives a promise; no error text holds what it gives, and a request whose `headers()` throws, or whose headers cannot be made, is not sent: it gives `{ unreachable: true, notSent: true }`, the only outcome with that mark, except for the resend after a `401`, which gives back that first `401` (see `authorized`). `onUnauthorized(sent)`, given only for a browser login, is told of a 401 with `sent`, the `Authorization` header that the request carried, and gives whether the request is sent once more (see `authorized`). A caller without it sees a 401 at once. A refused `initialize` rejects with an error whose `status` is the HTTP status of the refusal, or null when the refusal was not HTTP: the `mcp` kind reads it to tell a remembered login that the server refused.
+`connectHttp({ url, headers, onUnauthorized, fetchImpl, signal, limitMs, maxMessageBytes })` gives the same client without `stderrTail`. Its `callTool` may also give `{ httpError: { status, retryAfter } }` (any status that is not 2xx, a redirect too; `retryAfter` in seconds or null; the body is never read; a 401 or a 403 also carries `challenge`, `parseChallenge` of its `WWW-Authenticate` header from `src/kinds/mcp/oauth-http.js`, or null), `{ unreachable: true }` or `{ unreachable: true, reason }` (fetch failed; `reason` is a fixed text chosen by the code of the error only, see `reachReason`) or `{ cutOff: true }` (the answer ended or broke before it came); a value the server wants in a header that cannot go there as it is gives `{ rpcError: { code: -32602, message } }` and nothing is sent. `ping` is `'up'` for a 429 too, `'refused'` for a 401, the server's refusal of the credential, and `'forbidden'` for a 403. The end comes only from `close`, with `code` and `signal` null. `headers()` is asked before every request, for the token, and waited for when it gives a promise; no error text holds what it gives, and a request whose `headers()` throws, or whose headers cannot be made, is not sent: it gives `{ unreachable: true, notSent: true }`, the only outcome with that mark, except for the resend after a `401`, which gives back that first `401` (see `authorized`). `onUnauthorized(sent)`, given only for a browser login, is told of a 401 with `sent`, the `Authorization` header that the request carried, and gives whether the request is sent once more (see `authorized`). A caller without it sees a 401 at once. A refused `initialize` rejects with an error whose `status` is the HTTP status of the refusal, or null when the refusal was not HTTP: the `mcp` kind reads it to tell a remembered login that the server refused.
 
 ### connectStdio
 
@@ -19050,7 +19236,7 @@ flowchart TD
     L1["listEveryTool, listTools of signal"] --> L2["no tools, no cursor, 0 bytes"]
     L2 --> L3["request tools/list, queued: the cursor when there is one, and _meta when modern"]
     L3 --> L4{"a result?"}
-    L4 -->|"no"| E1["THROW: failure of tools/list"]
+    L4 -->|"no"| E1["THROW: failure of tools/list, its status the HTTP status of an httpError, else null"]
     L4 -->|"yes"| L12["add the bytes of the page as it was received: its line, its JSON body or the data of its SSE event"]
     L12 --> L13{"more than maxListBytes in all?"}
     L13 -->|"yes"| E3["THROW: the list of tools of the MCP server takes more than N bytes over all its pages"]
@@ -19080,7 +19266,9 @@ flowchart TD
     G1["ping of signal"] --> G2["request ping, not queued, with _meta when modern"]
     G2 --> G6{"HTTP 401?"}
     G6 -->|"yes"| G7["OK: refused, the server refused the credential. Only over HTTP"]
-    G6 -->|"no"| G3{"a result, a JSON-RPC error, or HTTP 429?"}
+    G6 -->|"no"| GF{"HTTP 403?"}
+    GF -->|"yes"| GG["OK: forbidden, which the mcp kind takes as a refusal of a secret header. Only over HTTP"]
+    GF -->|"no"| G3{"a result, a JSON-RPC error, or HTTP 429?"}
     G3 -->|"yes"| G4["OK: up, the server answered. A 429 only says it is busy"]
     G3 -->|"no: ended, the signal, another HTTP error, out of reach"| G5["OK: down"]
     I1["infoText of a value and the hidden texts"] --> I2{"a text?"}
@@ -19388,7 +19576,7 @@ A resend whose header cannot be made sends nothing, so the answer is the first `
 ```mermaid
 flowchart TD
     G1["headersFor of ksproxy's own headers"] --> G2["headers of the caller, asked again for every request and waited for: the token"]
-    G2 --> G3["remember each value: the whole value, what follows its first space as it is and without the spaces at its ends,<br/>the token after Bearer, and each word of it, each of at least 8 characters"]
+    G2 --> G3["remember the value of authorization, the login, when there is one: the whole value, what follows its first space as it is and without the spaces at its ends,<br/>the token after Bearer, and each word of it, each of at least 8 characters.<br/>Any other header of the caller is not remembered: a plain value stays in clear, and the kind gives its secret ones in hidden"]
     G3 --> G4["then ksproxy's own headers set over them: they win, so the caller cannot change accept, the version or the session"]
     K1["hide of the message of a JSON-RPC error"] --> K2["hideSecrets of the message, the hidden texts and every remembered text, in one pass:<br/>every place any of them covers becomes [hidden], so no word of a token stays in clear"]
     K2 --> K3["a server that echoes the token in an error never puts it in an error text, a call's or a start's"]
@@ -19530,14 +19718,14 @@ The sample of `ksproxy init` runs `uvx mcp-atlassian@0.24.8` with `JIRA_URL` `ht
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, block, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, arguments, timeoutSeconds"]
+    V1["validate of an entry"] --> V2["checkKeys: name, description, allow, block, review, command, env, url, login, tokenEnv, userEnv, scopes, callbackPort, headers, secretHeaders, arguments, timeoutSeconds"]
     V2 --> V3{"review given?"}
     V3 -->|"yes"| E1["ERROR: review is not supported"]
     V3 -->|"no"| V4{"exactly one of command and url?"}
     V4 -->|"no"| E2["ERROR: give exactly one of command and url"]
     V4 -->|"yes"| V5["allow: checkMcpAllow. block: checkMcpBlock, an empty list when absent.<br/>arguments: checkPinned. timeoutSeconds: 1 to 600, default 60"]
     V5 --> V6{"command?"}
-    V6 -->|"yes, with login, tokenEnv, userEnv, scopes or callbackPort"| E3["ERROR: NAME is only for a remote MCP server"]
+    V6 -->|"yes, with login, tokenEnv, userEnv, scopes, callbackPort, headers or secretHeaders"| E3["ERROR: NAME is only for a remote MCP server"]
     V6 -->|"yes"| C1["checkCommand: 1 to 50 words, each at most 1024 bytes, no control characters"]
     C1 -->|"no"| E4["ERROR: command must be a list of 1 to 50 words"]
     C1 -->|"yes"| C2["the program, word 0: checkProgram of the command kind, then pinProblem of the words"]
@@ -19545,6 +19733,7 @@ flowchart TD
     C2 -->|"none"| N1["checkServerEnv, next diagram"]
     V6 -->|"no, url, with env"| E6["ERROR: env is only for a local MCP server"]
     V6 -->|"no, url"| U1["checkUrl and checkLogin, the diagram after next"]
+    U1 --> HF["checkHeaderFields of src/checks.js with mcp true: headers and secretHeaders, the same table of refused names as http,<br/>and also mcp-* and last-event-id, and accept in both fields. Each field only when the entry has it"]
 ```
 
 ### checkServerEnv
@@ -19628,16 +19817,16 @@ flowchart TD
 ```mermaid
 flowchart TD
     O1["openingMessage"] --> O2{"url?"}
-    O2 -->|"yes"| O3["its origin and path, never the query, then loginText: no login, token from TOKENENV, basic auth from USERENV and TOKENENV, browser login"]
+    O2 -->|"yes"| O3["shownAddress of the url: its origin and path, a piece of the path that looks like a secret as hidden, never the query, then loginText: no login, token from TOKENENV, basic auth from USERENV and TOKENENV, browser login"]
     O2 -->|"no"| O4["commandText clipped to 120, then N variables"]
     C1["count of the target, the opened entry and the entries of the session, for the UP line"] --> C2["M of N tools: the tools that the agent gets of the tools its server listed, 1 of 1 tool.<br/>M: the tools it exports less those that fitTools of the entries cuts from it, with keeps of sessionFiles,<br/>as the next write of the tools file gives them. Without entries: this entry alone"]
     S1["secrets"] --> S2{"url?"}
-    S2 -->|"yes"| S3["authSecrets of engineAuth, empty for login oauth, which holds no variable: the user of basic auth also in users, so it gets no short secret warning"]
+    S2 -->|"yes"| S3["authSecrets of engineAuth, empty for login oauth, which holds no variable: the user of basic auth also in users, so it gets no short secret warning.<br/>Then each variable of secretHeaders, every name once"]
     S2 -->|"no"| S4["env: each name of a fromEnv value of env, once. files: none"]
-    F1["hiddenForms of the target and its secrets"] --> F2["url: encodedForms of engineAuth, the base64 credential of basic auth, and jsonBodyForms of the secret values and of that credential, as the http engine gives them"]
+    F1["hiddenForms of the target and its secrets"] --> F2["url: encodedForms of engineAuth, the base64 credential of basic auth, and jsonBodyForms and echoForms of the secret values and of that credential, as the http engine gives them.<br/>With secretHeaders also trimmedForms of each secret value, as a header goes trimmed on the wire"]
     F1 --> F5["command: trimmedForms of each secret value, from the http engine: the value without spaces, tabs or line ends at its two ends,<br/>where that is not empty and not the value, as a server that trims it shows it"]
-    F5 --> F3["then jsonBodyForms of the secret values and of those forms: each as JSON writes it inside a string, with a slash escaped and with the signs less-than, greater-than and ampersand escaped, where that differs from every value"]
-    F2 --> F4["the core hides these with the values. hiddenOf: the values and these forms, for what the kind hides itself"]
+    F5 --> F3["then jsonBodyForms of the secret values and of those forms: each as JSON writes it inside a string, with a slash escaped and with the signs less-than, greater-than and ampersand escaped, where that differs from every value, then echoForms of each secret value"]
+    F2 --> F4["the core hides these with the values. hiddenOf: the values, these forms and, for a url, addressHidden of it: the pieces of its path that look like a secret and the values of its query of 8 characters or more, for what the kind hides itself. The oauth login starts its hidden list with them too"]
     F3 --> F4
 ```
 
@@ -19647,9 +19836,9 @@ flowchart TD
 flowchart TD
     W1["ruleWarnings of the target, for start and check"] --> W2["regexWarnings of the allow rules, then mcpBlockWarnings of allow and block,<br/>in the src/kinds/mcp/rules.js section: none when the target has no block rule"]
     W1 --> W6{"a remote target?"}
-    W6 -->|"yes"| W7["urlWarnings: each query name of the url that holds key, token, secret, password, passwd, auth or sig, in any letter case,<br/>then plainHttpWarnings of the url at the field url, in the src/checks.js section"]
+    W6 -->|"yes"| W7["urlWarnings: each piece of the path that looks like a secret, each query name that holds key, token, secret, password, passwd, auth or sig, in any letter case, and each query value that looks like a secret, by addressFindings,<br/>then plainHttpWarnings of the url at the field url, in the src/checks.js section, then headerWarnings of headers: a plain value that looks weakly like a secret"]
     W6 -->|"no"| W3{"a text value of env whose name holds TOKEN, PASSWORD, PASSWD, SECRET or KEY anywhere in it, in any letter case?"}
-    W3 -->|"yes"| W4["one warning for each such variable, the plain text warning of the table"]
+    W3 -->|"yes"| W4["one warning for each such variable, the plain text warning of the table. A text value that secretStrength calls strong gets the second one"]
     W6 -->|"no"| W8["commandWarnings, one for each word at most"]
     W8 --> W9{"the word holds a URL with a user and a password: a scheme, then :// and USER:PASSWORD@?"}
     W9 -->|"yes"| W10["the user and password warning of the table"]
@@ -19659,9 +19848,12 @@ flowchart TD
     W14 -->|"yes"| W15["the header warning of the table"]
     W14 -->|"no"| W16{"a setting NAME=VALUE, with a value, whose name holds one of the five words of env?"}
     W16 -->|"yes"| W17["the setting warning of the table: docker run -e NAME=VALUE"]
+    W16 -->|"no"| W18{"textHoldsSecret of the word: a token, an address with a user part, or a query name that looks like a secret?"}
+    W18 -->|"yes"| W19["the text warning of the table"]
+    W19 --> W13
     W15 --> W13
     W17 --> W13
-    W7 --> W13["each warning names the field and the index, never a name or a value: neither field is hidden,<br/>as the url and the command go whole to session.json, and the command and the url's origin and path to the target_opening entry of the audit log"]
+    W7 --> W13["each warning names the field and the index, never a name or a value: neither field is hidden,<br/>as the command goes whole to session.json and the log, and the url, with the pieces of its path that look like a secret as hidden and no query, goes to session.json and to the target_opening entry of the audit log"]
     W10 --> W13
     W12 --> W13
 ```
@@ -19669,7 +19861,11 @@ flowchart TD
 | Warning | When |
 |---|---|
 | `env.NAME: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it` | a local target, a text value, a name that holds one of the five words |
-| `url.query[N]: its name looks like a secret; the url is written whole to session.json, so give the secret through login "token" or "basic" with tokenEnv, which start holds and hides` | a remote target whose query name N, from 0, holds one of the seven words. A remote target has no `env`, so the advice is its login |
+| `env.NAME: holds a plain text that looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it` | a local target, a text value that `secretStrength` calls strong: a token, or a name that says so with a value of 12 characters or more |
+| `url.path[N]: looks like a secret; the log and session.json show it as [hidden], but the inventory file holds it as written` | a remote target whose piece N of the path looks like a secret (`secretLike` gives anything but null) |
+| `url.query[N]: its name looks like a secret; the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with tokenEnv, which start holds and hides` | a remote target whose query name N, from 0, holds one of the seven words. A remote target has no `env`, so the advice is its login |
+| `url.query[N]: its value looks like a secret; ...` | the same text after the first words, for a query value that `secretLike` finds with its name and whose name is not one of the seven words |
+| `command[N]: holds a text that looks like a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or a piece of it, is a token, an address with a user part (`https://TOKEN@host`) or has a query name that looks like a secret (`?api_key=`), and no warning above was given for the word |
 | `command[N]: holds a URL with a user name and a password; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N holds such a URL |
 | `command[N]: looks like an option that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N is such an option, with or without `=VALUE` |
 | `command[N]: looks like a header that gives a secret; the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}` | a local target whose word N, or the value of the option after its `=`, is a header line whose name holds a secret word (`Authorization: Bearer ...`, `X-Api-Key: ...`) |
@@ -19705,22 +19901,25 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    R1["openRemote"] --> R2["authProblem of engineAuth and the secrets"]
+    R1["openRemote"] --> R2["authProblem of engineAuth and the secrets, then secretHeadersProblem of secretHeaders"]
     R2 -->|"a problem"| E1["OK false: VAR holds a character that is not allowed"]
-    R2 -->|"none"| R3["connectors.http, connectHttp of the engine: url, headers, a function that throws once the target is refused,<br/>stopIfRefused, else gives authHeader, Bearer token or Basic base64 of user and token,<br/>ctx.signal, limitMs connectMs, maxMessageBytes, maxListBytes, hidden"]
-    R3 -->|"rejects"| R4["failure, not local, no stderr"]
+    R2 -->|"none"| R3["connectors.http, connectHttp of the engine: url, headers, a function that throws once the target is refused,<br/>stopIfRefused, else gives extraHeaders of the target, headers then secretHeaders, and authHeader over them, Bearer token or Basic base64 of user and token.<br/>The engine sets its own over all and asks the url only, never following a redirect,<br/>ctx.signal, limitMs connectMs, maxMessageBytes, maxListBytes, hidden"]
+    R3 -->|"rejects"| R4["failure, not local, no stderr, secret when the target has secretHeaders"]
     R3 -->|"a client"| R5["finishOpen with the deadline connectMs after the start, no folder, ctx.onRefused.<br/>When OK, the holder of stopIfRefused gets its live object"]
     F1["failure of the error"] --> F2{"ctx.signal aborted: a stop was asked?"}
     F2 -->|"yes"| F3["OK false: the start of the MCP server was stopped. Nothing is said"]
     F2 -->|"no"| F4["say: the MCP server failed: the message, every secret hidden"]
     F4 --> F5["sayTail: the last 20 lines of stderr through tailLines, each said as stderr: LINE with PROGRAM_OUTPUT, output true,<br/>so that the table of start cuts it at the width"]
-    F5 --> F6{"local?"}
+    F5 --> F5a{"secret, a target with secretHeaders, and the status of the error, of initialize or tools/list, 401 or 403?"}
+    F5a -->|"yes: the server refused the credential at the open. Asked once, never sent again"| F9["OK false: openRefused, the server refused the credential (HTTP N)"]
+    F5a -->|"no"| F6{"local?"}
     F6 -->|"yes"| F7["OK false, the failed text of the table, fixed, for the SKIPPED line and the log"]
     F6 -->|"no"| F8["OK false: the unreached text of the table"]
 ```
 
 | Text | Used when |
 |---|---|
+| `the server refused the credential (HTTP N)` | `openRefused`: the open of a remote target with `secretHeaders` was answered `401` or `403` (N), whatever its login; for an `oauth` target a `401` of a remembered login first logs in again |
 | `the MCP server failed; its last lines are in the start terminal` | a local start fails, or anything throws in `open` |
 | `the MCP server could not be reached; the reason is in the start terminal` | a remote start fails |
 | `the start of the MCP server was stopped` | a stop was asked meanwhile |
@@ -19731,8 +19930,10 @@ An `oauth` target logs in through `openLogin` of `src/kinds/mcp/login.js` with `
 
 ```mermaid
 flowchart TD
-    O1["openOauth of the target and ctx"] --> O2["say: ctx.say of each line with the texts of the login hidden, none before the login exists"]
-    O2 --> O3["openLogin with ctx.login, env ctx.env, fetchImpl connectors.fetch, ctx.signal, that say, limits"]
+    O1["openOauth of the target and ctx"] --> OH{"secretHeadersProblem of secretHeaders and ctx.secrets?"}
+    OH -->|"a problem"| OE["OK false: VAR holds a character that is not allowed. Nothing is sent"]
+    OH -->|"none"| O2["say: ctx.say of each line with hiddenOf the target hidden: the secret header values and their forms first, then the texts of the login once it exists"]
+    O2 --> O3["openLogin with ctx.login, env ctx.env, fetchImpl connectors.fetch, ctx.signal, that say, limits,<br/>serverHeaders extraHeaders of the target, which discover sends with its first request to the url only,<br/>and hidden, headerHidden of the target: the values of its secretHeaders as they are and trimmed, of any length,<br/>then echoForms and jsonBodyForms of them, each of MIN_HIDDEN, 8 characters, or more.<br/>No scope, address, client id or token of the login that holds one, by holdsHidden, is used,<br/>and every note of the login hides those of 8 characters or more"]
     O3 -->|"error"| O4["OK false: its text, the browser login failed: REASON, not logged in, a text of the store or the stopped text.<br/>With a reason, a fixed text of reachReason: say ERROR: REASON, the terminal only"]
     O3 -->|"a login"| O5["the hidden texts: the list of the login, login.hidden"]
     O5 --> O6["connectLogin, within connectMs"]
@@ -19740,7 +19941,7 @@ flowchart TD
     O6 -->|"rejects"| O13{"a remembered login that did not end, renewalError set, and a 401 or the connect out of time, timedOut?"}
     O13 -->|"yes: the login is still good, only its renewal could not be done now"| O12["OK false: the login could not be renewed: REASON, or STOPPED when the signal fired.<br/>No browser, no question, nothing registered, the remembered login untouched"]
     O13 -->|"no"| O7{"a remembered login, fresh false, that ended, or whose initialize was refused with HTTP 401?"}
-    O7 -->|"no: a login made in the browser by this open, or another failure"| O8["failure of the error, not local"]
+    O7 -->|"no: a login made in the browser by this open, or another failure"| O8["failure of the error, not local, secret with secretHeaders: a 401 or 403 is then the server refused the credential (HTTP N)"]
     O7 -->|"yes: the server refused the remembered login, or the 401 stayed after a renewal that worked"| O9["openLogin again with ignoreRemembered: a login in the browser, or not logged in without a terminal.<br/>The hidden texts of the first login are added to the list of the new one"]
     O9 -->|"error"| O4
     O9 -->|"a login"| O10["connectLogin once more, within a new connectMs"]
@@ -19757,14 +19958,14 @@ The end of a first login that the retry with `ignoreRemembered` replaced refuses
 
 ```mermaid
 flowchart TD
-    C1["connectLogin of the target, the login, the signal and the holder"] --> C2["connectors.http: the url, the fetch connectors.fetch, the signal, connectMs, maxMessageBytes, maxListBytes, hidden login.hidden"]
+    C1["connectLogin of the target, the login, the signal, the secrets and the holder"] --> C2["connectors.http: the url, the fetch connectors.fetch, the signal, connectMs, maxMessageBytes, maxListBytes, hidden login.hidden"]
     C2 --> H1["headers, before each request"]
     H1 --> H2["stopIfRefused: nothing is renewed for a refused target"]
     H2 --> H3["await login.header, which may renew"]
     H3 --> H4{"the login ended by then?"}
     H4 -->|"yes"| H5["throw: the request is not sent"]
     H4 -->|"no"| H6["stopIfRefused again: the target may be refused while the renewal ran"]
-    H6 --> H7["OK: the header"]
+    H6 --> H7["OK: extraHeaders of the target, then the header of the login over them"]
     C2 --> U1["onUnauthorized of the header sent, on a 401"]
     U1 --> U2["stopIfRefused: a throw, which the engine takes as false, so nothing is renewed"]
     U2 --> U3["login.renew of the header sent"]
@@ -19786,7 +19987,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     O1["finishOpen of the target and the client"] --> O2["listTools with ctx.signal or a timer of what is left of the deadline"]
-    O2 -->|"throws"| O3["closeQuietly the client, remove the folder, failure with stderrTail of the client"]
+    O2 -->|"throws"| O3["closeQuietly the client, remove the folder, failure with stderrTail of the client, secret when the target has secretHeaders"]
     O2 -->|"tools and capped"| O4["indexTools, then exportTools with hiddenOf: the exported tools and the notes"]
     O4 --> O5["capped: the first note is the capped text of the table"]
     O5 --> O6["live: the client, the folder, say, the hidden texts, the listed tools by name, how many, the exported tools,<br/>toolNames, ended null, closing false, the time of the last ping and its state up,<br/>the stop signal of the open, refused null, and the onRefused of the open, absent in doctor"]
@@ -19813,7 +20014,7 @@ flowchart TD
     C3 --> C6["a remote one: every request ended, and DELETE of the session when there is one, within 2 seconds.<br/>None for a refused target: its header is not made, so nothing is sent"]
     C5 --> C4["removeFolder: the private folder removed, none for a remote server. A failure is ignored: the reapStale of the command kind removes the run folder at the next start"]
     C6 --> C4
-    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, then command, or url, login, tokenEnv and userEnv (remoteRecord:<br/>for login oauth url, login oauth and scopes, no tokenEnv or userEnv),<br/>arguments, timeoutSeconds, tools, state up. No value of a secret, nothing of a login"]
+    R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, then command, or url, login, tokenEnv and userEnv (remoteRecord: the url is shownAddress of it, origin and path only,<br/>for login oauth url, login oauth and scopes, no tokenEnv or userEnv; then headerNames: the names of headers and secretHeaders, never a value),<br/>arguments, timeoutSeconds, tools, state up. No value of a secret, nothing of a login"]
     R2 --> R3["tools is toolNames of the live object itself, the list sessionFiles may still shorten before session.json and AGENT.md are written"]
 ```
 
@@ -19853,7 +20054,7 @@ flowchart TD
     P10 -->|"yes"| P6
     P9 -->|"no: the arguments decide matched"| P6["the time limit: the smaller of the call's and timeoutSeconds of the target"]
     P6 --> P7["callTool of the live client with that limit, ctx.maxBytes and ctx.signal"]
-    P7 --> P11{"an httpError 401, and refusalOf gives a reason?"}
+    P7 --> P11{"an httpError 401, and refusalOf gives a reason? A 403 never refuses a call"}
     P11 -->|"yes"| E6["refuse of live with the reason, then exit 1, stderr: refusedText of the target's name"]
     P11 -->|"no"| P12{"the outcome marked notSent, and the target refused by now, by another call?"}
     P12 -->|"yes: the header was not made, nothing was sent"| E5["exit 1, stderr: refusedText of the target's name"]
@@ -19862,7 +20063,7 @@ flowchart TD
 
 | Exit 1, stderr | When |
 |---|---|
-| `the target TARGET is not available: its login must be renewed by the owner` | `refusedText`: a target refused before this call (nothing is sent); a call answered `401` that is a refusal (see `refusalOf`); a call whose outcome the engine marks `notSent` once the target is refused, by another call meanwhile or by the end of its browser login (its header was not made, so nothing was sent). Any other outcome of a call under way keeps its own answer, also when another call refused the target meanwhile. TARGET is the target's name |
+| `the target TARGET is not available: its login must be renewed by the owner` | `refusedText`: a target refused before this call (nothing is sent); a call answered `401` that is a refusal (see `refusalOf`; a `403` keeps its status, also with `secretHeaders`); a call whose outcome the engine marks `notSent` once the target is refused, by another call meanwhile or by the end of its browser login (its header was not made, so nothing was sent). Any other outcome of a call under way keeps its own answer, also when another call refused the target meanwhile. TARGET is the target's name |
 | `the MCP server did not list the tool T when the target opened; the call was not sent` | the tool is not among those listed at open |
 | `the MCP server lists the tool T more than once; the call was not sent` | the server listed the tool twice |
 | `blocked for this target by the rule block[N]: RULE; the call was not sent` | a block rule matches the arguments that are sent, as with the pin `"project": "SANDBOX"` and the block rule `{"tool": "delete_issue", "arguments": {"project": "PROD"}}`, a `delete_issue` that does not declare `project`: decide saw `SANDBOX`, the server gets no project. Any other text of `blockedCall` comes the same way |
@@ -19879,8 +20080,8 @@ flowchart TD
     Q4 -->|"yes"| Q5["up: free, on every tick"]
     Q4 -->|"no"| Q6{"pinged less than pingEveryMs ago?"}
     Q6 -->|"yes"| Q7["the state of that ping"]
-    Q6 -->|"no"| Q8["ping with a limit of probeMs: up, down or refused"]
-    Q8 -->|"refused, a 401, and refusalOf gives a reason"| Q9["refuse of live with the reason"]
+    Q6 -->|"no"| Q8["ping with a limit of probeMs: up, down, refused or forbidden"]
+    Q8 -->|"pingRefusal gives a reason: a 401 that refusalOf refuses, or with secretHeaders a 401 or a 403"| Q9["refuse of live with the reason"]
     Q8 --> Q10["the state of the ping: up when the ping gave 'up', else down"]
     Q9 --> Q10
     D1["downMessage"] --> D0{"the target refused?"}
@@ -19895,14 +20096,20 @@ flowchart TD
 
 ### refuse, refusalOf and refusedReason
 
-A credential the server refuses after the open is shown and not renewed (Part 6 of the design of the browser login): the target keeps the refusal on its live object, tells the core once, and sends nothing more. Only a remote target with a login can be refused; a `401` at the open still skips the target, as before.
+A credential the server refuses after the open is shown and not renewed (Part 6 of the design of the browser login): the target keeps the refusal on its live object, tells the core once, and sends nothing more. Only a remote target with a login, or with `secretHeaders` at a ping (`pingRefusal`), can be refused; a `401` at the open still skips the target, as before, and with `secretHeaders` a `401` or `403` at the open skips it as refused (`openRefused` in `failure`). A call answered `403` keeps its raw status.
 
 ```mermaid
 flowchart TD
-    A1["refusalOf of the target and live, for a 401 of a call or a ping after the open"] --> A2{"login token or basic?"}
+    P1["pingRefusal of the target, live and what ping gave"] --> PS{"PING_STATUS of it: refused 401, forbidden 403?"}
+    PS -->|"none: up or down"| A5
+    PS -->|"401, and a login that is not none"| A1
+    PS -->|"403, or 401 without a login"| PT{"secretHeaders given?"}
+    PT -->|"yes: the server refused a secret header"| A3
+    PT -->|"no"| A5
+    A1["refusalOf of the target and live, for a 401 to a call, or to a ping of a target with a login, after the open"] --> A2{"login token or basic?"}
     A2 -->|"yes"| A3["the server refused the token"]
     A2 -->|"no"| A4{"login oauth?"}
-    A4 -->|"no: login none, or a local server"| A5["null: never refused, the 401 keeps its answer"]
+    A4 -->|"no: login none, or a local server"| A5["null: never refused, the status keeps its answer. A call answered 403 keeps it too, also with secretHeaders"]
     A4 -->|"yes"| A6{"the login ended?"}
     A6 -->|"yes"| A7["LOGIN_ENDED, the login ended: log in again"]
     A6 -->|"no"| A8{"renewalError null and the stop signal of the open not fired?"}
@@ -19918,7 +20125,7 @@ flowchart TD
 
 | Text | Where |
 |---|---|
-| `the server refused the token` | a reason: a `token` or `basic` login answered `401` after the open |
+| `the server refused the token` | a reason: a `token` or `basic` login answered `401` after the open, or a target with `secretHeaders` answered `401` (login `none`) or `403` (any login) |
 | `the login ended: log in again` | a reason: `LOGIN_ENDED` of `src/kinds/mcp/login.js`, for an `oauth` login that ended (its renewal was refused, or it has no long token) or whose token was answered `401` while no renewal had failed |
 | `the target TARGET is not available: its login must be renewed by the owner` | `refusedText(TARGET)`: the answer of the call that met the refusal, and of every later call |
 
@@ -20461,7 +20668,7 @@ flowchart TD
 
 ## src/kinds/mcp/oauth-http.js
 
-Every request of the browser login of a remote MCP server (steps 1 and 2 of `src/kinds/mcp/discover.js`, and the registration, the token address and the revocation of the later steps) goes through `askJson`. No request follows a redirect, each has a time limit (`timeoutMs`, `LOGIN_REQUEST_MS` of 30 seconds unless a caller or a test gives another, for the whole answer, joined with the caller's `signal`) and reads at most `MAX_LOGIN_ANSWER_BYTES` (1 MiB) of the answer, and none throws. The `fetch` is the caller's (`fetchImpl`), the global `fetch` by default, which follows the CA list of the process as every connection does: extra CA files apply, and nothing of the login sets a CA of its own. TLS is the owner's choice: `loginUrlProblem` accepts an http address as well as an https one, and `plainLoginHosts` names the hosts reached in plain http that are not this machine (`LOCAL_HOSTS` of `src/checks.js`), for the warning of the login. An address of the login is printable ASCII without a space (`ADDRESS_TEXT`), checked as the server wrote it, so that no control character, escape or letter of another script reaches the terminal or a request. `parseChallenge` reads the first `Bearer` challenge of a `WWW-Authenticate` header, `resourceOf` gives the resource of a target's `url`, and `SCOPE_RE` is the rule of a scope name (RFC 6749: printable ASCII but the space, the double quote and the backslash, 1 to 128 characters). Two texts that several modules of the login give are defined here only and imported by the others: `NOT_HTTP`, `an address of the login is not an http or https address`, and `UNUSABLE`, `a server of the login gave an answer that cannot be used`.
+Every request of the browser login of a remote MCP server (steps 1 and 2 of `src/kinds/mcp/discover.js`, and the registration, the token address and the revocation of the later steps) goes through `askJson`. No request follows a redirect, each has a time limit (`timeoutMs`, `LOGIN_REQUEST_MS` of 30 seconds unless a caller or a test gives another, for the whole answer, joined with the caller's `signal`) and reads at most `MAX_LOGIN_ANSWER_BYTES` (1 MiB) of the answer, and none throws. The `fetch` is the caller's (`fetchImpl`), the global `fetch` by default, which follows the CA list of the process as every connection does: extra CA files apply, and nothing of the login sets a CA of its own. TLS is the owner's choice: `loginUrlProblem` accepts an http address as well as an https one, and `plainLoginHosts` names the hosts reached in plain http that are not this machine (`LOCAL_HOSTS` of `src/checks.js`), for the warning of the login. An address of the login is printable ASCII without a space (`ADDRESS_TEXT`), checked as the server wrote it, so that no control character, escape or letter of another script reaches the terminal or a request. `parseChallenge` reads the first `Bearer` challenge of a `WWW-Authenticate` header, `resourceOf` gives the resource of a target's `url`, and `SCOPE_RE` is the rule of a scope name (RFC 6749: printable ASCII but the space, the double quote and the backslash, 1 to 128 characters). Two texts that several modules of the login give are defined here only and imported by the others: `NOT_HTTP`, `an address of the login is not an http or https address`, and `UNUSABLE`, `a server of the login gave an answer that cannot be used`. `holdsHidden` of a text and `hidden` (the values of the target's `secretHeaders` and their forms, which `openLogin` gets from the kind) tells whether a text of a server of the login holds one: `discover`, `clientIdFor` and `readTokens` use no scope word, address, client id or token that does, so that the value of a secret header never reaches the browser, the terminal, the store or another address, also when the server echoes it.
 
 | Text | When |
 |---|---|
@@ -20488,6 +20695,22 @@ flowchart TD
     H5 --> H2
     H2 -->|"no more"| H6["the list of host names"]
     R1["resourceOf of a url"] --> R2["the URL without its query and fragment, as URL.href writes it"]
+```
+
+### holdsHidden, holdsShort, addressPieces, decodedText and decodedPiece
+
+```mermaid
+flowchart TD
+    HH1["holdsHidden of a text and hidden"] --> HH2{"each text of hidden, a value of a secret header or one of its forms:<br/>MIN_HIDDEN, 8 characters, or more?"}
+    HH2 -->|"yes"| HH3["true when the text holds it anywhere"]
+    HH2 -->|"no"| HH4["holdsShort of the text, it and addressPieces of the text"]
+    HS1["holdsShort"] --> HS2{"the text of hidden holds a SEPARATOR: . / = & ? or :?"}
+    HS2 -->|"yes"| HS3["true when the text, as written, percent decoded or by decodedPiece, holds it,<br/>or one of hosts holds it in small letters"]
+    HS2 -->|"no"| HS4["true when it is one of pieces, or in small letters one of labels"]
+    WP1["addressPieces of a text"] --> WP2{"parsed gives a URL?"}
+    WP2 -->|"no"| WP3["pieces: the text alone, a scope word, a client id or a token; no labels, no hosts"]
+    WP2 -->|"yes"| WP4["pieces: the text, each part of its path, each name and value of its query, the port of URL and the port as written,<br/>each as written and by decodedPiece: a + as a space, then decodedText: percent decoding, as written when that fails;<br/>and each name and value of URLSearchParams"]
+    WP4 --> WP5["hosts: the hostname of URL, the host as written by AUTHORITY and it percent decoded, in small letters;<br/>labels: each label of hosts"]
 ```
 
 ### askJson and limitedText
@@ -20538,7 +20761,7 @@ flowchart TD
 
 ## src/kinds/mcp/discover.js
 
-Steps 1 and 2 of the browser login, `discover(url, { fetchImpl, signal })`: where the resource metadata of the server is, what it says, and the metadata of the authorization server it names. Every request goes through `askJson` of `src/kinds/mcp/oauth-http.js` and carries no login. Step 1, `STEP_ONE`, is one `POST` of `server/discover` with the body and the headers that the engine `src/kinds/engines/mcp-client.js` sends for it (`_meta` of `MODERN_META`; `accept`, `content-type`, `mcp-protocol-version` of `MODERN_VERSION`, `mcp-method`); only a `401` with a `Bearer` challenge is read, for its `resource_metadata` and its `scope`. A pointer to another origin than the `url`'s is not followed, as no address of the login may lead elsewhere unasked. The `resource` of the metadata must be the `url` without its query and fragment, compared exactly as text; for a `url` whose path is `/` it may be written with or without that last `/` (the form the MCP rules prefer has none), and `discover` gives it back as the metadata wrote it, so that the later steps send exactly what the server names. The first of `authorization_servers` is the issuer, and the `issuer` of its document must be the same text; `S256` must be offered. Every address read from an answer passes `loginUrlProblem` before it is asked, compared or kept: the pointer, the `resource`, the issuer and its `issuer`, and the four addresses. A scope name from a server (the words of the challenge's `scope`, and `scopes_supported`) is kept only when it matches `SCOPE_RE`, each once, at most `MAX_SCOPES` (64). `scopesFor` gives the scopes a login asks for. The result is `{ resource, issuer, endpoints: { authorization, token, registration, revocation }, issInAnswer, askedScopes, listedScopes, serverScopes }`, `registration` and `revocation` may be null, and `issInAnswer` is true only when the metadata says `authorization_response_iss_parameter_supported` true.
+Steps 1 and 2 of the browser login, `discover(url, { fetchImpl, signal, serverHeaders, hidden })`: where the resource metadata of the server is, what it says, and the metadata of the authorization server it names. Every request goes through `askJson` of `src/kinds/mcp/oauth-http.js` and carries no login. Step 1, `STEP_ONE`, is one `POST` of `server/discover` with the body and the headers that the engine `src/kinds/engines/mcp-client.js` sends for it (`_meta` of `MODERN_META`; `accept`, `content-type`, `mcp-protocol-version` of `MODERN_VERSION`, `mcp-method`); only a `401` with a `Bearer` challenge is read, for its `resource_metadata` and its `scope`. Step 1 alone carries `serverHeaders`, the target's own `headers` and `secretHeaders` (names in lower case, ksproxy's own over them), as it alone goes to the server's own address; no request of the metadata carries them, also not one at the `url`'s own origin, and `askJson` follows no redirect. A pointer to another origin than the `url`'s is not followed, as no address of the login may lead elsewhere unasked. The `resource` of the metadata must be the `url` without its query and fragment, compared exactly as text; for a `url` whose path is `/` it may be written with or without that last `/` (the form the MCP rules prefer has none), and `discover` gives it back as the metadata wrote it, so that the later steps send exactly what the server names. The first of `authorization_servers` is the issuer, and the `issuer` of its document must be the same text; `S256` must be offered. Every address read from an answer passes `loginUrlProblem` before it is asked, compared or kept: the pointer, the `resource`, the issuer and its `issuer`, and the four addresses. A scope name from a server (the words of the challenge's `scope`, and `scopes_supported`) is kept only when it matches `SCOPE_RE` and holds no text of `hidden` (`holdsHidden`), each once, at most `MAX_SCOPES` (64). The answer to step 1, the one request that carried the secret headers, may echo them: a scope word that holds one is dropped, a pointer that holds one is not followed (the well-known places are asked), and an issuer or one of the four addresses that holds one ends the login with `HOLDS_HIDDEN`. `scopesFor` gives the scopes a login asks for. The result is `{ resource, issuer, endpoints: { authorization, token, registration, revocation }, issInAnswer, askedScopes, listedScopes, serverScopes }`, `registration` and `revocation` may be null, and `issInAnswer` is true only when the metadata says `authorization_response_iss_parameter_supported` true.
 
 | Text | When |
 |---|---|
@@ -20548,13 +20771,14 @@ Steps 1 and 2 of the browser login, `discover(url, { fetchImpl, signal })`: wher
 | `the authorization server names another issuer` | the `issuer` of its document differs from the one named |
 | `the authorization server does not offer S256` | `code_challenge_methods_supported` is not a list that holds `S256` |
 | `a server of the login gave an answer that cannot be used` | a `200` whose body is not a JSON object of at most 1 MiB, no `resource`, `authorization_servers` that is not a list of texts with at least one, no `issuer`, no authorization or token address, or an address that `addressOf` reads, longer than 2,048 characters (`MAX_ADDRESS_CHARS`), required or optional |
+| `an address of the login holds the value of a secret header` | `HOLDS_HIDDEN`: the issuer, or an address that `addressOf` reads, holds a text of `hidden`, checked before it is asked |
 | the texts of `askJson` and `loginUrlProblem` | as they are, from any request or address |
 
 ### discover
 
 ```mermaid
 flowchart TD
-    D1["discover of a url"] --> D2["STEP_ONE: POST server/discover to the url, no login, _meta of MODERN_META"]
+    D1["discover of a url"] --> D2["STEP_ONE: POST server/discover to the url, no login, _meta of MODERN_META,<br/>with serverHeaders under its own headers. No later request carries them"]
     D2 -->|"an error"| E1["that error"]
     D2 --> D3["a 401: parseChallenge of its WWW-Authenticate, else no challenge"]
     D3 --> D4["readResource, next diagram"]
@@ -20568,16 +20792,16 @@ flowchart TD
     D7 -->|"no"| E3["error: the authorization server names another issuer"]
     D7 -->|"yes"| D8{"code_challenge_methods_supported is a list that holds S256?"}
     D8 -->|"no"| E4["error: the authorization server does not offer S256"]
-    D8 -->|"yes"| D9["addressOf each of the authorization and token addresses, required,<br/>and the registration and revocation addresses, optional"]
+    D8 -->|"yes"| D9["addressOf each of the authorization and token addresses, required,<br/>and the registration and revocation addresses, optional, each with hidden"]
     D9 -->|"an error"| E1
-    D9 --> D10["resource, issuer, the four addresses, issInAnswer when the metadata says true,<br/>askedScopes: serverScopes of wordsOf the scope of the challenge,<br/>listedScopes, and serverScopes: serverScopes of listOf scopes_supported"]
+    D9 --> D10["resource, issuer, the four addresses, issInAnswer when the metadata says true,<br/>askedScopes: serverScopes of wordsOf the scope of the challenge,<br/>listedScopes, and serverScopes: serverScopes of listOf scopes_supported, each with hidden"]
 ```
 
 ### readResource and the places
 
 ```mermaid
 flowchart TD
-    R1["readResource of the url, the challenge and ask"] --> R2["resourcePlaces: the pointer of the challenge, when it passes loginUrlProblem and has the url's origin.<br/>Else the well-known place with the url's path, then the one without, one place for the path slash"]
+    R1["readResource of the url, the challenge, ask and hidden"] --> R2["resourcePlaces: the pointer of the challenge, when it passes loginUrlProblem, has the url's origin<br/>and holds no text of hidden. Else the well-known place with the url's path, then the one without, one place for the path slash"]
     R2 --> R3["firstFound at them"]
     R3 -->|"none"| E1["error: the server names no resource metadata"]
     R3 -->|"an error"| E2["that error"]
@@ -20589,7 +20813,9 @@ flowchart TD
     R6 -->|"no"| E4["error: a server of the login gave an answer that cannot be used"]
     R6 -->|"yes"| R7{"loginUrlProblem of the first?"}
     R7 -->|"a problem"| E2
-    R7 -->|"none"| R8["the resource as the metadata wrote it, the first as the issuer,<br/>listedScopes: serverScopes of listOf scopes_supported"]
+    R7 -->|"none"| R7a{"holdsHidden of the first?"}
+    R7a -->|"yes"| E5["error: HOLDS_HIDDEN, an address of the login holds the value of a secret header"]
+    R7a -->|"no"| R8["the resource as the metadata wrote it, the first as the issuer,<br/>listedScopes: serverScopes of listOf scopes_supported with hidden"]
     I1["issuerPlaces of an issuer, its slashes at the end left out of the path"] --> I2{"a path?"}
     I2 -->|"no"| I3["the oauth-authorization-server place, then the openid-configuration place"]
     I2 -->|"yes"| I4["the oauth-authorization-server place and the openid-configuration place, each with the path after it,<br/>then the openid-configuration place after the path"]
@@ -20611,10 +20837,12 @@ flowchart TD
     A8 -->|"yes"| A3
     A8 -->|"no"| A5{"loginUrlProblem?"}
     A5 -->|"a problem"| A6["that error"]
-    A5 -->|"none"| A7["the address"]
+    A5 -->|"none"| A9{"holdsHidden of the address and hidden, none by default?"}
+    A9 -->|"yes"| A10["error: HOLDS_HIDDEN"]
+    A9 -->|"no"| A7["the address"]
     L1["textList of a value"] --> L2["a copy when it is a list of texts, else null"]
     W1["wordsOf a scope text: split at spaces, none when it is not a text.<br/>listOf a value: the value when it is a list, else none"] --> V1
-    V1["serverScopes of a list"] --> V2["scopeNames: each text of SCOPE_RE, each once, in order, at most MAX_SCOPES, 64"]
+    V1["serverScopes of a list and hidden"] --> V2["scopeNames: each text of SCOPE_RE that holds no text of hidden, each once, in order, at most MAX_SCOPES, 64"]
     V2 --> V3["the names, or null when none is kept"]
     S1["scopesFor of the target and what discover found"] --> S2["scopeNames of the target's scopes, else askedScopes, else listedScopes, else none"]
     S2 --> S3{"serverScopes holds offline_access, and the list does not?"}
@@ -20625,13 +20853,13 @@ flowchart TD
 
 ## src/kinds/mcp/oauth-client.js
 
-Step 3 of the browser login, `clientIdFor({ issuer, redirectUri, registration }, { env, fetchImpl, signal })`: the client id of ksproxy at one authorization server. It is registered once, as a public client, and kept in `vault/clients.json` (`CLIENTS_FILE`), a plain JSON file `{ "version": 1, "clients": [{ issuer, redirectUri, clientId }] }` that holds no secret, in the `vault` folder of the root state folder (mode `0o700`, the file `0o600`). At most `MAX_CLIENTS` (100) entries are kept, the newest. The redirect address holds the port, so a login on a free port registers again, and a login on a `callbackPort` reuses its client. A client secret in a registration answer is never read, kept, returned or sent. The result is `{ clientId }` or `{ error }`; the errors are the fixed texts below, or the error of `askJson` as it is. `CLIENT_ID_RE` is the rule of a client id, 1 to 1,024 characters of printable ASCII and the space; `login.js` checks a remembered client id with it too.
+Step 3 of the browser login, `clientIdFor({ issuer, redirectUri, registration }, { env, fetchImpl, signal, hidden })`: the client id of ksproxy at one authorization server. It is registered once, as a public client, and kept in `vault/clients.json` (`CLIENTS_FILE`), a plain JSON file `{ "version": 1, "clients": [{ issuer, redirectUri, clientId }] }` that holds no secret, in the `vault` folder of the root state folder (mode `0o700`, the file `0o600`). At most `MAX_CLIENTS` (100) entries are kept, the newest. The redirect address holds the port, so a login on a free port registers again, and a login on a `callbackPort` reuses its client. A client secret in a registration answer is never read, kept, returned or sent. The result is `{ clientId }` or `{ error }`; the errors are the fixed texts below, or the error of `askJson` as it is. `CLIENT_ID_RE` is the rule of a client id, 1 to 1,024 characters of printable ASCII and the space; `login.js` checks a remembered client id with it too.
 
 | Text | When |
 |---|---|
 | `the authorization server offers no registration` | no remembered client for this issuer and redirect address, and `registration` is `null` |
 | `the registration was refused (HTTP N)` | the registration answered with a status that is not 2xx |
-| `a server of the login gave an answer that cannot be used` | a 2xx answer without a `client_id` that is a text of 1 to 1,024 printable ASCII characters |
+| `a server of the login gave an answer that cannot be used` | a 2xx answer without a `client_id` that is a text of 1 to 1,024 printable ASCII characters, or a client id, given or remembered, that holds a text of `hidden` (`holdsHidden`): it would go into the browser address and the store |
 | the texts of `askJson` | as they are, for a redirect or a server out of reach |
 
 ### clientIdFor
@@ -20640,14 +20868,16 @@ Step 3 of the browser login, `clientIdFor({ issuer, redirectUri, registration },
 flowchart TD
     C1["clientIdFor of issuer, redirectUri and registration"] --> C2["readClients of vault/clients.json"]
     C2 --> C3{"an entry with this issuer and this redirectUri?"}
-    C3 -->|"yes"| C4["clientId of that entry, no request"]
+    C3 -->|"yes"| C3a{"holdsHidden of its clientId and hidden?"}
+    C3a -->|"yes"| E4
+    C3a -->|"no"| C4["clientId of that entry, no request"]
     C3 -->|"no"| C5{"registration is null?"}
     C5 -->|"yes"| E1["error: the authorization server offers no registration"]
     C5 -->|"no"| C6["askJson POST to registration: client_name ksproxy, redirect_uris, the two grant types,<br/>response_types code, token_endpoint_auth_method none, the stop signal joins the request"]
     C6 -->|"an error"| E2["that error"]
     C6 --> C7{"a status of 200 to 299?"}
     C7 -->|"no"| E3["error: the registration was refused (HTTP N)"]
-    C7 -->|"yes"| C8{"client_id is a text of 1 to 1024 printable ASCII characters?"}
+    C7 -->|"yes"| C8{"client_id is a text of 1 to 1024 printable ASCII characters that holds no text of hidden?"}
     C8 -->|"no"| E4["error: a server of the login gave an answer that cannot be used"]
     C8 -->|"yes"| C8a{"the new entry wellFormed?"}
     C8a -->|"no"| C12
@@ -20676,7 +20906,7 @@ flowchart TD
 
 ## src/kinds/mcp/browser-login.js
 
-Steps 3 to 7 of the browser login: the client id, PKCE and `state`, the listener on `127.0.0.1` for the answer of the browser, the address shown to the owner and given to the opener, the wait for the callback or a pasted address, and the trade of the code for the tokens. `browserLogin(target, found, { env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs })` gives `{ tokens, clientId, scopes }` or `{ error }`. `found` is what `discover` gave; `scopes` is `scopesFor(target, found)`. `STOPPED` is `the start of the MCP server was stopped`, the error after `signal` fired, defined in the engine `src/kinds/engines/mcp-client.js` and exported again here; `WAIT_MS` is 300000, the 5 minutes of the wait.
+Steps 3 to 7 of the browser login: the client id, PKCE and `state`, the listener on `127.0.0.1` for the answer of the browser, the address shown to the owner and given to the opener, the wait for the callback or a pasted address, and the trade of the code for the tokens. `browserLogin(target, found, { env, terminal, label, openBrowser, showAddress, fetchImpl, signal, say, now, waitMs, hidden })` gives `{ tokens, clientId, scopes }` or `{ error }`. `hidden`, the values of the target's secret headers and their forms, goes to `clientIdFor` and `readTokens`, and every `terminal.note` of the login, the address too, hides it with `hideSecrets` of the http engine. `found` is what `discover` gave; `scopes` is `scopesFor(target, found)`. `STOPPED` is `the start of the MCP server was stopped`, the error after `signal` fired, defined in the engine `src/kinds/engines/mcp-client.js` and exported again here; `WAIT_MS` is 300000, the 5 minutes of the wait.
 
 The code, the PKCE verifier and the tokens are never shown, written or put in an error text: the code and the verifier go only in the form of the token request, to the token address of `found`. The `state` and the PKCE challenge appear only in the address shown with `terminal.note` and given to the opener. That address is always the `href` of a `URL` built from the authorization address with `searchParams`, never a text joined by hand, and the opener gets it as one argument, without a shell. The small helpers: `base64url` of bytes, `isSet` of a variable that is a text and not empty, `digestOf` the SHA-256 of a text, `sameText` compares two texts through their digests with `timingSafeEqual`, and `parsed` reads a `URL`, or gives `null`. `TOKEN_TEXT` is the rule of a token as it may go in a header, printable ASCII without a space; `login.js` checks a remembered token with it too.
 
@@ -20709,7 +20939,7 @@ flowchart TD
     B4 --> B5{"signal fired, or an error?"}
     B5 -->|"fired: STOPPED, or an error: that error"| B12
     B5 -->|"no"| B6["scopesFor, pkcePair, newState, authorizeAddress with found.resource"]
-    B6 --> B7["say open this address in a browser to log in, then terminal.note of the address alone"]
+    B6 --> B7["say open this address in a browser to log in, then terminal.note of the address alone, hideSecrets in it of shown:<br/>the texts of hidden of MIN_HIDDEN, 8 characters, or more; a shorter one stands only inside a longer piece, which hiding would break.<br/>The wait gets shown as its hidden"]
     B7 --> B7a{"showAddress given, by a reconnect?"}
     B7a -->|"yes: called with the address in place of the opener,<br/>also without a terminal that can ask"| B7b{"it gave true?"}
     B7b -->|"no: the address could not be sent"| E5["error: the login address could not be given to ksproxy reconnect"]
@@ -20736,7 +20966,7 @@ flowchart TD
     T4 -->|"yes"| E2["that error, a redirect or a server out of reach"]
     T4 -->|"no"| T5{"a status of 200 to 299?"}
     T5 -->|"no"| E3["error: the token address refused the code (HTTP N)"]
-    T5 -->|"yes"| T6["readTokens of the body at now"]
+    T5 -->|"yes"| T6["readTokens of the body at now, with hidden"]
     T6 -->|"an error"| E4["error: a server of the login gave an answer that cannot be used"]
     T6 --> T7["say logged in"]
     T7 --> T8["OK: tokens, clientId and scopes"]
@@ -20843,7 +21073,7 @@ flowchart TD
     Q2 --> Q3{"cancelled, or the wait already ended?"}
     Q3 -->|"yes"| Q4["no more questions: a stop, Ctrl-C, which emits SIGINT once, or the end of input"]
     Q3 -->|"no"| Q5{"tooLong?"}
-    Q5 -->|"yes"| Q7["note: that address is not the answer of this login"]
+    Q5 -->|"yes"| Q7["note: that address is not the answer of this login, hideSecrets of hidden in it"]
     Q5 -->|"no"| Q6{"outcomeOf of the pasted text, trimmed, read with URL alone?"}
     Q6 -->|"null"| Q7
     Q6 -->|"an outcome"| Q8["it ends the wait"]
@@ -20854,11 +21084,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    R1["readTokens of a body and now, a Date"] --> R2{"an object with access_token a text of printable ASCII without a space?"}
+    R1["readTokens of a body, now, a Date, and hidden, none by default"] --> R2{"an object with access_token a text of printable ASCII without a space,<br/>that holds no text of hidden?"}
     R2 -->|"no"| R9["error: a server of the login gave an answer that cannot be used"]
     R2 -->|"yes"| R3{"token_type a text that is bearer in any case?"}
     R3 -->|"no"| R9
-    R3 -->|"yes"| R4{"refresh_token missing or null, or such a text?"}
+    R3 -->|"yes"| R4{"refresh_token missing or null, or such a text, also without a text of hidden?"}
     R4 -->|"no"| R9
     R4 -->|"yes"| R5{"expires_in missing or null?"}
     R5 -->|"yes"| R7["expiresAt null"]
@@ -20876,7 +21106,7 @@ flowchart TD
 
 ## src/kinds/mcp/login.js
 
-The login object of a browser login. `openLogin(target, { env, vault, terminal, label, project, browser, openBrowser, fetchImpl, signal, say, now, limits, localHosts, ignoreRemembered })` gives `{ login }` or `{ error }`. It runs `discover` at every open, uses a remembered login, renews it, or logs in through the browser with `browserLogin`, and keeps the login in the store under `loginName(project, target.name)`, `PROJECT/TARGET` with `default` for no project. `LOGIN_LIMITS` are the limits of the kind: renew 60 seconds before the short token ends (`renewBeforeMs`), wait at most 30 seconds for the lock of a renewal (`lockWaitMs`), take over a lock older than 120 seconds (`lockStaleMs`), and wait at most 5 minutes for the browser (`loginWaitMs`). `localHosts` is for tests only: it goes to `plainLoginWarning`.
+The login object of a browser login. `openLogin(target, { env, vault, terminal, label, project, browser, openBrowser, fetchImpl, signal, say, now, limits, localHosts, ignoreRemembered, serverHeaders, hidden })` gives `{ login }` or `{ error }`. `hidden`, the values of the target's secret headers and their forms, goes to `discover`, `browserLogin` and every `readTokens` of a renewal: no scope, address, client id or token that holds one is used or kept. It runs `discover` at every open, uses a remembered login, renews it, or logs in through the browser with `browserLogin`, and keeps the login in the store under `loginName(project, target.name)`, `PROJECT/TARGET` with `default` for no project. `LOGIN_LIMITS` are the limits of the kind: renew 60 seconds before the short token ends (`renewBeforeMs`), wait at most 30 seconds for the lock of a renewal (`lockWaitMs`), take over a lock older than 120 seconds (`lockStaleMs`), and wait at most 5 minutes for the browser (`loginWaitMs`). `localHosts` is for tests only: it goes to `plainLoginWarning`.
 
 The `login` object: `header()` gives `{ authorization }`, `Bearer` and the access token, and never rejects; `renew(sent)` gives `true` when the login has a newer token than the header `sent`, else `false`; `remember()` writes a login made in the browser by this open to the store; `hidden` is one array, never replaced, of every token the login holds or held, as it is and in the forms of `jsonBodyForms`; `ended` is `null`, or `LOGIN_ENDED` once the token address refused the long token or there is none; `onEnded(fn)` calls `fn` once, at the end; `fresh` is `true` for a login made in the browser by this open; `closed` is set by the `close` of the entry (`src/kinds/mcp/index.js`), at a reconnect and at a stop: from then on `renew` gives `false` and sends nothing, and a renewal under way gives `false`, takes nothing of its answer into the login and says nothing: it writes the new tokens of its answer to the store only when it was a renewal under the lock and the item still holds exactly the long token it sent (`closedAnswer`). A renewal that began before the close and waited for the lock can still take, as `underLock` does, a login that another process wrote; nothing is written or said then, and the closed login is not used again; `renewalError` is `null` while no renewal was tried or the last one worked, else the REASON (a text of the table below, never a token) why the last renewal gave `false` without ending the login. `openOauth` of `src/kinds/mcp/index.js` reads it to tell a server that refuses the login from a renewal that could not be done now.
 
@@ -20913,7 +21143,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    O1["openLogin of target"] --> O2["discover of target.url with fetchImpl and signal"]
+    O1["openLogin of target"] --> O2["discover of target.url with fetchImpl, signal, serverHeaders, the target's own headers, empty when not given,<br/>and hidden, the values of its secret headers and their forms, none when not given"]
     O2 --> O3{"signal fired?"}
     O3 -->|"yes"| E1["error: STOPPED"]
     O3 -->|"no"| O4{"an error of discover?"}

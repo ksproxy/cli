@@ -121,7 +121,7 @@ test('http, elasticsearch and rabbitmq: a secret with a quote or a backslash is 
   const http = {
     kind: 'http', name: 'echo', description: '', allow: ['GET /echo'], baseUrl: 'https://api.example.com/', auth: { bearerEnv: 'T' }, state: 'up',
   };
-  assert.deepEqual(kindByKey('http').hiddenForms(http, { T: token }), ['tok\\"en\\\\UNMISTAKABLE']);
+  assert.deepEqual(kindByKey('http').hiddenForms(http, { T: token }), ['tok\\"en\\\\UNMISTAKABLE', 'tok%22en%5CUNMISTAKABLE', 'tok%22en%5cUNMISTAKABLE']);
   assert.deepEqual(kindByKey('http').hiddenForms(http, { T: 'plain-token-1234' }), []);
   const shown = await answerOf('http', http, { T: token }, { method: 'GET', path: '/echo' }, `HTTP 200\ncontent-type: application/json\n\n${body}`);
   assert.equal(shown, 'exit code: 0\n--- stdout ---\nHTTP 200\ncontent-type: application/json\n\n{"headers":{"authorization":"Bearer [hidden]"},"password":"pa\\"ss\\\\UNMISTAKABLE"}');
@@ -132,7 +132,9 @@ test('http, elasticsearch and rabbitmq: a secret with a quote or a backslash is 
     const target = {
       kind: key, name: 'svc', description: '', allow: ['GET /api/overview'], baseUrl: 'https://svc.example.com/', auth: { basicUserEnv: 'U', basicPasswordEnv: 'P' }, state: 'up',
     };
-    assert.deepEqual(kindByKey(key).hiddenForms(target, secrets), [basic, 'ops\\"user', 'pa\\"ss\\\\UNMISTAKABLE'], key);
+    assert.deepEqual(kindByKey(key).hiddenForms(target, secrets), [
+      basic, 'ops\\"user', 'pa\\"ss\\\\UNMISTAKABLE', 'ops%22user', 'pa%22ss%5CUNMISTAKABLE', 'pa%22ss%5cUNMISTAKABLE',
+    ], key);
     const text = await answerOf(key, target, secrets, { method: 'GET', path: '/api/overview' }, `HTTP 200\ncontent-type: application/json\n\n${body}`);
     assert.ok(text.endsWith('"password":"[hidden]"}'), `${key}: ${text.slice(0, 200)}`);
   }
@@ -143,5 +145,7 @@ test('http, elasticsearch and rabbitmq: a secret with a quote or a backslash is 
   const es = {
     kind: 'elasticsearch', name: 'svc', description: '', allow: ['GET /*'], baseUrl: 'https://svc.example.com/', auth: { basicUserEnv: 'U', basicPasswordEnv: 'P' }, state: 'up',
   };
-  assert.deepEqual(kindByKey('elasticsearch').hiddenForms(es, slash), [credential, 'x?\\u003epw-UNMISTAKABLE', credential.replaceAll('/', '\\/')]);
+  assert.deepEqual(kindByKey('elasticsearch').hiddenForms(es, slash), [
+    credential, 'x?\\u003epw-UNMISTAKABLE', credential.replaceAll('/', '\\/'), 'x%3F%3Epw-UNMISTAKABLE', 'x%3f%3epw-UNMISTAKABLE',
+  ]);
 });

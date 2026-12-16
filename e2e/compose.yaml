@@ -155,6 +155,7 @@ services:
     networks: [front]
     volumes:
       - { <<: *secrets, volume: { subpath: mcp-remote } }
+      - httplog:/httplog
     depends_on:
       make-secrets: { condition: service_completed_successfully }
     healthcheck:

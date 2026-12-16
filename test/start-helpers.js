@@ -199,6 +199,8 @@ export async function makeWorld({
     KSPROXY_HEALTH_MS: '200',
     ...extraEnv,
   };
+  // Node warns on stderr when a process has NO_COLOR and FORCE_COLOR, which the test runner sets in a terminal.
+  delete env.FORCE_COLOR;
   return {
     base,
     env,

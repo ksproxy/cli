@@ -566,7 +566,7 @@ export async function startHttpStandIn(options = {}) {
 // /revoke, S256 only, scopes_supported when options.scopes is set, and authorization_response_iss_parameter_supported
 // unless options.iss is false; the keys of options.metadata go over it, a key set to undefined is left out.
 // metadataStatus answers there with that status and a location of BASE/elsewhere, metadataRaw with that text.
-//   /register (POST, JSON): a new public client client-N for the redirect_uris given, 201; registerStatus refuses with
+//   /register (POST, JSON): a new public client client-N (options.clientPrefix in place of client) for the redirect_uris given, 201; registerStatus refuses with
 //   that status; clientSecret adds a client_secret to the answer.
 //   /authorize (GET): for a known client and one of its redirect_uris, a 302 to the redirect_uri with code, state and
 //   iss (none when options.iss is false); authorizeError sends error=THAT and state instead; else 400.
@@ -657,7 +657,7 @@ export async function startAuthStandIn(options = {}) {
 
   const register = (res, body) => {
     if (options.registerStatus !== undefined) return json(res, options.registerStatus, { error: 'invalid_client_metadata' });
-    const id = unique('client');
+    const id = unique(options.clientPrefix ?? 'client');
     const redirectUris = Array.isArray(body?.redirect_uris) ? body.redirect_uris : [];
     clients.set(id, redirectUris);
     const answer = {

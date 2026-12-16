@@ -296,7 +296,8 @@ async function negotiate(session, signal) {
 }
 
 // Every page of tools/list, at most MAX_TOOLS tools, and at most maxListBytes of pages in all, each counted as it was
-// received. A page without tools, or without a text cursor, is the last.
+// received. A page without tools, or without a text cursor, is the last. A page refused throws a plain sentence whose
+// status is the HTTP status of the refusal, or null when the refusal was not HTTP.
 async function listEveryTool({ session, meta }, signal) {
   const tools = [];
   let bytes = 0;
@@ -304,7 +305,7 @@ async function listEveryTool({ session, meta }, signal) {
   for (;;) {
     const params = cursor === undefined ? { ...meta } : { cursor, ...meta };
     const outcome = await session.request('tools/list', params, { signal });
-    if (outcome.result === undefined) throw new Error(failure('tools/list', outcome, session));
+    if (outcome.result === undefined) throw Object.assign(new Error(failure('tools/list', outcome, session)), { status: outcome.httpError?.status ?? null });
     bytes += outcome.bytes;
     if (bytes > session.maxListBytes) {
       throw new Error(`the list of tools of the MCP server takes more than ${session.maxListBytes} bytes over all its pages`);
@@ -381,10 +382,12 @@ function makeClient(session, { era, info }) {
     },
     callTool: (name, args, options) => callOne(context, name, args, options),
     // 'up' for any answer, as it shows the server is there, and over HTTP for a 429 too, as the server is only busy;
-    // 'refused' for a 401, the server's refusal of the credential; 'down' for anything else.
+    // 'refused' for a 401, the server's refusal of the credential; 'forbidden' for a 403, which the kind may take as the
+    // refusal of a secret header; 'down' for anything else.
     async ping({ signal } = {}) {
       const outcome = await session.request('ping', { ...context.meta }, { signal, queued: false });
       if (outcome.httpError?.status === 401) return 'refused';
+      if (outcome.httpError?.status === 403) return 'forbidden';
       return outcome.result !== undefined || outcome.rpcError !== undefined || outcome.httpError?.status === 429 ? 'up' : 'down';
     },
     onEnd: session.onEnd,
@@ -627,10 +630,11 @@ function createHttpSession({
   let answering = 0;
   let nextId = 1;
 
-  // Each value the caller's headers hold, what follows its first space (the token after Bearer) as it is and without
-  // the spaces at its ends, and each of its words, each of at least HIDDEN_MIN characters, is hidden in the error texts
-  // of the server. hideSecrets hides them with the hidden texts in one pass: replaced one after the other, a long word
-  // of a token broke the token up, and its short words stayed in clear.
+  // The value of the caller's Authorization header (the login), what follows its first space (the token after Bearer)
+  // as it is and without the spaces at its ends, and each of its words, each of at least HIDDEN_MIN characters, is hidden
+  // in the error texts of the server. Any other header of the caller is not: a plain value stays as it is, and the
+  // caller gives its secret ones in hidden. hideSecrets hides them with the hidden texts in one pass: replaced one after
+  // the other, a long word of a token broke the token up, and its short words stayed in clear.
   const remember = (value) => {
     const rest = value.slice(value.indexOf(' ') + 1);
     for (const part of [value, rest, rest.trim(), ...value.split(' ')]) {
@@ -642,7 +646,7 @@ function createHttpSession({
   // The caller's headers, asked for each request and waited for, then ksproxy's own, which win.
   const headersFor = async (own) => {
     const out = new Headers(await headers());
-    for (const value of out.values()) remember(value);
+    if (out.has('authorization')) remember(out.get('authorization'));
     for (const [name, value] of Object.entries(own)) out.set(name, value);
     return out;
   };

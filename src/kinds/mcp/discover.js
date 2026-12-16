@@ -1,6 +1,6 @@
 import { MODERN_META, MODERN_VERSION } from '../engines/mcp-client.js';
 import {
-  askJson, loginUrlProblem, parseChallenge, resourceOf, SCOPE_RE, UNUSABLE,
+  askJson, holdsHidden, loginUrlProblem, parseChallenge, resourceOf, SCOPE_RE, UNUSABLE,
 } from './oauth-http.js';
 
 // Steps 1 and 2 of the browser login: where the server's resource metadata is, what it says, and the metadata of the
@@ -11,11 +11,14 @@ const OTHER_RESOURCE = 'the resource metadata is for another address';
 const NOT_READ = 'the authorization server metadata cannot be read';
 const OTHER_ISSUER = 'the authorization server names another issuer';
 const NO_S256 = 'the authorization server does not offer S256';
+export const HOLDS_HIDDEN = 'an address of the login holds the value of a secret header';
 export const MAX_SCOPES = 64;
 // The longest address of the metadata that is kept: a longer one is an answer that cannot be used.
 const MAX_ADDRESS_CHARS = 2048;
 
-// Step 1: one POST of server/discover without a login, with the body and the headers the engine sends for it.
+// Step 1: one POST of server/discover without a login, with the body and the headers the engine sends for it. Only this
+// request goes to the server's own address, so only it carries the target's own headers (serverHeaders of discover),
+// under these.
 const STEP_ONE = Object.freeze({
   method: 'POST',
   json: {
@@ -24,11 +27,12 @@ const STEP_ONE = Object.freeze({
   headers: { accept: 'application/json, text/event-stream', 'mcp-protocol-version': MODERN_VERSION, 'mcp-method': 'server/discover' },
 });
 
-// The places of the resource metadata: the pointer of the 401 when it is an address of the url's own origin, else
-// the well-known place with the url's path, then the one without (one place for a url without a path).
-function resourcePlaces(url, pointer) {
+// The places of the resource metadata: the pointer of the 401 when it is an address of the url's own origin that holds
+// no hidden text, else the well-known place with the url's path, then the one without (one place for a url without a
+// path).
+function resourcePlaces(url, pointer, hidden) {
   const { origin, pathname } = new URL(url);
-  if (pointer !== null && loginUrlProblem(pointer) === null && new URL(pointer).origin === origin) return [pointer];
+  if (pointer !== null && loginUrlProblem(pointer) === null && new URL(pointer).origin === origin && !holdsHidden(pointer, hidden)) return [pointer];
   const root = `${origin}/.well-known/oauth-protected-resource`;
   return pathname === '/' ? [root] : [`${root}${pathname}`, root];
 }
@@ -55,19 +59,20 @@ async function firstFound(places, ask) {
 
 const textList = (value) => (Array.isArray(value) && value.every((item) => typeof item === 'string') ? [...value] : null);
 
-// The names of a list that match SCOPE_RE, each once, in order, at most MAX_SCOPES.
-function scopeNames(list) {
+// The names of a list that match SCOPE_RE and hold no hidden text, each once, in order, at most MAX_SCOPES.
+function scopeNames(list, hidden = []) {
   const names = [];
   for (const name of list) {
-    if (names.length < MAX_SCOPES && typeof name === 'string' && SCOPE_RE.test(name) && !names.includes(name)) names.push(name);
+    if (names.length < MAX_SCOPES && typeof name === 'string' && SCOPE_RE.test(name) && !names.includes(name) && !holdsHidden(name, hidden)) names.push(name);
   }
   return names;
 }
 
 // The scope names of a server, scopeNames of a list, or null when none is kept. The list is the words of the 401's
-// scope, split at spaces (wordsOf), or a scopes_supported that is a list (listOf).
-function serverScopes(list) {
-  const names = scopeNames(list);
+// scope, split at spaces (wordsOf), or a scopes_supported that is a list (listOf). A word that holds a hidden text, such
+// as a server that answers the first request with a secret header in its scope, is dropped.
+function serverScopes(list, hidden) {
+  const names = scopeNames(list, hidden);
   return names.length === 0 ? null : names;
 }
 const wordsOf = (text) => (typeof text === 'string' ? text.split(' ') : []);
@@ -81,17 +86,20 @@ function sameResource(url, written) {
 }
 
 // An address of the metadata: { value }, null for an optional one that is not there; { error } for a required one that
-// is not there, one longer than MAX_ADDRESS_CHARS, or one that is not an http or https address.
-function addressOf(value, required) {
+// is not there, one longer than MAX_ADDRESS_CHARS, one that is not an http or https address, or one that holds a hidden
+// text (HOLDS_HIDDEN).
+function addressOf(value, required, hidden = []) {
   if ((value ?? null) === null) return required ? { error: UNUSABLE } : { value: null };
   if (typeof value === 'string' && value.length > MAX_ADDRESS_CHARS) return { error: UNUSABLE };
   const problem = loginUrlProblem(value);
-  return problem === null ? { value } : { error: problem };
+  if (problem !== null) return { error: problem };
+  return holdsHidden(value, hidden) ? { error: HOLDS_HIDDEN } : { value };
 }
 
 // The resource metadata, checked: { resource, issuer, listedScopes } or { error }; resource as the metadata wrote it.
-async function readResource(url, challenge, ask) {
-  const found = await firstFound(resourcePlaces(url, challenge?.resourceMetadata ?? null), ask);
+// An issuer that holds a hidden text is refused before it is asked.
+async function readResource(url, challenge, ask, hidden) {
+  const found = await firstFound(resourcePlaces(url, challenge?.resourceMetadata ?? null, hidden), ask);
   if (found === null) return { error: NO_METADATA };
   if (found.error !== undefined) return found;
   const { body } = found;
@@ -102,20 +110,27 @@ async function readResource(url, challenge, ask) {
   if (servers === null || servers.length === 0) return { error: UNUSABLE };
   const problem = loginUrlProblem(servers[0]);
   if (problem !== null) return { error: problem };
-  return { resource: resource.value, issuer: servers[0], listedScopes: serverScopes(listOf(body.scopes_supported)) };
+  if (holdsHidden(servers[0], hidden)) return { error: HOLDS_HIDDEN };
+  return { resource: resource.value, issuer: servers[0], listedScopes: serverScopes(listOf(body.scopes_supported), hidden) };
 }
 
 // Steps 1 and 2 for the target's url: { resource, issuer, endpoints: { authorization, token, registration,
 // revocation }, issInAnswer, askedScopes, listedScopes, serverScopes } or { error }. The resource of the metadata must
 // be the url without its query and fragment (for a url whose path is /, with or without that /), and is given back as
 // the metadata wrote it; the issuer of its document must be the one named, and S256 offered. Every address read is
-// checked by loginUrlProblem before it is asked, compared or kept.
-export async function discover(url, { fetchImpl, signal } = {}) {
+// checked by loginUrlProblem before it is asked, compared or kept. serverHeaders, the target's own headers with their
+// names in lower case, go with step 1 only, to url, which is never followed elsewhere (askJson follows no redirect); no
+// request of the metadata, also one at the url's own origin, carries them. hidden, the values of the target's secret
+// headers and their forms: a scope word that holds one is dropped, a pointer that holds one is not followed, and an
+// issuer or an address of the login that holds one fails with HOLDS_HIDDEN.
+export async function discover(url, {
+  fetchImpl, signal, serverHeaders = {}, hidden = [],
+} = {}) {
   const ask = (address, init = {}) => askJson(address, { ...init, fetchImpl, signal });
-  const first = await ask(url, STEP_ONE);
+  const first = await ask(url, { ...STEP_ONE, headers: { ...serverHeaders, ...STEP_ONE.headers } });
   if (first.error !== undefined) return first;
   const challenge = first.status === 401 ? parseChallenge(first.headers.get('www-authenticate')) : null;
-  const named = await readResource(url, challenge, ask);
+  const named = await readResource(url, challenge, ask, hidden);
   if (named.error !== undefined) return named;
   const found = await firstFound(issuerPlaces(named.issuer), ask);
   if (found === null) return { error: NOT_READ };
@@ -130,7 +145,7 @@ export async function discover(url, { fetchImpl, signal } = {}) {
     ['authorization', 'authorization_endpoint', true], ['token', 'token_endpoint', true],
     ['registration', 'registration_endpoint', false], ['revocation', 'revocation_endpoint', false],
   ]) {
-    const address = addressOf(body[key], required);
+    const address = addressOf(body[key], required, hidden);
     if (address.error !== undefined) return address;
     endpoints[name] = address.value;
   }
@@ -139,9 +154,9 @@ export async function discover(url, { fetchImpl, signal } = {}) {
     issuer: named.issuer,
     endpoints,
     issInAnswer: body.authorization_response_iss_parameter_supported === true,
-    askedScopes: serverScopes(wordsOf(challenge?.scope)),
+    askedScopes: serverScopes(wordsOf(challenge?.scope), hidden),
     listedScopes: named.listedScopes,
-    serverScopes: serverScopes(listOf(body.scopes_supported)),
+    serverScopes: serverScopes(listOf(body.scopes_supported), hidden),
   };
 }
 

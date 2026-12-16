@@ -207,6 +207,16 @@ export const inventory = {
       tokenEnv: 'EVERYTHING_TOKEN',
       allow: ['echo', 'get-sum'],
     },
+    {
+      // "headers" and "secretHeaders" of a remote server: no login, a key in the header X-Gateway-Key, which the front of
+      // the stand-in takes in place of the bearer token (e2e/setup/mcp-remote.js).
+      name: 'gateway-mcp',
+      description: 'test MCP server over Streamable HTTP with a secret header, read only',
+      url: 'https://mcp-remote:8443/mcp',
+      secretHeaders: { 'X-Gateway-Key': 'MCP_GATEWAY_KEY' },
+      headers: { 'X-Client-Name': 'e2e-gateway' },
+      allow: ['echo', 'get-sum'],
+    },
   ],
   mysql: [
     {
@@ -421,6 +431,17 @@ export const inventory = {
     },
   ],
   http: [
+    {
+      // "auth.scheme" with tokenEnv, "secretHeaders" and "headers" together: the stand-in reads the word Token, the two
+      // keys and the tenant, and answers GET /api/wide only when all of them are right.
+      name: 'gf-wide',
+      baseUrl: 'https://grafana',
+      auth: { scheme: 'Token', tokenEnv: 'GRAFANA_WIDE_TOKEN' },
+      secretHeaders: { 'X-Team-Key': 'GRAFANA_TEAM_KEY', 'X-Org-Key': 'GRAFANA_ORG_KEY' },
+      headers: { 'X-Tenant': 'shop-eu' },
+      description: 'dashboards with a Token scheme and extra headers, read only',
+      allow: ['GET /api/wide', 'GET /api/search'],
+    },
     {
       name: 'grafana',
       baseUrl: 'https://grafana',

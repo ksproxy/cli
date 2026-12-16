@@ -1,7 +1,9 @@
 import path from 'node:path';
 import { ensureDir, rootStateDir, vaultDir, writeFileAtomic } from '../../paths.js';
 import { readFileOfStore } from '../../vault.js';
-import { askJson, loginUrlProblem, UNUSABLE } from './oauth-http.js';
+import {
+  askJson, holdsHidden, loginUrlProblem, UNUSABLE,
+} from './oauth-http.js';
 
 // Step 3 of the browser login: the client id of ksproxy at one authorization server. It is registered once (dynamic
 // registration, a public client) and kept in vault/clients.json, which is plain JSON: it holds no secret. A client
@@ -36,11 +38,15 @@ function readClients(file) {
 // The client id for this issuer and redirect address: { clientId } from the file, or from one registration that is
 // then remembered (the newest MAX_CLIENTS entries are kept); or { error } with a fixed text. A write that fails does
 // not lose the id: the next login registers again. A lost race of two processes costs at most one more registration.
-export async function clientIdFor({ issuer, redirectUri, registration }, { env = process.env, fetchImpl, signal } = {}) {
+// A client id that holds a hidden text (a value of a secret header of the target, or one of its forms) is not used: it
+// would go into the browser address and the store.
+export async function clientIdFor({ issuer, redirectUri, registration }, {
+  env = process.env, fetchImpl, signal, hidden = [],
+} = {}) {
   const file = path.join(vaultDir(env), CLIENTS_FILE);
   const clients = readClients(file);
   const known = clients.find((entry) => entry.issuer === issuer && entry.redirectUri === redirectUri);
-  if (known !== undefined) return { clientId: known.clientId };
+  if (known !== undefined) return holdsHidden(known.clientId, hidden) ? { error: UNUSABLE } : { clientId: known.clientId };
   // The registration address was checked by discover (loginUrlProblem) and is not checked again here.
   if (registration === null) return { error: NO_REGISTRATION };
   const answer = await askJson(registration, {
@@ -58,7 +64,7 @@ export async function clientIdFor({ issuer, redirectUri, registration }, { env =
   if (answer.error !== undefined) return answer;
   if (answer.status < 200 || answer.status > 299) return { error: `the registration was refused (HTTP ${answer.status})` };
   const clientId = answer.body?.client_id;
-  if (typeof clientId !== 'string' || !CLIENT_ID_RE.test(clientId)) return { error: UNUSABLE };
+  if (typeof clientId !== 'string' || !CLIENT_ID_RE.test(clientId) || holdsHidden(clientId, hidden)) return { error: UNUSABLE };
   // The file is read again: the request may have taken long, and another login may have written an entry meanwhile.
   const entry = { issuer, redirectUri, clientId };
   if (!wellFormed(entry)) return { clientId };

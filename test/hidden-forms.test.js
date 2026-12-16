@@ -45,7 +45,7 @@ function call(kind, target, secrets, input) {
   return answerCall({
     kind, name: target.name, input, timeoutSeconds: 30,
   }, {
-    calls: new Map([[`${kind}:${target.name}`, { target, secrets }]]),
+    calls: new Map([[`${kind}:${target.name}`, { target, secrets, opened: { kind, target } }]]),
     session: { targets: [target] },
     env,
     signal: new AbortController().signal,

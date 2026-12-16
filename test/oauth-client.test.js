@@ -259,3 +259,15 @@ test('the constants', () => {
   assert.equal(CLIENTS_FILE, 'clients.json');
   assert.equal(MAX_CLIENTS, 100);
 });
+
+test('a client id that holds a hidden text is not used: from a registration, or remembered, and nothing is remembered', async () => {
+  const { env, file } = setup();
+  const server = await authServerReturning('client-tnt-MARKER-1');
+  const pair = { issuer: server.issuer, redirectUri: 'http://127.0.0.1:40001/callback', registration: `${server.base}/register` };
+  assert.deepEqual(await clientIdFor(pair, { env, fetchImpl: loopbackFetch, hidden: ['tnt-MARKER'] }), { error: UNUSABLE });
+  assert.equal(fs.existsSync(file), false);
+  // Remembered when the target had no secret header: not used for one that has.
+  assert.deepEqual(await clientIdFor(pair, { env, fetchImpl: loopbackFetch }), { clientId: 'client-tnt-MARKER-1' });
+  assert.deepEqual(await clientIdFor(pair, { env, fetchImpl: loopbackFetch, hidden: ['tnt-MARKER'] }), { error: UNUSABLE });
+  assert.deepEqual(await clientIdFor(pair, { env, fetchImpl: loopbackFetch, hidden: ['other'] }), { clientId: 'client-tnt-MARKER-1' });
+});
