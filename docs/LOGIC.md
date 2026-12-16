@@ -12152,7 +12152,7 @@ The screen is drawn on stderr, with colours when `logOptionsFor` of `src/audit.j
 | `Reconnect TARGET of NAME? This ends its running calls. y/n` | `r` on a target |
 | `ksproxy: MESSAGE` | the error of the screen, after it closed and every start ended, on stderr |
 
-Each question stands on the message line of the screen; `STOP_ELSEWHERE` and `quitQuestion` are in the section of `src/interactive/actions.js`, and the footers of the screens in the section of `src/interactive/views.js`. `ask` puts a question up: the rest of the read that asked it is dropped (`dropRead` of the screen), and a key answers it only once the terminal shows it, by `painted` of the screen. A key that comes before, in the same read or in a later one, is dropped, a second Ctrl-C at the quit question too: the user presses again once the question shows. A window too small for the screens shows no question, so every key is dropped until the window is large enough and the question is painted.
+Each question stands on the message line of the screen; `STOP_ELSEWHERE` and `quitQuestion` are in the section of `src/interactive/actions.js`, and the footers of the screens in the section of `src/interactive/views.js`. `ask` puts a question up: the rest of the read that asked it is dropped (`dropRead` of the screen), and a key answers it only once the terminal shows it, by `painted` of the screen. A key that comes before, in the same read or in a later one, is dropped, a second Ctrl-C at the quit question too: the user presses again once the question shows. A new size of the window makes the question count as not shown, also one that the terminal showed: a key answers it only once a draw at that size shows it and is painted. A window too small for the screens shows no question, so every key is dropped until the window is large enough and the question is painted again. A key that comes between the new size and its draw is dropped too.
 
 ### opening the screen
 
@@ -12179,7 +12179,7 @@ flowchart TD
     K1["onKey of a key"] --> KC{"checking: s reads the session of its project?"}
     KC -->|"yes"| KD["dropped, as the keys after one that steps aside are"]
     KC -->|"no"| K2{"a question on the message line?"}
-    K2 -->|"yes"| KS{"the terminal shows it: painted reached the number of the first draw that shows it?"}
+    K2 -->|"yes"| KS{"the terminal shows it: painted reached the number of the first draw that shows it at the size now?"}
     KS -->|"no: typed before the question was seen"| KT["dropped"]
     KS -->|"yes"| K3["the question goes away"]
     K3 --> K4{"y or Y, or Ctrl-C at the quit question?"}
@@ -12193,7 +12193,11 @@ flowchart TD
     S4 -->|"a start before it is ready"| S5["SIGINT to that start alone: it stops"]
     S4 -->|"doctor or a reconnect"| S6["its interrupt"]
     S4 -->|"no: the wait for Enter"| S7["dropped"]
-    Z1["onResize of the screen, a new size"] --> Z2["putData of the size: the pages and the scrolls use it, then changed"]
+    Z1["onResize of the screen, a new size"] --> Z2["putData of the size: the pages and the scrolls use it"]
+    Z2 --> Z3{"a question on the message line?"}
+    Z3 -->|"yes"| Z4["shown null: not shown at this size until a draw that fits shows it and is painted"]
+    Z3 -->|"no"| Z5["changed"]
+    Z4 --> Z5
 ```
 
 ### the actions
@@ -12274,7 +12278,7 @@ flowchart TD
     K1["keep of a said line"] --> K2["the list of its project, at most KEPT_SAID, the oldest goes"]
     K2 --> K3["putData of the said lines of all projects, by time, changed"]
     C1["changed"] --> C2["render once at the next turn: the entries of the logs if new, then draw of the view"]
-    C2 --> C3{"a question not shown yet, and fits of the size: the message line is on the screen?"}
+    C2 --> C3{"a question not shown yet at this size, and fits of the size: the message line is on the screen?"}
     C3 -->|"yes"| C4["the question is shown by this draw: its number"]
     C3 -->|"no"| C5["nothing more"]
     Q1["ask of a question and what yes does"] --> Q2["the question pending, shown by no draw yet"]
