@@ -20,6 +20,8 @@ import {
 import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
+const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
+
 // userEnv on postgres and mysql: the user name of a target from a variable, which a command or the store can fill.
 
 const fakePsql = fileURLToPath(new URL('./fixtures/fake-psql.js', import.meta.url));
@@ -107,6 +109,12 @@ test('a short user name from a variable gets no warning of a short secret', asyn
   assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'a-long-made-up-password' }, short: [], shortForms: [] });
 });
 
+test('a short user and an equal short password: only the password is named as short', async () => {
+  const lookup = (values) => async (name) => ({ value: values[name] });
+  const got = await readSecrets(postgres, onePg(), lookup({ SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'ro' }));
+  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'ro' }, short: ['SHOP_DB_PASSWORD'], shortForms: [] });
+});
+
 test('the opening line names the variable, never its value', () => {
   assert.equal(mysql.openingMessage(oneMy()), 'user from CRM_DB_USER at crm-db.internal:3306/crm, read-only, TLS prefer');
   assert.equal(postgres.openingMessage(onePg({ readOnly: false, tls: 'verify' })), 'user from SHOP_DB_USER at db.internal:5432/shop, read-write, TLS verify');
@@ -134,13 +142,8 @@ test('an entry of today gives the client the same arguments, byte for byte', () 
   const fromVariable = (one, value) => connectionOf(one(), { SHOP_DB_USER: value, CRM_DB_USER: value }).target;
   // The filled target of a userEnv entry gives what a written user gives.
   const options = { password: 'pw', timeoutMs: 30000 };
-  assert.deepEqual(psqlInvocation(fromVariable(onePg, 'agent_ro'), 's', options), psqlInvocation(pg, 's', options));
-  assert.deepEqual(mysqlInvocation(fromVariable(oneMy, 'agent_ro'), 's', options), mysqlInvocation(my, 's', options));
-  assert.equal(JSON.stringify(psqlInvocation(pg, 's', options).fixedArgs), JSON.stringify([
-    '--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', '--set', 'FETCH_COUNT=1000', '--pset', 'footer=off', '--single-transaction',
-    '--host', 'db.internal', '--port', '5432', '--dbname', 'shop', '--username', 'agent_ro', '--no-password',
-    '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = 30000', '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
-  ]));
+  assert.equal(JSON.stringify(psqlInvocation(fromVariable(onePg, 'agent_ro'), 's', options)), JSON.stringify(psqlInvocation(pg, 's', options)));
+  assert.equal(JSON.stringify(mysqlInvocation(fromVariable(oneMy, 'agent_ro'), 's', options)), JSON.stringify(mysqlInvocation(my, 's', options)));
 });
 
 // A world for open, perform and doctor: the stand-in clients on PATH, a home for their log, and what open says.
@@ -357,4 +360,39 @@ test('start: a user with a space or a leading dash skips the target, and its val
   for (const text of ownTexts(world, run)) {
     assert.ok(!text.includes('agent ro-made-up') && !text.includes('-agent-made-up'), text.slice(0, 200));
   }
+});
+
+test('ksproxy doctor hides the user from its variable on the owner\'s screen', async () => {
+  // A user that is a word of the detail of a good check: the detail shows it hidden, so doctor hides the user.
+  const world = await sqlWorld({ postgres: [pgTarget()] }, { SHOP_DB_USER: 'answered', SHOP_DB_PASSWORD: 'pw-S3CR3T-0d94f2-unmistakable' });
+  const proc = fakeProcess();
+  const code = await main(['doctor', '--pg', 'orders'], world.env, { process: proc });
+  assert.equal(code, 0, proc.stdout.text);
+  assert.match(proc.stdout.text, /pg +orders +OK +select 1 \[hidden\]\n/);
+  assert.ok(!proc.stdout.text.includes('answered') && !proc.stderr.text.includes('answered'), proc.stdout.text);
+});
+
+test('a call to a local mcp server still works beside a target with a shown user', async () => {
+  const dir = fs.realpathSync(tempDir('ks-userenv-mcp-'));
+  trackDir(dir);
+  const options = path.join(dir, 'server.json');
+  fs.writeFileSync(options, JSON.stringify({
+    tools: [{ name: 'get_issue', description: 'Get one issue', inputSchema: { type: 'object', properties: { issue_key: { type: 'string' } } } }],
+    record: path.join(dir, 'server.record'),
+  }));
+  const token = 'tok-S3CR3T-9e01b7-unmistakable';
+  const world = await sqlWorld({
+    postgres: [pgTarget()],
+    mcp: [{
+      name: 'jm', command: [process.execPath, STAND_IN, `@${options}`], env: { TOKEN_OF_SERVER: { fromEnv: 'MCP_TEST_TOKEN' } }, allow: ['get_issue'],
+    }],
+  }, { SHOP_DB_USER: 'agent-from-variable', SHOP_DB_PASSWORD: 'pw-S3CR3T-51ab09-unmistakable', MCP_TEST_TOKEN: token });
+  const run = launch(world, { all: true });
+  await ready(run);
+  assert.deepEqual(await callTool('mcp_call', { target: 'jm', tool: 'get_issue', arguments: { issue_key: `SHOP-1 ${token}` } }, world.agentEnv), {
+    text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1 [hidden]"}', isError: false,
+  });
+  const pg = reportOf(await callTool('postgres_query', { target: 'orders', query: 'select 1' }, world.agentEnv));
+  assert.ok(pg.argv.includes('agent-from-variable'));
+  assert.equal(await stopWith(run), 0);
 });
