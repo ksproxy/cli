@@ -427,6 +427,59 @@ const CASES = [
     opening: ['my', 'myw'],
   },
   {
+    // The whole connection from a variable, with and without a route, and only the user from one. The password of one
+    // string is short, and an option of it is not used.
+    kind: 'postgres',
+    env: {
+      NC_URI: `postgres://${USER}:pw@${HOST}:${PORT}/${DB}?application_name=${USER}&channel_binding=require`,
+      NC_URI2: `jdbc:postgresql://${HOST}:${PORT}/${DB}?user=${USER}&password=${SECRET}`,
+      NC_USER: USER,
+      NC_PASSWORD: SECRET,
+      [key('PSQL')]: fixture('fake-psql.js'),
+    },
+    targets: () => [{
+      name: 'pgs', uriEnv: 'NC_URI', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'pgj', uriEnv: 'NC_URI2', allow: ['select ...'],
+    }, {
+      name: 'pgb', uriEnv: 'NC_URI2', userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', tls: 'verify', caFile: marked('ca.pem'), allow: ['select ...'],
+    }, {
+      name: 'pgu', host: HOST, port: PORT, database: DB, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', allow: ['select ...'],
+    }],
+    shows: [
+      NO_CERTIFICATE_WHY,
+      'NC_URI: not used: application_name',
+      'NC_URI holds a secret with a part shorter than 8 characters: hiding it in output can give it away',
+    ],
+    opening: ['pgs', 'pgu'],
+  },
+  {
+    kind: 'mysql',
+    env: {
+      NC_URI: `mysql://${USER}:${SECRET}@${HOST}:${PORT}/${DB}?charset=utf8mb4`,
+      NC_USER: USER,
+      NC_PASSWORD: SECRET,
+      [key('MYSQL')]: fixture('fake-mysql.js'),
+    },
+    targets: () => [{
+      name: 'mys', uriEnv: 'NC_URI', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'myu', host: HOST, port: PORT, database: DB, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', allow: ['select ...'],
+    }],
+    shows: [NO_CERTIFICATE_WHY, 'NC_URI: not used: charset'],
+    opening: ['mys', 'myu'],
+  },
+  {
+    kind: 'redis',
+    env: { NC_URI: `redis://${USER}:${SECRET}@${HOST}:${PORT}/3?connect_timeout=5` },
+    port: () => stand.redis.port,
+    targets: () => [{
+      name: 'caches', uriEnv: 'NC_URI', allow: ['GET *'], tunnel: route(),
+    }],
+    shows: [NO_CERTIFICATE_WHY, 'NC_URI: not used: connect_timeout'],
+    opening: ['caches'],
+  },
+  {
     // The MariaDB client, found as mariadb on PATH, with verify and a CA file whose folder holds the markers.
     kind: 'mysql',
     env: { NC_PASSWORD: SECRET },
