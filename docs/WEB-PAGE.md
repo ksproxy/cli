@@ -76,7 +76,7 @@ The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. O
 
 ## What is not on the page
 
-- **No connection of a target.** No host, port, address, URL, user, database, folder, file, program, tunnel or jump. The description of the target stands in its place.
+- **No connection of a target.** No host, port, address, URL, user, database, folder, file, program, tunnel or jump. The description of the target stands in its place. The page shows it as the owner wrote it, so a host written in a description shows too: keep hosts out of descriptions.
 - **No secret value,** never, also not a hint of one. Only names, sources and dates.
 - **Reasons only in the log table.** Overview and Targets show the word of a state and its time. A reason can name a host, so it stands only in the log table (Overview, Logs, a target).
 - **The warnings of `ksproxy check` are not on it.**

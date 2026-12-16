@@ -536,7 +536,7 @@ export const inventory = {
       url: 'https://es:9200',
       apiKeyEnv: 'ES_LOGS_API_KEY',
       tunnel: ROUTE,
-      description: 'logs through app1, read only',
+      description: 'logs through the jump, read only',
       allow: ['GET /_cluster/health'],
     },
   ],
