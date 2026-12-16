@@ -106,8 +106,10 @@ test('the selection: --all takes the ports of the owner, the flags none, startMa
   const named = await chooseTargets(inventory, { named: { portforward: ['jump-ui'] } }, {}, null);
   assert.deepEqual(named.selection.portforward.map((f) => f.name), ['jump-ui']);
   assert.deepEqual(named.selection.postgres, []);
-  const unknown = await chooseTargets(inventory, { named: { portforward: ['billing-pg'] } }, {}, null);
-  assert.equal(unknown.error, 'unknown portforward target "billing-pg"; known portforward targets: admin-ui, jump-ui');
+  const unknown = await chooseTargets(inventory, { named: { portforward: ['nope'] } }, {}, null);
+  assert.equal(unknown.error, 'unknown portforward target "nope"; known portforward targets: admin-ui, jump-ui');
+  const plain = await chooseTargets(inventory, { named: { portforward: ['billing-pg'] } }, {}, null);
+  assert.equal(plain.error, NO_LOCAL_PORT);
 
   const asked = [];
   const answers = [[0, 1], [0], [1]];
@@ -133,6 +135,45 @@ test('the selection: --all takes the ports of the owner, the flags none, startMa
     return [0];
   });
   assert.deepEqual(one.selection.portforward.map((f) => f.name), ['admin-ui']);
+});
+
+const NO_LOCAL_PORT = 'portforward "billing-pg" has no localPort, so it opens with the target that uses it';
+
+test('--portforward names ports of the owner: alone no target and no picker, with the flags of the kinds, and with --all as they do', async () => {
+  const noPicker = async () => assert.fail('no picker with --portforward');
+  const alone = await chooseTargets(inventory, { portforward: ['jump-ui', 'admin-ui'] }, { stdin: { isTTY: true } }, noPicker);
+  assert.deepEqual(alone.selection.portforward.map((f) => f.name), ['admin-ui', 'jump-ui']);
+  assert.deepEqual(alone.selection.postgres, []);
+  assert.equal(alone.byFlags, true);
+  const both = await chooseTargets(inventory, { pg: ['billing-db'], portforward: ['admin-ui'] }, {}, noPicker);
+  assert.deepEqual(both.selection.postgres.map((t) => t.name), ['billing-db']);
+  assert.deepEqual(both.selection.portforward.map((f) => f.name), ['admin-ui']);
+  // With --all every name is taken, as with the flags of the kinds: a wrong one is not looked at.
+  const all = await chooseTargets(inventory, { all: true, portforward: ['nope'], pg: ['nope'] }, {}, noPicker);
+  assert.deepEqual(all.selection.portforward.map((f) => f.name), ['admin-ui', 'jump-ui']);
+  assert.notEqual(all.byFlags, true);
+  // The names of startMany and of doctor come by kind key: the flag is not read then, and no flag helps.
+  const named = await chooseTargets(inventory, { named: { portforward: ['jump-ui'] }, portforward: ['nope'] }, {}, noPicker);
+  assert.deepEqual(named.selection.portforward.map((f) => f.name), ['jump-ui']);
+  assert.notEqual(named.byFlags, true);
+  assert.equal((await chooseTargets(inventory, { pg: ['billing-db'] }, {}, noPicker)).byFlags, true);
+});
+
+test('--portforward refuses a name that is not in the section, and one of an entry without localPort, before anything opens', async () => {
+  const unknown = await chooseTargets(inventory, { portforward: ['admin-ui', 'nope'] }, {}, null);
+  assert.equal(unknown.error, 'unknown portforward target "nope"; known portforward targets: admin-ui, jump-ui');
+  const plain = await chooseTargets(inventory, { pg: ['billing-db'], portforward: ['admin-ui', 'billing-pg'] }, {}, null);
+  assert.equal(plain.error, NO_LOCAL_PORT);
+  const target = await chooseTargets(inventory, { portforward: ['billing-db'] }, {}, null);
+  assert.equal(target.error, 'unknown portforward target "billing-db"; known portforward targets: admin-ui, jump-ui');
+});
+
+test('without a terminal the text names --portforward when the inventory has an entry with localPort, and only then', async () => {
+  const noTerminal = { stdin: { isTTY: false } };
+  const withPorts = await chooseTargets(inventory, {}, noTerminal, null);
+  assert.equal(withPorts.error, 'no targets selected: use --ssh, --kube, --local, --pg, --portforward or --all when not running in a terminal');
+  const without = await chooseTargets(validateInventory({ portforward: [PLAIN], postgres: [{ ...PG, portforward: 'billing-pg' }] }), {}, noTerminal, null);
+  assert.equal(without.error, 'no targets selected: use --ssh, --kube, --local, --pg or --all when not running in a terminal');
 });
 
 test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect that throws closes the connection, each end is told', async (t) => {

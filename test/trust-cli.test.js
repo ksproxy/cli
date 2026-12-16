@@ -71,7 +71,7 @@ test('log and check still refuse --extra-ca-file, as any flag they do not know',
 test('the usage names --extra-ca-file on the start lines, which doctor and the listener take as start ...', async () => {
   const r = await cli(['--help'], {});
   assert.equal(r.code, 0);
-  assert.ok(r.out.includes('[--kafka x,y] [--project NAME]\n        [--extra-ca-file FILE]...\n'), r.out);
+  assert.ok(r.out.includes('[--kafka x,y]\n        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...\n'), r.out);
 });
 
 test('start takes --extra-ca-file once, many times and in the = form, ~/ included, after the files of the inventory', async () => {

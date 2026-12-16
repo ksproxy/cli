@@ -17,7 +17,7 @@ import {
 } from './kinds/kubernetes/routes.js';
 import { FORWARD_KEY, clusterHost } from './portforward.js';
 import {
-  OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning,
+  OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning, withoutLocalPort,
 } from './owner-ports.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { OPENING_MS, openingNotice } from './opening-line.js';
@@ -153,9 +153,10 @@ export async function chooseTargets(inventory, options, proc, pick) {
     return { selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, inventory[kind.key]])), [FORWARD_KEY]: owners } };
   }
 
-  // The ports of the owner have no flag: only startMany names them, by FORWARD_KEY in named.
+  // The ports of the owner come by --portforward, or from startMany by FORWARD_KEY in named. byFlags says that the
+  // flags of the command line chose, so that a cluster that is not picked can name its flag.
   const named = namesByKind(options);
-  const ownNames = options.named?.[FORWARD_KEY] ?? null;
+  const ownNames = (options.named === undefined ? options[FORWARD_KEY] : options.named[FORWARD_KEY]) ?? null;
   if (KINDS.some((kind) => named[kind.key]) || ownNames !== null) {
     const selection = {};
     for (const kind of KINDS) {
@@ -163,16 +164,19 @@ export async function chooseTargets(inventory, options, proc, pick) {
       if (picked.error) return picked;
       selection[kind.key] = picked.list;
     }
+    const plain = withoutLocalPort(inventory, ownNames ?? []);
+    if (plain !== null) return { error: plain };
     const ports = pickByName(FORWARD_KEY, ownNames ?? [], owners);
     if (ports.error) return ports;
     selection[FORWARD_KEY] = ports.list;
-    return { selection };
+    return { selection, byFlags: options.named === undefined };
   }
 
   if (!proc.stdin.isTTY) {
     // The flag of every kind that is not brokered, and of each brokered kind the inventory holds a target of; a kind
-    // without a flag is named by none.
+    // without a flag is named by none; then --portforward when the inventory has a port of the owner.
     const flags = flaggedKinds().filter((kind) => kind.brokered !== true || inventory[kind.key].length > 0).map((kind) => `--${kind.flag}`);
+    if (owners.length > 0) flags.push(`--${FORWARD_KEY}`);
     return { error: `no targets selected: use ${flags.join(', ')} or --all when not running in a terminal` };
   }
 
@@ -1592,6 +1596,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     masters = routeMasters(sharedMasters(env), clusterForwards({
       env,
       sessionDir,
+      byFlags: chosen.byFlags,
       places: (name) => placesThrough(routes, name),
       cluster: (name) => {
         const slot = slots.find((one) => one.kind.key === 'kubernetes' && one.target.name === name);
