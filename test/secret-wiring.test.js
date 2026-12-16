@@ -81,10 +81,6 @@ for (const [key, field, doctorOne] of [['http', 'baseUrl', false], ['elasticsear
     assert.deepEqual(seen.at(-1), `/svc/${PIECE}/ping`);
     assert.ok(answer.text.includes('you asked /svc/[hidden]/ping'), answer.text);
     assert.ok(!answer.text.includes(PIECE));
-    // Without an opened entry, the target's own address is used.
-    seen.length = 0;
-    await call(key, target, {}, { method: 'GET', path: '/ping' }, undefined);
-    assert.deepEqual(seen, [`/svc/${PIECE}/ping`]);
     if (doctorOne) {
       const checked = await kind.doctor(opened, { secrets: {}, timeoutMs: 5000, signal: new AbortController().signal });
       assert.ok(!checked.detail.includes(PIECE), checked.detail);
@@ -138,7 +134,8 @@ test('command: the hidden forms of a secret, and a warning for an argument that 
     command: [{
       name: 'c1',
       program: '/usr/local/bin/report',
-      args: ['--format', 'text', `--url=https://${PIECE}@web1.example.com/x`, '--x', 'https://web1.example.com/y?api_key=v1', '--ok=1'],
+      args: ['--format', 'text', `--url=https://${PIECE}@web1.example.com/x`, '--x', 'https://web1.example.com/y?api_key=v1', '--ok=1',
+        '-H', 'Authorization: Bearer abcdefghijklmnop', '--token=abcdefghijklmnop'],
       env: { REPORT_TOKEN: { fromEnv: 'REPORT_TOKEN' } },
       allow: ['usage *', 'GET /hooks/ghp_abcdefghij', 'summary'],
       description: 'a report',
@@ -146,7 +143,7 @@ test('command: the hidden forms of a secret, and a warning for an argument that 
   }).command[0];
   const warnings = command.ruleWarnings(target);
   const args = (i) => `args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`;
-  assert.deepEqual(warnings.filter((text) => text.startsWith('args')), [args(2), args(4)]);
+  assert.deepEqual(warnings.filter((text) => text.startsWith('args')), [args(2), args(4), args(7), args(8)]);
   assert.ok(!warnings.join('\n').includes(PIECE));
   assert.deepEqual(command.ruleWarnings({ ...target, args: ['--ok'] }), command.ruleWarnings({ ...target, args: [] }));
   const forms = command.hiddenForms(target, { REPORT_TOKEN: ' a"b/c d-e-f\n' });

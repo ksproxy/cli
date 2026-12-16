@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`http`: a `headerName` that makes a server use another method, path or host than the rule allowed no longer loads.** These names are refused with a text that says why: `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`, `X-Original-Method`, `X-Original-URL`, `X-Original-URI`, `X-Rewrite-URL`, `X-HTTP-Host-Override`, `X-Original-Host` and `X-Host`. This is the one entry that loaded in 0.17.0 and no longer loads; give the secret through `bearerEnv` or `basicUserEnv` and `basicPasswordEnv`, or use another header name.
-- **`mcp`, remote server: `session.json` no longer holds the query of `url`.** Before, it held the whole `url`.
+- **`mcp`, remote server: `session.json` no longer holds the query of `url`.**
 - **The warning for a query name that looks like a secret in the `url` of an `mcp` target has a new text,** since `url` is no longer written whole to `session.json`.
 - **`http`, `elasticsearch` and `rabbitmq` read the address of a call from the opened entry,** as the record of the session holds it with a hidden part.
 

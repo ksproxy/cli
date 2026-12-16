@@ -253,6 +253,8 @@ const KEY_BEFORE = new Set(['api', 'app', 'application', 'access', 'secret', 'pr
 const NEVER_LAST = new Set(['type', 'name', 'user', 'email', 'mode', 'affinity', 'version', 'id', 'url', 'host', 'region', 'file']);
 const VALUE_STARTS = ['eyJ', 'ghp_', 'github_pat_', 'glpat-', 'glsa_', 'hvs.', 'npm_', 'xox', 'AKIA', '-----BEGIN'];
 const SCHEME_WORD = /^(?:Bearer|Basic|Token) \S{12,}$/i;
+const SCHEME_ONLY = /^(?:Bearer|Basic|Token)$/i;
+const LEAST_SCHEME_TOKEN = 12;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const QUERY_NAME = /[?&]([^=&#\s]+)=/g;
 const SCHEME_URL = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
@@ -292,11 +294,11 @@ function addressHoldsSecret(text) {
 }
 
 // Whether a value is a secret by its own form: a scheme word and a long word, a known start of a token, an address with
-// a user part or a query name that looks like a secret.
+// a user part or (for an address with a scheme only) a query name that looks like a secret.
 function valueLooksSecret(value) {
   if (SCHEME_WORD.test(value)) return true;
   if (value.startsWith('sk-') && value.length >= LEAST_SK) return true;
-  return VALUE_STARTS.some((start) => value.startsWith(start)) || addressHoldsSecret(value) || queryHasSecretName(value);
+  return VALUE_STARTS.some((start) => value.startsWith(start)) || addressHoldsSecret(value);
 }
 
 // A long text of letters and digits with no space, "/", ":" or ".", that is no UUID: it may be a key.
@@ -330,8 +332,18 @@ export function textPieces(text) {
   return [...new Set([text, ...words, ...words.flatMap((word) => word.split('/').filter((piece) => piece !== ''))])];
 }
 
-// Whether a text holds a secret by its form (secretLike gives 'value' for it or for one of its pieces).
-export const textHoldsSecret = (text) => typeof text === 'string' && textPieces(text).some((piece) => secretLike('', piece) === 'value');
+// Whether a text holds a secret by its form: a piece of it is one (secretLike gives 'value'), a scheme word is followed by a
+// long word ("Authorization: Bearer abc..."), or a name=value piece has a secret name with a value of 12 characters or more.
+function holdsSecretText(text) {
+  const words = text.split(/[\s'"()]+/).filter((word) => word !== '');
+  if ([...textPieces(text), ...words].some((piece) => secretLike('', piece) === 'value')) return true;
+  if (words.some((word, i) => SCHEME_ONLY.test(word) && (words[i + 1] ?? '').length >= LEAST_SCHEME_TOKEN)) return true;
+  return words.some((word) => {
+    const at = word.indexOf('=');
+    return at > 0 && secretStrength(word.slice(0, at), word.slice(at + 1)) === 'strong';
+  });
+}
+export const textHoldsSecret = (text) => typeof text === 'string' && holdsSecretText(text);
 
 // The texts of a rule: a string is one, an object (a rule of an mcp target) gives every string in it.
 function ruleTexts(rule) {

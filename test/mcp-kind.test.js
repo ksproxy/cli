@@ -659,7 +659,9 @@ test('ruleWarnings: a url query name or a command word that seems to hold a secr
   // The likeliest mistake with a pinned runner: docker run -e with the value written in.
   const docker = ['docker', 'run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN=ghp_abc', '-e', 'GH_TOKEN', 'img:1'];
   assert.deepEqual(mcp.ruleWarnings(validated({ command: docker })), [setting(5)]);
-  for (const value of ['ghp_abc', 'abc2', 'abc3', 'abc4', 'abc5']) assert.ok(!told.join('\n').includes(value), value);
+  for (const value of ['ghp_abc', 'abc2', 'abc3', 'abc4', 'abc5']) assert.ok(!told.join('\n').includes(value), value);  // A text for a scheme word and a long token, and an option with its value after "=", in a command word.
+  const long = mcp.ruleWarnings(validated({ command: ['server', '--token=abcdefghijklmnop', '--password=supersecretvalue1', 'Authorization: Bearer abcdefghijklmnop'] }));
+  assert.deepEqual(long.map((w) => w.split(':')[0]), ['command[1]', 'command[2]', 'command[3]']);
 });
 
 test('the sample of ksproxy init names a reserved host, never a site that may be real', () => {

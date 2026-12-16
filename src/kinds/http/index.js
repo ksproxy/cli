@@ -189,7 +189,7 @@ export default {
   }) {
     const request = readRequest(input);
     return send({
-      baseUrl: opened?.target?.baseUrl ?? target.baseUrl, headers: authHeader(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
+      baseUrl: opened.target.baseUrl, headers: authHeader(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
     });
   },
   // The base64 credential of basic auth and the secrets as a JSON body shows them, which the core hides with the values.

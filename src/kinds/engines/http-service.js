@@ -205,7 +205,7 @@ export function httpServiceKind(spec) {
     }) {
       const request = readRequest(input, pathOptions);
       return send({
-        baseUrl: opened?.target?.baseUrl ?? target.baseUrl, headers: headersOf(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
+        baseUrl: opened.target.baseUrl, headers: headersOf(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
       });
     },
     // The base64 credential of basic auth and the secrets as a JSON body shows them, which the core hides with the values.

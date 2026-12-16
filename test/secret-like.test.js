@@ -41,7 +41,7 @@ test('secretLike: values that are found, with a name that does not say so', () =
     'Bearer abcdefghijkl', 'Basic dXNlcjpwYXNzd29yZA==', 'Token abcdefghijklmnop', 'eyJhbGciOiJIUzI1NiJ9.e30.x', 'ghp_abcdefghij', 'github_pat_abcdef',
     'glpat-abcdefghij', 'glsa_abcdefghij', 'hvs.abcdefghij', 'npm_abcdefghij', 'xoxb-123-456', 'AKIAIOSFODNN7EXAMPLE',
     '-----BEGIN PRIVATE KEY-----', `sk-${'a'.repeat(20)}`, 'https://TOKEN@web1.example.com/x', 'https://user:pw@web1.example.com',
-    'https://web1.example.com/x?api_key=v1', 'x?token=1', '&sig=abc',
+    'https://web1.example.com/x?api_key=v1', 'https://web1.example.com/x?a=1&sig=abc',
   ];
   for (const value of values) assert.equal(secretLike('X-Foo', value), 'value', value);
   // A short word after the scheme, and a short sk- value, are not secrets.
@@ -75,6 +75,34 @@ test('secretStrength: a value or a long value with a name is strong, the rest we
   assert.equal(secretStrength('X-Foo', 'abcdefghij0123456789'), 'weak');
   assert.equal(secretStrength('X-Foo', 'team1'), null);
   assert.equal(secretStrength('X-Api-Key', undefined), 'weak');
+});
+
+test('secretLike: a query name counts only in a text with a URL scheme', () => {
+  for (const value of ['a?token=b', 'x?token=1', '&sig=abc', 'pass ?token= to filter']) assert.equal(secretLike('X-Foo', value), null, value);
+  assert.equal(textHoldsSecret('pass ?token= to filter'), false);
+  assert.equal(textHoldsSecret('a?token=b'), false);
+});
+
+test('textHoldsSecret: a scheme word and its token inside a longer text, for each scheme word', () => {
+  for (const word of ['Bearer', 'Basic', 'Token', 'bearer']) {
+    for (const text of [`curl -H "Authorization: ${word} abcdefghijklmnop"`, `uses ${word} abcdefghijklmnop for calls`, `Authorization: ${word} abcdefghijklmnop`]) {
+      assert.equal(textHoldsSecret(text), true, text);
+    }
+    assert.equal(textHoldsSecret(`${word} short`), false);
+    assert.equal(textHoldsSecret(`the ${word}`), false);
+  }
+  assert.equal(textHoldsSecret('Bearer of news arrives'), false);
+  const target = { description: 'curl -H "Authorization: Bearer abcdefghijklmnop"', allow: ['GET /x -H "Authorization: Basic abcdefghijklmnop"'], block: ['Token abcdefghijklmnop'] };
+  assert.deepEqual(secretTextWarnings(target).map((w) => w.split(':')[0]), ['description', 'allow[0]', 'block[0]']);
+});
+
+test('textHoldsSecret: a name=value piece is checked with its name, 12 characters or more for the value', () => {
+  for (const text of ['--password=supersecretvalue1', '--token=abcdefghijklmnop', 'GET /x?password=hunter2hunter2', 'curl --api-key=abcdefghijkl',
+    'run --token=abcdefghijklmnop --verbose']) assert.equal(textHoldsSecret(text), true, text);
+  for (const text of ['--password=short', '--token=abcdef', '--name=abcdefghijklmnop', '--mode=supersecretvalue1', 'GET /x?page=hunter2hunter2', '=abcdefghijklmnop']) {
+    assert.equal(textHoldsSecret(text), false, text);
+  }
+  assert.deepEqual(secretTextWarnings({ allow: ['GET /x?password=hunter2hunter2'] }).map((w) => w.split(':')[0]), ['allow[0]']);
 });
 
 test('textPieces and textHoldsSecret: a rule, a description or a word is cut at spaces, "=", brackets, quotes and "/"', () => {

@@ -60,7 +60,7 @@ function call(where, timeoutSeconds) {
   return answerCall({
     kind: 'http', name: 'echo', input: { method: 'GET', path: where }, timeoutSeconds,
   }, {
-    calls: new Map([['http:echo', { target, secrets: { T: TOKEN } }]]),
+    calls: new Map([['http:echo', { target, secrets: { T: TOKEN }, opened: { kind: 'http', target } }]]),
     session: { targets: [target] },
     env,
     signal: new AbortController().signal,
