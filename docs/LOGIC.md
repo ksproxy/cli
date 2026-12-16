@@ -15209,7 +15209,7 @@ Each finding names the words it tests (see judgeFindings); a rule that names the
 ```mermaid
 flowchart TD
     F1["postgresFindings of the words, in this order"] --> F2["first word copy: copiedFiles, each word program with copy, a quoted text right after copy, and the word cancel outside brackets (a QuestDB import job), with copy, and each from or to with copy and the next word, when that word is a quoted string, or outside a closed pair of brackets anything but stdin or stdout as a stream (the end, an option word or a bracket follows): COPY with a file or a program, short copy with a file or program"]
-    F2 --> F3["first word do, load, listen, notify, unlisten, checkpoint, import, kill, cancel, backup or snapshot, the first word: WORD runs code or acts on the server outside one query, short server command"]
+    F2 --> F3["first word do, load, listen, notify, unlisten, checkpoint, import, kill, cancel, backup, snapshot,<br/>and of QuestDB Enterprise add, remove, assume or exit, the first word: WORD runs code or acts on the server outside one query, short server command"]
     F3 --> F4["first word create, alter or drop: withFirst of headWords, each server object word with the verb: WORD of this object can run code, change rights or reach outside the database, short server object"]
     F4 --> F5["first word set or reset: withFirst, each setting word by plainName with the verb: changing the role, the transaction or the read-only setting is not allowed, no rule of this target names it, short role or read-only setting"]
     F5 --> F6["first word begin, start, commit, end, rollback, abort, savepoint, release, prepare, execute,<br/>deallocate, declare, fetch, move, close or lock, the first word: WORD controls the transaction or a cursor, short transaction control"]
@@ -15296,7 +15296,7 @@ flowchart TD
 | Short reason | When it is given |
 | --- | --- |
 | `copy with a file or program` | COPY with `program`, `from` or `to` followed by a quoted file name, or outside brackets by anything but `stdin` and `stdout` (CrateDB: `to directory`, a URI that is an expression or an array), or COPY with `cancel` or a quoted job id (QuestDB) |
-| `server command` | DO, LOAD, LISTEN, NOTIFY, UNLISTEN, CHECKPOINT, IMPORT, and KILL (CrateDB), CANCEL, BACKUP, SNAPSHOT (QuestDB) |
+| `server command` | DO, LOAD, LISTEN, NOTIFY, UNLISTEN, CHECKPOINT, IMPORT, and KILL (CrateDB), CANCEL, BACKUP, SNAPSHOT (QuestDB), ADD, REMOVE, ASSUME, EXIT (QuestDB Enterprise) |
 | `server object` | CREATE, ALTER or DROP of a server object, `alter system` |
 | `role or read-only setting` | SET or RESET of the role, the session authorization, the transaction or the read-only setting, when no rule names it |
 | `transaction control` | a statement that controls the transaction or a cursor |

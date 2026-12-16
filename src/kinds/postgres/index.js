@@ -12,8 +12,12 @@ const SERVER_OBJECTS = [
   'extension', 'language', 'function', 'procedure', 'routine', 'aggregate', 'role', 'user', 'group', 'database', 'tablespace',
   'server', 'subscription', 'publication', 'event', 'foreign', 'operator', 'cast', 'conversion', 'transform', 'access', 'system',
 ];
-// KILL of CrateDB, CANCEL (a query), BACKUP and SNAPSHOT of QuestDB act on the server too.
-const SERVER_COMMANDS = ['do', 'load', 'listen', 'notify', 'unlisten', 'checkpoint', 'import', 'kill', 'cancel', 'backup', 'snapshot'];
+// KILL of CrateDB, CANCEL (a query), BACKUP and SNAPSHOT of QuestDB, and ADD and REMOVE (a user of a group), ASSUME and
+// EXIT (a service account) of QuestDB Enterprise act on the server too.
+const SERVER_COMMANDS = [
+  'do', 'load', 'listen', 'notify', 'unlisten', 'checkpoint', 'import', 'kill', 'cancel', 'backup', 'snapshot', 'add', 'remove', 'assume',
+  'exit',
+];
 // The words after COPY ... TO or FROM that are no file: the client's own streams, when the statement ends there or an
 // option or "(" follows.
 const COPY_STREAMS = ['stdin', 'stdout'];
@@ -213,7 +217,7 @@ export default sqlServiceKind({
   printedForms: (password) => jsonForms([password]),
   notes: [
     '- Each statement runs inside one transaction, so a statement that cannot run in a transaction, such as VACUUM or CREATE DATABASE, fails.',
-    '- COPY with a file, a directory or a program, DO, LOAD, LISTEN and NOTIFY, KILL, CANCEL, BACKUP and SNAPSHOT, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.',
+    '- COPY with a file, a directory or a program, DO, LOAD, LISTEN and NOTIFY, KILL, CANCEL, BACKUP and SNAPSHOT, ADD, REMOVE, ASSUME and EXIT, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.',
   ],
   tool: { name: 'postgres_query' },
 });
