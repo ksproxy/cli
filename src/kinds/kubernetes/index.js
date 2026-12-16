@@ -9,6 +9,8 @@ import {
 import { minimalEnv } from '../../exec.js';
 import { kubectlBin, socketPath } from '../../paths.js';
 import { checkSshOptions, knownHostsFiles } from '../ssh/master.js';
+import { checkPasswordEnv } from '../ssh/index.js';
+import { keyAloneText, notNeeded } from '../ssh/password-login.js';
 import { sessionProtected } from '../local/folder.js';
 import {
   READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, killProxy, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening,
@@ -22,7 +24,7 @@ const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
 export const KUBE_CONNECTION_KEYS = Object.freeze(['kubeconfig', 'tunnel']);
 // Every key of a kubernetes target.
 export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review']);
-const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options'];
+const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options', 'passwordEnv'];
 
 function downMessage(target, state) {
   if (state === 'auth') return 'token rejected by the cluster';
@@ -45,7 +47,8 @@ const SAMPLE = [
 // The connection to a cluster, the fields of KUBE_CONNECTION_KEYS of an entry: a kubernetes target, or a new cluster of
 // a port forward, which both call it, so that each field has the same check and the same message in both. The port of the
 // tunnel is checked with seenPorts, as every port of the file. Gives { kubeconfig, tunnel }: kubeconfig with "~/"
-// expanded, tunnel null or { host, localPort, remote }, with identityFile and options only when they are given.
+// expanded, tunnel null or { host, localPort, remote }, with identityFile, options and passwordEnv (the saved password
+// of the login of its ssh, checked as the one of an ssh target) only when they are given.
 export function kubeConnection(entry, where, seenPorts) {
   const kubeconfig = absolutePath(entry.kubeconfig, `${where}: kubeconfig`);
   if (entry.tunnel === undefined) return { kubeconfig, tunnel: null };
@@ -60,6 +63,7 @@ export function kubeConnection(entry, where, seenPorts) {
   }
   const identityFile = checkIdentityFile(entry.tunnel.identityFile, `${where}: tunnel.identityFile`);
   const options = checkSshOptions(entry.tunnel.options, `${where}: tunnel.options`);
+  const passwordEnv = checkPasswordEnv(entry.tunnel.passwordEnv, `${where}: tunnel.passwordEnv`, options);
   return {
     kubeconfig,
     tunnel: {
@@ -68,6 +72,7 @@ export function kubeConnection(entry, where, seenPorts) {
       remote: entry.tunnel.remote,
       ...(identityFile === undefined ? {} : { identityFile }),
       ...(options.length === 0 ? {} : { options }),
+      ...(passwordEnv === undefined ? {} : { passwordEnv }),
     },
   };
 }
@@ -185,6 +190,19 @@ export default {
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
+  // The saved password of the login of its tunnel (tunnel.passwordEnv), when it has one: the value is looked up and
+  // asked for by start as any other secret, and goes only to the ssh of that tunnel, never to kubectl. With an
+  // identityFile too, a reconnect, or a start that cannot ask, may go without it (optionalAtReconnect), as for an ssh target.
+  secrets(target) {
+    const name = target.tunnel?.passwordEnv;
+    if (name === undefined) return { env: [], files: [] };
+    return { env: [name], files: [], ...(target.tunnel.identityFile === undefined ? {} : { optionalAtReconnect: [name] }) };
+  },
+  // The way of the login of its tunnel with a saved password, for the memory of start: the tunnel, named by the
+  // target, or null without the field.
+  passwordWay(target) {
+    return target.tunnel?.passwordEnv === undefined ? null : { ...target.tunnel, name: target.name };
+  },
   // The kubeconfig of every entry, and the key file and the known hosts files of its tunnel when it names them. The
   // entries of another inventory file come here as they are written; otherSecretFiles keeps the texts that are paths.
   secretFiles(targets) {
@@ -218,20 +236,36 @@ export default {
   },
   // secretFilesProblem is set when another inventory file could not be read: record then marks the protected files of
   // a target with fileRoots as unknown, so that --from-file is refused.
+  // A tunnel with passwordEnv (ctx.askpass, the helper of the project; the value in ctx.secrets): its ssh logs in through
+  // one login of the helper, as an ssh target (savedPasswordLogin), with the stop signal; at a reconnect it cannot ask
+  // any other question. A login that the server may have refused fails with gaveSecret; one that never asked for the
+  // value opens with a WARN and unusedSecrets. At a reconnect, or at a start that cannot ask, a tunnel with an identityFile
+  // whose value was not found (ctx.missingSecrets) opens with the key alone, as without the field.
   async open(t, {
-    sessionDir, env, signal, reconnect, secretFilesProblem, inScreen,
+    sessionDir, env, signal, reconnect, secretFilesProblem, inScreen, askpass, secrets, missingSecrets,
   }) {
+    const name = t.tunnel?.passwordEnv;
+    const missing = missingSecrets?.[name];
+    const saved = name !== undefined && askpass !== undefined && missing === undefined;
     // At a reconnect the stop signal of the open goes to the ssh of its tunnel, which cannot ask a question, as for an
     // ssh target. Inside the interactive screen (inScreen) the proxy runs in a process group of its own, and the stop
     // signal ends it while open waits for it (stop). In ksproxy start it runs as before, with the terminal.
+    const password = saved ? {
+      askpass, way: { ...t.tunnel, name: t.name }, value: secrets[name], reconnect: reconnect === true,
+    } : undefined;
     const r = await openCluster(t, {
       sessionDir,
       ...(inScreen === true ? { group: true, stop: signal } : {}),
-      ...(reconnect === true ? { signal, batch: true } : {}),
+      ...((reconnect === true || missing !== undefined) && !saved ? { signal, batch: true } : {}),
+      ...(saved ? { signal, password } : {}),
     }, env);
+    if (!r.ok && missing !== undefined) return { ok: false, error: keyAloneText(r.error, missing) };
     if (!r.ok) return r;
     const extras = secretFilesProblem ? { handle: r, secretFilesProblem: true } : { handle: r };
-    return { ok: true, extras, ...(r.state === 'up' ? {} : { warn: downMessage(t, r.state) }) };
+    const unused = r.unusedSecrets === undefined ? {} : { notes: [notNeeded(name)], unusedSecrets: r.unusedSecrets };
+    return {
+      ok: true, extras, ...(r.state === 'up' ? {} : { warn: downMessage(t, r.state) }), ...unused,
+    };
   },
   // The check of ksproxy doctor: GET /version through the proxy that open started.
   doctor(opened, { timeoutMs, signal }) {

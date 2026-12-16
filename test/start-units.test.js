@@ -100,10 +100,11 @@ test('closeStaleSockets closes every leftover socket except pid files and tolera
     fs.writeFileSync(path.join(dir, 'review-sock'), '');
     fs.writeFileSync(path.join(dir, 'call-sock'), '');
     fs.writeFileSync(path.join(dir, 'ctl-sock'), '');
+    fs.writeFileSync(path.join(dir, 'ask-sock'), '');
     const log = path.join(dir, 'ssh.log');
     const env = { ...process.env, KSPROXY_SSH: fakeSsh, KSPROXY_FAKE_SSH_LOG: log };
     await closeStaleSockets(dir, env);
-    assert.deepEqual(fs.readdirSync(dir).sort(), ['call-sock', 'ctl-sock', 'kube-c.pid', 'review-sock', 'ssh.log']);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['ask-sock', 'call-sock', 'ctl-sock', 'kube-c.pid', 'review-sock', 'ssh.log']);
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(calls.map((c) => c.slice(0, 4)).sort(), [
       ['-S', path.join(dir, 'ssh-a'), '-O', 'exit'],

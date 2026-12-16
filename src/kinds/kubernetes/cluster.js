@@ -13,6 +13,7 @@ import {
 import { blockWarnings } from '../../block.js';
 import { commandLine, pidGone, processStartTime } from '../../session.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
+import { savedPasswordLogin } from '../ssh/password-login.js';
 import { fileRootsRefusal } from '../engines/file-roots.js';
 
 // The verbs that work on no resource, so that a secret word after them reads no secret.
@@ -1330,11 +1331,19 @@ export async function reapStaleProxies(socketDir, {
   return signalled;
 }
 
-// signal and batch, only at a reconnect, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
+// The text of a port of a tunnel that something holds already, as ksproxy portforward says it.
+export const tunnelPortInUse = (port) => `port ${port} of its tunnel is already in use`;
+
+// signal and batch, at a reconnect and for the key alone, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
 // ask a question. group and stop, only inside the interactive screen: the proxy runs in a process group of its own,
 // and stop, the stop signal of the run, ends it while open waits for its port or its probe.
+// password, for a tunnel with passwordEnv: { askpass, way, value, reconnect }, one login of the helper of the run for
+// its ssh (savedPasswordLogin), with signal, never batch. The port of the tunnel is looked at first, as the proxy port
+// is: one that something holds or answers on fails with tunnelPortInUse before any ssh, since the ssh would end as it
+// does after a wrong password. A failure keeps gaveSecret of that login; an open gives unusedSecrets when ssh never
+// asked for the value.
 export async function openCluster(target, {
-  sessionDir, signal, batch, group = false, stop,
+  sessionDir, signal, batch, group = false, stop, password,
 }, env = process.env) {
   if (!fs.existsSync(target.kubeconfig)) {
     return { ok: false, error: `kubeconfig not found: ${target.kubeconfig}` };
@@ -1344,19 +1353,28 @@ export async function openCluster(target, {
   }
 
   let tunnel = null;
+  let unused = {};
   if (target.tunnel) {
+    const { localPort } = target.tunnel;
+    if (password !== undefined && (await portHeld(localPort) || await portListening(localPort))) {
+      return { ok: false, error: tunnelPortInUse(localPort) };
+    }
     const socket = socketPath('tun', target.name, env);
-    const opened = await openMaster({
+    const open = (askpass) => openMaster({
       socket,
       host: target.tunnel.host,
-      extra: ['-L', `127.0.0.1:${target.tunnel.localPort}:${target.tunnel.remote}`],
+      extra: ['-L', `127.0.0.1:${localPort}:${target.tunnel.remote}`],
       identityFile: target.tunnel.identityFile,
       options: target.tunnel.options,
       signal,
-      batch,
+      ...(askpass === undefined ? { batch } : { askpass }),
     }, env);
-    if (!opened.ok) return { ok: false, error: `ssh tunnel: ${opened.error}` };
+    const opened = password === undefined ? await open() : await savedPasswordLogin({ ...password, signal }, open);
+    if (!opened.ok) {
+      return { ok: false, error: `ssh tunnel: ${opened.error}`, ...(opened.gaveSecret === undefined ? {} : { gaveSecret: opened.gaveSecret }) };
+    }
     tunnel = { host: target.tunnel.host, socket, pid: opened.pid };
+    if (opened.unusedSecrets !== undefined) unused = { unusedSecrets: opened.unusedSecrets };
   }
 
   let child;
@@ -1422,7 +1440,7 @@ export async function openCluster(target, {
     const state = await probeVersion(target.proxyPort);
     forget();
     return {
-      ok: true, state, child, tunnel, pidFile, ...(group ? { group: true } : {}),
+      ok: true, state, child, tunnel, pidFile, ...(group ? { group: true } : {}), ...unused,
     };
   } catch (err) {
     await closeCluster({

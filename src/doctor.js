@@ -25,7 +25,7 @@ import {
   FORWARD_KEY, forwardCluster, forwardsOf, hideRoute, newClusters,
 } from './portforward.js';
 import {
-  checkRouteSockets, chooseTargets, chosenNames, closeTarget, namesByKind, openFirstServers, openTarget,
+  checkRouteSockets, chooseTargets, chosenNames, closeTarget, clustersOf, namesByKind, openAskpass, openFirstServers, openTarget,
   prepareTargets, routesOf, stopSignals, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
@@ -360,13 +360,27 @@ export async function doctor(plan, env, host) {
     }
     const folder = makeDoctorFolder(env, proc.pid);
     const openEnv = { ...bare, [STATE_FOLDER]: folder };
+    let askpassRun = null;
+    // The saved passwords of the first servers and of the tunnels of the clusters: looked up as a target's, never
+    // remembered; the way out of a refused one is a line of the project, named by the label of that login (the tunnel
+    // of a target, a port forward), with every value hidden.
+    const passwords = {
+      askpass: () => askpassRun?.askpass ?? null,
+      lookup,
+      remember: async () => {},
+      say: (text, label) => write(`${printerOf(project).said({
+        ts: new Date().toISOString(), kind: 'ssh', target: label, text: hideSecrets(String(text), heldValues),
+      })}\n`),
+      stopped: () => stopping,
+    };
     // A route through a cluster opens only the ssh tunnel of that cluster and the proxy of its forwards.
-    const masters = routeMasters(sharedMasters(openEnv), clusterForwards({
+    const masters = routeMasters(sharedMasters(openEnv, passwords), clusterForwards({
       env: openEnv,
       sessionDir: sessionDir(openEnv),
       ownTunnel: true,
       places,
       cluster,
+      passwords,
     }));
     try {
       ensureDir(socketDir(openEnv));
@@ -378,6 +392,16 @@ export async function doctor(plan, env, host) {
         checkRouteSockets(routes, masters);
       } catch (err) {
         report(project, false, { message: err.message }, heldValues, 'sockets');
+        return;
+      }
+      // The helper of the saved ssh passwords, in the folders of this doctor run, only when a login of the project would
+      // use one (passwordWanted).
+      try {
+        askpassRun = await (host.openAskpass ?? openAskpass)({
+          env: openEnv, sessionDir: sessionDir(openEnv), terminal, selection, routes, clusters: clustersOf(inventory, routes),
+        });
+      } catch (err) {
+        report(project, false, { message: `the ssh helper could not start: ${err.message}` }, heldValues, 'sockets');
         return;
       }
       let firstServers = false;
@@ -402,6 +426,7 @@ export async function doctor(plan, env, host) {
           login: {
             vault, terminal, project: projectOf(own), browser: false, openBrowser: null,
           },
+          ...(askpassRun === null ? {} : { askpass: askpassRun.askpass }),
         };
         await checkTarget(kind, t, {
           project, lookup, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
@@ -417,6 +442,7 @@ export async function doctor(plan, env, host) {
     } finally {
       // The shared connections of this project live for its run: closed before its temporary folder is removed.
       await masters.closeAll();
+      if (askpassRun !== null) await askpassRun.close();
       fs.rmSync(folder, { recursive: true, force: true });
     }
   };
@@ -462,7 +488,7 @@ export async function doctor(plan, env, host) {
       return sessions[i] !== null;
     });
     const loadedInventories = inventories.filter((inventory) => inventory !== null);
-    const credentials = loadedInventories.flatMap(credentialVariables);
+    const credentials = loadedInventories.flatMap((inventory) => credentialVariables(inventory));
     // The store, and the keychain program it may run, get no credential variable of any valid inventory file.
     const vault = vaultAccess({ env: withoutVariables(env, [...credentials, ...everyCredential(env)]), terminal });
     // The extra CA files of every loaded inventory and of --extra-ca-file, trusted once by the whole process, as a

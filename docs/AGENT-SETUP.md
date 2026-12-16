@@ -204,7 +204,7 @@ The prompt works for every kind. This table says where the entry of each kind go
 
 | Kind | List in the inventory | Flag of `start` | Secret you set | `tunnel` | A request | Examples |
 |---|---|---|---|---|---|---|
-| `ssh` | `"ssh"` | `--ssh` | none: your own ssh keys, and a password in the terminal of `start` | no (a server behind a server uses `jumps`) | "Let me see the disks of web1." | [ssh](kinds/ssh.md#examples) |
+| `ssh` | `"ssh"` | `--ssh` | none: your own ssh keys, which is the better way. Or `passwordEnv`, the variable of the login password of a server that has no key ([ssh](kinds/ssh.md#a-saved-password)); a password in the terminal of `start` works as before | no (a server behind a server uses `jumps`) | "Let me see the disks of web1." | [ssh](kinds/ssh.md#examples) |
 | `kubernetes` | `"kubernetes"` | `--kube` | none in the entry: the file named by `kubeconfig` | its own, with other fields: see [kinds/kubernetes.md](kinds/kubernetes.md#the-fields) | "Let me look at the pods of the cluster lab." | [kubernetes](kinds/kubernetes.md#examples) |
 | `local` | `"local"` | `--local` | none | no | "Let me read the git log of my project folder." | [local](kinds/local.md#examples) |
 | `http` | `"http"` | `--http` | none, or `bearerEnv`, or `basicUserEnv` with `basicPasswordEnv`, or `headerEnv` (with `headerName`), inside `auth` | yes | "Let me read the dashboards of Grafana." | [http](kinds/http.md#examples) |
@@ -239,5 +239,6 @@ Look for these before you copy an entry into your inventory:
 - **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), `fileRoots` (kubernetes: allows `create configmap --from-file`, which sends the files of those folders to the cluster, where the agent can read them back), and `programs` with `paths` on a local target.
 - **A login with more rights than the task needs.** The account behind the target is the real boundary. A rule only matches words.
 - **A connection string or a user name.** A proposal may write `uriEnv` or `userEnv` for a `postgres`, `mysql` or `redis` target. It names a variable, never a value. Look that no variable stands in two fields, and that `userEnv` and `passwordEnv` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
+- **A password for an ssh server.** A proposal may write `passwordEnv` for an `ssh` target, the `tunnel` of a service or `kubernetes` target, or an entry under `portforwards`. It names a variable, never a value, and a key is the better way, so ask whether the owner can install one. Look that `options` has no `StrictHostKeyChecking` other than `yes`, `true` or `ask` (ksproxy refuses it with `passwordEnv`), and that no `jumps` entry holds a password: a jump has no field for one.
 
 The `ksproxy check` lines and your own reading are the control. The prompt only makes a good proposal more likely.

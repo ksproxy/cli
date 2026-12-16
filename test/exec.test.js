@@ -153,3 +153,18 @@ test('a timeout bounds the call even when a grandchild holds the output open', a
     }
   }
 });
+
+test('onSpawn gets the pid of the child right after the spawn, in every mode, and never for a spawn that failed', async () => {
+  for (const options of [{}, { inherit: true }, { terminal: true }]) {
+    const pids = [];
+    const r = await run(node, ['-e', 'process.stdout.write(String(process.pid))'], { ...options, onSpawn: (pid) => pids.push(pid) });
+    assert.equal(r.exitCode, 0);
+    assert.equal(pids.length, 1, JSON.stringify(options));
+    assert.ok(Number.isInteger(pids[0]) && pids[0] > 0);
+    if (!options.inherit) assert.equal(String(pids[0]), r.stdout);
+  }
+  const missing = [];
+  const r = await run(path.join(tempDir('ks-exs-'), 'no-such-program'), [], { onSpawn: (pid) => missing.push(pid) });
+  assert.match(r.spawnError, /ENOENT/);
+  assert.deepEqual(missing, []);
+});

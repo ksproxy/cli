@@ -11,6 +11,10 @@ import { socketPath, sshBin } from '../../paths.js';
 import {
   MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, jumpWords, openMaster, parseJump, zshEqualsWord,
 } from '../ssh/master.js';
+import { checkPasswordEnv } from '../ssh/index.js';
+import {
+  keyAloneText, lookedUpLogin, notNeeded, wayOutOf,
+} from '../ssh/password-login.js';
 import { runClient } from './command.js';
 
 // The service tunnels: one ssh child per connection to a service, each a plain byte stream (-W) over a shared
@@ -18,7 +22,7 @@ import { runClient } from './command.js';
 // can instead run a client on its last server (runArgs, the runner of sharedMasters): one ssh child per run, with only
 // the words of the kind on its command line and the agent's text on its standard input.
 
-const TUNNEL_KEYS = ['host', 'jumps', 'identityFile', 'options'];
+const TUNNEL_KEYS = ['host', 'jumps', 'identityFile', 'options', 'passwordEnv'];
 export const MAX_LISTENER_CONNECTIONS = 16;
 export const MAX_JUMP_CONNECTIONS = 8;
 export const MAX_TARGET_JUMP_CONNECTIONS = 6;
@@ -30,9 +34,9 @@ export const TUNNEL_DESTINATION = 'ksproxy-tunnel';
 const EXIT_GRACE_MS = 1000;
 
 // The route of a service target: host as an ssh target's host, jumps 0 to MAX_JUMPS ssh commands as an ssh target's
-// jumps, and the optional identityFile and options of the shared connection to host. Gives { host, jumps }, jumps
-// always a list of the jump texts with their words joined by single spaces, with identityFile and options only when
-// they are given.
+// jumps, and the optional identityFile, options and passwordEnv (the saved password of its login, checked as the one of
+// an ssh target) of the shared connection to host. Gives { host, jumps }, jumps always a list of the jump texts with
+// their words joined by single spaces, with identityFile, options and passwordEnv only when they are given.
 export function checkTunnel(value, where) {
   if (!isObject(value)) throw new InventoryError(`${where}: tunnel: must be an object with "host" and optional "jumps"`);
   checkKeys(value, TUNNEL_KEYS, `${where}: tunnel`);
@@ -59,11 +63,13 @@ export function checkTunnel(value, where) {
   });
   const identityFile = checkIdentityFile(value.identityFile, `${where}: tunnel.identityFile`);
   const options = checkSshOptions(value.options, `${where}: tunnel.options`);
+  const passwordEnv = checkPasswordEnv(value.passwordEnv, `${where}: tunnel.passwordEnv`, options);
   return {
     host: value.host,
     jumps,
     ...(identityFile === undefined ? {} : { identityFile }),
     ...(options.length === 0 ? {} : { options }),
+    ...(passwordEnv === undefined ? {} : { passwordEnv }),
   };
 }
 
@@ -427,22 +433,30 @@ function masterSocket(host, env) {
 }
 
 const CLOSED = Object.freeze({ ok: false, error: 'the shared connections are closed' });
+// The failure of a route with passwordEnv without the helper of the run or a lookup of its value: no ssh starts then.
+export const notLookedUp = (name) => `${name} was not looked up for this connection`;
 
 // The shared connections of one start (or one doctor run of a project): at most one per first server.
 //   socketFor(host): the socket path, checked for its length (throws), before anything opens.
-//   open(host, { identityFile, options }): opens the connection once (openMaster), with the identityFile and options
-//     of that first call; every later call gives the same result, { ok } or { ok: false, error }, whatever it gives.
-//     The inventory gives every target behind one host the same identityFile and options, so the first call has them.
+//   open(host, { identityFile, options, passwordEnv }, label): opens the connection once (openMaster), with the
+//     identityFile, options and passwordEnv of that first call; every later call gives the same result, { ok } or
+//     { ok: false, error }, whatever it gives. The inventory gives every target behind one host the same identityFile,
+//     options and passwordEnv, so the first call has them. With passwordEnv the login goes through the helper of the
+//     run with the value of passwords (savedLogin); label is what its questions and lines name (firstServerLabel of
+//     src/start.js), by default the port forward of a route of one, else "a tunnel".
 //     After closeAll it opens nothing, for any host, and gives { ok: false, error: 'the shared connections are closed' }.
 //     While an openAgain of the host runs, and after it, it gives the result of that openAgain.
-//   openAgain(host, setting, signal): the open of a reconnect, asked by the owner, never by the health check. After
+//   openAgain(host, setting, signal, again): the open of a reconnect, asked by the owner, never by the health check. After
 //     closeAll, the closed result, as open. While an open or an openAgain of the host runs, that one's promise: two
 //     calls at once share one open. Else, as a new open kept as opening: a connection that opened and still answers
 //     (checkMaster) is kept, ok again, and { ok: true } is given with nothing closed or opened; else the connection
 //     that opened is closed by its pid (closeMaster, bounded, never throws), ok, opened and pid are cleared, and one is
 //     opened with setting, as open does, unless closeAll was called or signal, the stop signal of the reconnect's
 //     open, fired by then: the closed result. signal also goes to openMaster, so a stop ends its ssh at once, and batch,
-//     so it cannot ask a question. A failure is kept, so connect throws until a later openAgain works.
+//     so it cannot ask a question. With passwordEnv, again is { lookup, say, name } of the reconnect: the value is
+//     looked up (lookup(secret, name)) only when a new connection is opened, then one login with it that cannot ask any
+//     other question (savedLogin); without again that is the failure notLookedUp. A failure is kept, so connect throws
+//     until a later openAgain works.
 //   connector({ host, jumps, expect, forward }, to): checks the arguments now (throws streamArgs' errors, then, for the
 //     route of a target that uses a portforward entry, an error when to is not expect in any letter case: its address is
 //     not the one of portforward FORWARD; the address is never in the message) and gives connect(), which
@@ -464,7 +478,12 @@ const CLOSED = Object.freeze({ ok: false, error: 'the shared connections are clo
 //   closeAll(): marks every connection closed and not open at once, so that no connect works on any of them from
 //     then on, then closes every connection that was opened or tried (closeMaster, with the pid that its open kept),
 //     one at a time, after its open has ended.
-export function sharedMasters(env = process.env) {
+// passwords, for the routes with passwordEnv (start, doctor, ksproxy portforward): { askpass, lookup, remember, say,
+// stopped }. askpass() gives the helper of the run, or null; lookup(name, label) the value, as a target's; remember(names)
+// keeps a typed value once its connection opened (start only); say(line) says the way out (wayOutOf) of a value that the
+// server may have refused, or that it was not needed; stopped() is asked once the value is there, so that nothing opens
+// after a stop. Without it such a route opens nothing (notLookedUp).
+export function sharedMasters(env = process.env, passwords = undefined) {
   const masters = new Map();
   const owners = new Map();
   let shut = false;
@@ -499,12 +518,50 @@ export function sharedMasters(env = process.env) {
     }
   };
 
-  // The pid stays in the entry: open gives { ok } or { ok: false, error } as before. again, only for openAgain, is
-  // the signal and batch for openMaster: a stop ends its ssh at once, and it cannot ask a question.
-  const opened = async (master, { identityFile, options }, again = {}) => {
-    const { pid = null, ...result } = await openMaster({
-      socket: master.socket, host: master.host, identityFile, options, ...again,
+  // The login of a route with passwordEnv: the value looked up with access (passwords at the begin, the again of a
+  // reconnect), the memory of the run first, and nothing once stopped; then one login of the helper (lookedUpLogin). The
+  // way out of a value that the server may have refused, or the note that it was not needed, goes to access.say; at the
+  // begin a value that logged in is remembered. Gives what openMaster gives, with the fields of that login. At a
+  // reconnect (reconnect, with again its signal and batch), or at a begin that could not ask, a route with an identityFile whose value is not found opens as
+  // one without the field, the key alone and batch, so it cannot send a password; its failure says why (keyAloneText).
+  const savedLogin = async (master, { identityFile, options, passwordEnv }, again, access, label, reconnect) => {
+    const askpass = passwords?.askpass() ?? null;
+    if (!access || askpass === null) return { ok: false, error: notLookedUp(passwordEnv) };
+    const open = (login) => openMaster({
+      socket: master.socket, host: master.host, identityFile, options, signal: again.signal, askpass: login,
     }, env);
+    const keyAlone = async (missing) => {
+      const r = await openMaster({
+        socket: master.socket, host: master.host, identityFile, options, ...again, batch: true,
+      }, env);
+      return r.ok ? r : { ...r, error: keyAloneText(r.error, missing) };
+    };
+    const r = await lookedUpLogin({
+      askpass,
+      way: {
+        name: label, host: master.host, options, passwordEnv,
+      },
+      lookup: (name) => access.lookup(name, label),
+      reconnect,
+      signal: again.signal,
+      stopped: () => shut || (!reconnect && passwords.stopped()),
+      ...(identityFile !== undefined ? { withoutValue: keyAlone } : {}),
+    }, open);
+    if (r.gaveSecret !== undefined) access.say(wayOutOf(r.gaveSecret, r.from), label);
+    else if (r.unusedSecrets !== undefined) access.say(`${label}: ${notNeeded(passwordEnv)}`, label);
+    else if (r.ok && !reconnect) await passwords.remember([passwordEnv]);
+    return r;
+  };
+
+  // The pid stays in the entry: open gives { ok } or { ok: false, error } as before. again, only for openAgain, is
+  // the signal and batch for openMaster: a stop ends its ssh at once, and it cannot ask a question. A route with
+  // passwordEnv logs in with savedLogin instead, with access and label; the password of openMaster is not kept in the
+  // result.
+  const opened = async (master, setting, again = {}, access = passwords, label = 'a tunnel', reconnect = false) => {
+    const { identityFile, options } = setting;
+    const { pid = null, password, ...result } = setting.passwordEnv === undefined ? await openMaster({
+      socket: master.socket, host: master.host, identityFile, options, ...again,
+    }, env) : await savedLogin(master, setting, again, access, label, reconnect);
     master.ok = result.ok;
     master.opened = result.ok;
     master.pid = pid;
@@ -514,7 +571,7 @@ export function sharedMasters(env = process.env) {
 
   // The open of a reconnect: a connection that opened and answers is kept, and is open again; else the one that opened
   // is closed by its pid, and a new one is opened with setting, unless closeAll was called or signal fired meanwhile.
-  const reopened = async (master, setting, signal) => {
+  const reopened = async (master, setting, signal, again) => {
     if (master.opened) {
       const answers = await checkMaster({ socket: master.socket, host: master.host }, env);
       if (shut) return CLOSED;
@@ -528,7 +585,7 @@ export function sharedMasters(env = process.env) {
       await closeMaster({ socket: master.socket, host: master.host, pid }, env);
     }
     if (shut || signal?.aborted) return CLOSED;
-    return opened(master, setting, { signal, batch: true });
+    return opened(master, setting, { signal, batch: true }, again ?? null, again?.name, true);
   };
 
   // Runs work as the open of master, kept as opening while it runs and after.
@@ -544,17 +601,18 @@ export function sharedMasters(env = process.env) {
     socketFor(host) {
       return entry(host).socket;
     },
-    open(host, setting = {}) {
+    open(host, setting = {}, label = undefined) {
       const { master, result } = reach(host);
       if (master === undefined) return Promise.resolve(result);
-      if (master.opening === null) begin(master, () => opened(master, setting));
+      const named = label ?? (setting.forward === undefined ? undefined : `portforward ${setting.forward}`);
+      if (master.opening === null) begin(master, () => opened(master, setting, {}, passwords, named));
       return master.opening;
     },
-    openAgain(host, setting = {}, signal) {
+    openAgain(host, setting = {}, signal = undefined, again = undefined) {
       const { master, result } = reach(host);
       if (master === undefined) return Promise.resolve(result);
       if (master.busy) return master.opening;
-      return begin(master, () => reopened(master, setting, signal));
+      return begin(master, () => reopened(master, setting, signal, again));
     },
     connector({
       host, jumps, expect, forward,

@@ -8,8 +8,8 @@ import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
 import {
-  FORWARD_KINDS, FORWARD_KEY, SECTION_KEY, checkForwardAddress, checkSection, checkSharedRoute, heldByTargets, keepForwards,
-  newClusterFiles, settleForwards, takeForward, validateForwarded,
+  FORWARD_KINDS, FORWARD_KEY, SECTION_KEY, checkForwardAddress, checkSection, checkSharedRoute, forwardCluster, heldByTargets,
+  keepForwards, newClusterFiles, newClusters, settleForwards, takeForward, validateForwarded,
 } from './portforward.js';
 import { repeatedKeyProblem } from './raw-inventory.js';
 import { readLimitedFile } from './trust.js';
@@ -75,14 +75,29 @@ function checkExtraCaFiles(raw) {
 }
 
 // Every variable that holds a credential: the key of each reviewer that names one, then the variables that a kind
-// with secrets names for each of its inventory entries, selected or not.
-export function credentialVariables(inventory) {
+// with secrets names for each of its inventory entries, selected or not, then the saved password (passwordEnv) of each
+// connection of the file that no target opens itself: each route of a service tunnel or a port forward, then the tunnel
+// of each new cluster of the port forwards. validateInventory gives those connections (connections), as the routes are
+// not kept yet when it calls this; every other caller leaves it out, and the routes of the inventory are read, so that
+// it throws for an inventory that validateInventory did not give, as tunnelRoute does: a name that is missed quietly
+// would leave its variable in the environment of kubectl proxy and of every other program.
+export function credentialVariables(inventory, connections = undefined) {
+  const ways = connections ?? connectionsOf(inventory);
   const names = Object.values(inventory.reviewers).map((r) => r.keyEnv).filter((name) => name !== null);
   for (const kind of KINDS) {
     if (kind.secrets === undefined) continue;
     for (const t of inventory[kind.key]) names.push(...kind.secrets(t).env);
   }
+  for (const way of ways) if (way.passwordEnv !== undefined) names.push(way.passwordEnv);
   return names;
+}
+
+// The connections of an inventory that validateInventory gave which may name a saved password: its routes, then the
+// tunnel of each new cluster of the port forwards. Any other object throws.
+function connectionsOf(inventory) {
+  const routes = ROUTES.get(inventory);
+  if (routes === undefined) throw new Error('credentialVariables: not an inventory that validateInventory gave');
+  return [...routes.values(), ...newClusters(inventory).map((name) => forwardCluster(inventory, name).tunnel).filter((tunnel) => tunnel !== null)];
 }
 
 // The key secrets: for a variable name, the command that gives its value: { NAME: { command: [program, ...words] } },
@@ -157,9 +172,9 @@ function takeTunnel(kind, entry, where) {
 
 // The refusal of the same-server rule (checkSharedRoute of src/portforward.js) for the tunnel of a target: the targets
 // and port forwards behind one first server share one connection.
-const TUNNEL_SHARED = (host) => (where) => `${where}: tunnel: every target behind ${host} must give the same identityFile and options, or none (they share one connection)`;
+const TUNNEL_SHARED = (host) => (where) => `${where}: tunnel: every target behind ${host} must give the same identityFile, options and passwordEnv, or none (they share one connection)`;
 
-// The frozen route that tunnelRoute gives: host and jumps, and identityFile and options only when they are given. For
+// The frozen route that tunnelRoute gives: host and jumps, and identityFile, options and passwordEnv only when they are given. For
 // a target that uses a portforward entry, forward, the name of the entry, and expect, its "to", which the connector
 // compares with the address of the target; through a cluster also its place: kubernetes, namespace, service, pod and
 // port.
@@ -170,6 +185,7 @@ function frozenRoute(route, forward = null) {
     jumps: Object.freeze([...route.jumps]),
     ...(route.identityFile === undefined ? {} : { identityFile: route.identityFile }),
     ...(route.options === undefined ? {} : { options: Object.freeze([...route.options]) }),
+    ...(route.passwordEnv === undefined ? {} : { passwordEnv: route.passwordEnv }),
     ...(forward === null ? {} : { forward: forward.name, expect: forward.to }),
     ...cluster,
   });
@@ -280,7 +296,8 @@ export function validateInventory(raw) {
       return target;
     });
   }
-  const secrets = checkSecrets(raw.secrets, credentialVariables({ ...validated, reviewers: ctx.reviewers }));
+  const connections = [...routes.values(), ...[...section.clusters.values()].map((c) => c.tunnel).filter((tunnel) => tunnel !== null)];
+  const secrets = checkSecrets(raw.secrets, credentialVariables({ ...validated, reviewers: ctx.reviewers }, connections));
   const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles, secrets };
   ROUTES.set(inventory, routes);
   keepForwards(inventory, section, uses);

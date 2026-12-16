@@ -26,14 +26,17 @@ import { OPENING_MS, noticeOf } from './opening-line.js';
 import { clip } from './text.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
-  reviewSocketPath, rootStateDir, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
+  reviewSocketPath, rootStateDir, sshBin, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
 } from './paths.js';
 import { startCallServer } from './broker.js';
+import { run as runProgram } from './exec.js';
 import { startControlServer } from './control.js';
 import {
   KINDS, cliName, countOf, flaggedKinds, kindByKey,
 } from './kinds/index.js';
 import { openBrowser } from './kinds/mcp/browser-login.js';
+import { askpassServer, terminalQuestion } from './kinds/ssh/askpass.js';
+import { wayOutOf } from './kinds/ssh/password-login.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import {
   everyCredential, everySecretFile, otherInventories, portProblem, portTaken, usedPorts,
@@ -246,18 +249,21 @@ export function fileSize(file) {
   }
 }
 
-// What a reconnect may use for a secret: for the env names of secrets of the target of each slot given, the value that
-// held gives, when it is not empty, by name. A kind without secrets gives nothing, and a held name that no slot names is
-// not kept.
-export function keptValues(slots, held) {
+// What a reconnect may use for a secret: for the env names of secrets of the target of each slot given, and the saved
+// password (passwordEnv) of each connection given, the value that held gives, when it is not empty, by name. The
+// connections are by default the route of each slot that has one; start gives those of its port forwards and the
+// tunnels of its own clusters too. A kind without secrets gives nothing, and a held name that nothing names is not kept.
+export function keptValues(slots, held, connections = slots.map((slot) => slot.route).filter((route) => route !== undefined)) {
   const kept = new Map();
+  const keep = (name) => {
+    const value = held.get(name);
+    if (value) kept.set(name, value);
+  };
   for (const { kind, target } of slots) {
     if (kind.secrets === undefined) continue;
-    for (const name of kind.secrets(target).env) {
-      const value = held.get(name);
-      if (value) kept.set(name, value);
-    }
+    for (const name of kind.secrets(target).env) keep(name);
   }
+  for (const way of connections) if (way.passwordEnv !== undefined) keep(way.passwordEnv);
   return kept;
 }
 
@@ -289,17 +295,34 @@ export function withoutVariables(env, names) {
 // a name gives { value }, a text that is not empty, or { error }; the first error is given, and no name after it is
 // looked up. short names, for each value shorter than SHORT_SECRET characters, where it came from: the variable or the
 // file. A variable the kind names in users holds only a user name and is never named. shortForms names the other
-// sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources).
-export async function readSecrets(kind, target, lookup) {
-  if (kind.secrets === undefined) return { secrets: {}, short: [], shortForms: [] };
-  const { env: names, files, users = [] } = kind.secrets(target);
+// sources of a form from hiddenForms shorter than SHORT_SECRET characters (see shortFormSources). from gives, for each
+// variable, where its value came from (env, command, store or typed) when the lookup says it, for the way out of a
+// secret that a server refused. At a reconnect (reconnect true), or when the lookup could not ask for it (unasked), a name that the kind gives
+// in optionalAtReconnect may have no value: its error is kept in missing, by name, and the next name is looked up, so that
+// the key alone is tried; else missing is empty.
+export async function readSecrets(kind, target, lookup, { reconnect = false } = {}) {
+  if (kind.secrets === undefined) {
+    return {
+      secrets: {}, short: [], shortForms: [], from: {}, missing: {},
+    };
+  }
+  const {
+    env: names, files, users = [], optionalAtReconnect = [],
+  } = kind.secrets(target);
   const secrets = {};
+  const from = {};
+  const missing = {};
   const short = [];
   for (const name of names) {
     const got = await lookup(name);
+    if (got.error !== undefined && (reconnect || got.unasked === true) && optionalAtReconnect.includes(name)) {
+      missing[name] = got.error;
+      continue;
+    }
     if (got.error !== undefined) return { error: got.error };
     const { value } = got;
     secrets[name] = value;
+    from[name] = got.from;
     if (isShort(value) && !users.includes(name)) short.push(name);
   }
   for (const file of files) {
@@ -314,7 +337,89 @@ export async function readSecrets(kind, target, lookup) {
     secrets[file] = text;
     if (isShort(text)) short.push(file);
   }
-  return { secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...short]) };
+  return {
+    secrets, short, shortForms: shortFormSources(kind, target, secrets, [...users, ...short]), from, missing,
+  };
+}
+
+// The line of the way out of a secret that a server refused: src/kinds/ssh/password-login.js, where the tunnels use it.
+export { wayOutOf };
+
+const OLD_SSH = 'passwordEnv needs OpenSSH 8.4 or later on this machine';
+const SSH_VERSION_RE = /OpenSSH_(\d+)\.(\d+)/;
+
+// Whether the ssh of this machine is older than OpenSSH 8.4, which ignores SSH_ASKPASS_REQUIRE: one ssh -V. A version
+// that cannot be read, a program that does not run or another ssh, counts as new enough.
+export async function sshTooOld(env) {
+  const got = await runProgram(sshBin(env), ['-V'], { timeoutMs: 5000, env });
+  const match = SSH_VERSION_RE.exec(`${got.stderr}${got.stdout}`);
+  if (match === null) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major < 8 || (major === 8 && minor < 4);
+}
+
+// What start and doctor know about the ssh logins of a project that use a saved password: the server that was
+// asked for by the logins that failed after they got their value, and for the ones that worked, so that one value is
+// never sent twice to the same server in one run. A login is of a way (src/kinds/ssh/password-login.js): an ssh
+// target, the route of a service tunnel or a port forward, or the tunnel of a cluster, all of them alike. A server is the name of the secret, the host, and the User and Port
+// of options; the text names the target of the first login that failed, never the host. tooOld: the ssh of this machine is older than OpenSSH 8.4.
+// A reconnect looks the value up again and may try again: for it only tooOld is a problem.
+export function loginMemory({ tooOld = false } = {}) {
+  const failed = new Set();
+  const worked = new Set();
+  const option = (t, key) => (t.options ?? []).find((item) => item.toLowerCase().startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
+  const serverOf = (t) => [t.passwordEnv, t.host, option(t, 'user'), option(t, 'port')].join('\n');
+  const failedBy = new Map();
+  return {
+    // The reason a target with passwordEnv is not tried, or null; at a reconnect only an ssh that is too old.
+    problem(t, { reconnect = false } = {}) {
+      if (t.passwordEnv === undefined) return null;
+      if (tooOld) return OLD_SSH;
+      return !reconnect && failed.has(serverOf(t)) ? `not tried: an earlier login of ${failedBy.get(serverOf(t))} failed after it got ${t.passwordEnv}` : null;
+    },
+    // A login of t that got its value and logged in: the value is right for that server.
+    worked(t) {
+      worked.add(serverOf(t));
+    },
+    // A login of t that got its value and failed: the server is not tried again with it, unless it worked before.
+    failed(t) {
+      if (worked.has(serverOf(t))) return;
+      failed.add(serverOf(t));
+      if (!failedBy.has(serverOf(t))) failedBy.set(serverOf(t), t.name);
+    },
+  };
+}
+
+// Whether a login of a run would use a saved password: a chosen ssh target or the tunnel of a chosen kubernetes target
+// with passwordEnv, a route of routes with it, or the tunnel of one of clusters, the clusters that the routes go through.
+export function passwordWanted(selection, routes = new Map(), clusters = []) {
+  return selection.ssh.some((t) => t.passwordEnv !== undefined)
+    || (selection.kubernetes ?? []).some((k) => k.tunnel?.passwordEnv !== undefined)
+    || [...routes.values()].some((route) => route.passwordEnv !== undefined)
+    || clusters.some((cluster) => cluster?.tunnel?.passwordEnv !== undefined);
+}
+
+// The clusters that routes go through, each once, as forwardCluster of inventory gives them: for passwordWanted.
+export function clustersOf(inventory, routes) {
+  return [...new Set([...routes.values()].map((route) => route.kubernetes).filter((name) => name !== undefined))]
+    .map((name) => forwardCluster(inventory, name));
+}
+
+// The helper of the saved ssh passwords of one project, or null when no login of the run would use one
+// (passwordWanted of selection, routes and clusters): its server (one socket in the socket folder, the program file in
+// sessionDir), the terminal question for the other questions of ssh, and the memory of the logins. Gives { askpass,
+// close }, askpass being what the open of a kind gets as ctx.askpass: { login, other, memory }. The ssh version is
+// looked up once, when a login would use the field.
+export async function openAskpass({
+  env, sessionDir, terminal, selection, routes, clusters,
+}) {
+  if (!passwordWanted(selection, routes, clusters)) return null;
+  const tooOld = await sshTooOld(env);
+  const server = await askpassServer({ env, sessionDir });
+  return {
+    askpass: { login: server.login, other: terminalQuestion(terminal), memory: loginMemory({ tooOld }) },
+    close: server.close,
+  };
 }
 
 const STAND_IN = '\u0001'.repeat(SHORT_SECRET);
@@ -421,18 +526,31 @@ export function checkRouteSockets(routes, masters) {
   for (const route of routes.values()) masters.socketFor(route.host);
 }
 
+// What the lines and the questions of the login of a first server name: the first route to it, by its key KIND:NAME,
+// as the tunnel of that target, or the port forward. Never the host.
+export function firstServerLabel(key) {
+  const name = key.slice(key.indexOf(':') + 1);
+  return key.startsWith(`${FORWARD_KEY}:`) ? `portforward ${name}` : `the tunnel of ${name}`;
+}
+
 // The first-server phase: each distinct first server of routes, one at a time in their order, opened once through
-// masters with the identityFile and options of its first route (the inventory gives every route to one host the same
-// ones); stopped() is asked before each. A failure is kept by masters and skips the targets behind it later, until a
-// reconnect of one of them opens that connection again. A route through a cluster is left out: its way opens with the
-// first target or port that uses it, so that a slow one, or the ssh tunnel of a cluster that opens it itself, gets the
-// OPENING line of that target or port first (openMayAsk).
+// masters with the identityFile, options and passwordEnv of its first route (the inventory gives every route to one
+// host the same ones), and the label of that route (firstServerLabel) for the login with a saved password; stopped() is
+// asked before each. A failure is kept by masters and skips the targets behind it later, until a reconnect of one of
+// them opens that connection again. A route through a cluster is left out: its way opens with the first target or port
+// that uses it, so that a slow one, or the ssh tunnel of a cluster that opens it itself, gets the OPENING line of that
+// target or port first (openMayAsk). For a route with passwordEnv, masters looks the value up before it opens the
+// server and asks stopped() once more after that, and a value that is missing is the failure of that server, so each
+// target behind it is skipped with the reason (savedLogin of src/kinds/engines/tunnel.js, with the passwords that
+// start, doctor and ksproxy portforward give it).
 export async function openFirstServers(routes, masters, stopped) {
   const first = new Map();
-  for (const route of routes.values()) if (routeAsks(route) && !first.has(route.host)) first.set(route.host, route);
-  for (const [host, route] of first) {
+  for (const [key, route] of routes) {
+    if (routeAsks(route) && !first.has(route.host)) first.set(route.host, { route, label: firstServerLabel(key) });
+  }
+  for (const [host, { route, label }] of first) {
     if (stopped()) return;
-    await masters.open(host, route);
+    await masters.open(host, route, label);
   }
 }
 
@@ -717,10 +835,12 @@ export function upFields(kind, t, opened, entries) {
 // context and the target's secrets, and the secrets themselves; it gives the result of open, or { late } when it
 // closed a target that opened during a stop. An opened target goes to onOpened with its secrets, then UP or the WARN
 // of open, the notes and the short secrets follow; a failed open is SKIPPED with its error. The way out of a failed
-// trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets, warn,
-// short }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the short
-// secrets in the order written (names of variables or files, never a value), { skipped } with the text of the SKIPPED
-// line, or { late }. countEntries(opened) gives the opened entries of the kind in the session for the count of the UP
+// trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line, and so does the way out of a
+// secret that a failed open says it gave to the server (gaveSecret). Gives { opened, secrets, warn, short,
+// unusedSecrets }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the
+// short secrets in the order written (names of variables or files, never a value; none for a kind that is not brokered),
+// unusedSecrets the names that the open says it never used (start does not remember those), { skipped } with the text
+// of the SKIPPED line, or { late }. countEntries(opened) gives the opened entries of the kind in the session for the count of the UP
 // line (upFields), or undefined, the default, as for doctor.
 export async function openTarget(kind, t, {
   lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening, countEntries = () => undefined,
@@ -746,12 +866,18 @@ export async function openTarget(kind, t, {
     // A route through a cluster on which an agent may move the service: moved, the text of movedWarning.
     if (typeof route.moved === 'string') line('target_warn', route.moved);
   }
-  const blocked = portProblem(kind, t, ports);
+  // Before any secret is looked up, so that no value is asked for a target that is not tried: a port another file names, or
+  // a login with a saved password that cannot be tried (loginMemory, of the way that passwordWay of the kind gives: an
+  // ssh target, the tunnel of a cluster). At a reconnect only an ssh that is too old counts: the value is looked up
+  // again and may be tried again.
+  const reconnect = context.reconnect === true;
+  const way = kind.passwordWay?.(t) ?? null;
+  const blocked = portProblem(kind, t, ports) ?? (way === null ? null : context.askpass?.memory.problem(way, { reconnect }) ?? null);
   if (blocked !== null) {
     line('target_skipped', blocked);
     return { skipped: blocked };
   }
-  const secrets = await readSecrets(kind, t, lookup);
+  const secrets = await readSecrets(kind, t, lookup, { reconnect });
   // A stop asked by the time the secrets were looked up: the target is not opened, and what the lookup gave, which may
   // be the answer the stop gave it, is not shown as a reason.
   if (context.signal.aborted) return { late: true };
@@ -776,7 +902,7 @@ export async function openTarget(kind, t, {
     if (made.late) return { late: true };
     // At a reconnect, a tunnel step that failed once the stop signal fired ended at the stop, whatever its text (such
     // as a shared connection that another open started and the stop ended): late, so that nothing of it is said.
-    if (made.skipped !== undefined && context.reconnect === true && context.signal.aborted) return { late: true };
+    if (made.skipped !== undefined && reconnect && context.signal.aborted) return { late: true };
     if (made.skipped !== undefined) {
       // The way out of a failed trial, said as the open of the kind says one: a line of its own before SKIPPED.
       if (made.wayOut !== undefined) context.say(made.wayOut);
@@ -788,7 +914,9 @@ export async function openTarget(kind, t, {
   const control = tunnel === undefined ? undefined : tunnelControl({ tunnel });
   const shut = () => (control === undefined ? undefined : control.close());
   // The result of open is always awaited; the listener of a tunnel accepts connections while it runs.
-  const ctx = tunnel === undefined ? { ...context, secrets: secrets.secrets } : { ...context, secrets: secrets.secrets, tunnel };
+  // A secret that a reconnect, or a start that cannot ask, goes without reaches open as missingSecrets, with the error of its lookup.
+  const own = Object.keys(secrets.missing).length === 0 ? { secrets: secrets.secrets } : { secrets: secrets.secrets, missingSecrets: secrets.missing };
+  const ctx = tunnel === undefined ? { ...context, ...own } : { ...context, ...own, tunnel };
   const release = control === undefined ? () => {} : control.hold();
   let r;
   try {
@@ -807,6 +935,9 @@ export async function openTarget(kind, t, {
   }
   if (!r.ok) {
     await shut();
+    // A secret that the open gave to the server (gaveSecret, the name): the way out to replace it, said as one line of
+    // its own before SKIPPED.
+    if (typeof r.gaveSecret === 'string') context.say(wayOutOf(r.gaveSecret, secrets.from[r.gaveSecret]));
     line('target_skipped', r.error);
     return { skipped: r.error };
   }
@@ -821,13 +952,14 @@ export async function openTarget(kind, t, {
     line('target_warn', r.warn);
   }
   for (const note of r.notes ?? []) line('target_warn', note);
-  const short = [
+  // Only a brokered kind hides its secrets in output: for any other kind a short secret is no warning.
+  const short = kind.brokered === true ? [
     ...secrets.short.map((source) => `${source} ${SHORT_SECRET_WHY}`),
     ...secrets.shortForms.map((source) => `${source} ${SHORT_FORM_WHY}`),
-  ];
+  ] : [];
   for (const text of short) line('target_warn', text);
   return {
-    opened, secrets: secrets.secrets, warn: r.warn ?? null, short,
+    opened, secrets: secrets.secrets, warn: r.warn ?? null, short, unusedSecrets: r.unusedSecrets ?? [],
   };
 }
 
@@ -1023,6 +1155,10 @@ export async function start(options, startEnv = process.env, host = {}) {
   // The shared connections of the service tunnels of this start, once the selection is known. Only openFirstServers
   // and a reconnect (masters.openAgain) open one; the stop closes them all (closeAll), after the wait for reconnects.
   let masters = null;
+  // The helper of the saved ssh passwords of this run (openAskpass), or null; closed by cleanup.
+  let askpassRun = null;
+  // The promise of askpassRun while it is made, so that cleanup closes a helper that arrives late.
+  let askpassStart = null;
   // The ports of the owner of this start (ownerPorts of src/owner-ports.js), once masters is made.
   let owners = null;
   // The ports of the port forwards of this start, once the selection is known.
@@ -1139,6 +1275,10 @@ export async function start(options, startEnv = process.env, host = {}) {
       await Promise.all(slots.filter((slot) => slot.state === 'open' && (slot.kind.close !== undefined || slot.opened.tunnel !== undefined))
         .map((slot) => closeOne(slot.kind, slot.opened)));
       if (masters !== null) await masters.closeAll();
+      if (askpassStart !== null) {
+        const made = await askpassStart.catch(() => null);
+        if (made !== null) await made.close();
+      }
       if (!owns) return;
       try {
         clearSession(sessionDirOf(env));
@@ -1509,11 +1649,22 @@ export async function start(options, startEnv = process.env, host = {}) {
     // through the same file.
     const ownClusters = [...new Set([...routes.values()].map((route) => route.kubernetes).filter((name) => name !== undefined))]
       .filter((name) => !selection.kubernetes.some((k) => k.name === name));
-    masters = routeMasters(sharedMasters(env), clusterForwards({
+    // The saved passwords of the connections that start opens without a target of their own: the first servers
+    // (openFirstServers) and the ssh tunnel of a cluster that is open for the port forwards only. Looked up and
+    // remembered as the secrets of a target; the way out of a refused one is a line of start.
+    const passwords = {
+      askpass: () => askpassRun?.askpass ?? null,
+      lookup: (name, label) => sources.lookup(name, label),
+      remember: (names) => sources.remember(names),
+      say,
+      stopped: () => stopping,
+    };
+    masters = routeMasters(sharedMasters(env, passwords), clusterForwards({
       env,
       sessionDir,
       signal: signals.signal(),
       startMs: limits.forwardStartMs,
+      passwords,
       places: (name) => placesThrough(routes, name),
       cluster: (name, again) => {
         const slot = slots.find((one) => one.kind.key === 'kubernetes' && one.target.name === name);
@@ -1604,6 +1755,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           signal,
           say: reconnecting ? reconnectSay(kind, t) : sayAbout(kind, t),
           login,
+          ...(askpassRun === null ? {} : { askpass: askpassRun.askpass }),
           onRefused: refusal.onRefused,
           // Only at a reconnect: a kind may then do what the begin of start does not, such as end its ssh at a stop.
           ...(reconnecting ? { reconnect: true } : {}),
@@ -1640,6 +1792,11 @@ export async function start(options, startEnv = process.env, host = {}) {
 
     try {
       // The header of the table, before the first target opens: once for every project of startMany.
+      // The helper of the saved ssh passwords, only when a login of the run would use one (passwordWanted).
+      askpassStart = (host.openAskpass ?? openAskpass)({
+        env, sessionDir, terminal, selection, routes, clusters: clustersOf(inventory, routes),
+      });
+      askpassRun = await askpassStart;
       const header = table?.header(logOptionsFor(proc.stderr, env)) ?? null;
       if (header !== null) write('stderr', `${header}\n`, true);
       for (const slot of slots) {
@@ -1672,7 +1829,9 @@ export async function start(options, startEnv = process.env, host = {}) {
         slot.state = 'open';
         slot.server = serverAddressOf(kind, t, () => addressOf(kind, t, slot.secrets));
         // A typed value is remembered only now that its target opened, with UP or a WARN.
-        if (kind.secrets !== undefined) await sources.remember(kind.secrets(t).env);
+        if (kind.secrets !== undefined) {
+          await sources.remember(kind.secrets(t).env.filter((name) => !result.unusedSecrets.includes(name)));
+        }
       }
 
       // The ports of the owner, below the targets; then the warning of each open target that uses the entry of one.
@@ -1732,7 +1891,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       // Only the secrets of the opened targets and the keys of their reviewers are kept, and in kept, for a reconnect, the
       // value that a variable gave for a secret of each selected target, also a skipped one: nothing that a command, the
       // store or a question gave.
-      kept = keptValues(slots, held);
+      kept = keptValues(slots, held, [...routes.values(), ...clustersOf(inventory, routes).map((cluster) => cluster.tunnel ?? {})]);
       held.clear();
       sources.clear();
       if (stopping) {
@@ -1936,14 +2095,29 @@ export async function start(options, startEnv = process.env, host = {}) {
       };
       // The open of a reconnect with its credentials of credentialsOf, all of it inside ctrlCCancels with the stop signal of
       // the open: a Ctrl-C at the passphrase of the store, or at any question of the open, cancels only that question, and
-      // a stop ends it at once. The sources are cleared once the open ended, whichever way.
+      // a stop ends it at once. The sources are cleared once the open ended, whichever way. A target with a route first
+      // has the shared connection to its first server, or the proxy of its cluster, opened again when it does not answer
+      // (masters.openAgain, with the stop signal of this open, so that nothing is opened once a stop was asked, and the
+      // lookup of these credentials, used only when a new connection is opened, with the say of the open for the way
+      // out of a refused value); one that answers is kept, and the other targets behind it are not touched. Its result is
+      // not read here: the open of the tunnel in openTarget gets the same result from masters.open, and a failure is
+      // SKIPPED with its error after the OPENING line, as at start. A stop asked while it ran gives late, before any line
+      // of the open. A kind with ports then reads the ports of the other inventory files and live sessions again, just
+      // before the open: another project may have taken one since start began, and openTarget then skips the target
+      // with the text of portProblem.
       const openFresh = async (slot, options, send) => {
         const { kind, target: t } = slot;
         const { signal } = options.context;
         const fresh = credentialsOf(t, signal, send);
         const own = { ...options, lookup: fresh.lookup, context: { ...options.context, login: fresh.login } };
+        const again = { lookup: fresh.lookup, say: options.context.say, name: firstServerLabel(slot.key) };
         try {
-          return await terminal.ctrlCCancels(() => openTarget(kind, t, own), { stop: signal, beforeBlock: fresh.tell });
+          return await terminal.ctrlCCancels(async () => {
+            if (slot.route !== undefined) await masters.openAgain(slot.route.host, slot.route, signal, again);
+            if (stopping) return { late: true };
+            if (kind.ports !== undefined) own.ports = usedPorts(env, otherInventories(env));
+            return openTarget(kind, t, own);
+          }, { stop: signal, beforeBlock: fresh.tell });
         } finally {
           fresh.clear();
         }
@@ -2100,28 +2274,14 @@ export async function start(options, startEnv = process.env, host = {}) {
         return slot.warnings.length === 0 ? 'UP' : `WARN ${slot.warnings.at(-1)}`;
       };
       // The open of the target again, as a reconnect, through openFresh, with send for the wait of the passphrase:
-      // gives the result text. A target with a route first has the shared connection to its first server opened again
-      // when it does not answer (masters.openAgain, with the stop signal of this open, so that nothing is opened once a
-      // stop was asked); one that answers is kept, and the other targets behind it are not touched. Its result is not
-      // read here: the open of the tunnel in openTarget gets the same result from masters.open, and a failure is
-      // SKIPPED with its error after the OPENING line, as at start. A stop asked while it ran makes the slot skipped,
-      // stopped, before any line of the open. The ports step does not wait. A kind with ports reads the ports of the
-      // other inventory files and live sessions again, just before the open: another project may have taken one since
-      // start began, and openTarget then skips the target with the text of portProblem. A failed open, or one that
-      // ended at a stop (late, which has no reason of its own and whose entry, if any, is closed already: stopped),
-      // makes the slot skipped; an entry whose credential was refused during the open is closed again.
+      // gives the result text. The ports step does not wait. A failed open, or one that ended at a stop (late, which has
+      // no reason of its own and whose entry, if any, is closed already, also a stop while the shared connection was
+      // opened again: stopped), makes the slot skipped; an entry whose credential was refused during the open is closed
+      // again.
       const openAgain = async (slot, hold, send) => {
         const { kind, target: t } = slot;
         const options = openOptions(slot, null, true);
         hold.signal = options.context.signal;
-        if (slot.route !== undefined) await masters.openAgain(slot.route.host, slot.route, hold.signal);
-        if (stopping) {
-          // A stop came while the shared connection was opened: as before the open, nothing is opened or said.
-          signals.drop(hold.signal);
-          leave(slot);
-          return `SKIPPED ${STOPPED_WHY}`;
-        }
-        if (kind.ports !== undefined) options.ports = usedPorts(env, otherInventories(env));
         const result = await openFresh(slot, options, send);
         if (result.opened === undefined) {
           signals.drop(hold.signal);
@@ -2184,11 +2344,18 @@ export async function start(options, startEnv = process.env, host = {}) {
           if (stopping) return;
         }
         if (owners.has(name)) {
+          // The route of a port with passwordEnv looks its value up as a target does at a reconnect, with credentials of
+          // its own, inside ctrlCCancels; the way out of a refused value goes to the command first.
           const signal = signals.signal();
+          const fresh = credentialsOf({ name }, signal, send);
+          const again = {
+            lookup: fresh.lookup, say: (text) => send({ error: text }), name: firstServerLabel(`${FORWARD_KEY}:${name}`),
+          };
           let answer;
           try {
-            answer = await owners.reconnect(name, signal);
+            answer = await terminal.ctrlCCancels(() => owners.reconnect(name, signal, again), { stop: signal, beforeBlock: fresh.tell });
           } finally {
+            fresh.clear();
             signals.drop(signal);
           }
           writeSessionFiles({ kinds: [] });

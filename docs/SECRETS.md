@@ -10,6 +10,7 @@ A target needs a secret when its entry names a variable, such as `tokenEnv`, `pa
 - [Asked once and remembered](#asked-once-and-remembered)
 - [With several projects](#with-several-projects)
 - [In ksproxy doctor](#in-ksproxy-doctor)
+- [A saved ssh password](#a-saved-ssh-password)
 - [The store](#the-store)
 - [How the store is unlocked](#how-the-store-is-unlocked)
 - [The command ksproxy secrets](#the-command-ksproxy-secrets)
@@ -88,7 +89,9 @@ Every field below holds the name of a variable, never a value. The variable then
 
 | Kind | Fields | The variable holds |
 |---|---|---|
-| `ssh`, `kubernetes`, `local`, `sqlite`, `kafka` | none | (`kubernetes` and `kafka` name a file, not a variable) |
+| `ssh` | `passwordEnv` (optional) | the login password of the server: see [A saved ssh password](#a-saved-ssh-password) |
+| `kubernetes` | `tunnel.passwordEnv` (optional) | the login password of the server of its ssh tunnel; its kubeconfig is a file, not a variable |
+| `local`, `sqlite`, `kafka` | none | (`kafka` names a file, not a variable) |
 | `http` | `auth.bearerEnv`, or `auth.basicUserEnv` with `auth.basicPasswordEnv`, or `auth.headerEnv`, or `auth.tokenEnv` with `auth.scheme`; also each value of `secretHeaders` | a token, a user name and a password, the value of a header, or a key without its scheme word. `headers` holds plain text, not a secret |
 | `command` | `env.NAME.fromEnv` | the value of one variable of the program. A plain text in `env` is not a secret: put no key there |
 | `elasticsearch` | `userEnv` with `passwordEnv`, or `apiKeyEnv` | a user name and a password, or an API key |
@@ -182,6 +185,18 @@ A `start` of several projects, such as `ksproxy start --project shop,jira --all`
 - It never makes the store, and it never remembers anything.
 - Every value that it finds is hidden in its lines, as the value of a variable is.
 
+## A saved ssh password
+
+`passwordEnv` on an `ssh` target, in the `tunnel` of a service target or of a `kubernetes` target, and on a new server or a new cluster under `portforwards` names a variable that holds the login password of an ssh server. It takes the sources above like any other secret: the variable, a command of `secrets`, the store, one hidden question. A key is still the better way ([ssh.md](kinds/ssh.md#a-saved-password) has the rules).
+
+- **The value goes to one place.** `start` gives it to the `ssh` that logs in to that server, when that `ssh` asks for the password, once per login. It is not an argument, a variable of `ssh`, a file or a line of a log.
+- **When it is remembered.** As for every typed secret, after the target opened. A first server of a `tunnel` or of a port forward is the exception: it is shared by the targets behind it, so a typed value is remembered as soon as its login works, before the targets behind it have opened. A value that a key made unnecessary (`identityFile` and the key was enough) is not remembered.
+- **A refused value** is sent to one server once in one `start` (the same variable, `host`, `User` and `Port`), however many logins use it. The way out is a line of its own: `ksproxy secrets set NAME` for a typed or stored value; for a value from a variable or a command, change that and start again.
+- **`ksproxy doctor`** never asks for it. **`ksproxy portforward`** reads the variable, the command or the store, never asks, and remembers nothing.
+- **A key and no value, and nobody to ask.** With an `identityFile` and no source, where nothing can ask (`start` without a terminal, `doctor`, `ksproxy portforward`), the key alone is tried in batch mode, with no helper and no password (`doctor` and `ksproxy portforward` never ask, even in a terminal, so a key with a passphrase and no agent, or an unknown host key, fails there); a refused key ends `ssh exited with code 255; the key alone was tried: NAME is not set`. Where the terminal can ask, the question stays and Enter skips the target. Without an `identityFile` the target is skipped with `NAME is not set`.
+- **At a reconnect** the value is looked up again and given once; see [At a reconnect](#at-a-reconnect). With an `identityFile` and no value found, the key alone is tried.
+- **What is not saved.** A one-time code, a passphrase of a key and every other question of ssh (a host key, a jump) are asked in the terminal of `start`, hidden, and never remembered.
+
 ## The store
 
 ksproxy keeps the values it remembers in a private encrypted store. There is one store for every project.
@@ -260,7 +275,7 @@ The command may ask for the passphrase, as `start` does. A store that cannot be 
 1. The value that the variable had when `start` began. `start` keeps these values for the targets it selected, and only those. A variable cannot change while `start` runs: a new value in a variable needs a stop of `start` and a new start.
 2. The command that your inventory names for the variable. It runs again, with the same limits and texts as at `start`, but without the terminal: its input is not the terminal (it is `/dev/null`), and what it writes to its standard error is not shown. So a password manager that needs to ask you something there fails, with a text such as `NAME: the command failed (exit code N)`; stop `start` and start it again to answer it.
 3. The value remembered in the store, read again. So `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, gives a target a new value without a restart.
-4. No question. A reconnect never asks for a secret: a name that no source gives is `NAME is not set`, and the target is skipped.
+4. No question. A reconnect never asks for a secret: a name that no source gives is `NAME is not set`, and the target is skipped. The one exception to the skip is a saved ssh password next to an `identityFile`: with no value found, the reconnect tries the key alone, as `start` does where it cannot ask (see [A saved ssh password](#a-saved-ssh-password)).
 
 **A string that names another server.** The command of a `uriEnv` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (SHOP_DB_URI changed)` after the kind and the name of the target. The line names the variable, never a server.
 

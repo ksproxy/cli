@@ -4,7 +4,8 @@ import { runSecretCommand } from './secret-command.js';
 // for it (commands), the value remembered in the store (vault), and one hidden question in the terminal (only when ask
 // is true and the terminal can ask). One object per project of a start: a name is looked up once, and its result is
 // kept until clear, also when it is an error or an empty answer. A cache entry holds the promise of { value, from },
-// from being env, command, store or typed, or of { error }, and whether remember already took it. A value is never
+// from being env, command, store or typed, or of { error }, and whether remember already took it. The error of a name that
+// nothing could ask for (ask false, or a terminal that cannot ask) has unasked: true, so that a key alone may be tried. A value is never
 // put in a text: every error text is a fixed one or one of runSecretCommand and the store, which hold none.
 // Two options are for a reconnect; their defaults keep a start and doctor as they were. commandsOnTerminal false runs
 // a command without the terminal (its input /dev/null, its standard error never shown) and outside the terminal lock.
@@ -36,7 +37,7 @@ export function secretSources({
 
   // The question takes the lock by itself; after a stop was asked while it waited, it asks nothing.
   function fromQuestion(name, about) {
-    if (!ask || !terminal.canAsk) return notSet(name);
+    if (!ask || !terminal.canAsk) return signal?.aborted ? notSet(name) : { ...notSet(name), unasked: true };
     return terminal.exclusive(async () => {
       if (signal?.aborted) return notSet(name);
       const answer = await terminal.ask(`${label}${name} for ${about} (hidden, Enter to skip): `);

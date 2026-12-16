@@ -48,6 +48,7 @@ const SSH_VALUES = {
   identityFile: ['/home/me/.ssh/k', '~/.ssh/k', 'rel/k', '', 7, '/home/me/../me/.ssh/k'],
   options: [['Port=2222'], ['Port=2222', 'User=ops'], [], ['ProxyCommand=x'], 'Port=22', [7], ['Port'], ['UserKnownHostsFile=/home/me/.ssh/hosts']],
   jumps: [['ssh ops@192.0.2.10'], ['ssh   -p 2222 ops@j1', 'ssh ops@j2'], [], 'ssh j', [''], ['ssh ~/x'], [7], ['ls'], Array(9).fill('ssh a@b')],
+  passwordEnv: ['WEB1_PASSWORD', 'web1_password', 'KSPROXY_WEB1', 'PATH', 7, ''],
 };
 
 test('ssh: each connection field gives the same value and the same message in a target and in a new server', () => {
@@ -68,12 +69,28 @@ test('ssh: each connection field gives the same value and the same message in a 
   }
 });
 
+test('ssh: passwordEnv with a StrictHostKeyChecking that would give the password to any server is refused the same in both', () => {
+  for (const options of [['StrictHostKeyChecking=no'], ['stricthostkeychecking=accept-new'], ['StrictHostKeyChecking=ASK']]) {
+    const extra = { host: 'web1.example.com', options, passwordEnv: 'WEB1_PASSWORD' };
+    const target = outcome({ ssh: [{ name: 't', allow: ['uptime'], ...extra }] }, 'ssh "t"', (i) => i.ssh[0].passwordEnv);
+    const forward = outcome(
+      { portforwards: { ssh: [{ name: 't', to: 'db1.example.com:5432', ...extra }] } },
+      'portforwards.ssh "t"',
+      (i) => tunnelRoute(i, 'portforward', 't').passwordEnv,
+    );
+    assert.deepEqual(forward, target, JSON.stringify(options));
+  }
+});
+
 const TUNNEL = { host: 'bastion2.example.com', localPort: 16443, remote: '127.0.0.1:6443' };
 const KUBE_VALUES = {
   kubeconfig: ['/home/me/.kube/c.yaml', '~/.kube/c.yaml', 'c.yaml', '', 7],
   tunnel: [TUNNEL, { ...TUNNEL, identityFile: '~/.ssh/b2', options: ['Port=2222'] }, 'bastion', {}, { ...TUNNEL, localPort: 80 },
     { ...TUNNEL, remote: 'x' }, { ...TUNNEL, remote: '127.0.0.1:0' }, { ...TUNNEL, host: '-b' }, { ...TUNNEL, jumps: [] },
-    { ...TUNNEL, identityFile: 'k' }, { ...TUNNEL, options: ['ProxyCommand=x'] }, null],
+    { ...TUNNEL, identityFile: 'k' }, { ...TUNNEL, options: ['ProxyCommand=x'] }, null,
+    { ...TUNNEL, passwordEnv: 'BASTION2_PASSWORD' }, { ...TUNNEL, passwordEnv: 'bastion2' }, { ...TUNNEL, passwordEnv: 'HOME' },
+    { ...TUNNEL, passwordEnv: 'BASTION2_PASSWORD', options: ['StrictHostKeyChecking=no'] },
+    { ...TUNNEL, passwordEnv: 'BASTION2_PASSWORD', options: ['StrictHostKeyChecking=yes'] }],
 };
 
 test('kubernetes: each connection field gives the same value and the same message in a target and in a new cluster', () => {

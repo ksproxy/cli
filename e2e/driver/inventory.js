@@ -75,6 +75,26 @@ export const inventory = {
       jumps: ['ssh -i .ssh/app_key -o LogLevel=ERROR opsuser@app1'],
       allow: ['uptime', 'hostname', 'systemctl status *'],
     },
+    {
+      // docs/kinds/ssh.md, "A saved password": the login pwuser of web1 has a password and no key. The runner's ssh
+      // configuration for web1 names a key, which ksproxy leaves out: without identityFile only the password methods go.
+      name: 'web1-pw',
+      host: 'pwuser@web1',
+      passwordEnv: 'WEB1_PASSWORD',
+      description: 'shop web server, login with a saved password, read only',
+      allow: ['uptime', 'hostname', 'df -h'],
+    },
+    {
+      // The same behind a ProxyJump of ssh itself: web1 forwards a stream to app1:22 for the login jumper, which uses the
+      // key of the runner. The password is for app1 only; a jump gets no passwordEnv. UserKnownHostsFile and
+      // StrictHostKeyChecking name the host key of app1, as the runner's configuration has none for it.
+      name: 'app1-pw',
+      host: 'pwuser@app1',
+      options: ['ProxyJump=jumper@web1', 'UserKnownHostsFile=/secrets/known_hosts', 'StrictHostKeyChecking=yes'],
+      passwordEnv: 'APP1_PASSWORD',
+      description: 'app server behind web1, login with a saved password, read only',
+      allow: ['uptime', 'hostname'],
+    },
   ],
   postgres: [
     {

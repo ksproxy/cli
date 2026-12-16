@@ -33,6 +33,9 @@ services:
     volumes:
       - secrets:/secrets
 
+  # E2E_PASSWORD_USER is a login with a password only (the saved ssh password of the targets web1-pw and app1-pw, with
+  # another password on app1), and E2E_JUMP_USER a login that may forward a stream to app1:22 only, the ProxyJump of
+  # app1-pw (see e2e/images/server/start.sh).
   # Also in group b, for the tunnelled elasticsearch target es-tunnel. E2E_FORWARD_USER adds the login fwd, the only one
   # that may forward TCP on web1, with the key limited as docs/TUNNELS.md says (see e2e/images/server/start.sh).
   web1:
@@ -43,6 +46,8 @@ services:
     command: ["ops"]
     environment:
       E2E_FORWARD_USER: fwd
+      E2E_PASSWORD_USER: pwuser
+      E2E_JUMP_USER: jumper
     networks: [front, back]
     volumes:
       - { <<: *secrets, volume: { subpath: web1 } }
@@ -67,6 +72,7 @@ services:
     environment:
       E2E_FORWARDING: "yes"
       E2E_SQLITE_FILE: /srv/shop/data.db
+      E2E_PASSWORD_USER: pwuser
     networks: [back]
     volumes:
       - { <<: *secrets, volume: { subpath: app1 } }
