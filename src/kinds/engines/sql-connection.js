@@ -1,6 +1,7 @@
 import { InventoryError, checkInteger, checkSecretVariable } from '../../checks.js';
 import {
-  MYSQL_STRINGS, POSTGRES_STRINGS, STRING_TEXTS, channelBinding, describe, hiddenParts, readConnectionString, tlsAsked,
+  MYSQL_STRINGS, POSTGRES_STRINGS, STRING_TEXTS, channelBinding, describe, hiddenParts, isCaFileOption, isTlsOption,
+  readConnectionString, tlsAsked,
   unusedNote, unusedOptions,
 } from './connection-string.js';
 import { checkDbHost, checkDbName } from './sql-service.js';
@@ -102,7 +103,17 @@ function tlsRefusal(asked, target, tunnel) {
     return needsCa ? TLS_ASKED.caFile : TLS_ASKED.verify;
   }
   if (!mysql) return TLS_ASKED.require;
-  return tunnel ? TLS_ASKED.mysqlRequireTunnel : TLS_ASKED.mysqlRequire;
+  if (tunnel) return TLS_ASKED.mysqlRequireTunnel;
+  // The MariaDB client cannot require TLS without a check, so its way is verify.
+  return target.client === 'mariadb' ? TLS_ASKED.verify : TLS_ASKED.mysqlRequire;
+}
+
+// The read string without the TLS options that the kind used: none when the entry names tls; else all, but a CA file
+// that the caFile of the entry replaces, which the note then names.
+function withoutUsedTls(read, target) {
+  if (target.tlsNamed) return read;
+  const replaced = (option) => target.caFile !== null && isCaFileOption(option.key) && option.value !== '';
+  return { ...read, options: read.options.filter((option) => !isTlsOption(option.key) || replaced(option)) };
 }
 
 // The parts of a string that connectionOf takes, or an error: the options. An entry that names tls wins, also a weaker
@@ -114,7 +125,7 @@ function stringOptions(read, target, name, tunnel) {
   if (refused !== null) return { error: describe(name, refused) };
   const binding = KIND_STRINGS[target.kind].channelBinding ? channelBinding(read) : 'nothing';
   if (binding === 'unknown') return { error: describe(name, CHANNEL_BINDING_UNKNOWN) };
-  const note = unusedNote(unusedOptions(read, { tls: !target.tlsNamed, channelBinding: binding === 'require' }));
+  const note = unusedNote(unusedOptions(withoutUsedTls(read, target), { channelBinding: binding === 'require' }));
   return { channelBinding: binding === 'require', notes: note === null ? [] : [describe(name, note)] };
 }
 

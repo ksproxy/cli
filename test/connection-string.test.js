@@ -401,15 +401,38 @@ test('tlsAsked follows the whole table of section 3', () => {
   assert.equal(level(`${base}?ssl_verify_cert=skip-verify`), 'require');
   assert.equal(level('jdbc:mysql://db.example.test/shop?verifyServerCertificate=true', MY), 'verify');
   assert.equal(level('jdbc:mysql://db.example.test/shop?verifyServerCertificate=false', MY), 'nothing');
-  // ssl=true: a checked certificate in jdbc:postgresql and jdbc:mariadb, require elsewhere.
+  // A yes value of the switches ssl and tls checks the certificate in the drivers that read them, in every scheme;
+  // tls=skip-verify does not, and tls=preferred asks nothing.
   assert.equal(level('jdbc:postgresql://db.example.test/shop?ssl=true'), 'verify');
   assert.equal(level('jdbc:mariadb://db.example.test/shop?ssl=true', MY), 'verify');
-  assert.equal(level('jdbc:mysql://db.example.test/shop?ssl=true', MY), 'require');
-  assert.equal(level('jdbc:mysql://db.example.test/shop?useSSL=true&requireSSL=true', MY), 'require');
-  assert.equal(level(`${base}?ssl=true`), 'require');
+  assert.equal(level('jdbc:mysql://db.example.test/shop?ssl=true', MY), 'verify');
+  assert.equal(level(`${base}?ssl=true`), 'verify');
+  assert.equal(level(`${base}?SSL=1`), 'verify');
+  assert.equal(level('mysql://shop:Zq7-made-up@db.example.test/shop?tls=true', MY), 'verify');
+  assert.equal(level('mysql://shop:Zq7-made-up@db.example.test/shop?tls=skip-verify', MY), 'require');
+  assert.equal(level('mysql://shop:Zq7-made-up@db.example.test/shop?tls=preferred', MY), 'nothing');
   assert.equal(level('jdbc:postgresql://db.example.test/shop?ssl=false'), 'nothing');
+  // useSsl of MariaDB Connector/J and useSSL of Connector/J check the certificate unless trustServerCertificate is yes.
+  assert.equal(level('jdbc:mysql://db.example.test/shop?useSSL=true&requireSSL=true', MY), 'verify');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true', MY), 'verify');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=true', MY), 'require');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?trustServerCertificate=1&useSSL=yes', MY), 'require');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=true&trustServerCertificate=false', MY), 'verify');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=false&trustServerCertificate=true', MY), 'require');
+  // In a jdbc: string an empty switch is not nothing: PgJDBC takes ssl= as verify-full, MariaDB Connector/J an empty
+  // boolean as true. An empty file option is nothing there too, and an empty switch is nothing elsewhere.
+  assert.equal(level('jdbc:postgresql://db.example.test/shop?user=u&password=p&ssl='), 'verify');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=', MY), 'verify');
+  assert.equal(level('jdbc:mariadb://db.example.test/shop?useSsl=&trustServerCertificate=', MY), 'unknown');
+  assert.equal(level('jdbc:postgresql://db.example.test/shop?sslmode='), 'unknown');
+  assert.equal(level('jdbc:mysql://db.example.test/shop?requireSSL=', MY), 'unknown');
+  assert.equal(level('jdbc:postgresql://db.example.test/shop?sslrootcert=&sslcert='), 'nothing');
+  assert.equal(level(`${base}?ssl=`), 'nothing');
   // A certificate file.
   assert.deepEqual(tlsAsked(read(`${base}?sslrootcert=system`)), { level: 'verify', caFile: false, clientCertificate: false });
+  // Only system as written: System is a file of that name.
+  assert.deepEqual(tlsAsked(read(`${base}?sslrootcert=System`)), { level: 'verify', caFile: true, clientCertificate: false });
+  assert.deepEqual(tlsAsked(read(`${base}?sslrootcert=sys_tem`)), { level: 'verify', caFile: true, clientCertificate: false });
   assert.deepEqual(tlsAsked(read(`${base}?sslrootcert=/etc/ca.pem`)), { level: 'verify', caFile: true, clientCertificate: false });
   assert.deepEqual(tlsAsked(read('mysql://shop:Zq7-made-up@db.example.test/shop?ssl_ca=/etc/ca.pem', MY)), { level: 'verify', caFile: true, clientCertificate: false });
   assert.equal(level(`${base}?sslrootcert=`), 'nothing');
@@ -428,7 +451,7 @@ test('tlsAsked follows the whole table of section 3', () => {
   // rediss asks for a checked certificate; redis options count as everywhere.
   assert.equal(level('rediss://cache.example.test', RD), 'verify');
   assert.equal(level('redis://cache.example.test', RD), 'nothing');
-  assert.equal(level('redis://cache.example.test?tls=true', RD), 'require');
+  assert.equal(level('redis://cache.example.test?tls=true', RD), 'verify');
   assert.equal(level('rediss://cache.example.test?ssl_cert_reqs=none', RD), 'unknown');
 });
 

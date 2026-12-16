@@ -262,7 +262,11 @@ const TLS_ROWS = [
   ['postgres', {}, `${PG_STRING}?sslmode=prefer&ssl=false`, false, 'OK'],
   ['postgres', {}, `${PG_STRING}?sslmode=allow`, true, 'OK'],
   ['postgres', {}, `${PG_STRING}?sslmode=require`, false, 'require'],
-  ['postgres', {}, `${PG_STRING}?ssl=true`, false, 'require'],
+  ['postgres', {}, `${PG_STRING}?sslmode=true`, false, 'require'],
+  ['postgres', {}, `${PG_STRING}?ssl=true`, false, 'verify'],
+  ['postgres', {}, `jdbc:postgresql://${HOST}/${DB}?user=u&password=p&ssl=`, false, 'verify'],
+  ['postgres', {}, `jdbc:postgresql://${HOST}/${DB}?user=u&password=p&sslmode=`, false, 'unknown'],
+  ['postgres', {}, `${PG_STRING}?sslrootcert=System`, false, 'caFile'],
   ['postgres', {}, `${PG_STRING}?sslmode=require`, true, 'require'],
   ['postgres', {}, `${PG_STRING}?sslmode=verify-ca`, false, 'verify'],
   ['postgres', {}, `${PG_STRING}?sslmode=VERIFY_FULL`, true, 'verify'],
@@ -275,13 +279,20 @@ const TLS_ROWS = [
   ['postgres', {}, `jdbc:postgresql://${HOST}/${DB}?user=u&password=p&sslfactory=x.Factory`, false, 'unknown'],
   // caFile without tls is verify already: a string asks no more.
   ['postgres', CA, `${PG_STRING}?sslmode=require`, false, 'OK'],
-  ['postgres', CA, `${PG_STRING}?sslmode=verify-full&sslrootcert=%2Fca.pem`, true, 'OK'],
+  ['postgres', CA, `${PG_STRING}?sslmode=verify-full&sslrootcert=%2Fca.pem`, true, 'OK', ['SHOP_DB_URI: not used: sslrootcert']],
+  ['postgres', CA, `${PG_STRING}?sslrootcert=system`, false, 'OK', ['SHOP_DB_URI: not used: sslrootcert']],
   ['postgres', CA, `${PG_STRING}?sslcert=%2Fc.pem`, false, 'unknown'],
   ['mysql', {}, `${MY_STRING}?ssl-mode=DISABLED`, false, 'OK'],
   ['mysql', {}, `${MY_STRING}?ssl-mode=PREFERRED`, true, 'OK'],
   ['mysql', {}, `${MY_STRING}?ssl-mode=REQUIRED`, false, 'myRequire'],
   ['mysql', {}, `${MY_STRING}?ssl-mode=REQUIRED`, true, 'myRequireTunnel'],
-  ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&useSSL=true`, false, 'myRequire'],
+  ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&useSSL=true`, false, 'verify'],
+  ['mysql', {}, `jdbc:mariadb://${HOST}/${DB}?user=u&password=p&useSsl=true&trustServerCertificate=true`, false, 'myRequire'],
+  ['mysql', {}, `jdbc:mariadb://${HOST}/${DB}?user=u&password=p&useSsl=`, true, 'myVerifyTunnel'],
+  // The MariaDB client cannot require TLS without a check: a require ask names verify, or prefer through a tunnel.
+  ['mysql', { client: 'mariadb' }, `${MY_STRING}?ssl-mode=REQUIRED`, false, 'verify'],
+  ['mysql', { client: 'mariadb' }, `${MY_STRING}?ssl-mode=REQUIRED`, true, 'myRequireTunnel'],
+  ['mysql', { client: 'mariadb' }, `${MY_STRING}?ssl-mode=DISABLED`, true, 'OK'],
   ['mysql', {}, `jdbc:mariadb://${HOST}/${DB}?user=u&password=p&trustServerCertificate=true`, true, 'myRequireTunnel'],
   ['mysql', {}, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY`, false, 'verify'],
   ['mysql', {}, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY`, true, 'myVerifyTunnel'],
@@ -291,18 +302,19 @@ const TLS_ROWS = [
   ['mysql', {}, `${MY_STRING}?ssl_ca=%2Fca.pem`, true, 'myVerifyTunnel'],
   ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&trustCertificateKeyStoreUrl=file:%2Ft.jks`, false, 'unknown'],
   ['mysql', {}, `jdbc:mysql://${HOST}/${DB}?user=u&password=p&clientCertificateKeyStoreUrl=file:%2Fk.p12`, true, 'unknown'],
-  ['mysql', CA, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY&ssl_ca=%2Fca.pem`, false, 'OK'],
+  ['mysql', CA, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY&ssl_ca=%2Fca.pem`, false, 'OK', ['CRM_DB_URI: not used: ssl_ca']],
+  ['mysql', CA, `${MY_STRING}?ssl-mode=VERIFY_IDENTITY&ssl_ca=`, false, 'OK'],
 ];
 
 test('TLS: what the string asks for against the tls of an entry that does not name it, with and without a tunnel', () => {
-  for (const [kind, extra, uri, tunnel, want] of TLS_ROWS) {
+  for (const [kind, extra, uri, tunnel, want, notes = []] of TLS_ROWS) {
     const target = kind === 'postgres' ? onePg(extra) : oneMy(extra);
     const made = connectionOf(target, { [target.uriEnv]: uri }, { tunnel });
     const at = `${kind} ${JSON.stringify(extra)} ${uri} tunnel ${tunnel}`;
     if (want === 'OK') {
       assert.equal(made.error, undefined, at);
-      // The TLS options were read and met, so the note does not name them.
-      assert.equal('notes' in made, false, at);
+      // The TLS options were read and met, so the note does not name them; but a CA file that caFile replaces.
+      assert.deepEqual(made.notes ?? [], notes, at);
       assert.equal(made.target.tls, target.tls, at);
     } else {
       assert.deepEqual(made, { error: `${target.uriEnv}${ASKS[want]}` }, at);
@@ -324,6 +336,8 @@ test('TLS: an entry that names tls wins, also a weaker one; every TLS option is 
   }
   const named = connectionOf(onePg({ tls: 'prefer' }), S(`${URI}?sslmode=verify-full&sslcert=%2Fc.pem&sslkey=%2Fk.pem`));
   assert.deepEqual(named.notes, ['SHOP_DB_URI: not used: sslmode, sslcert and sslkey']);
+  // A TLS-like name that is not on the fixed list is counted, never printed.
+  assert.deepEqual(connectionOf(onePg({ tls: 'require' }), S(`${URI}?sslfoo=x&ssl_7f3a=1`)).notes, ['SHOP_DB_URI: not used: 2 options']);
 });
 
 test('connectionOf: options that are not used give a note; TLS options are not used when the entry names tls', () => {
@@ -460,8 +474,8 @@ test('open: TLS of the string with both mysql clients, with and without a tunnel
   const w = kindWorld();
   fs.symlinkSync(fakeMysql, path.join(w.env.PATH.split(':')[0], 'mariadb'));
   const required = M(`${MY_STRING}?ssl-mode=REQUIRED`);
-  for (const client of ['mysql', 'mariadb']) {
-    assert.deepEqual(await mysql.open(oneMy({ client }), w.ctx(required)), { ok: false, error: `CRM_DB_URI${ASKS.myRequire}` }, client);
+  for (const [client, text] of [['mysql', ASKS.myRequire], ['mariadb', ASKS.verify]]) {
+    assert.deepEqual(await mysql.open(oneMy({ client }), w.ctx(required)), { ok: false, error: `CRM_DB_URI${text}` }, client);
     const tunnelled = { ...w.ctx(required), tunnel: { host: '127.0.0.1', port: 40001 } };
     assert.deepEqual(await mysql.open(oneMy({ client }), tunnelled), { ok: false, error: `CRM_DB_URI${ASKS.myRequireTunnel}` }, client);
   }

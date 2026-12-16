@@ -16097,34 +16097,37 @@ flowchart TD
 
 ### tlsAsked and optionAsks
 
-`tlsAsked` returns an object, `{ level, caFile, clientCertificate }`, not a plain string: `level` is `nothing`, `require`, `verify` or `unknown`; `caFile` says that an option names a CA file, so the entry needs `caFile`; `clientCertificate` says that `sslcert`, `sslkey` or the like is set.
+`tlsAsked` returns an object, `{ level, caFile, clientCertificate }`, not a plain string: `level` is `nothing`, `require`, `verify` or `unknown`; `caFile` says that an option names a CA file, so the entry needs `caFile`; `clientCertificate` says that `sslcert`, `sslkey` or the like is set. `trusted` says that `trustServerCertificate` has a yes value in the string. `isCaFileOption` tells `src/kinds/engines/sql-connection.js` which options name a CA file.
 
 ```mermaid
 flowchart TD
-    T1["tlsAsked of a read string: verify for rediss, else nothing, to start with"] --> T3["each option for which isTlsOption holds: its key holds ssl, tls, cert, keystore or truststore, or it is in STORE_OPTIONS"]
-    T3 --> T4["optionAsks"]
-    T4 --> A1{"a CA file option such as sslrootcert or ssl_ca?"}
+    T1["tlsAsked of a read string: verify for rediss, else nothing, to start with; trusted"] --> T3["each option for which isTlsOption holds: its key holds ssl, tls, cert, keystore or truststore, or it is in STORE_OPTIONS"]
+    T3 --> A1{"optionAsks: a CA file option such as sslrootcert or ssl_ca?"}
     A1 -->|"empty"| N1["nothing"]
-    A1 -->|"system"| V1["verify"]
-    A1 -->|"a file"| V2["verify, caFile"]
-    A1 -->|"no"| A2{"a client certificate option such as sslcert or sslkey?"}
-    A2 -->|"set"| U1["unknown, clientCertificate"]
+    A1 -->|"exactly system, as written"| V1["verify"]
+    A1 -->|"any other value, a file"| V2["verify, caFile"]
+    A1 -->|"no"| A2{"a client certificate option, or one of STORE_OPTIONS?"}
+    A2 -->|"set"| U1["unknown, and clientCertificate for a client certificate"]
     A2 -->|"empty"| N1
-    A2 -->|"no"| A7{"STORE_OPTIONS: a key store, a trust store or the TLS library of a jdbc driver?"}
-    A7 -->|"set"| U2
-    A7 -->|"empty"| N1
-    A7 -->|"no"| A3{"the value by optionKey: disable, allow, prefer, false, 0, no, off or empty?"}
+    A2 -->|"no"| A8{"a jdbc: string, an empty value, and not a switch ssl, tls or useSsl?"}
+    A8 -->|"yes"| U2["unknown"]
+    A8 -->|"no"| A9{"a yes value, or empty in a jdbc: string, of a switch?"}
+    A9 -->|"ssl or tls"| V1
+    A9 -->|"useSsl"| A11{"trusted?"}
+    A11 -->|"yes"| Q1["require"]
+    A11 -->|"no"| V1
+    A9 -->|"no"| A3{"the value by optionKey: disable, allow, prefer, false, 0, no, off or empty?"}
     A3 -->|"yes"| N1
-    A3 -->|"no"| A4{"ssl with a yes value in a jdbc: string of postgresql or mariadb, or a yes value of a name that holds verify or check?"}
+    A3 -->|"no"| A4{"a yes value, require or required of a name that holds verify or check?"}
     A4 -->|"yes"| V1
     A4 -->|"no"| A5{"require, true, yes, on, trust, accept_invalid_certs, skip-verify and the like?"}
-    A5 -->|"yes"| Q1["require"]
+    A5 -->|"yes"| Q1
     A5 -->|"no"| A6{"verify-ca, verify-full, verify_identity or strict?"}
     A6 -->|"yes"| V1
-    A6 -->|"no"| U2["unknown"]
+    A6 -->|"no"| U2
 ```
 
-`stronger` then takes the strongest level of all the options, in the order nothing, require, verify, unknown, and `caFile` or `clientCertificate` when any option has it. `isTlsOption` errs on the safe side: `trustServerCertificate`, `verifyServerCertificate`, `trustCertificateKeyStoreUrl`, `clientCertificateKeyStoreUrl` and the other names of Connector/J, MariaDB Connector/J and PgJDBC count as TLS options, and one that cannot be read is refused unless the entry names `tls`.
+`stronger` then takes the strongest level of all the options, in the order nothing, require, verify, unknown, and `caFile` or `clientCertificate` when any option has it. A yes value of `ssl` or `tls` checks the certificate in the drivers that read them (PgJDBC, node-postgres, go-sql-driver, the node mariadb driver), in every scheme; `tls=skip-verify` does not, and stays require. `useSsl` of MariaDB Connector/J and `useSSL` of Connector/J check the certificate unless `trustServerCertificate` is yes. In a `jdbc:` string an empty switch is not nothing: PgJDBC takes `ssl=` as verify-full, and MariaDB Connector/J reads an empty boolean as true. `isTlsOption` errs on the safe side: `trustServerCertificate`, `verifyServerCertificate`, `trustCertificateKeyStoreUrl`, `clientCertificateKeyStoreUrl` and the other names of Connector/J, MariaDB Connector/J and PgJDBC count as TLS options, and one that cannot be read is refused unless the entry names `tls`.
 
 ### channelBinding, unusedOptions and unusedNote
 
@@ -17031,7 +17034,7 @@ flowchart TD
     O5 -->|"unknown"| E2["CHANNEL_BINDING_UNKNOWN: VARIABLE sets the option channel_binding to a value that ksproxy does not know;<br/>use require, prefer or disable"]
     O5 -->|"require"| O6["channelBinding: the filled target gets it"]
     O5 -->|"nothing, or mysql"| O7["no channelBinding"]
-    O6 --> O8["unusedNote of unusedOptions: the TLS options are used when the entry does not name tls, and named when it does;<br/>channel_binding is used only when it is require"]
+    O6 --> O8["unusedNote of unusedOptions of withoutUsedTls: the TLS options are named when the entry names tls; else they are used,<br/>but a CA file that the caFile of the entry replaces is named; channel_binding is used only when it is require"]
     O7 --> O8
     O8 --> O9["the note VARIABLE: not used: sslmode, schema and 1 more, or none"]
 ```
@@ -17051,11 +17054,12 @@ flowchart TD
     R4 -->|"no, require"| R5{"the kind?"}
     R5 -->|"postgres"| T4["TLS_ASKED.require: asks for TLS; set tls require on the target, or name tls yourself to accept less"]
     R5 -->|"mysql"| R6{"a tunnel?"}
+    R6 -->|"no, client mariadb"| T3
     R6 -->|"no"| T5["TLS_ASKED.mysqlRequire: set tls require, the MariaDB client needs verify"]
     R6 -->|"yes"| T6["TLS_ASKED.mysqlRequireTunnel: set tls require, or prefer with the MariaDB client"]
 ```
 
-The client of `mysql` is not known when the string is read, so its texts are fixed by the kind and the tunnel. `postgres` checks the certificate against the real host through a tunnel too, so its texts do not change there. The tunnel comes from the caller: `tunnelTo` always has one, `open` has `ctx.tunnel`, the doctor check the tunnel of the entry; `perform` gives none, since its error is the fixed `NO_CONNECTION`. A string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret: it only refuses a target whose entry gives less than it asks.
+The client of `mysql` is not known when the string is read, so its texts are fixed by the kind and the tunnel, but for an entry that names `"client": "mariadb"`: that client cannot require TLS without a check, so a string that asks for require gets the verify text there. `postgres` checks the certificate against the real host through a tunnel too, so its texts do not change there. The tunnel comes from the caller: `tunnelTo` always has one, `open` has `ctx.tunnel`, the doctor check the tunnel of the entry; `perform` gives none, since its error is the fixed `NO_CONNECTION`. A string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret: it only refuses a target whose entry gives less than it asks.
 
 ### innerOf, hiddenEntries and namedAddress
 

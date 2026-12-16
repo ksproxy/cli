@@ -277,22 +277,34 @@ const VERIFY_VALUES = new Set(['verifyca', 'verifyfull', 'verifyidentity', 'stri
 // Options that name a CA file, and options of a client certificate, by their key.
 const CA_FILE_OPTIONS = new Set(['sslrootcert', 'sslca', 'sslcafile', 'sslcacert', 'tlscafile', 'tlscacert']);
 const CLIENT_OPTIONS = new Set(['sslcert', 'sslkey', 'sslpassword', 'sslcertfile', 'sslkeyfile', 'tlscert', 'tlskey', 'tlscertfile', 'tlskeyfile']);
-// The schemes of a jdbc: string whose ssl=true checks the certificate.
-const JDBC_SSL_VERIFIES = ['postgres', 'postgresql', 'mariadb'];
+// The switches whose yes value checks the certificate in the drivers that read them: ssl of PgJDBC and node-postgres,
+// tls of go-sql-driver and the node mariadb driver; useSsl of MariaDB Connector/J and useSSL of Connector/J, unless
+// trustServerCertificate is yes in the same string.
+const VERIFY_SWITCHES = new Set(['ssl', 'tls']);
+const USE_SSL = 'usessl';
 
-// What one TLS option asks for: { level, caFile, clientCertificate }.
-function optionAsks(option, read) {
+// Whether an option names a CA file (sslrootcert, ssl_ca and the like), by its key.
+export const isCaFileOption = (key) => CA_FILE_OPTIONS.has(key);
+
+// What one TLS option asks for: { level, caFile, clientCertificate }. trusted: trustServerCertificate is yes in the
+// string. A CA file of exactly system is the system's CAs, any other a file. In a jdbc: string an empty value of a
+// switch is not nothing: PgJDBC takes ssl= as verify-full, and MariaDB Connector/J an empty boolean as true; so an empty
+// ssl or useSsl counts as yes there, and any other empty switch as unknown. An empty file option is nothing everywhere.
+function optionAsks(option, read, trusted) {
   const value = optionKey(option.value);
   const none = { level: 'nothing', caFile: false, clientCertificate: false };
   if (CA_FILE_OPTIONS.has(option.key)) {
     if (value === '') return none;
-    return { ...none, level: 'verify', caFile: value !== 'system' };
+    return { ...none, level: 'verify', caFile: option.value !== 'system' };
   }
   if (CLIENT_OPTIONS.has(option.key)) return value === '' ? none : { ...none, level: 'unknown', clientCertificate: true };
   if (STORE_OPTIONS.has(option.key)) return value === '' ? none : { ...none, level: 'unknown' };
+  const isSwitch = VERIFY_SWITCHES.has(option.key) || option.key === USE_SSL;
+  if (read.jdbc && value === '' && !isSwitch) return { ...none, level: 'unknown' };
+  const yes = YES_VALUES.has(value) || (read.jdbc && value === '');
+  if (yes && VERIFY_SWITCHES.has(option.key)) return { ...none, level: 'verify' };
+  if (yes && option.key === USE_SSL) return { ...none, level: trusted ? 'require' : 'verify' };
   if (NOTHING_VALUES.has(value)) return none;
-  const yes = YES_VALUES.has(value);
-  if (read.jdbc && option.key === 'ssl' && JDBC_SSL_VERIFIES.includes(read.scheme) && yes) return { ...none, level: 'verify' };
   if (/verify|check/.test(option.key) && (yes || value === 'require' || value === 'required')) return { ...none, level: 'verify' };
   if (REQUIRE_VALUES.has(value)) return { ...none, level: 'require' };
   if (VERIFY_VALUES.has(value)) return { ...none, level: 'verify' };
@@ -305,7 +317,8 @@ function optionAsks(option, read) {
 // sslkey or the like is set. rediss:// is handled here: it asks for verify at least, which the redis kind reads as
 // "tls": true.
 export function tlsAsked(read) {
-  const asked = read.options.filter((option) => isTlsOption(option.key)).map((option) => optionAsks(option, read));
+  const trusted = read.options.some((option) => option.key === 'trustservercertificate' && YES_VALUES.has(optionKey(option.value)));
+  const asked = read.options.filter((option) => isTlsOption(option.key)).map((option) => optionAsks(option, read, trusted));
   return asked.reduce((all, one) => ({
     level: stronger(all.level, one.level),
     caFile: all.caFile || one.caFile,
