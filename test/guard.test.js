@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp.js';
+import { makeWorld, cleanupAll } from './start-helpers.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FILES = "'test/*.test.js'";
@@ -35,4 +36,30 @@ test('npm test loads the guard in every test file, also in one that does not imp
     assert.equal(home, path.join(path.dirname(guards[0]), 'home'), name);
   }
   assert.equal(fs.existsSync(path.join(dir, 'owner')), false);
+});
+
+test('the guard drops FORCE_COLOR, which the test runner sets in a terminal, from the process that loads it', () => {
+  const env = { ...process.env, FORCE_COLOR: '1', NO_COLOR: '1' };
+  delete env.NODE_TEST_CONTEXT;
+  const run = spawnSync(process.execPath, ['--import', path.join(ROOT, 'test', 'guard.js'), '-e', 'console.log(JSON.stringify([process.env.FORCE_COLOR ?? null, process.env.NO_COLOR ?? null]))'], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), [null, '1']);
+  // Node warns about the two variables of its own process, before any of the program runs.
+  assert.equal(run.stderr, '');
+});
+
+test('the world of a test gives the program an environment with NO_COLOR and without FORCE_COLOR: no warning of Node on stderr', async (t) => {
+  const was = process.env.FORCE_COLOR;
+  process.env.FORCE_COLOR = '1';
+  t.after(() => {
+    if (was === undefined) delete process.env.FORCE_COLOR;
+    else process.env.FORCE_COLOR = was;
+    cleanupAll();
+  });
+  const w = await makeWorld({ extraEnv: { NO_COLOR: '1' } });
+  assert.equal(w.env.FORCE_COLOR, undefined);
+  const run = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'ksproxy.js'), '--version'], { cwd: ROOT, env: w.env, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stderr, /NO_COLOR/);
+  assert.equal(run.stderr, '');
 });
