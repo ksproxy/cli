@@ -155,7 +155,7 @@ test('what the fixed refusals leave to the rules', () => {
     'select a from t where b to x',
     // A column or a table called directory, kill, cancel, backup or snapshot, and COPY to stdout around them.
     'select directory from t', 'select * from directory', 'select kill from t', 'select * from kill', 'select * from t where kill = 1',
-    'select backup, snapshot, cancel from t', 'copy directory to stdout', 'copy t (directory) to stdout', 'copy kill from stdin',
+    'select backup, snapshot, cancel from t', 'select add, remove, assume, exit from t', 'alter table t add column x int', 'copy directory to stdout', 'copy t (directory) to stdout', 'copy kill from stdin',
     'copy (select * from directory) to stdout', 'copy (select a from t where b in (select 1 from u)) to stdout',
     "copy (select extract(year from d) from t) to stdout with (format csv)", 'COPY T TO STDOUT', 'copy t to stdout (format csv)',
     'copy t to stdout csv header', 'copy t from stdin;', 'copy', 'copy (select cancel from t) to stdout', "select replace(a, 'x', 'y') from t", 'set search_path = global_x',

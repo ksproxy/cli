@@ -16,6 +16,9 @@ export const PG_FIXED = [
   // CrateDB KILL, QuestDB CANCEL QUERY, BACKUP and SNAPSHOT.
   ...['kill all', 'KILL ALL', "kill 'a1b2c3d4-0000-0000-0000-000000000000'", 'cancel query 42', 'backup database', 'backup table t',
     'snapshot prepare'].map((text) => [text, 'server command']),
+  // QuestDB Enterprise: ADD and REMOVE a user of a group, ASSUME and EXIT a service account.
+  ...['add user u to g', 'ADD USER u TO g', 'remove user u from g', 'assume service account sa', 'Exit Service Account sa']
+    .map((text) => [text, 'server command']),
   ['do $$x$$', 'dollar quote'],
   ["do 'begin null; end'", 'server command'],
   ["load 'plugin'", 'server command'],
