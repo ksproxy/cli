@@ -11947,20 +11947,20 @@ The page and the end of a scroll are counted at the size that `putData` was last
 
 The settings of a target as the screen of one target shows them, and its rules. What this file gives is data, never cleaned: `src/interactive/views.js` cleans every text before it shows it. The file imports `DEFAULT_OUTPUT_KIB` and `isObject` of `src/checks.js` and `describeRule` of `src/kinds/mcp/rules.js`. None of them imports this file.
 
-The screens show no connection. The fields that are shown are an allow-list: what a target is and may do. `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target. No other field is shown, also none of a later version: no host, port, user, database, address, URL, folder, file, program, tunnel, option, reviewer or join. A field that has its default is left out. A credential is never shown: only the name of the variable that holds it, or `SET`, the word `set`, for a field of the list whose value is no name. The rules are shown whole, as the agent sees them too. No warning of `ksproxy check` is shown: one can name the host, as that of plain http does.
+The screens show no connection. The fields that are shown are an allow-list: what a target is and may do. `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target. No other field is shown, also none of a later version: no host, port, user, database, address, URL, folder, file, program, tunnel, option, reviewer or join. Of the URL of a target (`baseUrl`, or `url` of `mcp`) only its scheme shows, `https` or `http`, as the row `tls`, its TLS mode: never its host, port or path. A field that has its default is left out. A credential is never shown: only the name of the variable that holds it, or `SET`, the word `set`, for a field of the list whose value is no name. The rules are shown whole, as the agent sees them too. No warning of `ksproxy check` is shown: one can name the host, as that of plain http does.
 
 | Kind | Shown |
 | --- | --- |
 | every kind | `description`, `maxOutputKiB` (a limit) |
 | `ssh`, `kubernetes`, `local` | nothing more |
-| `http`, `elasticsearch`, `rabbitmq` | the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
+| `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as the row `tls`, its scheme only; the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
 | `command` | the names of the variables of start in `env`, as `env.NAME` |
 | `redis` | `tls`, `userEnv`, `passwordEnv` |
 | `postgres`, `mysql` | `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
 | `sqlite` | `readOnly` |
 | `mongodb` | `uriEnv`, `writes` |
 | `kafka` | `writes` |
-| `mcp` | the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit) |
+| `mcp` | `url` as the row `tls`, its scheme only; the `fromEnv` name of each variable in `env`, a plain value as `set`; `tokenEnv`, `userEnv`, `timeoutSeconds` (a limit) |
 
 The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60.
 
@@ -11970,7 +11970,7 @@ The defaults that are left out, beyond none, an empty text and an empty object: 
 flowchart TD
     F1["fieldsOf of a Target of readProjects"] --> F2["formatsOf its kind: those of EVERY and of the kind by own. Only those of EVERY for a kind this version does not know"]
     F2 --> F3{"target null: an entry of a file that is not valid?"}
-    F3 -->|"yes"| F4["each key of raw that has a format, as its name and SET. No other key"]
+    F3 -->|"yes"| F4["each key of raw that has a format, as the name of its row and SET: tls for baseUrl and url. No other key"]
     F3 -->|"no"| F5["each key of the validated target in its order"]
     F5 --> F6{"a format for the key?"}
     F6 -->|"no: kind, allow, block, a connection, a field of a later version"| F7["left out"]
@@ -11984,11 +11984,16 @@ flowchart TD
     D4 -->|"yes"| D6["JSON equal to the default, or to what a function gives for the target, as sqlTls does"]
 ```
 
-### The formats: isText, own, asSet, asText, asParts, asServerEnv and asAuth
+### The formats: isText, own, asSet, asText, asParts, asServerEnv, asAuth and asScheme
 
 ```mermaid
 flowchart TD
     A1["asText: a text, number or boolean by isText as it is, else SET"]
+    S1["asScheme of baseUrl or url, the TLS mode of a target with a URL"] --> S2{"URL.parse of it as a text: https or http?"}
+    S2 -->|"yes"| S3["the row tls with https or http: the scheme only, never the host, the port or the path"]
+    S2 -->|"no: no URL, or another scheme"| S4["the row tls with SET"]
+    S3 --> S5["row tls: the name of its row, also for an entry of a file that is not valid"]
+    S4 --> S5
     A2["asSet: the name and SET"]
     A3["asParts of shown: each key of an object as NAME.KEY"] --> A4{"an object?"}
     A4 -->|"no"| A2

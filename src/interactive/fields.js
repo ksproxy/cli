@@ -6,9 +6,10 @@ import { describeRule } from '../kinds/mcp/rules.js';
 // shown, named as the validated target names them. They are what a target is and may do: its description, the names of
 // the variables that hold a credential, whether it may write, its TLS mode and its limits. No host, port, user, database,
 // address, URL, folder, file, program, tunnel or option, and no field that the lists do not name, also none of a later
-// version. A field that has its default is left out. A credential is never shown, only the name of its variable, or SET
-// for a field of the list whose value is no name. The rules are shown whole, as the agent sees them too. No warning of
-// ksproxy check: one can name the host, as that of plain http does.
+// version: of the URL of a target, only its scheme shows, https or http, as its TLS mode. A field that has its default
+// is left out. A credential is never shown, only the name of its variable, or SET for a field of the list whose value
+// is no name. The rules are shown whole, as the agent sees them too. No warning of ksproxy check: one can name the
+// host, as that of plain http does.
 
 export const SET = 'set';
 
@@ -17,8 +18,15 @@ const isText = (value) => ['string', 'number', 'boolean'].includes(typeof value)
 const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 
 // The formats of a field: each gives the rows of a field, [name, text] pairs, with SET for a value that is not shown.
+// A format whose row has another name than its field says it as row, for an entry of a file that is not valid too.
 const asSet = (name) => [[name, SET]];
 const asText = (name, value) => [[name, isText(value) ? String(value) : SET]];
+
+// The TLS mode of a target with a URL, as the row tls: the scheme of the URL, https or plain http, and nothing more of
+// it, never its host, port or path. SET for a value that is no URL of either scheme.
+const TLS = 'tls';
+const SCHEMES = new Map([['https:', 'https'], ['http:', 'http']]);
+const asScheme = Object.assign((name, value) => [[TLS, SCHEMES.get(URL.parse(String(value))?.protocol) ?? SET]], { row: TLS });
 
 // The rows of a field that is an object: each of its keys that shown gives a format for, as NAME.KEY in that format,
 // and no other key; an empty part left out. Not an object: SET.
@@ -39,16 +47,17 @@ const asAuth = asParts((key) => (key.endsWith('Env') ? asText : undefined));
 // The fields of every kind: the description, and maxOutputKiB, a limit.
 const EVERY = { description: asText, maxOutputKiB: asText };
 // The fields of each kind, by the names of the validated target: the variables of a credential (the env of a command
-// names the variables of start that it reads), readOnly and writes, tls, and timeoutSeconds, a limit.
+// names the variables of start that it reads), readOnly and writes, the TLS mode (tls, or the scheme of baseUrl or url),
+// and timeoutSeconds, a limit.
 const SQL = { passwordEnv: asText, readOnly: asText, tls: asText };
 const KIND_FORMATS = {
   ssh: {},
   kubernetes: {},
   local: {},
-  http: { auth: asAuth },
+  http: { baseUrl: asScheme, auth: asAuth },
   command: { env: asParts(() => asText) },
-  elasticsearch: { auth: asAuth },
-  rabbitmq: { auth: asAuth },
+  elasticsearch: { baseUrl: asScheme, auth: asAuth },
+  rabbitmq: { baseUrl: asScheme, auth: asAuth },
   redis: { tls: asText, userEnv: asText, passwordEnv: asText },
   postgres: SQL,
   mysql: SQL,
@@ -56,7 +65,7 @@ const KIND_FORMATS = {
   mongodb: { uriEnv: asText, writes: asText },
   kafka: { writes: asText },
   mcp: {
-    env: asServerEnv, tokenEnv: asText, userEnv: asText, timeoutSeconds: asText,
+    url: asScheme, env: asServerEnv, tokenEnv: asText, userEnv: asText, timeoutSeconds: asText,
   },
 };
 
@@ -93,11 +102,12 @@ const formatsOf = (kind) => ({ ...EVERY, ...own(KIND_FORMATS, kind) });
 
 // The fields of a Target of readProjects of src/interactive/data.js, in the order of the validated target: { name,
 // value }, value a text or SET, only for a field of the lists. kind, allow and block are not fields: the screen shows
-// the rules. An entry of a file that is not valid gives each field of the lists that it has as SET.
+// the rules. An entry of a file that is not valid gives each field of the lists that it has as SET, by the name of its
+// row.
 export function fieldsOf(item) {
   const formats = formatsOf(item.kind);
   if (item.target === null) {
-    return Object.keys(item.raw).filter((name) => Object.hasOwn(formats, name)).map((name) => ({ name, value: SET }));
+    return Object.keys(item.raw).filter((name) => Object.hasOwn(formats, name)).map((name) => ({ name: formats[name].row ?? name, value: SET }));
   }
   const defaults = { ...DEFAULTS.every, ...own(DEFAULTS, item.kind) };
   return Object.entries(item.target).filter(([name]) => Object.hasOwn(formats, name))
