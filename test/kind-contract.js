@@ -13,14 +13,14 @@ const OPTIONAL_FUNCTIONS = [
   'wordsNotForReview', 'notForReview', 'reviewServerCheck', 'scrubDirs', 'scrubText', 'forCheck', 'checkExtra', 'secretFiles',
   'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ruleWarnings', 'hiddenForms',
   'ports', 'freeSample', 'doctor', 'listFields', 'tunnelTo', 'tunnelProblem', 'tunnelChecksCertificate', 'hiddenNow',
-  'refusedReason', 'count', 'sshMayAsk',
+  'refusedReason', 'count', 'sshMayAsk', 'shownSecrets',
 ];
 const DETAIL_SHAPES = ['object'];
 // A brokered kind is carried out inside ksproxy start by perform; every other kind names the one process to start with command.
 // tunnelTo says a kind can be tunnelled; tunnelListener and tunnelChecksCertificate only refine it. tunnelRuns says
 // instead that the client of the kind runs on the last server of its route. tunnelProblem refines either.
 const BROKERED_ONLY = [
-  'perform', 'probe', 'hiddenForms', 'hiddenNow', 'refusedReason', 'tunnelTo', 'tunnelProblem', 'tunnelListener', 'tunnelChecksCertificate', 'tunnelRuns',
+  'perform', 'probe', 'hiddenForms', 'hiddenNow', 'refusedReason', 'shownSecrets', 'tunnelTo', 'tunnelProblem', 'tunnelListener', 'tunnelChecksCertificate', 'tunnelRuns',
 ];
 const TUNNEL_EXTRAS = ['tunnelListener', 'tunnelChecksCertificate'];
 const UNBROKERED_ONLY = ['command', 'state'];
@@ -117,4 +117,11 @@ export function checkKind(kind, list, entries = kind.sample) {
   assert.ok(Array.isArray(entries) && entries.length > 0, at('entries to validate: the sample, or the entries the test gives'));
   const inventory = validateInventory({ [kind.key]: structuredClone(entries) });
   assert.deepEqual(inventory[kind.key].map((t) => t.kind), entries.map(() => kind.key), at('validate sets kind'));
+  const [target] = inventory[kind.key];
+  // shownSecrets names only variables of secrets, which it needs to have: a value is left out of the hiding by its name.
+  if (kind.shownSecrets !== undefined) {
+    assert.equal(typeof kind.secrets, 'function', at('shownSecrets needs secrets'));
+    const { env } = kind.secrets(target);
+    assert.ok(kind.shownSecrets(target).every((name) => env.includes(name)), at('shownSecrets names variables of secrets'));
+  }
 }

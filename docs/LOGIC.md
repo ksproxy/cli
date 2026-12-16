@@ -106,6 +106,7 @@ How to read the diagrams:
 - [src/kinds/engines/connection-string.js](#srckindsenginesconnection-stringjs)
 - [src/kinds/engines/sql.js](#srckindsenginessqljs)
 - [src/kinds/engines/sql-service.js](#srckindsenginessql-servicejs)
+- [src/kinds/engines/sql-connection.js](#srckindsenginessql-connectionjs)
 - [src/kinds/postgres/index.js](#srckindspostgresindexjs)
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
 - [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
@@ -12772,9 +12773,13 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["hiddenTexts of the kind and the opened target"] --> T2{"the kind has hiddenForms?"}
-    T2 -->|"yes"| T3["the secret values, then hiddenForms of the target and the secrets"]
-    T2 -->|"no"| T4["the secret values"]
+    T1["hiddenTexts of the kind and the opened target"] --> T8{"the kind has shownSecrets?"}
+    T8 -->|"yes"| T9["the secret values, but those of the variables that shownSecrets of the target names:<br/>left out by the name of the variable, never by the value, so a password equal to a user name stays"]
+    T8 -->|"no"| T10["every secret value"]
+    T9 --> T2{"the kind has hiddenForms?"}
+    T10 --> T2
+    T2 -->|"yes"| T3["then hiddenForms of the target and the secrets"]
+    T2 -->|"no"| T4["no forms"]
     T3 --> T5{"the kind has hiddenNow?"}
     T4 --> T5
     T5 -->|"yes"| T6["then hiddenNow of the opened entry, asked at each call: the texts the kind holds now, such as a renewed token"]
@@ -16625,6 +16630,8 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 
 What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `findings` (the fixed list of the kind, see judgeFindings), `program`, `invocation`, the notes, the tool name, and for mysql `runOf` (what a call needs at its run) and `clientFamily`, which open calls for every `tls` mode, before the TLS check of `verify` and `require`, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow`, `checkSqlBlock`, `writesData`, `blockedStatement`, `decideStatement`, `statementFieldWarnings`, `blockRuleWarnings` and `blockedLine` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and its block list, decides and refuses a write on a read-only target the same way.
 
+`sqlServiceKind` returns the kind through `withConnection` of `src/kinds/engines/sql-connection.js`, which fills the user of a target from `userEnv` before `open`, `perform` and the doctor check; the diagrams of this section draw the kind inside it.
+
 ### validate: checkDbHost, checkDbName, checkReadOnly and checkSqlAllow
 
 ```mermaid
@@ -16760,7 +16767,7 @@ flowchart TD
     T3 -->|"no"| T5["TLS and the mode, as before"]
     B1{"bundleOf of a target and a bundle: tls is verify, no caFile, and the bundle is a text?"} -->|"yes"| B2["the bundle, the path that start or doctor wrote"]
     B1 -->|"no"| B3["null: the target gets exactly what it got before"]
-    A1["address"] --> A2["USER at HOST colon PORT slash DATABASE"]
+    A1["address"] --> A2["namedAddress of the target when it takes its user from a variable, see src/kinds/engines/sql-connection.js,<br/>else USER at HOST colon PORT slash DATABASE"]
     R1["record"] --> R2["the validated target without its review settings, block only when the list is not empty, the program,<br/>learnedOf the opened, state up, review true when reviewed"]
     L1["learnedOf of the opened"] --> L2["the family, when open learned one, and the server, when the version answer named one: every call and the doctor check need them.<br/>startupOptions stays in the opened entry, never in the record"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
@@ -16946,6 +16953,67 @@ flowchart TD
 - Any other failure, such as a wrong password or a server that is down, is the client's verdict without a way out; through a tunnel it still skips the target at `start`.
 - A pooler that refuses the startup options gets `select 1` once more without them, as at `open`; an entry that `open` made already has `startupOptions: false` then, and runs once. The trial of a tunnelled target, before `open`, tries both ways, so its result is that of a call after `open`.
 - `doctorAdvice` is a fixed text, never the client's output. It is not asked after a time-out or a stop. The trial of a tunnelled target runs this check too, so the text can reach the SKIPPED line of `start`; the advice of postgres needs the server, which only `open` learns, so it gives none there.
+
+## src/kinds/engines/sql-connection.js
+
+The parts of a `postgres` or `mysql` connection that come from the secrets. Today that is the user name, from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection`, which changes `validate`, `secrets`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is. The target that the inventory, `start` and `session.json` hold keeps the name of the variable and `user: null`, never the value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the user. An entry without `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the menu and the `OPENING` line. `PARTS` is the list of the parts in order, so a later part (the connection string) is one more function there.
+
+### The entry: validate, checkUserEnv, secrets and shownSecrets
+
+```mermaid
+flowchart TD
+    V1["validate of an entry, through checkUserEnv"] --> V2{"userEnv given?"}
+    V2 -->|"no"| V3["validate of the kind, as before: user is needed and checked there"]
+    V2 -->|"yes"| V4{"user given too?"}
+    V4 -->|"yes"| E1["ERROR: give user or userEnv, not both"]
+    V4 -->|"no"| V5{"checkSecretVariable of userEnv, for the user name?"}
+    V5 -->|"no"| E2["ERROR: userEnv: must be the name of an environment variable, or a variable the session needs"]
+    V5 -->|"yes"| V6{"the same variable as passwordEnv?"}
+    V6 -->|"yes"| E3["ERROR: userEnv: names the same variable as passwordEnv; each needs a variable of its own"]
+    V6 -->|"no"| V7["validate of the kind without userEnv and with STAND_IN_USER, then user null and userEnv"]
+    S1["secrets of a target"] --> S2{"userEnv?"}
+    S2 -->|"no"| S3["secrets of the kind, as before"]
+    S2 -->|"yes"| S4["env: userEnv, then those of the kind; users: userEnv, so a short user name gets no warning"]
+    W1["shownSecrets of a target"] --> W2["userEnv when there is one, else none: the core does not hide that value in the output of a call"]
+```
+
+### The connection: connectionOf, userPart, innerOf and namedAddress
+
+```mermaid
+flowchart TD
+    C1["connectionOf of a target and its secrets"] --> C2["each function of PARTS in order on the target filled so far"]
+    C2 --> U1{"userPart: userEnv?"}
+    U1 -->|"no"| U2["no part"]
+    U1 -->|"yes"| U3{"checkDbName of its value, the check of a written user?"}
+    U3 -->|"no"| E1["the error: VARIABLE: user: must be 1 to 63 letters, digits, underscore, dash and dot, without the value"]
+    U3 -->|"yes"| U4["user: the value"]
+    U2 --> C3["the target, the same object when no part was filled, and the password from passwordEnv"]
+    U4 --> C3
+    I1["innerOf of a target and its secrets"] --> I2{"connectionOf gave an error?"}
+    I2 -->|"yes"| I3["the error"]
+    I2 -->|"no"| I4{"the same target?"}
+    I4 -->|"yes"| I5["the target and the secrets as they are"]
+    I4 -->|"no"| I6["the filled target, and the secrets with the password under its passwordEnv"]
+    N1{"namedAddress: userEnv?"} -->|"yes"| N2["user from VARIABLE at HOST colon PORT slash DATABASE"]
+    N1 -->|"no"| N3["null: address writes USER at HOST as before"]
+```
+
+### open, perform, doctor and withTarget
+
+```mermaid
+flowchart TD
+    O1["open of a target"] --> O2{"innerOf of the target and ctx.secrets: an error?"}
+    O2 -->|"yes"| O3["FAIL with the error: the target is skipped before any client runs, and never remembered"]
+    O2 -->|"no"| O4["open of the kind with the filled target and secrets; the opened entry keeps the target as written"]
+    P1["perform of the recorded target"] --> P2{"innerOf: an error?"}
+    P2 -->|"yes"| P3["ERROR: NO_CONNECTION, a fixed text; the core answers that the call failed inside the session"]
+    P2 -->|"no"| P4["perform of the kind with the filled target and secrets: the argument builders get the user"]
+    D1["doctor of an opened entry"] --> D2{"innerOf of its target: an error?"}
+    D2 -->|"yes"| D3["FAIL with the error"]
+    D2 -->|"no"| D4["doctor of the kind with withTarget of the entry and the filled target, and the secrets: it hides every value"]
+    T1{"withTarget: the same target?"} -->|"yes"| T2["the entry itself"]
+    T1 -->|"no"| T3["a copy of every own property of the entry, the tunnel too, which is not enumerable, with the filled target"]
+```
 
 ## src/kinds/postgres/index.js
 
