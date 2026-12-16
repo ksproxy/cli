@@ -1,8 +1,13 @@
-import { InventoryError, checkInteger, checkSecretVariable } from '../../checks.js';
+import { InventoryError, checkInteger } from '../../checks.js';
 import {
   REDIS_STRINGS, STRING_TEXTS, describe, hiddenParts, readConnectionString, tlsAsked, unusedNote, unusedOptions,
 } from '../engines/connection-string.js';
 import { escapeText } from '../engines/resp.js';
+import {
+  NO_CONNECTION, STAND_IN_HOST, checkUriEnv, hiddenEntries, withTarget,
+} from '../engines/string-target.js';
+
+export { NO_CONNECTION };
 
 // The connection string of a redis target from a variable, uriEnv: redis:// or rediss://, with the user, the password,
 // the server and the database. withUri wraps the kind object of src/kinds/redis/index.js, so that every part of it that
@@ -10,16 +15,12 @@ import { escapeText } from '../engines/resp.js';
 // record hold it never has a part of the string. The host check of the kind is given to withUri, so that this file does
 // not import the kind's file, which imports it.
 
-// The host that the kind checks an entry with uriEnv with, which names none; the target gets null there at once.
-const STAND_IN_HOST = 'host';
 // The default port of redis, for a string without one.
 const DEFAULT_PORT = 6379;
 const DB_TEXT = 'db: must be an integer from 0 to 65535';
 
 // The text, after the name of the variable, of a string that asks for TLS when the entry does not name tls.
 export const TLS_ASKED = ' asks for TLS; set "tls": true on the target, or name "tls" yourself to accept less';
-// What perform throws when the secrets of a target no longer make its connection, after an open that checked them.
-export const NO_CONNECTION = 'the secrets of this target no longer give a connection that ksproxy can use';
 
 // The checks of the written fields, which every part of a string passes, also one that the entry overrides. Each
 // throws with the text of the field and no value. The path is the db: 1 to 5 digits (Number would take 1e2 as 100),
@@ -33,29 +34,6 @@ function stringChecks(checkHost) {
       return checkInteger(Number(value), null, 0, 65535, 'db');
     },
   };
-}
-
-// The string of an entry that takes it from a variable: { uriEnv, tlsNamed } after the rules of the entry. The string
-// names the server, so host and port are refused; userEnv needs passwordEnv, since a password in the string belongs to
-// the user in the string; one variable in two places would show the password as another part, also userEnv and
-// passwordEnv.
-function checkUriEnv(entry, where) {
-  for (const field of ['host', 'port']) {
-    if (entry[field] !== undefined) throw new InventoryError(`${where}: give uriEnv or ${field}, not both`);
-  }
-  const uriEnv = checkSecretVariable(entry.uriEnv, `${where}: uriEnv`, 'the connection string');
-  for (const [field, holds] of [['passwordEnv', 'the password'], ['userEnv', 'the user name']]) {
-    if (entry[field] === uriEnv) {
-      throw new InventoryError(`${where}: uriEnv: names the same variable as ${field}; the connection string and ${holds} each need a variable of their own`);
-    }
-  }
-  if (entry.userEnv !== undefined && entry.userEnv === entry.passwordEnv) {
-    throw new InventoryError(`${where}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
-  }
-  if (entry.userEnv !== undefined && entry.passwordEnv === undefined) {
-    throw new InventoryError(`${where}: userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string`);
-  }
-  return { uriEnv, tlsNamed: entry.tls !== undefined };
 }
 
 // The target that a connection uses, filled from the string of uriEnv: { target, values, notes } or { error }, whose
@@ -137,15 +115,8 @@ function innerOf(target, secrets, checkHost) {
   const made = redisConnection(target, secrets, checkHost);
   if (made.error !== undefined) return made;
   if (made.target === target) return { target, secrets, notes: [] };
-  const hidden = Object.fromEntries(stringForms(target, secrets).map((text, i) => [`${target.uriEnv} hidden ${i}`, text]));
+  const hidden = hiddenEntries(target.uriEnv, stringForms(target, secrets));
   return { target: made.target, secrets: { ...secrets, ...hidden, ...made.values }, notes: made.notes };
-}
-
-// The opened entry with the filled target; the tunnel, which start puts on the entry as a property that a spread does
-// not copy, stays, not enumerable.
-function withTarget(opened, target) {
-  const copy = { ...opened, target };
-  return opened.tunnel === undefined ? copy : Object.defineProperty(copy, 'tunnel', { value: opened.tunnel, enumerable: false });
 }
 
 // The text of a target with uriEnv in the opening line: the variable, never a part of the string.
@@ -166,7 +137,8 @@ export function withUri(kind, checkHost) {
     ...kind,
     validate(entry, where, ctx) {
       if (entry.uriEnv === undefined) return kind.validate(entry, where, ctx);
-      const uri = checkUriEnv(entry, where);
+      // The rules of the entry, with userEnv as the only login: redis has no written user.
+      const uri = checkUriEnv(entry, where, ['userEnv']);
       const { uriEnv, ...rest } = entry;
       const checked = kind.validate({ ...rest, host: STAND_IN_HOST }, where, ctx);
       return {

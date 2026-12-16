@@ -107,6 +107,7 @@ How to read the diagrams:
 - [src/kinds/engines/connection-string.js](#srckindsenginesconnection-stringjs)
 - [src/kinds/engines/sql.js](#srckindsenginessqljs)
 - [src/kinds/engines/sql-service.js](#srckindsenginessql-servicejs)
+- [src/kinds/engines/string-target.js](#srckindsenginesstring-targetjs)
 - [src/kinds/engines/sql-connection.js](#srckindsenginessql-connectionjs)
 - [src/kinds/postgres/index.js](#srckindspostgresindexjs)
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
@@ -1114,8 +1115,8 @@ A `postgres`, `mysql` or `redis` target whose connection comes from a string (`u
 
 ```mermaid
 flowchart TD
-    S1["the open loop opens a slot"] --> S2["slot.server: serverOf of the kind and the target, null without uriEnv or for another kind than postgres, mysql or redis"]
-    M1["openAgain: the new entry, no refusal during the open"] --> M2["server: serverOf of the kind, the target and the new secrets"]
+    S1["the open loop opens a slot"] --> S2["slot.server: serverAddressOf of the kind and the target, null without uriEnv or for another kind than postgres, mysql or redis"]
+    M1["openAgain: the new entry, no refusal during the open"] --> M2["server: serverAddressOf of the kind, the target and the new secrets"]
     M2 --> M3{"serverMoved of slot.server and server: two known servers that differ?"}
     M3 -->|"yes"| M4["now connects to another server (VARIABLE changed): it joins the short-secret texts in slot.earlier,<br/>not counted; written once by reconnectLine, as target_warn"]
     M3 -->|"no"| M5["no line"]
@@ -15125,25 +15126,17 @@ flowchart TD
 
 ## src/kinds/redis/connection.js
 
-The connection string of a `redis` target from a variable, `uriEnv`: `redis://` or `rediss://`, with the user, the password, the server and the database. The kind object of `src/kinds/redis/index.js` is returned through `withUri(kind, checkHost)`, which changes `validate`, `secrets`, `hint`, `openingMessage`, `record`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, and leaves every other part as it is. A target without `uriEnv` goes to the kind as it is, so an entry of today gives the same target, record, texts and commands. `checkHost` is `checkHostName` of the kind, given as an argument so that this file does not import the file that imports it. The target that the inventory, `start` and `session.json` hold keeps `uriEnv` and `tlsNamed`, with `host`, `port` and, when the entry leaves it out, `db` as null; only the target that `redisConnection` makes each time, which nothing keeps, has the parts. `TLS_ASKED` and `NO_CONNECTION` are the texts of a string that asks for TLS and of a target whose secrets no longer make a connection. `named` gives `connection string from SHOP_CACHE_URI`; `escapedForms` is `escapeText` as the printed forms that `hiddenParts` takes. The redis kind has no `shownSecrets`: the user name, of `userEnv` or of the string, stays hidden.
+The connection string of a `redis` target from a variable, `uriEnv`: `redis://` or `rediss://`, with the user, the password, the server and the database. The kind object of `src/kinds/redis/index.js` is returned through `withUri(kind, checkHost)`, which changes `validate`, `secrets`, `openingMessage`, `record`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, and leaves every other part as it is. A target without `uriEnv` goes to the kind as it is, so an entry of today gives the same target, record, texts and commands. `checkHost` is `checkHostName` of the kind, given as an argument so that this file does not import the file that imports it. The target that the inventory, `start` and `session.json` hold keeps `uriEnv` and `tlsNamed`, with `host`, `port` and, when the entry leaves it out, `db` as null; only the target that `redisConnection` makes each time, which nothing keeps, has the parts. `TLS_ASKED` is the text of a string that asks for TLS; `NO_CONNECTION` (a target whose secrets no longer make a connection), `STAND_IN_HOST`, `checkUriEnv`, `hiddenEntries` and `withTarget` come from `src/kinds/engines/string-target.js`, which the SQL kinds share. `named` gives `connection string from SHOP_CACHE_URI`; `escapedForms` is `escapeText` as the printed forms that `hiddenParts` takes. The redis kind has no `shownSecrets`: the user name, of `userEnv` or of the string, stays hidden.
 
-### The entry: validate and checkUriEnv
+### The entry: validate
 
 ```mermaid
 flowchart TD
     V1["validate of an entry"] --> V2{"uriEnv given?"}
     V2 -->|"no"| V3["validate of the kind, as before"]
-    V2 -->|"yes"| U1{"checkUriEnv: host or port too?"}
-    U1 -->|"yes"| E1["ERROR: give uriEnv or host, not both; give uriEnv or port, not both"]
-    U1 -->|"no"| U2{"uriEnv a good name of a variable?"}
-    U2 -->|"no"| E2["ERROR: uriEnv: must be the name of an environment variable, or a variable the session needs"]
-    U2 -->|"yes"| U3{"the same variable as passwordEnv or userEnv?"}
-    U3 -->|"yes"| E3["ERROR: uriEnv: names the same variable as FIELD; each needs a variable of its own"]
-    U3 -->|"no"| U6{"userEnv the same variable as passwordEnv?"}
-    U6 -->|"yes"| E5["ERROR: userEnv: names the same variable as passwordEnv; each needs a variable of its own"]
-    U6 -->|"no"| U4{"userEnv without passwordEnv?"}
-    U4 -->|"yes"| E4["ERROR: userEnv next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string"]
-    U4 -->|"no"| U5["uriEnv, and tlsNamed: whether the entry names tls"]
+    V2 -->|"yes"| U1{"checkUriEnv of string-target.js with userEnv as the only login: redis has no written user"}
+    U1 -->|"an error"| E1["ERROR: the text of checkUriEnv"]
+    U1 -->|"fine"| U5["uriEnv, and tlsNamed: whether the entry names tls"]
     U5 --> V4["validate of the kind without uriEnv and with STAND_IN_HOST, so that every other check runs as before"]
     V4 --> V5["then host and port null, db as checked or null when left out, uriEnv and tlsNamed"]
 ```
@@ -15203,7 +15196,7 @@ flowchart TD
     K0 -->|"yes"| S4["tunnelTo: redisConnection, then tunnelTo of the kind on the filled target, an IPv6 host in brackets; or the error, so start skips the target before a tunnel"]
     K0 -->|"yes"| S5["open: innerOf first, an error is a failed open, so a broken string never opens UP; else open of the kind with the notes of the string"]
     K0 -->|"yes"| S6["perform: innerOf; an error THROWS NO_CONNECTION; else perform of the kind with the filled target and secrets"]
-    K0 -->|"yes"| S7["doctor: innerOf, an error is the detail; else doctor of the kind on withTarget: a copy with the filled target,<br/>the tunnel kept not enumerable; it hides every value of the inner secrets, so every text of stringForms"]
+    K0 -->|"yes"| S7["doctor: innerOf, an error is the detail; else doctor of the kind on withTarget of string-target.js;<br/>it hides every value of the inner secrets, so every text of stringForms, given as hiddenEntries"]
 ```
 
 With `tls`, `exchange` of `src/kinds/engines/resp.js` sends the host of the filled target as the server name, so `rediss` through a tunnel checks the certificate against the real host of the string.
@@ -16249,8 +16242,10 @@ flowchart TD
     H2 -->|"yes"| H11{"more than MAX_STRING_BYTES?"}
     H11 -->|"yes"| H12["the text and its printed forms only, so a long value stays cheap"]
     H11 -->|"no"| H4["sure: the password of cut, and in a jdbc: string jdbcPasswords, the password options as the reader reads them"]
-    H4 --> H5["loginGuesses: after the first colon up to the first raw @ after it, and up to the last raw @"]
-    H5 --> H6["optionSecrets: at most 16 values of the name=value pieces whose name decoded and by optionKey holds pass, pwd, secret or token, pass%77ord too; each up to the next ? and ; and the like, and up to the next and-sign name= or the end"]
+    H4 --> H5["loginGuesses: after the first colon up to the first raw @ after it, and up to the last raw @;<br/>a string the reader takes has its password only in the login or a jdbc password option, so no other option is guessed:<br/>passwordCharacterEncoding=UTF-8 would hide UTF-8 everywhere"]
+    H5 --> HA{"guessesOf: readConnectionString with ANY_STRINGS, every scheme and driver of the three kinds and jdbc, takes the text?"}
+    HA -->|"yes"| H9
+    HA -->|"no"| H6["optionSecrets: at most 16 values of the name=value pieces whose name decoded and by optionKey holds pass, pwd, secret or token, pass%77ord too; each up to the next ? and ; and the like, and up to the next and-sign name= or the end"]
     H6 --> H9["both: each as written and as looseDecoded decodes it, escape by escape where the whole does not decode"]
     H9 --> H7["afterSemicolon: for each with a semicolon, Neon, also the part after it, also after decoding"]
     H7 --> H8["brokenPieces: for each raw one with a raw @, slash, ? or hash sign, also its pieces between them"]
@@ -17059,11 +17054,35 @@ flowchart TD
 - A pooler that refuses the startup options gets `select 1` once more without them, as at `open`; an entry that `open` made already has `startupOptions: false` then, and runs once. The trial of a tunnelled target, before `open`, tries both ways, so its result is that of a call after `open`.
 - `doctorAdvice` is a fixed text, never the client's output. It is not asked after a time-out or a stop. The trial of a tunnelled target runs this check too, so the text can reach the SKIPPED line of `start`; the advice of postgres needs the server, which only `open` learns, so it gives none there.
 
+## src/kinds/engines/string-target.js
+
+What the kinds that take a connection string from a variable share, whatever they connect to: `postgres` and `mysql` (`src/kinds/engines/sql-connection.js`) and `redis` (`src/kinds/redis/connection.js`). `STAND_IN_HOST` is the host that a kind checks an entry with `uriEnv` with; `NO_CONNECTION` is what `perform` throws when the secrets of a target no longer make its connection.
+
+```mermaid
+flowchart TD
+    C1["checkUriEnv of an entry, where, and the fields of a login: user and userEnv, or only userEnv on redis"] --> C2{"uriEnv given?"}
+    C2 -->|"no"| C0["null"]
+    C2 -->|"yes"| C3{"host or port too?"}
+    C3 -->|"yes"| E1["ERROR: give uriEnv or host, not both; give uriEnv or port, not both"]
+    C3 -->|"no"| C4{"uriEnv a good name of a variable?"}
+    C4 -->|"no"| E2["ERROR: uriEnv: must be the name of an environment variable, or a variable the session needs"]
+    C4 -->|"yes"| C5{"the same variable as passwordEnv or userEnv?"}
+    C5 -->|"yes"| E3["ERROR: uriEnv: names the same variable as FIELD; each needs a variable of its own"]
+    C5 -->|"no"| C6{"userEnv the same variable as passwordEnv?"}
+    C6 -->|"yes"| E4["ERROR: userEnv: names the same variable as passwordEnv; each needs a variable of its own"]
+    C6 -->|"no"| C7{"a field of the login without passwordEnv?"}
+    C7 -->|"yes"| E5["ERROR: FIELD next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string"]
+    C7 -->|"no"| C8["uriEnv, and tlsNamed: whether the entry names tls"]
+    H1["hiddenEntries of uriEnv and texts"] --> H2["each text under the name VARIABLE hidden N, which is no variable: the doctor check of the inner kind hides every value of its secrets"]
+    W1{"withTarget of an opened entry and a target: the same target?"} -->|"yes"| W2["the entry itself"]
+    W1 -->|"no"| W3["a copy of every own property of the entry, the tunnel too, which is not enumerable, with the filled target"]
+```
+
 ## src/kinds/engines/sql-connection.js
 
 The parts of a `postgres` or `mysql` connection that come from the secrets: the whole connection string from `uriEnv`, and the user name from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection(kind, spec)`, which changes `validate`, `secrets`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is; `spec` gives `printedForms`. The target that the inventory, `start` and `session.json` hold keeps the names of the variables, `host`, `port`, `user` and `database` as null where the entry left them out, and `tlsNamed`, never a value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the parts. An entry without `uriEnv` and `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `connection string from SHOP_DB_URI` or `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the `OPENING` line of the log. `PARTS` is the list of the parts in order: `uriPart`, then `userPart`. The string is read by `readConnectionString` of `src/kinds/engines/connection-string.js`, and every text names the variable, never a part of the string.
 
-### The entry: validate, checkUserEnv and checkUriEnv
+### The entry: validate, checkUserEnv and checkUriEnv (string-target.js)
 
 ```mermaid
 flowchart TD
@@ -17105,7 +17124,9 @@ flowchart TD
     R1 -->|"no"| R0["no part"]
     R1 -->|"yes"| R2{"readConnectionString of the value with the schemes of the kind and the checks of the written fields:<br/>checkDbHost, the port, checkDbName for user and database, also for a part the entry names?"}
     R2 -->|"an error"| E1["the error: VARIABLE and the text of the reader"]
-    R2 -->|"read"| R3{"stringOptions: an error?"}
+    R2 -->|"read"| RL{"isLocalhost: mysql, and the host is localhost in any letter case, also with a trailing dot?<br/>the mysql client would use the local socket and drop the port"}
+    RL -->|"yes"| EL["VARIABLE names no server that ksproxy can use; a written host localhost stays as before"]
+    RL -->|"no"| R3{"stringOptions: an error?"}
     R3 -->|"yes"| E1
     R3 -->|"no"| R4{"no user in the string, and the entry has neither user nor userEnv?"}
     R4 -->|"yes"| E2["VARIABLE names no user; the target needs user or userEnv, and passwordEnv"]
@@ -17133,7 +17154,7 @@ flowchart TD
     O4 -->|"yes"| E1["the error: VARIABLE and the text"]
     O4 -->|"no"| O3
     O3 --> O5{"postgres: channelBinding of the string?"}
-    O5 -->|"unknown"| E2["CHANNEL_BINDING_UNKNOWN: VARIABLE sets the option channel_binding to a value that ksproxy does not know;<br/>use require, prefer or disable"]
+    O5 -->|"unknown"| E2["CHANNEL_BINDING_UNKNOWN, a text of this file only: VARIABLE sets the option channel_binding to a value that ksproxy does not know;<br/>use require, prefer or disable"]
     O5 -->|"require"| O6["channelBinding: the filled target gets it"]
     O5 -->|"nothing, or mysql"| O7["no channelBinding"]
     O6 --> O8["unusedNote of unusedOptions of withoutUsedTls: the TLS options are named when the entry names tls; else they are used,<br/>but a CA file that the caFile of the entry replaces is named; channel_binding is used only when it is require"]
@@ -17163,7 +17184,7 @@ flowchart TD
 
 The client of `mysql` is not known when the string is read, so its texts are fixed by the kind and the tunnel, but for an entry that names `"client": "mariadb"`: that client cannot require TLS without a check, so a string that asks for require gets the verify text there. `postgres` checks the certificate against the real host through a tunnel too, so its texts do not change there. The tunnel comes from the caller: `tunnelTo` always has one, `open` has `ctx.tunnel`, the doctor check the tunnel of the entry; `perform` gives none, since its error is the fixed `NO_CONNECTION`. A string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret: it only refuses a target whose entry gives less than it asks.
 
-### innerOf, hiddenEntries and namedAddress
+### innerOf, stringEntries and namedAddress
 
 ```mermaid
 flowchart TD
@@ -17171,15 +17192,18 @@ flowchart TD
     I2 -->|"yes"| I3["the error"]
     I2 -->|"no"| I4{"the same target?"}
     I4 -->|"yes"| I5["the target and the secrets as they are, and the notes"]
-    I4 -->|"no"| I6["the filled target, and the secrets with hiddenEntries and the password under its passwordEnv, and the notes"]
-    I6 --> I7["hiddenEntries: each text of hiddenParts of the string under a name that is no variable, so that the doctor check of the kind, which hides every value of its secrets, hides them too"]
+    I4 -->|"no"| I6["the filled target, and the secrets with stringEntries and the password under its passwordEnv, and the notes"]
+    I6 --> I7["stringEntries: hiddenEntries of string-target.js, each text of hiddenParts of the string under a name that is no variable, so that the doctor check of the kind, which hides every value of its secrets, hides them too"]
+    I7 --> I8{"stringUserForms: the entry names neither user nor userEnv?"}
+    I8 -->|"yes"| I9["the user of the string and its printed forms are hidden entries too: doctor hides the user on the owner's screen,<br/>as it hides the value of userEnv; the output of a call shows it, by shownSecrets"]
+    I8 -->|"no"| I10["no user: the string's own user does not connect, and a user of the entry is shown as before"]
     N1{"namedAddress: uriEnv?"} -->|"yes"| N2["connection string from VARIABLE, then user from VARIABLE when there is userEnv too"]
     N1 -->|"no"| N3{"userEnv?"}
     N3 -->|"yes"| N4["user from VARIABLE at HOST colon PORT slash DATABASE"]
     N3 -->|"no"| N5["null: address writes USER at HOST as before"]
 ```
 
-### tunnelTo, open, perform, doctor, withNotes and withTarget
+### tunnelTo, open, perform, doctor, withNotes and withTarget (string-target.js)
 
 ```mermaid
 flowchart TD
@@ -19969,11 +19993,11 @@ flowchart TD
 
 ## src/server-change.js
 
-The server of a target whose connection comes from a string (`uriEnv`), for the line of a reconnect that uses another server (see 9.3). Nothing here is written anywhere: `start` keeps what `serverOf` gives on the slot, in memory.
+The server of a target whose connection comes from a string (`uriEnv`), for the line of a reconnect that uses another server (see 9.3). Nothing here is written anywhere: `start` keeps what `serverAddressOf` gives on the slot, in memory.
 
 ```mermaid
 flowchart TD
-    O1["serverOf of a kind, a target and address, a function"] --> O2{"the target has uriEnv, and the kind is postgres, mysql or redis?"}
+    O1["serverAddressOf of a kind, a target and address, a function"] --> O2{"the target has uriEnv, and the kind is postgres, mysql or redis?"}
     O2 -->|"no: also mongodb, whose tunnelTo refuses srv and several hosts"| O3["null, address is not called"]
     O2 -->|"yes"| O4["address of address(): addressOf of start, the host and port from tunnelTo of the kind, lower-cased,<br/>or null for a refusal of the kind, which a target that opened does not give"]
     M1["serverMoved of a target, before and now"] --> M2{"before and now are both texts, and differ?"}

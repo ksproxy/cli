@@ -5,6 +5,11 @@ import {
   unusedNote, unusedOptions,
 } from './connection-string.js';
 import { checkDbHost, checkDbName } from './sql-service.js';
+import {
+  NO_CONNECTION, STAND_IN_HOST, checkUriEnv, hiddenEntries, withTarget,
+} from './string-target.js';
+
+export { NO_CONNECTION };
 
 // The parts of a postgres or mysql connection that come from the secrets: the whole connection string from uriEnv, and
 // the user name from userEnv. withConnection wraps the kind object that sqlServiceKind builds, so that every part of it
@@ -14,17 +19,21 @@ import { checkDbHost, checkDbName } from './sql-service.js';
 // A user name that passes checkDbName: the kind checks an entry with userEnv with it in place of user, and the target
 // gets null there at once.
 const STAND_IN_USER = 'user';
-// The host and the database that the kind checks an entry with uriEnv with, which names neither; the target gets null
-// there at once.
-const STAND_IN_HOST = 'host';
+// The database that the kind checks an entry with uriEnv without one with (the host is STAND_IN_HOST of
+// string-target.js); the target gets null there at once.
 const STAND_IN_DATABASE = 'database';
 
-// What each kind reads in a string: its schemes and drivers, its default port, and whether it keeps channel_binding.
-// The ports are those of the kinds (defaultPort of their spec); connectionOf is called with a target alone.
+// What each kind reads in a string: its schemes and drivers, its default port, whether it keeps channel_binding, and
+// whether the host localhost means the local socket file: the mysql client then uses the socket and drops the port, and
+// a string never names a socket. The ports are those of the kinds (defaultPort of their spec); connectionOf is called
+// with a target alone.
 const KIND_STRINGS = {
-  postgres: { strings: POSTGRES_STRINGS, port: 5432, channelBinding: true },
-  mysql: { strings: MYSQL_STRINGS, port: 3306, channelBinding: false },
+  postgres: { strings: POSTGRES_STRINGS, port: 5432, channelBinding: true, socketLocalhost: false },
+  mysql: { strings: MYSQL_STRINGS, port: 3306, channelBinding: false, socketLocalhost: true },
 };
+
+// Whether a host is localhost, in any letter case, also with a trailing dot.
+const isLocalhost = (host) => /^localhost\.?$/i.test(host);
 
 // The checks of the written fields, which every part of a string passes, also one that the entry overrides. Each
 // throws with the text of the field after a colon and no value: ": host: must be ...", "user: must be ...".
@@ -36,7 +45,7 @@ const STRING_CHECKS = {
 };
 
 // The text, after the name of the variable, of a channel_binding that is neither require, prefer nor disable.
-export const CHANNEL_BINDING_UNKNOWN = ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable';
+const CHANNEL_BINDING_UNKNOWN = ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable';
 
 // The texts, after the name of the variable, of a string that asks for more TLS than an entry gives that does not name
 // tls. The client of mysql is not known when the string is read, so its texts are fixed by the kind and the tunnel:
@@ -55,9 +64,6 @@ export const TLS_ASKED = Object.freeze({
 const TLS_LEVELS = { prefer: 'nothing', require: 'require', verify: 'verify' };
 const RANKS = ['nothing', 'require', 'verify'];
 
-// What perform throws when the secrets of a target no longer make its connection, after an open that checked them.
-export const NO_CONNECTION = 'the secrets of this target no longer give a connection that ksproxy can use';
-
 // The user of an entry that takes it from a variable: { userEnv } after the rules of the entry, else null.
 function checkUserEnv(entry, where) {
   if (entry.userEnv === undefined) return null;
@@ -67,27 +73,6 @@ function checkUserEnv(entry, where) {
     throw new InventoryError(`${where}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
   }
   return { userEnv };
-}
-
-// The string of an entry that takes it from a variable: { uriEnv, tlsNamed } after the rules of the entry, else null.
-// The string names the server, so host and port are refused; a user of the entry needs passwordEnv, since a password in
-// the string belongs to the user in the string; one variable in two places would show the password as another part.
-function checkUriEnv(entry, where) {
-  if (entry.uriEnv === undefined) return null;
-  for (const field of ['host', 'port']) {
-    if (entry[field] !== undefined) throw new InventoryError(`${where}: give uriEnv or ${field}, not both`);
-  }
-  const uriEnv = checkSecretVariable(entry.uriEnv, `${where}: uriEnv`, 'the connection string');
-  for (const [field, holds] of [['passwordEnv', 'the password'], ['userEnv', 'the user name']]) {
-    if (entry[field] === uriEnv) {
-      throw new InventoryError(`${where}: uriEnv: names the same variable as ${field}; the connection string and ${holds} each need a variable of their own`);
-    }
-  }
-  const login = ['user', 'userEnv'].find((field) => entry[field] !== undefined);
-  if (login !== undefined && entry.passwordEnv === undefined) {
-    throw new InventoryError(`${where}: ${login} next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string`);
-  }
-  return { uriEnv, tlsNamed: entry.tls !== undefined };
 }
 
 // The text of a string whose TLS options ask for more than the tls of an entry that does not name it, or null. caFile
@@ -140,6 +125,7 @@ function uriPart(target, secrets, { tunnel = false }) {
   const own = KIND_STRINGS[target.kind];
   const read = readConnectionString(secrets[name], { ...own.strings, check: STRING_CHECKS });
   if (read.error !== undefined) return { error: describe(name, read) };
+  if (own.socketLocalhost && isLocalhost(read.host)) return { error: describe(name, STRING_TEXTS.noServer) };
   const options = stringOptions(read, target, name, tunnel);
   if (options.error !== undefined) return options;
   const userNamed = target.user !== null || target.userEnv !== undefined;
@@ -194,11 +180,20 @@ export function connectionOf(target, secrets, context = {}) {
   return { target: filled, password: password ?? secrets[filled.passwordEnv], ...(notes.length === 0 ? {} : { notes }) };
 }
 
-// The hidden parts of the string of a target (hiddenParts, with the printed forms of the kind) under names that are no
-// variable, for the secrets of the inner kind: its doctor check hides every value of them. None without uriEnv.
-function hiddenEntries(target, secrets, printedForms) {
+// The user of the string that the filled target connects as, and its printed forms, or none: when the entry names user
+// or userEnv, the string's own user is not the one that connects. Only the doctor check hides it, as doctor hides the
+// value of userEnv on the owner's screen; the output of a call shows it (shownSecrets).
+function stringUserForms(target, filled, printedForms) {
+  if (target.user !== null || target.userEnv !== undefined) return [];
+  return [...new Set([filled.user, ...printedForms(filled.user)])];
+}
+
+// The hidden parts of the string of a target (hiddenParts, with the printed forms of the kind) and the user of the
+// string (stringUserForms) as hiddenEntries of string-target.js: the doctor check of the inner kind hides every value
+// of its secrets. None without uriEnv.
+function stringEntries(target, filled, secrets, printedForms) {
   if (target.uriEnv === undefined) return {};
-  return Object.fromEntries(hiddenParts(secrets[target.uriEnv], printedForms).map((text, i) => [`${target.uriEnv} hidden ${i}`, text]));
+  return hiddenEntries(target.uriEnv, [...hiddenParts(secrets[target.uriEnv], printedForms), ...stringUserForms(target, filled, printedForms)]);
 }
 
 // What the inner kind gets: the filled target, and the secrets with the hidden parts of the string and the password
@@ -211,7 +206,7 @@ function innerOf(target, secrets, printedForms, context) {
   if (made.target === target) return { target, secrets, notes };
   return {
     target: made.target,
-    secrets: { ...secrets, ...hiddenEntries(target, secrets, printedForms), [made.target.passwordEnv]: made.password },
+    secrets: { ...secrets, ...stringEntries(target, made.target, secrets, printedForms), [made.target.passwordEnv]: made.password },
     notes,
   };
 }
@@ -220,18 +215,6 @@ function innerOf(target, secrets, printedForms, context) {
 function withNotes(opened, notes) {
   if (!opened.ok || notes.length === 0) return opened;
   return { ...opened, notes: [...(opened.notes ?? []), ...notes] };
-}
-
-// The opened entry with the filled target: the entry itself when the target is the same, else a copy of every own
-// property of it, so that the tunnel, which start puts on the entry as a property that a spread does not copy, stays.
-function withTarget(opened, target) {
-  if (target === opened.target) return opened;
-  return Object.defineProperties({}, {
-    ...Object.getOwnPropertyDescriptors(opened),
-    target: {
-      value: target, enumerable: true, writable: true, configurable: true,
-    },
-  });
 }
 
 // The text of the address of a target whose string or user comes from a variable, which names the variable and no

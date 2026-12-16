@@ -410,6 +410,22 @@ function jdbcPasswords(query) {
   return query === null ? [] : query.split('&').filter((piece) => piece.startsWith('password=')).map((piece) => piece.slice('password='.length));
 }
 
+// Every scheme and driver of the three kinds, with "jdbc:": a string that the reader takes so is one whose password
+// is only where the reader reads it.
+const ANY_STRINGS = Object.freeze({
+  schemes: [...POSTGRES_STRINGS.schemes, ...MYSQL_STRINGS.schemes, ...REDIS_STRINGS.schemes],
+  drivers: [...POSTGRES_STRINGS.drivers, ...MYSQL_STRINGS.drivers],
+  jdbc: true,
+});
+
+// The guesses for a string: none from options when the reader takes it (ANY_STRINGS), since its password is then only
+// in the login or the password option of a jdbc: string, and an option such as passwordCharacterEncoding=UTF-8 would
+// hide UTF-8 everywhere; else loginGuesses and optionSecrets.
+function guessesOf(text) {
+  const read = readConnectionString(text, ANY_STRINGS);
+  return [...loginGuesses(text), ...(read.error === undefined ? [] : optionSecrets(text))];
+}
+
 const both = (value) => [value, looseDecoded(value)];
 // The part after the first ";" (Neon's endpoint=...;password), and the pieces between raw "@", "/", "?" and "#".
 const afterSemicolon = (value) => (value.includes(';') ? [value.slice(value.indexOf(';') + 1)] : []);
@@ -418,7 +434,7 @@ const brokenPieces = (value) => (/[@/?#]/.test(value) ? value.split(/[@/?#]/) : 
 // Every text that must be hidden for a connection string. Never throws, also for a broken string or a value that is
 // not a string ([] then). A text of more than MAX_STRING_BYTES, which the reader refuses, gives only itself and its
 // printed forms. Else: the passwords the string gives (that of the cut, and in a jdbc: string the password options),
-// as written and decoded, at any length; the guesses (loginGuesses, optionSecrets), as written and decoded; the part
+// as written and decoded, at any length; the guesses (guessesOf), as written and decoded; the part
 // after a ";" of each of these, decoded or not; the pieces of each raw one between raw "@", "/", "?" and "#"; guesses
 // and parts only of LEAST_PIECE characters or more; then the whole string; then printedForms of each (by default
 // jsonForms; mysql gives batchForms, redis escapeText).
@@ -427,7 +443,7 @@ export function hiddenParts(text, printedForms = (value) => jsonForms([value])) 
   if (Buffer.byteLength(text) > MAX_STRING_BYTES) return [...new Set([text, ...printedForms(text)])];
   const pieces = cut(text);
   const sure = [pieces?.password, ...(pieces?.jdbc ? jdbcPasswords(pieces.query) : [])].filter((value) => typeof value === 'string');
-  const guesses = [...loginGuesses(text), ...optionSecrets(text)];
+  const guesses = guessesOf(text);
   const sureValues = sure.flatMap(both);
   const guessValues = guesses.flatMap(both);
   const derived = [...[...sureValues, ...guessValues].flatMap(afterSemicolon), ...[...sure, ...guesses].flatMap(brokenPieces)];
