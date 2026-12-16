@@ -9,6 +9,7 @@ import { REJECT_PATHS, closeCluster, rejectPaths } from '../src/kinds/kubernetes
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { reviewRoute } from '../src/tools.js';
 import { agentMdText } from '../src/agent-md.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 const one = (entry) => validateInventory({
@@ -24,7 +25,8 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
 const target = (extra = {}) => ({
   kind: 'kubernetes', name: 'shop', kubeconfig: '/srv/kube/shop.yaml', proxyPort: 18001, tunnel: null, manifestRoots: [], description: '', allow: ['get ...'], ...extra,
 });
-const decide = (args, extra = {}) => kubernetesKind.decide(target(extra), args);
+const decideOnce = (args, extra = {}) => kubernetesKind.decide(target(extra), args);
+const decide = (args, extra = {}) => steady(() => decideOnce(args, extra));
 const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, { allowed: false, blocked: true, reason, short: 'blocked' });
@@ -98,7 +100,7 @@ test('only narrower (a): no block, a missing block and [] decide the same, for e
     for (const args of commands) {
       const base = decide(args, extra);
       assert.deepEqual(decide(args, { ...extra, block: [] }), base, JSON.stringify([extra, args]));
-      assert.deepEqual(kubernetesKind.decide({ ...target(extra), block: undefined }, args), base);
+      assert.deepEqual(steady(() => kubernetesKind.decide({ ...target(extra), block: undefined }, args)), base);
     }
   }
 });
@@ -150,7 +152,7 @@ test('block opens nothing: a command that no rule allows is not allowed by a blo
 
 test('a slow regex block rule counts as matching, with the text that says why; a long command is blocked by a regex rule', () => {
   const slowArgs = ['get', 'a'.repeat(60) + 'y'];
-  const slow = decide(slowArgs, { allow: 'any', block: [SLOW] });
+  const slow = decideOnce(slowArgs, { allow: 'any', block: [SLOW] });
   isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
   assert.equal(decide(['get', 'pods'], { allow: 'any', block: [SLOW] }).allowed, true);
   const long = decide(['get', 'x'.repeat(1200)], { allow: 'any', block: ['regex(delete .*)'] });
@@ -388,7 +390,7 @@ test('the record carries block only when it is not empty, so the session and lis
 test('the check of a call (forCheck) and the fields of a decision: the block list stays on the target', () => {
   const given = target({ block: ['delete ...'] });
   const { target: checked } = kubernetesKind.forCheck(given, { env: {}, secretFiles: [], secretFilesProblem: false });
-  isBlocked(kubernetesKind.decide(checked, words('delete pod web1')), blockedText(0, 'delete ...'));
+  isBlocked(steady(() => kubernetesKind.decide(checked, words('delete pod web1'))), blockedText(0, 'delete ...'));
   // The field warnings judge a rule without the block list, so a rule that a field stops still says so.
   const rule = 'create configmap * --from-file *';
   const without = kubernetesKind.ruleWarnings(target({ allow: [rule] }));

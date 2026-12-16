@@ -14,6 +14,7 @@ import {
 import { validateInventory } from '../src/inventory.js';
 import { MY_FIXED, PG_FIXED } from './sql-fixed.js';
 import { FIXED, sqliteWorld } from './sqlite-helpers.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 // A rule that writes a word out names it, and a named word passes the fixed lists of postgres, mysql and sqlite. A word
@@ -29,7 +30,7 @@ const sqliteWorldOf = sqliteWorld('ks-sql-named-');
 const liteTarget = (allow, readOnly = false) => ({
   ...validateInventory({ sqlite: [{ name: 'shop', file: sqliteWorldOf.file, allow, readOnly }] }).sqlite[0], protected: [],
 });
-const lite = (allow, text, readOnly = false) => sqlite.decide(liteTarget(allow, readOnly), text, sqliteWorldOf.env);
+const lite = (allow, text, readOnly = false) => steady(() => sqlite.decide(liteTarget(allow, readOnly), text, sqliteWorldOf.env));
 
 test('matchSqlWords: the words that a literal rule word took are named, not those of * or ...', () => {
   const words = pg('select pg_sleep(1) from t');
@@ -75,7 +76,7 @@ function neverWider(decideOf, rows) {
   for (const readOnly of [true, false]) {
     for (const rule of UNNAMED) {
       for (const [text, short] of rows) {
-        const decision = decideOf([rule], text, readOnly);
+        const decision = steady(() => decideOf([rule], text, readOnly));
         assert.equal(decision.allowed, false, `${rule}: ${text}`);
         assert.equal(decision.short, short, `${rule}: ${text}`);
         assert.equal(decision.unmatched, undefined, `${rule}: ${text}`);
@@ -102,7 +103,7 @@ test('never wider: postgres and mysql refuse every fixed refusal under rules tha
     ['regex(\\S+ all)', 'kill all', 'server command'],
     ['regex(create \\S+ .*)', 'create extension dblink', 'server object'],
   ]) {
-    assert.equal(postgres.decide(pgTarget([rule], false), text).short, short, rule);
+    assert.equal(steady(() => postgres.decide(pgTarget([rule], false), text)).short, short, rule);
   }
   for (const [rule, text, short] of [
     ['select ...', "select 1 into outfile '/tmp/x'", 'server file'],
@@ -112,7 +113,7 @@ test('never wider: postgres and mysql refuse every fixed refusal under rules tha
     ['load data ...', "load data local infile '/x' into table t", 'load data'],
     ['regex(load data \\S+ .*)', "load data local infile '/x' into table t", 'load data'],
   ]) {
-    assert.equal(mysql.decide(pgTarget([rule], false), text).short, short, rule);
+    assert.equal(steady(() => mysql.decide(pgTarget([rule], false), text)).short, short, rule);
   }
 });
 
@@ -142,7 +143,7 @@ test('a named word in one place does not name the same word in another place', (
 
 test('postgres: a rule that writes the word out passes the fixed list that tests it', () => {
   const allowed = (rule, text) => {
-    const decision = postgres.decide(pgTarget([rule], false), text);
+    const decision = steady(() => postgres.decide(pgTarget([rule], false), text));
     assert.deepEqual([decision.allowed, decision.rule], [true, rule], `${rule}: ${text}`);
     assert.equal(decision.run, undefined, 'postgres needs nothing at the run');
   };
@@ -162,7 +163,7 @@ test('postgres: a rule that writes the word out passes the fixed list that tests
   allowed('select pg_catalog.pg_sleep(*)', 'select pg_catalog.pg_sleep(1)');
   allowed('select cron.schedule(*)', "select cron.schedule('x')");
   // cron. is listed only with its schema: a rule that names the function and not the schema does not pass it.
-  assert.equal(postgres.decide(pgTarget(['regex(select \\S+ \\. anything \\( 1 \\))']), 'select cron.anything(1)').short, 'server function');
+  assert.equal(steady(() => postgres.decide(pgTarget(['regex(select \\S+ \\. anything \\( 1 \\))']), 'select cron.anything(1)')).short, 'server function');
   assert.equal(postgresRefusal(pg('select pg_sleep(1)'), [true, true]), null);
   // A later rule may name what an earlier one did not: the first rule that allows it wins.
   const two = postgres.decide(pgTarget(['select ...', 'select pg_sleep(*)']), 'select pg_sleep(2)');
@@ -257,11 +258,11 @@ test('sqlite: a named word passes its list, and only such a call runs without -s
 test('read-only stays: a write rule on a read-only target is refused with what it needs, and warned at load', () => {
   for (const kind of [postgres, mysql]) {
     const target = { allow: ['insert into orders ...', 'select ...', '...', 'regex(insert into orders [a-z]+)'], readOnly: true };
-    const decision = kind.decide(target, 'insert into orders values (1)');
+    const decision = steady(() => kind.decide(target, 'insert into orders values (1)'));
     assert.deepEqual([decision.allowed, decision.short, decision.needs], [false, 'read-only target', READ_ONLY_NEEDS]);
     assert.deepEqual(kind.ruleWarnings(target), ['allow[0]: this rule never allows anything: set "readOnly": false on the target']);
     assert.deepEqual(kind.ruleWarnings({ ...target, readOnly: false }), []);
-    assert.equal(kind.decide({ ...target, readOnly: false }, 'insert into orders values (1)').allowed, true);
+    assert.equal(steady(() => kind.decide({ ...target, readOnly: false }, 'insert into orders values (1)')).allowed, true);
   }
   const insert = lite(['insert into orders ...'], 'insert into orders values (1)', true);
   assert.deepEqual([insert.allowed, insert.short, insert.needs], [false, 'read-only target', READ_ONLY_NEEDS]);
@@ -288,7 +289,7 @@ test('mysql: a statement that starts with a client word is one line, whatever th
   for (const rule of ['use ...', 'regex(use \\w+.*)', 'regex(use [a-z]+(?: [a-z]+)*)', 'status ...', '...', 'select ...', 'regex(.*)']) {
     for (const text of ATTACKS) {
       for (const readOnly of [true, false]) {
-        const decision = mysql.decide({ allow: [rule], readOnly }, text);
+        const decision = steady(() => mysql.decide({ allow: [rule], readOnly }, text));
         assert.deepEqual([decision.allowed, decision.short, decision.unmatched], [false, 'client command line', undefined], `${rule}: ${JSON.stringify(text)}`);
       }
     }
@@ -297,7 +298,7 @@ test('mysql: a statement that starts with a client word is one line, whatever th
   // The inputs of the review, under the rules that named only use or status: none is allowed.
   for (const rule of ['use ...', 'regex(use \\w+.*)', 'status ...']) {
     for (const text of [...ATTACKS.slice(0, 6), 'use shop; drop table orders', 'select 1\nsystem ls']) {
-      assert.equal(mysql.decide({ allow: [rule], readOnly: true }, text).allowed, false, `${rule}: ${JSON.stringify(text)}`);
+      assert.equal(steady(() => mysql.decide({ allow: [rule], readOnly: true }, text)).allowed, false, `${rule}: ${JSON.stringify(text)}`);
     }
   }
   // On one line a client word is the first word, which the rule must name; what follows on the line is its arguments.
@@ -327,7 +328,7 @@ test('mysql: a client word on a later line of another statement is judged as bef
     for (const [template, expected, upper] of LATER_LINES) {
       const text = template.replace('W', upper ? word.toUpperCase() : word);
       const got = ['...', 'select ...', 'regex(.*)'].flatMap((rule) => [true, false].map((readOnly) => {
-        const decision = mysql.decide({ allow: [rule], readOnly }, text);
+        const decision = steady(() => mysql.decide({ allow: [rule], readOnly }, text));
         return decision.allowed ? 'A' : decision.short;
       }));
       assert.deepEqual(got, expected, JSON.stringify(text));
@@ -357,10 +358,10 @@ test('sqlite: a dot command is one line, so neither SQL on a second line nor rea
 // One way of matching names the words: two alternatives that each write one of two words a list tests together do not
 // add up, and a later way of a regex rule is tried when an earlier one does not pass a list.
 test('ways: two words that a list tests together pass only when one alternative writes both', () => {
-  const pgDecide = (rule, text) => postgres.decide(pgTarget([rule], false), text);
+  const pgDecide = (rule, text) => steady(() => postgres.decide(pgTarget([rule], false), text));
   assert.equal(pgDecide('regex(create \\S+ \\S+|\\S+ extension \\S+)', 'create extension hstore').short, 'server object');
   assert.deepEqual([pgDecide('regex(create extension \\S+)', 'create extension hstore').allowed], [true]);
-  const myDecide = (rule, text) => mysql.decide({ allow: [rule], readOnly: false }, text);
+  const myDecide = (rule, text) => steady(() => mysql.decide({ allow: [rule], readOnly: false }, text));
   const load = "load data local infile 'f' into table t";
   const split = myDecide('regex(load \\S+ \\S+ .*|\\S+ data local .*)', load);
   assert.deepEqual([split.allowed, split.short, split.run], [false, 'load data', undefined]);
@@ -372,7 +373,7 @@ test('ways: two words that a list tests together pass only when one alternative 
 
 test('ways: a later way that names the word allows, and the second lock follows that way', () => {
   // Way 0 writes select and not pg_sleep; way 1 writes pg_sleep.
-  const sleep = postgres.decide(pgTarget(['regex(select \\S+ \\( 1 \\)|\\S+ pg_sleep \\( \\S+ \\))']), 'select pg_sleep(1)');
+  const sleep = steady(() => postgres.decide(pgTarget(['regex(select \\S+ \\( 1 \\)|\\S+ pg_sleep \\( \\S+ \\))']), 'select pg_sleep(1)'));
   assert.deepEqual([sleep.allowed, sleep.run], [true, undefined]);
   const read = lite(["regex(select \\S+ \\( 'a' \\)|\\S+ readfile \\( \\S+ \\))"], "select readfile('a')");
   assert.deepEqual([read.allowed, read.run], [true, { withoutSafe: true }]);

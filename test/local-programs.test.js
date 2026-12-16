@@ -20,9 +20,11 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
 import { rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
-const decideLocal = localKind.decide;
+const decideLocalOnce = localKind.decide;
+const decideLocal = (...args) => steady(() => decideLocalOnce(...args));
 const STATE = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const PATHS = ['docs', 'README.md', 'assets/*.png'];
@@ -93,6 +95,7 @@ after(() => {
 });
 
 const decide = (command, extra = {}, platform = undefined) => decideLocal({ ...target, ...extra }, command, env, platform);
+const decideOnce = (command, extra = {}) => decideLocalOnce({ ...target, ...extra }, command, env, undefined);
 
 function allowed(command, extra, rule = `programs: ${command.split(' ')[0]}`) {
   const d = decide(command, extra);
@@ -243,7 +246,7 @@ test('a program that is not listed, or not written exactly as listed, is not on 
 });
 
 test('a regex rule that runs out of time keeps its own refusal on a target with programs', () => {
-  const d = decide(`wc ${'a'.repeat(995)}`, { allow: ['regex(wc .*.*.*.*.*.*.*.*.*.*.*.*x)'] });
+  const d = decideOnce(`wc ${'a'.repeat(995)}`, { allow: ['regex(wc .*.*.*.*.*.*.*.*.*.*.*.*x)'] });
   assert.equal(d.short, 'regex rule too slow');
   assert.equal(d.unmatched, true);
 });

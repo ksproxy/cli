@@ -10,6 +10,7 @@ import {
 } from '../src/kinds/engines/http.js';
 import { firstRefusal, fixedItem } from '../src/kinds/engines/http-service.js';
 import { closeServer } from './http-service-helpers.js';
+import { steady } from './steady.js';
 
 // A rule names a word when it writes it: a literal method or segment of a word rule, +body, +key:KEY for a body key
 // and +query:NAME for a query name. Every fixed refusal is passed only when each word it tests is named; a wildcard,
@@ -20,7 +21,7 @@ const UNDER = (rule) => `the rule ${rule} matches this request and does not name
 const input = (method, path, body, query) => ({
   method, path, ...(body === undefined ? {} : { body }), ...(query === undefined ? {} : { query }),
 });
-const decideWith = (kind) => (allow, method, path, body, query) => kind.decide({ allow }, input(method, path, body, query));
+const decideWith = (kind) => (allow, method, path, body, query) => steady(() => kind.decide({ allow }, input(method, path, body, query)));
 const httpDecide = decideWith(httpKind);
 const esDecide = decideWith(elasticsearch);
 const mqDecide = decideWith(rabbitmq);

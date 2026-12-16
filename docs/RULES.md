@@ -23,33 +23,35 @@ The README has the short version. This page lists the inventory fields that ever
 
 ```json
 {
-  "ssh": [
-    {
-      "name": "web1",
-      "host": "web1.example.com",
-      "description": "production web box",
-      "allow": ["systemctl status *", "journalctl -u myapp ...", "df -h"]
-    }
-  ],
-  "kubernetes": [
-    {
-      "name": "lab",
-      "kubeconfig": "~/.kube/lab-agent.yaml",
-      "proxyPort": 8001,
-      "tunnel": { "host": "bastion.example.com", "localPort": 16443, "remote": "127.0.0.1:6443" },
-      "manifestRoots": ["~/projects/lab/manifests"],
-      "description": "lab cluster",
-      "allow": ["get ...", "describe ...", "logs ...", "rollout status ...", "apply -f *"]
-    }
-  ],
-  "local": [
-    {
-      "name": "infra",
-      "cwd": "~/projects/infra",
-      "description": "terraform repo",
-      "allow": ["git status", "git log --oneline -n * ...", "terraform plan", "ls -l ..."]
-    }
-  ]
+  "targets": {
+    "ssh": [
+      {
+        "name": "web1",
+        "host": "web1.example.com",
+        "description": "production web box",
+        "allow": ["systemctl status *", "journalctl -u myapp ...", "df -h"]
+      }
+    ],
+    "kubernetes": [
+      {
+        "name": "lab",
+        "kubeconfig": "~/.kube/lab-agent.yaml",
+        "proxyPort": 8001,
+        "tunnel": { "host": "bastion.example.com", "localPort": 16443, "remote": "127.0.0.1:6443" },
+        "manifestRoots": ["~/projects/lab/manifests"],
+        "description": "lab cluster",
+        "allow": ["get ...", "describe ...", "logs ...", "rollout status ...", "apply -f *"]
+      }
+    ],
+    "local": [
+      {
+        "name": "infra",
+        "cwd": "~/projects/infra",
+        "description": "terraform repo",
+        "allow": ["git status", "git log --oneline -n * ...", "terraform plan", "ls -l ..."]
+      }
+    ]
+  }
 }
 ```
 
@@ -58,7 +60,7 @@ The README has the short version. This page lists the inventory fields that ever
 | Field | Rule |
 |---|---|
 | top level | An object with optional `targets`, `reviewers`, `extraCaFiles` (see [SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforward` (see [TUNNELS.md](TUNNELS.md#the-portforward-section)), and `secrets` (see [SECRETS.md](SECRETS.md)). No key may stand twice, here or directly in `targets`. |
-| `targets` | An object with optional `ssh`, `kubernetes`, `local` and service-kind arrays (see [SERVICES.md](SERVICES.md)) and `mcp` (see [kinds/mcp.md](kinds/mcp.md)). In the older form, which is still read, these stand at the top level, without `targets`. |
+| `targets` | An object with optional `ssh`, `kubernetes`, `local` and service-kind arrays (see [SERVICES.md](SERVICES.md)) and `mcp` (see [kinds/mcp.md](kinds/mcp.md)). |
 | `reviewers`, `review` (optional) | Model review of commands no rule matches. See [MODEL-REVIEW.md](MODEL-REVIEW.md). |
 | `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, used once in one inventory file, whatever the kind. A second target with the name of one that comes first (in the order of the kinds, then of the file) is refused: `postgres "web1": name: duplicate name: "ssh" already has a target of this name`. A `portforward` entry with the name of a target is refused at the entry: `portforward "k8s-dev": name: duplicate name: "kubernetes" already has a target of this name`. Two inventory files may use the same name. |
 | `description` (optional) | A string shown in the selection list and to the agent. |

@@ -227,14 +227,16 @@ footer li { margin: 0; }
   <p>Targets live in <code>~/.config/ksproxy/inventory.json</code>. Each has an <code>allow</code> list; a target with no <code>allow</code> refuses everything.</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>{
-  "ssh": [
-    {
-      "name": "web1",
-      "host": "web1.example.com",
-      "description": "production web box",
-      "allow": ["systemctl status *", "journalctl -u myapp ...", "df -h"]
-    }
-  ]
+  "targets": {
+    "ssh": [
+      {
+        "name": "web1",
+        "host": "web1.example.com",
+        "description": "production web box",
+        "allow": ["systemctl status *", "journalctl -u myapp ...", "df -h"]
+      }
+    ]
+  }
 }</code></pre>
   </div>
   <ul>

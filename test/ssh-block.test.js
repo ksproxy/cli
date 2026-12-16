@@ -8,6 +8,7 @@ import sshKind from '../src/kinds/ssh/index.js';
 import { writeSession } from '../src/session.js';
 import { agentMdText } from '../src/agent-md.js';
 import { callTool, reviewRoute } from '../src/tools.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 // The field block of an ssh target: a command that a block rule matches is refused, whatever allow holds. Made-up values only.
@@ -17,7 +18,9 @@ const JUMP = 'ssh deploy@192.0.2.20';
 const PREFIX = 'ssh -T -e none -o BatchMode=yes -o ConnectTimeout=10 deploy@192.0.2.20 --';
 const ALLOW = ['uptime', 'ls ...', 'cat *', 'rm *', 'sudo ...', 'regex(echo .*)'];
 const target = (extra = {}) => ({ allow: ALLOW, ...extra });
-const decide = (command, extra = {}) => sshKind.decide(target(extra), command, {});
+const sshDecide = (t, command, world) => steady(() => sshKind.decide(t, command, world));
+const decideOnce = (command, extra = {}) => sshKind.decide(target(extra), command, {});
+const decide = (command, extra = {}) => steady(() => decideOnce(command, extra));
 const one = (entry) => validateInventory({ ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'], ...entry }] }).ssh[0];
 const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
   assert.ok(err instanceof InventoryError, err.message);
@@ -115,10 +118,10 @@ test('block is tried after the words are read and the target is judged usable, a
   isBlocked(decide('ls =a', jumped), blockedText(0, '...'));
   isBlocked(decide('ls a|b', { jumps: [JUMP], allow: ['ls ...'], block: ['ls ...'] }), blockedText(0, 'ls ...'));
   // Before the block list: a target whose jumps or init are not usable, and "any" with jumps or init.
-  assert.equal(sshKind.decide({ allow: ['ls ...'], jumps: 'x', block: ['...'] }, 'ls', {}).short, 'jumps not usable');
-  assert.equal(sshKind.decide({ allow: ['ls ...'], init: 'x', block: ['...'] }, 'ls', {}).short, 'init not usable');
-  assert.equal(sshKind.decide({ allow: 'any', jumps: [JUMP], block: ['...'] }, 'ls', {}).short, 'allowlist is "any"');
-  assert.equal(sshKind.decide({ allow: 'any', init: ['sh'], block: ['...'] }, 'ls', {}).short, 'allowlist is "any"');
+  assert.equal(sshDecide({ allow: ['ls ...'], jumps: 'x', block: ['...'] }, 'ls', {}).short, 'jumps not usable');
+  assert.equal(sshDecide({ allow: ['ls ...'], init: 'x', block: ['...'] }, 'ls', {}).short, 'init not usable');
+  assert.equal(sshDecide({ allow: 'any', jumps: [JUMP], block: ['...'] }, 'ls', {}).short, 'allowlist is "any"');
+  assert.equal(sshDecide({ allow: 'any', init: ['sh'], block: ['...'] }, 'ls', {}).short, 'allowlist is "any"');
 });
 
 test('the plain matcher of a block rule is matchRule on the words, a literal \\* is a word', () => {
@@ -135,7 +138,7 @@ test('the plain matcher of a block rule is matchRule on the words, a literal \\*
 });
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
-  const slow = decide(`cat ${'a'.repeat(30)}`, { block: [SLOW] });
+  const slow = decideOnce(`cat ${'a'.repeat(30)}`, { block: [SLOW] });
   isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
   assert.equal(decide('cat a', { block: [SLOW] }).allowed, true);
   const long = `cat ${'a'.repeat(1100)}`;
@@ -145,7 +148,7 @@ test('a slow regex block rule counts as matching, with the text that says why; a
   // A word rule is not affected by the length.
   assert.deepEqual(decide(long, { allow: ['cat ...'], block: ['nosuch ...'] }), decide(long, { allow: ['cat ...'] }));
   // Also under "any".
-  isBlocked(decide(`cat ${'a'.repeat(30)}`, { allow: 'any', block: [SLOW] }), slow.reason);
+  isBlocked(decideOnce(`cat ${'a'.repeat(30)}`, { allow: 'any', block: [SLOW] }), slow.reason);
 });
 
 // What the head 71bf524 decided for each of these commands: A rule | sent command | prefix, or R short.
@@ -195,10 +198,10 @@ const summary = (d) => {
 test('only narrower (a): no block, a missing block and [] decide as the head did, every field the same', () => {
   for (const [name, rows] of Object.entries(HEAD)) {
     for (const [command, want] of rows) {
-      const plain = sshKind.decide(TARGETS[name], command, {});
+      const plain = sshDecide(TARGETS[name], command, {});
       assert.equal(summary(plain), want, `${name}: ${command}`);
-      assert.deepEqual(sshKind.decide({ ...TARGETS[name], block: [] }, command, {}), plain, `${name} []: ${command}`);
-      assert.deepEqual(sshKind.decide({ ...TARGETS[name], block: undefined }, command, {}), plain, `${name} undefined: ${command}`);
+      assert.deepEqual(sshDecide({ ...TARGETS[name], block: [] }, command, {}), plain, `${name} []: ${command}`);
+      assert.deepEqual(sshDecide({ ...TARGETS[name], block: undefined }, command, {}), plain, `${name} undefined: ${command}`);
     }
   }
 });
@@ -210,8 +213,8 @@ test('only narrower (b): with block a command is refused with the block text, or
   for (const [name, rows] of Object.entries(HEAD)) {
     for (const block of blocks) {
       for (const [command] of rows) {
-        const without = sshKind.decide(TARGETS[name], command, {});
-        const withBlock = sshKind.decide({ ...TARGETS[name], block }, command, {});
+        const without = sshDecide(TARGETS[name], command, {});
+        const withBlock = sshDecide({ ...TARGETS[name], block }, command, {});
         if (withBlock.blocked === true) {
           refused += 1;
           assert.equal(withBlock.allowed, false);
@@ -287,7 +290,7 @@ test('on a target with init the block rules see the words of the whole line: a s
 test('words that cannot be told apart by a block rule: no word is empty, none holds a space, a quote is part of a word', () => {
   // The command is split on runs of spaces and tabs, so a quote never joins words.
   const words = ['rm', "'a", "b'"];
-  assert.deepEqual(sshKind.decide({ allow: ['regex(.*)'], block: ['regex(rm .*)'] }, "rm 'a b'", {}).reason, blockedText(0, 'regex(rm .*)'));
+  assert.deepEqual(sshDecide({ allow: ['regex(.*)'], block: ['regex(rm .*)'] }, "rm 'a b'", {}).reason, blockedText(0, 'regex(rm .*)'));
   isBlocked(decide("rm 'a b'", { block: ['rm ...'] }), blockedText(0, 'rm ...'));
   isBlocked(decide("rm 'a b'", { block: ["rm 'a b'"] }), blockedText(0, "rm 'a b'"));
   assert.equal(words.length, 3);
@@ -378,8 +381,8 @@ test('the record carries block only when it is not empty, and the session target
   assert.deepEqual(keys, ['kind', 'name', 'description', 'allow', 'block', 'host', 'socket', 'state']);
   assert.deepEqual(Object.keys(record({})), ['kind', 'name', 'description', 'allow', 'host', 'socket', 'state']);
   const session = record({ allow: ['rm *'], block: ['rm a'] });
-  isBlocked(sshKind.decide(session, 'rm a', {}), blockedText(0, 'rm a'));
-  assert.equal(sshKind.decide({ ...session, block: undefined }, 'rm a', {}).allowed, true);
+  isBlocked(sshDecide(session, 'rm a', {}), blockedText(0, 'rm a'));
+  assert.equal(sshDecide({ ...session, block: undefined }, 'rm a', {}).allowed, true);
 });
 
 // The tool: a blocked call never reaches the program, and an allowed one does.
@@ -443,7 +446,7 @@ const SHELL_FORMS = ['\\rm -rf x', '"rm" -rf x', "'rm' -rf x", 'ls;rm -rf x', 'x
 const SHELL_FORMS_REGEX = ["r''m -rf x", 'r\\m -rf x'];
 
 test('under "any" the shell of the server reads quotes, backslashes, variables and $( ) after the block rules looked', () => {
-  const any = (command, block) => sshKind.decide({ allow: 'any', block }, command, {});
+  const any = (command, block) => sshDecide({ allow: 'any', block }, command, {});
   assert.equal(any('rm -rf x', ANY_BLOCK).blocked, true);
   for (const command of SHELL_FORMS) {
     assert.deepEqual(any(command, ANY_BLOCK), { allowed: true, rule: 'any', command }, command);
@@ -461,15 +464,15 @@ test('under "any" the shell of the server reads quotes, backslashes, variables a
 test('on a target with an allow list the same forms are refused as not plain, unless a rule writes them', () => {
   const list = { allow: ['ls ...'], block: ANY_REGEX.slice(0, 1) };
   for (const command of [...SHELL_FORMS, ...SHELL_FORMS_REGEX]) {
-    const d = sshKind.decide(list, command, {});
+    const d = sshDecide(list, command, {});
     assert.equal(d.allowed, false, command);
     assert.equal(d.blocked, undefined, command);
   }
-  assert.match(sshKind.decide(list, '\\rm -rf x', {}).short, /^character "\\" not allowed$/);
-  assert.equal(sshKind.decide(list, 'x=1 rm -rf x', {}).unmatched, true);
+  assert.match(sshDecide(list, '\\rm -rf x', {}).short, /^character "\\" not allowed$/);
+  assert.equal(sshDecide(list, 'x=1 rm -rf x', {}).unmatched, true);
   // A rule that writes the form out lets it through, and the block rule does not see it.
   const written = { allow: ["'rm' -rf x"], block: ANY_BLOCK };
-  assert.equal(sshKind.decide(written, "'rm' -rf x", {}).allowed, true);
+  assert.equal(sshDecide(written, "'rm' -rf x", {}).allowed, true);
 });
 
 // The patterns that surely never match, with the text of the warning of each.
@@ -508,12 +511,12 @@ test('the warning of a regex block rule that surely never matches: a space at th
 
 test('the limit in the texts is true: a command whose words joined are over 1000 characters is blocked by a warned regex rule', () => {
   const long = `cat ${'a'.repeat(1100)}`;
-  for (const [rule] of NEVER) assert.equal(sshKind.decide({ allow: 'any', block: [rule] }, long, {}).blocked, true, rule);
+  for (const [rule] of NEVER) assert.equal(sshDecide({ allow: 'any', block: [rule] }, long, {}).blocked, true, rule);
   // The length is that of the words joined by single spaces, not of the command as typed: 1001 characters with a double
   // space are 1000 joined, and not blocked.
   const typed = `cat  ${'a'.repeat(996)}`;
   assert.equal(typed.length, 1001);
-  for (const [rule] of NEVER) assert.equal(sshKind.decide({ allow: 'any', block: [rule] }, typed, {}).blocked, undefined, rule);
+  for (const [rule] of NEVER) assert.equal(sshDecide({ allow: 'any', block: [rule] }, typed, {}).blocked, undefined, rule);
 });
 
 test('no warned pattern matches any command of a table, and the silent patterns that can match do', () => {
@@ -529,12 +532,12 @@ test('no warned pattern matches any command of a table, and the silent patterns 
   commands.push('rm  a', ' rm a', 'rm a ', 'rm\ta', 'rm\na', 'rm\ra', 'rm a\t');
   for (const [rule] of NEVER) {
     for (const command of commands) {
-      assert.equal(sshKind.decide({ allow: 'any', block: [rule] }, command, {}).blocked, undefined, `${rule} on ${JSON.stringify(command)}`);
-      assert.equal(sshKind.decide({ allow: ['ls ...'], block: [rule] }, command, {}).blocked, undefined, `${rule} on ${JSON.stringify(command)}`);
+      assert.equal(sshDecide({ allow: 'any', block: [rule] }, command, {}).blocked, undefined, `${rule} on ${JSON.stringify(command)}`);
+      assert.equal(sshDecide({ allow: ['ls ...'], block: [rule] }, command, {}).blocked, undefined, `${rule} on ${JSON.stringify(command)}`);
     }
   }
   for (const rule of ['regex(rm .*)', 'regex(rm a)', 'regex(.*rm.*)']) {
-    assert.equal(sshKind.decide({ allow: 'any', block: [rule] }, 'rm a', {}).blocked, true, rule);
+    assert.equal(sshDecide({ allow: 'any', block: [rule] }, 'rm a', {}).blocked, true, rule);
   }
 });
 
@@ -544,26 +547,26 @@ test('the example of the page loads without a warning, and does what the page sa
   const entry = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(section)[1]);
   const t = one(entry);
   assert.deepEqual(sshKind.ruleWarnings(t), []);
-  assert.equal(sshKind.decide(t, 'systemctl status nginx', {}).allowed, true);
-  assert.equal(sshKind.decide(t, 'systemctl restart nginx', {}).allowed, true);
+  assert.equal(sshDecide(t, 'systemctl status nginx', {}).allowed, true);
+  assert.equal(sshDecide(t, 'systemctl restart nginx', {}).allowed, true);
   for (const unit of ['sshd', 'sshd.service', 'ssh', 'ssh.service']) {
-    isBlocked(sshKind.decide(t, `systemctl restart ${unit}`, {}), blockedText(0, entry.block[0]));
+    isBlocked(sshDecide(t, `systemctl restart ${unit}`, {}), blockedText(0, entry.block[0]));
   }
   // Another spelling, such as a unit alias, is not seen.
-  assert.equal(sshKind.decide(t, 'systemctl restart openssh-server', {}).allowed, true);
-  assert.equal(sshKind.decide(t, 'systemctl status sshd', {}).allowed, true);
-  assert.equal(sshKind.decide(t, 'journalctl -u myapp -n 5', {}).allowed, true);
-  assert.equal(sshKind.decide(t, 'journalctl -u myapp -n shadow', {}).blocked, true);
+  assert.equal(sshDecide(t, 'systemctl restart openssh-server', {}).allowed, true);
+  assert.equal(sshDecide(t, 'systemctl status sshd', {}).allowed, true);
+  assert.equal(sshDecide(t, 'journalctl -u myapp -n 5', {}).allowed, true);
+  assert.equal(sshDecide(t, 'journalctl -u myapp -n shadow', {}).blocked, true);
 });
 
 test('a rule whose first word is *, a wide regex or a rule that writes the assignment lets VAR=1 rm through, under a block rule', () => {
   for (const allow of [['* ...'], ['regex(.*)'], ['x=1 ...']]) {
     const t = { allow, block: ['rm ...'] };
-    assert.deepEqual(sshKind.decide(t, 'x=1 rm -rf x', {}), { allowed: true, rule: allow[0], command: 'x=1 rm -rf x' }, allow[0]);
-    isBlocked(sshKind.decide(t, 'rm -rf x', {}), blockedText(0, 'rm ...'));
+    assert.deepEqual(sshDecide(t, 'x=1 rm -rf x', {}), { allowed: true, rule: allow[0], command: 'x=1 rm -rf x' }, allow[0]);
+    isBlocked(sshDecide(t, 'rm -rf x', {}), blockedText(0, 'rm ...'));
   }
   // A list that holds no such rule refuses it as a command that no rule matches.
-  const narrow = sshKind.decide({ allow: ['ls ...'], block: ['rm ...'] }, 'x=1 rm -rf x', {});
+  const narrow = sshDecide({ allow: ['ls ...'], block: ['rm ...'] }, 'x=1 rm -rf x', {});
   assert.equal(narrow.allowed, false);
   assert.equal(narrow.unmatched, true);
 });

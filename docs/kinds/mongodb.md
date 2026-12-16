@@ -12,18 +12,20 @@ A `mongodb` target is a MongoDB database, reached with `mongosh`. The agent send
 
 ```json
 {
-  "mongodb": [
-    {
-      "name": "orders-db",
-      "uriEnv": "ORDERS_MONGO_URI",
-      "database": "shop",
-      "writes": false,
-      "joins": false,
-      "description": "orders, read only",
-      "allow": ["find orders", "count *", "aggregate orders", "listCollections"],
-      "block": ["delete ...", "regex(.*secrets.*)"]
-    }
-  ]
+  "targets": {
+    "mongodb": [
+      {
+        "name": "orders-db",
+        "uriEnv": "ORDERS_MONGO_URI",
+        "database": "shop",
+        "writes": false,
+        "joins": false,
+        "description": "orders, read only",
+        "allow": ["find orders", "count *", "aggregate orders", "listCollections"],
+        "block": ["delete ...", "regex(.*secrets.*)"]
+      }
+    ]
+  }
 }
 ```
 

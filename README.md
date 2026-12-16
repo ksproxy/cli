@@ -114,7 +114,7 @@ The inventory lists your targets by kind, under `targets`:
 ```
 
 - **Settings of the whole file** stand beside `targets`, not in it: `secrets`, `reviewers`, `extraCaFiles` and [`portforward`](docs/TUNNELS.md#the-portforward-section).
-- **The older form is still read:** the same kinds at the top level, without `targets`, as in many examples of these pages. One file uses one form: ksproxy refuses a file that mixes them and names the keys to move.
+- **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form: ksproxy refuses a file that mixes them and names the keys to move.
 
 | Kind | Flag | What the agent gets | Details |
 |---|---|---|---|

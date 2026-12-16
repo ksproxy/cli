@@ -18,6 +18,7 @@ import { reviewRoute } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { fakeProcess } from './start-helpers.js';
 import { CONFIG_KEY, sqliteWorld } from './sqlite-helpers.js';
+import { steady } from './steady.js';
 
 // The block list of the three SQL kinds: a statement that a block rule matches is refused right after the reader, before
 // the fixed lists, read-only and the rules, and never goes to a reviewer. A block rule sees the words that an allow rule
@@ -43,7 +44,9 @@ function target(dialect, extra) {
   const validated = validateInventory({ reviewers: REVIEWERS, [dialect]: [entry] })[dialect][0];
   return dialect === 'sqlite' ? { ...validated, protected: [] } : validated;
 }
-const decideOn = (dialect, extra, text) => KIND[dialect].decide(target(dialect, extra), text, world.env);
+const decideOnce = (dialect, extra, text) => KIND[dialect].decide(target(dialect, extra), text, world.env);
+const decideOn = (dialect, extra, text) => steady(() => decideOnce(dialect, extra, text));
+const decideReady = (dialect, ready, text) => steady(() => KIND[dialect].decide(ready, text, world.env));
 const label = (dialect) => `${dialect} "shop"`;
 const fails = (dialect, extra, message) => assert.throws(() => target(dialect, extra), (err) => {
   assert.ok(err instanceof InventoryError, err.message);
@@ -179,12 +182,12 @@ test('order: the reader, the one line of a sqlite dot command and the guard of a
   assert.equal(decideOn('sqlite', all, 'select 1\n.tables').short, 'dot command');
   assert.deepEqual(bare(decideOn('sqlite', all, '.tables')), blockedBy(0, '...'));
   const guarded = { ...target('sqlite', all), protected: [world.data] };
-  assert.equal(sqlite.decide(guarded, 'select 1', world.env).short, 'ksproxy files');
+  assert.equal(steady(() => sqlite.decide(guarded, 'select 1', world.env)).short, 'ksproxy files');
 });
 
 test('a slow regex block rule counts as matching, and so does a regex block rule on a statement longer than 1000 characters', () => {
   for (const dialect of DIALECTS) {
-    const slow = decideOn(dialect, { allow: ['select ...'], block: ['delete ...', SLOW] }, SLOW_TEXT);
+    const slow = decideOnce(dialect, { allow: ['select ...'], block: ['delete ...', SLOW] }, SLOW_TEXT);
     assert.deepEqual(bare(slow), {
       allowed: false, blocked: true, reason: `blocked for this target: the rule block[1] ${SLOW} took longer than 100 ms on this command, so it counts as matching`, short: 'blocked',
     });
@@ -229,10 +232,10 @@ test('only narrower: without block, or with [], every decision, warning and note
             assert.equal(KIND[dialect].agentSection(other), KIND[dialect].agentSection(without));
           }
           for (const text of STATEMENTS) {
-            const before = KIND[dialect].decide(unset, text, world.env);
-            assert.deepEqual(KIND[dialect].decide(without, text, world.env), before);
+            const before = decideReady(dialect, unset, text);
+            assert.deepEqual(decideReady(dialect, without, text), before);
             for (const blockList of BLOCKS) {
-              const after = KIND[dialect].decide({ ...without, block: blockList }, text, world.env);
+              const after = decideReady(dialect, { ...without, block: blockList }, text);
               // (b) refused with the block text and never reviewed, or decided exactly as without the list.
               if (after.blocked === true) {
                 assert.equal(after.allowed, false);
@@ -628,7 +631,7 @@ test('the example of each page: it is a valid entry, and the statements it names
     const raw = JSON.parse(json);
     const entry = validateInventory({ [dialect]: [raw] })[dialect][0];
     const ready = dialect === 'sqlite' ? { ...entry, onServer: true } : entry;
-    const decide = (text) => KIND[dialect].decide(ready, text, world.env);
+    const decide = (text) => decideReady(dialect, ready, text);
     const table = dialect === 'mysql' ? 'customers' : 'orders';
     assert.equal(decide(`select * from ${table}`).reason, 'blocked for this target by the rule block[0]: select \\* ...');
     assert.ok(section.includes(`ksproxy check ${word} ${raw.name} "select * from ${table}"`), dialect);

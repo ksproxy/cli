@@ -22,6 +22,9 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
 import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 const fake = fileURLToPath(new URL('./fixtures/fake-mongosh.js', import.meta.url));
 const PASSWORD = 'Pa55%2Fw0rd-UNMISTAKABLE-7f3e';
@@ -96,7 +99,7 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
 const target = (extra = {}) => ({
   kind: 'mongodb', name: 'orders', uriEnv: URI_VAR, database: 'shop', writes: false, joins: false, description: '', allow: ALLOW, ...extra,
 });
-const ask = (command, extra = {}) => mongodb.decide(target(extra), { command });
+const ask = (command, extra = {}) => steadyDecide(mongodb, target(extra), { command });
 const refusedWith = (decision, short) => {
   assert.equal(decision.allowed, false, JSON.stringify(decision));
   assert.equal(decision.short, short, JSON.stringify(decision));
@@ -248,10 +251,10 @@ test('rules of every form decide on the words, case-sensitively', () => {
   assert.equal(ask({ listCollections: 1 }).rule, 'listCollections');
   assert.equal(ask({ find: 'customers' }).rule, 'regex(find (orders|customers))');
   assert.equal(ask({ explain: { find: 'orders' } }).rule, 'explain find orders');
-  assert.equal(mongodb.decide(target({ allow: ['find ...'] }), { command: { find: 'x' } }).rule, 'find ...');
-  assert.equal(mongodb.decide(target({ allow: ['find \\*'] }), { command: { find: '*' } }).rule, 'find \\*');
-  assert.equal(mongodb.decide(target({ allow: ['find \\*'] }), { command: { find: 'x' } }).allowed, false);
-  assert.equal(mongodb.decide(target({ allow: ['regex(find .*)'] }), { command: { find: 'x.y' } }).rule, 'regex(find .*)');
+  assert.equal(steadyDecide(mongodb, target({ allow: ['find ...'] }), { command: { find: 'x' } }).rule, 'find ...');
+  assert.equal(steadyDecide(mongodb, target({ allow: ['find \\*'] }), { command: { find: '*' } }).rule, 'find \\*');
+  assert.equal(steadyDecide(mongodb, target({ allow: ['find \\*'] }), { command: { find: 'x' } }).allowed, false);
+  assert.equal(steadyDecide(mongodb, target({ allow: ['regex(find .*)'] }), { command: { find: 'x.y' } }).rule, 'regex(find .*)');
   const unlisted = (command, argv) => assert.deepEqual(ask(command), {
     allowed: false, reason: `not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}`, short: 'not on allowlist', unmatched: true, argv,
   });
@@ -260,13 +263,13 @@ test('rules of every form decide on the words, case-sensitively', () => {
   unlisted({ distinct: 'orders', key: 'a' }, ['distinct', 'orders']);
   unlisted({ explain: { find: 'customers' } }, ['explain', 'find', 'customers']);
   assert.equal(ask({ listcollections: 1 }).short, 'not a read command', 'the command name is compared as written');
-  assert.equal(mongodb.decide(target({ allow: [] }), { command: { ping: 1 } }).short, 'allowlist is empty');
+  assert.equal(steadyDecide(mongodb, target({ allow: [] }), { command: { ping: 1 } }).short, 'allowlist is empty');
 });
 
 test('the fixed refusals hold against a rule of every form', () => {
   const everything = [['...'], ['regex(.*)'], ['find ...', 'aggregate ...', 'count ...', 'explain ...', 'insert ...', '* ...']];
   const refused = (command, short, writes = true) => {
-    for (const allow of everything) refusedWith(mongodb.decide(target({ allow, writes }), { command }), short);
+    for (const allow of everything) refusedWith(steadyDecide(mongodb, target({ allow, writes }), { command }), short);
   };
   for (const key of FORBIDDEN_KEYS) {
     refused({ find: 'orders', filter: { [key]: 'x' } }, 'forbidden key');
@@ -306,7 +309,7 @@ test('the fixed refusals hold against a rule of every form', () => {
     'setDefaultRWConcern', 'setUserWriteBlockMode', 'rotateCertificates', 'renameCollection', 'dataSize', 'bulkWrite', 'findandmodify', 'Insert']) {
     refused({ [name]: 1 }, 'command not allowed');
   }
-  assert.equal(mongodb.decide(target({ writes: true, allow: ['...'] }), { command: { currentOp: 1, ownOps: false } }).reason,
+  assert.equal(steadyDecide(mongodb, target({ writes: true, allow: ['...'] }), { command: { currentOp: 1, ownOps: false } }).reason,
     'the command currentOp is neither a read command nor one of the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop), and no rule of this target names it');
   refused({ dataSize: 'admin.system.users' }, 'not a read command', false);
   refused({ explain: { renameCollection: 'shop.orders' } }, 'command not allowed');
@@ -348,11 +351,11 @@ test('the read list, writes and the never-allowed list as built', () => {
   }
   const read = target({ allow: ['...'] });
   for (const name of READ_COMMANDS.filter((n) => n !== 'explain')) {
-    assert.equal(mongodb.decide(read, { command: { [name]: 1, pipeline: [] } }).allowed, true, name);
+    assert.equal(steadyDecide(mongodb, read, { command: { [name]: 1, pipeline: [] } }).allowed, true, name);
   }
   const writer = target({ writes: true, allow: ['insert orders'] });
-  assert.deepEqual(mongodb.decide(writer, { command: { insert: 'orders', documents: [{ a: 1 }] } }), { allowed: true, rule: 'insert orders', argv: ['insert', 'orders'] });
-  assert.deepEqual(mongodb.decide(writer, { command: { delete: 'orders', deletes: [] } }), {
+  assert.deepEqual(steadyDecide(mongodb, writer, { command: { insert: 'orders', documents: [{ a: 1 }] } }), { allowed: true, rule: 'insert orders', argv: ['insert', 'orders'] });
+  assert.deepEqual(steadyDecide(mongodb, writer, { command: { delete: 'orders', deletes: [] } }), {
     allowed: false,
     reason: 'not on the allowlist for this target. Allowed: insert orders',
     short: 'not on allowlist',
@@ -360,10 +363,10 @@ test('the read list, writes and the never-allowed list as built', () => {
     argv: ['delete', 'orders'],
     notReviewed: 'a command outside the read list runs only when a rule allows it',
   });
-  assert.equal(mongodb.decide(writer, { command: { explain: { update: 'orders' } } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
-  assert.equal(mongodb.decide(writer, { command: { find: 'x' } }).notReviewed, undefined, 'a read command may be reviewed');
+  assert.equal(steadyDecide(mongodb, writer, { command: { explain: { update: 'orders' } } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
+  assert.equal(steadyDecide(mongodb, writer, { command: { find: 'x' } }).notReviewed, undefined, 'a read command may be reviewed');
   const writeAll = target({ writes: true, allow: ['...'] });
-  for (const name of WRITE_COMMANDS) assert.equal(mongodb.decide(writeAll, { command: { [name]: 'orders' } }).allowed, true, name);
+  for (const name of WRITE_COMMANDS) assert.equal(steadyDecide(mongodb, writeAll, { command: { [name]: 'orders' } }).allowed, true, name);
 
   assert.deepEqual(JOIN_STAGES, ['$lookup', '$graphLookup', '$unionWith']);
   const joinText = 'it reads other collections through $lookup, $graphLookup or $unionWith, which the reviewer cannot see';
@@ -376,8 +379,8 @@ test('the read list, writes and the never-allowed list as built', () => {
   assert.equal(ask({ aggregate: 'orders', pipeline: [{ $lookup: { from: 'customers' } }] }, joins).rule, 'aggregate orders', 'a rule still allows it');
   assert.equal(ask({ aggregate: 'orders', pipeline: [{ $lookup: { from: 'customers' } }] }, joins).notReviewed, undefined);
   assert.equal(judgeCommand(readCommand({ command: { find: 'x', filter: { lookup: 1 } } }), { writes: false }).joins, false);
-  assert.equal(mongodb.decide({ ...writer, joins: true }, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
-  assert.equal(mongodb.decide(writer, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).short, 'join stage');
+  assert.equal(steadyDecide(mongodb, { ...writer, joins: true }, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
+  assert.equal(steadyDecide(mongodb, writer, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).short, 'join stage');
 
   const creator = target({ writes: true, allow: ['create *', 'explain create *'] });
   const viewText = (key) => `the key ${key} of create makes a view that reads another collection than the one the rules see, and this target does not set "joins": true`;
@@ -387,13 +390,13 @@ test('the read list, writes and the never-allowed list as built', () => {
     [{ create: 'v', pipeline: [{ $match: {} }] }, 'pipeline'],
     [{ explain: { create: 'v', viewOn: 'secrets' } }, 'viewOn'],
   ]) {
-    const refused = mongodb.decide(creator, { command });
+    const refused = steadyDecide(mongodb, creator, { command });
     refusedWith(refused, 'view refused');
     assert.equal(refused.reason, viewText(key));
   }
-  assert.equal(mongodb.decide(creator, { command: { create: 'plain', capped: true, size: 4096 } }).allowed, true);
-  assert.equal(mongodb.decide({ ...creator, joins: true }, { command: { create: 'v', viewOn: 'secrets', pipeline: [] } }).allowed, true);
-  assert.equal(mongodb.decide(target(), { command: { find: 'orders', viewOn: 'x', pipeline: [] } }).allowed, true, 'only create makes a view');
+  assert.equal(steadyDecide(mongodb, creator, { command: { create: 'plain', capped: true, size: 4096 } }).allowed, true);
+  assert.equal(steadyDecide(mongodb, { ...creator, joins: true }, { command: { create: 'v', viewOn: 'secrets', pipeline: [] } }).allowed, true);
+  assert.equal(steadyDecide(mongodb, target(), { command: { find: 'orders', viewOn: 'x', pipeline: [] } }).allowed, true, 'only create makes a view');
 });
 
 test('boundCommand: find and aggregate return one bounded batch, and the timed commands get maxTimeMS', () => {
@@ -664,7 +667,7 @@ test('only a read of data goes by the read preference; a write, $out, $merge, a 
     [{ getMore: 1, collection: 'orders' }, undefined],
   ];
   for (const [command] of cases) {
-    const decision = mongodb.decide({ ...recorded, allow: ['...', '... +key:$out +key:$merge', 'Find orders', 'getMore'] }, { command });
+    const decision = steadyDecide(mongodb, { ...recorded, allow: ['...', '... +key:$out +key:$merge', 'Find orders', 'getMore'] }, { command });
     assert.equal(decision.allowed, true, JSON.stringify([command, decision]));
     await mongodb.perform({ ...recorded, allow: ['...', '... +key:$out +key:$merge', 'Find orders', 'getMore'] }, decision, {
       env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command },
@@ -691,7 +694,7 @@ test('perform: the argument array is byte-identical for every input, and everyth
   ];
   const results = [];
   for (const command of inputs) {
-    const decision = mongodb.decide(recorded, { command });
+    const decision = steadyDecide(mongodb, recorded, { command });
     assert.equal(decision.allowed, true, JSON.stringify(decision));
     results.push(await mongodb.perform(recorded, decision, {
       env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command },

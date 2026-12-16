@@ -4,16 +4,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  blockRefusal, blockWarnings, describeBlock, ruleCovers,
+  blockRefusal as blockRefusalOnce, blockWarnings, describeBlock, ruleCovers,
 } from '../src/block.js';
 import {
-  TOO_SLOW_SHORT, decide, matchRule, ruleTokens,
+  TOO_SLOW_SHORT, decide as decideOnce, matchRule, ruleTokens,
 } from '../src/allowlist.js';
 import { InventoryError, checkBlock } from '../src/checks.js';
 import { callTool, reviewRoute } from '../src/tools.js';
 import { validateInventory } from '../src/inventory.js';
 import { writeSession } from '../src/session.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
+
+// Both go through steady: a busy machine can hold a quick regex rule past the limit of 100 ms. The slow tests call the
+// Once forms.
+const blockRefusal = (...args) => steady(() => blockRefusalOnce(...args));
+const decide = (...args) => steady(() => decideOnce(...args));
 
 // A regex rule that takes longer than the match limit of 100 ms on SLOW_ARGS, as in test/allowlist-named.test.js.
 const SLOW = 'regex(get .*.*.*.*.*.*.*.*.*.*.*.*x)';
@@ -53,10 +59,10 @@ test('blockRefusal: the first rule that matches gives the refusal, named by its 
 
 test('blockRefusal: a regex rule that runs out of time counts as matching, and the text says why', () => {
   assert.deepEqual(
-    blockRefusal(SLOW_ARGS, ['put', SLOW, 'get ...']),
+    blockRefusalOnce(SLOW_ARGS, ['put', SLOW, 'get ...']),
     blocked(`blocked for this target: the rule block[1] ${SLOW} took longer than 100 ms on this command, so it counts as matching`),
   );
-  const long = blockRefusal(SLOW_ARGS, [LONG_SLOW]);
+  const long = blockRefusalOnce(SLOW_ARGS, [LONG_SLOW]);
   assert.equal(long.reason, `blocked for this target: the rule block[0] ${LONG_SLOW.slice(0, 63)}… took longer than 100 ms on this command, so it counts as matching`);
   // The same rule on a short command matches or not in time, and is decided as usual.
   assert.equal(blockRefusal(['get', 'ax'], [SLOW]).reason, `blocked for this target by the rule block[0]: ${SLOW}`);
@@ -127,7 +133,7 @@ test('blockRefusal: in a regex block rule a dot also matches a line break, and t
   assert.equal(blockRefusal(['x\ny'], ['regex(x(?-s:.)y)']), null);
   assert.notEqual(blockRefusal(['x\ny'], ['regex(x(?s:.)y)']), null);
   // The slow rule and the long command show the rule as written too.
-  assert.equal(blockRefusal(SLOW_ARGS, [SLOW]).reason, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  assert.equal(blockRefusalOnce(SLOW_ARGS, [SLOW]).reason, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
   assert.equal(blockRefusal(['a\n'.repeat(600)], [kube]).reason, `blocked for this target: the command is longer than 1000 characters, so the rule block[0] ${kube} counts as matching`);
 });
 
@@ -146,16 +152,20 @@ test('blockRefusal: a regex block rule is tried by the base, and the matcher of 
     return false;
   };
   const block = ['delete ...', 'regex(.*--delete.*)', 'regex(a.b)', 'get *'];
+  // A slow answer is asked again, and what the matcher saw is noted again from the start.
+  const refusalOf = (args) => steady(() => {
+    seen.length = 0;
+    return blockRefusalOnce(args, block, never);
+  });
   assert.deepEqual(
-    blockRefusal(['kafka-topics', '--delete', '--topic', 't'], block, never),
+    refusalOf(['kafka-topics', '--delete', '--topic', 't']),
     blocked('blocked for this target by the rule block[1]: regex(.*--delete.*)'),
   );
   assert.deepEqual(seen, ['delete ...']);
-  seen.length = 0;
-  assert.equal(blockRefusal(['x'], block, never), null);
+  assert.equal(refusalOf(['x']), null);
   assert.deepEqual(seen, ['delete ...', 'get *']);
   // The slow rule is noted by the base too, whatever the matcher.
-  assert.equal(blockRefusal(SLOW_ARGS, [SLOW], never).reason, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  assert.equal(blockRefusalOnce(SLOW_ARGS, [SLOW], never).reason, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
 });
 
 test('blockRefusal: a star is one word that does not start with "-", so a block rule ends in ... to block whatever follows', () => {
@@ -200,7 +210,7 @@ test('blockRefusal: a refusal of a block is never sent to a reviewer', () => {
   for (const kind of ['ssh', 'kubernetes', 'local', 'http', 'postgres']) {
     assert.equal(reviewRoute(kind, { ...refusal, argv: ['get', 'secrets'] }, true), null, kind);
   }
-  const slow = blockRefusal(SLOW_ARGS, [SLOW]);
+  const slow = blockRefusalOnce(SLOW_ARGS, [SLOW]);
   assert.equal(reviewRoute('kubernetes', { ...slow, argv: SLOW_ARGS }, true), null);
   // The same command refused because no allow rule matched does go to the reviewer.
   const unmatched = decide(['get', 'secrets'], ['get pods']);

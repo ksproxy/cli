@@ -7,6 +7,7 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import commandKind from '../src/kinds/command/index.js';
 import { agentMdText } from '../src/agent-md.js';
 import { answerCall, reviewRoute } from '../src/tools.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 // The field block of a command target: a command that a block rule matches is refused, whatever allow holds. A block
@@ -18,7 +19,8 @@ const ALLOW = ['usage *', 'summary', 'report --format json', 'regex(usage (daily
 const target = (extra = {}) => ({
   kind: 'command', name: 'disk-report', program: PROGRAM, args: ['--format', 'text'], env: {}, allow: ALLOW, ...extra,
 });
-const decide = (command, extra = {}) => commandKind.decide(target(extra), command);
+const decideRaw = (command, extra = {}) => commandKind.decide(target(extra), command);
+const decide = (command, extra = {}) => steady(() => decideRaw(command, extra));
 const one = (entry) => validateInventory({
   command: [{
     name: 'disk-report', program: PROGRAM, allow: ['summary'], ...entry,
@@ -119,7 +121,7 @@ test('a block rule sees the words that follow the program and its fixed argument
 });
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
-  const slow = decide(`usage ${'a'.repeat(30)}`, { block: [SLOW] });
+  const slow = decideRaw(`usage ${'a'.repeat(30)}`, { block: [SLOW] });
   isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
   assert.equal(decide('usage disk', { block: [SLOW] }).allowed, true);
   const long = `usage ${'a'.repeat(1100)}`;
@@ -221,10 +223,10 @@ test('only narrower (a): no block, a missing block and [] decide as the head did
   let rows = 0;
   for (const [name, table] of Object.entries(HEAD_COMMAND)) {
     for (const [input, want] of table) {
-      const plain = commandKind.decide(command(name), input);
+      const plain = steady(() => commandKind.decide(command(name), input));
       assert.equal(summary(plain), want, `${name}: ${input}`);
-      assert.deepEqual(commandKind.decide(command(name, { block: [] }), input), plain, `${name} []: ${input}`);
-      assert.deepEqual(commandKind.decide(command(name, { block: undefined }), input), plain, `${name} undefined: ${input}`);
+      assert.deepEqual(steady(() => commandKind.decide(command(name, { block: [] }), input)), plain, `${name} []: ${input}`);
+      assert.deepEqual(steady(() => commandKind.decide(command(name, { block: undefined }), input)), plain, `${name} undefined: ${input}`);
       rows += 1;
     }
   }
@@ -238,8 +240,8 @@ test('only narrower (b): with block a command is refused with the block text, or
   for (const [name, table] of Object.entries(HEAD_COMMAND)) {
     for (const block of blocks) {
       for (const [input] of table) {
-        const without = commandKind.decide(command(name), input);
-        const withBlock = commandKind.decide(command(name, { block }), input);
+        const without = steady(() => commandKind.decide(command(name), input));
+        const withBlock = steady(() => commandKind.decide(command(name, { block }), input));
         if (withBlock.blocked === true) {
           refused += 1;
           assert.equal(withBlock.allowed, false);
@@ -265,7 +267,7 @@ test('block opens nothing: a command that no rule allows is not allowed by a blo
 });
 
 test('forms a block rule does not see: --x=v, the order of flags, a short form, one dash, letter case, a file, another command', () => {
-  const run = (allow, block, input) => commandKind.decide(target({ allow, block }), input);
+  const run = (allow, block, input) => steady(() => commandKind.decide(target({ allow, block }), input));
   const sees = (allow, block, input) => isBlocked(run(allow, block, input), blockedText(0, block[0]));
   const passes = (allow, block, input) => {
     const decision = run(allow, block, input);
@@ -459,8 +461,8 @@ test('the record carries block only when it is not empty, and the session target
   assert.deepEqual(Object.keys(record({ block: ['usage ...'] })), ['kind', 'name', 'description', 'allow', 'block', 'program', 'args', 'env', 'state']);
   assert.deepEqual(Object.keys(record({})), ['kind', 'name', 'description', 'allow', 'program', 'args', 'env', 'state']);
   const session = record({ allow: ['usage *'], block: ['usage disk'] });
-  isBlocked(commandKind.decide(session, 'usage disk'), blockedText(0, 'usage disk'));
-  assert.equal(commandKind.decide({ ...session, block: undefined }, 'usage disk').allowed, true);
+  isBlocked(steady(() => commandKind.decide(session, 'usage disk')), blockedText(0, 'usage disk'));
+  assert.equal(steady(() => commandKind.decide({ ...session, block: undefined }, 'usage disk')).allowed, true);
 });
 
 // The tool: a blocked call never reaches the program, and an allowed one does.
@@ -514,7 +516,7 @@ test('the example of the page loads without a warning, and does what the page sa
   const entry = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(section)[1]);
   const t = one(entry);
   assert.deepEqual(commandKind.ruleWarnings(t), []);
-  const at = (input) => commandKind.decide(t, input);
+  const at = (input) => steady(() => commandKind.decide(t, input));
   assert.equal(at('usage disk').allowed, true);
   assert.equal(at('usage daily').allowed, true);
   assert.equal(at('summary').allowed, true);
@@ -524,7 +526,7 @@ test('the example of the page loads without a warning, and does what the page sa
   // Another spelling is not seen, and the program and its fixed arguments are not among the words.
   assert.equal(at('usage Secrets').allowed, true);
   assert.equal(at('usage Audit-Log').allowed, true);
-  assert.equal(commandKind.decide({ ...t, args: ['--audit', 'text'] }, 'usage disk').allowed, true);
+  assert.equal(steady(() => commandKind.decide({ ...t, args: ['--audit', 'text'] }, 'usage disk')).allowed, true);
 });
 
 test('the sentences of the page about the words and about rules that stop nothing you meant are true', () => {

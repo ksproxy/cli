@@ -15,6 +15,7 @@ import {
   cleanupAll, launch, ready, stopWith,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 
 const USER = 'mq-user-S3CR3T-19de-unmistakable';
 const PASSWORD = 'mq-pw-S3CR3T-4b60-unmistakable';
@@ -39,7 +40,7 @@ after(async () => {
   await closeServer(provider.server);
 });
 
-const decideOf = (input, allow = WIDE) => rabbitmq.decide({ allow }, input);
+const decideOf = (input, allow = WIDE) => steady(() => rabbitmq.decide({ allow }, input));
 const WRITES = ['PUT', 'POST', 'DELETE', 'PATCH'];
 const ADMIN = ['users', 'permissions', 'topic-permissions', 'user-limits', 'vhost-limits', 'parameters', 'global-parameters', 'policies', 'operator-policies', 'vhosts', 'auth', 'reset'];
 

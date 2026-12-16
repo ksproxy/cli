@@ -14,20 +14,22 @@ ksproxy speaks the Redis protocol itself, over TCP or TLS, so nothing has to be 
 
 ```json
 {
-  "redis": [
-    {
-      "name": "cache",
-      "host": "cache.internal.example",
-      "port": 6379,
-      "tls": false,
-      "db": 0,
-      "userEnv": "REDIS_USER",
-      "passwordEnv": "REDIS_PASSWORD",
-      "description": "cache, read only",
-      "allow": ["GET *", "TTL *", "HGETALL *", "KEYS user:*", "INFO ..."],
-      "block": ["regex(GET secret:.*)", "regex(.*secret.*)"]
-    }
-  ]
+  "targets": {
+    "redis": [
+      {
+        "name": "cache",
+        "host": "cache.internal.example",
+        "port": 6379,
+        "tls": false,
+        "db": 0,
+        "userEnv": "REDIS_USER",
+        "passwordEnv": "REDIS_PASSWORD",
+        "description": "cache, read only",
+        "allow": ["GET *", "TTL *", "HGETALL *", "KEYS user:*", "INFO ..."],
+        "block": ["regex(GET secret:.*)", "regex(.*secret.*)"]
+      }
+    ]
+  }
 }
 ```
 

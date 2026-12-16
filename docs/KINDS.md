@@ -423,9 +423,9 @@ How the other kinds call it:
 The kind `command` (`src/kinds/command/index.js`) takes `name`, `program`, `args`, `env`, `description`, `allow` and `review`:
 
 ```json
-{ "command": [{ "name": "disk-report", "program": "/usr/local/bin/report", "args": ["--format", "text"],
-                "env": { "REPORT_TOKEN": { "fromEnv": "REPORT_TOKEN" } },
-                "allow": ["usage *", "summary", "regex(usage (daily|weekly))"] }] }
+{ "targets": { "command": [{ "name": "disk-report", "program": "/usr/local/bin/report", "args": ["--format", "text"],
+                             "env": { "REPORT_TOKEN": { "fromEnv": "REPORT_TOKEN" } },
+                             "allow": ["usage *", "summary", "regex(usage (daily|weekly))"] }] } }
 ```
 
 - `program` is an absolute path, a path that starts with `~/`, or a plain name made of letters, digits and `_ . + -`. A plain name is looked up once, when the target opens, on the absolute entries of the `PATH` that `ksproxy start` has. A program that cannot be found, that is not an executable file, or that lies inside ksproxy's state or configuration folders (as written or through a link) skips the target. `ksproxy check` applies the same check. The agent never names a program.

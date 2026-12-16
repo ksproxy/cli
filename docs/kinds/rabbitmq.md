@@ -14,17 +14,19 @@ This kind speaks only the management HTTP API of RabbitMQ. It does not speak AMQ
 
 ```json
 {
-  "rabbitmq": [
-    {
-      "name": "mq-prod",
-      "url": "https://mq.internal.example.com:15671",
-      "userEnv": "MQ_USER",
-      "passwordEnv": "MQ_PASSWORD",
-      "description": "management API, read only",
-      "allow": ["GET /api/overview", "GET /api/queues/...", "GET /api/exchanges/...", "GET /api/nodes"],
-      "block": ["DELETE /...", "regex(.*/users.*)"]
-    }
-  ]
+  "targets": {
+    "rabbitmq": [
+      {
+        "name": "mq-prod",
+        "url": "https://mq.internal.example.com:15671",
+        "userEnv": "MQ_USER",
+        "passwordEnv": "MQ_PASSWORD",
+        "description": "management API, read only",
+        "allow": ["GET /api/overview", "GET /api/queues/...", "GET /api/exchanges/...", "GET /api/nodes"],
+        "block": ["DELETE /...", "regex(.*/users.*)"]
+      }
+    ]
+  }
 }
 ```
 

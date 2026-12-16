@@ -12,6 +12,7 @@ import {
   auditOf, cli, closeServer, everythingOf, serviceWorld, startProvider, startService,
 } from './http-service-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 import {
   cleanupAll, launch, ready, stopWith,
 } from './start-helpers.js';
@@ -41,7 +42,7 @@ after(async () => {
 });
 
 const target = (allow = WIDE) => ({ allow });
-const decideOf = (input, allow) => elasticsearch.decide(target(allow), input);
+const decideOf = (input, allow) => steady(() => elasticsearch.decide(target(allow), input));
 
 // Every fixed refusal as [method, path, body, short, a word of the reason].
 const deepBody = (() => {

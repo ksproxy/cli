@@ -9,6 +9,7 @@
 #     the address of eth0 is given to it.
 # k3s runs as process 1 (exec), since it then moves the processes of the container into a cgroup of their own, which
 # lets it use the cgroup v2 controllers.
+# The kubelet also runs on a machine with cgroup v1, which it refuses by default (fail-cgroupv1=false).
 set -eu
 
 data=/var/lib/rancher/k3s
@@ -16,6 +17,12 @@ mkdir -p "$data/agent/images" /k3slog
 ln -sf /e2e/images.tar "$data/agent/images/e2e.tar"
 touch /k3slog/audit.log
 chmod 0644 /k3slog/audit.log
+
+# A machine without CAP_SYS_RESOURCE cannot lower an oom_score_adj: containerd then keeps the score of each container
+# at or above its own, through a drop-in that the config of k3s imports.
+mkdir -p "$data/agent/etc/containerd/config-v3.toml.d"
+printf "[plugins.'io.containerd.cri.v1.runtime']\n  restrict_oom_score_adj = true\n" \
+  >"$data/agent/etc/containerd/config-v3.toml.d/e2e-oom.toml"
 
 address=$(ip -4 -o addr show dev eth0 | awk '{ split($4, a, "/"); print a[1] }')
 if [ -z "$address" ]; then
@@ -38,4 +45,5 @@ exec k3s server \
   --disable-helm-controller \
   --disable-network-policy \
   --kube-apiserver-arg audit-policy-file=/e2e/audit-policy.yaml \
-  --kube-apiserver-arg audit-log-path=/k3slog/audit.log
+  --kube-apiserver-arg audit-log-path=/k3slog/audit.log \
+  --kubelet-arg fail-cgroupv1=false
