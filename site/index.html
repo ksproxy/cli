@@ -210,7 +210,7 @@ footer li { margin: 0; }
         <tr><td>ssh servers</td><td>One command, with no shell syntax. A server behind another server works too.</td></tr>
         <tr><td>Kubernetes clusters</td><td>One <code>kubectl</code> call through a local proxy. <code>exec</code>, <code>port-forward</code> and secrets are refused unless a rule names them.</td></tr>
         <tr><td>Local folders</td><td>One listed command inside a folder on your machine.</td></tr>
-        <tr><td>Databases</td><td><code>postgres</code>, <code>mysql</code>, <code>sqlite</code>, <code>mongodb</code>, <code>redis</code>: one statement or command, read-only by default where the kind has it. A <code>sqlite</code> file can be on a server too, read by the <code>sqlite3</code> that runs there.</td></tr>
+        <tr><td>Databases</td><td><code>postgres</code>, <code>mysql</code>, <code>sqlite</code>, <code>mongodb</code>, <code>redis</code>: one statement or command, read-only by default where the kind has it. Except for <code>sqlite</code>, the whole connection string can come from a variable, <code>"uriEnv": "SHOP_DB_URI"</code>, so the inventory holds no login. A <code>sqlite</code> file can be on a server too, read by the <code>sqlite3</code> that runs there.</td></tr>
         <tr><td>Queues and search</td><td><code>kafka</code>, <code>rabbitmq</code>, <code>elasticsearch</code>.</td></tr>
         <tr><td>HTTP APIs and programs</td><td><code>http</code>: any API with a token or basic auth. <code>command</code>: one client program that you name.</td></tr>
         <tr><td>MCP servers</td><td>The tools you allow of any MCP server, local or remote, under the name <code>TARGET__TOOL</code>. One entry can serve every project: the name is then <code>PROJECT__TARGET__TOOL</code>.</td></tr>
@@ -218,13 +218,25 @@ footer li { margin: 0; }
     </table>
   </div>
   <p><strong>Behind another server.</strong> A <code>postgres</code>, <code>mysql</code>, <code>redis</code>, <code>mongodb</code>, <code>http</code>, <code>elasticsearch</code> or <code>rabbitmq</code> target may sit behind an ssh server: add <code>"tunnel": { "host": "bastion1" }</code>, and <code>jumps</code> for more servers. <code>ksproxy start</code> reaches the service through that server, and you start no ssh forwarding by hand. ksproxy does not tell the agent the route. More in <a href="https://github.com/ksproxy/cli/blob/main/docs/TUNNELS.md">the tunnels page</a>.</p>
+  <p><strong>Port forwards.</strong> Write a route once, in <code>portforwards</code>, through an ssh server or a Kubernetes cluster, and let several targets use it. It also reaches a service inside a cluster:</p>
+  <div class="codeblock has-copy">
+    <pre tabindex="0"><code>{
+  "portforwards": {
+    "kubernetes": [
+      { "name": "billing", "target": "k8s-dev", "to": "billing-db.billing.svc:5432" },
+      { "name": "billing-ui", "target": "k8s-dev", "to": "billing-ui.billing.svc:8080", "localPort": 18080 }
+    ]
+  }
+}</code></pre>
+  </div>
+  <p>A <code>postgres</code> target writes <code>"portforward": "billing"</code> in place of its host and port. <code>billing-ui</code> has a <code>localPort</code>: <code>ksproxy start --portforward billing-ui</code> opens <code>127.0.0.1:18080</code> for you while it runs. More in <a href="https://github.com/ksproxy/cli/blob/main/docs/TUNNELS.md#the-portforwards-section">the port forwards section</a>.</p>
   <p><strong>Behind a company TLS proxy.</strong> If your network replaces TLS certificates with its own, name the proxy's root CA once: <code>"extraCaFiles": ["~/certs/proxy-root.pem"]</code> in the inventory, or <code>--extra-ca-file</code> on <code>ksproxy start</code>. Then <code>http</code>, <code>elasticsearch</code>, <code>rabbitmq</code>, <code>redis</code>, remote MCP servers, and <code>postgres</code> and <code>mysql</code> targets that verify certificates trust it. <code>mongodb</code>, <code>kafka</code> and Kubernetes keep their own CA settings. More in <a href="https://github.com/ksproxy/cli/blob/main/docs/SERVICES.md#trusting-a-proxys-ca">trusting a proxy's CA</a>.</p>
   <p>Each kind has its own page, with its reference and its examples: <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/ssh.md">ssh</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/kubernetes.md">kubernetes</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/local.md">local</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/http.md">http</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/command.md">command</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/elasticsearch.md">elasticsearch</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/rabbitmq.md">rabbitmq</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/redis.md">redis</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/postgres.md">postgres</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/mysql.md">mysql</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/sqlite.md">sqlite</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/mongodb.md">mongodb</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/kafka.md">kafka</a>, <a href="https://github.com/ksproxy/cli/blob/main/docs/kinds/mcp.md">mcp</a>. See also <a href="https://github.com/ksproxy/cli/blob/main/docs/EXAMPLES.md">examples for every kind</a> and <a href="https://github.com/ksproxy/cli/blob/main/docs/SERVICES.md">what the databases, queues and HTTP APIs share</a>.</p>
 </section>
 
 <section aria-labelledby="allow">
   <h2 id="allow">You decide what it may run</h2>
-  <p>Targets live in <code>~/.config/ksproxy/inventory.json</code>. Each has an <code>allow</code> list; a target with no <code>allow</code> refuses everything.</p>
+  <p>Targets live in <code>~/.config/ksproxy/inventory.json</code>, by kind under <code>targets</code>. <code>portforwards</code> and the settings of the whole file, such as <code>secrets</code>, stand beside it. Each target has an <code>allow</code> list; a target with no <code>allow</code> refuses everything.</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>{
   "targets": {
@@ -253,19 +265,44 @@ footer li { margin: 0; }
 
 <section aria-labelledby="log">
   <h2 id="log">You see everything</h2>
-  <p><code>ksproxy start</code> prints a table of the targets it opened, then one line per call. <code>ksproxy log</code> shows the lines later, and every call is kept in an audit file.</p>
+  <p><code>ksproxy start</code> shows what it opens as a table, with no column for the host or address of a target, then one line per call. <code>ksproxy log</code> shows the lines later, and every call is kept in an audit file.</p>
   <div class="codeblock">
-    <pre tabindex="0"><code>12:18:41  ssh   web1        UP                Shop web server, 2 rules
-12:19:19  ssh   web1        ok          0.1s  uptime
+    <pre tabindex="0"><code>KIND  STATUS   NAME        DESCRIPTION         ALLOWED
+ssh   UP       web1        production web box  3 rules
+pg    UP       billing-db  Billing, read only  1 rule
+fwd   UP       billing-ui  The billing page    127.0.0.1:18080
+fwd   WARN     billing-ui                      port 18080 is open to every program on this machine, also to an agent with a shell. No rule and no log of what is sent.
+
+2 targets: 2 up; 1 port: 1 up
+
+Connect your agent (once): ksproxy mcp-template claude
+
+Leave this running. Ctrl-C closes every connection.
+
+12:19:19  ssh   web1        ok          0.1s  df -h
 12:19:20  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]
-12:19:23  kube  lab         DENIED            get secrets -A  [secret resource]
-12:41:01  --    session     CLOSED            3 calls: 1 ok, 0 failed, 2 denied</code></pre>
+12:19:31  pg    billing-db  ok          0.2s  select count(*) from invoices
+12:41:01  --    session     CLOSED            3 calls: 2 ok, 0 failed, 1 denied</code></pre>
   </div>
   <p>Choose the columns with <code>--log-format</code>, or print <code>json</code>:</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>ksproxy log --log-format '{time} {status} {name} {command}'
 ksproxy log --log-format json</code></pre>
   </div>
+  <p>Or watch all your projects in one screen, start and stop them, and reconnect their targets from it:</p>
+  <div class="codeblock has-copy">
+    <pre tabindex="0"><code>ksproxy --interactive</code></pre>
+  </div>
+  <div class="codeblock">
+    <pre tabindex="0"><code> ksproxy                                                   3 projects, 2 running
+ PROJECT      STATE                       TARGETS           CALLS  LAST CALL
+&gt;default      running elsewhere           5 up, 1 down        132  14:02:11
+ billing      running here                3 up                 12  14:01:50
+ shop         stopped                     4
+
+ enter targets   s start   x stop   l log   d doctor   ? help   q quit</code></pre>
+  </div>
+  <p>More in <a href="https://github.com/ksproxy/cli/blob/main/docs/INTERACTIVE.md">the interactive screen</a>.</p>
 </section>
 
 <section aria-labelledby="start">
@@ -281,7 +318,11 @@ ksproxy log --log-format json</code></pre>
         <pre tabindex="0"><code>ksproxy start</code></pre>
       </div>
     </li>
-    <li>Add the MCP server to your agent once. <code>start</code> prints the exact line for it.</li>
+    <li>Connect your agent once. For Claude Code, run the line that this prints; <code>ksproxy mcp-template json</code> prints the config for other agents.
+      <div class="codeblock has-copy">
+        <pre tabindex="0"><code>ksproxy mcp-template claude</code></pre>
+      </div>
+    </li>
   </ol>
   <p>If <code>start</code> fails, run <code>ksproxy doctor</code> with the same arguments, without <code>--log-format</code>: it checks every target and shows every problem in one run. The <a href="https://github.com/ksproxy/cli#quick-start">README</a> has the full steps.</p>
   <p>To keep a token or a password in the encrypted store, run <code>ksproxy secrets set NAME</code>, with the name that your target uses. It asks for the value, hidden, and shows a hint such as <code>ab***z</code>. See <a href="https://github.com/ksproxy/cli/blob/main/docs/SECRETS.md">Secrets</a>.</p>
@@ -296,6 +337,7 @@ ksproxy log --log-format json</code></pre>
     <li><strong>A rule is only as safe as the program it allows.</strong> <code>find</code>, <code>awk</code>, <code>vim</code>, <code>git</code> and <code>sudo</code> can run other commands.</li>
     <li><strong>Output is returned as it is.</strong> Only the credentials that ksproxy holds are hidden in it. A secret that a program or a service prints reaches the agent.</li>
     <li><strong>A local command or a local MCP server runs as you,</strong> without a sandbox. Give local targets the shortest allow list of all.</li>
+    <li><strong>A port for yourself has no gate.</strong> While <code>start</code> runs, every program on this machine can use a <code>localPort</code>, an agent with a shell too, and so can a web page in your browser.</li>
   </ul>
   <p>TLS to a service is your choice. On a <code>postgres</code> target, <code>"tls": "verify"</code> checks the certificate of the service. When a target sits behind a server and does not check the certificate, <code>ksproxy start</code> prints a warning, since the servers on the way can read the traffic.</p>
   <p>The full list is in <a href="https://github.com/ksproxy/cli/blob/main/SECURITY.md">SECURITY.md</a>.</p>
