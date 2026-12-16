@@ -33,6 +33,8 @@ const FULL_ROWS = {
   'postgres pg': ['passwordEnv=PG_PASS', 'readOnly=false', 'description=shop db'],
   'postgres pg2': ['uriEnv=PG_URI'],
   'postgres pg3': ['passwordEnv=PG_PASS', 'userEnv=PG_USER'],
+  // The name of the port forward that it uses, and nothing of where that leads.
+  'postgres pg4': ['passwordEnv=PG_PASS', 'portforward=shop-way'],
   'mysql my': ['passwordEnv=MY_PASS', 'readOnly=false', 'tls=require', 'description=billing db'],
   'mysql my2': ['passwordEnv=MY_PASS', 'tls=require', 'userEnv=MY_USER', 'uriEnv=MY_URI'],
   'sqlite lite': ['readOnly=false', 'description=app db'],
@@ -54,8 +56,8 @@ test('the fields of a target of each kind: only those of the list, never a marke
   }
 });
 
-test('the list of fields: the description, the names of the credential variables, read-only, the TLS mode and the limits', () => {
-  assert.deepEqual(EVERY_KIND, ['description', 'maxOutputKiB']);
+test('the list of fields: the description, the names of the credential variables, read-only, the TLS mode, the limits and the name of a portforward', () => {
+  assert.deepEqual(EVERY_KIND, ['description', 'maxOutputKiB', 'portforward']);
   const sql = ['uriEnv', 'userEnv', 'passwordEnv', 'readOnly', 'tls'];
   assert.deepEqual(SHOWN, {
     ssh: [],
@@ -84,7 +86,8 @@ test('every field name of the list is a key of the targets of its kind, as valid
     for (const entry of FULL[kind.key]) for (const key of Object.keys(entry)) keys.add(key);
     for (const name of SHOWN[kind.key]) assert.ok(keys.has(name), `${kind.key}: ${name}`);
   }
-  const every = new Set(items.flatMap((item) => Object.keys(item.target)));
+  // A validated target has no portforward: the name stands beside it, as the item has it.
+  const every = new Set([...items, ...KINDS.flatMap((kind) => FULL[kind.key]).map((entry) => ({ target: entry }))].flatMap((item) => Object.keys(item.target)));
   for (const name of EVERY_KIND) assert.ok(every.has(name), name);
 });
 
@@ -190,6 +193,7 @@ test('an entry of a file that is not valid shows each field of the list that it 
   };
   assert.deepEqual(rows(item), []);
   assert.deepEqual(rows({ ...item, raw: { description: `${MARK}-41`, host: 'x', maxOutputKiB: 5 } }), ['description=set', 'maxOutputKiB=set']);
+  assert.deepEqual(rows({ ...item, raw: { portforward: { to: `${MARK}-51` }, tunnel: {} } }), ['portforward=set']);
   const pg = {
     kind: 'postgres', name: 'pg', target: null, raw: { host: `${MARK}-42`, passwordEnv: `${MARK}-43`, readOnly: 1 }, tunnel: false,
   };

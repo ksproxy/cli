@@ -11661,11 +11661,11 @@ flowchart TD
     R3 -->|"yes"| R4["OK: previous, the file is not read again"]
     R3 -->|"no"| R5["loadInventory of src/inventory.js, with the init command of the project"]
     R5 --> R6{"it threw?"}
-    R6 -->|"yes"| R7["error: its message, the text that ksproxy list prints after project NAME and a colon<br/>targets: rawTargets of the file"]
-    R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null, and tunnel: whether tunnelRoute of src/inventory.js gives a route"]
+    R6 -->|"yes"| R7["error: its message, the text that ksproxy list prints after project NAME and a colon<br/>targets: rawTargets of the file, and no ports"]
+    R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null, tunnel: whether tunnelRoute of src/inventory.js gives a route,<br/>and forward: the name that forwardOfTarget gives, or null. ports: the name of each entry of forwardsOf with a localPort"]
 ```
 
-`tunnel` of a Target is only true or false: whether the target opens through a tunnel. Where the tunnel leads is not kept, and no screen shows it. `mayTunnelLater` reads it.
+`tunnel` of a Target is only true or false: whether the target opens through a tunnel. Where the tunnel leads is not kept, and no screen shows it. `mayTunnelLater` reads it. `forward` is the name of the `portforward` entry of the target, which the screen of the target shows. `ports` holds the names of the ports of the owner: they are no targets, and only the log screen uses them, for the width of its names.
 
 A file that cannot be read, is not JSON or is not a valid inventory stands in the list with its error, as in `ksproxy list`. A file that is JSON but not valid also gives its entries as they are (`raw`), so that a screen can name them; they are never validated, and `target` is null.
 
@@ -11747,7 +11747,7 @@ flowchart TD
     T2 -->|"no"| T4["NaN: a value of another type is never parsed, as a deep list could overflow the stack"]
 ```
 
-A start opens its targets one after the other, each once: its warnings, its OPENING line, then its SKIPPED line, or UP or the WARN that replaced UP, and then the warnings and the OPENING line of the next target. When every target it opened was SKIPPED, it says that nothing could be opened and ends without READY, CLOSING or CLOSED: `attemptEnded` tells such a start. The one wait without a line between two targets is before the first target with a tunnel, where the start connects to the first servers of the tunnels (`openFirstServers` of `src/start.js`), which can wait long, such as at a passphrase: `mayTunnelLater` keeps such a start opening.
+A start opens its targets one after the other, each once: its warnings, its OPENING line, then its SKIPPED line, or UP or the WARN that replaced UP, and then the warnings and the OPENING line of the next target. When every target it opened was SKIPPED, it says that nothing could be opened and ends without READY, CLOSING or CLOSED: `attemptEnded` tells such a start. The one wait without a line between two targets is before the first target with a tunnel, where the start connects to the first servers of the tunnels (`openFirstServers` of `src/start.js`), which can wait long, such as at a passphrase: `mayTunnelLater` keeps such a start opening. The ports of the owner (the kind `fwd`) open after every target, each with its OPENING line before it connects and right after the one before it, so there is no such wait once the attempt has one.
 
 ```mermaid
 flowchart TD
@@ -11770,7 +11770,9 @@ flowchart TD
     N1["attemptEnded of the tally"] --> N2{"a target in the attempt, and every one skipped?"}
     N2 -->|"yes"| N3["the start ended: every target it opened was SKIPPED"]
     N2 -->|"no"| N4["a target still opens, or opened and READY is to come"]
-    T1["mayTunnelLater of the tally and the Project"] --> T2{"the file valid, with no target with a tunnel?"}
+    T1["mayTunnelLater of the tally and the Project"] --> T6{"a port of the owner in the attempt?"}
+    T6 -->|"yes: every target came before it"| T3
+    T6 -->|"no"| T2{"the file valid, with no target with a tunnel?"}
     T2 -->|"yes"| T3["false: there is no first server to wait at"]
     T2 -->|"no: a target with a tunnel, or a file that is not valid and may have had one when the start read it"| T4{"a target with a tunnel in the attempt?"}
     T4 -->|"yes: the first servers were connected before it"| T3
@@ -12161,7 +12163,7 @@ flowchart TD
     L8 -->|"yes, an entry"| L9["two spaces and the line of the printer at the columns minus 2, in colour with color"]
     L8 -->|"yes, a said line"| L10["a star, a space and the said line of the printer, cut, never coloured"]
     P1["the printer of a project"] --> P2["makeLogPrinter with DEFAULT_FORMAT, the project, several with all, verbose as ksproxy log"]
-    P2 --> P3["setNames: the targets of the inventory of that project, or of every project with all"]
+    P2 --> P3["setNames: the targets and the ports of the owner of the inventory of that project, or of every project with all"]
 ```
 
 ```mermaid
@@ -12294,13 +12296,13 @@ The page and the end of a scroll are counted at the size that `putData` was last
 
 ## src/interactive/fields.js
 
-The settings of a target as the screen of one target shows them, and its rules. What this file gives is data, never cleaned: `src/interactive/views.js` cleans every text before it shows it. The file imports `DEFAULT_OUTPUT_KIB` and `isObject` of `src/checks.js` and `describeRule` of `src/kinds/mcp/rules.js`. None of them imports this file.
+The settings of a target as the screen of one target shows them, and its rules. What this file gives is data, never cleaned: `src/interactive/views.js` cleans every text before it shows it. The file imports `DEFAULT_OUTPUT_KIB` and `isObject` of `src/checks.js`, `describeRule` of `src/kinds/mcp/rules.js` and `FORWARD_KEY` of `src/portforward.js`. None of them imports this file.
 
 The screens show no connection. The fields that are shown are an allow-list: what a target is and may do. `EVERY_KIND` names the fields of every kind and `SHOWN` the fields of each kind, by the names of the validated target, and `url` of `elasticsearch` and `rabbitmq`, the name of their URL in the file, for an entry of a file that is not valid. No other field is shown, also none of a later version: no host, port, user, database, address, URL, folder, file, program, tunnel, option, reviewer or join. Of the URL of a target (`baseUrl`, or `url` of `mcp`) only its scheme shows, `https` or `http`, as the row `tls`, its TLS mode: never its host, port or path. A field that has its default is left out. A credential is never shown: only the name of the variable that holds it, or `SET`, the word `set`, for a field of the list whose value is no name. The rules are shown whole, as the agent sees them too. No warning of `ksproxy check` is shown: one can name the host, as that of plain http does.
 
 | Kind | Shown |
 | --- | --- |
-| every kind | `description`, `maxOutputKiB` (a limit) |
+| every kind | `description`, `maxOutputKiB` (a limit), `portforward`: the name of the entry that the target uses, which the Target of `readProjects` has as `forward`, and nothing of where it leads |
 | `ssh`, `kubernetes`, `local` | nothing more |
 | `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as the row `tls`, its scheme only, and `url` of `elasticsearch` and `rabbitmq`, which an entry of a file that is not valid has, as `tls` `set`; the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
 | `command` | the names of the variables of start in `env`, as `env.NAME` |
@@ -12322,7 +12324,7 @@ flowchart TD
     F1["fieldsOf of a Target of readProjects"] --> F2["formatsOf its kind: those of EVERY and of the kind by own. Only those of EVERY for a kind this version does not know"]
     F2 --> F3{"target null: an entry of a file that is not valid?"}
     F3 -->|"yes"| F4["each key of raw that has a format, as the name of its row and SET: tls for baseUrl and url, url also of elasticsearch and rabbitmq. No other key"]
-    F3 -->|"no"| F5["each key of the validated target in its order"]
+    F3 -->|"no"| F5["each key of the validated target in its order, then portforward with the forward of the Target"]
     F5 --> F6{"a format for the key?"}
     F6 -->|"no: kind, allow, block, a connection, a field of a later version"| F7["left out"]
     F6 -->|"yes"| F8{"isDefault, with the default of DEFAULTS for every kind and for the kind?"}

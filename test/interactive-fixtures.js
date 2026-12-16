@@ -1,5 +1,6 @@
 import { tunnelRoute, validateInventory } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
+import { forwardOfTarget, forwardsOf } from '../src/portforward.js';
 
 // Made-up inventories for the tests of the screens of the interactive mode. Every value that a screen must never show
 // holds SECRET-MARK, so that a test can say that no line holds it.
@@ -10,11 +11,19 @@ const M = (n) => `${MARK}-${n}`;
 const review = (n) => ({ reviewer: 'rev1', policy: M(n), accept: ['sure', 'likely'] });
 
 // One target of each kind with every field of its key list set (two of elasticsearch, whose two kinds of auth exclude
-// each other, and three of mcp). A value that is never shown is a mark, the commands of the secrets too, or a made-up
-// value of a connection of CONNECTION; the fields that are shown hold made-up values.
+// each other, three of mcp, and one of postgres with a portforward). A value that is never shown is a mark, the
+// commands of the secrets too, or a made-up value of a connection of CONNECTION; the fields that are shown hold made-up
+// values.
 export const FULL = {
   reviewers: { rev1: { baseUrl: 'https://web1.example.com/v1', model: 'model1', keyEnv: 'REVIEW_KEY' } },
   secrets: { PG_PASS: { command: ['/usr/local/bin/getpw', '--name', M(60)] }, REVIEW_KEY: { command: ['getkey', M(61)] } },
+  portforward: [{
+    name: 'shop-way',
+    to: '192.0.2.29:5433',
+    tunnel: { host: 'bastion3', jumps: [`ssh ${M(62)}@bastion2`], identityFile: `/home/someone/${M(63)}` },
+    localPort: 18082,
+    description: M(64),
+  }],
   ssh: [{
     name: 'web1',
     host: 'web1.example.com',
@@ -129,6 +138,8 @@ export const FULL = {
     name: 'pg2', uriEnv: 'PG_URI', caFile: '/etc/ssl/shop-ca.pem', allow: ['select *'],
   }, {
     name: 'pg3', host: '192.0.2.28', database: 'shop', userEnv: 'PG_USER', passwordEnv: 'PG_PASS', allow: ['select *'],
+  }, {
+    name: 'pg4', portforward: 'shop-way', database: 'shop', user: 'reader', passwordEnv: 'PG_PASS', allow: ['select *'],
   }],
   mysql: [{
     name: 'my',
@@ -200,7 +211,7 @@ export const FULL = {
 
 // Pieces of the connections of FULL: its hosts, ports, user, folders, files and programs. No screen shows one.
 export const CONNECTION = [
-  'example.com', '192.0.2.', 'bastion', '/srv/', '/usr/local/', '/etc/ssl', '/home/someone', '/opt/', '18001', '16443', '6443', '6380',
+  'example.com', '192.0.2.', 'bastion', '/srv/', '/usr/local/', '/etc/ssl', '/home/someone', '/opt/', '18001', '18082', '16443', '6443', '6380',
   '5433', '3307', '9092', '9200', '9443', '15672', '40123', 'reader', 'mariadb', 'jira-mcp',
 ];
 
@@ -226,18 +237,27 @@ export const MINIMAL = {
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],
 };
 
-// The Targets of a valid inventory as readProjects of src/interactive/data.js gives them: tunnel says whether it has one.
+// The Targets of a valid inventory as readProjects of src/interactive/data.js gives them: tunnel says whether it has
+// one, forward the name of its portforward entry or null.
 export function targetsOf(raw) {
   const inventory = validateInventory(raw);
   return KINDS.flatMap((kind) => inventory[kind.key].map((target) => ({
-    kind: kind.key, name: target.name, target, raw: null, tunnel: tunnelRoute(inventory, kind.key, target.name) !== null,
+    kind: kind.key,
+    name: target.name,
+    target,
+    raw: null,
+    tunnel: tunnelRoute(inventory, kind.key, target.name) !== null,
+    forward: forwardOfTarget(inventory, kind.key, target.name),
   })));
 }
 
+// The names of the ports of the owner of a valid inventory, as readProjects gives them.
+export const portsOf = (raw) => forwardsOf(validateInventory(raw)).filter((forward) => forward.localPort !== null).map((forward) => forward.name);
+
 // A Project as readProjects gives it.
-export function projectOf(name, targets, error = null) {
+export function projectOf(name, targets, error = null, ports = []) {
   const file = `/home/someone/.config/ksproxy/${name === null ? 'inventory' : `projects/${name}`}.json`;
   return {
-    name, file, logFile: `/home/someone/.local/state/ksproxy/${name ?? 'default'}/logs/audit.log`, stamp: `1:${name}`, error, targets,
+    name, file, logFile: `/home/someone/.local/state/ksproxy/${name ?? 'default'}/logs/audit.log`, stamp: `1:${name}`, error, targets, ports,
   };
 }

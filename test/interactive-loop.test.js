@@ -11,9 +11,10 @@ import {
 } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
 import { DRAW_PACE_MS } from '../src/interactive/screen.js';
+import { startService } from './fixtures/kind-tunnelled.js';
 import { cameBack, fakeClock, listeners } from './screen-grid.js';
 import {
-  alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stillRuns, stopWith, waitFor,
+  alive, cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stillRuns, stopWith, waitFor,
 } from './start-helpers.js';
 import {
   CTRL_C, GO_BACK, choose, closeScreens, goBack, later, onNormal, openScreen, pickAll, screenProcess, showing, shown, timesOnNormal, type,
@@ -101,6 +102,78 @@ test('the life of a project: start with the questions of today, a call while the
   assert.equal(await finished(t), 0);
   assert.match(t.grid.normalText(), /CLOSING/);
   assert.match(t.grid.normalText(), /CLOSED/);
+  back(t);
+});
+
+test('a project with a port of the owner: the picker of its start offers it apart; it opens only when picked, is no target, and its lines are on the Log screen', LIMIT, async () => {
+  const [port] = await freePorts(1);
+  const service = await startService();
+  const world = await shopWorld({
+    shop: {
+      ...SHOP,
+      portforward: [{
+        name: 'admin-ui', to: 'admin.example.com:8080', tunnel: { host: 'bastion1' }, localPort: port, description: 'the admin page',
+      }],
+    },
+  });
+  world.env[['KSPROXY', 'FAKE_SSH_STREAM_PORT'].join('_')] = String(service.port);
+  const answers = () => new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    socket.once('error', () => resolve(false));
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+  });
+  const upLine = new RegExp(`fwd +(?:shop/)?admin-ui +UP +the admin page, 127\\.0\\.0\\.1:${port}`);
+  const t = openScreen(world.env);
+  // One picker after the other, each with the keys given, then the full screen again; times counts the pickers of the
+  // same title so far.
+  const startWith = async (nth, pickers) => {
+    await choose(t, 'shop');
+    type(t, 's');
+    for (const [title, keys, times] of pickers) {
+      await onNormal(t, title, 30000, times);
+      await waitFor(() => t.input.isRaw && !t.input.isPaused(), 10000, 'the picker to read');
+      type(t, `${keys}\r`);
+    }
+    await onNormal(t, '[shop] Leave this running', 30000, nth);
+    await goBack(t, nth);
+    await rowShows(t, 'shop', 'running here');
+  };
+  try {
+    // Only the first group, the targets: no port is asked for, and none opens.
+    await startWith(1, [['Which kinds of proxy?', ' ', 1], ['Which ssh targets?', 'a', 1]]);
+    assert.equal(timesOnNormal(t, 'Which ports for yourself?'), 0);
+    assert.equal(await answers(), false);
+    type(t, 'x');
+    await showing(t, 'Stop shop? y/n');
+    type(t, 'y');
+    await rowShows(t, 'shop', 'stopped');
+    const kinds = timesOnNormal(t, 'Which kinds of proxy?');
+    const ssh = timesOnNormal(t, 'Which ssh targets?');
+    await startWith(2, [['Which kinds of proxy?', 'a', kinds + 1], ['Which ssh targets?', 'a', ssh + 1], ['Which ports for yourself?', 'a', 1]]);
+    assert.equal(await answers(), true);
+    const normal = t.grid.normalText();
+    assert.match(normal, upLine);
+    assert.ok(!/admin\.example\.com|8080/.test(normal), normal);
+    // One target in the row of the project and in its list; the port is on the Log screen.
+    await rowShows(t, 'shop', '1 up');
+    type(t, '\r');
+    await showing(t, 'DESCRIPTION');
+    assert.ok(shown(t).includes('web1') && !shown(t).includes('admin-ui'), shown(t));
+    type(t, 'l');
+    await showing(t, 'log of shop');
+    await waitFor(() => upLine.test(shown(t)), 20000, later(() => `the port on the Log screen:\n${shown(t)}`));
+    assert.ok(!shown(t).includes('admin.example.com'), shown(t));
+    type(t, 'q');
+    await showing(t, 'This stops shop. Quit? y/n');
+    type(t, 'y');
+    assert.equal(await finished(t), 0);
+    assert.equal(await answers(), false);
+  } finally {
+    await service.close();
+  }
   back(t);
 });
 

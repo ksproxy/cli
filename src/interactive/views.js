@@ -498,7 +498,8 @@ function bare(entry) {
 
 // The lines of the log, newest last, at most need of them: the entries and the said lines of the project, or of every
 // project, held or as they come, that pass refused only and the search. An entry is the line of ksproxy log, by
-// makeLogPrinter of src/log-format.js with the names of the targets of the inventory files; a said line has a mark.
+// makeLogPrinter of src/log-format.js with the names of the targets and of the ports of the owner of the inventory
+// files; a said line has a mark.
 function logRows(state, need, { columns, color }) {
   const { log } = state;
   const source = log.held ?? { entries: state.entries, said: state.said };
@@ -510,7 +511,7 @@ function logRows(state, need, { columns, color }) {
         format: DEFAULT_FORMAT, project: nameOf(owner), several: log.all, verbose: true,
       });
       printer.setNames(state.projects.filter((p) => log.all || keyOf(p.name) === owner)
-        .flatMap((p) => p.targets.map((t) => ({ project: p.name, target: t.name }))));
+        .flatMap((p) => [...p.targets.map((t) => t.name), ...p.ports].map((target) => ({ project: p.name, target }))));
       printers.set(owner, printer);
     }
     return printers.get(owner);

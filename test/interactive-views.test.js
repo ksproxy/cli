@@ -8,7 +8,7 @@ import {
 } from '../src/interactive/views.js';
 import { DEFAULT_FORMAT, makeLogPrinter, placesOf } from '../src/log-format.js';
 import {
-  CONNECTION, FULL, MARK, projectOf, targetsOf,
+  CONNECTION, FULL, MARK, portsOf, projectOf, targetsOf,
 } from './interactive-fixtures.js';
 
 const CODE = /\u001b\[([0-9;]*)m/g;
@@ -551,6 +551,43 @@ test('the log: an OPENING line shows no connection, and a search does not find o
   for (const value of CONNECTION) assert.ok(!lines.join('\n').includes(value), value);
   assert.deepEqual(view(go(s, '/', ...[...'bastion'], 'enter'), size)[1], ' No lines match.');
   assert.match(view(go(s, '/', ...[...'opening'], 'enter'), size)[1], /OPENING *$/);
+});
+
+test('a project with a port of the owner: it is no row of the targets, and its lines in the log line up with the others, without its way', () => {
+  const raw = {
+    portforward: [{
+      name: 'the-admin-page-ui', to: '192.0.2.30:8080', tunnel: { host: 'bastion1' }, localPort: 18080, description: 'the admin page',
+    }],
+    ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }],
+  };
+  const project = projectOf('shop', targetsOf(raw), null, portsOf(raw));
+  const port = (seconds, entry) => item('shop', seconds, { kind: 'fwd', target: 'the-admin-page-ui', ...entry });
+  const entries = [
+    port(1, { event: 'target_opening', message: 'the admin page' }),
+    port(2, { event: 'target_up', description: 'the admin page', count: '127.0.0.1:18080' }),
+    item('shop', 3, {
+      tool: 'ssh_exec', target: 'web1', command: 'uptime', exitCode: 0, durationMs: 40,
+    }),
+    port(4, { event: 'target_down', message: 'its route does not answer' }),
+    port(5, {
+      event: 'forward_connection', ms: 12, bytesIn: 5, bytesOut: 7,
+    }),
+  ];
+  const size = { columns: 100, rows: 12, color: false };
+  const s = go(putData(initialState(), {
+    projects: [project], problem: null, sessions: [], entries, said: [],
+  }), 'enter');
+  const targets = view(s, size);
+  assert.ok(!targets.join('\n').includes('the-admin-page-ui'), targets.join('\n'));
+  const lines = view(go(s, 'l'), size);
+  checkLines(lines, size, 'log');
+  const rows = lines.slice(1, 5);
+  assert.match(rows[0], /fwd +the-admin-page-ui +OPENING$/);
+  assert.match(rows[1], /fwd +the-admin-page-ui +UP +the admin page, 127\.0\.0\.1:18080$/);
+  assert.match(rows[2], /ssh +web1 +ok .* uptime$/);
+  assert.match(rows[3], /fwd +the-admin-page-ui +DOWN +its route does not answer$/);
+  assert.equal(rows[2].indexOf(' ok '), rows[1].indexOf(' UP '), lines.join('\n'));
+  assert.equal(lines[5], '', 'a connection of a port has no line');
 });
 
 test('texts of an agent in the log and in the lines a session said cannot move the cursor or colour a line', () => {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { rotatedLogs } from '../audit.js';
+import { PORT_KIND, rotatedLogs } from '../audit.js';
 import { NAME_RE, isObject } from '../checks.js';
 import { loadInventory, tunnelRoute } from '../inventory.js';
 import { KINDS, kindByKey } from '../kinds/index.js';
@@ -10,6 +10,7 @@ import { isCall, lineSubjects } from '../log-read.js';
 import {
   auditLogPath, controlSocketPath, initCommand, inventoryPath, sessionDir, withProject,
 } from '../paths.js';
+import { forwardOfTarget, forwardsOf } from '../portforward.js';
 import { projectNames } from '../projects.js';
 import { SESSION_FILE, pidAlive } from '../session.js';
 import { startFollower } from '../start.js';
@@ -25,19 +26,23 @@ import { readLimitedFile } from '../trust.js';
 //   problem   null, or the text of a projects folder that cannot be read (inventory.json is still read)
 //   projects  one Project for inventory.json (name null, the default) when it exists, then one for each
 //             projects/NAME.json, in name order:
-//     { name, file, logFile, stamp, error, targets }
+//     { name, file, logFile, stamp, error, targets, ports }
 //     name      the project, null for the default
 //     file      its inventory file; logFile, the logs/audit.log of its state folder
 //     stamp     what stat said of the file (device, inode, size, times), or null when stat failed
 //     error     null, or the text that ksproxy list prints for the file, after "project NAME: "
 //     targets   Target[], in the order of the kinds, then of the file:
-//       { kind, name, target, raw, tunnel }
+//       { kind, name, target, raw, tunnel, forward }
 //       kind      the key of its kind, such as ssh or kubernetes
 //       name      its name; for a raw entry the name clipped to 64, or null when it is no text
 //       target    the target as validateInventory gave it, or null when the file is not valid
 //       raw       null, or the entry as the file has it when the file is JSON but not a valid inventory (at most
 //                 MAX_TARGETS of them; error then says why the file is not valid)
-//       tunnel    whether the target opens through a tunnel; false for a raw entry. Never where the tunnel leads
+//       tunnel    whether the target opens through a tunnel, that of a portforward too; false for a raw entry. Never
+//                 where the tunnel leads
+//       forward   the name of the portforward entry that the target uses, or null; not there for a raw entry
+//     ports     the names of the ports of the owner (the portforward entries with a localPort), which are no targets:
+//               only for the columns of the log; none for a file that is not valid
 //   With last, the result of the call before, a file whose stamp did not change keeps its Project object, and when
 //   nothing changed last itself is given: the caller compares with ===.
 //
@@ -145,12 +150,22 @@ function readProject(env, name, previous) {
   try {
     inventory = loadInventory(file, initCommand(own));
   } catch (err) {
-    return { ...base, error: err.message, targets: rawTargets(file) };
+    return {
+      ...base, error: err.message, targets: rawTargets(file), ports: [],
+    };
   }
   const targets = KINDS.flatMap((kind) => inventory[kind.key].map((target) => ({
-    kind: kind.key, name: target.name, target, raw: null, tunnel: tunnelRoute(inventory, kind.key, target.name) !== null,
+    kind: kind.key,
+    name: target.name,
+    target,
+    raw: null,
+    tunnel: tunnelRoute(inventory, kind.key, target.name) !== null,
+    forward: forwardOfTarget(inventory, kind.key, target.name),
   })));
-  return { ...base, error: null, targets };
+  const ports = forwardsOf(inventory).filter((forward) => forward.localPort !== null).map((forward) => forward.name);
+  return {
+    ...base, error: null, targets, ports,
+  };
 }
 
 export function readProjects(env, last = null) {
@@ -258,8 +273,10 @@ const attemptEnded = (tally) => tally.attempt.size > 0 && [...tally.attempt.valu
 // Whether a start whose targets were all SKIPPED so far may still open a target with a tunnel: before the first of
 // them it connects to the first servers of the tunnels, which can wait long, such as at a passphrase, and writes no
 // line. So when no target of the attempt has a tunnel and the inventory file has one, or is not valid and may have had
-// one when the start read it.
+// one when the start read it. Not once the attempt has a port of the owner: those open after every target, each right
+// after the one before it, with a line of its own before it connects.
 function mayTunnelLater(tally, project) {
+  if ([...tally.attempt.keys()].some((key) => key.startsWith(`${PORT_KIND}:`))) return false;
   const tunnelled = project.targets.filter((t) => t.tunnel).map((t) => `${kindByKey(t.kind).label}:${t.name}`);
   if (project.error === null && tunnelled.length === 0) return false;
   return !tunnelled.some((key) => tally.attempt.has(key));

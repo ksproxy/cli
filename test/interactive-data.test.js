@@ -201,6 +201,28 @@ test('readProjects: every inventory file, with its targets and whether each has 
   for (const piece of ['bastion', 'id_bastion', 'ServerAliveInterval']) assert.ok(!JSON.stringify(projects).includes(piece), piece);
 });
 
+test('readProjects: a target with a portforward has its name and a tunnel; the entries are no targets, only the names of the ports of the owner are there', () => {
+  const env = world({
+    shop: {
+      portforward: [
+        { name: 'shop-way', to: 'db7.example.com:5432', tunnel: { host: 'bastion7' } },
+        { name: 'admin-ui', to: 'web7.example.com:8080', tunnel: { host: 'bastion7' }, localPort: 18080 },
+      ],
+      ssh: [web1],
+      postgres: [{
+        name: 'orders', portforward: 'shop-way', database: 'orders', user: 'agent_ro', passwordEnv: 'PG_PASS', allow: ['select 1'],
+      }],
+    },
+    old: '{ broken',
+  });
+  const { projects } = readProjects(env);
+  const [old, shop] = projects;
+  assert.deepEqual(shop.targets.map((t) => [t.kind, t.name, t.tunnel, t.forward]), [['ssh', 'web1', false, null], ['postgres', 'orders', true, 'shop-way']]);
+  assert.deepEqual(shop.ports, ['admin-ui']);
+  assert.deepEqual([old.targets, old.ports], [[], []]);
+  for (const piece of ['bastion7', 'web7', '18080']) assert.ok(!JSON.stringify(projects).includes(piece), piece);
+});
+
 test('readProjects: a broken inventory has the error of ksproxy list in place of its targets', async () => {
   const many = Array.from({ length: MAX_TARGETS + 500 }, (_, i) => ({ name: `t${i}` }));
   const env = world({
@@ -460,6 +482,29 @@ test('sessionView: a start may still connect to the first servers of its tunnels
   const broken = world({ shop: '{ broken' });
   appendLog(logOf(broken, 'shop'), [opening(ago(3000), 'web1'), lineOf('target_skipped', 'web1', ago(2900), 'secret not found')]);
   assert.equal((await viewOf(broken, 'shop')).word, WORDS.opening);
+});
+
+test('sessionView: the ports of the owner open last, so a start whose ports were all SKIPPED is stopped, also with a tunnel in its file', async () => {
+  const env = world({
+    shop: {
+      portforward: [{
+        name: 'admin-ui', to: 'web7.example.com:8080', tunnel: { host: 'bastion7' }, localPort: 18080,
+      }],
+      http: [api],
+    },
+  });
+  const port = (event, ts) => ({ ts, event, kind: 'fwd', target: 'admin-ui', ...(event === 'target_skipped' ? { message: 'port 18080 could not be opened: EADDRINUSE' } : {}) });
+  appendLog(logOf(env, 'shop'), [port('target_opening', ago(2000))]);
+  const project = projectOf(env, 'shop');
+  const first = await sessionView(env, project);
+  assert.equal(first.word, WORDS.opening);
+  appendLog(logOf(env, 'shop'), [port('target_skipped', ago(1900))]);
+  assert.equal((await sessionView(env, project, { last: first })).word, WORDS.stopped);
+  // A session with only ports open has no target, and its lines make none.
+  appendLog(logOf(env, 'shop'), [port('target_opening', ago(900)), port('target_up', ago(800)), ready(ago(700))]);
+  writeSessionFile(env, 'shop', { ...liveSession([]), selected: [], forwards: [{ name: 'admin-ui', state: 'up' }] });
+  const running = await sessionView(env, project);
+  assert.deepEqual([running.word, running.targets, running.moreTargets], [WORDS.noRequests, [], 0]);
 });
 
 test('sessionView: a start killed while it opened does not keep a later failed start opening', async () => {

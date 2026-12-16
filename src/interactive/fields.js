@@ -1,12 +1,14 @@
 import { DEFAULT_OUTPUT_KIB, isObject } from '../checks.js';
 import { describeRule } from '../kinds/mcp/rules.js';
+import { FORWARD_KEY } from '../portforward.js';
 
 // The settings of a target as the screen of one target shows them: what this file gives is data, never cleaned; the
 // views clean every text before it is shown. The screens show no connection: only the fields of the lists below are
 // shown, named as the validated target names them. They are what a target is and may do: its description, the names of
-// the variables that hold a credential, whether it may write, its TLS mode and its limits. No host, port, user, database,
-// address, URL, folder, file, program, tunnel or option, and no field that the lists do not name, also none of a later
-// version: of the URL of a target, only its scheme shows, https or http, as its TLS mode. A field that has its default
+// the variables that hold a credential, whether it may write, its TLS mode, its limits and the name of the portforward
+// entry that it uses. No host, port, user, database, address, URL, folder, file, program, tunnel or option, nothing of
+// where a portforward leads, and no field that the lists do not name, also none of a later version: of the URL of a
+// target, only its scheme shows, https or http, as its TLS mode. A field that has its default
 // is left out, except a tls that an entry with uriEnv names itself. A credential is never shown, only the name of its
 // variable, or SET for a field of the list whose value is no name. The rules are shown whole, as the agent sees them
 // too. No warning of ksproxy check: one can name the host, as that of plain http does.
@@ -44,8 +46,9 @@ const asServerEnv = asParts(() => (name, value) => [[name, isObject(value) && is
 // name of a header, are left out.
 const asAuth = asParts((key) => (key.endsWith('Env') ? asText : undefined));
 
-// The fields of every kind: the description, and maxOutputKiB, a limit.
-const EVERY = { description: asText, maxOutputKiB: asText };
+// The fields of every kind: the description, maxOutputKiB, a limit, and the name of the portforward entry, which the
+// item has beside the validated target (forward), and an entry of a file that is not valid as it is written.
+const EVERY = { description: asText, maxOutputKiB: asText, [FORWARD_KEY]: asText };
 // The fields of each kind, by the names of the validated target: the variables of a credential (the env of a command
 // names the variables of start that it reads), readOnly and writes, the TLS mode (tls, or the scheme of baseUrl or url),
 // and timeoutSeconds, a limit. elasticsearch and rabbitmq write their URL as url in the file, which validate makes
@@ -109,8 +112,8 @@ function isDefault(value, given, owner) {
 // version does not know.
 const formatsOf = (kind) => ({ ...EVERY, ...own(KIND_FORMATS, kind) });
 
-// The fields of a Target of readProjects of src/interactive/data.js, in the order of the validated target: { name,
-// value }, value a text or SET, only for a field of the lists. kind, allow and block are not fields: the screen shows
+// The fields of a Target of readProjects of src/interactive/data.js, in the order of the validated target, then its
+// portforward: { name, value }, value a text or SET, only for a field of the lists. kind, allow and block are not fields: the screen shows
 // the rules. An entry of a file that is not valid gives each field of the lists that it has as SET, by the name of its
 // row.
 export function fieldsOf(item) {
@@ -119,7 +122,7 @@ export function fieldsOf(item) {
     return Object.keys(item.raw).filter((name) => Object.hasOwn(formats, name)).map((name) => ({ name: formats[name].row ?? name, value: SET }));
   }
   const defaults = { ...DEFAULTS.every, ...own(DEFAULTS, item.kind) };
-  return Object.entries(item.target).filter(([name]) => Object.hasOwn(formats, name))
+  return Object.entries({ ...item.target, [FORWARD_KEY]: item.forward }).filter(([name]) => Object.hasOwn(formats, name))
     .filter(([name, value]) => namesTlsBesideString(name, item.target) || !isDefault(value, own(defaults, name), item.target))
     .flatMap(([name, value]) => formats[name](name, value))
     .map(([name, value]) => ({ name, value }));
