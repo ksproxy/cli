@@ -9,6 +9,7 @@ import { CAPITALS_WARNING } from '../src/kinds/engines/sql.js';
 import {
   alive, cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 import {
   FIXED, SQLITE3_KEY, STATE_KEY, CONFIG_KEY, VERSION_ARGS, steering, writeWrapper,
 } from './sqlite-helpers.js';
@@ -75,12 +76,19 @@ function filesUnder(dir) {
 
 test('start opens a file here and a file on a server; each call gives the statement to sqlite3 on its standard input only', async () => {
   const w = await sqliteWorld((world) => [{ name: 'here', file: world.file, allow: ALLOW }, there()]);
-  const run = launch(w, { all: true });
+  const run = launch(w, { all: true }, { limits: NO_LATE_OPENING });
   await ready(run);
   try {
     const lines = run.proc.stderr.text;
-    assert.match(lines, new RegExp(`sqlt +here +OPENING +${w.file}, read-only$`, 'm'));
-    assert.match(lines, /sqlt +there +OPENING +\/srv\/shop\/shop\.db, read-only, through bastion1, then 1 jump$/m);
+    // The file here opens fast: no OPENING row. The target with a route shows one at once, with its description and
+    // not the connection, which only the audit log keeps.
+    assert.deepEqual(openingsOf(w.auditLog, 'here'), [`${w.file}, read-only`]);
+    assert.doesNotMatch(lines, rowRe('sqlt', 'OPENING', 'here'));
+    assert.match(lines, rowRe('sqlt', 'OPENING', 'there', 'shop data on web1'));
+    assert.deepEqual(openingsOf(w.auditLog, 'there'), ['/srv/shop/shop.db, read-only, through bastion1, then 1 jump']);
+    assert.doesNotMatch(lines, /bastion1|\/srv\/shop/);
+    assert.match(lines, rowRe('sqlt', 'UP', 'here', '3 rules'));
+    assert.match(lines, rowRe('sqlt', 'UP', 'there', 'shop data on web1 +3 rules'));
     assert.equal(lines.includes(NO_CERTIFICATE_WHY), false);
     // The trial on the server: the version, then select 1, each one run of the fake ssh.
     assert.deepEqual(w.server.calls().map((c) => [c.argv, c.stdin]), [[VERSION_ARGS, ''], [[...FIXED, '-readonly', REMOTE_FILE], 'select 1']]);
@@ -143,7 +151,7 @@ test('block: a blocked statement stops in a call here and on a server and in ksp
   const run = launch(w, { all: true });
   await ready(run);
   try {
-    assert.match(run.proc.stderr.text, new RegExp(`there +WARN +block\\[2\\]: ${escaped(CAPITALS_WARNING)}\n`));
+    assert.match(run.proc.stderr.text, rowRe('sqlt', 'WARN', 'there', `block\\[2\\]: ${escaped(CAPITALS_WARNING)}`));
     const here = w.here.calls().length;
     const server = w.server.calls().length;
     for (const [name, query, n] of [['here', 'DELETE FROM orders', 0], ['here', "select 'secret'", 1], ['there', 'delete from orders', 0], ['there', 'select secret from t', 1]]) {

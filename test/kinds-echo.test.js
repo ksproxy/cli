@@ -13,6 +13,7 @@ import {
   cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 KINDS.push(echo);
 
@@ -29,9 +30,9 @@ async function echoWorld() {
   return world;
 }
 
-function runMain(world, argv) {
+function runMain(world, argv, host = {}) {
   const proc = fakeProcess();
-  const run = { proc, done: main(argv, world.env, { process: proc }) };
+  const run = { proc, done: main(argv, world.env, { ...host, process: proc }) };
   registerRun(run);
   return run;
 }
@@ -56,7 +57,7 @@ test('an inventory with an echo entry validates and a bad one is refused with a 
   assert.throws(() => validateInventory({ echo: [{ name: 'x' }, { name: 'x' }] }), /echo "x": name: duplicate name/);
   assert.throws(() => validateInventory({ echo: 'x' }), /inventory: echo: must be an array/);
   // sqlite has no sample, so the sample inventory has no list for it.
-  assert.deepEqual(Object.keys(sampleInventory()), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb', 'kafka', 'mcp', 'echo']);
+  assert.deepEqual(Object.keys(sampleInventory().targets), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb', 'kafka', 'mcp', 'echo']);
 });
 
 test('echo meets the contract of a kind', () => {
@@ -73,13 +74,15 @@ test('tools/list ends with echo_exec', async () => {
 
 test('ksproxy start --echo opens it after the other kinds, a call prints the words, and the session closes cleanly', async () => {
   const world = await echoWorld();
-  const run = runMain(world, ['start', '--ssh', 'web1', '--kube', 'lab', '--local', 'infra', '--echo', 'x']);
+  const run = runMain(world, ['start', '--ssh', 'web1', '--kube', 'lab', '--local', 'infra', '--echo', 'x'], { limits: NO_LATE_OPENING });
   await ready(run);
 
   const err = run.proc.stderr.text;
-  assert.ok(err.includes('echo  x           OPENING           prints the words of x\n'), err);
-  assert.match(err, /echo {2}x +UP\n/);
-  assert.ok(err.indexOf('loc   infra') < err.indexOf('echo  x'), err);
+  // The open is quick: no OPENING row, and the connection is in the audit log only.
+  assert.doesNotMatch(err, /OPENING +x/);
+  assert.deepEqual(openingsOf(world.auditLog, 'x'), ['prints the words of x']);
+  assert.match(err, rowRe('echo', 'UP', 'x', 'prints words +2 rules'));
+  assert.ok(err.search(rowRe('loc', 'UP', 'infra', 'a repo +2 rules')) < err.search(rowRe('echo', 'UP', 'x', '.*')), err);
 
   const session = sessionOf(world);
   assert.deepEqual(session.targets.map((t) => t.kind), ['ssh', 'kubernetes', 'local', 'echo']);

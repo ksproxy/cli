@@ -12,6 +12,7 @@ import { callTool } from '../src/tools.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // The field init with the stand-in ssh: a reviewed call through the tools, then a real start, doctor and a reconnect,
@@ -126,9 +127,9 @@ test('start: a target with init opens after its check, a failed check skips its 
   runs.add(run);
   await ready(run);
   const stderr = run.proc.stderr.text;
-  assert.match(stderr, /ssh +web1 +UP/);
-  assert.match(stderr, /ssh +web3 +UP/);
-  assert.match(stderr, new RegExp(`ssh +web2 +SKIPPED +${REFUSED_WHY}\\n`));
+  assert.match(stderr, rowRe('ssh', 'UP', 'web1', '2 rules'));
+  assert.match(stderr, rowRe('ssh', 'UP', 'web3', '1 rule'));
+  assert.match(stderr, rowRe('ssh', 'SKIPPED', 'web2', REFUSED_WHY));
 
   const [check] = checksOf(w.inputLog, 'web1.example.com');
   assert.deepEqual(check.argv.slice(-4), ['-T', '--', 'web1.example.com', 'sudo su']);
@@ -245,8 +246,8 @@ test('the text of the server in a failed check is cleaned in the SKIPPED line of
   const run = launch(w, { all: true });
   runs.add(run);
   await ready(run);
-  assert.match(run.proc.stderr.text, /ssh +web1 +UP/);
-  assertCleaned(lineOf(run.proc.stderr.text, /ssh +web2 +SKIPPED/), 'start');
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'UP', 'web1', '2 rules'));
+  assertCleaned(lineOf(run.proc.stderr.text, /ssh +SKIPPED +web2/), 'start');
   await stopWith(run);
 });
 

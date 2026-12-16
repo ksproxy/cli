@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import localKind from '../src/kinds/local/index.js';
 import { validateInventory } from '../src/inventory.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 let base;
@@ -38,7 +39,7 @@ after(() => {
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-const decide = (command, extra = {}) => localKind.decide({ ...target, ...extra }, command, env);
+const decide = (command, extra = {}) => steady(() => localKind.decide({ ...target, ...extra }, command, env));
 
 function refused(command, short, extra) {
   const d = decide(command, extra);

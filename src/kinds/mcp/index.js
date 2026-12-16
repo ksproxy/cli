@@ -17,7 +17,7 @@ import {
 } from '../engines/mcp-client.js';
 import { answerOf, endText } from './answer.js';
 import {
-  TOOLS_FILE, exportTools, indexTools, isDuplicate, toolsFileText,
+  TOOLS_FILE, exportTools, fitTools, indexTools, isDuplicate, toolsFileText,
 } from './export.js';
 import { LOGIN_ENDED, LOGIN_LIMITS, openLogin } from './login.js';
 import { SCOPE_RE } from './oauth-http.js';
@@ -48,7 +48,7 @@ const SECRET_OPTION = /^-[^=]*(?:token|passw(?:or)?d|secret|api[-_]?key)/i;
 const SETTING = /^([A-Za-z_][A-Za-z0-9_]*)=./;
 const HEADER = /^([A-Za-z0-9-]+)\s*:\s*\S/;
 const SECRET_HEADER = /auth|token|secret|key|passw(?:or)?d/i;
-const WHOLE_COMMAND = 'the command is written whole to session.json and shown on the OPENING line, so put the secret in env with {"fromEnv": NAME}';
+const WHOLE_COMMAND = 'the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}';
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_WORDS = 50;
 const MAX_WORD_BYTES = 1024;
@@ -56,11 +56,15 @@ const MAX_ENV = 50;
 const MAX_VALUE_BYTES = 4096;
 const CACHE_VARIABLES = ['XDG_CACHE_HOME', 'UV_CACHE_DIR', 'npm_config_cache'];
 const TAIL_LINES = 20;
+// The second argument of ctx.say for a line that repeats the output of the server.
+const PROGRAM_OUTPUT = Object.freeze({ output: true });
 const TAIL_CHARS = 500;
 const FOLDER_PREFIX = 'mcp-';
 const FAILED = 'the MCP server failed; its last lines are in the start terminal';
-// The live objects of the opened entries whose tool list a tools file holds already (sessionFiles).
+// The live objects of the opened entries whose tool list a tools file holds already (sessionFiles), and the rule of
+// fitTools that follows from it: such an entry keeps the tools it has.
 const written = new WeakSet();
+const keeps = (entry) => written.has(entry.live);
 const UNREACHED = 'the MCP server could not be reached; the reason is in the start terminal';
 const NO_FOLDER = 'could not make the private folder of the MCP server';
 const NO_PING = 'the MCP server did not answer a ping';
@@ -199,10 +203,6 @@ function engineAuth(target) {
 
 const commandText = (command) => [path.basename(command[0]), ...command.slice(1)].join(' ');
 
-function serverText(target) {
-  return target.url === undefined ? clip(commandText(target.command), 80) : new URL(target.url).host;
-}
-
 function loginText(target) {
   if (target.login === 'token') return `token from ${target.tokenEnv}`;
   if (target.login === 'basic') return `basic auth from ${target.userEnv} and ${target.tokenEnv}`;
@@ -256,9 +256,11 @@ export function tailLines(lines, hidden) {
   return lines.map((line) => clip(hideSecrets(line, hidden), TAIL_CHARS));
 }
 
+// The last lines of the server's stderr, through say: each marked as the output of another program, which the table of
+// start cuts at the width of the terminal.
 function sayTail(say, tail, hidden) {
   if (tail === undefined) return;
-  for (const line of tailLines(tail(TAIL_LINES), hidden)) say(`stderr: ${line}`);
+  for (const line of tailLines(tail(TAIL_LINES), hidden)) say(`stderr: ${line}`, PROGRAM_OUTPUT);
 }
 
 function removeFolder(cwd) {
@@ -333,7 +335,6 @@ async function finishOpen(target, client, {
     say(`${endText(info)}; the target is down`);
     sayTail(say, client.stderrTail, hidden);
   });
-  say(`${live.listedCount} tools listed, ${exported.length} exported`);
   return { ok: true, extras: { live }, notes };
 }
 
@@ -476,7 +477,7 @@ async function openOauth(target, ctx) {
   const { signal } = ctx;
   const holder = { live: null };
   let hidden = [];
-  const say = (text) => ctx.say(hideSecrets(text, hidden));
+  const say = (text, how) => ctx.say(hideSecrets(text, hidden), how);
   const options = {
     ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits,
   };
@@ -572,9 +573,6 @@ export default {
     description: 'Jira of jira.example.com',
     allow: ['jira_get_issue', 'jira_search', { tool: 'jira_add_comment', arguments: { issue_key: 'regex(SHOP-[0-9]+)' } }],
   }],
-  hint(target) {
-    return target.description ? `${serverText(target)} - ${target.description}` : serverText(target);
-  },
   validate(entry, where) {
     checkKeys(entry, MCP_KEYS, where);
     if (entry.review !== undefined) throw new InventoryError(`${where}: review: is not supported for mcp targets in this version`);
@@ -616,6 +614,15 @@ export default {
       ...plain.map(([name]) => `env.${name}: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it`),
       ...commandWarnings(target.command),
     ];
+  },
+  // The UP line counts the tools that the agent gets of the tools that the server listed: the exported ones, less those
+  // that the cut at 1 MiB of the session takes from this entry, by fitTools of entries, the opened entries of the
+  // session in list order with this one, as the next write of the tools file gives them: at start a target after this
+  // one changes nothing of it; at a reconnect every entry that a file holds counts first (keeps).
+  count(target, opened, { entries = [opened] } = {}) {
+    const { exported, listedCount } = opened.live;
+    const given = exported.length - (fitTools(entries, { keeps }).cuts.get(opened) ?? 0);
+    return `${given} of ${listedCount} ${listedCount === 1 ? 'tool' : 'tools'}`;
   },
   openingMessage(target) {
     if (target.url !== undefined) {
@@ -670,7 +677,6 @@ export default {
   // earlier write of another target, whose cut it then keeps.
   sessionFiles(entries) {
     if (entries.length === 0) return [];
-    const keeps = (entry) => written.has(entry.live);
     const text = toolsFileText(entries, { pid: process.pid, processStartedAt: processStartTime(process.pid) }, (entry, count) => {
       entry.live.toolNames.splice(entry.live.toolNames.length - count, count);
       entry.live.say(`${count} more tools are not exported: the tools of a session take at most 1 MiB`);

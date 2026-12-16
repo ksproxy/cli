@@ -37,7 +37,8 @@ import {
 
 // The groups: the kinds of the inventory, the scenarios, the targets over https with the CA of the run, which fail
 // the check of doctor without it, and the tunnelled targets (label and name), whose route is a secret of the run for
-// the leak check.
+// the leak check. The inventory of a group with underTargets has its kinds under "targets", as ksproxy init writes them;
+// that of any other group has them at the top level, the older form, so that the run uses both.
 const GROUPS = {
   a: {
     kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp'],
@@ -53,6 +54,7 @@ const GROUPS = {
   },
   b: {
     kinds: ['elasticsearch', 'kafka', 'command'],
+    underTargets: true,
     scenarios: [
       ['elasticsearch', elasticsearchScenario], ['elasticsearch tunnel', esTunnelScenario], ['kafka', kafkaScenario],
       ['command', commandScenario],
@@ -106,7 +108,8 @@ const keep = (name, text) => fs.writeFileSync(path.join(OUT, name), text);
 fs.mkdirSync(OUT, { recursive: true });
 const configDir = path.join(HOME, '.config', 'ksproxy');
 fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-fs.writeFileSync(path.join(configDir, 'inventory.json'), `${JSON.stringify(inventory, null, 2)}\n`, { mode: 0o600 });
+const written = group.underTargets ? { targets: inventory } : inventory;
+fs.writeFileSync(path.join(configDir, 'inventory.json'), `${JSON.stringify(written, null, 2)}\n`, { mode: 0o600 });
 
 checks.begin('start');
 // The credentials, only in the environment of start. The CA of the run makes start trust the servers over https and
@@ -114,10 +117,16 @@ checks.begin('start');
 const ownerEnv = {
   SHOP_DB_PASSWORD: secretFile('shop_db_password'),
   SHOP_DB_RW_PASSWORD: secretFile('shop_db_rw_password'),
+  SHOP_DB_URI: secretFile('shop_db_uri'),
+  SHOP_INNER_DB_URI: secretFile('shop_inner_db_uri'),
+  SHOP_DB_USER: secretFile('shop_db_user'),
   EVERYTHING_TOKEN: secretFile('mcp_token'),
   CRM_DB_PASSWORD: secretFile('crm_db_password'),
   CRM_DB_RW_PASSWORD: secretFile('crm_db_rw_password'),
   CRM_DB_TUNNEL_PASSWORD: secretFile('crm_db_tunnel_password'),
+  CRM_DB_URI: secretFile('crm_db_uri'),
+  CRM_DB_USER: secretFile('crm_db_user'),
+  CACHE_URI: secretFile('cache_uri'),
   REDIS_USER: secretFile('redis_user'),
   REDIS_PASSWORD: secretFile('redis_password'),
   REDIS_OPS_USER: secretFile('redis_ops_user'),
@@ -144,7 +153,9 @@ const session = await startSession(ownerEnv).catch((err) => {
   process.exit(1);
 });
 const opened = Object.values(inventory).flat().map((target) => target.name);
-const upLines = session.output().split('\n').filter((line) => / UP$/.test(line)).length;
+// The UP rows of the table of start: the kind, then the status, with no time before them.
+const upRow = (line) => /^[a-z]+ +UP +\S/.test(line);
+const upLines = session.output().split('\n').filter(upRow).length;
 checks.check('the terminal shows every target UP', upLines === opened.length, session.output());
 checks.check('the network token is shown once on the terminal', session.output().split(session.token).length === 2, 'shown more than once');
 
@@ -239,7 +250,7 @@ if (group.kinds.includes('kubernetes')) {
   const closed = new RegExp(`closed ${opened.length} proxy process\\(es\\) left by an earlier run`);
   checks.check('the next start closes the proxies the killed one left', closed.test(next.output()), next.output());
   checks.check('the old proxies are gone', before.every((pid) => !proxyPids().includes(pid)), `still: ${proxyPids().join(', ')}`);
-  const ups = next.output().split('\n').filter((line) => / UP$/.test(line)).length;
+  const ups = next.output().split('\n').filter(upRow).length;
   checks.check('the next start opens every target again', ups === opened.length, next.output());
   const how = await next.stop();
   checks.check('SIGINT stops the next start', how.code === 0, JSON.stringify(how));

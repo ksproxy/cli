@@ -1,11 +1,12 @@
 # Where a secret comes from
 
-A target needs a secret when its entry names a variable, such as `tokenEnv`, `passwordEnv`, `fromEnv` or `keyEnv`, or when a reviewer has a `keyEnv`. This page says where `ksproxy start`, `ksproxy doctor` and a reconnect of a target look for the value of that variable, and how you can let a command of your password manager give it.
+A target needs a secret when its entry names a variable, such as `tokenEnv`, `passwordEnv`, `uriEnv`, `userEnv`, `fromEnv` or `keyEnv`, or when a reviewer has a `keyEnv`. This page says where `ksproxy start`, `ksproxy doctor` and a reconnect of a target look for the value of that variable, and how you can let a command of your password manager give it.
 
 **Contents**
 
 - [The order of the sources](#the-order-of-the-sources)
 - [A secret from a command](#a-secret-from-a-command)
+- [Which field takes a variable](#which-field-takes-a-variable)
 - [Asked once and remembered](#asked-once-and-remembered)
 - [With several projects](#with-several-projects)
 - [In ksproxy doctor](#in-ksproxy-doctor)
@@ -34,7 +35,7 @@ When no source gives a value, the target is skipped with the text `NAME is not s
 
 ## A secret from a command
 
-The inventory has a top-level key `secrets`, next to the kinds and `reviewers`. Each key is the name of a variable, and each value is an object with exactly one key, `command`:
+The inventory has a top-level key `secrets`, beside `targets` and `reviewers` and not in `targets`. Each key is the name of a variable, and each value is an object with exactly one key, `command`:
 
 ```json
 {
@@ -81,6 +82,46 @@ When a command is stopped (by the two-minute limit or by Ctrl-C) while it asks f
 
 The inventory is your own file. A command in it runs as you, at `start` and `doctor`, like the `command` of a local `mcp` target. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
 
+## Which field takes a variable
+
+Every field below holds the name of a variable, never a value. The variable then gets its value from the sources above: the variable itself, a command, the store or a question. Nothing else in an entry can be filled from a secret.
+
+| Kind | Fields | The variable holds |
+|---|---|---|
+| `ssh`, `kubernetes`, `local`, `sqlite`, `kafka` | none | (`kubernetes` and `kafka` name a file, not a variable) |
+| `http` | `auth.bearerEnv`, or `auth.basicUserEnv` with `auth.basicPasswordEnv`, or `auth.headerEnv` | a token, a user name and a password, or the value of a header |
+| `command` | `env.NAME.fromEnv` | the value of one variable of the program |
+| `elasticsearch` | `userEnv` with `passwordEnv`, or `apiKeyEnv` | a user name and a password, or an API key |
+| `rabbitmq` | `userEnv` with `passwordEnv` | a user name and a password |
+| `redis` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
+| `postgres` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
+| `mysql` | `uriEnv`, `userEnv`, `passwordEnv` | the whole connection string, a user name, a password |
+| `mongodb` | `uriEnv` | the whole connection string |
+| `mcp` | `env.NAME.fromEnv` for a local server; `tokenEnv` and `userEnv` with `login` for a remote one | the value of one variable of the server, a token, a user name |
+| a reviewer | `keyEnv` | the key of the model |
+
+How the three fields of a database fit together (`postgres`, `mysql`; `redis` next to `uriEnv` is the same, with a user that is optional):
+
+- **A whole string:** `uriEnv` alone, with `passwordEnv` when the string holds no password or you want another one. The string gives the server, the port, the user and the database, so `host` and `port` are refused next to it.
+- **User and password apart:** `host`, `database`, `userEnv` and `passwordEnv`. `user` and `userEnv` are not written together.
+- **A string without a login**, such as a `jdbc:` one: `uriEnv`, `userEnv` and `passwordEnv`. A `user` or `userEnv` next to `uriEnv` needs `passwordEnv`, because the password in a string belongs to the user in the string.
+- **One variable for two fields is refused.** The password would then be shown as the user name. On `redis` this holds next to `uriEnv`; a `redis` entry with `host` keeps the rules of before, and hides the user name as a secret.
+- **A `userEnv` named like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`, gives `userEnv: SHOP_DB_PASSWORD is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name`. So a password swapped into `userEnv` never goes to the client as the user name. `redis` takes any name in `userEnv`, as before.
+
+```json
+{
+  "secrets": {
+    "SHOP_DB_URI": { "command": ["op", "read", "op://shop/db/uri"] },
+    "CRM_DB_USER": { "command": ["pass", "show", "crm/user"] },
+    "CRM_DB_PASSWORD": { "command": ["pass", "show", "crm/password"] }
+  }
+}
+```
+
+The first variable fills `"uriEnv": "SHOP_DB_URI"` of a target, the other two fill `userEnv` and `passwordEnv` of another. The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md) and [redis](kinds/redis.md) say which forms of a string they read.
+
+The value of `uriEnv` is a secret as a whole, and so are the parts of it: the password, and the user name on `redis`. They are hidden in every output as any secret is. The user name of `userEnv`, or of a string, is not hidden on `postgres` and `mysql`, so that a user `shop` does not turn `shop_orders` into `[hidden]_orders` in a result. `ksproxy doctor` still hides it on your screen. The host, port, user and database of a string are never written to `session.json`, the audit log or the lines of `start`.
+
 ## Asked once and remembered
 
 When the variable is not set, the inventory names no command for it, and the store does not hold it, `start` asks for the value in the terminal, once:
@@ -101,7 +142,7 @@ CLOUDFLARE_API_TOKEN for cloudflare (hidden, Enter to skip):
 A typed value is remembered in the store only after its target opened (`UP`, or `WARN` in place of `UP`). A typed value is tried before it is remembered in the three cases below only. There a refused value skips the target. It is not remembered, and it is asked again at the next `start`, unless another target that uses the same name opened with it in the same `start`. The cases:
 
 - a remote `mcp` target (one with a `url`): it logs in to its server when it opens;
-- a target with a `tunnel` of the kinds `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` and `rabbitmq`: before it opens, `start` checks the service through the tunnel with the value, as `ksproxy doctor` does;
+- a target with a `tunnel` or a `portforward` (see [TUNNELS.md](TUNNELS.md#the-portforwards-section)) of the kinds `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` and `rabbitmq`: before it opens, `start` checks the service through the tunnel with the value, as `ksproxy doctor` does;
 - a local `mcp` server that gets the value when it starts and does not list its tools: it ends, answers with an error or a wrong answer, or does not answer in time.
 
 A reviewer's key is remembered at once, because nothing checks it at start. The terminal then says, without the value:
@@ -112,7 +153,7 @@ remembered CLOUDFLARE_API_TOKEN
 
 When the value cannot be written, the target still opens with the typed value, and the terminal says why it was not remembered, for example `CLOUDFLARE_API_TOKEN was not remembered: the store is locked`. The reasons are the texts of the locked store (see [How the store is unlocked](#how-the-store-is-unlocked)). The first value ever remembered makes the store; where no keychain answers, ksproxy then asks for a new passphrase twice.
 
-What this does not catch: in every other case a wrong value is remembered at the first `start`, and it shows only when a call is refused. That is: every `http` target, also with a `tunnel` (its check sends no credential); every `command` target; a local `mcp` server that lists its tools with the value; and a `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` or `rabbitmq` target without a `tunnel`. Some of them only look at the form: `http`, `elasticsearch` and `rabbitmq` refuse a value with a character that a header cannot hold, and `mongodb` one that is not a connection string. `postgres` and `mysql` with `tls` set to `verify` or `require` send the password when they open, but only a TLS failure stops the open, so a refused password is still remembered. A reviewer's key is not checked at start either, and a token can be replaced on the server later. To replace a remembered value, run `ksproxy secrets set NAME`.
+What this does not catch: in every other case a wrong value is remembered at the first `start`, and it shows only when a call is refused. That is: every `http` target, also with a `tunnel` or a `portforward` (its check sends no credential); every `command` target; a local `mcp` server that lists its tools with the value; and a `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` or `rabbitmq` target without a `tunnel` or a `portforward`. Some of them only look at the form: `http`, `elasticsearch` and `rabbitmq` refuse a value with a character that a header cannot hold, and `mongodb` one that is not a connection string. `postgres` and `mysql` with `tls` set to `verify` or `require` send the password when they open, but only a TLS failure stops the open, so a refused password is still remembered. A reviewer's key is not checked at start either, and a token can be replaced on the server later. To replace a remembered value, run `ksproxy secrets set NAME`.
 
 A value that comes from the variable, from a command or from the store is never written to the store.
 
@@ -190,10 +231,10 @@ When the store cannot be unlocked, only the targets that need a value from it ar
 `ksproxy secrets` is for your own terminal. It shows and changes what the store remembers. ksproxy gives nothing of it to an agent. It takes no `--project`, since the store serves every project.
 
 - **`ksproxy secrets`** lists what the store remembers, one line each, with the day it was written, in the local time of the machine. A browser login of an `mcp` target comes first, as `login PROJECT/TARGET, URL, remembered 2026-12-04` (`PROJECT` is `default` for no project; the address is the server's address without its query), then the secrets, sorted, as `secret CLOUDFLARE_API_TOKEN, ab***z, remembered 2026-12-04`. It never prints a whole value, and never a part of a token of a login. The hint is described below. With a login stored with no usable address, the line has no address. With nothing remembered (no secret and no login), it prints `nothing is remembered`. A file of the store that cannot be read is shown on stderr after the list as `a damaged entry: vault/FILE`, and the exit code is 1. When there is no store, the command makes none and asks the keychain nothing.
-- **`ksproxy secrets set NAME [VALUE]`** remembers one value in place of an older one. When there is no store, `set` makes it, and asks for a new passphrase twice if no keychain answers. On success it prints `remembered NAME, HINT` on stderr, such as `remembered CLOUDFLARE_API_TOKEN, ab***z`.
+- **`ksproxy secrets set NAME [VALUE]`** remembers one value in place of an older one. When there is no store, `set` makes it, and asks for a new passphrase twice if no keychain answers. On success it prints `remembered NAME, HINT` on stderr, such as `remembered CLOUDFLARE_API_TOKEN, ab***z`. A VALUE of `--help` or `-h` stores nothing and prints the usage, as a wrong call does; a value that really is one of these words is typed at the question of `ksproxy secrets set NAME`. Any other value that starts with `-` is stored as it is.
   - **Without `VALUE`** it asks for the value on the terminal, hidden, as `start` does (`NAME (hidden, Enter to skip): `). When the store is there, `set` opens it before it asks, so a locked store never costs you a typed value. An empty typed answer prints `nothing changed` and changes nothing. A typed value longer than 64 KiB prints `the value is longer than 64 KiB; nothing changed` on stderr, changes nothing, makes no store, and ends with exit code 1. Ctrl-C ends the command with exit code 1 and changes nothing.
   - **With `VALUE`** it remembers that value and asks nothing. Then the value is a word of the command line: it stays in your shell history, and other programs on this machine can see it in the list of running programs while the command runs. Leave `VALUE` out to type it hidden.
-  - **What a given `VALUE` may be.** Put a value with spaces or signs of the shell in single quotes (type a value that has a single quote in it); a value with an unquoted space is two words, which is the usage error. The value is stored exactly as given: no trimming. The word after `NAME` is always the value, also `-x`, `--help` or `--project`. An empty `VALUE` (a shell gives it for `"$TOKEN"` when that variable is not set; without the quotes there is no word, and ksproxy asks for the value) prints `the value is empty; nothing changed` on stderr, ends with exit code 1 and changes nothing. A `VALUE` of more than 64 KiB (65,536 bytes) is refused as the typed one is.
+  - **What a given `VALUE` may be.** Put a value with spaces or signs of the shell in single quotes (type a value that has a single quote in it); a value with an unquoted space is two words, which is the usage error. The value is stored exactly as given: no trimming. The word after `NAME` is the value, also `-x` or `--project`, except `--help` and `-h` (see above). An empty `VALUE` (a shell gives it for `"$TOKEN"` when that variable is not set; without the quotes there is no word, and ksproxy asks for the value) prints `the value is empty; nothing changed` on stderr, ends with exit code 1 and changes nothing. A `VALUE` of more than 64 KiB (65,536 bytes) is refused as the typed one is.
   - **The value is not printed back**, except its hint (described below), and it is in no error text. Keep the order: NAME first. If you swap the two words and your value has only capitals, digits and `_`, ksproxy takes it for the name and shows it, also in the list, followed by the hint of the other word. In that case run `ksproxy secrets forget` with the word it took for the name, then `set` again in the right order.
   - **The terminal.** Without a terminal `set` prints `ksproxy secrets set needs a terminal`, ends with exit code 1 and changes nothing, also when a `VALUE` is given: the command is for you. This stops a script or an agent that runs the command without a terminal, but it is no protection: a program that runs as you can make a terminal of its own, and with a store in the keychain nothing asks you. So the agent must not have a shell of your user (see [SECURITY.md](../SECURITY.md)).
   - **`NAME`** may be any well-formed variable name, so you can give a value before an inventory names it: capitals, digits and `_`, not starting with `KSPROXY_`, and not a variable the session needs, such as `PATH`. A word that breaks the rule prints the rule, with the word `NAME` in place of the word you typed, then the usage, with exit code 2. Only a word of capitals that names a variable the session needs, such as `PATH` or one that starts with `LC_`, `SSH_`, `NODE_`, `NPM_` or `XDG_`, is printed back, in `NAME: WORD is a variable the session needs; ...`.
@@ -220,6 +261,8 @@ The command may ask for the passphrase, as `start` does. A store that cannot be 
 2. The command that your inventory names for the variable. It runs again, with the same limits and texts as at `start`, but without the terminal: its input is not the terminal (it is `/dev/null`), and what it writes to its standard error is not shown. So a password manager that needs to ask you something there fails, with a text such as `NAME: the command failed (exit code N)`; stop `start` and start it again to answer it.
 3. The value remembered in the store, read again. So `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, gives a target a new value without a restart.
 4. No question. A reconnect never asks for a secret: a name that no source gives is `NAME is not set`, and the target is skipped.
+
+**A string that names another server.** The command of a `uriEnv` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (SHOP_DB_URI changed)` after the kind and the name of the target. The line names the variable, never a server.
 
 The key of a reviewer is not looked up at a reconnect: `start` uses the key it found when it began, see [After a reconnect](MODEL-REVIEW.md#after-a-reconnect).
 

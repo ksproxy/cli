@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { checkbox, parseNumberSelection, reduceKey } from '../src/select.js';
 
@@ -111,6 +112,22 @@ test('checkbox on a terminal: keys select, enter confirms, raw mode is restored'
   assert.deepEqual(input.rawCalls, [true, false]);
   assert.ok(text().includes('\u001b[?25l'));
   assert.ok(text().endsWith('\u001b[?25h'));
+});
+
+test('checkbox on a terminal leaves no listener on the input or the signals, as a screen runs many pickers on one input', async () => {
+  const input = fakeTty();
+  const signals = new EventEmitter();
+  const before = input.eventNames().map((name) => [name, input.listenerCount(name)]);
+  for (const end of ['\r', 'q']) {
+    const result = checkbox({
+      title: 'Pick', items: ITEMS, input, output: new PassThrough(), signals,
+    });
+    input.write(end);
+    // eslint-disable-next-line no-await-in-loop
+    await result;
+  }
+  assert.deepEqual(input.eventNames().map((name) => [name, input.listenerCount(name)]), before);
+  assert.deepEqual(signals.eventNames(), []);
 });
 
 test('checkbox on a terminal: a toggles all, k moves up', async () => {

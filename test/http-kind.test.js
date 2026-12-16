@@ -16,6 +16,10 @@ import { askCall } from '../src/broker.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 const TOKEN = 'grafana-S3CR3T-71c0e5-unmistakable';
 const TOKEN_VAR = 'GRAFANA_TEST_TOKEN';
@@ -24,7 +28,7 @@ const PASSWORD = 'pw-S3CR3T-0d9a-unmistakable';
 const KEY = 'key-S3CR3T-55aa-unmistakable';
 const SECRETS = [TOKEN, USER, PASSWORD, KEY, Buffer.from(`${USER}:${PASSWORD}`).toString('base64')];
 const SLOW = 'this pattern can be very slow on some inputs';
-const PLAIN = (field, host) => `${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
+const PLAIN = (field) => `${field}: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it`;
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ALLOW = [
   'GET /api/search', 'GET /api/dashboards/uid/*', 'GET /api/folders/...', 'POST /api/ds/query +body', 'GET /\\*/_search',
@@ -192,7 +196,7 @@ test('an http entry is validated into a target, and every mistake is an inventor
 
 test('decide: the rules, a body that needs +body, and a body that is never sent to the reviewer', () => {
   const target = { allow: ALLOW };
-  const call = (input) => httpKind.decide(target, input);
+  const call = (input) => steadyDecide(httpKind, target, input);
   assert.deepEqual(call({ method: 'get', path: '/api/search', query: { query: 'cpu' } }), {
     allowed: true, rule: 'GET /api/search', argv: ['GET', '/api', '/search', '?query=cpu'],
   });
@@ -228,16 +232,14 @@ test('decide: the rules, a body that needs +body, and a body that is never sent 
   assert.deepEqual(call({ method: 'GET', path: '/a/../b' }), {
     allowed: false, reason: 'path may not contain a "." or ".." segment', short: 'dot segment',
   });
-  assert.deepEqual(httpKind.decide({ allow: [] }, { method: 'GET', path: '/x' }).short, 'allowlist is empty');
-  assert.deepEqual(httpKind.decide({ allow: 'any' }, { method: 'DELETE', path: '/x', body: {} }).rule, 'any');
+  assert.deepEqual(steadyDecide(httpKind, { allow: [] }, { method: 'GET', path: '/x' }).short, 'allowlist is empty');
+  assert.deepEqual(steadyDecide(httpKind, { allow: 'any' }, { method: 'DELETE', path: '/x', body: {} }).rule, 'any');
 });
 
-test('the target in the menu, the opening line, the session record, the secrets and the notes', () => {
+test('the opening line, the session record, the secrets and the notes', () => {
   const target = (auth, extra = {}) => ({
     kind: 'http', name: 'g', baseUrl: 'https://grafana.example.com:8443/base/', auth, description: 'dash', allow: ['GET /x'], ...extra,
   });
-  assert.equal(httpKind.hint(target(null)), 'grafana.example.com:8443 - dash');
-  assert.equal(httpKind.hint(target(null, { description: '' })), 'grafana.example.com:8443');
   assert.equal(httpKind.openingMessage(target(null)), 'https://grafana.example.com:8443/base/, no auth');
   assert.equal(httpKind.openingMessage(target({ bearerEnv: 'T' })), 'https://grafana.example.com:8443/base/, bearer token from T');
   assert.equal(httpKind.openingMessage(target({ basicUserEnv: 'U', basicPasswordEnv: 'P' })), 'https://grafana.example.com:8443/base/, basic auth from U and P');
@@ -265,8 +267,8 @@ test('the target in the menu, the opening line, the session record, the secrets 
   assert.ok(!notes.includes('grafana.example.com'), 'the host is not in the notes');
   // The warnings of start and check: those of the rules, then plain http to a host that is not this machine.
   const slow = ['GET /x', 'regex(GET /(a+)+)'];
-  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://grafana.example.com/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('baseUrl', 'grafana.example.com')]);
-  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://192.0.2.10:3000/' })), [PLAIN('baseUrl', '192.0.2.10')]);
+  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://grafana.example.com/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('baseUrl')]);
+  assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl: 'http://192.0.2.10:3000/' })), [PLAIN('baseUrl')]);
   assert.deepEqual(httpKind.ruleWarnings(target(null, { allow: slow })), [`allow[1]: ${SLOW}`]);
   for (const baseUrl of ['https://grafana.example.com/', 'http://localhost:3000/', 'http://127.0.0.1:3000/', 'http://[::1]:3000/']) {
     assert.deepEqual(httpKind.ruleWarnings(target(null, { baseUrl })), [], baseUrl);
@@ -323,7 +325,7 @@ test('ksproxy check http says the warning for plain http to another host, after 
   assert.deepEqual(await cli(['check', 'http', 'far', 'GET', '/x'], world.env), {
     code: 0,
     stdout: 'ALLOWED by rule: GET /x\n',
-    stderr: `WARNING: http "far": allow[1]: ${SLOW}\nWARNING: http "far": ${PLAIN('baseUrl', 'grafana.example.com')}\n`,
+    stderr: `WARNING: http "far": allow[1]: ${SLOW}\nWARNING: http "far": ${PLAIN('baseUrl')}\n`,
   });
 });
 
@@ -374,7 +376,7 @@ test('AGENT.md lists the original tools, and http_request only when the session 
 
 test('the usage lists the flags from the list of kinds, a brokered kind on a line of its own, wrapped', async (t) => {
   const help = await cli(['--help'], {});
-  assert.ok(help.stdout.includes('  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]\n        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]\n        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]\n        [--extra-ca-file FILE]...\n                                            pick targets'), help.stdout);
+  assert.ok(help.stdout.includes('  start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]\n        [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]\n        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]\n        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...\n                                            pick targets'), help.stdout);
   const extra = Array.from({ length: 6 }, (_, i) => ({ flag: `brokered-kind-${i}`, brokered: true }));
   KINDS.push(...extra);
   t.after(() => KINDS.splice(KINDS.length - extra.length, extra.length));
@@ -385,8 +387,8 @@ test('the usage lists the flags from the list of kinds, a brokered kind on a lin
     '        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]',
     '        [--brokered-kind-0 a,b] [--brokered-kind-1 x,y]',
     '        [--brokered-kind-2 a,b] [--brokered-kind-3 x,y]',
-    '        [--brokered-kind-4 a,b] [--brokered-kind-5 x,y] [--project NAME]',
-    '        [--extra-ca-file FILE]...',
+    '        [--brokered-kind-4 a,b] [--brokered-kind-5 x,y] [--portforward a,b]',
+    '        [--project NAME] [--extra-ca-file FILE]...',
   ]);
   assert.ok(lines.slice(from, from + 7).every((line) => line.length <= 78));
 });
@@ -414,8 +416,9 @@ test('a session with an http target: rules on the wire, refusals before the serv
   });
   const run = launch(world, { ssh: ['web1'], http: ['g1', 'g2', 'g3'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /http +g1 +OPENING +http:\/\/127\.0\.0\.1:\d+\/prefix\/, bearer token from GRAFANA_TEST_TOKEN\n/);
-  assert.match(run.proc.stderr.text, /http +g3 +UP\n/);
+  assert.match(openingsOf(world.auditLog, 'g1')[0], /^http:\/\/127\.0\.0\.1:\d+\/prefix\/, bearer token from GRAFANA_TEST_TOKEN$/);
+  assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'g1', 'grafana stand-in +9 rules'));
+  assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'g3', '1 rule'));
   const agentEnv = { ...world.env };
   for (const name of [TOKEN_VAR, 'HTTP_TEST_USER', 'HTTP_TEST_PASSWORD', 'HTTP_TEST_KEY']) delete agentEnv[name];
   const replies = [];
@@ -530,11 +533,12 @@ test('a secret that could split a header skips the target at open, and an unlist
   await ready(run);
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to grafana.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, new RegExp(`http +far +WARN +${escaped(PLAIN('baseUrl', 'grafana.example.com'))}\n[^\n]*http +far +OPENING +http://grafana\\.example\\.com/base/, no auth\n`));
-  assert.match(run.proc.stderr.text, /http +far +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('http', 'WARN', 'far', escaped(PLAIN('baseUrl'))));
+  assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://grafana.example.com/base/, no auth']);
+  assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');
-  assert.match(run.proc.stderr.text, /http +bad +SKIPPED +HTTP_TEST_BAD holds a character that is not allowed\n/);
-  assert.match(run.proc.stderr.text, /http +rev +REVIEW +reviewer r1, accepts sure/);
+  assert.match(run.proc.stderr.text, rowRe('http', 'SKIPPED', 'bad', 'HTTP_TEST_BAD holds a character that is not allowed'));
+  assert.match(run.proc.stderr.text, rowRe('http', 'REVIEW', 'rev', 'reviewer r1, accepts sure'));
   const before = seen.length;
   const reviewed = await callTool('http_request', { target: 'rev', method: 'GET', path: '/api/health' }, world.env);
   assert.equal(reviewed.isError, false, reviewed.text);

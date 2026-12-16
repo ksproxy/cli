@@ -9,6 +9,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { connectors, limits } from '../src/kinds/mcp/index.js';
 import { main } from '../src/cli.js';
+import { reconnectCommand } from '../src/reconnect-cli.js';
 import { startControlServer } from '../src/control.js';
 import { controlSocketPath, withProject } from '../src/paths.js';
 import { start } from '../src/start.js';
@@ -22,6 +23,7 @@ import {
   fakeProcess, freePorts, registerRun, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { rowRe } from './start-rows.js';
 
 // The browser login of an mcp target at a reconnect: when the remembered login has ended, the running start does the
 // login again. It listens for the answer of the browser and gives only the login address to ksproxy reconnect, which
@@ -280,7 +282,7 @@ const afterClosing = (run) => {
 async function endedInRun(w, options = {}) {
   const run = launch(w, options);
   await ready(run, w.env);
-  assert.match(run.proc.stderr.text, /mcp +cloudflare +UP/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
   const old = await w.end();
   assert.equal((await call(w)).isError, true);
   await waitFor(() => new RegExp(`mcp +cloudflare +DOWN +${ENDED}`).test(run.proc.stderr.text), 20000, 'the DOWN line');
@@ -329,6 +331,25 @@ test('a login whose renewal was refused: start logs in again through the address
   assert.deepEqual(await call(w), { text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false });
   assert.equal(w.calls().at(-1).headers.authorization, `Bearer ${item.accessToken}`);
   assert.doesNotMatch(run.proc.stderr.text, /CLOSING/);
+});
+
+test('quietLogin, for a start of the interactive screen that shows the address itself: the browser opens, no line of the login is printed', LIMIT, async () => {
+  const w = await world();
+  const { run } = await endedInRun(w);
+  const theOpener = opener();
+  const out = [];
+  const err = [];
+  const code = await reconnectCommand({ project: null, named: true, rest: ['cloudflare'] }, w.env, {
+    out: (text) => out.push(text), err: (text) => err.push(text), usage: () => 2,
+  }, { openBrowser: theOpener.open, quietLogin: true });
+  assert.equal(code, 0);
+  assert.deepEqual(out, ['mcp cloudflare UP']);
+  assert.deepEqual(err, []);
+  assert.equal(theOpener.opened.length, 1);
+  assert.deepEqual(run.sent(), [{ login: theOpener.opened[0] }, { line: 'mcp cloudflare UP' }, { end: 0 }]);
+  // start itself said the address, before its paste question.
+  const said = run.proc.stderr.text.lastIndexOf(theOpener.opened[0]);
+  assert.ok(said !== -1 && said < run.proc.stderr.text.lastIndexOf(PASTE));
 });
 
 test('start without a terminal: the address of ksproxy reconnect is the way, and no paste question is asked', LIMIT, async () => {
@@ -425,7 +446,7 @@ async function noStoreYet(w, options = {}) {
   w.reachable = false;
   const run = launch(w, options);
   await ready(run, w.env);
-  assert.match(run.proc.stderr.text, /mcp +cloudflare +SKIPPED/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', 'the browser login failed: .+'));
   assert.equal(fs.existsSync(path.join(w.stateDir, 'vault', 'key.json')), false);
   w.reachable = true;
   return run;

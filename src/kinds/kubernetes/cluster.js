@@ -1112,6 +1112,17 @@ export function hardRefusal(args, manifestRoots, options) {
   return hardRefusalDetail(args, manifestRoots, options)?.reason ?? null;
 }
 
+// Whether a bind of 127.0.0.1 at port fails because something holds it: a promise of true or false. The bind is
+// closed again at once. It makes no connection, so a program that holds the port, such as a start, a ksproxy
+// portforward or the ssh tunnel of either, is not reached. Any other error gives false: the listen, or the connection
+// that follows, says it. A program on 0.0.0.0 holds the port on Linux; on macOS the bind works, and only a connection
+// tells (portListening, portAnswers of src/owner-ports.js).
+export const portHeld = (port) => new Promise((resolve) => {
+  const server = net.createServer();
+  server.once('error', (err) => resolve(err.code === 'EADDRINUSE'));
+  server.listen({ port, host: '127.0.0.1' }, () => server.close(() => resolve(false)));
+});
+
 export function portListening(port, timeoutMs = 500, connect = net.connect) {
   return new Promise((resolve) => {
     const socket = connect({ port, host: '127.0.0.1' });
@@ -1120,7 +1131,9 @@ export function portListening(port, timeoutMs = 500, connect = net.connect) {
       resolve(value);
     };
     socket.setTimeout(timeoutMs, () => done(false));
-    socket.once('connect', () => done(true));
+    // A connection whose own port is port met itself, which loopback can do at a port of the ephemeral range when
+    // nothing listens there: that is no answer.
+    socket.once('connect', () => done(socket.localPort !== port));
     socket.once('error', () => done(false));
   });
 }
@@ -1195,17 +1208,39 @@ function waitForExit(child, ms) {
   });
 }
 
+// A signal to a proxy of the interactive screen and to what it started, such as the credential plugin of a kubeconfig:
+// to the process group of its own that openCluster gave it. A child that leads no group, which only a test gives, gets
+// the signal alone.
+function signalProxy(child, signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+}
+
+// The SIGKILL of a proxy, at the end of closeCluster and at the close limit of the kind (onCloseTimeout). A proxy of the
+// interactive screen (group) gets it with its process group, so that what it started ends with it. A proxy of ksproxy
+// start gets it alone, as before.
+export function killProxy({ child, group }) {
+  if (group === true) signalProxy(child, 'SIGKILL');
+  else child?.kill('SIGKILL');
+}
+
 // Stops the proxy (SIGTERM, then SIGKILL after graceMs, whose exit is waited for up to killMs, so that its port is free
 // for a new proxy of a reconnect), then closes its own ssh connection (closeMaster, which waits a bounded time for that
-// process to be gone, so that its local port is free too), then removes the pid file. Never throws.
+// process to be gone, so that its local port is free too), then removes the pid file. The SIGTERM goes to the proxy
+// alone: a browser that a login opened lives on. The SIGKILL goes as killProxy sends it. Never throws.
 export async function closeCluster(handle, env = process.env, { graceMs = 2000, killMs = 1000 } = {}) {
-  const { child, tunnel, pidFile } = handle ?? {};
+  const {
+    child, tunnel, pidFile, group,
+  } = handle ?? {};
   try {
     if (child && child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM');
       await waitForExit(child, graceMs);
       if (child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGKILL');
+        killProxy({ child, group });
         await waitForExit(child, killMs);
       }
     }
@@ -1233,7 +1268,9 @@ function isProxyCommand(command, program) {
 // Stop proxies left behind by a start that died without cleaning up.
 // Kills a recorded pid only when it is still the same process (start time within 5 s) and it is a proxy: its command
 // line contains " proxy ", or, for a kubectl that hides its arguments (the one in k3s shows only its name), the command
-// line is exactly the program name the record holds. Removes every pid file it reads.
+// line is exactly the program name the record holds. SIGTERM goes to the proxy alone. The SIGKILL goes to the proxy
+// alone too, unless the record says group, a proxy of the interactive screen or the one of the port forwards
+// (forward.js): then to its process group, as killProxy does. Removes every pid file it reads.
 export async function reapStaleProxies(socketDir, {
   kill = (pid, signal) => process.kill(pid, signal), deadlineMs = 2000,
 } = {}) {
@@ -1277,7 +1314,7 @@ export async function reapStaleProxies(socketDir, {
       }
       if (!pidGone(pid, kill)) {
         try {
-          kill(pid, 'SIGKILL');
+          kill(record.group === true ? -pid : pid, 'SIGKILL');
         } catch {
           // already gone
         }
@@ -1294,8 +1331,11 @@ export async function reapStaleProxies(socketDir, {
 }
 
 // signal and batch, only at a reconnect, go to openMaster of the tunnel: a stop ends that ssh at once, and it cannot
-// ask a question.
-export async function openCluster(target, { sessionDir, signal, batch }, env = process.env) {
+// ask a question. group and stop, only inside the interactive screen: the proxy runs in a process group of its own,
+// and stop, the stop signal of the run, ends it while open waits for its port or its probe.
+export async function openCluster(target, {
+  sessionDir, signal, batch, group = false, stop,
+}, env = process.env) {
   if (!fs.existsSync(target.kubeconfig)) {
     return { ok: false, error: `kubeconfig not found: ${target.kubeconfig}` };
   }
@@ -1321,25 +1361,45 @@ export async function openCluster(target, { sessionDir, signal, batch }, env = p
 
   let child;
   let pidFile = null;
+  const onStop = () => signalProxy(child, 'SIGINT');
+  const forget = () => stop?.removeEventListener('abort', onStop);
   try {
     const logName = `kube-${target.name}.log`;
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
     try {
+      // With group, in a process group of its own, as a tunnel and an mcp server: a Ctrl-C at the terminal of the screen,
+      // which runs every start in one process, never reaches it. It has no terminal then, so a credential step that asks
+      // in the terminal cannot ask. Without group, as before: in the group of ksproxy start, with its terminal.
       child = spawn(kubectlBin(env), proxyArgs(target.kubeconfig, target.proxyPort, rejectPaths(target.allow, target.block)), {
         stdio: ['ignore', logFd, logFd],
         env,
+        detached: group,
       });
     } finally {
       fs.closeSync(logFd);
     }
+    // A stop of the run from now on, while open waits for the port or the probe, sends SIGINT to the group of the
+    // proxy at once: what a Ctrl-C at the terminal gives a proxy of ksproxy start. The open then ends as there: the
+    // proxy did not start, or the probe fails. A stop that came before the spawn does nothing here.
+    // The listener goes (forget) when the proxy exits or fails to start, since its pid may be another's by then, and
+    // when open gives a proxy that runs: from then on closeCluster ends it.
+    stop?.addEventListener('abort', onStop);
     let exited = false;
-    child.on('error', () => { exited = true; });
-    child.on('exit', () => { exited = true; });
+    child.on('error', () => {
+      exited = true;
+      forget();
+    });
+    child.on('exit', () => {
+      exited = true;
+      forget();
+    });
     if (Number.isInteger(child.pid)) {
       const dir = socketDirOf(env);
       ensureDir(dir);
       pidFile = path.join(dir, `kube-${target.name}.pid`);
-      const record = { pid: child.pid, startedAt: processStartTime(child.pid), program: path.basename(kubectlBin(env)) };
+      const record = {
+        pid: child.pid, startedAt: processStartTime(child.pid), program: path.basename(kubectlBin(env)), ...(group ? { group: true } : {}),
+      };
       writeFileAtomic(pidFile, `${JSON.stringify(record)}\n`);
     }
 
@@ -1353,14 +1413,21 @@ export async function openCluster(target, { sessionDir, signal, batch }, env = p
       await new Promise((r) => setTimeout(r, 250));
     }
     if (!listening) {
-      await closeCluster({ child, tunnel, pidFile }, env);
+      await closeCluster({
+        child, tunnel, pidFile, group,
+      }, env);
       return { ok: false, error: `kubectl proxy did not start; see ${logName}` };
     }
 
     const state = await probeVersion(target.proxyPort);
-    return { ok: true, state, child, tunnel, pidFile };
+    forget();
+    return {
+      ok: true, state, child, tunnel, pidFile, ...(group ? { group: true } : {}),
+    };
   } catch (err) {
-    await closeCluster({ child, tunnel, pidFile }, env);
+    await closeCluster({
+      child, tunnel, pidFile, group,
+    }, env);
     return { ok: false, error: err.message };
   }
 }

@@ -22,7 +22,7 @@ function emptyEnv() {
 
 test('SERVER_INFO', () => {
   assert.equal(SERVER_INFO.name, 'ksproxy');
-  assert.equal(SERVER_INFO.version, '0.16.0');
+  assert.equal(SERVER_INFO.version, '0.17.0');
 });
 
 test('initialize echoes a known protocol version', async () => {

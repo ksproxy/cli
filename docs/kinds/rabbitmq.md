@@ -14,17 +14,19 @@ This kind speaks only the management HTTP API of RabbitMQ. It does not speak AMQ
 
 ```json
 {
-  "rabbitmq": [
-    {
-      "name": "mq-prod",
-      "url": "https://mq.internal.example.com:15671",
-      "userEnv": "MQ_USER",
-      "passwordEnv": "MQ_PASSWORD",
-      "description": "management API, read only",
-      "allow": ["GET /api/overview", "GET /api/queues/...", "GET /api/exchanges/...", "GET /api/nodes"],
-      "block": ["DELETE /...", "regex(.*/users.*)"]
-    }
-  ]
+  "targets": {
+    "rabbitmq": [
+      {
+        "name": "mq-prod",
+        "url": "https://mq.internal.example.com:15671",
+        "userEnv": "MQ_USER",
+        "passwordEnv": "MQ_PASSWORD",
+        "description": "management API, read only",
+        "allow": ["GET /api/overview", "GET /api/queues/...", "GET /api/exchanges/...", "GET /api/nodes"],
+        "block": ["DELETE /...", "regex(.*/users.*)"]
+      }
+    ]
+  }
 }
 ```
 
@@ -34,6 +36,7 @@ This kind speaks only the management HTTP API of RabbitMQ. It does not speak AMQ
 
 - **Flag and label.** `ksproxy start --mq a,b`. Label `mq`.
 - **Tunnel.** `tunnel` is allowed. No port is opened: each request goes through its own ssh stream to the host and port of `url` (80 or 443 when it names none), the `Host` header is the real host, and with `https` the certificate is still checked against the real host. Plain `http` is allowed and gets the warning that the servers on the route can read and change the traffic. A proxy of the environment is never used for a tunnelled request. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
+- **Port forward.** `portforward` names a port forward of the inventory in place of `tunnel`, and the target keeps its own address, which must be the `to` of the port forward. Not both. See [TUNNELS.md](../TUNNELS.md#the-portforwards-section).
 - **Tool.** `rabbitmq_request { target, method, path, query?, body?, timeout_seconds? }`, with the same inputs as `http_request`.
 - **Words and rules.** The same as for `http`, and the query is not matched by rules. As for `http`, `+query:NAME` may name only a method override name, and no body key is refused, so a rule takes no `+key:`. The default virtual host is written `%2F` in the API. This kind accepts a path segment that is exactly `%2F` (or `%2f`), and its word is `/%2F`. A `%2F` inside a longer segment and every other encoded slash, backslash, dot, semicolon, percent sign or control character are still refused. Rules:
   - `GET /api/queues/...` allows `GET /api/queues` and `GET /api/queues/%2F/orders`.

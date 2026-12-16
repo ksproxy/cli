@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // A stand-in for mongosh. It never reads or runs the script it is given. As mongosh does, it writes a log under
 // HOME/.mongodb/mongosh. It appends one JSON line to the file named by FAKE_MONGOSH_LOG with its arguments, HOME and
-// the three variables of the mongodb kind, then answers as the test chose:
+// the variables of the mongodb kind, then answers as the test chose:
 // the text of the file named by FAKE_MONGOSH_MODE_FILE, else ok. A test wraps it in a small shell script that sets
 // those two variables, since the kind gives the client only a minimal environment.
 const argv = process.argv.slice(2);
@@ -15,7 +15,7 @@ fs.mkdirSync(logDir, { recursive: true });
 fs.writeFileSync(path.join(logDir, `${process.pid}_log`), `${doc}\n`);
 if (process.env.FAKE_MONGOSH_LOG) {
   fs.appendFileSync(process.env.FAKE_MONGOSH_LOG, `${JSON.stringify({
-    argv, uri, db, doc, names: Object.keys(process.env).sort(), cwd: process.cwd(), home: process.env.HOME,
+    argv, uri, db, doc, read: process.env.MGO_READ, names: Object.keys(process.env).sort(), cwd: process.cwd(), home: process.env.HOME,
   })}\n`);
 }
 const modeFile = process.env.FAKE_MONGOSH_MODE_FILE;
@@ -71,6 +71,9 @@ if (mode === 'ok') {
     });
     socket.write(name === 'ping' ? 'PING\n' : `GET ${name}\n`);
   }
+} else if (mode.startsWith('reply ')) {
+  // reply TEXT: TEXT on stdout as it is, as a server's reply to the command.
+  process.stdout.write(`${mode.slice('reply '.length)}\n`);
 } else if (mode === 'sleep') {
   setTimeout(() => {}, 60000);
 } else if (mode === 'flood') {

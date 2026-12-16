@@ -192,7 +192,7 @@ const HTTP_KINDS = [
     secrets: BASIC,
     input: { method: 'GET', path: '/api/queues/%2F' },
     refusedCheck: () => ({ ok: false, detail: `could not connect: ${NOT_TRUSTED}` }),
-    trustedCheck: { ok: true, detail: 'user monitoring' },
+    trustedCheck: { ok: true, detail: 'the user is known' },
   },
 ];
 const ctxOf = (secrets, input, opened) => ({
@@ -299,7 +299,7 @@ function ways() {
       },
       trusted: {
         result: { ok: true },
-        said: ['3 tools listed, 1 exported'],
+        said: [],
         answer: {
           exitCode: 0, stdout: 'called tool_1 with {"key":"k"}', stderr: '', truncated: false,
         },

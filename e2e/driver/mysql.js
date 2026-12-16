@@ -47,6 +47,12 @@ export async function mysqlScenario({ checks, agent }) {
   await allowed('crm-db', 'select * from customers where id = 7', (text) => text.includes(`id\tname\temail\tcity\n${customerLine(7)}`));
   await refused('crm-db', 'select * from customers where id = 7 or 1 = 1', 'the statement has more words than the rule', 'not on the allowlist');
 
+  checks.begin('mysql: crm-db-uri and crm-db-user, the login from variables (agent_ro)');
+  // The whole connection string is in CRM_DB_URI; the user name of the second target is in CRM_DB_USER.
+  await allowed('crm-db-uri', 'select * from customers where id = 7', (text) => text.includes(`id\tname\temail\tcity\n${customerLine(7)}`), 'crm-db-uri: select * from customers where id = 7');
+  await allowed('crm-db-user', 'select * from customers where id = 7', (text) => text.includes(`id\tname\temail\tcity\n${customerLine(7)}`), 'crm-db-user: select * from customers where id = 7');
+  await refused('crm-db-uri', 'select * from customers where id = 7 or 1 = 1', 'the statement has more words than the rule', 'not on the allowlist');
+
   checks.begin('mysql: crm-db-rw, may assign and close tickets, client mariadb (agent_rw)');
   const seven = ticket(7);
   await allowed('crm-db-rw', 'select * from tickets where id = 7', (text) => text.includes(`${TICKET_HEAD}\n${ticketLine(seven)}`));
@@ -88,7 +94,18 @@ export async function mysqlScenario({ checks, agent }) {
     connects.length > 0 && connects.every((line) => line.endsWith(' using SSL/TLS')),
     connects.join('\n'),
   );
-  // Each connection first runs the init command of the client: the row limit, and READ ONLY unless readOnly is false.
-  checks.check('the read-only targets ran in a read-only transaction', text.includes('Query\tSET SESSION sql_select_limit=1000; SET SESSION TRANSACTION READ ONLY\n'), 'no SET SESSION TRANSACTION READ ONLY in the log');
-  checks.check('the read-and-write target ran without it', text.includes('Query\tSET SESSION sql_select_limit=1000\n'), 'no init command without READ ONLY in the log');
+  // Each connection first runs the init command of the client: the row limit, the time limit of the server, which a
+  // call has and the question at open, which does not know the server yet, has not, and READ ONLY unless readOnly is
+  // false. So these lines are those of the calls, not of the open.
+  const limit = 'SET SESSION max_statement_time=IF\\(@@max_statement_time=0,(\\d+),LEAST\\(@@max_statement_time,\\1\\)\\)';
+  checks.check(
+    'the read-only targets ran their calls in a read-only transaction, with the time limit on the server',
+    new RegExp(`Query\tSET SESSION sql_select_limit=1000; ${limit}; SET SESSION TRANSACTION READ ONLY\n`).test(text),
+    'no call with max_statement_time and SET SESSION TRANSACTION READ ONLY in the log',
+  );
+  checks.check(
+    'the read-and-write target ran its calls without it, with the time limit on the server',
+    new RegExp(`Query\tSET SESSION sql_select_limit=1000; ${limit}\n`).test(text),
+    'no call with max_statement_time and without READ ONLY in the log',
+  );
 }

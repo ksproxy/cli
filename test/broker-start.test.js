@@ -10,6 +10,7 @@ import { askCall, startCallServer } from '../src/broker.js';
 import { callTool, targetState } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { writeSession } from '../src/session.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import {
   cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
@@ -23,6 +24,8 @@ const POLICY = 'read only please';
 const MODEL_REASON = 'MODEL-REASON-77';
 const ALLOW = ['read *', 'boom', 'odd', 'fail ...', 'hang', 'stuck', 'flood', 'ctl', 'envkeys', 'where', 'cut', 'crash'];
 const NOT_LISTED = `not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}`;
+
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const providers = [];
 after(async () => {
@@ -104,8 +107,8 @@ test('the secret stays in the memory of start: not in any file, log line, audit 
   world.env.KSPROXY_FAKE_SSH_ENV_LOG = sshEnvLog;
   const run = launch(world, { ssh: ['web1'], vault: ['v1'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /vlt +v1 +OPENING +token from VAULT_TEST_TOKEN\n/);
-  assert.match(run.proc.stderr.text, /vlt +v1 +UP\n/);
+  assert.deepEqual(openingsOf(world.auditLog, 'v1'), ['token from VAULT_TEST_TOKEN']);
+  assert.match(run.proc.stderr.text, rowRe('vlt', 'UP', 'v1', 'test vault +12 rules'));
   const stat = fs.statSync(world.callSocket);
   assert.ok(stat.isSocket());
   assert.equal(stat.mode & 0o777, 0o600);
@@ -268,7 +271,7 @@ test('a reviewed brokered call goes through the review service in start, with th
   const world = await vaultWorld({ reviewed: true, vaults: [{ review: { reviewer: 'r1', policy: POLICY } }] });
   const run = launch(world, { vault: ['v1'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /vlt +v1 +REVIEW +reviewer r1, accepts sure/);
+  assert.match(run.proc.stderr.text, rowRe('vlt', 'REVIEW', 'v1', 'reviewer r1, accepts sure'));
   assert.equal(sessionOf(world).targets[0].review, true);
   assert.equal(fs.existsSync(path.join(world.socketDir, 'review-sock')), true);
 
@@ -309,7 +312,8 @@ test('a missing or empty variable, or an unreadable or empty token file, skips t
   delete missing.env[TOKEN_VAR];
   const run1 = launch(missing, { ssh: ['web1'], vault: ['v1'] });
   await ready(run1);
-  assert.match(run1.proc.stderr.text, /vlt +v1 +OPENING +token from VAULT_TEST_TOKEN\n[^\n]*vlt +v1 +SKIPPED +VAULT_TEST_TOKEN is not set\n/);
+  assert.deepEqual(openingsOf(missing.auditLog, 'v1'), ['token from VAULT_TEST_TOKEN']);
+  assert.match(run1.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v1', 'test vault +VAULT_TEST_TOKEN is not set'));
   assert.deepEqual(sessionOf(missing).targets.map((t) => t.kind), ['ssh']);
   // The call service starts when a brokered target is selected, also when none of them opened.
   assert.ok(fs.statSync(missing.callSocket).isSocket());
@@ -318,7 +322,7 @@ test('a missing or empty variable, or an unreadable or empty token file, skips t
   const empty = await vaultWorld({ extraEnv: { [TOKEN_VAR]: '' } });
   const run2 = launch(empty, { vault: ['v1'] });
   assert.equal(await run2.done, 1);
-  assert.match(run2.proc.stderr.text, /vlt +v1 +SKIPPED +VAULT_TEST_TOKEN is not set\n/);
+  assert.match(run2.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v1', 'test vault +VAULT_TEST_TOKEN is not set'));
   assert.match(run2.proc.stderr.text, /nothing could be opened/);
 
   const files = await vaultWorld();
@@ -337,8 +341,8 @@ test('a missing or empty variable, or an unreadable or empty token file, skips t
   fs.writeFileSync(file, JSON.stringify(inventory));
   const run3 = launch(files, { vault: ['v1', 'v2', 'v3'] });
   await ready(run3);
-  assert.ok(run3.proc.stderr.text.includes(`v2          SKIPPED           ${blank} is empty\n`), run3.proc.stderr.text);
-  assert.ok(run3.proc.stderr.text.includes(`v3          SKIPPED           ${absent} cannot be read\n`), run3.proc.stderr.text);
+  assert.match(run3.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v2', `${escapeRe(blank)} is empty`), run3.proc.stderr.text);
+  assert.match(run3.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v3', `${escapeRe(absent)} cannot be read`), run3.proc.stderr.text);
   const read = await vaultCall(files, 'read a');
   assert.equal(read.text, `exit code: 0\n--- stdout ---\nvault v1: read a with a token of ${TOKEN.length} characters and a file of ${FILE_TOKEN.length} characters`);
   assert.deepEqual(control.opened.at(-1), { name: 'v1', names: [TOKEN_VAR, good] });
@@ -373,8 +377,9 @@ test('a secret shorter than 8 characters gives a warning that names its variable
   const why = 'holds a secret shorter than 8 characters: hiding it in output can give it away';
   const formWhy = 'holds a secret with a part shorter than 8 characters: hiding it in output can give it away';
   const err = run.proc.stderr.text;
-  assert.match(err, new RegExp(`vlt +v1 +UP\\n[^\\n]*vlt +v1 +WARN +VAULT_SHORT_TOKEN ${why}\\n`));
-  assert.ok(err.includes(`WARN              ${shortFile} ${why}\n`), err);
+  assert.match(err, rowRe('vlt', 'UP', 'v1', 'test vault +12 rules'));
+  assert.match(err, rowRe('vlt', 'WARN', 'v1', `VAULT_SHORT_TOKEN ${why}`));
+  assert.match(err, rowRe('vlt', 'WARN', 'v2', `${escapeRe(shortFile)} ${why}`));
   assert.ok(!err.includes(`VAULT_EIGHT_TOKEN ${why}`), 'a secret of 8 characters is long enough');
   assert.ok(!/vlt +v3 +WARN/.test(err), 'a skipped target gets no warning');
   const warnings = auditOf(world).filter((e) => e.event === 'target_warn' && e.kind === 'vlt');
@@ -521,7 +526,7 @@ test('a call service that cannot start leaves the brokered targets down, with a 
     const world = await vaultWorld();
     const run = launch(world, { vault: ['v1'] }, { startCallServer: failing });
     await ready(run);
-    assert.match(run.proc.stderr.text, /vlt +v1 +WARN +calls are off: could not start the call service/);
+    assert.match(run.proc.stderr.text, rowRe('vlt', 'WARN', 'v1', 'calls are off: could not start the call service'));
     assert.match(run.proc.stdout.text, /READY +1 targets/);
     assert.equal(JSON.parse((await callTool('list_targets', {}, world.env)).text).targets[0].state, 'down');
     assert.deepEqual(await vaultCall(world, 'read a'), { text: 'REFUSED (vault v1): the session did not answer', isError: true });

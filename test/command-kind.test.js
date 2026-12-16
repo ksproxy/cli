@@ -17,6 +17,8 @@ import { main } from '../src/cli.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
@@ -226,7 +228,7 @@ test('resolveProgram of project shop refuses a program anywhere in the root stat
 
 test('decide: plain words only, flags only where a rule writes them, the fixed options never repeated', () => {
   const target = { args: ['--format', 'text', '-q'], allow: ALLOW };
-  const call = (input) => commandKind.decide(target, input);
+  const call = (input) => steady(() => commandKind.decide(target, input));
   assert.deepEqual(call('usage disk'), { allowed: true, rule: 'usage *', argv: ['usage', 'disk'] });
   assert.equal(call('summary').rule, 'summary');
   assert.equal(call('usage daily').rule, 'usage *');
@@ -263,11 +265,11 @@ test('decide: plain words only, flags only where a rule writes them, the fixed o
     assert.equal(decision.short, short, input);
     assert.equal(decision.unmatched, undefined, input);
   }
-  assert.equal(commandKind.decide({ args: [], allow: [] }, 'x').short, 'allowlist is empty');
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: [] }, 'x')).short, 'allowlist is empty');
 });
 
 test('a regex rule allows a word that starts with "-" only when the pattern writes it as a whole word', () => {
-  const decideWith = (rule, input) => commandKind.decide({ args: [], allow: [rule] }, input).allowed;
+  const decideWith = (rule, input) => steady(() => commandKind.decide({ args: [], allow: [rule] }, input)).allowed;
   assert.equal(decideWith('regex(r -[a-z])', 'r -x'), false);
   assert.equal(decideWith('regex(r --?x)', 'r -x'), false);
   assert.equal(decideWith('regex(r -x?)', 'r -x'), false);
@@ -289,7 +291,7 @@ test('a regex rule allows a word that starts with "-" only when the pattern writ
 });
 
 test('a flag in a group that allows zero times is named only when the group was used', () => {
-  const decideWith = (rule, input) => commandKind.decide({ args: [], allow: [rule] }, input).allowed;
+  const decideWith = (rule, input) => steady(() => commandKind.decide({ args: [], allow: [rule] }, input)).allowed;
   for (const rule of ['regex(r(?: --force){0}( \\S+)*)', 'regex(r(( --force) x){0}( \\S+)*)', 'regex(r(( --force)+ x){00,3}( \\S+)*)']) {
     assert.equal(decideWith(rule, 'r --force'), false, rule);
   }
@@ -300,12 +302,10 @@ test('a flag in a group that allows zero times is named only when the group was 
   }
 });
 
-test('the target in the menu, the opening line, the secrets, open, the record, the notes and the clean-up', async () => {
+test('the opening line, the secrets, open, the record, the notes and the clean-up', async () => {
   const target = (extra = {}) => ({
     kind: 'command', name: 'rep', program: 'fake-client.js', args: ['--format', 'text'], env: { REPORT_TOKEN: 'SRC', OTHER: 'OTHER' }, description: 'reports', allow: ['usage *'], ...extra,
   });
-  assert.equal(commandKind.hint(target()), 'fake-client.js - reports');
-  assert.equal(commandKind.hint(target({ description: '' })), 'fake-client.js');
   assert.equal(commandKind.openingMessage(target()), 'fake-client.js, 2 fixed arguments, secrets REPORT_TOKEN from SRC, OTHER');
   assert.equal(commandKind.openingMessage(target({ args: [], env: {} })), 'fake-client.js, 0 fixed arguments, no secrets');
   assert.deepEqual(commandKind.secrets(target({ env: { A: 'S', B: 'S', C: 'T' } })), { env: ['S', 'T'], files: [] });
@@ -404,10 +404,10 @@ test('a session with a command target: the exact call, refusals before any run, 
   });
   const run = launch(world, { ssh: ['web1'], command: ['rep', 'gone', 'unset'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /cmd +rep +OPENING +fake-client\.js, 2 fixed arguments, secrets REPORT_TOKEN from CMD_TEST_REPORT_SECRET\n/);
-  assert.match(run.proc.stderr.text, /cmd +rep +UP\n/);
-  assert.match(run.proc.stderr.text, /cmd +gone +SKIPPED +program no-such-program-ks was not found on PATH\n/);
-  assert.match(run.proc.stderr.text, /cmd +unset +SKIPPED +CMD_TEST_NOT_SET is not set\n/);
+  assert.deepEqual(openingsOf(world.auditLog, 'rep'), ['fake-client.js, 2 fixed arguments, secrets REPORT_TOKEN from CMD_TEST_REPORT_SECRET']);
+  assert.match(run.proc.stderr.text, rowRe('cmd', 'UP', 'rep', 'report stand-in +10 rules'));
+  assert.match(run.proc.stderr.text, rowRe('cmd', 'SKIPPED', 'gone', 'program no-such-program-ks was not found on PATH'));
+  assert.match(run.proc.stderr.text, rowRe('cmd', 'SKIPPED', 'unset', 'CMD_TEST_NOT_SET is not set'));
   const agentEnv = { ...world.env };
   delete agentEnv[SECRET_VAR];
   const replies = [];

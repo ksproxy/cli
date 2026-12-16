@@ -89,6 +89,7 @@ async function rawCheckbox({
   let onData = null;
   let onEnd = null;
   let onSignal = null;
+  let onError = null;
 
   const draw = () => {
     const width = Number.isInteger(output.columns) ? output.columns - 1 : Infinity;
@@ -131,12 +132,17 @@ async function rawCheckbox({
       onSignal = onEnd;
       input.on('data', onData);
       input.once('end', onEnd);
-      input.once('error', reject);
+      onError = reject;
+      input.once('error', onError);
       signals.once('SIGTERM', onSignal);
       signals.once('SIGHUP', onSignal);
     });
   } finally {
-    if (onData) input.off('data', onData);
+    // Every listener goes, the one of an error too: the interactive screen runs many pickers on one input.
+    if (onData) {
+      input.off('data', onData);
+      input.off('error', onError);
+    }
     if (onEnd) input.off('end', onEnd);
     if (onSignal) {
       signals.off('SIGTERM', onSignal);

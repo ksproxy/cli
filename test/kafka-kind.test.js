@@ -17,6 +17,8 @@ import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-kafka.js', import.meta.url));
@@ -133,7 +135,7 @@ const programs = Object.fromEntries(FIRST_WORDS.map((word) => [word, `/opt/kafka
 const decideTarget = (extra = {}) => ({
   kind: 'kafka', name: 'k', bootstrap: 'h:1', clientConfig: null, binDir: null, writes: false, allow: [], programs, ...extra,
 });
-const decideWith = (extra, input) => kafkaKind.decide(decideTarget(extra), input);
+const decideWith = (extra, input) => steady(() => kafkaKind.decide(decideTarget(extra), input));
 
 test('kafka is a brokered kind appended to the list and meets the contract', () => {
   assert.equal(KINDS[12], kafkaKind);
@@ -475,10 +477,8 @@ test('resolving the clients: the bare name, then name.sh, on PATH or in binDir, 
   assert.deepEqual(kafkaKind.forCheck(target({ binDir: both, clientConfig: missing }), { env }), { refusal: `clientConfig ${missing} is not a regular file that exists` });
 });
 
-test('the target in the menu, the opening line, the record, the messages and the secret file', () => {
+test('the opening line, the record, the messages and the secret file', () => {
   const target = (extra = {}) => decideTarget({ description: 'prod', bootstrap: 'a:1,b:2', ...extra });
-  assert.equal(kafkaKind.hint(target()), 'a:1,b:2 - prod');
-  assert.equal(kafkaKind.hint(target({ description: '' })), 'a:1,b:2');
   assert.equal(kafkaKind.openingMessage(target()), 'a:1,b:2, no client configuration, writes off');
   assert.equal(kafkaKind.openingMessage(target({ clientConfig: '/s/k.properties', writes: true })), 'a:1,b:2, with a client configuration file, writes on');
   assert.ok(!kafkaKind.openingMessage(target({ clientConfig: '/s/k.properties' })).includes('/s/k.properties'));
@@ -638,12 +638,13 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   const run = launch(world, { kafka: ['kafka-prod', 'kafka-w', 'part', 'gone', 'none'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, /kfk +kafka-prod +OPENING +kafka\.internal:9093, with a client configuration file, writes off\n/);
-  assert.match(err, /kfk +kafka-prod +UP\n/);
-  assert.match(err, /kfk +kafka-w +OPENING +w\.internal:9092, no client configuration, writes on\n/);
-  assert.match(err, /kfk +part +WARN +kafka-consumer-groups was not found: calls that need it are refused\n/);
-  assert.match(err, /kfk +gone +SKIPPED +clientConfig .*gone\.properties is not a regular file that exists\n/);
-  assert.match(err, /kfk +none +SKIPPED +none of the Kafka client programs was found in .*empty-/);
+  assert.deepEqual(openingsOf(world.auditLog, 'kafka-prod'), ['kafka.internal:9093, with a client configuration file, writes off']);
+  assert.match(err, rowRe('kfk', 'UP', 'kafka-prod', 'prod cluster +13 rules'));
+  assert.deepEqual(openingsOf(world.auditLog, 'kafka-w'), ['w.internal:9092, no client configuration, writes on']);
+  assert.match(err, rowRe('kfk', 'UP', 'kafka-w', '2 rules'));
+  assert.match(err, rowRe('kfk', 'WARN', 'part', 'kafka-consumer-groups was not found: calls that need it are refused'));
+  assert.match(err, rowRe('kfk', 'SKIPPED', 'gone', 'clientConfig .*gone\\.properties is not a regular file that exists'));
+  assert.match(err, rowRe('kfk', 'SKIPPED', 'none', 'none of the Kafka client programs was found in .*empty-.*'));
   const replies = [];
   const ask = async (name, command, extra = {}) => {
     const reply = await callTool('kafka_exec', { target: name, command, ...extra }, world.env);

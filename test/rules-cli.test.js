@@ -7,6 +7,7 @@ import { InventoryError, loadInventory } from '../src/inventory.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 after(() => cleanupAll());
@@ -94,7 +95,7 @@ test('ksproxy check prints the regex rule that allowed a command, and warns firs
   }
 });
 
-test('ksproxy start warns about a slow pattern after the empty-allow warning and before the target opens', async () => {
+test('ksproxy start warns about a slow pattern after the empty-allow warning and before the target is up', async () => {
   const world = await makeWorld({
     ssh: [],
     local: [{ allow: ['regex(cat (a+)+)', 'ls ...', 'regex(cat \\1)'] }],
@@ -104,8 +105,8 @@ test('ksproxy start warns about a slow pattern after the empty-allow warning and
   const err = run.proc.stderr.text;
   const first = err.indexOf(`allow[0]: ${SLOW}\n`);
   const second = err.indexOf(`allow[2]: ${SLOW}\n`);
-  const opening = err.indexOf('OPENING');
-  assert.ok(first !== -1 && second > first && opening > second, err);
-  assert.match(err, /loc {3}infra +WARN +allow\[0\]: this pattern can be very slow on some inputs\n/);
+  const up = err.search(rowRe('loc', 'UP', 'infra', '.*'));
+  assert.ok(first !== -1 && second > first && up > second, err);
+  assert.match(err, /loc +WARN +infra +allow\[0\]: this pattern can be very slow on some inputs\n/);
   assert.equal(await stopWith(run), 0);
 });

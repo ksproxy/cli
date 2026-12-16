@@ -6,6 +6,7 @@ import localKind from '../src/kinds/local/index.js';
 import { validateInventory } from '../src/inventory.js';
 import { run } from '../src/exec.js';
 import { agentMdText } from '../src/agent-md.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 // A word that a rule writes out is named: it may hold any character but a control character, since no shell runs
@@ -58,7 +59,7 @@ function sessionTarget(allow, extra = {}) {
   return t;
 }
 
-const decide = (command, allow, extra) => localKind.decide(sessionTarget(allow, extra), command, env);
+const decide = (command, allow, extra) => steady(() => localKind.decide(sessionTarget(allow, extra), command, env));
 
 function allowed(command, allow, argv, extra) {
   const d = decide(command, allow, extra);
@@ -229,7 +230,7 @@ test('a named word reaches the program as it is, with no shell between', async (
   const script = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
   const rule = `${process.execPath} -e ${script} a;b "c" $HOME *`;
   const t = sessionTarget([rule], { path: '/usr/bin:/bin' });
-  const decision = localKind.decide(t, `${process.execPath} -e ${script} a;b "c" $HOME a.txt`, env);
+  const decision = steady(() => localKind.decide(t, `${process.execPath} -e ${script} a;b "c" $HOME a.txt`, env));
   assert.equal(decision.allowed, true, decision.reason);
   const spec = localKind.command(t, decision, { env, session: { targets: [t] } });
   const r = await run(spec.program, spec.args, { ...spec.options, timeoutMs: 20000, maxBytes: 65536 });

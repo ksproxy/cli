@@ -29,7 +29,9 @@ import {
 import {
   bodyOf, clip, logChecks, processes, stdoutOf, waitFor,
 } from './lib.js';
-import { ownAddress, pidsOf, startPlain } from './session.js';
+import {
+  auditEntries, ownAddress, pidsOf, startPlain,
+} from './session.js';
 
 const HOME = os.homedir();
 const PROJECT = 'tunnels';
@@ -45,6 +47,7 @@ export const NO_CERTIFICATE = 'the servers on the route can read and change the 
 // port (the kinds with a client program).
 const TUNNELLED = [
   ['postgres', 'pg', 'pg-tunnel', true, true],
+  ['postgres', 'pg', 'pg-tunnel-uri', true, true],
   ['mysql', 'my', 'my-tunnel', false, true],
   ['mongodb', 'mgo', 'mgo-tunnel', false, true],
   ['redis', 'rds', 'rds-tunnel', true, false],
@@ -72,6 +75,7 @@ const target = (kind, name) => inventory[kind].find((t) => t.name === name);
 export const PROJECT_INVENTORY = {
   postgres: [
     target('postgres', 'pg-tunnel'),
+    target('postgres', 'pg-tunnel-uri'),
     {
       name: 'pg-nofwd',
       host: 'inner-db',
@@ -160,9 +164,15 @@ export const SKIPPED = [
 ];
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A line of start, as sql-tls.js reads it: the kind's label, the target, the status, then the rest of the line,
-// which matches rest (a pattern source) when it is given.
-export const lineRe = (label, name, status, rest = '') => new RegExp(`(^|\\s)${label} +${escaped(name)} +${status}${rest === '' ? '' : ` +${rest}`}\\n`);
+// A row of the table of start: the kind's label, the status, the target, then the rest of the row (the description and
+// the last column), which ends with rest (a pattern source) when it is given.
+export const lineRe = (label, name, status, rest = '') => new RegExp(`(^|\\n)${label} +${status} +${escaped(name)}( [^\\n]*)?${rest === '' ? '' : ` +${rest}`}\\n`);
+
+// Whether the OPENING entry of a target in the audit log of project (null: the default project) matches route, a
+// pattern source of its whole text. The terminal does not show it: the OPENING row of a target with a route has its
+// description only.
+export const openingMatches = (name, route, project = null) => auditEntries(project)
+  .some((entry) => entry.event === 'target_opening' && entry.target === name && new RegExp(`^${route}$`).test(entry.message));
 
 // The ports in LISTEN state on 127.0.0.1 in the text of /proc/net/tcp: [{ port, inode }].
 export function loopbackListeners(text) {
@@ -325,7 +335,7 @@ export async function tunnelScenario(context) {
   checks.check('one shared connection for the tunnels per first server: web1, web1-fwd and web1-jmp', JSON.stringify(firstServers) === '["web1","web1-fwd","web1-jmp"]', shared.join('\n'));
   const ports = startLoopbackPorts();
   context.tunnelPorts = ports;
-  checks.check('start listens on one loopback port for each of pg-tunnel, my-tunnel and mgo-tunnel, and none for rds-tunnel, gf-tunnel, gf-plain and mq-tunnel', ports.length === 3, `ports: ${ports.join(', ')}`);
+  checks.check('start listens on one loopback port for each of pg-tunnel, pg-tunnel-uri, my-tunnel and mgo-tunnel, and none for rds-tunnel, gf-tunnel, gf-plain and mq-tunnel', ports.length === 4, `ports: ${ports.join(', ')}`);
 
   checks.begin('tunnels: a read through each tunnelled target');
   // inner-db and inner-mongo have the seed of db and mongo, unchanged by the other scenarios: order 41 belongs to
@@ -334,6 +344,9 @@ export async function tunnelScenario(context) {
   checks.check('pg-tunnel: select * from orders where id = 41', !pgRow.isError && pgRow.text.startsWith('exit code: 0') && pgRow.text.includes('41|6|paid|297.25'), clip(pgRow.text));
   const pgTls = await call('postgres_query', { target: 'pg-tunnel', query: 'select ssl, version from pg_stat_ssl where pid = pg_backend_pid()' });
   checks.check('pg-tunnel: the call runs over TLS checked against caFile and the name inner-db (pg_stat_ssl says ssl t)', !pgTls.isError && /ssl\|version\nt\|TLSv1\.[23]/.test(pgTls.text), clip(pgTls.text));
+  const pgUri = await call('postgres_query', { target: 'pg-tunnel-uri', query: 'select * from orders where id = 41' });
+  checks.check('pg-tunnel-uri: the host of the connection string is reached through the tunnel: select * from orders where id = 41', !pgUri.isError
+    && pgUri.text.startsWith('exit code: 0') && pgUri.text.includes('41|6|paid|297.25'), clip(pgUri.text));
   const myRow = await call('mysql_query', { target: 'my-tunnel', query: 'select * from customers where id = 3' });
   checks.check('my-tunnel: select * from customers where id = 3', !myRow.isError && myRow.text.startsWith('exit code: 0')
     && myRow.text.includes('id\tname\temail\tcity\n3\tCustomer 3\tcustomer3@example.com\tLakeside'), clip(myRow.text));
@@ -489,10 +502,8 @@ export async function limitedKeysScenario(context) {
   const text = session.output();
 
   checks.begin('tunnels: keys limited on web1, without jumps (web1-fwd)');
-  // The terminal of the session cuts each line at its width, 120 characters unless it says otherwise (logOptionsFor in
-  // src/audit.js), and the OPENING lines of these targets come close to it, so only UP is checked here. Their OPENING
-  // lines are checked whole in the project tunnels, where start has no terminal. The shorter OPENING lines of es-tunnel
-  // and sq-tunnel (sqlite.js) are checked in the session.
+  // Only UP is checked here. The routes of the targets of the project tunnels are checked in its audit log there, those
+  // of es-tunnel and sq-tunnel (sqlite.js) in the audit log of the session.
   checks.check('gf-fwd: UP', lineRe('http', 'gf-fwd', 'UP').test(text), text);
   const fwd = await read('gf-fwd', 'overview', ['shop-overview']);
   checks.check('gf-fwd: GET /api/search through the key limited to grafana:443', fwd.ok, clip(fwd.text));
@@ -549,8 +560,9 @@ export async function esTunnelScenario(context) {
   const ports = startLoopbackPorts();
   checks.check('start listens on no loopback port for es-tunnel', ports.length === 0, `ports: ${ports.join(', ')}`);
   const text = session.output();
-  checks.check('es-tunnel: OPENING names the route (through web1, then 1 jump), then UP', lineRe('es', 'es-tunnel', 'OPENING', '[^\\n]*, through web1, then 1 jump').test(text)
-    && lineRe('es', 'es-tunnel', 'UP').test(text), text);
+  checks.check('es-tunnel: the OPENING entry of the log names the route (through web1, then 1 jump), the terminal shows OPENING without it, then UP',
+    openingMatches('es-tunnel', '.*, through web1, then 1 jump') && lineRe('es', 'es-tunnel', 'OPENING').test(text)
+    && !/, through web1/.test(text) && lineRe('es', 'es-tunnel', 'UP').test(text), text);
   checks.check('es-tunnel: no WARN, as it checks the certificate of the service', !lineRe('es', 'es-tunnel', 'WARN', escaped(NO_CERTIFICATE)).test(text), text);
 
   const health = await call('elasticsearch_request', { target: 'es-tunnel', method: 'GET', path: '/_cluster/health' });
@@ -597,23 +609,25 @@ export async function tunnelProjectScenario({ checks, env }) {
   const started = await startPlain(env, ['--project', PROJECT]);
   const text = started.output();
   for (const [, label, name, checksCertificate] of TUNNELLED) {
-    checks.check(`${name}: OPENING names the route (through web1, then 1 jump), then UP`, lineRe(label, name, 'OPENING', '[^\\n]*, through web1, then 1 jump').test(text)
+    checks.check(`${name}: the OPENING entry of the log names the route (through web1, then 1 jump), the terminal shows OPENING, then UP`,
+      openingMatches(name, '.*, through web1, then 1 jump', PROJECT) && lineRe(label, name, 'OPENING').test(text)
       && lineRe(label, name, 'UP').test(text), text);
     const warned = lineRe(label, name, 'WARN', escaped(NO_CERTIFICATE)).test(text);
     checks.check(`${name}: ${checksCertificate ? 'no WARN, as it checks the certificate of the service' : 'one WARN: the servers on the route can read the traffic'}`, warned === !checksCertificate, text);
   }
-  checks.check('pg-nofwd: OPENING names the route without jumps (through web1)', lineRe('pg', 'pg-nofwd', 'OPENING', '[^\\n]*, through web1').test(text), text);
+  checks.check('the terminal names no route', !/, through web1/.test(text), text);
+  checks.check('pg-nofwd: the OPENING entry of the log names the route without jumps (through web1)', openingMatches('pg-nofwd', '.*, through web1', PROJECT), text);
   for (const [label, name, route] of LIMITED) {
-    checks.check(`${name}: OPENING names the route (${route}), then UP, and no WARN`, lineRe(label, name, 'OPENING', `[^\\n]*, ${escaped(route)}`).test(text)
+    checks.check(`${name}: the OPENING entry of the log names the route (${route}), then UP, and no WARN`, openingMatches(name, `.*, ${escaped(route)}`, PROJECT)
       && lineRe(label, name, 'UP').test(text) && !lineRe(label, name, 'WARN', escaped(NO_CERTIFICATE)).test(text), text);
   }
-  checks.check('gf-fwd80: OPENING names the route without jumps (through web1-fwd)', lineRe('http', 'gf-fwd80', 'OPENING', '[^\\n]*, through web1-fwd').test(text), text);
-  checks.check('mq-forced: OPENING names the route (through web1-jmp, then 1 jump)', lineRe('mq', 'mq-forced', 'OPENING', '[^\\n]*, through web1-jmp, then 1 jump').test(text), text);
+  checks.check('gf-fwd80: the OPENING entry of the log names the route without jumps (through web1-fwd)', openingMatches('gf-fwd80', '.*, through web1-fwd', PROJECT), text);
+  checks.check('mq-forced: the OPENING entry of the log names the route (through web1-jmp, then 1 jump)', openingMatches('mq-forced', '.*, through web1-jmp, then 1 jump', PROJECT), text);
   for (const [label, name, said, reason] of SKIPPED) {
     checks.check(`${name}: SKIPPED, ${said}`, lineRe(label, name, 'SKIPPED', reason).test(text), text);
   }
   const ports = startLoopbackPorts();
-  checks.check('the skipped targets keep no loopback port: start listens on one for each of pg-tunnel, my-tunnel and mgo-tunnel', ports.length === 3, `ports: ${ports.join(', ')}`);
+  checks.check('the skipped targets keep no loopback port: start listens on one for each of pg-tunnel, pg-tunnel-uri, my-tunnel and mgo-tunnel', ports.length === 4, `ports: ${ports.join(', ')}`);
   const how = await started.stop();
   checks.check('SIGINT stops start', how.code === 0, JSON.stringify(how));
   const left = await waitFor(() => (tunnelSsh().length === 0 ? [] : null), { ms: 10000, what: 'the ssh of the tunnels to end' }).catch(tunnelSsh);

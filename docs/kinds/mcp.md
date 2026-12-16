@@ -37,14 +37,14 @@ Before you add a local server, read "What the MCP server changes" in [SECURITY.m
 The agent uses the tools of an MCP server without holding its credential:
 
 ```json
-{ "mcp": [{ "name": "jira", "command": ["uvx", "mcp-atlassian@0.24.8"],
-            "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" } },
-            "allow": ["jira_get_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }] }] }
+{ "targets": { "mcp": [{ "name": "jira", "command": ["uvx", "mcp-atlassian@0.24.8"],
+                         "env": { "JIRA_URL": "https://jira.example.com", "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" } },
+                         "allow": ["jira_get_issue", { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }] }] } }
 ```
 
 - **Local (`command`) or remote (`url`,** with `login` `none`, `token`, `basic` or `oauth`, a login in your browser). Secrets go in `env` with `fromEnv`, or in `login`.
 - **Pin the version:** package runners need an exact version. The pin does not fix the package's dependencies.
-- **Tools appear as `TARGET__TOOL`.** Reconnect the agent's ksproxy server once after you add your first `mcp` target.
+- **Tools appear as `TARGET__TOOL`.** Reconnect the agent's ksproxy server once after you add your first `mcp` target. After its table, `ksproxy start` prints the hint `ksproxy mcp-template claude`, the command that prints the line that adds ksproxy to Claude Code ([PROJECTS.md](../PROJECTS.md#one-mcp-entry-for-every-project)).
 - **A local server is third-party code that runs as you,** and a rule cannot limit what a query (JQL, a search) reads.
 
 Details: the rest of this page and [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
@@ -53,36 +53,38 @@ Details: the rest of this page and [SECURITY.md](../../SECURITY.md#what-the-mcp-
 
 ```json
 {
-  "mcp": [
-    {
-      "name": "jira",
-      "description": "Jira of jira.example.com",
-      "command": ["uvx", "mcp-atlassian@0.24.8"],
-      "env": {
-        "JIRA_URL": "https://jira.example.com",
-        "JIRA_USERNAME": "someone@example.com",
-        "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" }
+  "targets": {
+    "mcp": [
+      {
+        "name": "jira",
+        "description": "Jira of jira.example.com",
+        "command": ["uvx", "mcp-atlassian@0.24.8"],
+        "env": {
+          "JIRA_URL": "https://jira.example.com",
+          "JIRA_USERNAME": "someone@example.com",
+          "JIRA_API_TOKEN": { "fromEnv": "JIRA_TOKEN" }
+        },
+        "allow": [
+          "jira_get_issue",
+          "jira_search",
+          { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }
+        ]
       },
-      "allow": [
-        "jira_get_issue",
-        "jira_search",
-        { "tool": "jira_add_comment", "arguments": { "issue_key": "regex(SHOP-[0-9]+)" } }
-      ]
-    },
-    {
-      "name": "gh",
-      "command": ["github-mcp-server", "stdio", "--read-only", "--toolsets", "issues"],
-      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": { "fromEnv": "GH_TOKEN" } },
-      "allow": [{ "tool": "list_issues", "arguments": { "owner": "example", "repo": "shop" } }]
-    },
-    {
-      "name": "ghremote",
-      "url": "https://api.githubcopilot.com/mcp/x/issues/readonly",
-      "login": "token",
-      "tokenEnv": "GH_TOKEN",
-      "allow": ["list_issues"]
-    }
-  ]
+      {
+        "name": "gh",
+        "command": ["github-mcp-server", "stdio", "--read-only", "--toolsets", "issues"],
+        "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": { "fromEnv": "GH_TOKEN" } },
+        "allow": [{ "tool": "list_issues", "arguments": { "owner": "example", "repo": "shop" } }]
+      },
+      {
+        "name": "ghremote",
+        "url": "https://api.githubcopilot.com/mcp/x/issues/readonly",
+        "login": "token",
+        "tokenEnv": "GH_TOKEN",
+        "allow": ["list_issues"]
+      }
+    ]
+  }
 }
 ```
 
@@ -110,7 +112,7 @@ Each target has exactly one of `command` and `url`.
 
 ### `command` and `url` are not secret fields
 
-- Both are written to `session.json`, and the `OPENING` line (the terminal and the log) shows the command and the URL without its query.
+- Both are written to `session.json`, and the `OPENING` entry of the log shows the command and the URL without its query. The terminal shows neither: its `OPENING` row has the description of the target.
 - Put a key in `env` with `fromEnv` for a local server, or use `login` for a remote one.
 - `start` and `check` warn when a query name of `url` looks like a secret, and when a word of `command` does: an option such as `--token`, a setting such as `-e GH_TOKEN=...` (write `-e GH_TOKEN` and set it in `env` instead), a header such as `Authorization: Bearer ...`, or a URL with a password.
 - A remote server that only takes its key in the URL cannot be given one safely.
@@ -241,10 +243,12 @@ A tool name with spaces around it or another character is refused before the blo
 Starting a local server can take a while, because the first `uvx` run downloads the package. The wait is up to 120 seconds for a local server and 30 seconds for a remote one. Ctrl-C ends the wait. A server whose list of tools takes more than 16 MiB over all its pages is skipped.
 
 ```text
-10:00:01  mcp   jira        OPENING           uvx mcp-atlassian@0.24.8, 3 variables
-10:00:09  mcp   jira                          41 tools listed, 3 exported
-10:00:09  mcp   jira        UP
+KIND  STATUS   NAME  DESCRIPTION               ALLOWED
+mcp   OPENING  jira  Jira of jira.example.com
+mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 ```
+
+`3 of 41 tools`: the agent gets 3 of the 41 tools that its server lists: those the target exports, less those that the 1 MiB of a session leaves out. The `OPENING` line shows only when the start takes more than 2 seconds. The audit log keeps the command and the number of variables in its `OPENING` entry.
 
 - **Warnings.** `start` warns when a rule names a tool the server does not list (also a block rule), when a tool is not exported, and for the secret-looking plain values of `env`. It also warns when a secret is shorter than 8 characters, or, for a local server, when a part of it is that short once the spaces and line ends at its ends are taken off: hiding it in output can give it away.
 - **The server's stderr.** When a server fails to start or stops, its last lines on stderr (cleaned, with secrets hidden, also a secret that spans lines) are shown **in the `start` terminal only**. The audit log gets a fixed text, and the agent never sees the server's stderr, because it can hold a token. A few cut or escaped pieces of a secret can still show there; see [SECURITY.md](../../SECURITY.md#what-the-mcp-server-changes).
@@ -283,14 +287,13 @@ Some remote MCP servers take no token that you make yourself: you log in to them
 **The first start.** Run `ksproxy start` in a terminal. ksproxy asks the server without a login, reads where its authorization server is, registers itself there as a client (dynamic registration, a public client with no secret; the client is kept for that authorization server and that answer address, so with a fixed `callbackPort` it is used again), then prints the address of the login, one whole line, and opens it in your browser on macOS or on a Linux desktop:
 
 ```text
-10:00:01  mcp   cloudflare  OPENING           https://mcp.example.com/mcp, browser login
-10:00:02  mcp   cloudflare                    open this address in a browser to log in:
+KIND  STATUS   NAME        ALLOWED
+mcp            cloudflare  open this address in a browser to log in:
 https://auth.example.com/authorize?response_type=code&client_id=...
-10:00:02  mcp   cloudflare                    waiting for the login in the browser
+mcp            cloudflare  waiting for the login in the browser
 or paste here the address the browser ended on (hidden): 
-10:00:30  mcp   cloudflare                    logged in
-10:00:31  mcp   cloudflare                    12 tools listed, 1 exported
-10:00:31  mcp   cloudflare  UP
+mcp            cloudflare  logged in
+mcp   UP       cloudflare  1 of 12 tools
 ```
 
 Log in and allow ksproxy in the browser. The browser then comes back to ksproxy on `127.0.0.1` and shows `ksproxy: the browser's part of the login is done; you can close this tab.` When the browser runs on another machine (you reached this one over ssh), copy the address it ended on, the one that starts with `http://127.0.0.1`, and paste it at the question `or paste here the address the browser ended on (hidden): `. The wait lasts at most 5 minutes, and Ctrl-C ends it. Once the target is `UP`, the login is remembered in the store (see [Logins](../SECRETS.md#logins)). The address holds no token, and it is never written to the audit log.
@@ -309,7 +312,7 @@ Log in and allow ksproxy in the browser. The browser then comes back to ksproxy 
 
 **When the login fails,** a remembered login whose renewal could not be done is skipped with `the login could not be renewed: REASON` and kept (see **Later starts**). Any other failure skips the target with `the browser login failed: REASON`, for example `the authorization server does not offer S256` or `no answer from the browser within 5 minutes`. ksproxy registers itself only by dynamic registration: a server that offers none gives `the authorization server offers no registration`, and a server that needs a client secret refuses the registration (`the registration was refused (HTTP N)`) or the code (`the token address refused the code (HTTP N)`). For such a server, keep `"login": "token"` with a token you make yourself.
 
-**Plain http.** TLS stays your choice: an address of the login may be plain `http`. For each such host that is not this machine, ksproxy then says once `the browser login: plain http: its tokens travel without TLS, and anyone on the way to HOST can read them; use https when the server has it`, and goes on. No request of the login follows a redirect.
+**Plain http.** TLS stays your choice: an address of the login may be plain `http`. When such an address is on a host that is not this machine, ksproxy says once `the browser login: plain http at its ADDRESSES: its tokens travel without TLS, and anyone on the way to the login server can read them; use https when the server has it`, and goes on. ADDRESSES names the addresses that use plain http, such as `issuer and token address`; the host is not named, as `ksproxy start` shows no connection. No request of the login follows a redirect.
 
 ## Remote Atlassian server
 

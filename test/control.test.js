@@ -418,3 +418,45 @@ test('after close() and a handle that settles later, no timer of the server is l
 test('after the client left and a handle that settles later, no timer of the server is left: the process ends by itself', { timeout: 30000 }, async () => {
   assert.deepEqual(await runChild('leave', 10000), { code: 0, out: 'false\n' });
 });
+
+// Waits for a condition, checked every few milliseconds, with a deadline.
+async function waitUntil(predicate, what, ms = 10000) {
+  const deadline = Date.now() + ms;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+  }
+}
+
+test('askControl with a signal: an abort drops the connection at once, which the server sees, and ends with aborted', TIMEOUT, async () => {
+  const socket = socketIn();
+  const seen = { asked: 0, closed: false };
+  const server = net.createServer((conn) => {
+    conn.setEncoding('utf8');
+    conn.on('error', () => {});
+    conn.on('data', () => {
+      seen.asked += 1;
+      // As a start whose store waits for its passphrase in its own terminal, without limit.
+      conn.write('{"wait":"passphrase"}\n');
+    });
+    conn.on('close', () => { seen.closed = true; });
+  });
+  await new Promise((resolve) => { server.listen(socket, resolve); });
+  try {
+    const stop = new AbortController();
+    const messages = [];
+    const asked = askControl(socket, 'web1', (m) => {
+      messages.push(m);
+      stop.abort();
+    }, { signal: stop.signal });
+    assert.deepEqual(await asked, { gone: 'aborted' });
+    assert.deepEqual(messages, [{ wait: 'passphrase' }]);
+    await waitUntil(() => seen.closed, 'the server to see the close');
+    // A signal aborted before: nothing connects.
+    assert.deepEqual(await askControl(socket, 'web1', () => {}, { signal: AbortSignal.abort() }), { gone: 'aborted' });
+    assert.equal(seen.asked, 1);
+  } finally {
+    server.close();
+  }
+});

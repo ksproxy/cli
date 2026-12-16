@@ -17,6 +17,7 @@ import { callTool, noSessionText } from '../src/tools.js';
 import {
   alive, cleanupAll, fakeProcess, freePorts, killRecordedProxies, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 
 KINDS.push(vault);
 
@@ -143,7 +144,7 @@ function tree(dir, skip = []) {
   return out;
 }
 
-const mcpLine = (args) => `Claude Code: claude mcp add ksproxy -- ${[process.execPath, ...NODE_FLAGS, BIN, ...args].join(' ')}\n`;
+const mcpLine = (args) => `Connect your agent (once): ksproxy mcp-template claude${args.length > 1 ? ` ${args.slice(1).join(' ')}` : ''}\n`;
 
 // One world for tests 1 to 5: shop, ops and the default share one root state folder and one config folder.
 let main;
@@ -441,7 +442,7 @@ test('8. a project whose cluster names the port of another project\'s running pr
 
   // The port is refused before the cluster opens, with a message that names the port and the other project.
   const message = `port ${port} is also used by project shop; give each project its own port`;
-  assert.match(ops.proc.stderr.text, new RegExp(`kube {2}lab +SKIPPED +${message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`));
+  assert.match(ops.proc.stderr.text, rowRe('kube', 'SKIPPED', 'lab', message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   const skipped = auditOf(w, 'ops').filter((e) => e.event === 'target_skipped');
   assert.deepEqual(skipped.map((e) => [e.kind, e.target, e.message]), [['kube', 'lab', message]]);
   assert.deepEqual(stateList(sessionOf(w, 'ops').targets), ['ssh:web1:up']);

@@ -18,6 +18,10 @@ import { respServer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 const PASSWORD = 'pw-R3D1S-k1nd-77e2-unmistakable';
 const USER = 'agent-R3D1S-user-unmistakable';
@@ -195,6 +199,8 @@ test('a redis entry is validated into a target, and every mistake is an inventor
   fails({ passwordEnv: 'KSPROXY_X' }, 'redis "c": passwordEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
   fails({ userEnv: 'HOME', passwordEnv: 'P' }, 'redis "c": userEnv: HOME is a variable the session needs; name a variable that must hold only the user name');
   fails({ userEnv: 'U' }, 'redis "c": userEnv: needs passwordEnv as well');
+  // redis takes any name in userEnv, as before: the guard against a swapped variable is only on postgres and mysql.
+  assert.equal(one({ userEnv: 'REDIS_PASSWORD_USER', passwordEnv: 'P' }).userEnv, 'REDIS_PASSWORD_USER');
   fails({ allow: 5 }, 'redis "c": allow: must be "any" or an array of rule strings');
   fails({ allow: ['GET ... x'] }, 'redis "c": allow[0]: "..." is only allowed as the last token: GET ... x');
   fails({ allow: ['GET regex(x)'] }, 'redis "c": allow[0]: regex(...) must be the whole rule');
@@ -271,7 +277,7 @@ test('every fixed refusal, in upper, lower and mixed case, is refused before any
   const check = (command, short, reason, extra = {}) => {
     for (const shape of CASES) {
       for (const allow of rules) {
-        const decision = redisKind.decide({ allow, ...reviewed }, shape(command));
+        const decision = steadyDecide(redisKind, { allow, ...reviewed }, shape(command));
         assert.equal(decision.allowed, false, `${shape(command)} with ${JSON.stringify(allow)}`);
         assert.equal(decision.short, short, shape(command));
         assert.equal(decision.reason, reason, shape(command));
@@ -308,14 +314,14 @@ test('every fixed refusal, in upper, lower and mixed case, is refused before any
   for (const command of STILL_ALLOWED) {
     for (const shape of CASES) {
       assert.equal(fixedRefusal(normalizeWords(readCommand(shape(command)))), null, shape(command));
-      assert.equal(redisKind.decide({ allow: ['* ...'] }, shape(command)).allowed, true, shape(command));
+      assert.equal(steadyDecide(redisKind, { allow: ['* ...'] }, shape(command)).allowed, true, shape(command));
     }
   }
 });
 
 test('decide: the rules of every form, the words given to the reviewer, and the strict reader first', () => {
   const allow = ['GET *', 'TTL *', 'KEYS user:*', 'KEYS \\*', 'INFO ...', 'config get *', 'regex(HGET user:[0-9]+ [a-z]+)', 'ZRANGE lb ...'];
-  const call = (command) => redisKind.decide({ allow }, command);
+  const call = (command) => steadyDecide(redisKind, { allow }, command);
   assert.deepEqual(call('get user:1'), { allowed: true, rule: 'GET *', argv: ['GET', 'user:1'] });
   assert.equal(call('KEYS user:*').rule, 'KEYS user:*');
   assert.equal(call('keys *').rule, 'KEYS \\*');
@@ -340,16 +346,14 @@ test('decide: the rules of every form, the words given to the reviewer, and the 
     reason: `character """ is not allowed: ${PLAIN}`,
     short: 'character """ not allowed',
   });
-  assert.equal(redisKind.decide({ allow: [] }, 'GET x').short, 'allowlist is empty');
-  assert.equal(redisKind.decide({ allow: 'any' }, 'DEL x').rule, 'any');
+  assert.equal(steadyDecide(redisKind, { allow: [] }, 'GET x').short, 'allowlist is empty');
+  assert.equal(steadyDecide(redisKind, { allow: 'any' }, 'DEL x').rule, 'any');
 });
 
-test('the target in the menu, the opening line, the secrets, the session record and the notes', () => {
+test('the opening line, the secrets, the session record and the notes', () => {
   const target = (extra = {}) => ({
     kind: 'redis', name: 'c', host: 'cache.internal', port: 6379, tls: false, db: 0, userEnv: null, passwordEnv: null, description: 'sessions', allow: ['GET *'], ...extra,
   });
-  assert.equal(redisKind.hint(target()), 'cache.internal:6379 - sessions');
-  assert.equal(redisKind.hint(target({ description: '' })), 'cache.internal:6379');
   assert.equal(redisKind.openingMessage(target()), 'cache.internal:6379, no password');
   assert.equal(redisKind.openingMessage(target({ tls: true, db: 3, passwordEnv: 'P' })), 'cache.internal:6379 over TLS, database 3, password from P');
   assert.equal(redisKind.openingMessage(target({ userEnv: 'U', passwordEnv: 'P' })), 'cache.internal:6379, user from U and password from P');
@@ -471,11 +475,14 @@ test('a session with redis targets: rules on the wire, refusals before the serve
       { name: 'slow', host: '127.0.0.1', port: silent.port, allow: ['GET *'] },
     ],
   });
-  const run = launch(world, { redis: ['cache', 'wide', 'secure', 'echoer', 'slow'] });
+  const run = launch(world, { redis: ['cache', 'wide', 'secure', 'echoer', 'slow'] }, { limits: NO_LATE_OPENING });
   await ready(run);
-  assert.match(run.proc.stderr.text, new RegExp(`rds +cache +OPENING +127\\.0\\.0\\.1:${plain.port}, no password\\n`));
-  assert.match(run.proc.stderr.text, new RegExp(`rds +secure +OPENING +127\\.0\\.0\\.1:${secure.port}, database 2, user from ${USER_VAR} and password from ${PASSWORD_VAR}\\n`));
-  assert.match(run.proc.stderr.text, /rds +slow +UP\n/);
+  // The connection is in the audit log; these opens are fast, so the screen has no OPENING row.
+  assert.deepEqual(openingsOf(world.auditLog, 'cache'), [`127.0.0.1:${plain.port}, no password`]);
+  assert.deepEqual(openingsOf(world.auditLog, 'secure'), [`127.0.0.1:${secure.port}, database 2, user from ${USER_VAR} and password from ${PASSWORD_VAR}`]);
+  assert.doesNotMatch(run.proc.stderr.text, /OPENING/);
+  assert.match(run.proc.stderr.text, rowRe('rds', 'UP', 'cache', 'cache stand-in +3 rules'));
+  assert.match(run.proc.stderr.text, rowRe('rds', 'UP', 'slow', '1 rule'));
   const agentEnv = { ...world.env };
   delete agentEnv[PASSWORD_VAR];
   delete agentEnv[USER_VAR];
@@ -550,7 +557,7 @@ test('an unlisted command goes to the reviewer and runs when approved; a fixed r
   });
   const run = launch(world, { redis: ['rev'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /rds +rev +REVIEW +reviewer r1, accepts sure/);
+  assert.match(run.proc.stderr.text, rowRe('rds', 'REVIEW', 'rev', 'reviewer r1, accepts sure'));
   const before = plain.commands.length;
   const reviewed = await callTool('redis_command', { target: 'rev', command: 'dbsize' }, world.env);
   assert.deepEqual(reviewed, { text: 'exit code: 0\n--- stdout ---\n(integer) 3', isError: false });

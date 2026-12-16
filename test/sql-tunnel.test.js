@@ -14,6 +14,7 @@ import { testCertificate } from './fixtures/self-signed.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 import { noChildLeft } from './tunnel-helpers.js';
 import { TLS_TEXT } from './sql-fixed.js';
@@ -104,14 +105,14 @@ test('psqlInvocation: without a tunnel it is what it was; with one only the port
   const fixed = (port) => [
     '--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', '--set', 'FETCH_COUNT=1000', '--pset', 'footer=off', '--single-transaction',
     '--host', 'db.internal', '--port', String(port), '--dbname', 'shop', '--username', 'agent_ro', '--no-password',
-    '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = 7000',
+    '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = 6000',
     '--command', 'SET LOCAL standard_conforming_strings = on', '--command',
   ];
   const env = {
     PGPASSWORD: 'pw-made-up',
     PGCONNECT_TIMEOUT: '10',
     PGAPPNAME: 'ksproxy',
-    PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=7000 -c standard_conforming_strings=on',
+    PGOPTIONS: '-c default_transaction_read_only=on -c standard_conforming_strings=on',
     PGSSLMODE: 'prefer',
   };
   assert.deepEqual(plain, {
@@ -270,7 +271,7 @@ test('the trial through a tunnel names a TLS failure as open does: the fixed rea
   const pg = (extra) => postgres.doctor(trial(onePg(extra)), w.ctx());
   // The stand-in psql fails by the real host name, which --host keeps through a tunnel.
   const bad = 'bad-cert.example.com';
-  assert.deepEqual(await pg({ host: bad, tls: 'verify' }), { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY(bad) });
+  assert.deepEqual(await pg({ host: bad, tls: 'verify' }), { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY });
   for (const tls of ['require', 'verify']) {
     assert.deepEqual(await pg({ host: 'no-tls.example.com', tls }), { ok: false, detail: TLS_TEXT.NO_TLS, wayOut: TLS_TEXT.NONE_WAY(tls) });
   }
@@ -283,8 +284,8 @@ test('the trial through a tunnel names a TLS failure as open does: the fixed rea
   const through = (program, extra) => postgres.doctor(trial(onePg(extra)), w.ctx({ KSPROXY_PSQL: program }));
   assert.deepEqual(await through(noTls, { tls: 'require' }), { ok: false, detail: TLS_TEXT.NO_TLS, wayOut: TLS_TEXT.NONE_WAY('require') });
   const verified = await through(certFailed, { tls: 'verify' });
-  assert.deepEqual(verified, { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY('db.internal') });
-  // The way out names the fields and the host name of the target, never the loopback address or port of the tunnel.
+  assert.deepEqual(verified, { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY });
+  // The way out names the fields of the target, never the loopback address or port of the tunnel.
   assert.ok(!verified.wayOut.includes('127.0.0.1') && !verified.wayOut.includes('40123'), verified.wayOut);
   // mysql with require against a server without TLS: the same reason and its way out.
   const version = "if [ \"$1\" = --version ]; then echo 'mysql  Ver 8.4.3 for Linux on x86_64 (MySQL Community Server - GPL)'; exit 0; fi";
@@ -416,14 +417,20 @@ test('a real start: postgres and mysql targets behind a tunnel open (trial, then
   await ready(run);
   try {
     const err = run.proc.stderr.text;
-    for (const name of ['shop', 'sec', 'ver']) assert.match(err, new RegExp(`pg +${name} +UP|pg +${name} +OPENING`));
-    assert.match(err, /pg +shop +OPENING +agent_ro@db\.internal:5433\/shop, read-only, TLS prefer, through bastion1, then 1 jump\n/);
-    assert.match(err, /my +crm +OPENING +agent_ro@db\.internal:3306\/crm, read-only, TLS prefer, through bastion1\n/);
+    // A target with a route shows its OPENING row at once, with no description here and never the connection; the
+    // connection and the route are in the audit log.
+    for (const name of ['shop', 'sec', 'ver']) {
+      assert.match(err, rowRe('pg', 'OPENING', name));
+      assert.match(err, rowRe('pg', 'UP', name, '1 rule'));
+    }
+    assert.deepEqual(openingsOf(w.auditLog, 'shop'), ['agent_ro@db.internal:5433/shop, read-only, TLS prefer, through bastion1, then 1 jump']);
+    assert.deepEqual(openingsOf(w.auditLog, 'crm'), ['agent_ro@db.internal:3306/crm, read-only, TLS prefer, through bastion1']);
+    assert.doesNotMatch(err, /bastion1|db\.internal/);
     assert.equal(/SKIPPED/.test(err), false, err);
-    // The trial runs one select 1 for each target (postgres prefer needs nothing else); require and verify check TLS
-    // again when they open, and mysql reads its version for each of the two runs, also on prefer, which gives the
-    // MariaDB client its TLS options. shop 1, sec 2, ver 2, crm 1 + 2 versions, crm2 2 + 2 versions.
-    assert.equal(w.starts(), 1 + 2 + 2 + 3 + 4);
+    // The trial runs one select 1 for each target, and open asks each server its version once, which is the TLS check
+    // of require and verify; mysql reads the version of its client for each of the two runs, also on prefer, which
+    // gives the MariaDB client its TLS options. shop 2, sec 2, ver 2, crm 2 + 2 versions, crm2 2 + 2 versions.
+    assert.equal(w.starts(), 2 + 2 + 2 + 4 + 4);
     // One WARN for each target that does not check a certificate: all but ver.
     const warned = auditOf(w).filter((e) => e.event === 'target_warn' && e.message === NO_CERTIFICATE_WHY).map((e) => e.target);
     assert.deepEqual(warned, ['shop', 'sec', 'crm', 'crm2']);
@@ -499,8 +506,8 @@ test('a real doctor: a TLS failure through a tunnel is named as without one, onc
   assert.equal(code, 1, proc.stdout.text);
   const lines = proc.stdout.text.split('\n');
   for (const [label, name, reason, wayOut] of [
-    ['pg', 'tbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY(bad)],
-    ['pg', 'pbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY(bad)],
+    ['pg', 'tbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY],
+    ['pg', 'pbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY],
     ['my', 'maria', TLS_TEXT.MARIADB_REQUIRE, TLS_TEXT.MARIADB_TUNNEL_WAY],
   ]) {
     const at = (re) => lines.map((line, i) => (re.test(line) ? i : -1)).filter((i) => i !== -1);
@@ -535,8 +542,9 @@ test('the extra CAs through a tunnel: the trial, the TLS check of open and a cal
     // The stand-in psql fails as a libpq older than 16 only with PGSSLROOTCERT=system: the trial through the tunnel
     // and the TLS check of open both ran, and both got the bundle.
     const err = run.proc.stderr.text;
-    assert.match(err, /pg +oldver +OPENING +agent_ro@old-libpq\.example\.com:5433\/shop, read-only, TLS verify with the extra CAs, through bastion1, then 1 jump\n/);
-    assert.match(err, /pg +oldver +UP\n/);
+    assert.deepEqual(openingsOf(w.auditLog, 'oldver'), ['agent_ro@old-libpq.example.com:5433/shop, read-only, TLS verify with the extra CAs, through bastion1, then 1 jump']);
+    assert.match(err, rowRe('pg', 'OPENING', 'oldver'));
+    assert.match(err, rowRe('pg', 'UP', 'oldver', '1 rule'));
     assert.equal(w.starts(), 2);
     const pg = reportOf(await callTool('postgres_query', { target: 'oldver', query: 'select 1' }, w.agentEnv));
     // The bundle in the session folder, which an answer shows as <ksproxy>/session.

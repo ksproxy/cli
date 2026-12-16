@@ -7,6 +7,7 @@ import { regexRuleCase, regexRuleWord } from '../src/kinds/redis/words.js';
 import { reviewRoute } from '../src/tools.js';
 import { agentMdText } from '../src/agent-md.js';
 import { respServer } from './fixtures/resp-server.js';
+import { steady } from './steady.js';
 
 const ALLOW = ['GET *', 'MGET ...', 'HGETALL *', 'DEL *', 'CONFIG GET maxmemory', 'INFO ...'];
 
@@ -19,7 +20,8 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
 const target = (extra = {}) => ({
   kind: 'redis', name: 'cache', host: 'cache.example.com', port: 6379, tls: false, db: 0, userEnv: null, passwordEnv: null, description: '', allow: ALLOW, ...extra,
 });
-const decide = (command, extra = {}) => redisKind.decide(target(extra), command);
+const decideRaw = (command, extra = {}) => redisKind.decide(target(extra), command);
+const decide = (command, extra = {}) => steady(() => decideRaw(command, extra));
 const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, { allowed: false, blocked: true, reason, short: 'blocked' });
@@ -181,7 +183,7 @@ test('a regex block rule sees the command in capitals: small letters in its plai
 });
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
-  const slow = decide(`GET ${SLOW_KEY}`, { allow: ['GET ...'], block: [SLOW] });
+  const slow = decideRaw(`GET ${SLOW_KEY}`, { allow: ['GET ...'], block: [SLOW] });
   isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
   assert.equal(decide('GET k', { allow: ['GET ...'], block: [SLOW] }).allowed, true);
   // Up to 4096 bytes and 64 words are read, so a command can be longer than 1000 characters: every regex block rule then matches.
@@ -199,9 +201,9 @@ test('only narrower (a): no block, a missing block and [] decide the same, and e
   ];
   for (const extra of [{}, { allow: 'any' }, { allow: [] }, { allow: ['...'] }, { allow: ['FLUSHDB', 'EVAL ...'] }, { review: true }, { review: true, allow: ['...'] }]) {
     for (const command of commands) {
-      const base = redisKind.decide(target(extra), command);
-      assert.deepEqual(redisKind.decide(target({ ...extra, block: [] }), command), base, JSON.stringify([extra, command]));
-      assert.deepEqual(redisKind.decide({ ...target(extra), block: undefined }, command), base);
+      const base = steady(() => redisKind.decide(target(extra), command));
+      assert.deepEqual(steady(() => redisKind.decide(target({ ...extra, block: [] }), command)), base, JSON.stringify([extra, command]));
+      assert.deepEqual(steady(() => redisKind.decide({ ...target(extra), block: undefined }, command)), base);
     }
   }
 });
@@ -220,8 +222,8 @@ test('only narrower (b): with block, a command is refused with the block text, o
   for (const extra of [{}, { allow: 'any' }, { allow: ['...'] }, { allow: ['...'], review: true }, { allow: ['FLUSHDB', 'EVAL ...', 'SYNC'] }]) {
     for (const block of lists) {
       for (const command of commands) {
-        const base = redisKind.decide(target(extra), command);
-        const got = redisKind.decide(target({ ...extra, block }), command);
+        const base = steady(() => redisKind.decide(target(extra), command));
+        const got = steady(() => redisKind.decide(target({ ...extra, block }), command));
         if (got.blocked === true) {
           blockedCount += 1;
           assert.equal(got.allowed, false);
@@ -271,7 +273,7 @@ test('perform checks the block list again with the words it reads, so a stale ap
   assert.equal(server.commands.length, sent + 2);
   // decide and perform read the same words, so they cannot disagree: whatever decide lets through, perform's check lets through.
   for (const command of ['get secret', 'GET other', 'del k', 'Config Get dir', 'INFO']) {
-    const decision = redisKind.decide({ ...on, allow: 'any' }, command);
+    const decision = steady(() => redisKind.decide({ ...on, allow: 'any' }, command));
     if (decision.blocked === true) {
       await assert.rejects(redisKind.perform({ ...on, allow: 'any' }, { allowed: true, rule: 'any' }, ctx(command)), { short: 'blocked' }, command);
     } else {
@@ -283,7 +285,7 @@ test('perform checks the block list again with the words it reads, so a stale ap
 
 test('forms a block rule does not see: a command inside a script or MULTI, a key written another way, other commands that reach it', () => {
   const rw = { allow: ['...', 'EVAL ...', 'EVALSHA ...', 'FCALL ...', 'MULTI', 'EXEC', 'SORT ...', 'COPY ...', 'GETRANGE ...'] };
-  const under = (block, command) => redisKind.decide(target({ ...rw, block }), command);
+  const under = (block, command) => steady(() => redisKind.decide(target({ ...rw, block }), command));
   // A script: the words are EVAL and its arguments, so a rule on DEL or on the key does not see what the script runs.
   const script = 'EVAL redis.call(DEL,KEYS[1]) 1 secret';
   assert.equal(under(['DEL ...', 'DEL secret', 'regex(.*DEL .*)', 'regex(DEL.*)'], script).allowed, true);

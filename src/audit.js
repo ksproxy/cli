@@ -17,6 +17,7 @@ export function clipEntry(entry) {
   if (typeof out.reason === 'string') out.reason = clip(out.reason, 500);
   if (typeof out.short === 'string') out.short = clip(out.short, 120);
   if (typeof out.message === 'string') out.message = clip(out.message, 120);
+  if (typeof out.description === 'string') out.description = clip(out.description, 200);
   return out;
 }
 
@@ -233,11 +234,26 @@ function callStatus(entry) {
   return clip(`exit ${sanitizeForTerminal(entry.exitCode ?? '?')}`, 12);
 }
 
+// The kind column of the lines of a port of the owner (src/owner-ports.js), which is no kind.
+export const PORT_KIND = 'fwd';
+// The entries of ksproxy portforward (src/portforward-cli.js): a port that it opened, and closed again, by the name of
+// the port forward (port) and the pid of the run. They have no kind and no target, so that nothing that tallies the
+// targets of a project counts them.
+export const PORT_OPEN_EVENT = 'portforward_open';
+export const PORT_CLOSE_EVENT = 'portforward_close';
+const PORT_STATUS = { [PORT_OPEN_EVENT]: 'OPEN', [PORT_CLOSE_EVENT]: 'CLOSED' };
+
 function lifecycleKind(entry) {
-  return KINDS.find((kind) => namesKind(entry, kind))?.label ?? '--';
+  return KINDS.find((kind) => namesKind(entry, kind))?.label ?? (entry.kind === PORT_KIND ? PORT_KIND : '--');
 }
 
 const MAX_FROM = 64;
+
+// The text of an UP entry that has its count, in a log line: the description of the target and the count, such as
+// "Jira, 10 of 63 tools", or the count alone for a target without a description. Not cleaned yet.
+export function upText({ description, count }) {
+  return typeof description === 'string' && description !== '' ? `${description}, ${count}` : count;
+}
 
 // The columns of an audit entry other than the time and the name: kind, target, status, duration and command, and
 // whether the line belongs to a target. null for an event that has no line.
@@ -263,6 +279,12 @@ function entryColumns(entry, verbose) {
     status = 'LIST';
     detail = 'list_targets';
     ofTarget = false;
+  } else if (Object.hasOwn(PORT_STATUS, event)) {
+    // A port for yourself, by its name as a target: PROJECT/NAME with several projects.
+    kind = PORT_KIND;
+    target = entry.port ?? '';
+    status = PORT_STATUS[event];
+    detail = `ksproxy portforward, pid ${sanitizeForTerminal(entry.pid ?? '?')}`;
   } else if (Object.hasOwn(LIFECYCLE_STATUS, event)) {
     status = LIFECYCLE_STATUS[event];
     if (event.startsWith('session_')) {
@@ -273,7 +295,7 @@ function entryColumns(entry, verbose) {
       kind = lifecycleKind(entry);
       target = entry.target ?? '';
     }
-    detail = sanitizeForTerminal(entry.message ?? '');
+    detail = sanitizeForTerminal(event === 'target_up' && typeof entry.count === 'string' ? upText(entry) : entry.message ?? '');
   } else {
     return null;
   }
@@ -299,7 +321,7 @@ function saidColumns({ kind, target, text }) {
 // sanitizeForTerminal writes a control sign. The agent chooses the target of a refused call: a wide sign (Chinese, an
 // emoji, U+3000) takes two places on the terminal, and spaces inside the name can pass for the columns that follow, such
 // as a status.
-function plainAscii(text) {
+export function plainAscii(text) {
   return text.replace(/[^!-~]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 

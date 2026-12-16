@@ -7,8 +7,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -16,6 +16,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -27,6 +29,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -36,6 +40,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 --- stderr
 
@@ -50,8 +55,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -59,6 +64,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -70,6 +77,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -79,6 +88,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --bogus
@@ -92,8 +102,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -101,6 +111,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -112,6 +124,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -121,6 +135,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --ssh without a list
@@ -134,8 +149,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -143,6 +158,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -154,6 +171,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -163,6 +182,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --kube without a list
@@ -176,8 +196,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -185,6 +205,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -196,6 +218,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -205,6 +229,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### start --local without a list
@@ -218,8 +243,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -227,6 +252,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -238,6 +265,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -247,6 +276,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### log -n 0
@@ -260,8 +290,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -269,6 +299,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -280,6 +312,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -289,6 +323,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### reconnect without a target
@@ -302,8 +337,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -311,6 +346,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -322,6 +359,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -331,6 +370,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### reconnect with two words
@@ -344,8 +384,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -353,6 +393,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -364,6 +406,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -373,6 +417,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### check ssh web1 uptime
@@ -421,7 +466,7 @@ DENIED: not on the allowlist for this target. Allowed: uptime
 code: 0
 --- stdout
 ALLOWED by rule: uptime
-sent to jmp.example.com: ssh -T -e none -o BatchMode=yes -i .ssh/key -o ConnectTimeout=10 user@bastion -- uptime
+sent to jmp: ssh -T -e none -o BatchMode=yes -i .ssh/key -o ConnectTimeout=10 user@bastion -- uptime
 --- stderr
 
 ### check ssh jmp uptime =x
@@ -573,8 +618,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -582,6 +627,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -593,6 +640,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -602,6 +651,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### check with an unknown kind
@@ -615,8 +665,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -624,6 +674,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -635,6 +687,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -644,6 +698,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### check without a command
@@ -657,8 +712,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -666,6 +721,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -677,6 +734,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -686,6 +745,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### status without a session
@@ -797,8 +857,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -806,6 +866,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -817,6 +879,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -826,6 +890,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### list ssh kube
@@ -839,8 +904,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -848,6 +913,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -859,6 +926,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -868,6 +937,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### list --all
@@ -881,8 +951,8 @@ Commands:
   init [--project NAME]                     write a sample inventory (never overwrites)
   start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose]
         [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y]
-        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--project NAME]
-        [--extra-ca-file FILE]...
+        [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
+        [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
                                             pick targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
@@ -890,6 +960,8 @@ Commands:
                                             serve its projects over HTTP on the local network
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
   doctor ... [NAME...]                      check each target start ... would open, then close it
+  portforward [--project a,b | --all-projects] [--all | NAME...]
+                                            open your own ports, without targets; stay in the foreground
   status [--project NAME]                   show every live session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
   reconnect [--project NAME] TARGET         connect one target of the running start again
@@ -901,6 +973,8 @@ Commands:
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | --all-projects]
+                                            print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -910,6 +984,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 
 ### list --project nope

@@ -27,7 +27,8 @@ export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 // The most bytes an extra CA file may hold.
 export const MAX_CA_FILE_BYTES = MAX_FILE_BYTES;
 
-// Why readLimitedFile does not read a file, as a refusal says it after the file's name.
+// Why a file of ksproxy's own is not read, as a refusal says it after the file's name: thrown by readLimitedFile, and for
+// an inventory file of another project with a key twice (src/projects.js).
 export class FileProblem extends Error {}
 
 // The paths that a process substitution, <(...), gives on Linux and macOS: /dev/fd/N, and /proc/self/fd/N on Linux.
@@ -113,25 +114,50 @@ export function readExtraCas(entries, { read = readCaText } = {}) {
   return certificates;
 }
 
-// The setDefaultCACertificates functions this module has called: each at most once. The guard is the function, not the
-// object that holds it, so the default import of node:tls, a namespace import and any copy of either are one list, set
-// once per process, while a test's own function is a list of its own.
-const done = new WeakSet();
+// The setDefaultCACertificates functions this module has called, each with the default CAs of before its first call.
+// The guard is the function, not the object that holds it, so the default import of node:tls, a namespace import and
+// any copy of either are one list of the process, while a test's own function is a list of its own.
+const done = new WeakMap();
+
+// A PEM text that ends with a newline: two texts are the same CA when they are equal so.
+const withNewline = (pem) => (pem.endsWith('\n') ? pem : `${pem}\n`);
 
 // Adds the certificates to the default CAs of tlsModule, the real one unless a test gives its own, after the CAs that
 // are already there: Node's own, those of NODE_EXTRA_CA_CERTS, and the system's with --use-system-ca. With no
 // certificate nothing is called and it gives null; else it gives the default CAs of before, for the bundle of psql and
-// mysql. A Node without setDefaultCACertificates, and a second call, throw a TrustError. An error of getCACertificates
-// or of setDefaultCACertificates is not caught: it passes through as it is, and the list is then not marked as set.
-export function trustExtraCas(certificates, tlsModule = tls) {
+// mysql. A Node without setDefaultCACertificates throws a TrustError, and so does a second call, unless it has more:
+// the interactive screen runs the starts of several projects in one process, and each adds the CAs of its own (addMore).
+// An error of getCACertificates or of setDefaultCACertificates is not caught: it passes through as it is, and the list
+// is then not marked as set.
+export function trustExtraCas(certificates, tlsModule = tls, { more = false } = {}) {
   if (certificates.length === 0) return null;
   const set = tlsModule.setDefaultCACertificates;
   if (typeof set !== 'function') throw new TrustError('extra CA files need Node 24.5 or later');
-  if (done.has(set)) throw new TrustError('extra CAs were already set');
+  if (done.has(set)) {
+    if (!more) throw new TrustError('extra CAs were already set');
+    return addMore(certificates, tlsModule, done.get(set));
+  }
   const before = tlsModule.getCACertificates('default');
   tlsModule.setDefaultCACertificates([...before, ...certificates.map((certificate) => certificate.pem)]);
-  done.add(set);
+  done.set(set, before);
   return before;
+}
+
+// A later call of trustExtraCas with more: the certificates that the default list does not hold yet, each once, are
+// added after the CAs that are there, the extra CAs of the earlier calls among them; with none, nothing is set. Gives
+// first, the default CAs of before the first call, not the list as it is now: the bundle of psql and mysql of a project
+// is then the one that a start of that project alone writes, its own extra CAs included, also one that was there.
+function addMore(certificates, tlsModule, first) {
+  const current = tlsModule.getCACertificates('default');
+  const there = new Set(current.map(withNewline));
+  const added = [];
+  for (const { pem } of certificates) {
+    if (there.has(withNewline(pem))) continue;
+    there.add(withNewline(pem));
+    added.push(pem);
+  }
+  if (added.length > 0) tlsModule.setDefaultCACertificates([...current, ...added]);
+  return first;
 }
 
 // Whether a certificate has expired at now: its end date, notAfter, is before now. The one test of it, for the
@@ -154,13 +180,16 @@ export function trustLines(certificates, now) {
 
 // The CAs of the operating system's store, such as the macOS keychain or /etc/ssl/certs, as tlsModule gives them. A
 // failure to read them throws a TrustError with its reason, since a bundle without them could trust less than psql
-// and mysql trust without the extra CAs.
+// and mysql trust without the extra CAs. applyExtraCas reads them after it added the extra CAs, so the error is marked
+// added: those CAs are in the default list all the same.
 function systemCas(tlsModule) {
   try {
     return tlsModule.getCACertificates('system');
   } catch (err) {
     const text = `the system's CAs could not be read for the bundle of psql and mysql: ${err.message}`;
-    throw new TrustError(text, { cause: err });
+    const error = new TrustError(text, { cause: err });
+    error.added = true;
+    throw error;
   }
 }
 
@@ -173,14 +202,15 @@ function systemCas(tlsModule) {
 // is only in the CA file of the client's own TLS library, such as that of a Homebrew OpenSSL on macOS, is not in it.
 // Every refusal is a TrustError: a bad file before anything is said, a Node too old or a second call after the lines,
 // and a system store that cannot be read after the default list was set. Any other error of tlsModule, from the read
-// of the default list or from the set, is thrown as it is.
+// of the default list or from the set, is thrown as it is. With more, a later call adds its certificates to those that
+// are there (trustExtraCas), and before is that of the first call; a bad file of it leaves the list as it was.
 export function applyExtraCas(entries, {
-  read, tlsModule = tls, say, now,
+  read, tlsModule = tls, say, now, more = false,
 }) {
   if (entries.length === 0) return null;
   const certificates = readExtraCas(entries, { read });
   for (const line of trustLines(certificates, now)) say(line);
-  const before = trustExtraCas(certificates, tlsModule);
+  const before = trustExtraCas(certificates, tlsModule, { more });
   return { before, system: systemCas(tlsModule), certificates };
 }
 
@@ -189,8 +219,7 @@ export function applyExtraCas(entries, {
 // once each ends with a newline, is left out, so it stays at its first place: under --use-system-ca the system's CAs
 // are in before as well, and the system may hold an extra CA too.
 export function bundleText({ before, system, certificates }) {
-  const texts = [...before, ...system, ...certificates.map((certificate) => certificate.pem)]
-    .map((pem) => (pem.endsWith('\n') ? pem : `${pem}\n`));
+  const texts = [...before, ...system, ...certificates.map((certificate) => certificate.pem)].map(withNewline);
   return [...new Set(texts)].join('');
 }
 

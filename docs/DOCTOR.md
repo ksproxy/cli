@@ -4,20 +4,22 @@ The README has the short version. This page lists every check, message and limit
 
 `ksproxy doctor` tells you, target by target, whether your inventory still works: the credential is there, the target can be reached and opened, and one harmless read succeeds. It changes nothing on any target.
 
-When `ksproxy start` fails, run the same line again with `doctor` in place of `start`, and without `--log-format`. `start` stops at the first problem; doctor goes on and shows all of them in one run.
+When `ksproxy start` fails, run the same line again with `doctor` in place of `start`, and without `--log-format` or `--portforward`. `start` stops at the first problem; doctor goes on and shows all of them in one run.
 
 **Contents**
 
 - [Arguments](#arguments)
 - [The pre-checks of `start`](#the-pre-checks-of-start)
 - [Each target](#each-target)
+- [A target through a cluster](#a-target-through-a-cluster)
+- [Port forwards with a new server or cluster](#port-forwards-with-a-new-server-or-cluster)
 - [Output](#output)
 - [A project with a running session](#a-project-with-a-running-session)
 - [What it writes, and what it contacts](#what-it-writes-and-what-it-contacts)
 
 ## Arguments
 
-- **Those of `ksproxy start`, but not `--log-format`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file).
+- **Those of `ksproxy start`, but not `--log-format` or `--portforward`:** `--project` (one name or a list), `--all`, the kind flags, `-v`, `--listen`, `--tls-cert`, `--tls-key` and `--extra-ca-file` (once for each file). Doctor checks no port for yourself, so `--portforward` is a usage error: `unknown option for doctor: --portforward`.
 - **`--new-token`** is accepted with `--listen` only, and then changes nothing. Without `--listen` it is a usage error (exit 2).
 - **Target names** may also be given as plain words (`ksproxy doctor web1 shop-db`). A name is used once in one inventory file, so a name always means one target; the same name in two projects is told apart by `--project`.
 - **With no selection,** doctor checks every target of the selected projects and never shows the picker.
@@ -60,16 +62,46 @@ The check is fixed by ksproxy. It is never taken from your `allow` rules, and it
 | `elasticsearch` | `GET /_cluster/health` |
 | `rabbitmq` | `GET /api/whoami` |
 | `redis` | `PING` |
-| `postgres`, `mysql` | `select 1`. With `tls` `verify` or `require`, opening the target already ran one `select 1` to check TLS, and a TLS failure is `FAIL` with its reason. |
+| `postgres`, `mysql` | `select 1`. Opening the target already asked the server `select version()`, which with `tls` `verify` or `require` is the TLS check, and a TLS failure is `FAIL` with its reason. On CrateDB or QuestDB with a psql older than 17, the detail adds `use psql 17 or later: ...`; when TiDB refuses the read-only setting with `noop implementation`, it names `tidb_enable_noop_functions` and says that TiDB then writes all the same. When PgBouncer refuses the startup options of psql (`unsupported startup parameter`), the question and `select 1` are asked once more without them, as the calls of that target then go. |
 | `mongodb` | The `ping` command. |
 | `kafka` | List the topics. |
 | `mcp` | The server starts and its tools are listed. A local server is never called; see [kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor). A target with `"login": "oauth"` uses the remembered login and renews it when it is about to end, writing the new one to the store; doctor never opens a browser and asks no question of the login (the passphrase of the store may still be asked), so without a login it gives `FAIL` with `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs`. When the server refuses the short token (`401`), or the connect to the MCP server runs out of its time limit (30 seconds), and the renewal of the login cannot be done now (the authorization server cannot be reached, or answers with an error that is not a refusal), it gives `FAIL` with `the login could not be renewed: REASON`, keeps the login as it is, and opens no browser; run it again later. When it keeps failing at every start, as with a server that answers a dead login in a way ksproxy does not know as a refusal, run `ksproxy secrets forget PROJECT/TARGET` and start once in a terminal to log in again. REASON is one of `a server of the login could not be reached`, `a server of the login answered with a redirect, which is not followed`, `the token address answered HTTP N` (such as `503`), `a server of the login gave an answer that cannot be used`, `the lock of the login cannot be taken` (another ksproxy held the lock of the renewal for more than 30 seconds, or took it over, or the lock file cannot be made), an error of the store, or `the renewal failed` (see [kinds/mcp.md](kinds/mcp.md#the-oauth-login-in-a-browser)). |
 
 - **A kind with no check of its own** is `OK` once it has opened.
 - **A secret that cannot be read** is `FAIL` with the text of `start`: `NAME is not set` when no source gives it, a text of the command such as `NAME: the command failed (exit code N)`, `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`, or a text of a store that cannot be unlocked, such as `the store is locked: no terminal to ask for the passphrase`. Doctor asks for the passphrase of the store only when it runs in a terminal and a target needs the store, and it never makes the store. The texts are listed in [docs/SECRETS.md](SECRETS.md#a-secret-from-a-command) and [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked).
+- **An `elasticsearch` or `rabbitmq` service that answers 401 or 403** is `HTTP 401 from REQUEST: authentication failed`: the login failed or is missing (RabbitMQ also answers 401 to a user without the `management` tag); or `HTTP 403 from REQUEST: not allowed`, with or without a credential: the request is refused, not the login. It may be the role of the user, such as an OpenSearch user whose role may not read the cluster health, or a proxy or an access policy in front of the service, which may not have checked the login at all, such as an AWS access policy that names no user of the request. The text says no more, as ksproxy cannot tell which one refused.
 - **An `elasticsearch` or `rabbitmq` service that is not reached** is `could not connect`, followed by the reason when it is known: `the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`, `... has expired or is not valid yet`, `... is for another host name`, `the connection was refused`, `the host name was not found`, `the connection timed out` or `the connection was closed by the other side`. The reason is chosen by the code of the error, never by its message.
 - **Time limits.** Each target has its open time limit and then 30 seconds for the check, so a dead host does not hang the run.
 - **Ctrl-C** stops the run, closes what is open and exits 1.
+
+## A target through a cluster
+
+A target that uses a port forward of the list `kubernetes` is reached through the cluster (see [The portforwards section](TUNNELS.md#the-portforwards-section)). For it, doctor opens only two things: the ssh tunnel of the cluster, when it has one, and the second `kubectl proxy` for port-forwards. It does not open the proxy of the agent. It runs the one fixed check of the kind through them, then closes them.
+
+When a first part of the route fails, the line names the layer. For example:
+
+```text
+the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh/id_k8s
+```
+
+Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line gives the last 3 lines of its log in place of the file name: `the forwards of k8s-dev: the kubectl proxy of the forwards did not start: LINE | LINE | LINE`, or `... did not start, and said nothing`. In those lines every character that is not printable ASCII is `?`, and only plain words are shown. Any other word, such as a link, an address, a path, a number, or a name with a dot, a dash, a digit or a quote, is `<hidden>`. So is the word after a word such as `lookup`, `host`, `server:`, `for`, `not`, `user`, `context` or `Get`, and the word after a word that holds `token`, `password`, `secret`, `key` or `Bearer`, such as `apikey:`, also with an `=` or `:` between them.
+
+The reasons of a failed trial are the fixed texts of [Through a cluster](TUNNELS.md#through-a-cluster). A target with a port forward through ssh is checked as a target with that `tunnel` is.
+
+## Port forwards with a new server or cluster
+
+Without a kind flag or a name, doctor also tests each port forward that goes through a new server or a new cluster. A port forward through a target is tested with that target. The row has the kind `fwd` and the name of the port forward, and does not show its server, its `to`, its kubeconfig or its route:
+
+```text
+10:00:04  fwd   orders      OK                connected
+10:00:05  fwd   reports     OK                server v1.31.2
+2 of 2 targets OK; 2 of 2 port forwards OK
+```
+
+- **A new server** is `OK connected` when its shared connection opens. Doctor does not reach the service of `to` through it.
+- **A new cluster** opens its ssh tunnel, when it has one, and its second `kubectl proxy`, asks for the version of the cluster, and asks each namespace of its port forwards once, as `start` does. It is `OK server VERSION`, or `FAIL` with the reason, such as `the forwards of reports: its kubeconfig file is not found` or `the forwards of reports: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`.
+- **A text of the route** in a row of ksproxy, such as what ssh said, has each host, address and path as `<hidden>`. What ssh itself writes to the terminal is not changed: with a wrong host, a line such as `ssh: Could not resolve hostname web9: ...` can appear above the rows, and it names the host.
+- **The last line counts them apart:** `2 of 2 targets OK; 2 of 2 port forwards OK`.
 
 ## Output
 

@@ -11,6 +11,9 @@ import {
 import {
   cleanupAll, launch, ready, stopWith,
 } from './start-helpers.js';
+import { steady } from './steady.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 // The default virtual host of RabbitMQ, named "/", is the path segment %2F in the management API. Only the rabbitmq
 // kind accepts it; the fixed refusals still see through it, and http and elasticsearch refuse it as before.
@@ -55,14 +58,14 @@ const inputOf = (method, path, body) => (body === undefined ? { method, path } :
 test('the fixed refusals of rabbitmq see through a %2F segment, and are not set off by one', () => {
   for (const [method, path, body, short] of VHOST_REFUSALS) {
     for (const allow of [WIDE, 'any', ['regex(.*)'], [VHOST_RULE, '* /api/... +body']]) {
-      const decision = rabbitmq.decide({ allow }, inputOf(method, path, body));
+      const decision = steadyDecide(rabbitmq, { allow }, inputOf(method, path, body));
       assert.equal(decision.allowed, false, `${method} ${path}`);
       assert.equal(decision.short, short, `${method} ${path}`);
       assert.equal(decision.unmatched, undefined, 'a fixed refusal is never sent to the reviewer');
     }
   }
   const allowed = (method, path) => {
-    const decision = rabbitmq.decide({ allow: WIDE }, { method, path });
+    const decision = steadyDecide(rabbitmq, { allow: WIDE }, { method, path });
     assert.equal(decision.allowed, true, `${method} ${path}: ${decision.reason}`);
     return decision;
   };
@@ -78,7 +81,7 @@ test('the fixed refusals of rabbitmq see through a %2F segment, and are not set 
 });
 
 test('decide with the rule GET /api/queues/%2F/* allows the default virtual host and nothing else', () => {
-  const decideOf = (path) => rabbitmq.decide({ allow: [VHOST_RULE] }, { method: 'GET', path });
+  const decideOf = (path) => steadyDecide(rabbitmq, { allow: [VHOST_RULE] }, { method: 'GET', path });
   assert.deepEqual(decideOf('/api/queues/%2F/orders'), {
     allowed: true, rule: VHOST_RULE, argv: ['GET', '/api', '/queues', '/%2F', '/orders'],
   });
@@ -114,7 +117,7 @@ test('elasticsearch and http refuse a %2F segment in the reader, as before', () 
   for (const kind of [elasticsearch, httpKind]) {
     for (const allow of ['any', ['* /...', '* /... +body', 'regex(.*)']]) {
       for (const [method, path] of [['GET', '/%2F/_search'], ['DELETE', '/%2F'], ['GET', '/%2f/_search'], ['DELETE', '/%2f']]) {
-        assert.deepEqual(kind.decide({ allow }, { method, path }), {
+        assert.deepEqual(steadyDecide(kind, { allow }, { method, path }), {
           allowed: false, reason: 'path may not encode "/", "\\", ".", ";", "%" or a control character', short: 'encoded separator',
         });
       }

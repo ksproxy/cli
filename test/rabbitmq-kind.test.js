@@ -14,6 +14,8 @@ import {
 import {
   cleanupAll, launch, ready, stopWith,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 
 const USER = 'mq-user-S3CR3T-19de-unmistakable';
 const PASSWORD = 'mq-pw-S3CR3T-4b60-unmistakable';
@@ -23,7 +25,7 @@ const EXAMPLE = ['GET /api/overview', 'GET /api/queues/...', 'GET /api/exchanges
 const WIDE = ['* /...', '* /... +body', 'regex(.*)'];
 const TOOL = 'rabbitmq_request';
 const SLOW = 'this pattern can be very slow on some inputs';
-const PLAIN = (host) => `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
+const PLAIN = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 let service;
@@ -38,7 +40,7 @@ after(async () => {
   await closeServer(provider.server);
 });
 
-const decideOf = (input, allow = WIDE) => rabbitmq.decide({ allow }, input);
+const decideOf = (input, allow = WIDE) => steady(() => rabbitmq.decide({ allow }, input));
 const WRITES = ['PUT', 'POST', 'DELETE', 'PATCH'];
 const ADMIN = ['users', 'permissions', 'topic-permissions', 'user-limits', 'vhost-limits', 'parameters', 'global-parameters', 'policies', 'operator-policies', 'vhosts', 'auth', 'reset'];
 
@@ -175,8 +177,6 @@ test('the session pieces and the agent notes', () => {
     kind: 'rabbitmq', name: 'm', baseUrl: 'https://mq.internal.example.com:15671/', auth: null, description: 'prod', allow: ['GET /api/overview'], ...extra,
   });
   const basic = { basicUserEnv: 'U', basicPasswordEnv: 'P' };
-  assert.equal(rabbitmq.hint(make()), 'mq.internal.example.com:15671 - prod');
-  assert.equal(rabbitmq.hint(make({ description: '' })), 'mq.internal.example.com:15671');
   assert.equal(rabbitmq.openingMessage(make()), 'https://mq.internal.example.com:15671/, no auth');
   assert.equal(rabbitmq.openingMessage(make({ auth: basic })), 'https://mq.internal.example.com:15671/, basic auth from U and P');
   assert.deepEqual(rabbitmq.secrets(make({ auth: basic })), { env: ['U', 'P'], files: [], users: ['U'] });
@@ -211,8 +211,8 @@ test('the session pieces and the agent notes', () => {
   assert.ok(names(toolDefinitions({ rabbitmq: [{}] })).includes(TOOL));
   // The warnings of start and check: those of the rules, then plain http to a host that is not this machine.
   const slow = ['GET /api/overview', 'regex(GET /api /(a+)+)'];
-  assert.deepEqual(rabbitmq.ruleWarnings(make({ baseUrl: 'http://mq.example.com:15672/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('mq.example.com')]);
-  assert.deepEqual(rabbitmq.ruleWarnings(make({ baseUrl: 'http://192.0.2.10:15672/' })), [PLAIN('192.0.2.10')]);
+  assert.deepEqual(rabbitmq.ruleWarnings(make({ baseUrl: 'http://mq.example.com:15672/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN]);
+  assert.deepEqual(rabbitmq.ruleWarnings(make({ baseUrl: 'http://192.0.2.10:15672/' })), [PLAIN]);
   assert.deepEqual(rabbitmq.ruleWarnings(make({ allow: slow })), [`allow[1]: ${SLOW}`]);
   for (const baseUrl of ['https://mq.example.com:15671/', 'http://localhost:15672/', 'http://127.0.0.1:15672/', 'http://[::1]:15672/']) {
     assert.deepEqual(rabbitmq.ruleWarnings(make({ baseUrl })), [], baseUrl);
@@ -229,7 +229,7 @@ test('ksproxy check rabbitmq runs the fixed refusals before the rules', async ()
   });
   const check = (...words) => cli(['check', 'mq', 'mq1', ...words], world.env);
   assert.deepEqual(await cli(['check', 'mq', 'far', 'GET', '/api/nodes'], world.env), {
-    code: 0, stdout: 'ALLOWED by rule: GET /api/nodes\n', stderr: `WARNING: rabbitmq "far": allow[1]: ${SLOW}\nWARNING: rabbitmq "far": ${PLAIN('mq.example.com')}\n`,
+    code: 0, stdout: 'ALLOWED by rule: GET /api/nodes\n', stderr: `WARNING: rabbitmq "far": allow[1]: ${SLOW}\nWARNING: rabbitmq "far": ${PLAIN}\n`,
   });
   assert.deepEqual(await check('GET', '/api/nodes'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const publish = await check('POST', '/api/exchanges/v/e/publish', '+body');
@@ -257,8 +257,9 @@ test('a session: every fixed refusal stays away from the service, basic auth and
   });
   const run = launch(world, { ssh: ['web1'], mq: ['mq1', 'mq2', 'mq3'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /mq +mq1 +OPENING +http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from MQ_TEST_USER and MQ_TEST_PASSWORD\n/);
-  assert.match(run.proc.stderr.text, /mq +mq2 +UP\n/);
+  assert.match(openingsOf(world.auditLog, 'mq1')[0], /^http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from MQ_TEST_USER and MQ_TEST_PASSWORD$/);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'UP', 'mq1', 'basic +5 rules'));
+  assert.match(run.proc.stderr.text, rowRe('mq', 'UP', 'mq2', '4 rules'));
   const agentEnv = { ...world.env };
   for (const name of ['MQ_TEST_USER', 'MQ_TEST_PASSWORD']) delete agentEnv[name];
   const replies = [];
@@ -341,11 +342,12 @@ test('a user name with a colon skips the target at open', async () => {
   });
   const run = launch(world, { ssh: ['web1'], mq: ['bad', 'far'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /mq +bad +SKIPPED +MQ_TEST_USER holds a character that is not allowed\n/);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'SKIPPED', 'bad', 'MQ_TEST_USER holds a character that is not allowed'));
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to mq.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, new RegExp(`mq +far +WARN +${escaped(PLAIN('mq.example.com'))}\n[^\n]*mq +far +OPENING +http://mq\\.example\\.com:15672/, no auth\n`));
-  assert.match(run.proc.stderr.text, /mq +far +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'WARN', 'far', escaped(PLAIN)));
+  assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://mq.example.com:15672/, no auth']);
+  assert.match(run.proc.stderr.text, rowRe('mq', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');
   assert.equal(await stopWith(run), 0);
 });

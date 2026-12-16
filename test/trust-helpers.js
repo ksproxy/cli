@@ -11,9 +11,9 @@ export const caOf = (name) => testCertificate({ subject: [['CN', name]], notBefo
 
 // A tls module that records what is done: the default list given, every list set (sets), how often the default list
 // was read (gets) and how often the system list was read (systemGets). The system list is the one given in options
-// (a different one from the default list by default); with system null the module refuses a read of it. With
-// reverseAfterSet the default list is given back in the reverse order once a list was set, as Node gives it in its own
-// order: a bundle must then hold the CAs of before the set.
+// (a different one from the default list by default); with system null the module refuses a read of it. Once a list was
+// set, the default list is that list (current), as Node gives it; with reverseAfterSet in the reverse order, as Node
+// gives it in its own order: a bundle must then hold the CAs of before the set.
 export function fakeTls(defaults = ['DEFAULT CA'], { system = ['SYSTEM CA'], reverseAfterSet = false } = {}) {
   const fake = { sets: [], gets: 0, systemGets: 0, current: defaults };
   fake.getCACertificates = (type) => {
@@ -27,7 +27,7 @@ export function fakeTls(defaults = ['DEFAULT CA'], { system = ['SYSTEM CA'], rev
   };
   fake.setDefaultCACertificates = (list) => {
     fake.sets.push(list);
-    if (reverseAfterSet) fake.current = [...list].reverse();
+    fake.current = reverseAfterSet ? [...list].reverse() : list;
   };
   return fake;
 }

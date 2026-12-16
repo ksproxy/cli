@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  AllowError, allowWarnings, decide, decideNamed, describeAllow, isRegexRule, plainWordsRefusal, regexSource,
+  AllowError, allowWarnings, countRules, decide, decideNamed, describeAllow, isRegexRule, plainWordsRefusal, regexSource,
   splitCommand,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
@@ -305,9 +305,6 @@ export default {
       allow: ['git status', 'git log --oneline -n * ...', 'terraform plan', 'ls -l ...'],
     },
   ],
-  hint(target) {
-    return target.description ? `${target.cwd} — ${target.description}` : target.cwd;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, LOCAL_KEYS, where);
     const cwd = path.resolve(absolutePath(entry.cwd, `${where}: cwd`));
@@ -337,6 +334,12 @@ export default {
     const acting = actingPrograms(target.programs ?? []);
     if (acting.length === 0) return warnings;
     return [...warnings, `programs that can act as you: ${acting.join(', ')}; the agent can use them with your whole account`];
+  },
+  // The UP line counts the programs that run without a rule after the rules.
+  count(t) {
+    const rules = countRules(t.allow);
+    if (t.programs === undefined) return rules;
+    return `${rules}, ${t.programs.length} ${t.programs.length === 1 ? 'program' : 'programs'}`;
   },
   openingMessage(t) {
     return t.cwd;

@@ -54,6 +54,13 @@ function openedOf(kind, target, env, secrets) {
   return { kind: kind.key, target, ...result.extras };
 }
 
+// openedOf for a kind whose open is async, as start awaits it.
+async function openedAwait(kind, target, env, secrets) {
+  const result = await kind.open(target, { env, secrets });
+  assert.equal(result.ok, true, result.error);
+  return { kind: kind.key, target, ...result.extras };
+}
+
 // ---------- the http kinds ----------
 
 async function httpService(handler) {
@@ -128,11 +135,20 @@ test('elasticsearch: an API key target sends the key, and the rules of the targe
 test('elasticsearch: a refused credential gives the status and says authentication failed, and an echo of the credential is not shown', async () => {
   const service = await httpService(json(401, { error: `bad ${USER} ${SECRET} ${b64(`${USER}:${SECRET}`)}` }));
   const opened = openedOf(elasticsearch, esTarget(service.url), {}, ES_SECRETS);
-  for (const status of [401, 403]) {
+  // A 401 is a login that failed; a 403 refuses the request, whoever refused it: the role, a proxy or an access policy.
+  for (const [status, why] of [[401, 'authentication failed'], [403, 'not allowed']]) {
     service.seen.length = 0;
     const again = await httpService(json(status, `denied ${SECRET}`));
     const answer = await elasticsearch.doctor(openedOf(elasticsearch, esTarget(again.url), {}, ES_SECRETS), ctxOf({}, ES_SECRETS));
-    assert.deepEqual(answer, { ok: false, detail: `HTTP ${status} from GET /_cluster/health: authentication failed` });
+    assert.deepEqual(answer, { ok: false, detail: `HTTP ${status} from GET /_cluster/health: ${why}` });
+    noLeak(answer);
+  }
+  // Without a credential the same: a 403 is not allowed, a 401 asks for a login.
+  for (const [status, why] of [[401, 'authentication failed'], [403, 'not allowed']]) {
+    const bare = await httpService(json(status, 'denied'));
+    const target = validateInventory({ elasticsearch: [{ name: 'e', url: bare.url }] }).elasticsearch[0];
+    const answer = await elasticsearch.doctor(openedOf(elasticsearch, target, {}, {}), ctxOf({}, {}));
+    assert.deepEqual(answer, { ok: false, detail: `HTTP ${status} from GET /_cluster/health: ${why}` });
   }
   const answer = await elasticsearch.doctor(opened, ctxOf({}, ES_SECRETS));
   assert.deepEqual(answer, { ok: false, detail: 'HTTP 401 from GET /_cluster/health: authentication failed' });
@@ -170,28 +186,29 @@ test('elasticsearch: a host that is down, a time-out and Ctrl-C fail with a shor
   assert.deepEqual(await running, { ok: false, detail: 'stopped' });
 });
 
-test('rabbitmq: GET /api/whoami and the user name the server reports', async () => {
+test('rabbitmq: GET /api/whoami, and a fixed detail that never names the user the server reports', async () => {
   const service = await httpService(json(200, { name: 'ops-reader', tags: [] }));
   const secrets = { MQ_USER: USER, MQ_PASSWORD: SECRET };
   const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
-  assert.deepEqual(answer, { ok: true, detail: 'user ops-reader' });
+  assert.deepEqual(answer, { ok: true, detail: 'the user is known' });
   assert.deepEqual([service.seen[0].method, service.seen[0].url], ['GET', '/api/whoami']);
 });
 
-test('rabbitmq: a name that is a secret value or an encoded form of one is hidden, and a control character is cleaned', async () => {
+test('rabbitmq: whatever name the server reports, a secret, a control character or a long one, the detail is the same', async () => {
   const secrets = { MQ_USER: USER, MQ_PASSWORD: SECRET };
-  for (const name of [USER, SECRET, b64(`${USER}:${SECRET}`)]) {
+  for (const name of [USER, SECRET, b64(`${USER}:${SECRET}`), 'a\u0007b\nc   d', 'n'.repeat(500)]) {
     const service = await httpService(json(200, { name }));
     const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
-    assert.deepEqual(answer, { ok: true, detail: 'user [hidden]' });
+    assert.deepEqual(answer, { ok: true, detail: 'the user is known' });
     noLeak(answer);
   }
-  const service = await httpService(json(200, { name: 'a\u0007b\nc   d' }));
-  const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
-  assert.deepEqual(answer, { ok: true, detail: 'user a b c d' });
-  const long = await httpService(json(200, { name: 'n'.repeat(500) }));
-  const cut = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(long.url), {}, secrets), ctxOf({}, secrets));
-  assert.equal(cut.detail.length, 160);
+  // No name, or one that is not a text, is an answer that was not as expected.
+  for (const body of [{}, { name: '' }, { name: 7 }]) {
+    const service = await httpService(json(200, body));
+    const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
+    assert.equal(answer.ok, false, JSON.stringify(body));
+    assert.match(answer.detail, /but the answer was not as expected$/);
+  }
 });
 
 test('rabbitmq: a refused login, a wrong answer, a host that is down and a time-out fail clearly', async () => {
@@ -200,6 +217,9 @@ test('rabbitmq: a refused login, a wrong answer, a host that is down and a time-
   const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(refused.url), {}, secrets), ctxOf({}, secrets));
   assert.deepEqual(answer, { ok: false, detail: 'HTTP 401 from GET /api/whoami: authentication failed' });
   noLeak(answer);
+  const forbidden = await httpService(json(403, { error: 'access_refused' }));
+  const notAllowed = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(forbidden.url), {}, secrets), ctxOf({}, secrets));
+  assert.deepEqual(notAllowed, { ok: false, detail: 'HTTP 403 from GET /api/whoami: not allowed' });
   for (const body of [{ name: '' }, { name: 7 }, {}, 'null']) {
     const service = await httpService(json(200, body));
     const odd = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
@@ -391,11 +411,61 @@ for (const [name, kind, make, variable, fake, first, learned] of SQL_KINDS) {
 
 test('postgres and mysql: the check is the same whether the target is read only or may write', async () => {
   const w = world();
-  const program = w.script('psql-log', `printf '%s\\n' "$@" > '${w.log}'`);
+  const program = w.script('psql-log', `printf '%s\\n' "$@" "PGOPTIONS=$PGOPTIONS" > '${w.log}'`);
   const env = withProgram(w.env, 'PSQL', program);
-  const answer = await postgres.doctor(await sqlOpenedOf(postgres, pgTarget({ readOnly: false }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS));
-  assert.equal(answer.ok, true);
-  assert.equal(fs.readFileSync(w.log, 'utf8').trim().split('\n').at(-1), 'select 1');
+  for (const readOnly of [false, true]) {
+    const answer = await postgres.doctor(await sqlOpenedOf(postgres, pgTarget({ readOnly }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS, { timeoutMs: 8000 }));
+    assert.equal(answer.ok, true);
+    const args = fs.readFileSync(w.log, 'utf8').trim().split('\n');
+    assert.equal(args.at(-2), 'select 1');
+    // The time limit is set inside the transaction, never as a startup option, which PgBouncer refuses.
+    assert.ok(args.includes('SET LOCAL statement_timeout = 7000'), args.join(' | '));
+    assert.ok(!args.at(-1).includes('statement_timeout'), args.at(-1));
+  }
+});
+
+test('postgres on CrateDB or QuestDB: doctor advises psql 17 when the psql of this machine is older', async () => {
+  const w = world();
+  const PSQL_17 = 'use psql 17 or later: an older psql reads a select through a cursor, which this server refuses or reads whole';
+  const CRATE = 'CrateDB 6.1.0 (built 0123456/2026-01-01T00:00:00Z, Linux 6.1.0 amd64, OpenJDK 21)';
+  const QUEST = 'PostgreSQL 12.3, compiled by Visual C++ build 1914, 64-bit, QuestDB';
+  let n = 0;
+  const check = async (version, server, { readOnly = true, failing = false, slow = false, timeoutMs = 10000 } = {}) => {
+    n += 1;
+    const program = w.script(`psql-advice-${n}`, [
+      `if [ "$1" = --version ]; then ${version}; fi`,
+      `case "$*" in *'select version()'*) printf 'version\\n%s\\n' '${server}'; exit 0;; esac`,
+      ...(slow ? ['sleep 5'] : []),
+      failing ? "echo 'ERROR:  cursors are not supported' >&2; exit 1" : "printf '?column?\\n1\\n'",
+    ].join('\n'));
+    const env = withProgram(w.env, 'PSQL', program);
+    return postgres.doctor(await sqlOpenedOf(postgres, pgTarget({ readOnly }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS, { timeoutMs }));
+  };
+  const v = (text) => `echo '${text}'; exit 0`;
+  assert.deepEqual(await check(v('psql (PostgreSQL) 16.4'), CRATE), { ok: true, detail: `select 1 answered; ${PSQL_17}` });
+  assert.deepEqual(await check(v('psql (PostgreSQL) 9.6.24'), QUEST, { readOnly: false }), { ok: true, detail: `select 1 answered; ${PSQL_17}` });
+  assert.deepEqual(await check(v('psql (PostgreSQL) 16.4'), QUEST, { failing: true }), { ok: false, detail: `postgres exited with code 1; ${PSQL_17}` });
+  // A check that ran into its time limit gets the usual verdict and no advice.
+  assert.deepEqual(await check(v('psql (PostgreSQL) 16.4'), CRATE, { slow: true, timeoutMs: 400 }), { ok: false, detail: 'timed out' });
+  // psql 17 and later, another server, and a version that cannot be read give no advice.
+  for (const [version, server] of [[v('psql (PostgreSQL) 17.2'), CRATE], [v('psql (PostgreSQL) 18beta1'), QUEST], [v('psql (PostgreSQL) 16.4'), 'PostgreSQL 16.4 on x86_64-pc-linux-gnu'],
+    [v('psql (PostgreSQL) 16.4'), 'not a known server'], [v('psql of another kind'), CRATE], ['exit 1', CRATE]]) {
+    assert.deepEqual(await check(version, server), { ok: true, detail: 'select 1 answered' }, `${version} ${server}`);
+  }
+});
+
+test('mysql on TiDB: a noop implementation answer names tidb_enable_noop_functions and says TiDB then writes all the same', async () => {
+  const w = world();
+  const NOOP = 'TiDB takes SET SESSION TRANSACTION READ ONLY only with tidb_enable_noop_functions on, and then writes all the same: use an account that may only read';
+  const program = w.script('mysql-noop', `${VERSION_FIRST}echo 'ERROR 8137 (HY000) at line 1: function READ ONLY has only noop implementation in tidb now, use tidb_enable_noop_functions to enable these functions' >&2\nexit 1`);
+  const env = withProgram(w.env, 'MYSQL', program);
+  assert.deepEqual(await mysql.doctor(await sqlOpenedOf(mysql, myTarget(), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS)), { ok: false, detail: `mysql exited with code 1; ${NOOP}` });
+  // A target that may write sends no read-only setting, so the same text is not about it.
+  assert.deepEqual(await mysql.doctor(await sqlOpenedOf(mysql, myTarget({ readOnly: false }), env, SQL_SECRETS), ctxOf(env, SQL_SECRETS)), { ok: false, detail: 'mysql exited with code 1' });
+  // Another failure gets no such advice.
+  const other = w.script('mysql-other', `${VERSION_FIRST}echo 'ERROR 1146 (42S02): no such table' >&2\nexit 1`);
+  const otherEnv = withProgram(w.env, 'MYSQL', other);
+  assert.deepEqual(await mysql.doctor(await sqlOpenedOf(mysql, myTarget(), otherEnv, SQL_SECRETS), ctxOf(otherEnv, SQL_SECRETS)), { ok: false, detail: 'mysql exited with code 1' });
 });
 
 // ---------- mongodb ----------
@@ -417,9 +487,10 @@ test('mongodb: the ping command through the fixed script, the connection string 
   const log = path.join(w.base, 'mongosh.log');
   const client = w.script('mongosh', `export FAKE_MONGOSH_LOG='${log}'\nexec '${node}' '${fakeMongosh}' "$@"`);
   const env = withProgram(w.env, 'MONGOSH', client);
-  const answer = await mongodb.doctor(openedOf(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
+  const answer = await mongodb.doctor(await openedAwait(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
   assert.deepEqual(answer, { ok: true, detail: 'ping answered' });
-  const line = JSON.parse(fs.readFileSync(log, 'utf8').trim());
+  const [asked, line] = fs.readFileSync(log, 'utf8').trim().split('\n').map((text) => JSON.parse(text));
+  assert.equal(asked.doc, '{"buildInfo":1}', 'the question of open');
   assert.equal(line.doc, '{"ping":1}');
   assert.equal(line.db, 'shop');
   assert.equal(line.uri, MONGO_URI);
@@ -438,7 +509,7 @@ test('mongodb: a refused login, a refused connection, another exit code and an u
   ];
   for (const [body, detail] of cases) {
     const env = withProgram(w.env, 'MONGOSH', w.script('mongosh-fail', body));
-    const answer = await mongodb.doctor(openedOf(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
+    const answer = await mongodb.doctor(await openedAwait(mongodb, mgTarget(), env, MGO_SECRETS), ctxOf(env, MGO_SECRETS));
     assert.deepEqual(answer, { ok: false, detail });
     mongoNoLeak(answer);
   }
@@ -450,7 +521,7 @@ test('mongodb: a client that cannot be started, a time-out and Ctrl-C fail', asy
   assert.deepEqual(await mongodb.doctor(opened, ctxOf(w.env, MGO_SECRETS)), { ok: false, detail: 'mongosh could not be started' });
   const started = path.join(w.base, 'started');
   const env = withProgram(w.env, 'MONGOSH', w.script('mongosh-slow', `echo up > '${started}'\nexec sleep 60`));
-  const slowOpened = openedOf(mongodb, mgTarget(), env, MGO_SECRETS);
+  const slowOpened = await openedAwait(mongodb, mgTarget(), env, MGO_SECRETS);
   assert.deepEqual(await mongodb.doctor(slowOpened, ctxOf(env, MGO_SECRETS, { timeoutMs: 400 })), { ok: false, detail: 'timed out' });
   fs.rmSync(started, { force: true });
   const { controller, ctx } = stoppedCtx();

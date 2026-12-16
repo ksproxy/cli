@@ -18,6 +18,7 @@ import {
   alive, cleanupAll, fakeKubectl, freePorts, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { pidsOf } from './tunnel-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // What two kinds need at a reconnect: a Kubernetes target checks its ports again just before its open, and keeps its
@@ -219,14 +220,18 @@ const ofTarget = (file, name) => {
   return { names: tools.map((t) => t.definition.name), digest: createHash('sha256').update(JSON.stringify(tools)).digest('hex'), tools };
 };
 const same = (a, b) => assert.deepEqual([a.names, a.digest], [b.names, b.digest]);
-// The lines of start that say a list was cut, as [target, count].
+// The lines of start that say a list was cut, as [target, count]: a said row of the table at start, a log line at a reconnect.
 const cutLines = (text) => linesOf(text, /more tools are not exported/).map((line) => {
-  const [, name, count] = line.match(/ mcp +(m[12]) +(\d+) /);
+  const [, name, count] = line.match(/(?:^| )mcp +(m[12]) +(\d+) /);
   assert.ok(line.endsWith(`${count} ${CUT_WORDS}`), line);
   return [name, Number(count)];
 });
 
-test('mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut', LIMIT, async () => {
+// The count of each UP entry of the audit log, in order, as [target, count].
+const upCounts = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  .filter((entry) => entry.event === 'target_up').map((entry) => [entry.target, entry.count]);
+
+test('mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives', LIMIT, async () => {
   const dir = tempDir('ksp-again-');
   const m1 = server(dir, 'm1', bigTools(12));
   const m2 = server(dir, 'm2', bigTools(12));
@@ -245,6 +250,7 @@ test('mcp: when the budget of a session runs out at a reconnect, only the list o
   assert.ok(bytesOf(start.tools) <= SESSION_BUDGET && bytesOf(start.tools) + size > SESSION_BUDGET);
   assert.deepEqual(cutLines(run.proc.stderr.text), [['m2', 12 - kept2]]);
   assert.equal(recordOf(w, 'm2').tools.length, kept2);
+  assert.deepEqual(upCounts(w), [['m1', '12 of 12 tools'], ['m2', `${kept2} of 12 tools`]]);
   const m2Tools = ofTarget(start, 'm2');
   const m2Record = recordOf(w, 'm2');
 
@@ -258,6 +264,7 @@ test('mcp: when the budget of a session runs out at a reconnect, only the list o
   const kept1 = ofTarget(now, 'm1').names.length;
   assert.equal(kept1, Math.floor((SESSION_BUDGET - bytesOf(m2Tools.tools)) / size));
   assert.ok(kept1 < 14);
+  assert.deepEqual(upCounts(w).at(-1), ['m1', `${kept1} of 14 tools`]);
   assert.deepEqual(recordOf(w, 'm1').tools, RULES.slice(0, kept1));
   assert.deepEqual(cutLines(run.proc.stderr.text.slice(errBefore)), [['m1', 14 - kept1]]);
   assert.deepEqual([now.pid, now.processStartedAt], [start.pid, start.processStartedAt]);
@@ -278,10 +285,12 @@ test('mcp: when the budget of a session runs out at a reconnect, only the list o
   assert.deepEqual(await reconnect(w, 'm1'), { messages: [{ line: 'mcp m1 UP' }], result: { end: 0 } });
   const m1Tools = ofTarget(toolsOf(w), 'm1');
   assert.equal(m1Tools.names.length, 2);
+  assert.deepEqual(upCounts(w).at(-1), ['m1', '2 of 2 tools']);
   assert.deepEqual(await reconnect(w, 'm2'), { messages: [{ line: 'mcp m2 UP' }], result: { end: 0 } });
   now = toolsOf(w);
   same(ofTarget(now, 'm1'), m1Tools);
   assert.equal(ofTarget(now, 'm2').names.length, 12);
+  assert.deepEqual(upCounts(w).at(-1), ['m2', '12 of 12 tools']);
   assert.deepEqual(now.tools.map((t) => t.target), [...Array(2).fill('m1'), ...Array(12).fill('m2')], 'in selection order');
   assert.deepEqual(recordOf(w, 'm2').tools, RULES.slice(0, 12));
   assert.deepEqual(cutLines(run.proc.stderr.text.slice(errBefore)), []);
@@ -551,7 +560,7 @@ test('kubernetes with fileRoots: an inventory file that could not be read when s
   fs.writeFileSync(bad, 'not json');
   const run = begin(w);
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, new RegExp(`kube +lab +SKIPPED +cannot read ${bad.replace(/[.]/g, '\\.')} to check its ports\\n`));
+  assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'lab', `lab cluster +cannot read ${bad.replace(/[.]/g, '\\.')} to check its ports`));
   assert.equal(recordOf(w, 'lab'), undefined);
 
   // The owner fixes the file and connects lab again: it opens, but the protected files are still the ones of the begin.

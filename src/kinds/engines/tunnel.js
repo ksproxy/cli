@@ -74,8 +74,8 @@ const PORT_RE = /^[1-9][0-9]{0,4}$/;
 const BAD_TO = 'the service address must be host:port or [IPv6]:port';
 
 // The -W address: host:port with a host name or an IPv4 address, or [v6]:port without jumps. The value is never in
-// the message: it may come from a secret.
-function checkTo(to, jumped) {
+// the message: it may come from a secret. The "to" of a portforward entry through ssh is checked with it too.
+export function checkTo(to, jumped) {
   if (typeof to !== 'string') throw new Error(BAD_TO);
   const v6 = V6_RE.exec(to);
   let port;
@@ -314,7 +314,7 @@ export function openStream(args, env = process.env) {
 // Joins an accepted socket and a stream, both ways, each end passed on (half close). When the socket closes, the
 // stream is destroyed (its child killed); when the stream closes, the socket is ended and then destroyed.
 // Gives a promise that is fulfilled once both are closed.
-function join(socket, stream) {
+export function join(socket, stream) {
   const closed = (s) => new Promise((resolve) => {
     s.once('close', resolve);
   });
@@ -443,7 +443,9 @@ const CLOSED = Object.freeze({ ok: false, error: 'the shared connections are clo
 //     opened with setting, as open does, unless closeAll was called or signal, the stop signal of the reconnect's
 //     open, fired by then: the closed result. signal also goes to openMaster, so a stop ends its ssh at once, and batch,
 //     so it cannot ask a question. A failure is kept, so connect throws until a later openAgain works.
-//   connector({ host, jumps }, to): checks the arguments now (throws streamArgs' errors) and gives connect(), which
+//   connector({ host, jumps, expect, forward }, to): checks the arguments now (throws streamArgs' errors, then, for the
+//     route of a target that uses a portforward entry, an error when to is not expect in any letter case: its address is
+//     not the one of portforward FORWARD; the address is never in the message) and gives connect(), which
 //     makes one stream over that connection (openStream), or throws when the connection is not open or closeAll was
 //     called, when MAX_TARGET_JUMP_CONNECTIONS streams with jumps of this connector are open already, or when
 //     MAX_JUMP_CONNECTIONS streams with jumps are open over the connection already. Each connector is one target.
@@ -554,9 +556,14 @@ export function sharedMasters(env = process.env) {
       if (master.busy) return master.opening;
       return begin(master, () => reopened(master, setting, signal));
     },
-    connector({ host, jumps }, to) {
+    connector({
+      host, jumps, expect, forward,
+    }, to) {
       const master = entry(host);
       const args = streamArgs({ socket: master.socket, jumps, to });
+      if (expect !== undefined && to.toLowerCase() !== expect.toLowerCase()) {
+        throw new Error(`its address is not the one of portforward ${forward}`);
+      }
       const jumped = jumps.length > 0;
       let mine = 0;
       return () => {

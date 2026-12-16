@@ -27,7 +27,7 @@ const stopped = (at) => `\n[stdout cut at ${at}: the rest was left out]\n`;
 
 const realKinds = [...KINDS];
 // sqlite has no sample: an entry of the test stands in for it.
-const sample = { ...sampleInventory(), sqlite: [{ name: 'shop', file: '/srv/shop/shop.db' }] };
+const sample = { ...sampleInventory().targets, sqlite: [{ name: 'shop', file: '/srv/shop/shop.db' }] };
 
 const root = fs.realpathSync(tempDir('ks-wide-', os.tmpdir()));
 const stateDir = path.join(root, 'st');

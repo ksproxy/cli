@@ -6,6 +6,7 @@ import {
   namedInPattern, namingReadings, ruleSample, runWays, splitCommand, tokenizeSshCommand, writtenInPattern,
 } from '../src/allowlist.js';
 import commandKind from '../src/kinds/command/index.js';
+import { steady } from './steady.js';
 
 // The base matcher: decide with a matcher that needs every flag named by one way of matchNamed. The command kind
 // itself also lets a flag pass that the pattern writes whole, as 0.13.0 does, so where the naming
@@ -102,7 +103,7 @@ test('writtenInPattern: a whole word written out, as itself or with its regex ch
 });
 
 test('the command kind allows a flag that its regex rule writes with an escaped regex character', () => {
-  const allowed = (rule, input) => commandKind.decide({ args: [], allow: [rule] }, input).allowed;
+  const allowed = (rule, input) => steady(() => commandKind.decide({ args: [], allow: [rule] }, input)).allowed;
   assert.equal(allowed('regex(run --tag=v1\\.2)', 'run --tag=v1.2'), true);
   assert.equal(allowed('regex(run --tag=v1.2)', 'run --tag=v1.2'), true);
   assert.equal(allowed('regex(run --tag=v1\\.\\d)', 'run --tag=v1.2'), false);
@@ -272,7 +273,7 @@ test('matchNamed: each top-level alternative is named as a pattern of its own', 
   const args = words(25);
   const rule = `regex(\\S+ ${args.slice(1).join(' ')}|${args.slice(0, 24).join(' ')} \\S+)`;
   const last = (a, named) => (named[24] ? null : { reason: 'the last word is not named', short: 'last' });
-  assert.deepEqual(decideNamed(args, [rule], last), { allowed: true, rule });
+  assert.deepEqual(steady(() => decideNamed(args, [rule], last)), { allowed: true, rule });
 });
 
 test('matchNamed: a place is a whole word of the pattern, between spaces, ends, bars and the brackets of a group', () => {
@@ -341,10 +342,10 @@ test('matchNamed: the naming of one rule reads at most 60,000 characters; past t
   const rule = `regex(${hundred.join(' ')})`;
   assert.deepEqual(matchNamed(hundred, rule), hundred.map(() => false));
   const needsW0 = (a, named) => (named[0] ? null : { reason: 'w0 is not named', short: 'w0' });
-  const decided = decideNamed(hundred, [rule], needsW0);
+  const decided = steady(() => decideNamed(hundred, [rule], needsW0));
   assert.equal(decided.short, 'regex rule too long');
   assert.equal(decided.reason, `w0 is not named. The rule ${rule.slice(0, 63)}… is too long or too open to name its words on this command, so it named nothing`);
-  assert.deepEqual(decideNamed(hundred, [rule], () => null), { allowed: true, rule }, 'a check that needs nothing named allows');
+  assert.deepEqual(steady(() => decideNamed(hundred, [rule], () => null)), { allowed: true, rule }, 'a check that needs nothing named allows');
   // The match runs of the alternatives count: 1200 alternatives use the count up, 10 do not.
   const long = 'a'.repeat(900);
   assert.deepEqual(matchNamed([long], `regex(${Array(1200).fill('b').join('|')}|${long})`), [false]);
@@ -413,8 +414,8 @@ test('matchNamed: a space counts as an edge only when it must be there', () => {
   // The text check of the command and kafka kinds keeps its answer, and a flag that the pattern writes whole passes in
   // those kinds even when it is not named: allowed, as on main.
   assert.equal(writtenInPattern('--force', 'r --force ?.*'), true);
-  assert.equal(commandKind.decide({ args: [], allow: ['regex(r --force ?.*)'] }, 'r --force').allowed, true);
-  assert.equal(commandKind.decide({ args: [], allow: ['regex(r --force +.*)'] }, 'r --force x').allowed, true);
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: ['regex(r --force ?.*)'] }, 'r --force')).allowed, true);
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: ['regex(r --force +.*)'] }, 'r --force x')).allowed, true);
 });
 
 test('matchNamed: a group that must match is looked into, one that may be skipped also past, and an escaped edge is a character', () => {
@@ -449,7 +450,7 @@ test('decide and decideNamed: one time guard of 1000 ms for all the naming of on
   // With a fixed argument that the command repeats, the naming is needed, and the kind says that the guard fired.
   [decided] = withLateClock([1000], () => commandKind.decide({ args: ['-w'], allow: [rules[0]] }, command));
   assert.equal(decided.short, 'regex rule too slow');
-  assert.equal(commandKind.decide({ args: [], allow: rules }, command).allowed, true, 'with a real clock');
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: rules }, command)).allowed, true, 'with a real clock');
 });
 
 test('decideNamed: a fired guard names nothing, and the decision goes on as with nothing named', () => {
@@ -459,9 +460,9 @@ test('decideNamed: a fired guard names nothing, and the decision goes on as with
   const first = 'regex(x [a]+ -w)';
   const refuseFirst = (a, named, r) => (r === first ? { reason: 'not this rule', short: 'first' } : null);
   assert.deepEqual(withLateClock([1000], () => decideNamed(args, [first, rule], refuseFirst))[0], { allowed: true, rule });
-  assert.deepEqual(decideNamed(args, [rule], () => null), { allowed: true, rule });
+  assert.deepEqual(steady(() => decideNamed(args, [rule], () => null)), { allowed: true, rule });
   const needsW = (a, named) => (named[2] ? null : { reason: '-w is not named', short: '-w' });
-  assert.deepEqual(decideNamed(args, [first, rule], needsW), { allowed: true, rule: first }, 'with a real clock');
+  assert.deepEqual(steady(() => decideNamed(args, [first, rule], needsW)), { allowed: true, rule: first }, 'with a real clock');
   const [decided] = withLateClock([1000], () => decideNamed(args, [first, rule], needsW));
   assert.equal(decided.short, 'regex rule too slow');
   assert.equal(decided.reason, `-w is not named. The rule ${first} was too slow on this command, so it named nothing`);
@@ -580,10 +581,10 @@ test('decideNamed step 1: allow any names nothing, and the check decides', () =>
 
 test('decideNamed step 2: a rule whose check refuses is passed over, since a later rule may name the thing', () => {
   const args = ['get', 'secrets'];
-  assert.deepEqual(decideNamed(args, ['get *', 'get secrets'], secretsCheck), { allowed: true, rule: 'get secrets' });
-  assert.deepEqual(decideNamed(args, ['get secrets', 'get *'], secretsCheck), { allowed: true, rule: 'get secrets' });
-  assert.deepEqual(decideNamed(args, ['get pods', 'regex(get secrets)'], secretsCheck), { allowed: true, rule: 'regex(get secrets)' });
-  assert.deepEqual(decideNamed(['get', 'pods'], ['get *'], secretsCheck), { allowed: true, rule: 'get *' });
+  assert.deepEqual(steady(() => decideNamed(args, ['get *', 'get secrets'], secretsCheck)), { allowed: true, rule: 'get secrets' });
+  assert.deepEqual(steady(() => decideNamed(args, ['get secrets', 'get *'], secretsCheck)), { allowed: true, rule: 'get secrets' });
+  assert.deepEqual(steady(() => decideNamed(args, ['get pods', 'regex(get secrets)'], secretsCheck)), { allowed: true, rule: 'regex(get secrets)' });
+  assert.deepEqual(steady(() => decideNamed(['get', 'pods'], ['get *'], secretsCheck)), { allowed: true, rule: 'get *' });
   const seen = [];
   const check = (_args, named, rule) => {
     seen.push([rule, named]);
@@ -595,9 +596,9 @@ test('decideNamed step 2: a rule whose check refuses is passed over, since a lat
 
 test('decideNamed step 3: the first refusal, else the check with nothing named, else the refusals of decide', () => {
   const refusal = { reason: 'secrets are closed: no rule of this target names it', short: 'secrets closed' };
-  assert.deepEqual(decideNamed(['get', 'secrets'], ['get *'], secretsCheck), { allowed: false, ...refusal });
-  assert.deepEqual(decideNamed(['get', 'secrets'], ['put *'], secretsCheck), { allowed: false, ...refusal }, 'no rule matched: the check with nothing named, without unmatched');
-  assert.deepEqual(decideNamed(['get', 'secrets'], [], secretsCheck), { allowed: false, ...refusal });
+  assert.deepEqual(steady(() => decideNamed(['get', 'secrets'], ['get *'], secretsCheck)), { allowed: false, ...refusal });
+  assert.deepEqual(steady(() => decideNamed(['get', 'secrets'], ['put *'], secretsCheck)), { allowed: false, ...refusal }, 'no rule matched: the check with nothing named, without unmatched');
+  assert.deepEqual(steady(() => decideNamed(['get', 'secrets'], [], secretsCheck)), { allowed: false, ...refusal });
   const pass = () => null;
   for (const [args, allow] of [[['put', 'x'], ['get *', 'regex(list .*)']], [['put'], []], [SLOW_ARGS, [SLOW, 'put']]]) {
     const expected = decide(args, allow);
@@ -645,21 +646,21 @@ test('decideNamed refuses a check result that is not null and not a refusal', ()
 
 test('decideNamed takes a match of the kind', () => {
   const match = (args, rule) => (rule === 'all' ? args.map(() => true) : null);
-  assert.deepEqual(decideNamed(['get', 'secrets'], ['get *', 'all'], secretsCheck, match), { allowed: true, rule: 'all' });
-  assert.equal(decideNamed(['get', 'secrets'], ['get *'], secretsCheck, match).short, 'secrets closed');
+  assert.deepEqual(steady(() => decideNamed(['get', 'secrets'], ['get *', 'all'], secretsCheck, match)), { allowed: true, rule: 'all' });
+  assert.equal(steady(() => decideNamed(['get', 'secrets'], ['get *'], secretsCheck, match)).short, 'secrets closed');
 });
 
 test('decideNamed tries the ways of naming of a rule in order: words a check needs together must be written by one way', () => {
   const both = (args, named) => (named[0] && named[1] ? null : { reason: 'both words must be named', short: 'both' });
   const first = (args, named) => (named[0] ? null : { reason: 'the method must be named', short: 'method' });
   const command = ['DELETE', '/logs-old'];
-  assert.equal(decideNamed(command, ['regex(\\S+ /logs-old|DELETE \\S+)'], both).short, 'both');
-  assert.deepEqual(decideNamed(command, ['regex(DELETE /logs-old|\\S+ \\S+)'], both), { allowed: true, rule: 'regex(DELETE /logs-old|\\S+ \\S+)' });
+  assert.equal(steady(() => decideNamed(command, ['regex(\\S+ /logs-old|DELETE \\S+)'], both)).short, 'both');
+  assert.deepEqual(steady(() => decideNamed(command, ['regex(DELETE /logs-old|\\S+ \\S+)'], both)), { allowed: true, rule: 'regex(DELETE /logs-old|\\S+ \\S+)' });
   // Way 1 names DELETE: the check passes there.
-  assert.deepEqual(decideNamed(command, ['regex(\\S+ /logs-old|DELETE \\S+)'], first), { allowed: true, rule: 'regex(\\S+ /logs-old|DELETE \\S+)' });
+  assert.deepEqual(steady(() => decideNamed(command, ['regex(\\S+ /logs-old|DELETE \\S+)'], first)), { allowed: true, rule: 'regex(\\S+ /logs-old|DELETE \\S+)' });
   // Way 0 names /logs-old, and the check that needs it passes there at once.
   const second = (args, named) => (named[1] ? null : { reason: 'the path must be named', short: 'path' });
-  assert.deepEqual(decideNamed(command, ['regex(\\S+ /logs-old|DELETE \\S+)'], second), { allowed: true, rule: 'regex(\\S+ /logs-old|DELETE \\S+)' });
+  assert.deepEqual(steady(() => decideNamed(command, ['regex(\\S+ /logs-old|DELETE \\S+)'], second)), { allowed: true, rule: 'regex(\\S+ /logs-old|DELETE \\S+)' });
   // The first refusal kept is the one of way 0 of the first rule that matches.
   const order = [];
   const named0 = (args, named) => {
@@ -784,10 +785,10 @@ test('decide and decideNamed: one count for all the naming of one decision, so t
   // K rules that match but name no flag, then the rule that writes every flag. Each of the K rules is too open: its
   // first runs do not fit, so it names nothing and spends nothing, and the last rule names every flag. Past 34 flags
   // the last rule is too long by itself.
-  const run = (count, k) => baseCommand(
+  const run = (count, k) => steady(() => baseCommand(
     [...Array.from({ length: k }, (_, j) => loose(count, 'abcdefgh'[j])), spelled(count)],
     `r ${dashes(count).join(' ')}`,
-  );
+  ));
   const answers = (count) => Array.from({ length: 9 }, (_, k) => run(count, k)).map((decided) => {
     if (decided.allowed) return 'A';
     return decided.short === 'not on allowlist' && decided.reason.endsWith('is too long or too open to name its words on this command, so it named nothing') ? 'L' : decided.short;
@@ -796,7 +797,7 @@ test('decide and decideNamed: one count for all the naming of one decision, so t
   assert.equal(answers(30), 'AAAAAAAAA');
   assert.equal(answers(45), 'LLLLLLLLL');
   // The command kind itself lets the flags pass that the last rule writes whole, as on main: allowed.
-  assert.equal(commandKind.decide({ args: [], allow: [loose(45, 'a'), spelled(45)] }, `r ${dashes(45).join(' ')}`).allowed, true);
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: [loose(45, 'a'), spelled(45)] }, `r ${dashes(45).join(' ')}`)).allowed, true);
   const refused = run(45, 1);
   assert.equal(refused.unmatched, true);
   assert.ok(refused.reason.endsWith(`The rule ${loose(45, 'a').slice(0, 63)}… is too long or too open to name its words on this command, so it named nothing`), refused.reason);
@@ -808,11 +809,11 @@ test('decide and decideNamed: one count for all the naming of one decision, so t
     if (rule === first) return { reason: 'not this rule', short: 'first' };
     return named.slice(1).every(Boolean) ? null : { reason: 'a flag is not named', short: 'flag' };
   };
-  const decided = decideNamed(args, [first, spelled(24)], check);
+  const decided = steady(() => decideNamed(args, [first, spelled(24)], check));
   assert.equal(decided.short, 'regex rule too long');
   assert.equal(decided.reason, `not this rule. The rule ${spelled(24).slice(0, 63)}… is too long or too open to name its words on this command, so it named nothing`);
-  assert.deepEqual(decideNamed(args, [spelled(24), first], check), { allowed: true, rule: spelled(24) });
-  assert.deepEqual(decideNamed(args, [spelled(24)], check), { allowed: true, rule: spelled(24) }, 'each decision has a count of its own');
+  assert.deepEqual(steady(() => decideNamed(args, [spelled(24), first], check)), { allowed: true, rule: spelled(24) });
+  assert.deepEqual(steady(() => decideNamed(args, [spelled(24)], check)), { allowed: true, rule: spelled(24) }, 'each decision has a count of its own');
   // Outside a decision each call of matchNamed has a count of its own.
   matchNamed(args, first);
   assert.ok(matchNamed(args, spelled(24)).every(Boolean));
@@ -837,14 +838,14 @@ test('decideNamed: a rule that matched but was too long to name its words is sai
     const named = matchNamed(a, r, way);
     return named !== null && named.every(Boolean) ? named : null;
   };
-  const decided = decideNamed(args, [rule], () => null, match);
+  const decided = steady(() => decideNamed(args, [rule], () => null, match));
   assert.deepEqual(decided, {
     allowed: false,
     reason: `not on the allowlist for this target. Allowed: ${rule}. The rule ${rule.slice(0, 63)}… is too long or too open to name its words on this command, so it named nothing`,
     short: 'not on allowlist',
     unmatched: true,
   });
-  assert.deepEqual(decideNamed(['r'], ['regex(r -w1)'], () => null, match), decide(['r'], ['regex(r -w1)']), 'without it, as before');
+  assert.deepEqual(steady(() => decideNamed(['r'], ['regex(r -w1)'], () => null, match)), steady(() => decide(['r'], ['regex(r -w1)'])), 'without it, as before');
 });
 
 test('the time guard of the naming: once it is used up no naming run is made, and none with a time limit under 1 ms', () => {
@@ -1069,12 +1070,12 @@ test('the bound of the naming: a rule too open for its command names nothing bef
       reason: `a flag is not named. The rule ${open.slice(0, 63)}… is too long or too open to name its words on this command, so it named nothing`,
       short: 'regex rule too long',
     });
-    assert.deepEqual(decideNamed(['r', ...dashes(count)], [open, spelled(count)], allNamed), { allowed: true, rule: spelled(count) });
+    assert.deepEqual(steady(() => decideNamed(['r', ...dashes(count)], [open, spelled(count)], allNamed)), { allowed: true, rule: spelled(count) });
   }
   // (c) Before the rule that writes 30 flags, up to eight rules of (?:-wK|[^L]+): each too open, so it is allowed.
   for (const k of [1, 4, 8]) {
     const allow = [...Array.from({ length: k }, (_, j) => loose(30, 'abcdefgh'[j])), spelled(30)];
-    assert.equal(commandKind.decide({ args: [], allow }, `r ${dashes(30).join(' ')}`).allowed, true, `K=${k}`);
+    assert.equal(steady(() => commandKind.decide({ args: [], allow }, `r ${dashes(30).join(' ')}`)).allowed, true, `K=${k}`);
   }
   [decided, calls] = namingCalls(() => matchNamed(['r', ...dashes(30)], loose(30, 'a')));
   assert.deepEqual([decided.some(Boolean), calls], [false, []]);
@@ -1121,12 +1122,12 @@ test('a decision inside a check or a match shares the count and the guard of the
     }
     return plain(a, named);
   };
-  const decided = decideNamed(args, ['regex(r .*)', spelled(24)], check);
+  const decided = steady(() => decideNamed(args, ['regex(r .*)', spelled(24)], check));
   assert.equal(decided.short, 'regex rule too long');
   assert.ok(decided.reason.startsWith(`not this rule. The rule ${spelled(24).slice(0, 63)}`), decided.reason);
   // Without the inner decision the second rule fits: the count was shared, not fresh.
   const light = (a, named, rule) => (rule === 'regex(r .*)' ? { reason: 'not this rule', short: 'wide' } : plain(a, named));
-  assert.deepEqual(decideNamed(args, ['regex(r .*)', spelled(24)], light), { allowed: true, rule: spelled(24) });
+  assert.deepEqual(steady(() => decideNamed(args, ['regex(r .*)', spelled(24)], light)), { allowed: true, rule: spelled(24) });
 });
 
 test('runWays: an upper bound by construction; what it does not read does not fit', () => {
@@ -1175,7 +1176,7 @@ test('the bound of the naming: grouped repeats in a word, and a huge count, deci
   assert.deepEqual(calls, []);
   assert.equal(decided.short, 'not on allowlist');
   // The command kind itself lets -f pass because the pattern writes it whole, as on main.
-  assert.equal(commandKind.decide({ args: [], allow: [rule] }, `r ${'a'.repeat(220)}y -f`).allowed, true);
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: [rule] }, `r ${'a'.repeat(220)}y -f`)).allowed, true);
   assert.ok(decided.reason.endsWith(`The rule ${rule} is too long or too open to name its words on this command, so it named nothing`), decided.reason);
   // A count of 2147483647 is read in one step: the rule names -f and -g and the command is allowed.
   const huge = 'regex(r a{0,2147483647} -f -g)';
@@ -1250,18 +1251,18 @@ test('runWays: its work is about linear in the pattern, with a cap, and a deep p
 test('the bound of the naming: a deep or a very wide rule decides at once, and names nothing past the cap', () => {
   for (const depth of [3000, 10000]) {
     const rule = `regex(r ${'(?:'.repeat(depth)}-f${')'.repeat(depth)})`;
-    const decided = baseCommand([rule], 'r -f');
+    const decided = steady(() => baseCommand([rule], 'r -f'));
     assert.equal(decided.short, 'not on allowlist');
     assert.ok(decided.reason.endsWith('is too long or too open to name its words on this command, so it named nothing'));
     // The command kind itself lets -f pass because the pattern writes it whole, as on main: allowed.
-    assert.equal(commandKind.decide({ args: [], allow: [rule] }, 'r -f').allowed, true);
+    assert.equal(steady(() => commandKind.decide({ args: [], allow: [rule] }, 'r -f')).allowed, true);
   }
   const list = (n) => `regex(r (?:${Array.from({ length: n }, (_, i) => `-w${i}`).join('|')}))`;
   const started = performance.now();
   assert.equal(baseCommand([list(3000)], 'r -w5').short, 'not on allowlist');
   assert.ok(performance.now() - started < 1000, `${performance.now() - started} ms`);
   // The command kind itself lets -w5 pass because the pattern writes it whole, as on main: allowed.
-  assert.equal(commandKind.decide({ args: [], allow: [list(3000)] }, 'r -w5').allowed, true);
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: [list(3000)] }, 'r -w5')).allowed, true);
   assert.deepEqual(matchNamed(['r', '-w5'], list(800)), [true, true]);
 });
 

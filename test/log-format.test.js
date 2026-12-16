@@ -385,17 +385,22 @@ test('a narrow terminal cuts the line at its width, and a width that is no integ
   assert.equal(one.line(long, { width: Number.MAX_SAFE_INTEGER }).length, 1000 + 46);
 });
 
-// The places of a line on a terminal, counted apart from the code: a table of wide ranges with numbers, no regular expression.
+// The places of a line on a terminal, counted apart from the code: a table of wide ranges with numbers, and of the
+// ranges that take no place; only the combining marks are found by their Unicode category.
 const WIDE_RANGES = [
   [0x1100, 0x115f], [0x2300, 0x2bff], [0x2e80, 0xa4cf], [0xa960, 0xa97f], [0xac00, 0xd7a3], [0xf900, 0xfaff],
-  [0xfe10, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6], [0x10000, 0x10ffff],
+  [0xfe10, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6],
+  [0x16fe0, 0x18d7f], [0x1aff0, 0x1b2ff], [0x1d300, 0x1d37f], [0x1f000, 0x1faff], [0x20000, 0x3fffd],
 ];
+const NO_PLACE = [[0xfe00, 0xfe0f], [0xe0000, 0xe007f], [0xe0100, 0xe01ef]];
+const inRanges = (ranges, code) => ranges.some(([low, high]) => code >= low && code <= high);
 
 function places(text) {
   let total = 0;
   for (const sign of text.replace(/\u001b\[\d+m/g, '')) {
     const code = sign.codePointAt(0);
-    total += WIDE_RANGES.some(([low, high]) => code >= low && code <= high) ? 2 : 1;
+    if (/\p{Mn}|\p{Me}/u.test(sign) || inRanges(NO_PLACE, code)) continue;
+    total += inRanges(WIDE_RANGES, code) ? 2 : 1;
   }
   return total;
 }
@@ -435,23 +440,30 @@ test('a line is cut by places: a wide sign takes two, and a cut never leaves hal
   assert.equal(one.line(status, { width: 34, color: true, name }), `${first}${name}  exit …`);
 });
 
-// The ten ranges of wide signs, written out here and not taken from the source, so that a change of the source is seen. For each
-// range: its first and last sign, then the sign just before and just after it that is in no other range. Those are chosen where
-// they pass the printer: U+FEFF (before U+FF00) is removed on the way, so U+FEFE stands in; U+E000-F8FF is private use.
+// The fourteen ranges of wide signs, written out here and not taken from the source, so that a change of the source is seen.
+// For each range: its first and last sign, then the sign just before and just after it that is in no other range. Those are
+// chosen where they pass the printer: U+FEFF (before U+FF00) is removed on the way, so U+FEFE stands in; U+E000-F8FF is
+// private use. U+A980 is a combining mark and U+FE0F a variation selector, which take no place, so U+A984 and U+FDFC
+// stand in. From U+10000 only these blocks are wide: the ideographic symbols, Tangut and Khitan, the kana and Nushu, the
+// Tai Xuan Jing and counting rod signs, the emoji and other pictographs, and the ideographs of planes 2 and 3.
 const RANGES = [
   { low: 0x1100, high: 0x115f, before: 0x10ff, after: 0x1160 },
   { low: 0x2300, high: 0x2bff, before: 0x22ff, after: 0x2c00 },
   { low: 0x2e80, high: 0xa4cf, before: 0x2e7f, after: 0xa4d0 },
-  { low: 0xa960, high: 0xa97f, before: 0xa95f, after: 0xa980 },
+  { low: 0xa960, high: 0xa97f, before: 0xa95f, after: 0xa984 },
   { low: 0xac00, high: 0xd7a3, before: 0xabff, after: 0xd7a4 },
   { low: 0xf900, high: 0xfaff, before: 0xf8ff, after: 0xfb00 },
-  { low: 0xfe10, high: 0xfe6f, before: 0xfe0f, after: 0xfe70 },
+  { low: 0xfe10, high: 0xfe6f, before: 0xfdfc, after: 0xfe70 },
   { low: 0xff00, high: 0xff60, before: 0xfefe, after: 0xff61 },
   { low: 0xffe0, high: 0xffe6, before: 0xffdf, after: 0xffe7 },
-  { low: 0x10000, high: 0x10ffff, before: 0xffff, after: null },
+  { low: 0x16fe0, high: 0x18d7f, before: 0x16fdf, after: 0x18d80 },
+  { low: 0x1aff0, high: 0x1b2ff, before: 0x1afef, after: 0x1b300 },
+  { low: 0x1d300, high: 0x1d37f, before: 0x1d2ff, after: 0x1d380 },
+  { low: 0x1f000, high: 0x1faff, before: 0x1efff, after: 0x1fb00 },
+  { low: 0x20000, high: 0x3fffd, before: 0x1ffff, after: 0x3fffe },
 ];
 
-test('each of the ten ranges of wide signs counts two places at both ends and one place just outside', () => {
+test('each of the fourteen ranges of wide signs counts two places at both ends and one place just outside', () => {
   const bare = makeLogPrinter({ format: pattern('{command}') });
   const at20 = (sign, count) => bare.line({ ...OK, command: String.fromCodePoint(sign).repeat(count) }, { width: 20 });
   const wide = (code) => {
@@ -468,8 +480,33 @@ test('each of the ten ranges of wide signs counts two places at both ends and on
     wide(range.low);
     wide(range.high);
     narrow(range.before);
-    if (range.after !== null) narrow(range.after);
+    narrow(range.after);
   }
+  // Outside the wide blocks a sign from U+10000 takes one place: a letter of an old script, a sign of music, a sign for
+  // legacy computing, a private sign of the last plane.
+  for (const code of [0x10000, 0x10400, 0x1d11e, 0x1fb00, 0x10fffd]) narrow(code);
+});
+
+test('a combining mark, a variation selector and a tag sign take no place, and a cut never leaves one without its sign', () => {
+  const bare = makeLogPrinter({ format: pattern('{command}') });
+  const at = (command, width) => bare.line({ ...OK, command }, { width });
+  // Each of these follows a sign and takes no place of its own: e with an acute accent, a circle around a letter, the
+  // emoji form of a heart, a selector of an ideograph, and the flag of a region, written with tag signs.
+  const zero = ['e\u0301', 'a\u20dd', '\u2764\ufe0f', '\u845b\u{e0100}', '\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}'];
+  const placesOfSign = [1, 1, 2, 2, 2];
+  zero.forEach((sign, i) => {
+    const count = Math.floor(20 / placesOfSign[i]);
+    assert.equal(at(sign.repeat(count), 20), sign.repeat(count), sign);
+    assert.equal(places(sign.repeat(count)), 20, sign);
+    // One sign more is cut: the ellipsis comes after a whole sign, its marks with it.
+    const cut = at(sign.repeat(count + 1), 20);
+    assert.ok(cut.endsWith(`${sign}…`), sign);
+    assert.ok(places(cut) <= 20, sign);
+    assert.ok(cut.isWellFormed(), sign);
+  });
+  // Marks after the last place that fits stay with their sign: a line of 19 places, then e with three accents, fits 20.
+  assert.equal(at(`${'x'.repeat(19)}e\u0301\u0302\u0303`, 20), `${'x'.repeat(19)}e\u0301\u0302\u0303`);
+  assert.equal(at(`${'x'.repeat(19)}e\u0301\u0302\u0303y`, 20), `${'x'.repeat(19)}…`);
 });
 
 test('refused calls with wide signs never pass the width of the terminal, plain or coloured', () => {
@@ -581,22 +618,27 @@ test('a name given for a line replaces the one built from the entry: cleaned, pa
   assert.equal(p.line(check, { name: null }), '19:00:59  --    shop/inventory  OK                loaded');
 });
 
-test('a line that a target says: never cut, never coloured, in the default format when the pattern has no command', () => {
+test('a line that a target says: never coloured, cut only at a width it gets, in the default format when the pattern has no command', () => {
   const one = printer();
   const text = `open https://192.0.2.1/login?state=${'s'.repeat(300)} to sign in`;
   const said = {
     ts: TS, kind: 'mcp', target: 'jira', text,
   };
-  assert.equal(one.said(said, { width: 30, color: true }), `19:00:59  mcp   jira                          ${text}`);
+  assert.equal(one.said(said, { color: true }), `19:00:59  mcp   jira                          ${text}`);
+  // A width is given only for a line that repeats the output of another program, while the table of start runs.
+  assert.equal(one.said(said, { width: 30 }), '19:00:59  mcp   jira         …');
   const several = printer({ project: 'shop', several: true });
   several.setNames([{ project: 'shop', target: 'jira' }]);
   assert.equal(several.said(said), `19:00:59  mcp   shop/jira                     ${text}`);
   assert.equal(several.said({ ...said, text: '' }), '19:00:59  mcp   shop/jira');
   const withCommand = makeLogPrinter({ format: pattern('{name}: {command} [{status}]'), project: 'shop', several: true });
-  assert.equal(withCommand.said({ ...said, text: 'go' }, { width: 5 }), 'shop/jira : go []');
+  assert.equal(withCommand.said({ ...said, text: 'go' }), 'shop/jira : go []');
   const without = makeLogPrinter({ format: pattern('{time} {status}'), project: 'shop', several: true });
-  assert.equal(without.said(said, { width: 30 }), `19:00:59  mcp   shop/jira   ${' '.repeat(18)}${text}`);
+  assert.equal(without.said(said), `19:00:59  mcp   shop/jira   ${' '.repeat(18)}${text}`);
   assert.equal(one.said({ ...said, text: 42 }), '19:00:59  mcp   jira                          42');
+  // JSON is never cut.
+  const json = makeLogPrinter({ format: pattern('json'), project: 'shop', several: true });
+  assert.equal(JSON.parse(json.said(said, { width: 30 })).message, text);
 });
 
 test('json: one object per line, the project first and once, never cut, never coloured', () => {

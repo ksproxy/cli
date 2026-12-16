@@ -377,3 +377,29 @@ test('logOptionsFor follows the stream and the environment', () => {
   assert.deepEqual(logOptionsFor({}, {}), { width: 240, color: false });
   assert.deepEqual(logOptionsFor(undefined, {}), { width: 240, color: false });
 });
+
+test('an UP entry with a description and a count: the line shows both, the count alone without a description', () => {
+  const up = (extra) => logLine({
+    ts: TS, event: 'target_up', kind: 'mcp', target: 'jira', ...extra,
+  });
+  assert.equal(up({ description: 'Jira', count: '10 of 63 tools' }), `${hms()}  mcp   jira        UP                Jira, 10 of 63 tools`);
+  assert.equal(up({ count: '6 rules' }), `${hms()}  mcp   jira        UP                6 rules`);
+  assert.equal(up({ description: '', count: 'no rules' }), `${hms()}  mcp   jira        UP                no rules`);
+  // An entry of an older version, without these fields, as before.
+  assert.equal(up({}), `${hms()}  mcp   jira        UP`);
+  // Each text is cleaned.
+  assert.equal(up({ description: 'Ji\u001bra', count: '1\u0007 rule' }), `${hms()}  mcp   jira        UP                Ji\\u001bra, 1\\u0007 rule`);
+  // A description that is no text is left out.
+  assert.equal(up({ description: 7, count: '1 rule' }), `${hms()}  mcp   jira        UP                1 rule`);
+});
+
+test('appendAudit caps the description at 200 characters', () => {
+  const dir = tempDir('ks-audit-');
+  const file = path.join(dir, 'audit.log');
+  appendAudit(file, {
+    event: 'target_up', target: 'jira', description: 'd'.repeat(500), count: '1 rule',
+  });
+  const entry = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(entry.description.length, 200);
+  assert.equal(entry.count, '1 rule');
+});

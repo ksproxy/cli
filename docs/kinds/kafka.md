@@ -14,17 +14,19 @@ The Kafka command-line clients that you installed. ksproxy does not speak the Ka
 
 ```json
 {
-  "kafka": [
-    {
-      "name": "kafka-prod",
-      "bootstrap": "kafka.internal.example:9093",
-      "clientConfig": "~/secrets/kafka-client.properties",
-      "binDir": "/opt/kafka/bin",
-      "writes": false,
-      "description": "production cluster, read only",
-      "allow": ["topics --list", "topics --describe --topic *", "groups --list", "groups --describe --group *"]
-    }
-  ]
+  "targets": {
+    "kafka": [
+      {
+        "name": "kafka-prod",
+        "bootstrap": "kafka.internal.example:9093",
+        "clientConfig": "~/secrets/kafka-client.properties",
+        "binDir": "/opt/kafka/bin",
+        "writes": false,
+        "description": "production cluster, read only",
+        "allow": ["topics --list", "topics --describe --topic *", "groups --list", "groups --describe --group *"]
+      }
+    ]
+  }
 }
 ```
 

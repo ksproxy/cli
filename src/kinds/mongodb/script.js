@@ -1,17 +1,26 @@
 // The only code mongosh ever runs for the mongodb kind. It is the same text for every call: nothing in it comes
 // from the agent, the inventory or the environment. What changes from call to call travels as data in the client's
-// environment: MGO_URI (the connection string), MGO_DB (the database) and MGO_DOC (the command document as JSON).
-// The script connects, parses the document with EJSON.parse, runs it with runCommand, closes a cursor the reply
-// reports as open (with the id from the reply), and prints the reply. An error is one line on stderr and exit 1.
+// environment: MGO_URI (the connection string), MGO_DB (the database), MGO_DOC (the command document as JSON) and
+// MGO_READ, 1 for a read of data. The script connects, parses the document with EJSON.parse, runs it with runCommand,
+// a read by the read preference that the driver read from the connection string (with its tags and its staleness),
+// anything else with the read preference primary, named so that no preference of the string applies to it, closes a
+// cursor the reply reports as open (with the id from the reply, by the same read preference), and prints the reply.
+// Another server of the set may answer the killCursors, or none: then the cursor is not closed and ends on the server
+// by itself, and the reply is still printed. An error of the command is one line on stderr and exit 1.
 export const FIXED_SCRIPT = [
   'try {',
   '  const target = connect(process.env.MGO_URI).getSiblingDB(process.env.MGO_DB);',
-  '  const reply = target.runCommand(EJSON.parse(process.env.MGO_DOC));',
+  '  const read = { readPreference: process.env.MGO_READ === \'1\' ? target.getMongo().getReadPref() : \'primary\' };',
+  '  const reply = target.runCommand(EJSON.parse(process.env.MGO_DOC), read);',
   '  const cursor = reply.cursor;',
   '  if (cursor && String(cursor.id) !== \'0\') {',
-  '    target.runCommand({ killCursors: cursor.ns.slice(cursor.ns.indexOf(\'.\') + 1), cursors: [cursor.id] });',
+  '    let closed = false;',
+  '    try {',
+  '      const kill = target.runCommand({ killCursors: cursor.ns.slice(cursor.ns.indexOf(\'.\') + 1), cursors: [cursor.id] }, read);',
+  '      closed = Array.isArray(kill.cursorsKilled) && kill.cursorsKilled.length > 0;',
+  '    } catch {}',
   '    cursor.id = 0;',
-  '    process.stderr.write(\'more results exist: only the first batch is shown and the cursor was closed\\n\');',
+  '    process.stderr.write(\'more results exist: only the first batch is shown\' + (closed ? \' and the cursor was closed\\n\' : \'; the cursor ends on the server by itself\\n\'));',
   '  }',
   '  void process.stdout.write(EJSON.stringify(reply, null, 2) + \'\\n\');',
   '} catch (err) {',

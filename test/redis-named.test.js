@@ -7,12 +7,13 @@ import {
 } from '../src/kinds/redis/words.js';
 import { reviewRoute } from '../src/tools.js';
 import { respServer } from './fixtures/resp-server.js';
+import { steady } from './steady.js';
 
 // A rule that names a word opens the fixed refusal of that word; a wildcard, a part of a regex that does not write the
 // word, and "any" open nothing, so they decide exactly as before. perform reaches the decision of decide with the rule
 // that allowed the command, and the time limit ends a blocking command and its connection.
 
-const decideOf = (allow, command) => redisKind.decide({ allow }, command);
+const decideOf = (allow, command) => steady(() => redisKind.decide({ allow }, command));
 
 // Every fixed refusal of the kind, with the short text it has whatever the rule form that leaves it unnamed.
 const CLOSED = [

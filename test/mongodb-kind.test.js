@@ -21,6 +21,10 @@ import { main } from '../src/cli.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,
 } from './start-helpers.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 const fake = fileURLToPath(new URL('./fixtures/fake-mongosh.js', import.meta.url));
 const PASSWORD = 'Pa55%2Fw0rd-UNMISTAKABLE-7f3e';
@@ -95,7 +99,7 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
 const target = (extra = {}) => ({
   kind: 'mongodb', name: 'orders', uriEnv: URI_VAR, database: 'shop', writes: false, joins: false, description: '', allow: ALLOW, ...extra,
 });
-const ask = (command, extra = {}) => mongodb.decide(target(extra), { command });
+const ask = (command, extra = {}) => steadyDecide(mongodb, target(extra), { command });
 const refusedWith = (decision, short) => {
   assert.equal(decision.allowed, false, JSON.stringify(decision));
   assert.equal(decision.short, short, JSON.stringify(decision));
@@ -247,10 +251,10 @@ test('rules of every form decide on the words, case-sensitively', () => {
   assert.equal(ask({ listCollections: 1 }).rule, 'listCollections');
   assert.equal(ask({ find: 'customers' }).rule, 'regex(find (orders|customers))');
   assert.equal(ask({ explain: { find: 'orders' } }).rule, 'explain find orders');
-  assert.equal(mongodb.decide(target({ allow: ['find ...'] }), { command: { find: 'x' } }).rule, 'find ...');
-  assert.equal(mongodb.decide(target({ allow: ['find \\*'] }), { command: { find: '*' } }).rule, 'find \\*');
-  assert.equal(mongodb.decide(target({ allow: ['find \\*'] }), { command: { find: 'x' } }).allowed, false);
-  assert.equal(mongodb.decide(target({ allow: ['regex(find .*)'] }), { command: { find: 'x.y' } }).rule, 'regex(find .*)');
+  assert.equal(steadyDecide(mongodb, target({ allow: ['find ...'] }), { command: { find: 'x' } }).rule, 'find ...');
+  assert.equal(steadyDecide(mongodb, target({ allow: ['find \\*'] }), { command: { find: '*' } }).rule, 'find \\*');
+  assert.equal(steadyDecide(mongodb, target({ allow: ['find \\*'] }), { command: { find: 'x' } }).allowed, false);
+  assert.equal(steadyDecide(mongodb, target({ allow: ['regex(find .*)'] }), { command: { find: 'x.y' } }).rule, 'regex(find .*)');
   const unlisted = (command, argv) => assert.deepEqual(ask(command), {
     allowed: false, reason: `not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}`, short: 'not on allowlist', unmatched: true, argv,
   });
@@ -259,13 +263,13 @@ test('rules of every form decide on the words, case-sensitively', () => {
   unlisted({ distinct: 'orders', key: 'a' }, ['distinct', 'orders']);
   unlisted({ explain: { find: 'customers' } }, ['explain', 'find', 'customers']);
   assert.equal(ask({ listcollections: 1 }).short, 'not a read command', 'the command name is compared as written');
-  assert.equal(mongodb.decide(target({ allow: [] }), { command: { ping: 1 } }).short, 'allowlist is empty');
+  assert.equal(steadyDecide(mongodb, target({ allow: [] }), { command: { ping: 1 } }).short, 'allowlist is empty');
 });
 
 test('the fixed refusals hold against a rule of every form', () => {
   const everything = [['...'], ['regex(.*)'], ['find ...', 'aggregate ...', 'count ...', 'explain ...', 'insert ...', '* ...']];
   const refused = (command, short, writes = true) => {
-    for (const allow of everything) refusedWith(mongodb.decide(target({ allow, writes }), { command }), short);
+    for (const allow of everything) refusedWith(steadyDecide(mongodb, target({ allow, writes }), { command }), short);
   };
   for (const key of FORBIDDEN_KEYS) {
     refused({ find: 'orders', filter: { [key]: 'x' } }, 'forbidden key');
@@ -305,7 +309,7 @@ test('the fixed refusals hold against a rule of every form', () => {
     'setDefaultRWConcern', 'setUserWriteBlockMode', 'rotateCertificates', 'renameCollection', 'dataSize', 'bulkWrite', 'findandmodify', 'Insert']) {
     refused({ [name]: 1 }, 'command not allowed');
   }
-  assert.equal(mongodb.decide(target({ writes: true, allow: ['...'] }), { command: { currentOp: 1, ownOps: false } }).reason,
+  assert.equal(steadyDecide(mongodb, target({ writes: true, allow: ['...'] }), { command: { currentOp: 1, ownOps: false } }).reason,
     'the command currentOp is neither a read command nor one of the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop), and no rule of this target names it');
   refused({ dataSize: 'admin.system.users' }, 'not a read command', false);
   refused({ explain: { renameCollection: 'shop.orders' } }, 'command not allowed');
@@ -347,11 +351,11 @@ test('the read list, writes and the never-allowed list as built', () => {
   }
   const read = target({ allow: ['...'] });
   for (const name of READ_COMMANDS.filter((n) => n !== 'explain')) {
-    assert.equal(mongodb.decide(read, { command: { [name]: 1, pipeline: [] } }).allowed, true, name);
+    assert.equal(steadyDecide(mongodb, read, { command: { [name]: 1, pipeline: [] } }).allowed, true, name);
   }
   const writer = target({ writes: true, allow: ['insert orders'] });
-  assert.deepEqual(mongodb.decide(writer, { command: { insert: 'orders', documents: [{ a: 1 }] } }), { allowed: true, rule: 'insert orders', argv: ['insert', 'orders'] });
-  assert.deepEqual(mongodb.decide(writer, { command: { delete: 'orders', deletes: [] } }), {
+  assert.deepEqual(steadyDecide(mongodb, writer, { command: { insert: 'orders', documents: [{ a: 1 }] } }), { allowed: true, rule: 'insert orders', argv: ['insert', 'orders'] });
+  assert.deepEqual(steadyDecide(mongodb, writer, { command: { delete: 'orders', deletes: [] } }), {
     allowed: false,
     reason: 'not on the allowlist for this target. Allowed: insert orders',
     short: 'not on allowlist',
@@ -359,10 +363,10 @@ test('the read list, writes and the never-allowed list as built', () => {
     argv: ['delete', 'orders'],
     notReviewed: 'a command outside the read list runs only when a rule allows it',
   });
-  assert.equal(mongodb.decide(writer, { command: { explain: { update: 'orders' } } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
-  assert.equal(mongodb.decide(writer, { command: { find: 'x' } }).notReviewed, undefined, 'a read command may be reviewed');
+  assert.equal(steadyDecide(mongodb, writer, { command: { explain: { update: 'orders' } } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
+  assert.equal(steadyDecide(mongodb, writer, { command: { find: 'x' } }).notReviewed, undefined, 'a read command may be reviewed');
   const writeAll = target({ writes: true, allow: ['...'] });
-  for (const name of WRITE_COMMANDS) assert.equal(mongodb.decide(writeAll, { command: { [name]: 'orders' } }).allowed, true, name);
+  for (const name of WRITE_COMMANDS) assert.equal(steadyDecide(mongodb, writeAll, { command: { [name]: 'orders' } }).allowed, true, name);
 
   assert.deepEqual(JOIN_STAGES, ['$lookup', '$graphLookup', '$unionWith']);
   const joinText = 'it reads other collections through $lookup, $graphLookup or $unionWith, which the reviewer cannot see';
@@ -375,8 +379,8 @@ test('the read list, writes and the never-allowed list as built', () => {
   assert.equal(ask({ aggregate: 'orders', pipeline: [{ $lookup: { from: 'customers' } }] }, joins).rule, 'aggregate orders', 'a rule still allows it');
   assert.equal(ask({ aggregate: 'orders', pipeline: [{ $lookup: { from: 'customers' } }] }, joins).notReviewed, undefined);
   assert.equal(judgeCommand(readCommand({ command: { find: 'x', filter: { lookup: 1 } } }), { writes: false }).joins, false);
-  assert.equal(mongodb.decide({ ...writer, joins: true }, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
-  assert.equal(mongodb.decide(writer, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).short, 'join stage');
+  assert.equal(steadyDecide(mongodb, { ...writer, joins: true }, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).notReviewed, 'a command outside the read list runs only when a rule allows it');
+  assert.equal(steadyDecide(mongodb, writer, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).short, 'join stage');
 
   const creator = target({ writes: true, allow: ['create *', 'explain create *'] });
   const viewText = (key) => `the key ${key} of create makes a view that reads another collection than the one the rules see, and this target does not set "joins": true`;
@@ -386,13 +390,13 @@ test('the read list, writes and the never-allowed list as built', () => {
     [{ create: 'v', pipeline: [{ $match: {} }] }, 'pipeline'],
     [{ explain: { create: 'v', viewOn: 'secrets' } }, 'viewOn'],
   ]) {
-    const refused = mongodb.decide(creator, { command });
+    const refused = steadyDecide(mongodb, creator, { command });
     refusedWith(refused, 'view refused');
     assert.equal(refused.reason, viewText(key));
   }
-  assert.equal(mongodb.decide(creator, { command: { create: 'plain', capped: true, size: 4096 } }).allowed, true);
-  assert.equal(mongodb.decide({ ...creator, joins: true }, { command: { create: 'v', viewOn: 'secrets', pipeline: [] } }).allowed, true);
-  assert.equal(mongodb.decide(target(), { command: { find: 'orders', viewOn: 'x', pipeline: [] } }).allowed, true, 'only create makes a view');
+  assert.equal(steadyDecide(mongodb, creator, { command: { create: 'plain', capped: true, size: 4096 } }).allowed, true);
+  assert.equal(steadyDecide(mongodb, { ...creator, joins: true }, { command: { create: 'v', viewOn: 'secrets', pipeline: [] } }).allowed, true);
+  assert.equal(steadyDecide(mongodb, target(), { command: { find: 'orders', viewOn: 'x', pipeline: [] } }).allowed, true, 'only create makes a view');
 });
 
 test('boundCommand: find and aggregate return one bounded batch, and the timed commands get maxTimeMS', () => {
@@ -459,15 +463,26 @@ test('passwordParts: the password of the connection string and of every option n
 
 // Runs the fixed script with stand-ins for what mongosh gives it, as data: no client and no database. The streams'
 // write returns true, as Node's does. last is the value of the script, which mongosh --eval would print.
-function runScript({ reply, error, doc = '{"find":"orders"}' } = {}) {
+// READ_PREF stands for the read preference that the driver read from the connection string. killed is the reply of a
+// killCursors: by default it lists the cursor as killed.
+const READ_PREF = { mode: 'secondaryPreferred', tags: [{ dc: 'east' }], maxStalenessSeconds: 120 };
+function runScript({
+  reply, error, doc = '{"find":"orders"}', read, killed,
+} = {}) {
   const seen = {
-    uri: [], database: [], commands: [], out: '', err: '', quit: [],
+    uri: [], database: [], commands: [], options: [], out: '', err: '', quit: [],
   };
   const database = {
-    runCommand(command) {
+    runCommand(command, options) {
       seen.commands.push(command);
+      seen.options.push(options);
       if (error !== undefined && seen.commands.length === 1) throw error;
-      return seen.commands.length === 1 ? reply : { ok: 1 };
+      if (seen.commands.length === 1) return reply;
+      if (killed instanceof Error) throw killed;
+      return killed ?? { cursorsKilled: command.cursors, ok: 1 };
+    },
+    getMongo() {
+      return { getReadPref: () => READ_PREF };
     },
   };
   seen.last = vm.runInNewContext(FIXED_SCRIPT, {
@@ -477,7 +492,9 @@ function runScript({ reply, error, doc = '{"find":"orders"}' } = {}) {
     },
     EJSON: { parse: (text) => ({ parsed: JSON.parse(text) }), stringify: (value, replacer, space) => JSON.stringify(value, replacer, space) },
     process: {
-      env: { MGO_URI: 'mongodb://h/', MGO_DB: 'shop', MGO_DOC: doc },
+      env: {
+        MGO_URI: 'mongodb://h/', MGO_DB: 'shop', MGO_DOC: doc, ...(read === undefined ? {} : { MGO_READ: read }),
+      },
       stdout: { write(text) { seen.out += text; return true; } },
       stderr: { write(text) { seen.err += text; return true; } },
     },
@@ -517,6 +534,33 @@ test('the fixed script: connects, parses, runs, closes an open cursor, prints; a
   assert.equal(runScript({ error: { message: 'odd' } }).err, 'error: Error: odd\n');
 });
 
+test('the fixed script sends a read, and its killCursors, by the read preference of the connection string', () => {
+  const read = runScript({ reply: { cursor: { firstBatch: [{ a: 1 }], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1' });
+  assert.equal(read.options.length, 2);
+  for (const options of read.options) {
+    assert.deepEqual(Object.keys(options), ['readPreference']);
+    assert.equal(options.readPreference, READ_PREF, "the driver's own read preference, with its tags and staleness");
+  }
+  assert.deepEqual(read.commands[0], { parsed: { find: 'orders' } }, 'the document is not rewritten');
+  assert.equal(read.err, 'more results exist: only the first batch is shown and the cursor was closed\n');
+  // Another server of the set may answer the killCursors: the cursor is then not found there and ends on its own.
+  const elsewhere = runScript({
+    reply: { cursor: { firstBatch: [], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1', killed: { cursorsKilled: [], cursorsNotFound: [5], ok: 1 },
+  });
+  assert.equal(elsewhere.err, 'more results exist: only the first batch is shown; the cursor ends on the server by itself\n');
+  assert.equal(JSON.parse(elsewhere.out).cursor.id, 0);
+  for (const value of [undefined, '', '0', 'true']) {
+    const { options } = runScript({ reply: { ok: 1 }, read: value });
+    assert.deepEqual(JSON.parse(JSON.stringify(options)), [{ readPreference: 'primary' }], `MGO_READ ${value}: the primary, named`);
+  }
+  // A close that fails, or a reply without cursorsKilled, keeps the reply: the cursor ends on the server by itself.
+  for (const killed of [new Error('no server'), { ok: 1 }]) {
+    const kept = runScript({ reply: { cursor: { firstBatch: [{ a: 1 }], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1', killed });
+    assert.deepEqual([JSON.parse(kept.out).cursor.firstBatch, kept.quit], [[{ a: 1 }], []]);
+    assert.equal(kept.err, 'more results exist: only the first batch is shown; the cursor ends on the server by itself\n');
+  }
+});
+
 test('the fixed script is short, fixed and holds no way to run other code', () => {
   for (const word of ['eval', 'Function', 'load(', 'require', 'import', '${', '`', 'printjson', 'process.env)', 'stack', 'runProgram', 'cat(', 'fs.']) {
     assert.ok(!FIXED_SCRIPT.includes(word), word);
@@ -529,21 +573,19 @@ test('the fixed script is short, fixed and holds no way to run other code', () =
   assert.ok(Object.isFrozen(CLIENT_ARGS));
 });
 
-test('the session functions: hint, opening line, secrets, open with the checks of the connection string, record, notes', () => {
+test('the session functions: opening line, secrets, open with the checks of the connection string, record, notes', async () => {
   const env = { KSPROXY_MONGOSH: fake, PATH: '/usr/bin', KSPROXY_STATE_DIR: '/nonexistent-ks/st', KSPROXY_CONFIG_DIR: '/nonexistent-ks/cfg' };
-  assert.equal(mongodb.hint(target({ description: 'orders' })), 'database shop - orders');
-  assert.equal(mongodb.hint(target()), 'database shop');
   assert.equal(mongodb.openingMessage(target()), `database shop, connection string from ${URI_VAR}, read only`);
   assert.equal(mongodb.openingMessage(target({ writes: true })), `database shop, connection string from ${URI_VAR}, writes allowed by rule`);
   assert.deepEqual(mongodb.secrets(target()), { env: [URI_VAR], files: [] });
-  assert.deepEqual(mongodb.open(target(), { env, secrets: { [URI_VAR]: URI } }), { ok: true, extras: { program: fake } });
-  assert.deepEqual(mongodb.open(target(), { env, secrets: { [URI_VAR]: 'mongodb+srv://c.example.net/' } }), { ok: true, extras: { program: fake } });
+  assert.deepEqual(await mongodb.open(target(), { env, secrets: { [URI_VAR]: URI } }), { ok: true, extras: { program: fake } });
+  assert.deepEqual(await mongodb.open(target(), { env, secrets: { [URI_VAR]: 'mongodb+srv://c.example.net/' } }), { ok: true, extras: { program: fake } });
   const bad = `${URI_VAR} does not hold a connection string that starts with mongodb:// or mongodb+srv://`;
   for (const value of [BAD_VALUE, 'MONGODB://h/', 'mongodb:/h', `${URI}\n`, `mongodb://h/\u0000`, 'mongodb://h/\u007f']) {
-    const opened = mongodb.open(target(), { env, secrets: { [URI_VAR]: value } });
+    const opened = await mongodb.open(target(), { env, secrets: { [URI_VAR]: value } });
     assert.deepEqual(opened, { ok: false, error: bad });
   }
-  assert.deepEqual(mongodb.open(target(), { env: { ...env, KSPROXY_MONGOSH: '', PATH: '/nonexistent-ks' }, secrets: { [URI_VAR]: URI } }), {
+  assert.deepEqual(await mongodb.open(target(), { env: { ...env, KSPROXY_MONGOSH: '', PATH: '/nonexistent-ks' }, secrets: { [URI_VAR]: URI } }), {
     ok: false, error: 'program mongosh was not found on PATH',
   });
   assert.deepEqual(mongodb.record({ target: target({ description: 'd' }), program: fake }, { reviewed: true }), {
@@ -558,6 +600,7 @@ test('the session functions: hint, opening line, secrets, open with the checks o
   for (const text of [
     'database `shop`', `Allowed commands: ${ALLOW.join('; ')}`, 'Extended JSON', '`find orders`', 'Writes are off',
     '`$where`', '`$currentOp`', 'at most 100 documents', 'more results exist',
+    'An open cursor is closed, or, when the close fails or another server of the set answers it, left to end on the server by itself',
     '- `$lookup`, `$graphLookup` and `$unionWith` are refused on this target, because they read collections other than the one the rules see. So is `create` with `viewOn` or `pipeline`, which makes a view over another collection.',
     'a top-level key that starts with `$`, and `lsid`, `txnNumber`, `autocommit` and `startTransaction`, are refused',
     'find, aggregate, count, distinct, listCollections, collStats and dbStats stop on the server just before the call\'s time limit, and so does the command inside explain',
@@ -602,6 +645,39 @@ test('the tool is listed when the inventory holds a mongodb target, and AGENT.md
   assert.ok(text.includes('### mongodb target `orders`'));
 });
 
+test('only a read of data goes by the read preference; a write, $out, $merge, a question about one server and every other command go to the primary', async () => {
+  const dir = tempDir('ks-mgo-rp-');
+  const client = fakeClient(dir);
+  const env = { PATH: process.env.PATH, HOME: path.join(dir, 'home'), KSPROXY_STATE_DIR: path.join(dir, 'st') };
+  const recorded = { ...target({ allow: ['...'], writes: true }), program: client.program };
+  const cases = [
+    [{ find: 'orders' }, '1'],
+    [{ explain: { find: 'orders' } }, '1'],
+    [{ distinct: 'orders', key: 'a' }, '1'],
+    [{ listIndexes: 'orders' }, '1'],
+    [{ dbStats: 1 }, '1'],
+    [{ serverStatus: 1 }, undefined],
+    [{ ping: 1 }, undefined],
+    [{ explain: { hello: 1 } }, undefined],
+    [{ aggregate: 'orders', pipeline: [{ $match: {} }] }, '1'],
+    [{ aggregate: 'orders', pipeline: [{ $out: 'copy' }] }, undefined],
+    [{ explain: { aggregate: 'orders', pipeline: [{ $merge: { into: 'copy' } }] } }, undefined],
+    [{ insert: 'orders', documents: [{ a: 1 }] }, undefined],
+    [{ Find: 'orders' }, undefined],
+    [{ getMore: 1, collection: 'orders' }, undefined],
+  ];
+  for (const [command] of cases) {
+    const decision = steadyDecide(mongodb, { ...recorded, allow: ['...', '... +key:$out +key:$merge', 'Find orders', 'getMore'] }, { command });
+    assert.equal(decision.allowed, true, JSON.stringify([command, decision]));
+    await mongodb.perform({ ...recorded, allow: ['...', '... +key:$out +key:$merge', 'Find orders', 'getMore'] }, decision, {
+      env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command },
+    });
+  }
+  const lines = client.lines();
+  assert.deepEqual(lines.map((line) => line.read), cases.map(([, read]) => read));
+  for (const line of lines) assert.ok(!line.doc.includes('readPreference'), 'the document never carries it');
+});
+
 test('perform: the argument array is byte-identical for every input, and everything else travels in the environment', async () => {
   const dir = tempDir('ks-mgo-p-');
   const client = fakeClient(dir);
@@ -618,7 +694,7 @@ test('perform: the argument array is byte-identical for every input, and everyth
   ];
   const results = [];
   for (const command of inputs) {
-    const decision = mongodb.decide(recorded, { command });
+    const decision = steadyDecide(mongodb, recorded, { command });
     assert.equal(decision.allowed, true, JSON.stringify(decision));
     results.push(await mongodb.perform(recorded, decision, {
       env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command },
@@ -632,12 +708,13 @@ test('perform: the argument array is byte-identical for every input, and everyth
     assert.equal(line.db, 'shop');
     assert.ok(line.names.includes('MGO_DOC'));
     assert.ok(!line.names.includes(URI_VAR), 'the variable of start does not reach the client');
-    assert.ok(line.names.every((name) => ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'MGO_URI', 'MGO_DB', 'MGO_DOC', 'FAKE_MONGOSH_LOG', 'FAKE_MONGOSH_MODE_FILE', 'PWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING', 'OLDPWD', 'NODE_V8_COVERAGE'].includes(name)), line.names.join(','));
+    assert.ok(line.names.every((name) => ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'MGO_URI', 'MGO_DB', 'MGO_DOC', 'MGO_READ', 'FAKE_MONGOSH_LOG', 'FAKE_MONGOSH_MODE_FILE', 'PWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING', 'OLDPWD', 'NODE_V8_COVERAGE'].includes(name)), line.names.join(','));
     assert.ok(!line.argv.some((arg) => arg.includes(PASSWORD)), 'no secret in the arguments');
     assert.equal(results[i].exitCode, 0);
     assert.deepEqual(JSON.parse(results[i].stdout).received, JSON.parse(line.doc), 'the document comes back unchanged from the client');
   }
   assert.equal(new Set(lines.map((line) => JSON.stringify(line.argv))).size, 1);
+  assert.deepEqual(lines.map((line) => line.read), ['1', '1', '1', '1', '1'], 'each read goes by the read preference');
   assert.deepEqual(JSON.parse(lines[0].doc), {
     find: 'orders', filter: { note: "'; process.exit(1); //" }, limit: 100, batchSize: 100, singleBatch: true, maxTimeMS: 29000,
   });
@@ -677,6 +754,79 @@ async function mongoWorld({ targets, reviewer } = {}) {
   fs.writeFileSync(file, JSON.stringify(inventory));
   return world;
 }
+
+const FERRET_NOTE = 'this server is FerretDB, which does not enforce the roles of its users: it does not hold read-only, and the rules of ksproxy are the only guard of this target';
+
+test('FerretDB: open asks buildInfo once for a read-only target and warns the owner; a question that fails opens as before', async () => {
+  const dir = tempDir('ks-mgo-fdb-');
+  const client = fakeClient(dir);
+  const env = {
+    KSPROXY_MONGOSH: client.program, PATH: process.env.PATH, HOME: path.join(dir, 'home'), KSPROXY_STATE_DIR: path.join(dir, 'st'),
+  };
+  const ctx = (extra = {}) => ({
+    env, secrets: { [URI_VAR]: URI }, signal: new AbortController().signal, ...extra,
+  });
+  const opened = { ok: true, extras: { program: client.program } };
+  const warned = { ...opened, notes: [FERRET_NOTE] };
+  // FerretDB 2 answers with a ferretdb document, FerretDB 1 with ferretdbVersion; MongoDB with neither.
+  client.mode(`reply ${JSON.stringify({ version: '7.0.77', ferretdb: { version: 'v2.1.0' }, ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target(), ctx()), warned);
+  const [asked] = client.lines();
+  assert.deepEqual([JSON.parse(asked.doc), asked.uri, asked.db, asked.read], [{ buildInfo: 1 }, URI, 'shop', undefined]);
+  assert.deepEqual(asked.argv, FIXED_ARGS, 'the same fixed script as a call');
+  client.mode(`reply ${JSON.stringify({ version: '7.0.42', FerretDBVersion: 'v1.24.0', ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target(), ctx()), warned);
+  client.mode(`reply ${JSON.stringify({ version: '7.0.14', gitVersion: 'abc', modules: ['ferretdb'], ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target(), ctx()), opened, 'MongoDB');
+  // A question that fails, or an answer that is not a document, opens the target as today, without a note.
+  for (const mode of ['error', 'reply not json', 'reply [1]', 'reply null']) {
+    client.mode(mode);
+    assert.deepEqual(await mongodb.open(target(), ctx()), opened, mode);
+  }
+  assert.deepEqual(await mongodb.open(target(), { env, secrets: { [URI_VAR]: URI } }), opened, 'without a signal');
+  // A throw before the client starts, here a tunnel of another shape, opens the target as before too.
+  assert.deepEqual(await mongodb.open(target(), ctx({ tunnel: { get host() { throw new Error('odd'); } } })), opened, 'a throw');
+  // A stop asked while the question ran: the target is not opened.
+  client.mode('sleep');
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 200);
+  assert.deepEqual(await mongodb.open(target(), ctx({ signal: stop.signal })), { ok: false, error: 'stopped' });
+  // A target with writes is not asked: the note is for read-only.
+  const before = client.lines().length;
+  client.mode(`reply ${JSON.stringify({ ferretdb: {}, ok: 1 })}`);
+  assert.deepEqual(await mongodb.open(target({ writes: true }), ctx()), opened);
+  assert.equal(client.lines().length, before);
+});
+
+test('FerretDB: doctor and start show the note as a WARN line of the target, never to the agent, and the target opens', async () => {
+  const world = await mongoWorld({
+    targets: [
+      { name: 'ferret', uriEnv: URI_VAR, database: 'shop', allow: ['find orders', 'ping'] },
+      { name: 'writer', uriEnv: URI_VAR, database: 'shop', writes: true, allow: ['find orders'] },
+    ],
+  });
+  world.client.mode(`reply ${JSON.stringify({ version: '7.0.77', ferretdb: { version: 'v2.1.0' }, ok: 1 })}`);
+  const doctor = await cli(['doctor'], world.env);
+  assert.match(doctor.stdout, new RegExp(`mgo +ferret +WARN +${FERRET_NOTE}$`, 'm'));
+  assert.match(doctor.stdout, /mgo +ferret +OK +ping answered$/m);
+  assert.ok(!/writer +WARN/.test(doctor.stdout), 'no note for a target with writes');
+  const run = launch(world, { all: true });
+  await ready(run);
+  try {
+    const err = run.proc.stderr.text;
+    assert.match(err, rowRe('mgo', 'WARN', 'ferret', FERRET_NOTE));
+    assert.ok(!err.includes(URI) && !err.includes('127.0.0.1'), 'the note names no connection');
+    const listed = await callTool('list_targets', {}, world.env);
+    const found = await callTool('mongodb_command', { target: 'ferret', command: { find: 'orders' } }, world.env);
+    assert.equal(found.isError, false, found.text);
+    for (const text of [listed.text, found.text, fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')]) {
+      assert.ok(!text.includes('FerretDB'), text);
+    }
+    assert.equal(world.client.lines().filter((line) => line.doc === '{"buildInfo":1}').length, 2, 'one question for each open of the read-only target');
+  } finally {
+    await stopWith(run);
+  }
+});
 
 test('ksproxy check mongo takes the document as one JSON argument', async () => {
   const reviewer = await provider();
@@ -730,13 +880,15 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
       { name: 'unset', uriEnv: 'MGO_TEST_NOT_SET', database: 'shop', allow: ['ping'] },
     ],
   });
-  const run = launch(world, { mongo: ['orders', 'loose', 'badurl', 'unset'] });
+  const run = launch(world, { mongo: ['orders', 'loose', 'badurl', 'unset'] }, { limits: NO_LATE_OPENING });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, new RegExp(`mgo +orders +OPENING +database shop, connection string from ${URI_VAR}, read only\\n`));
-  assert.match(err, /mgo +orders +UP\n/);
-  assert.match(err, new RegExp(`mgo +badurl +SKIPPED +${BAD_VAR} does not hold a connection string that starts with mongodb:// or mongodb\\+srv://\\n`));
-  assert.match(err, /mgo +unset +SKIPPED +MGO_TEST_NOT_SET is not set\n/);
+  // The connection is in the audit log; this open is fast, so the screen has no OPENING row.
+  assert.deepEqual(openingsOf(world.auditLog, 'orders'), [`database shop, connection string from ${URI_VAR}, read only`]);
+  assert.doesNotMatch(err, /OPENING/);
+  assert.match(err, rowRe('mgo', 'UP', 'orders', 'orders stand-in +10 rules'));
+  assert.match(err, rowRe('mgo', 'SKIPPED', 'badurl', `${BAD_VAR} does not hold a connection string that starts with mongodb:// or mongodb\\+srv://`));
+  assert.match(err, rowRe('mgo', 'SKIPPED', 'unset', 'MGO_TEST_NOT_SET is not set'));
   const agentEnv = { ...world.env };
   delete agentEnv[URI_VAR];
   delete agentEnv[BAD_VAR];
@@ -754,7 +906,10 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   assert.deepEqual(JSON.parse(body).received, {
     find: 'orders', filter: { ssn: 'FILTER-VALUE-9x', note: '`${process.exit(1)}`' }, limit: 7, batchSize: 7, singleBatch: true, maxTimeMS: 59000,
   });
-  let lines = world.client.lines();
+  // Open asked each read-only target one question, buildInfo, before any call; the calls come after.
+  const clientCalls = () => world.client.lines().filter((line) => line.doc !== '{"buildInfo":1}');
+  assert.ok(world.client.lines()[0].doc === '{"buildInfo":1}');
+  let lines = clientCalls();
   assert.deepEqual(lines[0].argv, FIXED_ARGS);
   assert.equal(lines[0].uri, URI);
   assert.match(lines[0].cwd, /\/st\/run\/cmd-/);
@@ -762,7 +917,7 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   world.client.mode('cursor');
   const batch = await call({ target: 'orders', command: { aggregate: 'orders', pipeline: [{ $match: {} }], cursor: { batchSize: 99999 } } });
   assert.ok(batch.text.endsWith('--- stderr ---\nmore results exist: only the first batch is shown and the cursor was closed'), batch.text);
-  assert.deepEqual(JSON.parse(world.client.lines()[1].doc).cursor, { batchSize: 100 });
+  assert.deepEqual(JSON.parse(clientCalls()[1].doc).cursor, { batchSize: 100 });
   world.client.mode('error');
   assert.deepEqual(await call({ target: 'orders', command: { count: 'orders' } }), {
     text: 'exit code: 1\n--- stderr ---\nerror: Unauthorized: not authorized on shop to execute command', isError: true,

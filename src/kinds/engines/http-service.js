@@ -118,10 +118,6 @@ export function httpServiceKind(spec) {
     countNoun: spec.countNoun,
     brokered: true,
     sample: spec.sample,
-    hint(target) {
-      const { host } = new URL(target.baseUrl);
-      return target.description ? `${host} - ${target.description}` : host;
-    },
     validate(entry, where, { reviewers }) {
       checkKeys(entry, keys, where);
       const baseUrl = validateBaseUrl(entry.url, `${where}: url`);

@@ -249,11 +249,13 @@ export function dropCutFolder(text, session, env = process.env, insensitive = is
 // Every text to hide in the output of a brokered call: each secret value of the target, then each form of them that
 // the kind's hiddenForms gives (an encoded credential as it is sent or shown), then what the kind's hiddenNow gives for
 // the opened entry at this call (a token the kind got after the open, such as a renewed login). They are used only to
-// hide.
+// hide. A variable that the kind's shownSecrets names (a user name) is left out by its name, never by its value.
 function hiddenTexts(kindObject, open) {
   const forms = kindObject.hiddenForms === undefined ? [] : kindObject.hiddenForms(open.target, open.secrets);
   const now = kindObject.hiddenNow === undefined ? [] : kindObject.hiddenNow(open.opened);
-  return [...Object.values(open.secrets), ...forms, ...now];
+  const shown = kindObject.shownSecrets === undefined ? [] : kindObject.shownSecrets(open.target);
+  const values = Object.entries(open.secrets).filter(([name]) => !shown.includes(name)).map(([, value]) => value);
+  return [...values, ...forms, ...now];
 }
 
 // The text without its last count bytes.

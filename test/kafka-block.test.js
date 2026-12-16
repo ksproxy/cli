@@ -7,6 +7,7 @@ import { InventoryError, validateInventory } from '../src/inventory.js';
 import kafkaKind from '../src/kinds/kafka/index.js';
 import { agentMdText } from '../src/agent-md.js';
 import { answerCall, reviewRoute } from '../src/tools.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 // The field block of a kafka target: a command that a block rule matches is refused, whatever allow holds. A block rule
@@ -28,7 +29,9 @@ const ALLOW = ['topics --list', 'topics --describe --topic *', 'groups --list', 
 const target = (extra = {}) => ({
   kind: 'kafka', name: 'kafka-prod', bootstrap: 'broker1.example.com:9093', clientConfig: null, binDir: null, writes: false, allow: ALLOW, programs, ...extra,
 });
-const decide = (command, extra = {}) => kafkaKind.decide(target(extra), command, {});
+const decideOnce = (command, extra = {}) => kafkaKind.decide(target(extra), command, {});
+const steadyDecide = (t, command, world) => steady(() => kafkaKind.decide(t, command, world));
+const decide = (command, extra = {}) => steady(() => decideOnce(command, extra));
 const one = (entry) => validateInventory({
   kafka: [{
     name: 'kafka-prod', bootstrap: 'broker1.example.com:9093', allow: ['topics --list'], ...entry,
@@ -133,7 +136,7 @@ test('a block rule sees the words as an allow rule does: the client name is the 
 });
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
-  const slow = decide(`topics ${'a'.repeat(30)}`, { block: [SLOW] });
+  const slow = decideOnce(`topics ${'a'.repeat(30)}`, { block: [SLOW] });
   isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
   assert.equal(decide('topics --list', { block: [SLOW] }).allowed, true);
   const long = `topics ${'a'.repeat(1100)}`;
@@ -287,10 +290,10 @@ test('only narrower (a): no block, a missing block and [] decide as the head did
   let rows = 0;
   for (const [name, table] of Object.entries(HEAD_KAFKA)) {
     for (const [command, want] of table) {
-      const plain = kafkaKind.decide(kafka(name), command, {});
+      const plain = steadyDecide(kafka(name), command, {});
       assert.equal(summary(plain), want, `${name}: ${command}`);
-      assert.deepEqual(kafkaKind.decide(kafka(name, { block: [] }), command, {}), plain, `${name} []: ${command}`);
-      assert.deepEqual(kafkaKind.decide(kafka(name, { block: undefined }), command, {}), plain, `${name} undefined: ${command}`);
+      assert.deepEqual(steadyDecide(kafka(name, { block: [] }), command, {}), plain, `${name} []: ${command}`);
+      assert.deepEqual(steadyDecide(kafka(name, { block: undefined }), command, {}), plain, `${name} undefined: ${command}`);
       rows += 1;
     }
   }
@@ -304,8 +307,8 @@ test('only narrower (b): with block a command is refused with the block text, or
   for (const [name, table] of Object.entries(HEAD_KAFKA)) {
     for (const block of blocks) {
       for (const [command] of table) {
-        const without = kafkaKind.decide(kafka(name), command, {});
-        const withBlock = kafkaKind.decide(kafka(name, { block }), command, {});
+        const without = steadyDecide(kafka(name), command, {});
+        const withBlock = steadyDecide(kafka(name, { block }), command, {});
         if (withBlock.blocked === true) {
           refused += 1;
           assert.equal(withBlock.allowed, false);
@@ -333,7 +336,7 @@ test('block opens nothing: a command that no rule allows is not allowed by a blo
 
 test('forms a block rule does not see: --x=v, the order of flags, a short form, one dash, letter case, a file, another client', () => {
   const writes = (allow, block) => target({ writes: true, allow, block });
-  const run = (allow, block, command) => kafkaKind.decide(writes(allow, block), command, {});
+  const run = (allow, block, command) => steadyDecide(writes(allow, block), command, {});
   const sees = (allow, block, command) => isBlocked(run(allow, block, command), blockedText(0, block[0]));
   const passes = (allow, block, command) => {
     const decision = run(allow, block, command);
@@ -560,8 +563,8 @@ test('the record carries block only when it is not empty, and the session target
   ]);
   assert.deepEqual(Object.keys(record({})), ['kind', 'name', 'description', 'allow', 'bootstrap', 'clientConfig', 'writes', 'binDir', 'programs', 'state']);
   const session = record({ allow: ['topics --list'], block: ['topics --list'] });
-  isBlocked(kafkaKind.decide(session, 'topics --list', {}), blockedText(0, 'topics --list'));
-  assert.equal(kafkaKind.decide({ ...session, block: undefined }, 'topics --list', {}).allowed, true);
+  isBlocked(steadyDecide(session, 'topics --list', {}), blockedText(0, 'topics --list'));
+  assert.equal(steadyDecide({ ...session, block: undefined }, 'topics --list', {}).allowed, true);
 });
 
 // The tool: a blocked call never reaches the client, and an allowed one does.
@@ -619,7 +622,7 @@ test('the example of the page loads without a warning, and does what the page sa
   const entry = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(section)[1]);
   const t = one(entry);
   assert.deepEqual(kafkaKind.ruleWarnings(t), []);
-  const at = (command) => kafkaKind.decide({ ...t, programs }, command, {});
+  const at = (command) => steadyDecide({ ...t, programs }, command, {});
   assert.equal(at('topics --list').allowed, true);
   assert.equal(at('topics --create --topic shop-events --partitions 3').allowed, true);
   isBlocked(at('topics --create --topic orders --partitions 3'), blockedText(0, entry.block[0]));

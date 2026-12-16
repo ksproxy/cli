@@ -13,6 +13,8 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
+import { makeStartTable } from '../src/start-table.js';
 
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const SECRET = 'S3cr3t-mcp-start-value-0077';
@@ -66,7 +68,8 @@ async function mcpWorld(targets, extraEnv = {}) {
   return world;
 }
 
-const start = (world, host = {}) => launch(world, { all: true }, { limits: { followMs: 50 }, ...host });
+// No OPENING row for a slow open on a busy machine: the tests check that a fast open shows none.
+const start = (world, host = {}) => launch(world, { all: true }, { limits: { followMs: 50, ...NO_LATE_OPENING }, ...host });
 const call = (world, target, tool, args) => callTool('mcp_call', { target, tool, ...(args === undefined ? {} : { arguments: args }) }, world.env);
 const sessionFile = (world, name) => fs.readFileSync(path.join(world.sessionDir, name), 'utf8');
 
@@ -85,10 +88,13 @@ test('a full call through start in each era: the tools exported, the call audite
   const run = start(world);
   await ready(run);
   const err = run.proc.stderr.text;
-  const opening = err.split('\n').find((line) => /mcp +jm +OPENING /.test(line));
-  assert.equal(opening.replace(/^.* OPENING +/, ''), `${shownCommand(modern, 120)}, 1 variable`);
-  assert.match(err, /mcp +jm {28}3 tools listed, 2 exported\n.*mcp +jm +UP/s);
-  assert.match(err, /mcp +jl +WARN +allow\[1\]: the MCP server does not list the tool missing\n/);
+  // The connection is not on the screen any more: the audit log keeps it, and the OPENING row is not shown for a fast open.
+  // The log cuts a message at 120 signs, so a long path of the checkout may cut the count of variables off too.
+  assert.deepEqual(openingsOf(world.auditLog, 'jm'), [clip(`${shownCommand(modern, 120)}, 1 variable`, 120)]);
+  assert.doesNotMatch(err, /mcp +jm +OPENING/);
+  assert.match(err, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
+  assert.match(err, rowRe('mcp', 'WARN', 'jl', ' *allow\\[1\\]: the MCP server does not list the tool missing'));
+  assert.match(err, rowRe('mcp', 'UP', 'jl', 'jl server +1 of 3 tools'));
 
   assert.deepEqual(await call(world, 'jm', 'get_issue', { issue_key: 'SHOP-1' }), {
     text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -157,8 +163,10 @@ test('a remote server through start in each era: the token sent in a header only
     const world = await mcpWorld([remote('rm', modern), remote('rl', legacy)]);
     const run = start(world);
     await ready(run);
-    assert.match(run.proc.stderr.text, /mcp +rm +OPENING +http:\/\/127\.0\.0\.1:\d+\/mcp, token from MCP_TEST_TOKEN\n/);
-    assert.match(run.proc.stderr.text, /mcp +rl {28}3 tools listed, 1 exported\n/);
+    assert.deepEqual(openingsOf(world.auditLog, 'rm'), [`${modern.url}, token from MCP_TEST_TOKEN`]);
+    assert.doesNotMatch(run.proc.stderr.text, /mcp +rm +OPENING/);
+    assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'rm', '1 of 3 tools'));
+    assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'rl', '1 of 3 tools'));
     for (const name of ['rm', 'rl']) {
       assert.deepEqual(await call(world, name, 'get_issue', { issue_key: 'SHOP-1' }), {
         text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -206,19 +214,21 @@ test('a remote server over plain http to another host: start says a WARN line be
       { name: 'far', url, allow: ['get_issue', { tool: 'add_comment', arguments: { body: 'regex((a+)+)' } }] },
       { name: 'near', url: server.url, allow: ['get_issue'] },
     ]);
-    const plain = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to [::ffff:7f00:1] can read them; use https when the server has it';
+    const plain = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
     const slow = 'allow[1].arguments.body: this pattern can be very slow on some inputs';
     const run = start(world);
     await ready(run);
     const lines = run.proc.stderr.text.split('\n');
     const at = (pattern) => lines.findIndex((line) => pattern.test(line));
-    const warned = lines.findIndex((line) => / far +WARN +/.test(line) && line.endsWith(plain));
+    const warned = lines.findIndex((line) => /^mcp +WARN +far +/.test(line) && line.endsWith(plain));
     assert.ok(warned >= 0, run.proc.stderr.text);
-    const ruled = at(new RegExp(`mcp +far +WARN +${slow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    const ruled = at(new RegExp(`^mcp +WARN +far +${slow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
     assert.ok(ruled >= 0 && ruled < warned, 'the warnings of the rules come first');
-    assert.equal(at(/mcp +far +OPENING +http:\/\/\[::ffff:7f00:1\]:\d+\/mcp, no login$/), warned + 1, 'the warning comes just before the target opens');
-    assert.ok(at(/mcp +far +UP$/) > warned, 'far opens');
-    assert.ok(at(/mcp +near +UP$/) >= 0);
+    const opened = openingsOf(world.auditLog, 'far');
+    assert.equal(opened.length, 1);
+    assert.match(opened[0], /^http:\/\/\[::ffff:7f00:1\]:\d+\/mcp, no login$/);
+    assert.equal(at(/^mcp +UP +far +2 of 3 tools$/), warned + 1, 'the warning comes just before the target opens');
+    assert.ok(at(/^mcp +UP +near +1 of 3 tools$/) > warned);
     assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'plain http to this machine has no warning');
     assert.deepEqual(await call(world, 'far', 'get_issue', { issue_key: 'SHOP-1' }), {
       text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
@@ -347,8 +357,8 @@ test('mcp-tools.json with 500 tools: at most 200 a target, the rule order, safe 
     assert.equal(definition.inputSchema.properties.key.description, 'k');
   }
   assert.ok(!file.includes(SECRET));
-  assert.match(run.proc.stderr.text, /mcp +big {27}500 tools listed, 200 exported\n/);
-  assert.match(run.proc.stderr.text, /mcp +big +WARN +60 more tools that the rules name are not exported: a target exports at most 200\n/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'big', 'big server +200 of 500 tools'));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'WARN', 'big', '60 more tools that the rules name are not exported: a target exports at most 200'));
   run.proc.emit('SIGINT');
   assert.equal(await run.done, 0);
 });
@@ -431,7 +441,7 @@ test('several projects: the picker offers mcp targets, and each project reaches 
   registerRun(run);
   await waitFor(() => ['shop', 'ops'].every((p) => proc.stdout.text.includes(`[${p}] Leave this running`)), 20000, 'both sessions');
   assert.deepEqual(asked.map(([title]) => title), ['[shop] Which mcp targets?', '[ops] Which mcp targets?']);
-  assert.equal(asked[0][1][0], `jira ${shownCommand(servers.shop, 80)} - shop`);
+  assert.deepEqual(asked.map(([, items]) => items), [['jira shop'], ['jira ops']]);
   for (const project of ['shop', 'ops']) {
     const answer = await callTool('mcp_call', { target: 'jira', tool: 'get_issue', arguments: { issue_key: `${project}-1` } }, withProject(world.env, project));
     assert.equal(answer.text, `exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"${project}-1"}`);
@@ -496,8 +506,8 @@ test('block through start and check: a blocked call is refused and never sent, a
 
   const run = start(world);
   await ready(run);
-  assert.match(run.proc.stderr.text, /mcp +jm +WARN +allow\[1\]: this rule never allows anything: block\[0\] blocks every call it matches\n/);
-  assert.match(run.proc.stderr.text, /mcp +jm {28}3 tools listed, 2 exported\n/);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'WARN', 'jm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] blocks every call it matches'));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
   assert.deepEqual(await call(world, 'jm', 'delete_issue', { issue_key: 'SHOP-1' }), {
     text: 'REFUSED (mcp jm): blocked for this target by the rule block[0]: delete_issue', isError: true,
   });
@@ -524,6 +534,77 @@ test('block through start and check: a blocked call is refused and never sent, a
   assert.equal(await run.done, 0);
 });
 
+test('the count of an MCP row is the number of tools that the agent gets, after the cut at 1 MiB of the session', async () => {
+  // Ten tools of about 60 KB each a server: the first target fits whole, the second gets what is left of 1 MiB.
+  const heavy = Array.from({ length: 10 }, (_, i) => ({
+    name: `heavy_${i}`,
+    description: `Heavy ${i}`,
+    inputSchema: { type: 'object', properties: { key: { type: 'string', examples: ['x'.repeat(60000)] } } },
+  }));
+  const allow = heavy.map((tool) => tool.name);
+  const world = await mcpWorld([mcpTarget('ha', standIn({ tools: heavy }), { allow }), mcpTarget('hb', standIn({ tools: heavy }), { allow })]);
+  const run = start(world);
+  await ready(run);
+  const { tools } = JSON.parse(sessionFile(world, 'mcp-tools.json'));
+  const given = (name) => tools.filter((t) => t.target === name).length;
+  assert.equal(given('ha'), 10);
+  assert.ok(given('hb') > 0 && given('hb') < 10, String(given('hb')));
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('mcp', 'UP', 'ha', 'ha server +10 of 10 tools'));
+  assert.match(err, rowRe('mcp', 'UP', 'hb', `hb server +${given('hb')} of 10 tools`));
+  // The audit log keeps the same count.
+  const up = fs.readFileSync(world.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    .filter((e) => e.event === 'target_up').map((e) => [e.target, e.count]);
+  assert.deepEqual(up, [['ha', '10 of 10 tools'], ['hb', `${given('hb')} of 10 tools`]]);
+  assert.match(err, new RegExp(`${10 - given('hb')} more tools are not exported: the tools of a session take at most 1 MiB`));
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('while the table runs, a stderr line of a server is cut at the width of the terminal; its reason is never cut', async () => {
+  const server = standIn();
+  const failing = standIn({ stderrText: `bad ${'x'.repeat(200)}\n`, exitAt: 1 });
+  const world = await mcpWorld([mcpTarget('jira', server), mcpTarget('broken', failing)]);
+  const proc = fakeProcess();
+  // 60 columns: the line of the reason is longer, and stays whole.
+  Object.assign(proc.stderr, { isTTY: true, columns: 60 });
+  const run = start(world, { process: proc });
+  await ready(run);
+  const lines = proc.stderr.text.split('\n');
+  const head = 'mcp            broken  ';
+  assert.ok(lines.includes(`${head}stderr: bad ${'x'.repeat(60 - head.length - 13)}…`), proc.stderr.text);
+  const reason = `${head}the MCP server failed: the MCP server stopped (exit 3)`;
+  assert.ok(reason.length > 60 && lines.includes(reason), proc.stderr.text);
+  // A row is cut at the width, as it always was.
+  const skipped = lines.find((line) => /^mcp +SKIPPED +broken/.test(line));
+  assert.ok(skipped.length === 60 && skipped.endsWith('…'), skipped);
+  for (const line of lines) assert.ok(line.length <= 60 || !line.includes('xxxxxxxx'), line);
+  proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('with several projects, a stderr line of a server is cut at the width while the table still runs for another one', async () => {
+  // The server stops at the first request after its open: a ping of the health check or the call below.
+  const dying = standIn({ stderrText: `late ${'y'.repeat(200)}\n`, exitAt: 4 });
+  const world = await mcpWorld([mcpTarget('jx', dying)]);
+  // The table of startMany: the project ops has not finished its part, so the table runs on after the rows of this one.
+  const table = makeStartTable({
+    targets: [{ project: null, target: 'jx', kind: 'mcp' }, { project: 'ops', target: 'o1', kind: 'mcp' }], projects: [null, 'ops'],
+  });
+  const proc = fakeProcess();
+  Object.assign(proc.stderr, { isTTY: true, columns: 80 });
+  const run = start(world, { process: proc, table });
+  await waitFor(() => fs.existsSync(path.join(world.sessionDir, 'session.json')), 20000, 'the session record');
+  await call(world, 'jx', 'get_issue', { issue_key: 'SHOP-1' });
+  await waitFor(() => proc.stderr.text.includes('stderr: late'), 5000, 'the stderr line of the end');
+  assert.equal(table.running, true);
+  const line = proc.stderr.text.split('\n').find((text) => text.includes('stderr: late'));
+  assert.ok(line.length === 80 && line.endsWith('…'), line);
+  table.close();
+  proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
 test('doctor: a local server lists its tools and reports what is exported, never calling a tool', async () => {
   const server = standIn({ secretVar: 'TOKEN_OF_SERVER', stderrText: 'starting with @SECRET@\n' });
   const failing = standIn({ secretVar: 'TOKEN_OF_SERVER', stderrText: 'bad @SECRET@\n', exitAt: 1 });
@@ -532,7 +613,7 @@ test('doctor: a local server lists its tools and reports what is exported, never
   const code = await main(['doctor', '--all'], world.env, { process: proc });
   const out = proc.stdout.text;
   assert.equal(code, 1, out);
-  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {26}3 tools listed, 2 exported$/m);
+  assert.doesNotMatch(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {26}3 tools listed, 2 exported$/m, 'the count is in the OK line only');
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {8}OK {16}3 tools listed, 2 exported; the credential is checked only by a call$/m);
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}the MCP server failed: the MCP server stopped \(exit 3\)$/m);
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}stderr: bad \[hidden\]$/m);

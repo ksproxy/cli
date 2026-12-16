@@ -8,7 +8,8 @@ import { tempDir } from './temp.js';
 
 const SAMPLE_INVENTORY = sampleInventory();
 
-const clone = () => structuredClone(SAMPLE_INVENTORY);
+// The sample in the older form, its kinds at the top level.
+const clone = () => structuredClone(SAMPLE_INVENTORY.targets);
 
 function bad(mutate, pattern) {
   const inv = clone();
@@ -223,7 +224,9 @@ test('loadInventory never shows text of the file next to the mistake, not even 3
     try {
       assert.throws(() => loadInventory(file), (err) => {
         assert.equal(err.message, `inventory ${file} is not valid JSON at line 1, column ${column}`);
-        for (let i = 0; i + 3 <= secret.length; i += 1) assert.ok(!err.message.includes(secret.slice(i, i + 3)), err.message);
+        // The path is the only other text; its random folder name can hold 3 characters of the secret by chance.
+        const rest = err.message.replace(file, '');
+        for (let i = 0; i + 3 <= secret.length; i += 1) assert.ok(!rest.includes(secret.slice(i, i + 3)), rest);
         return true;
       });
     } finally {

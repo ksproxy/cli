@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jsonErrorPlace } from '../src/json-place.js';
+import { jsonErrorPlace, repeatedKey } from '../src/json-place.js';
 
 const at = (line, column) => ({ line, column });
 
@@ -158,4 +158,74 @@ test('the place is the written place, and the place that Node gives where Node g
     }
   }
   assert.ok(compared >= 15, `only ${compared} compared with Node`);
+});
+
+// A key that is written twice: in the outermost object, or in the object of one of the keys in inside.
+
+const twice = (parent, key, line, column) => ({
+  parent, key, line, column,
+});
+
+test('repeatedKey gives the second place of a key that stands twice, at the top and in the object of a key in inside', () => {
+  const cases = [
+    ['{"a": 1, "a": 2}', twice(null, 'a', 1, 10)],
+    ['{\n  "a": 1,\n  "b": 2,\n  "a": 3,\n  "b": 4\n}', twice(null, 'a', 4, 3)],
+    ['{"a": 1, "a": 2, "a": 3}', twice(null, 'a', 1, 10)],
+    ['{"x": {"a": 1, "a": 2}}', twice('x', 'a', 1, 16)],
+    ['{"x": {"a": {"deep": [1, {"b": 2}]}, "c": [], "d": {},\r\n "a": 2}}', twice('x', 'a', 2, 2)],
+    ['{\r"x": {\r\r"a": "a",\r"a": 1}}', twice('x', 'a', 5, 1)],
+    ['{"x": {"b": 1}, "y": {"b": 1}, "z": {"b": 1, "b": 1}}', twice('z', 'b', 1, 46)],
+    ['{"b": 1, "z": {"c": 1}, "b": 1}', twice(null, 'b', 1, 25)],
+    // The first one of the file, whatever its level.
+    ['{"x": {"a": 1, "a": 2}, "x": 1}', twice('x', 'a', 1, 16)],
+    ['{"x": 1, "x": {"a": 1, "a": 2}}', twice(null, 'x', 1, 10)],
+    // Two spellings of one key, as JSON.parse reads them.
+    ['{"ssh": 1, "\\u0073sh": 2}', twice(null, 'ssh', 1, 12)],
+    ['{"\\u0073\\u0073\\u0068": 1, "ssh": 2}', twice(null, 'ssh', 1, 27)],
+    ['{"\\u0078": {"a": 1, "\\u0061": 2}}', twice('x', 'a', 1, 21)],
+    ['{"a/b": 1, "a\\/b": 2}', twice(null, 'a/b', 1, 12)],
+    ['{"x": {"": 1, "": 2}}', twice('x', '', 1, 15)],
+    ['{"__proto__": 1, "__proto__": 2}', twice(null, '__proto__', 1, 18)],
+    ['{"x": {"constructor": 1, "constructor": 2}}', twice('x', 'constructor', 1, 26)],
+  ];
+  for (const [text, found] of cases) {
+    assert.doesNotThrow(() => JSON.parse(text), text);
+    assert.deepEqual(repeatedKey(text, ['x', 'z']), found, text);
+  }
+});
+
+test('repeatedKey gives null when no key stands twice in an object that it looks at', () => {
+  const texts = [
+    '{}', '[]', 'null', '7', '"a"', '{"a": 1}', '{"a": 1, "A": 2, "a ": 3, "\\u0061b": 4}',
+    // The same key in two objects, and the key of an object again as a key in it.
+    '{"x": {"b": 1}, "z": {"b": 1}, "b": 1}', '{"x": {"x": 1}}', '{"x": {"x": {"x": 1}}, "b": 1}',
+    // A text of a value is no key, also one that looks like a key.
+    '{"a": "a", "x": "\\"a\\": 1, \\"a\\": 2"}', '{"a": ["a", "a"], "x": ["a", "a"]}',
+    // Under another key, deeper, in a list, and in a file that is a list: those objects are not looked at.
+    '{"a": {"b": 1, "b": 2}}', '{"x": {"x": {"a": 1, "a": 2}}}', '{"x": [{"a": 1, "a": 2}]}', '[{"a": 1, "a": 2}]',
+    '[[{"a": 1, "a": 2}], {"x": {"a": 1, "a": 2}}]',
+  ];
+  for (const text of texts) {
+    assert.doesNotThrow(() => JSON.parse(text), text);
+    assert.equal(repeatedKey(text, ['x', 'z']), null, text);
+  }
+});
+
+test('repeatedKey goes through a text nested 200,000 deep and through one with 200,000 keys, and finds the key after it', () => {
+  const deep = 200000;
+  for (const nested of ['['.repeat(deep) + ']'.repeat(deep), `${'{"x":'.repeat(deep)}1${'}'.repeat(deep)}`]) {
+    assert.equal(repeatedKey(nested, ['x']), null);
+    assert.deepEqual(repeatedKey(`{"x": {"a": ${nested},\n"a": 1}}`, ['x']), twice('x', 'a', 2, 1));
+  }
+  const many = Array.from({ length: deep }, (_, i) => `"k${i}": ${i}`).join(',');
+  assert.equal(repeatedKey(`{${many}}`, ['x']), null);
+  assert.deepEqual(repeatedKey(`{${many},\n"k7": 1}`, ['x']), twice(null, 'k7', 2, 1));
+  assert.deepEqual(repeatedKey(`{"x": {${many},\n"k7": 1}}`, ['x']), twice('x', 'k7', 2, 1));
+});
+
+test('repeatedKey never throws for a text that is not JSON', () => {
+  for (const [text] of BROKEN) assert.equal(repeatedKey(text, ['a']), null, text);
+  const text = '{"x": {"a": 1, "\\u0061": [tru]}, "y": 1}';
+  for (let end = 0; end <= text.length; end += 1) assert.doesNotThrow(() => repeatedKey(text.slice(0, end), ['x']));
+  assert.deepEqual(repeatedKey('{"a": 1, "a": x', []), twice(null, 'a', 1, 10));
 });

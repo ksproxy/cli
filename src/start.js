@@ -5,14 +5,24 @@ import { StringDecoder } from 'node:string_decoder';
 import {
   adoptOldLogs, appendAudit, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
-import { agentMdText, claudeCodeLine, mcpConfig } from './agent-md.js';
+import { agentMdText, connectHint, mcpConfig } from './agent-md.js';
 import { allowWarnings } from './allowlist.js';
 import { reapDoctorFolders } from './doctor-folder.js';
 import {
   InventoryError, credentialVariables, loadInventory, tunnelRoute,
 } from './inventory.js';
 import { openListener, sharedMasters } from './kinds/engines/tunnel.js';
+import {
+  clusterForwards, forwardsAgain, movedWarning, openMayAsk, placesThrough, routeAsks, routeMasters,
+} from './kinds/kubernetes/routes.js';
+import {
+  FORWARD_KEY, clusterHost, forwardCluster, routeSaid,
+} from './portforward.js';
+import {
+  OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning, withoutLocalPort,
+} from './owner-ports.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
+import { OPENING_MS, noticeOf } from './opening-line.js';
 import { clip } from './text.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
@@ -21,16 +31,17 @@ import {
 import { startCallServer } from './broker.js';
 import { startControlServer } from './control.js';
 import {
-  KINDS, cliName, flaggedKinds, kindByKey,
+  KINDS, cliName, countOf, flaggedKinds, kindByKey,
 } from './kinds/index.js';
 import { openBrowser } from './kinds/mcp/browser-login.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import {
-  everyCredential, everySecretFile, otherInventories, portProblem, usedPorts,
+  everyCredential, everySecretFile, otherInventories, portProblem, portTaken, usedPorts,
 } from './projects.js';
 import { startReviewServer } from './review.js';
 import { secretSources } from './secret-sources.js';
 import { checkbox } from './select.js';
+import { makeStartTable, shownDescription } from './start-table.js';
 import {
   clearSession, liveSession, processStartTime, writeSession,
 } from './session.js';
@@ -42,12 +53,19 @@ import {
   TrustError, applyExtraCas, removeBundle, writeBundle,
 } from './trust.js';
 import { LOCKED_NO_TERMINAL, vaultAccess } from './vault-access.js';
+import { serverMoved, serverAddressOf } from './server-change.js';
 
 export const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const FOLLOW_INTERVAL_MS = 500;
 const RETIRE_MS = 2000;
 const DEFAULT_HEALTH_MS = 30000;
 const MIN_HEALTH_MS = 200;
+// The time between two health rounds: KSPROXY_HEALTH_MS, at least MIN_HEALTH_MS, else DEFAULT_HEALTH_MS. ksproxy
+// portforward uses it too.
+export function healthEvery(env) {
+  const parsed = Number.parseInt(env.KSPROXY_HEALTH_MS ?? '', 10);
+  return Number.isFinite(parsed) ? Math.max(MIN_HEALTH_MS, parsed) : DEFAULT_HEALTH_MS;
+}
 const EMPTY_ALLOW = 'allowlist is empty, every command will be refused';
 const SHORT_SECRET = 8;
 const SHORT_SECRET_WHY = `holds a secret shorter than ${SHORT_SECRET} characters: hiding it in output can give it away`;
@@ -74,6 +92,8 @@ const RECONNECT_STOP_MS = 30000;
 const CALLS_OFF = 'calls are off: could not start the call service';
 const REVIEW_NOT_RUNNING = 'review is off: the review service is not running';
 const noReviewerKey = (name) => `review is off: the running start holds no key of the reviewer ${name}`;
+// The last [trust] line of a start of the interactive screen that trusted extra CA files (host.extraCasMore).
+const SCREEN_TRUST = 'these CAs count for every project that runs in this screen';
 
 export function bounded(promise, ms, onTimeout) {
   return new Promise((resolve) => {
@@ -119,8 +139,9 @@ function pickByName(label, names, list) {
   return { list: list.filter((t) => names.includes(t.name)) };
 }
 
-// The selection has one list per kind, under the kind's key, in list order.
-const NOTHING = () => ({ selection: Object.fromEntries(KINDS.map((kind) => [kind.key, []])) });
+// The selection has one list per kind, under the kind's key, in list order, and the ports of the owner (ownerForwards
+// of src/owner-ports.js) under FORWARD_KEY.
+const NOTHING = () => ({ selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, []])), [FORWARD_KEY]: [] } });
 
 // The target names given for each kind, by kind key, or null. The command line gives them under the flag of each kind
 // that has one; startMany (the picks) and doctor (the target names) give them by kind key in named, which reaches a
@@ -135,56 +156,83 @@ export function namesByKind(options) {
 }
 
 export async function chooseTargets(inventory, options, proc, pick) {
+  const owners = ownerForwards(inventory);
   if (options.all) {
-    return { selection: Object.fromEntries(KINDS.map((kind) => [kind.key, inventory[kind.key]])) };
+    return { selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, inventory[kind.key]])), [FORWARD_KEY]: owners } };
   }
 
+  // The ports of the owner come by --portforward, or from startMany by FORWARD_KEY in named.
   const named = namesByKind(options);
-  if (KINDS.some((kind) => named[kind.key])) {
+  const ownNames = (options.named === undefined ? options[FORWARD_KEY] : options.named[FORWARD_KEY]) ?? null;
+  if (KINDS.some((kind) => named[kind.key]) || ownNames !== null) {
     const selection = {};
     for (const kind of KINDS) {
       const picked = pickByName(cliName(kind), named[kind.key] ?? [], inventory[kind.key]);
       if (picked.error) return picked;
       selection[kind.key] = picked.list;
     }
+    const plain = withoutLocalPort(inventory, ownNames ?? []);
+    if (plain !== null) return { error: plain };
+    const ports = pickByName(FORWARD_KEY, ownNames ?? [], owners);
+    if (ports.error) return ports;
+    selection[FORWARD_KEY] = ports.list;
     return { selection };
   }
 
   if (!proc.stdin.isTTY) {
     // The flag of every kind that is not brokered, and of each brokered kind the inventory holds a target of; a kind
-    // without a flag is named by none.
+    // without a flag is named by none; then --portforward when the inventory has a port of the owner.
     const flags = flaggedKinds().filter((kind) => kind.brokered !== true || inventory[kind.key].length > 0).map((kind) => `--${kind.flag}`);
+    if (owners.length > 0) flags.push(`--${FORWARD_KEY}`);
     return { error: `no targets selected: use ${flags.join(', ')} or --all when not running in a terminal` };
   }
 
-  const kinds = KINDS.filter((kind) => inventory[kind.key].length > 0);
-  const items = kinds.map((kind) => ({ key: kind.key, label: kind.key, hint: `${inventory[kind.key].length} ${kind.countNoun}` }));
-  let chosenKinds = kinds;
-  if (kinds.length > 1) {
+  // One group per kind that has targets, and one for the ports of the owner, last, when the inventory has one: never
+  // the address of a port, only its name and description.
+  const groups = KINDS.filter((kind) => inventory[kind.key].length > 0).map((kind) => ({
+    key: kind.key, list: inventory[kind.key], noun: kind.countNoun, title: `Which ${kind.key} targets?`,
+  }));
+  if (owners.length > 0) {
+    groups.push({
+      key: FORWARD_KEY, list: owners, noun: 'port(s)', title: 'Which ports for yourself?',
+    });
+  }
+  const items = groups.map((group) => ({ key: group.key, label: group.key, hint: `${group.list.length} ${group.noun}` }));
+  let chosenGroups = groups;
+  if (groups.length > 1) {
     const picked = await pick({ title: 'Which kinds of proxy?', items });
     if (picked === null) return NOTHING();
-    chosenKinds = picked.map((i) => kinds[i]);
+    chosenGroups = picked.map((i) => groups[i]);
   }
 
   const selection = NOTHING().selection;
-  for (const kind of chosenKinds) {
-    const targets = inventory[kind.key];
-    const choices = targets.map((t) => ({ label: t.name, hint: kind.hint(t) }));
-    const picked = await pick({ title: `Which ${kind.key} targets?`, items: choices });
+  for (const group of chosenGroups) {
+    // Beside the name only the description, as the table shows it: never a host, port, user or database.
+    const choices = group.list.map((t) => ({ label: t.name, hint: shownDescription(t.description) }));
+    const picked = await pick({ title: group.title, items: choices });
     if (picked === null) return NOTHING();
-    selection[kind.key] = picked.map((i) => targets[i]);
+    selection[group.key] = picked.map((i) => group.list[i]);
   }
   return { selection };
 }
 
-// The chosen targets of a selection, as setNames of a printer of src/log-format.js takes them: { project, target } for
-// each, project null for the default, in selection order. start gives them to its printer; startMany gathers those of
-// every project for each of its starts.
+// The chosen targets of a selection, as setNames of a printer of src/log-format.js and makeStartTable of
+// src/start-table.js take them: { project, target, kind, description } for each, project null for the default, kind the
+// label of the kind, description that of the target or undefined, in selection order. start gives them to its printer
+// and its table; startMany gathers those of every project for each of its starts and for the one table of the run.
 export function chosenNames(project, selection) {
-  return KINDS.flatMap((kind) => selection[kind.key].map((t) => ({ project, target: t.name })));
+  const item = (kind) => (t) => ({
+    project, target: t.name, kind, description: t.description,
+  });
+  return [...KINDS.flatMap((kind) => selection[kind.key].map(item(kind.label))), ...selection[FORWARD_KEY].map(item(OWNER_LABEL))];
 }
 
 const logKind = (key) => kindByKey(key).label;
+
+// The lines of a target that are rows of the table of the opening part while it runs.
+const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', 'target_warn', 'target_review']);
+// The text of the SKIPPED line of each target of a kind whose open threw: the error is said once, by CLOSING.
+const KIND_FAILED_WHY = 'an error stopped the open of this kind';
 
 // A target as its kind recorded it, with the maxOutputKiB of its inventory entry when it has one: the same for every
 // kind, so that no kind's record has to copy it.
@@ -389,11 +437,13 @@ function isShort(value) {
 
 // The sources whose hidden forms hold one shorter than SHORT_SECRET characters, left out the sources in skip. A form
 // belongs to a source when it is gone once that source's value is replaced by STAND_IN, a value of control characters
-// with no structure, so a kind finds no part in it. A kind without hiddenForms, or whose hiddenForms throws, gives none.
+// with no structure, so a kind finds no part in it. A form that userForms of the kind names (a user name, hidden but
+// no secret) is not counted. A kind without hiddenForms, or whose hiddenForms throws, gives none.
 function shortFormSources(kind, target, secrets, skip) {
   if (kind.hiddenForms === undefined) return [];
   try {
-    const short = kind.hiddenForms(target, secrets).filter((form) => form !== '' && isShort(form));
+    const users = kind.userForms === undefined ? [] : kind.userForms(target, secrets);
+    const short = kind.hiddenForms(target, secrets).filter((form) => form !== '' && isShort(form) && !users.includes(form));
     if (short.length === 0) return [];
     return Object.keys(secrets).filter((source) => {
       if (skip.includes(source)) return false;
@@ -443,10 +493,23 @@ const ADDRESS_FAILED = 'the address of the service could not be found';
 // The state a target with a tunnel has while the check of its shared connection fails, and the core's own DOWN text
 // for it. Nothing opens the connection again by itself: one that really dropped stays down until the owner reconnects
 // one of the targets behind it (masters.openAgain, then each of the others comes back at its own health check), or
-// runs start again. The text names the first server, host, and the target of its line, name, for the reconnect.
+// runs start again. The text names the target of its line, name, for the reconnect, and never the first server: the
+// screen names no host (the OPENING entry of the log keeps the route).
 const TUNNEL_GONE = 'tunnel gone';
-export function tunnelGoneText(host, name) {
-  return `the shared connection to ${host} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+const TUNNEL_NOT_ANSWERING = 'the shared connection of its tunnel does not answer';
+export function tunnelGoneText(name) {
+  return `${TUNNEL_NOT_ANSWERING}: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+}
+// The same for a route of a port forward, which names no host.
+export function forwardGoneText(forward, name) {
+  return `the route of portforward ${forward} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+}
+// The DOWN text of the target name whose route does not answer: that of its cluster (masters.goneText), of its port
+// forward, or of its first server.
+export function goneTextOf(route, name, masters) {
+  const text = masters.goneText(route.host, name);
+  if (text !== null) return text;
+  return route.forward === undefined ? tunnelGoneText(name) : forwardGoneText(route.forward, name);
 }
 export const NO_CERTIFICATE_WHY = 'the servers on the route can read and change the traffic: this target does not check the certificate of the service';
 
@@ -459,6 +522,8 @@ export function routesOf(inventory, selection) {
       if (route !== null) routes.set(`${kind.key}:${t.name}`, route);
     }
   }
+  // The ports of the owner last: their routes count for the sockets and, through a cluster, for its accept paths.
+  for (const f of selection[FORWARD_KEY] ?? []) routes.set(`${FORWARD_KEY}:${f.name}`, f.route);
   return routes;
 }
 
@@ -471,18 +536,22 @@ export function checkRouteSockets(routes, masters) {
 // The first-server phase: each distinct first server of routes, one at a time in their order, opened once through
 // masters with the identityFile and options of its first route (the inventory gives every route to one host the same
 // ones); stopped() is asked before each. A failure is kept by masters and skips the targets behind it later, until a
-// reconnect of one of them opens that connection again.
+// reconnect of one of them opens that connection again. A route through a cluster is left out: its way opens with the
+// first target or port that uses it, so that a slow one, or the ssh tunnel of a cluster that opens it itself, gets the
+// OPENING line of that target or port first (openMayAsk).
 export async function openFirstServers(routes, masters, stopped) {
   const first = new Map();
-  for (const route of routes.values()) if (!first.has(route.host)) first.set(route.host, route);
+  for (const route of routes.values()) if (routeAsks(route) && !first.has(route.host)) first.set(route.host, route);
   for (const [host, route] of first) {
     if (stopped()) return;
     await masters.open(host, route);
   }
 }
 
-// What the OPENING line adds for a route: the first server, and the number of jumps when there are some.
+// What the OPENING line adds for a route: the port forward that it is, which names no host, else the first server and
+// the number of jumps when there are some.
 export function routeText(route) {
+  if (route.forward !== undefined) return `through portforward ${route.forward}`;
   const count = route.jumps.length;
   if (count === 0) return `through ${route.host}`;
   return `through ${route.host}, then ${count} ${count === 1 ? 'jump' : 'jumps'}`;
@@ -571,10 +640,11 @@ const nothing = () => {};
 const oneLine = (text) => clip(text.trim().replace(/\s*\n\s*/g, '; '), REASON_MAX);
 
 // The tunnel of a service target: tunnelTo, the connector, and the listener for a kind with tunnelListener. Gives
-// { skipped } or { tunnel, hold, end }: the tunnel is { connect } or { host, port, hold }, whose streams never throw an
-// unhandled error; hold is the gate of the listener, nothing while control is down, or a gate that does nothing; end
-// closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's
-// ssh is gone. A throw of the connector and the reason of each stream are seen by the trial while watch.seen is set.
+// { skipped } or { tunnel, hold, end }: the tunnel is { connect } or { host, port, hold }, the second with forward, the
+// name of the portforward entry of the target, when it uses one, for its texts; the streams never throw an unhandled
+// error; hold is the gate of the listener, nothing while control is down, or a gate that does nothing; end closes the
+// listener (which waits for its holds), then destroys every stream still open and waits until each one's ssh is gone. A
+// throw of the connector and the reason of each stream are seen by the trial while watch.seen is set.
 async function streamTunnel(kind, t, secrets, {
   route, masters, listen, control, watch,
 }) {
@@ -616,7 +686,8 @@ async function streamTunnel(kind, t, secrets, {
     return { skipped: `the loopback port could not be opened: ${err.message}` };
   }
   const hold = () => (control.down ? () => {} : listener.hold());
-  return { tunnel: Object.freeze({ host: listener.host, port: listener.port, hold }), hold, end: () => end(listener) };
+  const named = route.forward === undefined ? {} : { forward: route.forward };
+  return { tunnel: Object.freeze({ host: listener.host, port: listener.port, hold, ...named }), hold, end: () => end(listener) };
 }
 
 // The tunnel of a kind whose client runs on the last server of its route (tunnelRuns): { tunnel, hold, end }. The
@@ -651,7 +722,7 @@ function runTunnel(raw, watch) {
 }
 
 // The tunnel of one target before its kind's open: the first server, then streamTunnel, or runTunnel for a kind with
-// tunnelRuns, then the trial. Gives { tunnel } (kept with keepTunnel), { skipped, firstServer? }, { skipped, wayOut }
+// tunnelRuns, then the trial. Gives { tunnel } (kept with keepTunnel), { skipped, firstFailed? }, { skipped, wayOut }
 // when the trial failed with a way out and the route did not fail, or { late } when the signal fired (all closed),
 // also when it fired while a failed trial waited for the reason of its route. The control kept for it has closed,
 // which its close sets before it ends the tunnel, so that tunnelChecked keeps it down. listen opens the listener
@@ -661,10 +732,12 @@ export async function openTunnel(kind, t, secrets, {
   route, masters, env, signal, stepMs = TUNNEL_STEP_MS, listen = openListener, extraCaBundle = null,
 }) {
   const first = await masters.open(route.host, route);
-  if (!first.ok) return { skipped: first.error, firstServer: route.host };
+  // No first server is named. The error of the route of a port forward is said without a host either (routeSaid).
+  // firstFailed for a route that has a first server (routeAsks): not one through a cluster, which has none.
+  if (!first.ok) return { skipped: routeSaid(route, first.error), ...(routeAsks(route) ? { firstFailed: true } : {}) };
   const watch = { seen: null };
   const control = {
-    host: route.host, down: false, closed: false, check: () => masters.check(route.host),
+    host: route.host, down: false, closed: false, check: () => masters.check(route.host), gone: (name) => goneTextOf(route, name, masters),
   };
   const made = kind.tunnelRuns === true
     ? runTunnel(masters.runner(route), watch)
@@ -702,11 +775,14 @@ export async function openTunnel(kind, t, secrets, {
   // No reason from the route: its streams may still have ended because the shared connection stopped answering, which
   // one check of that connection tells, so that the service is not blamed for a failure of the route. The check only
   // asks (answers): its answer is not kept, so the targets after this one are not refused for it.
-  if (reason === null && !signal.aborted && !(await masters.answers(route.host))) reason = `the shared connection to ${route.host} does not answer`;
+  if (reason === null && !signal.aborted && !(await masters.answers(route.host))) {
+    reason = masters.goneText(route.host, t.name)
+      ?? (route.forward === undefined ? TUNNEL_NOT_ANSWERING : `the route of portforward ${route.forward} does not answer`);
+  }
   await control.close();
   // A stop during the wait for the reason: nothing more is said.
   if (signal.aborted) return { late: true };
-  if (reason !== null) return { skipped: `the route failed: ${oneLine(reason)}` };
+  if (reason !== null) return { skipped: `the route failed: ${routeSaid(route, oneLine(reason))}` };
   // A trial with a way out failed as open would: its reason as it is, and the way out for a line of its own.
   if (trial.wayOut !== undefined) return { skipped: oneLine(trial.detail), wayOut: trial.wayOut };
   // A client on a server reaches no service through the route: its reason as it is, as an open on this machine says it.
@@ -738,6 +814,13 @@ export function stopSignals() {
   };
 }
 
+// The fields of the UP entry of an opened target: its description when it has one, and what it allows (countOf, with
+// entries, the opened entries of its kind in the session with this one, when the caller gives them).
+export function upFields(kind, t, opened, entries) {
+  const description = typeof t.description === 'string' && t.description !== '' ? { description: t.description } : {};
+  return { ...description, count: countOf(kind, t, opened, entries) };
+}
+
 // Opens one selected target as start opens it, and prints start's lines for it through lifecycle, which gets one
 // entry at a time: the warnings of its rules, OPENING with the openingMessage of the target and the context, then
 // SKIPPED for a port another file names or for a secret that cannot be read, else open. lookup gives the value of a
@@ -749,9 +832,10 @@ export function stopSignals() {
 // trial goes to context.say, the ctx.say of the kind's open, before its SKIPPED line. Gives { opened, secrets, warn,
 // short }, warn the text of the WARN line that replaced UP or null, short the texts of the WARN lines of the short
 // secrets in the order written (names of variables or files, never a value), { skipped } with the text of the SKIPPED
-// line, or { late }.
+// line, or { late }. countEntries(opened) gives the opened entries of the kind in the session for the count of the UP
+// line (upFields), or undefined, the default, as for doctor.
 export async function openTarget(kind, t, {
-  lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route,
+  lookup, ports, context, lifecycle, open, onOpened, onSecrets = () => {}, tunnel: route, opening, countEntries = () => undefined,
 }) {
   const line = (event, message) => lifecycle({
     event, kind: kind.label, target: t.name, message,
@@ -761,10 +845,19 @@ export async function openTarget(kind, t, {
   for (const warning of kind.ruleWarnings === undefined ? allowWarnings(t.allow) : kind.ruleWarnings(t)) {
     line('target_warn', warning);
   }
-  const opening = kind.openingMessage(t, context);
-  line('target_opening', route === undefined ? opening : `${opening}, ${routeText(route.route)}`);
+  const connection = kind.openingMessage(t, context);
+  line('target_opening', route === undefined ? connection : `${connection}, ${routeText(route.route)}`);
+  const notice = noticeOf({ kind: kind.label, name: t.name, description: t.description }, opening, context.signal);
+  // An open that may start an ssh that can ask its own question: the line at once, before that ssh starts. Nothing asks
+  // on a route through a cluster that its own target opened before: its line comes late, as for any slow open. A
+  // cluster that is open for the port forwards only opens its tunnel with the first route through it (openMayAsk).
+  if (route === undefined ? kind.sshMayAsk?.(t) === true : openMayAsk(route.route, route.masters)) await notice.now();
   // A client on a server has no service and no certificate: the servers on its route are trusted as an ssh target's jumps.
-  if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) line('target_warn', NO_CERTIFICATE_WHY);
+  if (route !== undefined && kind.tunnelRuns !== true && kind.tunnelChecksCertificate?.(t) !== true) {
+    line('target_warn', NO_CERTIFICATE_WHY);
+    // A route through a cluster on which an agent may move the service: moved, the text of movedWarning.
+    if (typeof route.moved === 'string') line('target_warn', route.moved);
+  }
   const blocked = portProblem(kind, t, ports);
   if (blocked !== null) {
     line('target_skipped', blocked);
@@ -780,10 +873,18 @@ export async function openTarget(kind, t, {
   }
   onSecrets(secrets.secrets);
   let tunnel;
+  // The timer of the OPENING line runs only while the tunnel and then the kind open the target, and ends with them,
+  // however they end.
+  notice.start();
   if (route !== undefined) {
-    const made = await openTunnel(kind, t, secrets.secrets, {
-      ...route, env: context.env, signal: context.signal, extraCaBundle: context.extraCaBundle,
-    });
+    let made;
+    try {
+      made = await openTunnel(kind, t, secrets.secrets, {
+        ...route, env: context.env, signal: context.signal, extraCaBundle: context.extraCaBundle,
+      });
+    } finally {
+      if (made?.tunnel === undefined) notice.end();
+    }
     if (made.late) return { late: true };
     // At a reconnect, a tunnel step that failed once the stop signal fired ended at the stop, whatever its text (such
     // as a shared connection that another open started and the stop ended): late, so that nothing of it is said.
@@ -808,6 +909,8 @@ export async function openTarget(kind, t, {
     release();
     await shut();
     throw err;
+  } finally {
+    notice.end();
   }
   release();
   if (r.late) {
@@ -823,7 +926,9 @@ export async function openTarget(kind, t, {
   if (tunnel !== undefined) withTunnel(opened, tunnel);
   onOpened(opened, secrets.secrets);
   if (r.warn === undefined) {
-    lifecycle({ event: 'target_up', kind: kind.label, target: t.name });
+    lifecycle({
+      event: 'target_up', kind: kind.label, target: t.name, ...upFields(kind, t, opened, countEntries(opened)),
+    });
   } else {
     line('target_warn', r.warn);
   }
@@ -839,13 +944,19 @@ export async function openTarget(kind, t, {
 }
 
 // The extra CA files of start, startMany and doctor: applyExtraCas of entries, the extra CA files of the inventories
-// and of --extra-ca-file, with tlsModule, say for each line, and now. Gives { result }, what applyExtraCas gave, null
-// with no entry, or { error }, the text of a TrustError. Any other error is thrown.
-export function trustCas(entries, { tlsModule, say, now }) {
+// and of --extra-ca-file, with tlsModule, say for each line, now, and more, which only a start of the interactive screen
+// gives. Gives { result }, what applyExtraCas gave, null with no entry, or { error, added }, the text of a TrustError and
+// whether the CAs were added to the default list before it came. Any other error is thrown.
+export function trustCas(entries, {
+  tlsModule, say, now, more,
+}) {
   try {
-    return { result: applyExtraCas(entries, { tlsModule, say, now }) };
+    const result = applyExtraCas(entries, {
+      tlsModule, say, now, more,
+    });
+    return { result };
   } catch (err) {
-    if (err instanceof TrustError) return { error: err.message };
+    if (err instanceof TrustError) return { error: err.message, added: err.added === true };
     throw err;
   }
 }
@@ -875,6 +986,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     healthWaitMs: 6000,
     logBytes: MAX_LOG_BYTES,
     followMs: FOLLOW_INTERVAL_MS,
+    openingMs: OPENING_MS,
     callWaitMs: CALL_WAIT_MS,
     reconnectStopMs: RECONNECT_STOP_MS,
     ...host.limits,
@@ -884,10 +996,16 @@ export async function start(options, startEnv = process.env, host = {}) {
   // it, in the handler of the crash, which must never throw. The format is options.logFormat, else DEFAULT_FORMAT. From
   // startMany: several, and logNames, the chosen targets of every project of the start, known before any of them
   // starts; a start of its own sets the names of its own targets once it has chosen them (setNames, in the run).
+  const ownProject = projectOf(startEnv);
   const printer = makeLogPrinter({
-    format: options?.logFormat ?? DEFAULT_FORMAT, project: projectOf(startEnv), several: host.several === true, verbose,
+    format: options?.logFormat ?? DEFAULT_FORMAT, project: ownProject, several: host.several === true, verbose,
   });
   if (host.logNames !== undefined) printer.setNames(host.logNames);
+  // The table of the opening part, only in the default format (no --log-format): the one of startMany, shared by its
+  // projects, else one of this start, made once its targets are chosen. null with --log-format and inside the interactive
+  // screen (host.inScreen), whose Log screen shows log lines: no table then, and each line is a log line.
+  const tabled = options?.logFormat === undefined && host.inScreen !== true;
+  let table = tabled ? host.table ?? null : null;
   const alive = { stdout: true, stderr: true };
   let stopping = false;
   let closeReason = null;
@@ -901,13 +1019,17 @@ export async function start(options, startEnv = process.env, host = {}) {
   // ended is true when the run ended on its own and only its clean-up asks the stop: the terminal, which startMany shares,
   // is not stopped then, so another project at a question hears its own stop before that question ends. host.ended,
   // which only startMany gives, is called then, before the clean-up runs, so that every other project stops at once. It
-  // is told whether any target is open: with --all-projects, a project that opened none is left out and stops nobody.
+  // is told whether any target, or any port of the owner, is open: with --all-projects, a project that opened none is
+  // left out and stops nobody.
   const requestStop = (reason, ended = false) => {
     if (reason !== undefined && closeReason === null) closeReason = reason;
     if (stopping) return;
     stopping = true;
     signals.fire();
-    if (ended) host.ended?.(slots.some((slot) => slot.state === 'open'));
+    // A stop ends the table without a summary: every line after it is a log line. A run that ended on its own leaves it
+    // to the other projects of startMany; its clean-up finishes its own part (finishTable).
+    if (!ended) table?.close();
+    if (ended) host.ended?.(slots.some((slot) => slot.state === 'open') || (owners !== null && owners.count() > 0));
     else terminal.stop();
     wake();
   };
@@ -929,11 +1051,25 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   const say = (text) => write('stderr', `${text}\n`);
   const out = (text) => write('stdout', text);
+  // The lines of this project are rows of the table while it runs and until this project has opened its targets; with
+  // startMany the table runs on for the other projects, and the later lines of this one are log lines.
+  let ownRowsDone = false;
+  const tableRows = () => table?.running === true && !ownRowsDone;
   // ctx.say of the open of one target: a line about it on stderr, said of the printer, never clipped and never in the
-  // audit log. The kind may keep it and call it later.
-  const sayAbout = (kind, t) => (text) => write('stderr', `${printer.said({
-    ts: new Date().toISOString(), kind: kind.label, target: t.name, text,
-  })}\n`, true);
+  // audit log. The kind may keep it and call it later. host.said, which only the interactive screen gives, is told each
+  // such line first and whole, as { ts, kind, target, text }: the screen keeps the last ones of each project for its Log
+  // screen. While the table runs, also for the other projects of startMany once the rows of this one are done, a line
+  // that the kind marks as the output of another program (how.output, such as the stderr of an MCP server) is cut at the
+  // width of stderr, so that it cannot wrap among the rows; every other line, which the owner may have to act on, is
+  // never cut.
+  const sayAbout = (kind, t) => (text, how) => {
+    const said = { kind: kind.label, target: t.name, text };
+    const ts = new Date().toISOString();
+    host.said?.({ ts, ...said });
+    const width = how?.output === true && table?.running === true ? logOptionsFor(proc.stderr, env).width : undefined;
+    const line = tableRows() ? table.said(said, { project: ownProject, width }) : printer.said({ ts, ...said }, { width });
+    write('stderr', `${line}\n`, true);
+  };
 
   const onSigint = () => requestStop('Ctrl-C');
   const onSigterm = () => requestStop('terminated');
@@ -957,7 +1093,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   // reconnect adds one, so that a health check that began before it can tell. warnings: the texts of the WARN lines that
   // can be the result of the last reconnect that opened the slot, in order (see openedAgain). earlier: the texts of the
   // WARN lines of that reconnect that the command gets before its result, in the order written: the counted ones but
-  // the result, and the warnings of short secrets.
+  // the result, and the warnings of short secrets. server: for a target with uriEnv of postgres, mysql or redis, the
+  // server of its last open left open (serverAddressOf, src/server-change.js), only in memory; null for any other target.
   const slots = [];
   // The reconnects that run, each one's promise, so that a stop waits for them; quiet is set once the stop no longer
   // waits for them, and from then on a reconnect writes no line and no audit entry.
@@ -998,6 +1135,10 @@ export async function start(options, startEnv = process.env, host = {}) {
   // The shared connections of the service tunnels of this start, once the selection is known. Only openFirstServers
   // and a reconnect (masters.openAgain) open one; the stop closes them all (closeAll), after the wait for reconnects.
   let masters = null;
+  // The ports of the owner of this start (ownerPorts of src/owner-ports.js), once masters is made.
+  let owners = null;
+  // The ports of the port forwards of this start, once the selection is known.
+  let forwardPorts = [];
   const counts = { ok: 0, failed: 0, denied: 0 };
 
   const record = (entry) => {
@@ -1011,12 +1152,35 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     return full;
   };
-  // The line of an entry, as wide and coloured as the stream it goes to allows, read for each line.
+  // The line of an entry, as wide and coloured as the stream it goes to allows, read for each line: a row of the table
+  // while it runs, for a line of a target, else a log line.
   const show = (full, stream = 'stderr') => {
-    const line = printer.line(full, logOptionsFor(proc[stream], env));
+    const shape = logOptionsFor(proc[stream], env);
+    const line = tableRows() && TABLE_EVENTS.has(full.event)
+      ? table.row(full, { project: ownProject, ...shape })
+      : printer.line(full, shape);
     if (line !== null) write(stream, `${line}\n`, true);
   };
-  const lifecycle = (entry, stream = 'stderr') => show(record(entry), stream);
+  // The OPENING entry goes to the log file only: its line on the screen is the one of openTarget's opening.
+  const lifecycle = (entry, stream = 'stderr') => {
+    const full = record(entry);
+    if (entry.event !== 'target_opening') show(full, stream);
+  };
+  // opening of openTarget: the OPENING line of a target on the screen, as a row of the table or a log line, its time
+  // the time it is shown, never in the log file; exclusive keeps it out of a question of the terminal, with line, so that
+  // the interactive screen does not step aside for it (src/interactive/terminals.js; any other terminal ignores it). The
+  // stop signal of the open ends its notice: no OPENING line after a stop, also at a reconnect.
+  const opening = {
+    show: (entry) => show({ ts: new Date().toISOString(), ...entry }),
+    ms: limits.openingMs,
+    exclusive: (fn) => terminal.exclusive(fn, { line: true }),
+  };
+  // This project's part of the table is done. The project of startMany that finishes last writes the summary, which
+  // counts the rows of every project. Gives the wait until every project finished, or the table ended.
+  const finishTable = () => {
+    if (table === null) return Promise.resolve();
+    return table.finish(ownProject, (text) => write('stderr', text, true));
+  };
 
   const announceClosing = () => {
     if (closingShown) return;
@@ -1054,6 +1218,11 @@ export async function start(options, startEnv = process.env, host = {}) {
   const cleanup = () => {
     if (cleanupPromise) return cleanupPromise;
     requestStop(undefined, true);
+    // A run that ended before its summary: its own table ends without one; its part of a shared table is done, so that
+    // no other project waits for it (startMany holds it until the left out line of a project left out), and startMany
+    // has ended that table when this run failed.
+    if (host.table === undefined) table?.close();
+    else finishTable();
     cleanupPromise = (async () => {
       // Once the stop is asked, the control socket before the other steps: no reconnect request is taken from now on.
       // Then the health round and the call service, as before: no new call is taken, and a call in flight is ended by the
@@ -1075,8 +1244,10 @@ export async function start(options, startEnv = process.env, host = {}) {
         }
       }
       if (reviewStart) await bounded(reviewStart.then((server) => server.close()), 2000);
-      // Each target's kind, then its tunnel; then the shared connections, after their opens ended, before the
-      // socket folder is emptied.
+      // The proxies of the forwards first, so that no stream outlives the cluster it goes through; then each target's
+      // kind, then its tunnel; then the shared connections, after their opens ended, before the socket folder is emptied.
+      if (owners !== null) await owners.closeAll();
+      if (masters !== null) await masters.closeForwards();
       await Promise.all(slots.filter((slot) => slot.state === 'open' && (slot.kind.close !== undefined || slot.opened.tunnel !== undefined))
         .map((slot) => closeOne(slot.kind, slot.opened)));
       if (masters !== null) await masters.closeAll();
@@ -1172,6 +1343,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   const writeSessionFiles = ({ kinds }) => {
     if (stopping) return;
     const { dir, session } = sessionOut;
+    if (session.forwards !== undefined) session.forwards = owners.list();
     session.targets = slots.filter((slot) => slot.record !== null)
       .map((slot) => (slot.state === 'connecting' ? { ...slot.record, state: 'connecting' } : slot.record));
     const open = slots.filter((slot) => slot.state === 'open');
@@ -1208,8 +1380,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
 
   const startHealth = () => {
-    const parsed = Number.parseInt(env.KSPROXY_HEALTH_MS ?? '', 10);
-    const every = Number.isFinite(parsed) ? Math.max(MIN_HEALTH_MS, parsed) : DEFAULT_HEALTH_MS;
+    const every = healthEvery(env);
     // One item for each open slot, kept in the slot and in its refusal. An item of a refused target has refused true,
     // and up false as its record is down.
     for (const slot of slots) {
@@ -1232,7 +1403,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       }
     };
     const downText = (item, state) => (state === TUNNEL_GONE
-      ? tunnelGoneText(item.tunnel.host, item.name)
+      ? item.tunnel.gone(item.name)
       : item.of.downMessage(item.target, state, item.opened));
     // Each round walks the slots in selection order. A slot that is not open is passed over. A refused item is passed
     // over, before its check and after it (a refusal can come while it is checked): its one DOWN line is the refusal's,
@@ -1270,6 +1441,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           });
         }
       }
+      await owners.check();
     };
     healthTimer = setInterval(() => {
       if (healthRun !== null || stopping) return;
@@ -1309,8 +1481,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   const reconnectSay = (kind, t) => {
     const said = sayAbout(kind, t);
-    return (text) => {
-      if (!stopping) said(text);
+    return (text, how) => {
+      if (!stopping) said(text, how);
     };
   };
 
@@ -1344,12 +1516,19 @@ export async function start(options, startEnv = process.env, host = {}) {
     // touched, each line said as [trust] LINE, cleaned by sanitizeForTerminal: the name of a certificate comes from its
     // file. startMany has already trusted those of all its projects once, and gives the result as host.extraCaResult.
     // trusted.result is null without any file, else the default CAs of before, the system's CAs and the certificates
-    // added.
+    // added. host.extraCasMore, which only the interactive screen gives: its starts run in one process at different
+    // times, and each adds the CAs of its files to those that are there, which then count for every project that runs
+    // in the screen, as a last [trust] line says. It is said also when a later step fails, the read of the system's
+    // CAs, since the CAs were added all the same; then the error.
     const extraCaFiles = host.extraCaFiles ?? [];
+    const more = host.extraCasApplied !== true && host.extraCasMore === true;
     const trusted = host.extraCasApplied === true ? { result: host.extraCaResult } : trustCas(
       [...inventory.extraCaFiles, ...extraCaFiles],
-      { tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date() },
+      {
+        tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date(), more,
+      },
     );
+    if (more && (trusted.added || trusted.result != null)) say(`[trust] ${SCREEN_TRUST}`);
     if (trusted.error !== undefined) {
       say(trusted.error);
       return 1;
@@ -1373,6 +1552,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const { selection } = chosen;
     // The widths of the log lines: the names that startMany gave stay, else those of the targets chosen here.
     if (host.logNames === undefined) printer.setNames(chosenNames(project, selection));
+    if (tabled && table === null) table = makeStartTable({ targets: chosenNames(project, selection), projects: [project] });
     // Every other inventory file is read once, before any target opens: for the files that hold credentials in each of
     // them, and with every other live session for the ports.
     const inventories = otherInventories(env);
@@ -1405,7 +1585,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const login = {
       vault, terminal, label: host.terminalLabel ?? '', project, browser: true, openBrowser: (address) => opener(address, { env: bare }),
     };
-    if (KINDS.every((kind) => selection[kind.key].length === 0)) {
+    if (KINDS.every((kind) => selection[kind.key].length === 0) && selection[FORWARD_KEY].length === 0) {
       say('nothing selected');
       return 1;
     }
@@ -1433,7 +1613,53 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     // The routes of the service tunnels, and the sockets of their shared connections, checked before anything opens.
     const routes = routesOf(inventory, selection);
-    masters = sharedMasters(env);
+    // The routes through a cluster go to the proxy of its forwards: while the kubernetes target of that name is open,
+    // when it is in the selection; else the cluster, a kubernetes target that is not picked or a new cluster of the port
+    // forwards, is open for the port forwards only (own), and its tunnel needs a port that no other project names.
+    // An agent can reach a cluster only as a kubernetes target of this start: movedWarning looks at those alone, by the
+    // kubeconfig file, so a cluster that only the port forwards use gives a warning only when a picked target reaches it
+    // through the same file.
+    const ownClusters = [...new Set([...routes.values()].map((route) => route.kubernetes).filter((name) => name !== undefined))]
+      .filter((name) => !selection.kubernetes.some((k) => k.name === name));
+    masters = routeMasters(sharedMasters(env), clusterForwards({
+      env,
+      sessionDir,
+      signal: signals.signal(),
+      startMs: limits.forwardStartMs,
+      places: (name) => placesThrough(routes, name),
+      cluster: (name, again) => {
+        const slot = slots.find((one) => one.kind.key === 'kubernetes' && one.target.name === name);
+        if (slot !== undefined) return { target: slot.target, open: slot.state === 'open' };
+        // At a reconnect the ports of the other files and live sessions are read again, as for a kubernetes target.
+        const target = forwardCluster(inventory, name);
+        const port = target.tunnel?.localPort;
+        const used = again === true && port !== undefined ? usedPorts(env, otherInventories(env)) : ports;
+        return {
+          target, open: true, own: true, problem: portTaken(port, used) ?? undefined,
+        };
+      },
+    }));
+    // The ports on this machine that the port forwards of this start hold: the port of the owner of each, and the
+    // tunnel of each cluster that is open for them only. session.json names them, so that another project does not take
+    // one while this start runs.
+    forwardPorts = [...new Set([
+      ...selection[FORWARD_KEY].map((f) => f.localPort),
+      ...ownClusters.map((name) => forwardCluster(inventory, name).tunnel?.localPort).filter((port) => port !== undefined),
+    ])];
+    // session.json follows each change of the state of a port, once it is written: as the line on the screen.
+    owners = ownerPorts(selection[FORWARD_KEY], {
+      masters,
+      lifecycle: (entry) => reconnectLine(entry),
+      record,
+      opening,
+      // At a reconnect the ports of the other files and live sessions are read again, as for a kubernetes target.
+      taken: (port, again) => portTaken(port, again === true ? usedPorts(env, otherInventories(env)) : ports),
+      moved: (route) => movedWarning(inventory, route, selection.kubernetes),
+      signal: signals.signal(),
+      changed: () => {
+        if (sessionLive) writeSessionFiles({ kinds: [] });
+      },
+    });
     try {
       checkRouteSockets(routes, masters);
     } catch (err) {
@@ -1475,7 +1701,9 @@ export async function start(options, startEnv = process.env, host = {}) {
       const refusal = refusalFor(kind, t);
       const signal = signals.signal();
       return {
-        tunnel: slot.route === undefined ? undefined : { route: slot.route, masters, stepMs: limits.tunnelStepMs },
+        tunnel: slot.route === undefined ? undefined : {
+          route: slot.route, masters, stepMs: limits.tunnelStepMs, moved: movedWarning(inventory, slot.route, selection.kubernetes),
+        },
         lookup,
         ports,
         context: {
@@ -1491,8 +1719,17 @@ export async function start(options, startEnv = process.env, host = {}) {
           onRefused: refusal.onRefused,
           // Only at a reconnect: a kind may then do what the begin of start does not, such as end its ssh at a stop.
           ...(reconnecting ? { reconnect: true } : {}),
+          // Only inside the interactive screen (host.inScreen): a kind may then run a program apart from the terminal,
+          // as kubernetes runs its proxy in a process group of its own.
+          ...(host.inScreen === true ? { inScreen: true } : {}),
         },
         lifecycle: reconnecting ? reconnectLine : lifecycle,
+        opening,
+        // The opened entries of this kind in the session, in list order, with the new one of this slot: what the next
+        // write of the session files of the kind holds, for the count of the UP line, such as the tools of an MCP server
+        // after the cut at 1 MiB. At a reconnect the slot is connecting, and the entries of the other open slots count.
+        countEntries: (opened) => slots.filter((other) => other.kind === kind && (other.state === 'open' || other === slot))
+          .map((other) => (other === slot ? opened : other.opened)),
         // At a reconnect, an open that failed once its stop signal fired ended at the stop, whatever its text: it is late,
         // as one that opened during the stop, so the result is SKIPPED stopped for every kind, and no line or audit entry
         // of it comes after CLOSING. In the open loop a failed open is SKIPPED with its own text, also at a stop.
@@ -1514,6 +1751,9 @@ export async function start(options, startEnv = process.env, host = {}) {
     let firstServers = false;
 
     try {
+      // The header of the table, before the first target opens: once for every project of startMany.
+      const header = table?.header(logOptionsFor(proc.stderr, env)) ?? null;
+      if (header !== null) write('stderr', `${header}\n`, true);
       for (const slot of slots) {
         if (stopping) break;
         // Before the first target with a route, every first server of this start, once.
@@ -1523,12 +1763,38 @@ export async function start(options, startEnv = process.env, host = {}) {
           if (stopping) break;
         }
         const { kind, target: t } = slot;
-        const result = await openTarget(kind, t, openOptions(slot, (name) => sources.lookup(name, t.name)));
+        let result;
+        try {
+          result = await openTarget(kind, t, openOptions(slot, (name) => sources.lookup(name, t.name)));
+        } catch (err) {
+          // A kind whose open throws: a SKIPPED row with a fixed text for this target and each later one of its kind, so
+          // that each has its row and is counted; the error itself ends the run, and only CLOSING says it. A target that
+          // opened before the throw (onOpened set its entry) keeps the row it has, UP or WARN.
+          for (const other of slots.slice(slots.indexOf(slot) + (slot.opened === null ? 0 : 1))) {
+            if (other.kind === kind) {
+              lifecycle({
+                event: 'target_skipped', kind: kind.label, target: other.target.name, message: KIND_FAILED_WHY,
+              });
+            }
+          }
+          throw err;
+        }
         if (result.late) break;
         if (result.opened === undefined) continue;
         slot.state = 'open';
+        slot.server = serverAddressOf(kind, t, () => addressOf(kind, t, slot.secrets));
         // A typed value is remembered only now that its target opened, with UP or a WARN.
         if (kind.secrets !== undefined) await sources.remember(kind.secrets(t).env);
+      }
+
+      // The ports of the owner, below the targets; then the warning of each open target that uses the entry of one.
+      await owners.openAll(() => stopping);
+      for (const slot of slots) {
+        const forward = slot.route?.forward;
+        if (slot.state !== 'open' || !owners.opened(forward)) continue;
+        lifecycle({
+          event: 'target_warn', kind: slot.kind.label, target: slot.target.name, message: sharedWarning(forward),
+        });
       }
 
       if (stopping) {
@@ -1539,7 +1805,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       }
       // The open slots, in selection order: the order of the opens, of the records and of the reviews.
       const open = slots.filter((slot) => slot.state === 'open');
-      if (open.length === 0) {
+      if (open.length === 0 && owners.count() === 0) {
         say('nothing could be opened');
         return 1;
       }
@@ -1628,6 +1894,10 @@ export async function start(options, startEnv = process.env, host = {}) {
         callGo: true,
         targets: open.map((slot) => slot.record),
         selected: slots.map((slot) => ({ kind: slot.kind.key, name: slot.target.name })),
+        // The ports of the owner by name, description and state, for ksproxy reconnect: never the address of a service
+        // or a route. forwardPorts: the ports of the port forwards, which no other project may take meanwhile.
+        ...(selection[FORWARD_KEY].length === 0 ? {} : { forwards: owners.list() }),
+        ...(forwardPorts.length === 0 ? {} : { forwardPorts }),
       };
       const ownStart = processStartTime(proc.pid);
       if (ownStart !== null) session.processStartedAt = ownStart;
@@ -1700,26 +1970,36 @@ export async function start(options, startEnv = process.env, host = {}) {
       writeFileAtomic(path.join(sessionDir, 'mcp.json'), configText);
       writeSessionFiles({ kinds: KINDS });
       firstWritten = true;
+      ownRowsDone = true;
+      // The summary of the table comes before the last lines: with startMany, once every project has opened its targets.
+      // Only these lines wait: the session works meanwhile, with its calls, its health check and its control socket. A
+      // stop ends the wait, and the lines are then not printed. The DOWN line of each refusal kept comes after them.
+      const lastLines = Promise.race([finishTable(), stopRequested]).then(() => {
+        if (stopping) return;
+        out([
+          `Session folder: ${sessionDir}`,
+          // startMany says one hint for all its projects; a start of the interactive screen says its own.
+          ...(host.several === true && host.inScreen !== true ? [] : [connectHint({ project })]),
+          '',
+          'Leave this running. Ctrl-C closes every connection.',
+          '',
+        ].join('\n'));
+        show(ready, 'stdout');
+        for (const down of keptDowns) show(down);
+      });
 
-      out([
-        `Session folder: ${sessionDir}`,
-        'MCP config (add once to your agent):',
-        configText.trimEnd(),
-        claudeCodeLine(proc.execPath, BIN_PATH, { project }),
-        '',
-        'Leave this running. Ctrl-C closes every connection.',
-        '',
-      ].join('\n'));
-
-      show(ready, 'stdout');
       follower = follow(auditFile, onEntry, followFrom, limits.followMs, limits.logBytes);
       startHealth();
       sessionLive = true;
-      // A record made down after the first write is written now; then one DOWN line for each refusal kept.
+      // A record made down after the first write is written now.
       if (stale) writeSessionFiles({ kinds: [] });
-      for (const { refusal } of open) {
-        if (refusal.reason !== null) showRefused(refusal);
-      }
+      // The refusals kept from the open, taken as the session goes live: each is written to the log now, so that a stop
+      // during the wait above does not lose it, and its DOWN line is shown after the last lines, which a reconnect waits
+      // for too. A refusal that comes later shows its own DOWN line at once (onRefused). lastLines reads keptDowns in a
+      // later microtask, so it is set by then.
+      const keptDowns = open.filter(({ refusal }) => refusal.reason !== null).map(({ refusal }) => record({
+        event: 'target_down', kind: refusal.kind, target: refusal.name, message: refusal.reason,
+      }));
 
       // A reconnect: the handle of the control socket, for one request of the owner. A name is one target of the session
       // (the inventory allows a name once), so byName gives its one slot.
@@ -1963,7 +2243,16 @@ export async function start(options, startEnv = process.env, host = {}) {
         hold.entry = result.opened;
         const { reason } = slot.refusal;
         if (reason !== null) return refusedDuringOpen(slot, hold, reason);
-        return openedAgain(slot, result.warn, result.short);
+        // The server of a string is compared with the one of the last open left open (serverMoved), and kept.
+        const server = serverAddressOf(kind, t, () => addressOf(kind, t, slot.secrets));
+        const moved = serverMoved(t, slot.server, server);
+        slot.server = server;
+        if (moved !== null) {
+          reconnectLine({
+            event: 'target_warn', kind: kind.label, target: t.name, message: moved,
+          });
+        }
+        return openedAgain(slot, result.warn, moved === null ? result.short : [...result.short, moved]);
       };
       // A step failed in a way that is not a failed open: the calls in flight on the old entry, when the step failed before
       // endCalls ended them (calling is then the old calls entry, else undefined), are ended or cut by endCalls first, as
@@ -2006,6 +2295,18 @@ export async function start(options, startEnv = process.env, host = {}) {
           await Promise.race([host.everyReady, stopRequested]);
           if (stopping) return;
         }
+        if (owners.has(name)) {
+          const signal = signals.signal();
+          let answer;
+          try {
+            answer = await owners.reconnect(name, signal);
+          } finally {
+            signals.drop(signal);
+          }
+          writeSessionFiles({ kinds: [] });
+          for (const message of answer) send(message);
+          return;
+        }
         const slot = requestedSlot(name, send);
         if (slot === null) return;
         const { kind, target: t } = slot;
@@ -2017,6 +2318,8 @@ export async function start(options, startEnv = process.env, host = {}) {
           writeSessionFiles({ kinds: [] });
           if (calling !== undefined) await endCalls(calling);
           unended = undefined;
+          // A cluster ends the proxy of its forwards first, and opens it again once it is open again.
+          const forwarded = kind.key === 'kubernetes' && await masters.closeCluster(t.name);
           await closeHeld(kind, hold);
           if (stopping) {
             // A stop came while the calls or the close were awaited: nothing is opened, and nothing stays open.
@@ -2024,6 +2327,7 @@ export async function start(options, startEnv = process.env, host = {}) {
             said = `SKIPPED ${STOPPED_WHY}`;
           } else {
             said = await openAgain(slot, hold, send);
+            if (forwarded && slot.state === 'open') said = forwardsAgain(slot.earlier, said, await masters.openAgain(clusterHost(t.name), undefined, slot.signal));
             writeSessionFiles({ kinds: [kind] });
           }
         } catch {
@@ -2051,7 +2355,8 @@ export async function start(options, startEnv = process.env, host = {}) {
       // says so and runs on without it.
       controlStart = Promise.resolve().then(() => openControl({ socket: controlSocketPath(env), handle: reconnectRequest }));
       if (!(await controlStart.then(() => true, () => false))) say(CONTROL_OFF);
-      // startMany starts its listener once every session it runs has come this far.
+      // startMany starts its listener once every session it runs has come this far, its last lines printed.
+      await lastLines;
       if (host.ready !== undefined) host.ready();
       await stopRequested;
       announceClosing();

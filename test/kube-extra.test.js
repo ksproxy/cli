@@ -76,6 +76,19 @@ test('a manifest whose file type cannot be read is refused as not a single file'
   }
 });
 
+test('portListening: a connection that met itself, as loopback can do at a port of the ephemeral range, is no answer', async () => {
+  const connectWith = (localPort) => () => {
+    const socket = new EventEmitter();
+    socket.setTimeout = () => {};
+    socket.destroy = () => {};
+    socket.localPort = localPort;
+    setImmediate(() => socket.emit('connect'));
+    return socket;
+  };
+  assert.equal(await portListening(4321, 77, connectWith(4321)), false);
+  assert.equal(await portListening(4321, 77, connectWith(50123)), true);
+});
+
 test('portListening gives up when the connection stays silent past the timeout', async () => {
   const seen = {};
   const connect = (options) => {
@@ -125,15 +138,19 @@ test('closeCluster sends SIGKILL to a proxy that ignores SIGTERM', async () => {
 });
 
 test('closeCluster signals a proxy that stays up past the grace period with SIGTERM first, then SIGKILL', async () => {
-  const signals = [];
-  const child = {
-    exitCode: null,
-    signalCode: null,
-    kill: (signal) => { signals.push(signal); },
-    once: () => {},
-  };
-  await closeCluster({ child }, process.env, { graceMs: 20 });
-  assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
+  // Also one of the screen (group) that leads no group, which only a test gives: this one has no pid, so the SIGKILL
+  // to its group fails, and it gets the SIGKILL alone.
+  for (const group of [undefined, true]) {
+    const signals = [];
+    const child = {
+      exitCode: null,
+      signalCode: null,
+      kill: (signal) => { signals.push(signal); },
+      once: () => {},
+    };
+    await closeCluster({ child, group }, process.env, { graceMs: 20 });
+    assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
+  }
 });
 
 test('closeCluster does not signal a proxy that already exited', async () => {
@@ -251,18 +268,39 @@ test('reapStaleProxies leaves a proxy alone when it cannot be signalled, and sti
   }
 });
 
-test('reapStaleProxies escalates to SIGKILL when SIGTERM does not end the proxy in time', async () => {
+test('reapStaleProxies escalates to SIGKILL when SIGTERM does not end the proxy in time, both to the proxy alone', async () => {
   const dir = tmp();
   try {
     const child = matchingHelper();
     const file = await recordFor(dir, 'kube-a.pid', child);
     const sent = [];
     const kill = (pid, signal) => {
-      sent.push(signal);
+      if (signal !== 0) sent.push([pid, signal]);
       if (signal !== 'SIGTERM') realKill(pid, signal);
     };
     assert.equal(await reapStaleProxies(dir, { kill, deadlineMs: 100 }), 1);
-    assert.deepEqual(sent.filter((s) => s !== 0), ['SIGTERM', 'SIGKILL']);
+    assert.deepEqual(sent, [[child.pid, 'SIGTERM'], [child.pid, 'SIGKILL']]);
+    await waitFor(() => !alive(child.pid), 10000, 'the proxy to be killed');
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    rm(dir);
+  }
+});
+
+test('reapStaleProxies: a proxy of the screen, whose record says group, gets SIGTERM alone and the SIGKILL with its group', async () => {
+  const dir = tmp();
+  try {
+    const child = matchingHelper();
+    await waitFor(() => processStartTime(child.pid) !== null, 10000, 'helper start time');
+    const file = writePidFile(dir, 'kube-a.pid', JSON.stringify({ pid: child.pid, startedAt: processStartTime(child.pid), group: true }));
+    const sent = [];
+    // This helper leads no group: the SIGKILL that the group gets goes to the helper here.
+    const kill = (pid, signal) => {
+      if (signal !== 0) sent.push([pid, signal]);
+      if (signal !== 'SIGTERM') realKill(Math.abs(pid), signal);
+    };
+    assert.equal(await reapStaleProxies(dir, { kill, deadlineMs: 100 }), 1);
+    assert.deepEqual(sent, [[child.pid, 'SIGTERM'], [-child.pid, 'SIGKILL']]);
     await waitFor(() => !alive(child.pid), 10000, 'the proxy to be killed');
     assert.equal(fs.existsSync(file), false);
   } finally {

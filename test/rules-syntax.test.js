@@ -1,11 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allowWarnings, decide, isRegexRule, matchRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
+  allowWarnings, decide as decideOnce, isRegexRule, matchRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
 } from '../src/allowlist.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import kubeKind from '../src/kinds/kubernetes/index.js';
+import { steady } from './steady.js';
 
+// Quick rules can run past 100 ms on a busy machine, so the decisions go through steady. The slow test calls
+// decideOnce.
+const decide = (...args) => steady(() => decideOnce(...args));
+const sshDecide = (...args) => steady(() => sshKind.decide(...args));
+const kubeDecide = (...args) => steady(() => kubeKind.decide(...args));
 const SLOW = 'this pattern can be very slow on some inputs';
 
 test('word rules match exactly as before', () => {
@@ -125,7 +131,7 @@ test('ruleWarning flags two unbounded repeats in a row that can match the same c
 test('a regex match that runs out of time does not match, and the refusal names the rule', () => {
   const rule = 'regex(get .*.*.*.*.*.*.*.*.*.*.*.*x)';
   const started = Date.now();
-  const refused = decide(['get', 'a'.repeat(995)], [rule]);
+  const refused = decideOnce(['get', 'a'.repeat(995)], [rule]);
   assert.ok(Date.now() - started < 2000);
   assert.equal(refused.allowed, false);
   assert.equal(refused.unmatched, true);
@@ -181,32 +187,32 @@ const sshTarget = (allow, extra = {}) => ({
 
 test('ssh: a regex rule and a \\* word: the word * passes only where the rule names it', () => {
   const t = sshTarget(['regex(systemctl status [a-z]+)', 'regex(uptime.*)', 'ls \\*']);
-  assert.deepEqual(sshKind.decide(t, 'systemctl  status nginx'), {
+  assert.deepEqual(sshDecide(t, 'systemctl  status nginx'), {
     allowed: true, rule: 'regex(systemctl status [a-z]+)', command: 'systemctl status nginx',
   });
-  assert.equal(sshKind.decide(t, 'systemctl status nginx2').allowed, false);
-  assert.equal(sshKind.decide(t, 'uptime -p').allowed, true);
-  assert.deepEqual(sshKind.decide(t, 'ls *'), { allowed: true, rule: 'ls \\*', command: 'ls *' });
+  assert.equal(sshDecide(t, 'systemctl status nginx2').allowed, false);
+  assert.equal(sshDecide(t, 'uptime -p').allowed, true);
+  assert.deepEqual(sshDecide(t, 'ls *'), { allowed: true, rule: 'ls \\*', command: 'ls *' });
   for (const command of ['uptime; rm -rf /', 'uptime | sh', 'uptime $(id)', 'uptime\nid', 'ls * *', 'uptime *']) {
-    const d = sshKind.decide(t, command);
+    const d = sshDecide(t, command);
     assert.equal(d.allowed, false, command);
     assert.match(d.short, /not allowed$/, command);
     assert.equal(d.argv, undefined);
   }
-  assert.equal(sshKind.decide(t, '-x uptime').short, 'starts with "-"');
-  const unmatched = sshKind.decide(t, 'whoami');
+  assert.equal(sshDecide(t, '-x uptime').short, 'starts with "-"');
+  const unmatched = sshDecide(t, 'whoami');
   assert.equal(unmatched.unmatched, true);
   assert.deepEqual(unmatched.argv, ['whoami']);
 });
 
 test('ssh: a regex rule on a target with jumps still meets the "=" word check', () => {
   const t = sshTarget(['regex(echo .*)'], { jumps: ['ssh -i .ssh/key user@bastion'] });
-  assert.equal(sshKind.decide(t, 'echo =id').short, 'unsafe "=" word');
-  assert.equal(sshKind.decide(t, 'echo ok').allowed, true);
+  assert.equal(sshDecide(t, 'echo =id').short, 'unsafe "=" word');
+  assert.equal(sshDecide(t, 'echo ok').allowed, true);
 });
 
 test('ssh: allow "any" is unaffected', () => {
-  const d = sshKind.decide(sshTarget('any'), 'regex(x) | cat');
+  const d = sshDecide(sshTarget('any'), 'regex(x) | cat');
   assert.deepEqual(d, { allowed: true, rule: 'any', command: 'regex(x) | cat' });
 });
 
@@ -216,10 +222,10 @@ const kubeTarget = (allow) => ({
 
 test('kubernetes: a regex rule runs after the fixed refusals and the verb and flag lists', () => {
   const t = kubeTarget(['regex(get .*)', 'regex(.*)']);
-  assert.deepEqual(kubeKind.decide(t, ['get', 'pods', '-n', 'web']), { allowed: true, rule: 'regex(get .*)' });
+  assert.deepEqual(kubeDecide(t, ['get', 'pods', '-n', 'web']), { allowed: true, rule: 'regex(get .*)' });
   for (const args of [['get', 'secrets'], ['get', 'secret', 'x'], ['exec', 'pod', '--', 'sh'], ['get', 'pods', '--kubeconfig', '/x'],
     ['create', 'token', 'x'], ['--all', 'get']]) {
-    const d = kubeKind.decide(t, args);
+    const d = kubeDecide(t, args);
     assert.equal(d.allowed, false, args.join(' '));
     assert.equal(d.unmatched, undefined, args.join(' '));
   }
@@ -227,9 +233,9 @@ test('kubernetes: a regex rule runs after the fixed refusals and the verb and fl
 
 test('kubernetes: a regex rule sees the arguments joined by single spaces, and \\* matches a star argument', () => {
   const t = kubeTarget(['regex(get pods -l app=a b)', 'get pods -l \\*']);
-  assert.equal(kubeKind.decide(t, ['get', 'pods', '-l', 'app=a b']).allowed, true);
-  assert.equal(kubeKind.decide(t, ['get', 'pods', '-l', '*']).rule, 'get pods -l \\*');
-  const refused = kubeKind.decide(t, ['get', 'pods', '-l', 'x']);
+  assert.equal(kubeDecide(t, ['get', 'pods', '-l', 'app=a b']).allowed, true);
+  assert.equal(kubeDecide(t, ['get', 'pods', '-l', '*']).rule, 'get pods -l \\*');
+  const refused = kubeDecide(t, ['get', 'pods', '-l', 'x']);
   assert.equal(refused.unmatched, true);
   assert.deepEqual(refused.argv, ['get', 'pods', '-l', 'x']);
 });

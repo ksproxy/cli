@@ -44,7 +44,8 @@ export function sshWorld(prefix, base, extra = {}) {
     ...process.env, [SSH_KEY]: fakeSsh, [STATE_KEY]: dir, ...base, [PID_KEY]: path.join(dir, 'pids'), [LOG_KEY]: path.join(dir, 'ssh.log'), ...extra,
   };
   ensureDir(socketDir(env));
-  return { dir, env, masters: sharedMasters(env) };
+  // goneText as routeMasters gives it for the host of an ssh connection: none, so that the caller says its own text.
+  return { dir, env, masters: { ...sharedMasters(env), goneText: () => null } };
 }
 
 export const opening = (kind, t, route, setupOf, extra = {}) => openTunnel(kind, t, SECRETS, {

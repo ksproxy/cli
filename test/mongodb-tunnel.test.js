@@ -17,6 +17,7 @@ import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 
 // The mongodb kind through a service tunnel: the address tunnelTo gives and its refusals, the connection string made
 // as text for mongosh, the hidden parts inside it, and a real start and doctor through the fake ssh in stream mode,
@@ -345,15 +346,19 @@ test('a real start: the trial and the open through the tunnel, calls with the re
   await ready(run);
   try {
     const err = run.proc.stderr.text;
-    assert.match(err, /mgo +orders +OPENING +database shop, connection string from MGO_T_ORDERS, read only, through bastion1\n/);
-    assert.match(err, new RegExp(`mgo +orders +WARN +${NO_CERTIFICATE_WHY}\\n`));
-    assert.match(err, /mgo +orders +UP\n/);
-    assert.match(err, /mgo +jumped +SKIPPED +an IPv6 service address cannot be used with jumps\n/);
-    assert.match(err, new RegExp(`mgo +tlsdb +SKIPPED +${esc(TUNNEL_REFUSALS.tls)}\\n`));
-    assert.match(err, new RegExp(`mgo +srvdb +SKIPPED +${esc(TUNNEL_REFUSALS.srv)}\\n`));
-    // The trial ran the doctor check through the tunnel before open: the stream went to the host of the string.
-    assert.deepEqual(service.lines, ['PING']);
-    assert.deepEqual(streamTargets(w), ['db1.example.com:27017']);
+    // The OPENING row comes at once for a route, without the connection; the connection is in the audit log.
+    assert.match(err, rowRe('mgo', 'OPENING', 'orders'));
+    assert.deepEqual(openingsOf(w.auditLog, 'orders'), ['database shop, connection string from MGO_T_ORDERS, read only, through bastion1']);
+    assert.doesNotMatch(err, /bastion1|MGO_T_ORDERS/);
+    assert.match(err, rowRe('mgo', 'WARN', 'orders', esc(NO_CERTIFICATE_WHY)));
+    assert.match(err, rowRe('mgo', 'UP', 'orders', '2 rules'));
+    assert.match(err, rowRe('mgo', 'SKIPPED', 'jumped', 'an IPv6 service address cannot be used with jumps'));
+    assert.match(err, rowRe('mgo', 'SKIPPED', 'tlsdb', esc(TUNNEL_REFUSALS.tls)));
+    assert.match(err, rowRe('mgo', 'SKIPPED', 'srvdb', esc(TUNNEL_REFUSALS.srv)));
+    // The trial ran the doctor check through the tunnel before open: the stream went to the host of the string. Then open
+    // asked buildInfo of the read-only target through the same tunnel.
+    assert.deepEqual(service.lines, ['PING', 'GET buildInfo']);
+    assert.deepEqual(streamTargets(w), ['db1.example.com:27017', 'db1.example.com:27017']);
     const [trial] = w.client.lines();
     const match = /^mongodb:\/\/report-user:Pa55%2Fw0rd-UNMISTAKABLE-9c1d@127\.0\.0\.1:(\d+)\/shop\?authSource=admin&serverSelectionTimeoutMS=30000&directConnection=true$/.exec(trial.uri);
     assert.ok(match, trial.uri);
@@ -364,8 +369,9 @@ test('a real start: the trial and the open through the tunnel, calls with the re
     answers.push(found);
     assert.equal(found.isError, false, found.text);
     assert.deepEqual(JSON.parse(found.text.split('--- stdout ---\n')[1]), { reply: 'VALUE find', ok: 1 });
-    assert.equal(w.client.lines()[1].uri, trial.uri, 'the call got the same rewritten string');
-    assert.deepEqual(w.client.lines()[1].argv, CLIENT_ARGS);
+    assert.equal(w.client.lines()[1].uri, trial.uri, 'the question of open got the same rewritten string');
+    assert.equal(w.client.lines()[2].uri, trial.uri, 'the call got the same rewritten string');
+    assert.deepEqual(w.client.lines()[2].argv, CLIENT_ARGS);
     w.client.mode('address');
     const failed = await callTool('mongodb_command', { target: 'orders', command: { ping: 1 } }, w.env);
     answers.push(failed);
@@ -413,9 +419,9 @@ test('ksproxy doctor passes on a tunnelled mongodb target, the trial and the che
   assert.match(proc.stdout.text, /mgo +orders +OK +ping answered$/m);
   assert.match(proc.stdout.text, /1 of 1 targets OK/);
   assert.match(proc.stdout.text, new RegExp(`mgo +orders +WARN +${NO_CERTIFICATE_WHY}$`, 'm'));
-  assert.deepEqual(service.lines, ['PING', 'PING']);
+  assert.deepEqual(service.lines, ['PING', 'GET buildInfo', 'PING'], 'the trial, the question of open, the check');
   const lines = w.client.lines();
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   for (const line of lines) assert.match(line.uri, /^mongodb:\/\/report-user:Pa55%2Fw0rd-UNMISTAKABLE-9c1d@127\.0\.0\.1:\d+\/shop\?authSource=admin&serverSelectionTimeoutMS=30000&directConnection=true$/);
   assert.ok(!/127\.0\.0\.1:\d+/.test(proc.stdout.text), 'the loopback address is not in the lines of doctor');
 });

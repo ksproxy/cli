@@ -404,7 +404,7 @@ test('secrets set with a value replaces an older value', async () => {
 });
 
 test('secrets set with a value keeps it exactly: dashes, --project, spaces, a line end, edge spaces', async () => {
-  const values = ['-x', '--project', '-', ' a  b\nc\t ', 'with $HOME and "quotes"'];
+  const values = ['-x', '-x9', '--project', '-', '--helper', '-hx', ' a  b\nc\t ', 'with $HOME and "quotes"'];
   const env = setup();
   const vault = makeVault(env, fakeTerminal(['pw', 'pw']));
   for (const value of values) {
@@ -452,6 +452,47 @@ test('secrets set with a value and a word more is the usage error and stores not
   const forget = await cli(['forget', CF, 'secret-value'], env, {});
   assert.equal(forget.code, 2);
   assert.ok(!forget.stderr.includes('secret-value'));
+});
+
+test('secrets set NAME --help or -h is the usage error: it stores nothing, asks nothing and opens no store or keychain', async () => {
+  const env = await storeWith([CF]);
+  const before = (await makeVault(env, fakeTerminal([])).read('secret', CF)).value;
+  const usage = 'usage: ksproxy secrets [set NAME [VALUE] | forget NAME]; the store serves every project, so it takes no --project\nUsage: ksproxy <command>\n';
+  for (const word of ['--help', '-h']) {
+    const terminal = fakeTerminal([]);
+    const calls = [];
+    const vault = new Proxy({}, { get: (_, method) => async () => { calls.push(method); return {}; } });
+    const r = await cli(['set', CF, word], env, { terminal, vault });
+    assert.equal(r.code, 2, word);
+    assert.ok(r.stderr.startsWith(usage), r.stderr);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(calls, [], word);
+    assert.deepEqual(terminal.asked, [], word);
+    // The store and the keychain of the process are not opened either.
+    fs.rmSync(env.FAKE_KEYCHAIN_LOG, { force: true });
+    const own = await cli(['set', CF, word], env, {});
+    assert.equal(own.code, 2, word);
+    assert.equal(logOf(env), '', word);
+    // forget NAME --help was the usage error already.
+    const forget = await cli(['forget', CF, word], env, {});
+    assert.equal(forget.code, 2, word);
+    assert.ok(forget.stderr.startsWith(usage), forget.stderr);
+  }
+  assert.equal((await makeVault(env, fakeTerminal([])).read('secret', CF)).value, before);
+  // With a keychain that would answer and no store: no keychain call and no store made.
+  const fresh = setup({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' });
+  for (const word of ['--help', '-h']) {
+    const r = await cli(['set', CF, word], fresh, {});
+    assert.equal(r.code, 2, word);
+    assert.equal(logOf(fresh), '', word);
+    assert.deepEqual(filesOf(fresh), [], word);
+  }
+  // A value that really is --help is typed at the question.
+  const typed = setup();
+  const vault = makeVault(typed, fakeTerminal(['pw', 'pw']));
+  const r = await cli(['set', CF], typed, { terminal: fakeTerminal(['--help']), vault });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal((await vault.read('secret', CF)).value, '--help');
 });
 
 test('secrets set with a value and no terminal ends with 1 and does not touch the store', async () => {

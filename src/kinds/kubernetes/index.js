@@ -11,12 +11,17 @@ import { kubectlBin, socketPath } from '../../paths.js';
 import { checkSshOptions, knownHostsFiles } from '../ssh/master.js';
 import { sessionProtected } from '../local/folder.js';
 import {
-  READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening, reapStaleProxies, versionCheck,
+  READ_VERBS, argsRefusal, blockRuleWarnings, closeCluster, hardRefusalDetail, killProxy, kubeconfigText, kubectlArgs, lockWarnings, openCluster, portListening,
+  reapStaleProxies, versionCheck,
 } from './cluster.js';
 import { REVIEWED } from '../shared.js';
 
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
-const KUBE_KEYS = ['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review'];
+// The fields of the connection to a cluster: a kubernetes target has them, and so has a new cluster of a port forward
+// (src/portforward.js). kubeConnection checks them for both.
+export const KUBE_CONNECTION_KEYS = Object.freeze(['kubeconfig', 'tunnel']);
+// Every key of a kubernetes target.
+export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review']);
 const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options'];
 
 function downMessage(target, state) {
@@ -36,6 +41,36 @@ const SAMPLE = [
     allow: ['get ...', 'describe ...', 'logs ...', 'rollout status ...', 'apply -f *'],
   },
 ];
+
+// The connection to a cluster, the fields of KUBE_CONNECTION_KEYS of an entry: a kubernetes target, or a new cluster of
+// a port forward, which both call it, so that each field has the same check and the same message in both. The port of the
+// tunnel is checked with seenPorts, as every port of the file. Gives { kubeconfig, tunnel }: kubeconfig with "~/"
+// expanded, tunnel null or { host, localPort, remote }, with identityFile and options only when they are given.
+export function kubeConnection(entry, where, seenPorts) {
+  const kubeconfig = absolutePath(entry.kubeconfig, `${where}: kubeconfig`);
+  if (entry.tunnel === undefined) return { kubeconfig, tunnel: null };
+  if (!isObject(entry.tunnel)) throw new InventoryError(`${where}: tunnel: must be an object`);
+  checkKeys(entry.tunnel, TUNNEL_KEYS, `${where}: tunnel`);
+  checkHost(entry.tunnel.host, `${where}: tunnel.host`);
+  checkPort(entry.tunnel.localPort, `${where}: tunnel.localPort`, seenPorts);
+  const remotePort = typeof entry.tunnel.remote === 'string' ? Number(entry.tunnel.remote.split(':').pop()) : NaN;
+  if (typeof entry.tunnel.remote !== 'string' || !REMOTE_RE.test(entry.tunnel.remote)
+    || remotePort < 1 || remotePort > 65535) {
+    throw new InventoryError(`${where}: tunnel.remote: must be host:port`);
+  }
+  const identityFile = checkIdentityFile(entry.tunnel.identityFile, `${where}: tunnel.identityFile`);
+  const options = checkSshOptions(entry.tunnel.options, `${where}: tunnel.options`);
+  return {
+    kubeconfig,
+    tunnel: {
+      host: entry.tunnel.host,
+      localPort: entry.tunnel.localPort,
+      remote: entry.tunnel.remote,
+      ...(identityFile === undefined ? {} : { identityFile }),
+      ...(options.length === 0 ? {} : { options }),
+    },
+  };
+}
 
 // The fields that a target with fileRoots adds to its session record: fileRoots, the files that ksproxy protects, and
 // protectedProblem when they could not all be known. None for a target without the key.
@@ -123,35 +158,11 @@ export default {
       tunnel: { ...entry.tunnel, localPort: nextFree(entry.tunnel.localPort, used) },
     }));
   },
-  hint(target) {
-    return target.description ? `${target.kubeconfig} — ${target.description}` : target.kubeconfig;
-  },
   validate(entry, where, { reviewers, seenPorts }) {
     checkKeys(entry, KUBE_KEYS, where);
-    const kubeconfig = absolutePath(entry.kubeconfig, `${where}: kubeconfig`);
+    // The proxy port first, so that a tunnel port that is the same is refused at the tunnel.
     checkPort(entry.proxyPort, `${where}: proxyPort`, seenPorts);
-
-    let tunnel = null;
-    if (entry.tunnel !== undefined) {
-      if (!isObject(entry.tunnel)) throw new InventoryError(`${where}: tunnel: must be an object`);
-      checkKeys(entry.tunnel, TUNNEL_KEYS, `${where}: tunnel`);
-      checkHost(entry.tunnel.host, `${where}: tunnel.host`);
-      checkPort(entry.tunnel.localPort, `${where}: tunnel.localPort`, seenPorts);
-      const remotePort = typeof entry.tunnel.remote === 'string' ? Number(entry.tunnel.remote.split(':').pop()) : NaN;
-      if (typeof entry.tunnel.remote !== 'string' || !REMOTE_RE.test(entry.tunnel.remote)
-        || remotePort < 1 || remotePort > 65535) {
-        throw new InventoryError(`${where}: tunnel.remote: must be host:port`);
-      }
-      const identityFile = checkIdentityFile(entry.tunnel.identityFile, `${where}: tunnel.identityFile`);
-      const options = checkSshOptions(entry.tunnel.options, `${where}: tunnel.options`);
-      tunnel = {
-        host: entry.tunnel.host,
-        localPort: entry.tunnel.localPort,
-        remote: entry.tunnel.remote,
-        ...(identityFile === undefined ? {} : { identityFile }),
-        ...(options.length === 0 ? {} : { options }),
-      };
-    }
+    const { kubeconfig, tunnel } = kubeConnection(entry, where, seenPorts);
 
     let manifestRoots = [];
     if (entry.manifestRoots !== undefined) {
@@ -197,17 +208,27 @@ export default {
     }
     return new Map();
   },
+  // The open of a target with a tunnel starts an ssh that can ask its own question on the terminal: start shows the
+  // OPENING line of the target at once, before it.
+  sshMayAsk(t) {
+    return t.tunnel !== null && t.tunnel !== undefined;
+  },
   openingMessage(t) {
     return `port ${t.proxyPort}`;
   },
   // secretFilesProblem is set when another inventory file could not be read: record then marks the protected files of
   // a target with fileRoots as unknown, so that --from-file is refused.
   async open(t, {
-    sessionDir, env, signal, reconnect, secretFilesProblem,
+    sessionDir, env, signal, reconnect, secretFilesProblem, inScreen,
   }) {
     // At a reconnect the stop signal of the open goes to the ssh of its tunnel, which cannot ask a question, as for an
-    // ssh target.
-    const r = await openCluster(t, { sessionDir, ...(reconnect === true ? { signal, batch: true } : {}) }, env);
+    // ssh target. Inside the interactive screen (inScreen) the proxy runs in a process group of its own, and the stop
+    // signal ends it while open waits for it (stop). In ksproxy start it runs as before, with the terminal.
+    const r = await openCluster(t, {
+      sessionDir,
+      ...(inScreen === true ? { group: true, stop: signal } : {}),
+      ...(reconnect === true ? { signal, batch: true } : {}),
+    }, env);
     if (!r.ok) return r;
     const extras = secretFilesProblem ? { handle: r, secretFilesProblem: true } : { handle: r };
     return { ok: true, extras, ...(r.state === 'up' ? {} : { warn: downMessage(t, r.state) }) };
@@ -222,7 +243,7 @@ export default {
     return closeCluster(o.handle, env);
   },
   onCloseTimeout(o) {
-    o.handle.child?.kill('SIGKILL');
+    killProxy(o.handle);
   },
   // A target with fileRoots also keeps the files that ksproxy protects, as a local target does, and whether they were
   // unknown; a target without the key is recorded as before.

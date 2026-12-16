@@ -12,13 +12,14 @@ import { escapeText, exchange, streamConnector } from '../engines/resp.js';
 import {
   commandRefusal, matchCommandNamed, normalizeWords, readCommand, regexRuleCase, regexRuleNeeds, regexRuleWord,
 } from './words.js';
+import { withUri } from './connection.js';
 
 const REDIS_KEYS = ['name', 'host', 'port', 'tls', 'db', 'userEnv', 'passwordEnv', 'description', 'allow', 'block', 'review'];
 // The warning of a regex block rule whose plain start writes the command name or the subcommand in small letters.
 const CASE_WARNING = 'this pattern writes the command name or the subcommand in small letters, but a regex rule sees them in capitals, so it never matches';
 const HOSTNAME_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 
-function checkHostName(value, where) {
+export function checkHostName(value, where) {
   if (typeof value === 'string' && (net.isIP(value) !== 0 || HOSTNAME_RE.test(value))) return value;
   throw new InventoryError(`${where}: host: must be a host name or an IP address`);
 }
@@ -106,8 +107,9 @@ function connection(target, secrets, tunnel) {
   };
 }
 
-// The redis kind: ksproxy start speaks the Redis protocol itself through the resp engine and holds the password.
-export default {
+// The redis kind: ksproxy start speaks the Redis protocol itself through the resp engine and holds the password. withUri
+// adds uriEnv, the connection string from a variable (connection.js).
+export default withUri({
   key: 'redis',
   flag: 'redis',
   label: 'rds',
@@ -123,10 +125,6 @@ export default {
     description: 'cache, read only',
     allow: ['GET *', 'TTL *', 'HGETALL *', 'KEYS user:*', 'INFO ...'],
   }],
-  hint(target) {
-    const at = `${target.host}:${target.port}`;
-    return target.description ? `${at} - ${target.description}` : at;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, REDIS_KEYS, where);
     const host = checkHostName(entry.host, where);
@@ -302,4 +300,4 @@ export default {
       },
     },
   },
-};
+}, checkHostName);

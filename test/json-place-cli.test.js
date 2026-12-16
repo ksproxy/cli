@@ -40,10 +40,12 @@ async function cli(args, env) {
 
 const MESSAGE = (file) => `inventory ${file} is not valid JSON at line 2, column 20`;
 
-// No 3 characters of the secret, and no word of the parser, anywhere in the text.
-function assertPlaceOnly(text) {
-  for (let i = 0; i + 3 <= SECRET.length; i += 1) assert.ok(!text.includes(SECRET.slice(i, i + 3)), text);
-  assert.ok(!text.includes('Unexpected'), text);
+// No 3 characters of the secret, and no word of the parser, anywhere in the text. The paths of the files are taken out
+// first: the random name of a temporary folder can hold 3 characters of the secret by chance.
+function assertPlaceOnly(text, ...files) {
+  const rest = files.reduce((left, file) => left.split(file).join(''), text);
+  for (let i = 0; i + 3 <= SECRET.length; i += 1) assert.ok(!rest.includes(SECRET.slice(i, i + 3)), rest);
+  assert.ok(!rest.includes('Unexpected'), rest);
 }
 
 test('ksproxy list shows the place of the mistake, with and without --project, and no text of the file', async () => {
@@ -53,7 +55,7 @@ test('ksproxy list shows the place of the mistake, with and without --project, a
   const all = await cli(['list'], w.env);
   assert.equal(all.code, 1);
   assert.equal(all.err, `project default: ${MESSAGE(w.inventory)}\nproject shop: ${MESSAGE(w.project)}\n`);
-  assertPlaceOnly(all.err);
+  assertPlaceOnly(all.err, w.inventory, w.project);
   const one = await cli(['list', '--project', 'shop'], w.env);
   assert.equal(one.code, 1);
   assert.equal(one.err, `${MESSAGE(w.project)}\n`);
@@ -73,6 +75,7 @@ test('ksproxy start shows the place of the mistake and no text of the file', asy
   const run = launch(stand, { all: true });
   assert.equal(await run.done, 1);
   const text = run.proc.stderr.text;
-  assert.ok(text.split('\n').includes(MESSAGE(path.join(stand.env.KSPROXY_CONFIG_DIR, 'inventory.json'))), text);
-  assertPlaceOnly(text);
+  const file = path.join(stand.env.KSPROXY_CONFIG_DIR, 'inventory.json');
+  assert.ok(text.split('\n').includes(MESSAGE(file)), text);
+  assertPlaceOnly(text, file);
 });

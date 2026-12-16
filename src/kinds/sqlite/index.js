@@ -256,9 +256,6 @@ export default {
   },
   // ksproxy init writes no sqlite target.
   sample: [],
-  hint(target) {
-    return target.description ? `${target.file} - ${target.description}` : target.file;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, KEYS, where);
     const file = checkFile(entry.file, where);

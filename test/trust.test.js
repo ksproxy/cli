@@ -39,6 +39,8 @@ function refuses(fn, message) {
   assert.throws(fn, (err) => {
     assert.ok(err instanceof TrustError, err.stack);
     assert.equal(err.message, message);
+    // A refusal comes before any CA is added: it is not marked added.
+    assert.equal(err.added, undefined);
     return true;
   });
 }
@@ -341,6 +343,66 @@ test('trustExtraCas adds the certificates after the default ones, gives the defa
   assert.equal(trustExtraCas([], fake), null);
 });
 
+test('trustExtraCas with more adds a later set after the CAs that are there, keeps the first, and gives the default CAs of before the first set', () => {
+  const root = certOf(PROXY_ROOT);
+  const other = certOf([['CN', 'Other Proxy CA']]);
+  const third = certOf([['CN', 'Third Proxy CA']]);
+  const fake = fakeTls(['A', 'B'], { system: null });
+  // The first call with more is the call of today.
+  assert.deepEqual(trustExtraCas([{ pem: root }], fake, { more: true }), ['A', 'B']);
+  assert.deepEqual(trustExtraCas([{ pem: other }, { pem: third }], fake, { more: true }), ['A', 'B']);
+  assert.deepEqual(fake.sets, [['A', 'B', root], ['A', 'B', root, other, third]]);
+  // Without more, a later call still refuses, and sets nothing.
+  refuses(() => trustExtraCas([{ pem: certOf([['CN', 'Fourth Proxy CA']]) }], fake), 'extra CAs were already set');
+  refuses(() => trustExtraCas([{ pem: root }], fake, { more: false }), 'extra CAs were already set');
+  assert.equal(fake.sets.length, 2);
+  // With nothing to add, a later call does nothing, as before.
+  assert.equal(trustExtraCas([], fake, { more: true }), null);
+  assert.equal(fake.sets.length, 2);
+});
+
+test('trustExtraCas with more adds after the list as Node gives it back, in its own order, and still gives the CAs of before the first set', () => {
+  const root = certOf(PROXY_ROOT);
+  const other = certOf([['CN', 'Other Proxy CA']]);
+  const fake = fakeTls(['A', 'B'], { system: null, reverseAfterSet: true });
+  assert.deepEqual(trustExtraCas([{ pem: root }], fake, { more: true }), ['A', 'B']);
+  assert.deepEqual(trustExtraCas([{ pem: other }], fake, { more: true }), ['A', 'B']);
+  assert.deepEqual(fake.sets, [['A', 'B', root], [root, 'B', 'A', other]]);
+});
+
+test('trustExtraCas with more adds no certificate that is there already, each new one once, and sets nothing when all are there', () => {
+  const root = certOf(PROXY_ROOT);
+  const other = certOf([['CN', 'Other Proxy CA']]);
+  const fake = fakeTls(['A', 'B\n'], { system: null });
+  trustExtraCas([{ pem: root }], fake, { more: true });
+  // root again, the default CAs with and without a newline at the end, and other twice: only other is added, once.
+  const later = [{ pem: root }, { pem: 'A\n' }, { pem: 'B' }, { pem: other }, { pem: other }];
+  assert.deepEqual(trustExtraCas(later, fake, { more: true }), ['A', 'B\n']);
+  assert.deepEqual(fake.sets, [['A', 'B\n', root], ['A', 'B\n', root, other]]);
+  const { gets } = fake;
+  assert.deepEqual(trustExtraCas([{ pem: other }, { pem: root }], fake, { more: true }), ['A', 'B\n']);
+  assert.equal(fake.sets.length, 2);
+  assert.equal(fake.gets, gets + 1);
+});
+
+test('trustExtraCas with more passes an error of the tls module through, and leaves the CAs of the first set as they were', () => {
+  const root = certOf(PROXY_ROOT);
+  const other = certOf([['CN', 'Other Proxy CA']]);
+  const fake = fakeTls(['A'], { system: null });
+  trustExtraCas([{ pem: root }], fake, { more: true });
+  const read = fake.getCACertificates;
+  fake.getCACertificates = () => {
+    throw new Error('the list could not be read');
+  };
+  assert.throws(() => trustExtraCas([{ pem: other }], fake, { more: true }), { message: 'the list could not be read' });
+  fake.getCACertificates = read;
+  assert.deepEqual(fake.sets, [['A', root]]);
+  assert.deepEqual(fake.current, ['A', root]);
+  // The next step still adds.
+  assert.deepEqual(trustExtraCas([{ pem: other }], fake, { more: true }), ['A']);
+  assert.deepEqual(fake.current, ['A', root, other]);
+});
+
 const fingerprints = (pems) => pems.map((pem) => new crypto.X509Certificate(pem).fingerprint256).sort();
 
 // A TLS server on 127.0.0.1 with the certificate given, and whether a plain tls.connect to it, which names no CA,
@@ -539,6 +601,8 @@ test('applyExtraCas whose read of the system CAs throws gives a TrustError with 
     assert.ok(err instanceof TrustError, err.stack);
     assert.equal(err.message, "the system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened");
     assert.equal(err.cause, cause);
+    // added: the CAs were in the default list already when it came.
+    assert.equal(err.added, true);
     return true;
   });
   assert.deepEqual(calls.map(([what, value]) => (what === 'set' ? [what, value.length] : [what, value])), [
@@ -560,6 +624,49 @@ test('applyExtraCas throws the TrustError of a bad file before it says or sets a
     tlsModule: recordingTls(['A'], calls), say, now: NOW,
   }), 'extra CA file ~/certs/missing.pem: cannot be read');
   assert.deepEqual(calls, []);
+});
+
+test('applyExtraCas with more on a later step says the lines of its own files and gives the default CAs of before the first step, the system CAs and every certificate of its files', () => {
+  const root = certOf(PROXY_ROOT);
+  const other = certOf([['CN', 'Other Proxy CA']]);
+  const dir = folder({ 'proxy-root.pem': root, 'other.pem': other });
+  const fake = fakeTls(['A'], { system: ['S'] });
+  const said = [];
+  const say = (line) => said.push(line);
+  const first = applyExtraCas([entry(dir, 'proxy-root.pem')], { tlsModule: fake, say, now: NOW, more: true });
+  assert.deepEqual(first, { before: ['A'], system: ['S'], certificates: readExtraCas([entry(dir, 'proxy-root.pem')]) });
+  const entries = [entry(dir, 'proxy-root.pem', '/again/proxy-root.pem'), entry(dir, 'other.pem')];
+  const later = applyExtraCas(entries, { tlsModule: fake, say, now: NOW, more: true });
+  // The CA that is there already is said again and stays in the certificates, for the bundle of this step, but is not
+  // set again.
+  assert.deepEqual(later, { before: ['A'], system: ['S'], certificates: readExtraCas(entries) });
+  assert.deepEqual(fake.sets, [['A', root], ['A', root, other]]);
+  assert.deepEqual(said, [
+    'extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)',
+    'extra CA: Proxy Root CA, until 2027-05-01 (from /again/proxy-root.pem)',
+    'extra CA: Other Proxy CA, until 2027-05-01 (from ~/certs/other.pem)',
+  ]);
+  // The bundle of the later step is the one a start of its files alone writes: no CA of the first step but its own.
+  assert.equal(bundleText(later), `A\nS\n${root}${other}`);
+  assert.equal(fake.systemGets, 2);
+});
+
+test('applyExtraCas with more: a bad file of a later step says and sets nothing, and the CAs of the first step stay as they were', () => {
+  const root = certOf(PROXY_ROOT);
+  const dir = folder({ 'proxy-root.pem': root, 'other.pem': certOf([['CN', 'Other Proxy CA']]), 'empty.pem': '' });
+  const fake = fakeTls(['A'], { system: ['S'] });
+  const said = [];
+  const say = (line) => said.push(line);
+  applyExtraCas([entry(dir, 'proxy-root.pem')], { tlsModule: fake, say, now: NOW, more: true });
+  refuses(() => applyExtraCas([entry(dir, 'other.pem'), entry(dir, 'empty.pem')], {
+    tlsModule: fake, say, now: NOW, more: true,
+  }), 'extra CA file ~/certs/empty.pem: holds no certificate');
+  refuses(() => applyExtraCas([entry(dir, 'missing.pem')], {
+    tlsModule: fake, say, now: NOW, more: true,
+  }), 'extra CA file ~/certs/missing.pem: cannot be read');
+  assert.deepEqual(fake.sets, [['A', root]]);
+  assert.deepEqual(fake.current, ['A', root]);
+  assert.deepEqual(said, ['extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)']);
 });
 
 test('applyExtraCas on a Node without setDefaultCACertificates has said its lines, then throws, and sets nothing', () => {

@@ -8,7 +8,7 @@ import { kindByKey } from '../src/kinds/index.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
 import { withProject } from '../src/paths.js';
 import {
-  everySecretFile, isProjectFolder, liveSessions, otherInventories, portProblem, projectFileNames, projectNames, usedPorts,
+  everySecretFile, isProjectFolder, liveSessions, otherInventories, portProblem, portTaken, projectFileNames, projectNames, usedPorts,
 } from '../src/projects.js';
 import { writeSession } from '../src/session.js';
 import { callTool } from '../src/tools.js';
@@ -56,7 +56,7 @@ const cluster = (w, name, proxyPort, extra = {}) => ({
 });
 const web1 = (who) => ({ name: 'web1', host: `web1.${who}.example`, allow: ['uptime'] });
 const skippedLines = (run) => run.proc.stderr.text.split('\n').filter((line) => /SKIPPED/.test(line))
-  .map((line) => line.replace(/^\S+ +/, '').replace(/ +/g, ' '));
+  .map((line) => line.replace(/ +/g, ' '));
 const states = (w, project) => JSON.parse(fs.readFileSync(path.join(stateOf(w, project), 'session', 'session.json'), 'utf8'))
   .targets.map((t) => `${t.kind}:${t.name}:${t.state}`);
 const hasProxy = (w, project, name = 'lab') => fs.existsSync(path.join(stateOf(w, project), 's', `kube-${name}.pid`));
@@ -75,8 +75,8 @@ test('two projects whose files name the same proxyPort, started at the same mome
   const ops = launch({ env: envOf(w, 'ops') }, { all: true }, { limits: KUBE_LIMITS });
   await ready(shop);
   await ready(ops);
-  assert.deepEqual(skippedLines(shop), [`kube lab SKIPPED port ${port} is also used by project ops; give each project its own port`]);
-  assert.deepEqual(skippedLines(ops), [`kube lab SKIPPED port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(shop), [`kube SKIPPED lab port ${port} is also used by project ops; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
   for (const who of ['shop', 'ops']) {
     assert.deepEqual(states(w, who), ['ssh:web1:up']);
     assert.equal(hasProxy(w, who), false, `${who} never started a proxy`);
@@ -99,14 +99,14 @@ test('after the proxy of a running project died, another project with that port 
 
   writeInventory(w, 'ops', { ssh: [web1('ops')], kubernetes: [cluster(w, 'lab', port)] });
   let ops = await startedOf(w, 'ops');
-  assert.deepEqual(skippedLines(ops), [`kube lab SKIPPED port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
   assert.equal(hasProxy(w, 'ops'), false);
   assert.equal(await stopWith(ops), 0);
 
   // shop's file no longer names the port, as when it was edited after shop started: its live session still does.
   writeInventory(w, 'shop', { ssh: [web1('shop')] });
   ops = await startedOf(w, 'ops');
-  assert.deepEqual(skippedLines(ops), [`kube lab SKIPPED port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
   assert.equal(hasProxy(w, 'ops'), false);
   assert.equal(await portListening(port), false, 'nothing answers on the port');
   const listed = JSON.parse((await callTool('list_targets', {}, envOf(w, 'shop'))).text).targets;
@@ -125,8 +125,8 @@ test('a tunnel.localPort named in another file is refused the same way, in both 
   });
   const ops = await startedOf(w, 'ops');
   assert.deepEqual(skippedLines(ops), [
-    `kube lab SKIPPED port ${b} is also used by project shop; give each project its own port`,
-    `kube lab2 SKIPPED port ${e} is also used by project shop; give each project its own port`,
+    `kube SKIPPED lab port ${b} is also used by project shop; give each project its own port`,
+    `kube SKIPPED lab2 port ${e} is also used by project shop; give each project its own port`,
   ]);
   assert.deepEqual(states(w, 'ops'), ['ssh:web1:up', 'kubernetes:lab3:up']);
   assert.equal(await stopWith(ops), 0);
@@ -146,7 +146,7 @@ test('another inventory file that cannot be read or is not JSON refuses every cl
   for (const [arrange, problem] of cases) {
     arrange();
     const run = await startedOf(w, 'shop');
-    assert.deepEqual(skippedLines(run), [`kube lab SKIPPED cannot read ${problem}`, `kube lab2 SKIPPED cannot read ${problem}`], problem);
+    assert.deepEqual(skippedLines(run), [`kube SKIPPED lab cannot read ${problem}`, `kube SKIPPED lab2 cannot read ${problem}`], problem);
     assert.deepEqual(states(w, 'shop'), ['ssh:web1:up']);
     assert.equal(hasProxy(w, 'shop'), false);
     assert.equal(await stopWith(run), 0);
@@ -157,7 +157,7 @@ test('another inventory file that cannot be read or is not JSON refuses every cl
   fs.rmSync(path.join(w.cfg, 'projects'), { recursive: true });
   fs.symlinkSync('projects', path.join(w.cfg, 'projects'));
   const own = await startedOf(w, null);
-  assert.deepEqual(skippedLines(own), [`kube lab SKIPPED cannot read ${path.join(w.cfg, 'projects')} to check its ports`]);
+  assert.deepEqual(skippedLines(own), [`kube SKIPPED lab cannot read ${path.join(w.cfg, 'projects')} to check its ports`]);
   assert.deepEqual(states(w, null), ['ssh:web1:up']);
   assert.equal(await stopWith(own), 0);
 });
@@ -252,6 +252,24 @@ test('usedPorts takes the integer ports of the kind from every other file and ev
   assert.equal(portProblem(kindByKey('ssh'), web1('shop'), blocked), null, 'a kind without ports is never refused here');
 });
 
+test('usedPorts takes the integer ports of the port forwards of another live session too; portTaken says them, and every port while a file cannot be read', async () => {
+  const w = await world();
+  const session = (dir, extra) => writeSession(dir, {
+    version: 1, pid: process.pid, startedAt: 't', targets: [], ...extra,
+  });
+  session(path.join(stateOf(w, 'ops'), 'session'), { forwardPorts: [2010, '2011', null, 2012] });
+  session(path.join(stateOf(w, 'web'), 'session'), { forwardPorts: 'x' });
+  session(path.join(stateOf(w, 'shop'), 'session'), { forwardPorts: [2013] });
+  const ports = usedPorts(envOf(w, 'shop'));
+  assert.deepEqual([...ports.used], [[2010, 'project ops'], [2012, 'project ops']]);
+  assert.equal(portTaken(2010, ports), 'port 2010 is also used by project ops; give each project its own port');
+  assert.equal(portTaken(2013, ports), null, 'the own session of the project is no other');
+  assert.equal(portTaken(undefined, ports), null);
+  const blocked = { used: new Map(), unreadable: '/cfg/projects/x.json', reason: null };
+  assert.equal(portTaken(3000, blocked), 'cannot read /cfg/projects/x.json to check its ports');
+  assert.equal(portTaken(undefined, blocked), null);
+});
+
 test('projectNames gives the default first when inventory.json exists, then the project files by name, whatever the project of the env', async () => {
   const w = await world();
   const root = envOf(w, null);
@@ -329,13 +347,13 @@ test('init picks for the cluster sample the first ports from its own upward that
     const proc = fakeProcess();
     assert.equal(await main(['init', ...args], w.env, { process: proc }), 0);
   };
-  const sampleOf = (project) => JSON.parse(fs.readFileSync(fileOf(w, project), 'utf8')).kubernetes[0];
+  const sampleOf = (project) => JSON.parse(fs.readFileSync(fileOf(w, project), 'utf8')).targets.kubernetes[0];
   await init(['--project', 'shop']);
   assert.deepEqual([sampleOf('shop').proxyPort, sampleOf('shop').tunnel.localPort], [8003, 16445]);
   await init(['--project=web']);
   assert.deepEqual([sampleOf('web').proxyPort, sampleOf('web').tunnel.localPort], [8004, 16446]);
-  const { kubernetes, ...rest } = JSON.parse(fs.readFileSync(fileOf(w, 'web'), 'utf8'));
-  const { kubernetes: plain, ...plainRest } = sampleInventory();
+  const { kubernetes, ...rest } = JSON.parse(fs.readFileSync(fileOf(w, 'web'), 'utf8')).targets;
+  const { kubernetes: plain, ...plainRest } = sampleInventory().targets;
   assert.deepEqual(rest, plainRest);
   assert.deepEqual({ ...kubernetes[0], proxyPort: 8001, tunnel: { ...kubernetes[0].tunnel, localPort: 16443 } }, plain[0]);
 
@@ -354,5 +372,5 @@ test('without other files init writes the sample ports as before', async () => {
   const proc = fakeProcess();
   assert.equal(await main(['init'], w.env, { process: proc }), 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(fileOf(w, null), 'utf8')), JSON.parse(JSON.stringify(sampleInventory())));
-  assert.equal(JSON.parse(fs.readFileSync(fileOf(w, null), 'utf8')).kubernetes[0].proxyPort, 8001);
+  assert.equal(JSON.parse(fs.readFileSync(fileOf(w, null), 'utf8')).targets.kubernetes[0].proxyPort, 8001);
 });

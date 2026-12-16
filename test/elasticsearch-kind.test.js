@@ -11,6 +11,8 @@ import { agentMdText } from '../src/agent-md.js';
 import {
   auditOf, cli, closeServer, everythingOf, serviceWorld, startProvider, startService,
 } from './http-service-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 import {
   cleanupAll, launch, ready, stopWith,
 } from './start-helpers.js';
@@ -24,7 +26,7 @@ const EXAMPLE = ['GET /_cluster/health', 'GET /_cat/...', 'GET /logs-*/_search',
 const WIDE = ['* /...', '* /... +body', 'regex(.*)'];
 const TOOL = 'elasticsearch_request';
 const SLOW = 'this pattern can be very slow on some inputs';
-const PLAIN = (host) => `url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to ${host} can read them; use https when the server has it`;
+const PLAIN = 'url: plain http: any credential, every request and every answer travel without TLS, and anyone on the way to the server can read them; use https when the server has it';
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 let service;
@@ -40,7 +42,7 @@ after(async () => {
 });
 
 const target = (allow = WIDE) => ({ allow });
-const decideOf = (input, allow) => elasticsearch.decide(target(allow), input);
+const decideOf = (input, allow) => steady(() => elasticsearch.decide(target(allow), input));
 
 // Every fixed refusal as [method, path, body, short, a word of the reason].
 const deepBody = (() => {
@@ -53,12 +55,56 @@ const deeperBody = (() => {
   for (let i = 0; i < 40; i += 1) value = { a: value };
   return value;
 })();
-const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license', '_xpack'];
+const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license', '_xpack', '_data_frame', '_rank_eval'];
+// A script query written as base64 text, as a wrapper query holds it.
+const WRAPPED = b64('{"script":{"script":{"source":"1"}}}');
+// The OpenSearch plugins that change the cluster, run code, send data out or start jobs, and its older prefix.
+const OPENSEARCH = [
+  '_opendistro', '_ism', '_sm', '_ml', '_sql', '_ppl', '_async_query', '_datasources', '_directquery', '_alerting', '_notifications', '_replication',
+  '_rollup', '_transform', '_security_analytics', '_anomaly_detection', '_flow_framework', '_knn', '_reports', '_performanceanalyzer',
+  '_ltr', '_search_relevance', '_remotestore', '_wlm',
+];
 const REFUSALS = [
-  ...BANNED.flatMap((word) => [
+  ...[...BANNED, ...OPENSEARCH].flatMap((word) => [
     ['POST', `/${word}`, undefined, `${word} refused`],
     ['GET', `/logs/${word}/x`, undefined, `${word} refused`],
+    ['PUT', `/_plugins/${word}/x`, { a: 1 }, `${word} refused`],
   ]),
+  // The OpenSearch admin paths under "allow": "any", each in odd spellings: capitals, %5f for _, an index in front.
+  ['PUT', '/_plugins/_ism/policies/p', { policy: {} }, '_ism refused'],
+  ['POST', '/_plugins/_sm/policies/daily', { a: 1 }, '_sm refused'],
+  ['POST', '/_plugins/_ml/models/_register', { a: 1 }, '_ml refused'],
+  ['POST', '/_plugins/_sql', { query: 'DELETE FROM logs' }, '_sql refused'],
+  ['POST', '/_PLUGINS/_ISM/add/logs', undefined, '_ism refused'],
+  ['POST', '/_plugins/%5fml/connectors/_create', undefined, '_ml refused'],
+  ['POST', '/_plugins/%5Fsql', undefined, '_sql refused'],
+  ['POST', '/logs/_plugins/_sm/x', undefined, '_sm refused'],
+  ['POST', '/_opendistro/_ism/add/logs', undefined, '_opendistro refused'],
+  ['POST', '/_OpenDistro/_security/api/internalusers/eve', undefined, '_opendistro refused'],
+  ['POST', '/_plugins/_query/_datasources', { name: 'x' }, '_datasources refused'],
+  ['POST', '/_plugins/_directquery/_query/my_prometheus', { query: 'up' }, '_directquery refused'],
+  ['POST', '/_plugins/_DirectQuery/_resources/my_prometheus/alertmanager/api/v2/silences', { matchers: [] }, '_directquery refused'],
+  ['PUT', '/_search/pipeline/p', { request_processors: [] }, 'search pipeline refused'],
+  ['GET', '/_search/pipeline', undefined, 'search pipeline refused'],
+  ['PUT', '/_SEARCH/Pipeline/p', undefined, 'search pipeline refused'],
+  ['PUT', '/_plugins/geospatial/ip2geo/datasource/d', { endpoint: 'https://example.com/x' }, 'ip2geo refused'],
+  ['PUT', '/_plugins/%67eospatial/ip2geo/datasource/d', undefined, 'ip2geo refused'],
+  ['PUT', '/_cluster/decommission/awareness/zone/zone-a', undefined, 'cluster decommission refused'],
+  ['DELETE', '/_cluster/decommission/awareness', undefined, 'cluster decommission refused'],
+  ['PUT', '/_cluster/routing/awareness/zone/weights', { weights: {} }, 'cluster routing change refused'],
+  ['PUT', '/_plugins/_query/settings', { transient: {} }, 'query settings change refused'],
+  ['POST', '/_Plugins/_Query/Settings', undefined, 'query settings change refused'],
+  ['POST', '/logs/_search', { search_pipeline: { response_processors: [{ ml_inference: { model_id: 'm' } }] } }, 'search pipeline refused'],
+  ['POST', '/logs/_msearch', [{}, { query: {}, Search_Pipeline: {} }], 'search pipeline refused'],
+  // A search template and a wrapper query hold a search as text, which the scan of the body cannot read.
+  ['POST', '/logs/_search/template', { source: '{"script_fields":{"f":{"script":{"source":"1"}}}}' }, 'search template refused'],
+  ['POST', '/_Search/Template', { id: 'stored' }, 'search template refused'],
+  ['GET', '/_search/template', undefined, 'search template refused'],
+  ['POST', '/logs/_msearch/template', [{}, { source: '{"search_pipeline":{}}' }], 'search template refused'],
+  ['POST', '/logs/_rank_eval', { templates: [{ id: 't', template: { source: '{"query":{"script":{"script":{"source":"1"}}}}' } }], requests: [{ id: 'r', template_id: 't', params: {}, ratings: [] }] }, '_rank_eval refused'],
+  ['POST', '/logs/_search', { query: { wrapper: { query: WRAPPED } } }, 'wrapper query refused'],
+  ['POST', '/logs/_count', { query: { bool: { filter: [{ Wrapper: { query: WRAPPED } }] } } }, 'wrapper query refused'],
+  ['POST', '/_aliases', { actions: [{ add: { index: 'logs', alias: 'a', filter: { WRAPPER: { query: WRAPPED } } } }] }, 'wrapper query refused'],
   ['POST', '/_b%75lk', undefined, '_bulk refused'],
   ['POST', '/_BULK', undefined, '_bulk refused'],
   ['POST', '/_nodes/shutdown', undefined, 'node shutdown refused'],
@@ -223,6 +269,76 @@ test('every fixed refusal is refused under rules that do not name it, with its o
   assert.equal(decideOf({ method: 'DELETE', path: '/logs' }).reason, sentence('DELETE on an index'));
 });
 
+test('a double slash, an encoded slash or a slash at the end never reaches an OpenSearch admin path', () => {
+  const cases = [
+    ['//_plugins/_ism/add/logs', 'empty segment'],
+    ['/_plugins//_ml/models/_register', 'empty segment'],
+    ['/_plugins/_sql/', 'empty segment'],
+    ['/_plugins%2F_ism/add/logs', 'encoded separator'],
+    ['/_plugins%2f_sm/policies/p', 'encoded separator'],
+    ['/_plugins/%2e%2e/_ml', 'encoded separator'],
+    ['/_plugins/%255fml', 'encoded separator'],
+  ];
+  for (const [requestPath, short] of cases) {
+    for (const allow of ['any', WIDE]) assert.equal(decideOf({ method: 'POST', path: requestPath }, allow).short, short, requestPath);
+  }
+});
+
+test('an OpenSearch admin path opens only under a rule that names its segments, as its neighbours do', () => {
+  const allowed = (input, allow) => decideOf(input, allow).allowed;
+  assert.equal(allowed({ method: 'POST', path: '/_plugins/_sql', body: { query: 'select 1' } }, ['POST /_plugins/_sql +body']), true);
+  assert.equal(allowed({ method: 'POST', path: '/_plugins/_sql', body: { query: 'select 1' } }, ['POST /_plugins/* +body']), false);
+  assert.equal(allowed({ method: 'GET', path: '/_plugins/_ism/explain/logs' }, ['GET /_plugins/_ism/...']), true);
+  assert.equal(allowed({ method: 'GET', path: '/_opendistro/_ism/explain/logs' }, ['GET /_opendistro/_ism/...']), true);
+  assert.equal(allowed({ method: 'GET', path: '/_opendistro/_ism/explain/logs' }, ['GET /_opendistro/...']), false, '... names nothing');
+  assert.equal(allowed({ method: 'GET', path: '/_search/pipeline/p' }, ['GET /_search/pipeline/*']), true);
+  assert.equal(allowed({ method: 'GET', path: '/_search/pipeline/p' }, ['GET /_search/*/*']), false);
+  assert.equal(allowed({ method: 'PUT', path: '/_cluster/decommission/awareness/zone/a' }, ['PUT /_cluster/decommission/...']), true);
+  assert.equal(allowed({ method: 'PUT', path: '/_cluster/decommission/awareness/zone/a' }, ['* /_cluster/decommission/...']), false);
+  assert.equal(allowed({ method: 'PUT', path: '/_plugins/_query/settings', body: {} }, ['PUT /_plugins/_query/settings +body']), true);
+  assert.equal(allowed({ method: 'PUT', path: '/_plugins/geospatial/ip2geo/datasource/d' }, ['PUT /_plugins/geospatial/...']), true);
+  assert.equal(allowed({ method: 'PUT', path: '/_plugins/geospatial/ip2geo/datasource/d' }, ['PUT /*/geospatial/...']), false);
+  const reason = (method, requestPath) => decideOf({ method, path: requestPath }, 'any').reason;
+  const sentence = (what) => `${what} is not allowed here: no rule of this target matches this request and names it`;
+  assert.equal(reason('POST', '/_plugins/_ml/models/_register'), sentence('_ml'));
+  assert.equal(reason('PUT', '/_search/pipeline/p'), sentence('search pipelines'));
+  assert.equal(reason('PUT', '/_plugins/geospatial/ip2geo/datasource/d'), sentence('IP2Geo data sources'));
+  assert.equal(reason('PUT', '/_cluster/decommission/awareness/zone/a'), sentence('decommissioning a zone'));
+  assert.equal(reason('PUT', '/_cluster/routing/awareness/zone/weights'), sentence('changing the weights of shard routing'));
+  assert.equal(reason('PUT', '/_plugins/_query/settings'), sentence('changing the settings of the query plugin'));
+  const inline = { method: 'POST', path: '/logs/_search', body: { search_pipeline: {} } };
+  assert.equal(decideOf(inline, 'any').reason, sentence('a "search_pipeline" key in the body, a search pipeline,'));
+  assert.equal(allowed(inline, ['POST /logs/_search +body']), false);
+  assert.equal(allowed(inline, ['POST /logs/_search +body +key:search_pipeline']), true);
+});
+
+test('a wrapper query and a search template hold a whole search as text that the scan of the body cannot read, and open only under a rule that names them', () => {
+  // A narrow rule for a search lets its body through the scan of the keys; inside a wrapper query, the script query
+  // is base64 text, so the scan saw only "query" and the request passed.
+  assert.equal(Buffer.from(WRAPPED, 'base64').toString(), '{"script":{"script":{"source":"1"}}}');
+  const search = { method: 'POST', path: '/logs-*/_search', body: { query: { wrapper: { query: WRAPPED } } } };
+  assert.deepEqual(decideOf(search, ['POST /logs-*/_search +body']), {
+    allowed: false,
+    reason: 'a "wrapper" key in the body, a query written as base64 text that is not checked, is not allowed here: the rule POST /logs-*/_search +body matches this request and does not name it',
+    short: 'wrapper query refused',
+  });
+  assert.equal(decideOf(search, ['POST /logs-*/_search +body +key:wrapper']).allowed, true);
+  const capital = { ...search, body: { query: { Wrapper: { query: WRAPPED } } } };
+  assert.equal(decideOf(capital, ['POST /logs-*/_search +body +key:wrapper']).short, 'wrapper query refused', 'the exact key');
+  assert.equal(decideOf(capital, ['POST /logs-*/_search +body +key:Wrapper']).allowed, true);
+  // A search template is a search written as Mustache text, with any key in it: a script, a runtime field, a search
+  // pipeline. It is refused with any method, under the wide rules too, until a rule names _search and template.
+  const template = { method: 'POST', path: '/logs-*/_search/template', body: { source: '{"script_fields":{"f":{"script":{"source":"1"}}}}' } };
+  for (const allow of ['any', WIDE, ['POST /logs-*/... +body'], ['POST /logs-*/_search/* +body'], ['regex(.*)']]) {
+    assert.equal(decideOf(template, allow).short, 'search template refused', JSON.stringify(allow));
+  }
+  assert.equal(decideOf(template, 'any').reason, 'a search template, which holds the search as text that is not checked, is not allowed here: no rule of this target matches this request and names it');
+  assert.equal(decideOf(template, ['POST /logs-*/_search/template +body']).allowed, true);
+  const many = { method: 'POST', path: '/_msearch/template', body: [{}, { id: 'stored' }] };
+  assert.equal(decideOf(many, 'any').reason, 'a multi search template, which holds the searches as text that is not checked, is not allowed here: no rule of this target matches this request and names it');
+  assert.equal(decideOf(many, ['POST /_msearch/template +body']).allowed, true);
+});
+
 test('a body sent in the query as source is refused, and so is a method override in the query', () => {
   for (const name of ['source', 'SOURCE', 'source_content_type', 'Source_Content_Type']) {
     for (const allow of [['GET /logs/_search'], 'any', WIDE]) {
@@ -262,6 +378,20 @@ test('what is near a fixed refusal but is not one is decided by the rules', () =
   ok({ method: 'PUT', path: '/logs/_doc/1', body: { field: 1 } });
   ok({ method: 'GET', path: '/logs/_bulkx' });
   ok({ method: 'GET', path: '/_cat/indices', query: { v: true } });
+  ok({ method: 'GET', path: '/_cluster/decommission/awareness/zone/_status' });
+  ok({ method: 'GET', path: '/_cluster/routing/awareness/zone/weights' });
+  ok({ method: 'GET', path: '/_plugins/_query/settings' });
+  ok({ method: 'GET', path: '/_plugins/_list/indices' });
+  ok({ method: 'POST', path: '/logs/_search', query: { search_pipeline: 'p' }, body: {} });
+  ok({ method: 'GET', path: '/logs/_doc/pipeline' });
+  ok({ method: 'GET', path: '/geospatial/_search' });
+  ok({ method: 'GET', path: '/_plugins/_asynchronous_search/stats' });
+  // Rendering a template runs no search; a field or an index named like a refused word is not one.
+  ok({ method: 'POST', path: '/_render/template', body: { source: '{"query":{}}' } });
+  ok({ method: 'GET', path: '/template/_search' });
+  ok({ method: 'GET', path: '/logs/_doc/template' });
+  ok({ method: 'POST', path: '/logs/_search', body: { query: { match: { wrappers: 'x', wrapped: 1 } } } });
+  ok({ method: 'GET', path: '/logs/_doc/data_frame' });
   assert.deepEqual(decideOf({ method: 'GET', path: '/a/../b' }), {
     allowed: false, reason: 'path may not contain a "." or ".." segment', short: 'dot segment',
   });
@@ -294,12 +424,10 @@ test('decide: one allowed read for each rule of the example, a body that needs +
   assert.equal(decideOf({ method: 'GET', path: '/x' }, 'any').rule, 'any');
 });
 
-test('the session pieces: hint, opening line, secrets, open, record, messages and the agent notes', () => {
+test('the session pieces: opening line, secrets, open, record, messages and the agent notes', () => {
   const make = (auth, extra = {}) => ({
     kind: 'elasticsearch', name: 'e', baseUrl: 'https://es.internal.example.com:9200/', auth, description: 'logs', allow: ['GET /_cat/...'], ...extra,
   });
-  assert.equal(elasticsearch.hint(make(null)), 'es.internal.example.com:9200 - logs');
-  assert.equal(elasticsearch.hint(make(null, { description: '' })), 'es.internal.example.com:9200');
   const basic = { basicUserEnv: 'U', basicPasswordEnv: 'P' };
   assert.equal(elasticsearch.openingMessage(make(null)), 'https://es.internal.example.com:9200/, no auth');
   assert.equal(elasticsearch.openingMessage(make(basic)), 'https://es.internal.example.com:9200/, basic auth from U and P');
@@ -320,8 +448,8 @@ test('the session pieces: hint, opening line, secrets, open, record, messages an
   assert.deepEqual(elasticsearch.checkInput(['GET', '/x']), { method: 'GET', path: '/x' });
   // The warnings of start and check: those of the rules, then plain http to a host that is not this machine.
   const slow = ['GET /_cat/...', 'regex(GET /(a+)+)'];
-  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://es.example.com:9200/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN('es.example.com')]);
-  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://192.0.2.10:9200/' })), [PLAIN('192.0.2.10')]);
+  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://es.example.com:9200/', allow: slow })), [`allow[1]: ${SLOW}`, PLAIN]);
+  assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl: 'http://192.0.2.10:9200/' })), [PLAIN]);
   assert.deepEqual(elasticsearch.ruleWarnings(make(null, { allow: slow })), [`allow[1]: ${SLOW}`]);
   for (const baseUrl of ['https://es.example.com:9200/', 'http://localhost:9200/', 'http://127.0.0.1:9200/', 'http://[::1]:9200/']) {
     assert.deepEqual(elasticsearch.ruleWarnings(make(null, { baseUrl })), [], baseUrl);
@@ -337,12 +465,13 @@ test('the agent notes say how a rule is written, that the query is not matched a
   assert.match(notes, /^### Elasticsearch target `e` - logs\n\n- Tool: `elasticsearch_request` with `target: "e"`\. The user fixed the host/);
   assert.ok(notes.includes('- Allowed requests: GET /_cat/...\n'));
   assert.ok(notes.includes('A rule is the method, then one word per path segment: `GET /_cat/indices` is `GET`, `/_cat`, `/indices`.'));
-  assert.ok(notes.includes('`*` matches one path segment and `...` the rest of the path. A rule that ends in `+body` allows, and needs, a JSON body. `+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime` or `runtime_mappings`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.'));
+  assert.ok(notes.includes('`*` matches one path segment and `...` the rest of the path. A rule that ends in `+body` allows, and needs, a JSON body. `+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings`, `search_pipeline` or `wrapper`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.'));
   assert.ok(notes.includes('The query is not checked against the rules.'));
-  assert.ok(notes.includes('`_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license` or `_xpack`'));
+  assert.ok(notes.includes('`_bulk`, `_delete_by_query`, `_update_by_query`, `_reindex`, `_scripts`, `_snapshot`, `_security`, `_ingest`, `_ilm`, `_slm`, `_license`, `_xpack`, `_data_frame`, `_rank_eval`, `_opendistro`, `_ism`, `_sm`, `_ml`, `_sql`, `_ppl`, `_async_query`, `_datasources`, `_directquery`, `_alerting`, `_notifications`, `_replication`, `_rollup`, `_transform`, `_security_analytics`, `_anomaly_detection`, `_flow_framework`, `_knn`, `_reports`, `_performanceanalyzer`, `_ltr`, `_search_relevance`, `_remotestore` or `_wlm` segment'));
+  assert.ok(notes.includes('`_nodes` with `shutdown` or `reload_secure_settings`, `_search` with `pipeline` or `template`, `_msearch` with `template`, `_plugins` with `geospatial`; with any method but GET: `_cluster` with `settings`, `reroute`, `decommission` or `routing`, `_query` with `settings`; DELETE on an index'));
   assert.ok(notes.includes('DELETE on an index, on `_all` or on a path with a `_data_stream` segment'));
   assert.ok(notes.includes('any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it'));
-  assert.ok(notes.includes('a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime` or `remove_index`'));
+  assert.ok(notes.includes('a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index`, `search_pipeline` or `wrapper`'));
   assert.ok(notes.includes('These are refused unless a rule names each word that they test, and a reviewer cannot allow them.'));
   assert.ok(notes.includes('the query names `source` and `source_content_type`, which carry a request body'));
   assert.ok(notes.includes('You cannot set headers'));
@@ -385,7 +514,7 @@ test('ksproxy check elasticsearch runs the fixed refusals before the rules', asy
   });
   const check = (...words) => cli(['check', 'es', 'es1', ...words], world.env);
   assert.deepEqual(await cli(['check', 'es', 'far', 'GET', '/_cat/indices'], world.env), {
-    code: 0, stdout: 'ALLOWED by rule: GET /_cat/...\n', stderr: `WARNING: elasticsearch "far": allow[1]: ${SLOW}\nWARNING: elasticsearch "far": ${PLAIN('es.example.com')}\n`,
+    code: 0, stdout: 'ALLOWED by rule: GET /_cat/...\n', stderr: `WARNING: elasticsearch "far": allow[1]: ${SLOW}\nWARNING: elasticsearch "far": ${PLAIN}\n`,
   });
   assert.deepEqual(await check('GET', '/_cat/indices'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const bulk = await check('POST', '/_bulk');
@@ -413,9 +542,12 @@ test('a session: every fixed refusal stays away from the service, every audit on
   });
   const run = launch(world, { ssh: ['web1'], es: ['es1', 'es2', 'es3'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /es +es1 +OPENING +http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from ES_TEST_USER and ES_TEST_PASSWORD\n/);
-  assert.match(run.proc.stderr.text, /es +es2 +OPENING .*API key from ES_TEST_KEY\n/);
-  assert.match(run.proc.stderr.text, /es +es3 +REVIEW +reviewer r1/);
+  assert.match(openingsOf(world.auditLog, 'es1')[0], /^http:\/\/127\.0\.0\.1:\d+\/prefix\/, basic auth from ES_TEST_USER and ES_TEST_PASSWORD$/);
+  assert.match(openingsOf(world.auditLog, 'es2')[0], /API key from ES_TEST_KEY$/);
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'es1', 'basic +6 rules'));
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'es2', '4 rules'));
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'es3', '2 rules'));
+  assert.match(run.proc.stderr.text, rowRe('es', 'REVIEW', 'es3', 'reviewer r1, accepts sure'));
   const agentEnv = { ...world.env };
   for (const name of ['ES_TEST_USER', 'ES_TEST_PASSWORD', 'ES_TEST_KEY']) delete agentEnv[name];
   const replies = [];
@@ -509,11 +641,12 @@ test('a key that could split a header skips the target at open', async () => {
   });
   const run = launch(world, { ssh: ['web1'], es: ['bad', 'far'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, /es +bad +SKIPPED +ES_TEST_BAD holds a character that is not allowed\n/);
+  assert.match(run.proc.stderr.text, rowRe('es', 'SKIPPED', 'bad', 'ES_TEST_BAD holds a character that is not allowed'));
   // Plain http to another host opens, after a WARN line; plain http to this machine has no warning. Nothing is sent
   // to es.example.com: open does not call the service.
-  assert.match(run.proc.stderr.text, new RegExp(`es +far +WARN +${escaped(PLAIN('es.example.com'))}\n[^\n]*es +far +OPENING +http://es\\.example\\.com:9200/, no auth\n`));
-  assert.match(run.proc.stderr.text, /es +far +UP\n/);
+  assert.match(run.proc.stderr.text, rowRe('es', 'WARN', 'far', escaped(PLAIN)));
+  assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://es.example.com:9200/, no auth']);
+  assert.match(run.proc.stderr.text, rowRe('es', 'UP', 'far', '1 rule'));
   assert.equal(run.proc.stderr.text.match(/plain http/g).length, 1, 'only far has the warning');
   assert.equal(await stopWith(run), 0);
 });

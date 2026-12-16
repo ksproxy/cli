@@ -14,16 +14,18 @@ A custom HTTP API: you give the base URL and the credential, and the rules say w
 
 ```json
 {
-  "http": [
-    {
-      "name": "grafana",
-      "baseUrl": "https://grafana.example.com",
-      "auth": { "bearerEnv": "GRAFANA_TOKEN" },
-      "description": "dashboards, read only",
-      "allow": ["GET /api/search", "GET /api/dashboards/uid/*", "POST /api/ds/query +body"],
-      "block": ["DELETE /...", "regex(.*admin.*)"]
-    }
-  ]
+  "targets": {
+    "http": [
+      {
+        "name": "grafana",
+        "baseUrl": "https://grafana.example.com",
+        "auth": { "bearerEnv": "GRAFANA_TOKEN" },
+        "description": "dashboards, read only",
+        "allow": ["GET /api/search", "GET /api/dashboards/uid/*", "POST /api/ds/query +body"],
+        "block": ["DELETE /...", "regex(.*admin.*)"]
+      }
+    ]
+  }
 }
 ```
 
@@ -37,10 +39,11 @@ A custom HTTP API: you give the base URL and the credential, and the rules say w
 
 `block` is optional: a list of rules that refuse a request, whatever `allow` holds (see [Block rules](#block-rules)).
 
-`baseUrl` may use `https` or `http`, for any host, and may not hold a user name, a password, a query or a fragment. TLS is your choice and is never required. With plain `http` to a host other than `localhost`, `127.0.0.1` or `[::1]`, `ksproxy start` and `ksproxy check` warn that any credential, every request and every answer travel without TLS, so that anyone on the way to the host can read them and the warning asks you to use `https` when the server has it. A scheme other than `http` and `https` is an inventory error. For `https` behind a proxy that replaces certificates, see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca).
+`baseUrl` may use `https` or `http`, for any host, and may not hold a user name, a password, a query or a fragment. TLS is your choice and is never required. With plain `http` to a host other than `localhost`, `127.0.0.1` or `[::1]`, `ksproxy start` and `ksproxy check` warn that any credential, every request and every answer travel without TLS, so that anyone on the way to the server can read them, and the warning asks you to use `https` when the server has it. A scheme other than `http` and `https` is an inventory error. For `https` behind a proxy that replaces certificates, see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca).
 
 - **Flag and label.** `ksproxy start --http a,b`. Label `http`.
 - **Tunnel.** `tunnel` is allowed. No port is opened: each request goes through its own ssh stream to the host and port of `baseUrl` (80 or 443 when it names none), the `Host` header is the real host, and with `https` the certificate is still checked against the real host. Plain `http` is allowed and gets the warning that the servers on the route can read and change the traffic. A proxy of the environment is never used for a tunnelled request. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
+- **Port forward.** `portforward` names a port forward of the inventory in place of `tunnel`, and the target keeps its own address, which must be the `to` of the port forward. Not both. See [TUNNELS.md](../TUNNELS.md#the-portforwards-section).
 - **Tool.** `http_request { target, method, path, query?, body?, timeout_seconds? }`. `method` is 1 to 20 letters, in any letter case; it is sent in upper case. `GET`, `HEAD`, `POST`, `PUT`, `DELETE` and `PATCH` need no rule that names them; any other method, such as `OPTIONS`, needs one, and `CONNECT` is never sent. `path` starts with `/` and has no query. `query` is an object of strings, numbers and booleans. `body` is a JSON object or array.
 - **Words and rules.** The words are the method, one word per path segment with its leading slash, and `+body` when a body is sent: `POST /api/ds/query` with a body is `POST`, `/api`, `/ds`, `/query`, `+body`. A word rule is written as a request line: `METHOD /path`, then its endings in any order: `+body` once, and any number of `+key:NAME` and `+query:NAME`. The method is `*` or 1 to 20 upper case letters; `*` stands for the six methods above only. In the path, `*` is one segment, `...` is the rest and only as the last segment, `\*` is a segment that is exactly `*`, and a star inside a longer segment is literal. A rule that ends in `+body` allows a body and needs one. A rule without `+body` refuses a request with a body. `+key:NAME` and `+query:NAME` take no part in the match: they name a key of the body and a query name that would be refused otherwise. NAME has no space and at most 256 characters; `+key:NAME` needs `+body` in the same rule. On an `http` target `+query:NAME` may name only `_method`, `x-http-method-override`, `x-method-override` or `x-http-method`, in any letter case, and no body key is refused, so a rule takes no `+key:`; an ending that names nothing that is refused is an inventory error that says what may be named. A wrong ending, `+key:` without `+body`, and the method `CONNECT` are inventory errors too. When a check refuses a request (a method, a body on `GET` or `HEAD`, a query name, or a fixed refusal of the kind) and no rule allows it, but a rule would allow it with the body the other way (the rule has no `+body` and the request has a body, or the other way round), the refusal says so and names the rule. Else the refusal names the first rule that matched the request and did not name what is refused. When no rule matched, but a rule matches with the body the other way, the reason is what that rule leaves refused: for `["* /x +query:_method"]`, a `GET /x` with a body and `_method` is refused for its body on `GET`. Either way the request does not go to the reviewer. A request that no check refuses and no rule matches is not on the allowlist, as before, and may go to the reviewer. Rules:
   - `GET /api/dashboards/uid/*` allows `GET /api/dashboards/uid/abc` and refuses `GET /api/dashboards/uid/abc/versions` and `DELETE /api/dashboards/uid/abc`.

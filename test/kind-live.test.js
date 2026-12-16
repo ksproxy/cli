@@ -13,6 +13,7 @@ import { saidLine } from './log-line.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
+import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 
 KINDS.push(live);
 
@@ -168,10 +169,13 @@ test('ksproxy check finds a target of a kind without a flag by the key of the ki
 
 test('one start: --all and the picker open a target of a kind without a flag, kind flags leave it out', async () => {
   const world = await liveWorld([{}]);
-  const all = launch(world, { all: true });
+  const all = launch(world, { all: true }, { limits: NO_LATE_OPENING });
   await ready(all);
   assert.deepEqual(sessionKinds(world), ['ssh:web1', 'live:l1']);
-  assert.match(all.proc.stderr.text, /live +l1 +OPENING +a live object\n/);
+  assert.match(all.proc.stderr.text, rowRe('live', 'UP', 'l1', 'a live box +1 rule'));
+  // The open is quick, so no OPENING row; the connection is in the audit log, not on the screen.
+  assert.doesNotMatch(all.proc.stderr.text, /OPENING +l1|a live object/);
+  assert.deepEqual(openingsOf(world.auditLog, 'l1'), ['a live object']);
   all.proc.emit('SIGINT');
   assert.equal(await all.done, 0);
   assert.equal(control.opened.length, 1);
@@ -189,7 +193,7 @@ test('one start: --all and the picker open a target of a kind without a flag, ki
   await ready(picked);
   assert.deepEqual(asked, [
     ['Which kinds of proxy?', ['ssh 1 server(s)', 'live 1 live target(s)']],
-    ['Which live targets?', ['l1 live - a live box']],
+    ['Which live targets?', ['l1 a live box']],
   ]);
   assert.deepEqual(sessionKinds(world), ['live:l1']);
   picked.proc.emit('SIGINT');
@@ -208,12 +212,14 @@ test('ctx.signal ends an open that waits when Ctrl-C arrives, and ctx.say writes
   const proc = fakeProcess();
   proc.stderr.isTTY = true;
   proc.stderr.columns = 60;
-  const run = launch(world, { all: true }, { process: proc });
+  const run = launch(world, { all: true }, { process: proc, limits: { followMs: 50, openingMs: 0 } });
   await waitFor(() => control.holding.includes('h1'), 20000, 'the open to wait');
   const cleaned = `the server says: ${'word '.repeat(30)}\\u001b[31mred\\u001b[0m end`;
-  assert.match(proc.stderr.text, startSaid('h1', cleaned));
+  // A line that a target says while the table runs is a row of the table with no status, never cut.
+  assert.match(proc.stderr.text, rowRe('live', '', 'h1', cleaned.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.ok(!proc.stderr.text.includes('\u001b'), 'no control character reaches the terminal');
-  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}live {2}h1 +OPENING +a live object$/m);
+  await waitFor(() => rowRe('live', 'OPENING', 'h1', 'a live box').test(proc.stderr.text), 10000, 'the OPENING row');
+  assert.doesNotMatch(proc.stderr.text, /a live object/);
   for (const line of proc.stderr.text.split('\n').filter((l) => !l.includes('the server says'))) assert.ok(line.length <= 60, line);
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);

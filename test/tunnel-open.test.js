@@ -76,7 +76,7 @@ test('routeText names the first server and the number of jumps', () => {
   assert.equal(routeText(JUMPED), 'through bastion1, then 1 jump');
   assert.equal(routeText({ host: 'web1.example.com', jumps: ['ssh a@b', 'ssh c@d'] }), 'through web1.example.com, then 2 jumps');
   assert.equal(TUNNEL_STEP_MS, 10000);
-  assert.equal(tunnelGoneText('bastion1', 'web1'), 'the shared connection to bastion1 does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again');
+  assert.equal(tunnelGoneText('web1'), 'the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again');
 });
 
 test('routesOf gives the route of each selected target that has one, in the order start opens them', () => {
@@ -118,6 +118,11 @@ test('openFirstServers opens each first server once, in order, and stops when as
   assert.deepEqual(first.filter((argv) => argv.includes('-M')).map((argv) => argv.at(-1)), ['bastion1']);
   await masters.closeAll();
   await other.masters.closeAll();
+  // A route through a cluster has no first server that could ask: its way opens with the first target that uses it.
+  const hosts = [];
+  const CLUSTER = { host: 'kubernetes:k8s-dev', jumps: [], kubernetes: 'k8s-dev' };
+  await openFirstServers(new Map([['tvs:a', CLUSTER], ['tvs:b', ROUTE]]), { open: async (host) => hosts.push(host) }, () => false);
+  assert.deepEqual(hosts, ['bastion1']);
 });
 
 test('a stream kind: the tunnel is { connect }, the trial runs through it, and close leaves no ssh', async () => {
@@ -186,10 +191,10 @@ test('tunnelControl and holdTunnel of an entry without a tunnel, or of none', ()
   assert.equal(holdTunnel({ tunnel })(), 'released');
 });
 
-test('a first server that failed skips the target with the text of ssh and its name', async () => {
+test('a first server that failed skips the target with the text of ssh, and says that it was the first server, never its host', async () => {
   const s = setup({ [HOST_FAIL_KEY]: 'bastion2' });
   const made = await opening(streamKind, TARGET(streamKind), { host: 'bastion2', jumps: [] }, s);
-  assert.deepEqual(made, { skipped: 'ssh exited with code 255', firstServer: 'bastion2' });
+  assert.deepEqual(made, { skipped: 'ssh exited with code 255', firstFailed: true });
   assert.deepEqual(steer.trials, []);
   await s.masters.closeAll();
 });
@@ -261,10 +266,31 @@ test('a trial that fails with no reason of its route, while the shared connectio
           return answer;
         },
       };
-      assert.deepEqual(await opening(gone, TARGET(streamKind), ROUTE, s), { skipped: 'the route failed: the shared connection to bastion1 does not answer' });
+      assert.deepEqual(await opening(gone, TARGET(streamKind), ROUTE, s), { skipped: 'the route failed: the shared connection of its tunnel does not answer' });
       await s.masters.closeAll();
     }
   }
+});
+
+test('a new server of a port forward: its failure and a shared connection that no longer answers name the port forward, never the server', async () => {
+  // The first server fails: the text of ssh, with no word of the first server, as its line is not one of a tunnel.
+  const failing = setup({ [HOST_FAIL_KEY]: 'bastion2' });
+  const route = { host: 'bastion2', jumps: [], forward: 'orders' };
+  assert.deepEqual(await opening(streamKind, TARGET(streamKind), route, failing), { skipped: 'ssh exited with code 255', firstFailed: true });
+  await failing.masters.closeAll();
+  // The trial fails with no reason while the shared connection no longer answers.
+  const s = setup();
+  const gone = {
+    ...streamKind,
+    doctor: async () => {
+      fs.rmSync(s.masters.socketFor('bastion1'));
+      return { ok: false, detail: 'no answer to PING' };
+    },
+  };
+  const made = await opening(gone, TARGET(streamKind), { ...ROUTE, forward: 'orders' }, s);
+  assert.deepEqual(made, { skipped: 'the route failed: the route of portforward orders does not answer' });
+  assert.doesNotMatch(JSON.stringify(made), /bastion/);
+  await s.masters.closeAll();
 });
 
 test('the check after a failed trial runs once and leaves the shared connection alone: a check that fails once does not stop the next target', async () => {
@@ -277,7 +303,7 @@ test('the check after a failed trial runs once and leaves the shared connection 
   // The first server is open before the check fails once, as the open runs a check of its own.
   assert.equal((await s.masters.open('bastion1')).ok, true);
   fs.writeFileSync(once, 'bastion1');
-  assert.deepEqual(await opening(streamKind, TARGET(streamKind), ROUTE, { ...s, masters }), { skipped: 'the route failed: the shared connection to bastion1 does not answer' });
+  assert.deepEqual(await opening(streamKind, TARGET(streamKind), ROUTE, { ...s, masters }), { skipped: 'the route failed: the shared connection of its tunnel does not answer' });
   assert.equal(asked, 1);
   assert.equal(fs.existsSync(once), false);
   // The next target behind the same first server still gets its own trial, which works once the service answers.
@@ -963,7 +989,7 @@ test('openTarget: a tunnel step that fails after the stop keeps its SKIPPED line
       tunnel: { route: ROUTE, masters: failing(stop) },
     });
     if (reconnect === undefined) {
-      assert.deepEqual(result, { skipped: 'the shared connection could not be opened', firstServer: 'bastion1' });
+      assert.deepEqual(result, { skipped: 'the shared connection could not be opened', firstFailed: true });
       assert.equal(lines.at(-1), 'target_skipped the shared connection could not be opened');
     } else {
       assert.deepEqual(result, { late: true });

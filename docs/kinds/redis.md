@@ -14,20 +14,22 @@ ksproxy speaks the Redis protocol itself, over TCP or TLS, so nothing has to be 
 
 ```json
 {
-  "redis": [
-    {
-      "name": "cache",
-      "host": "cache.internal.example",
-      "port": 6379,
-      "tls": false,
-      "db": 0,
-      "userEnv": "REDIS_USER",
-      "passwordEnv": "REDIS_PASSWORD",
-      "description": "cache, read only",
-      "allow": ["GET *", "TTL *", "HGETALL *", "KEYS user:*", "INFO ..."],
-      "block": ["regex(GET secret:.*)", "regex(.*secret.*)"]
-    }
-  ]
+  "targets": {
+    "redis": [
+      {
+        "name": "cache",
+        "host": "cache.internal.example",
+        "port": 6379,
+        "tls": false,
+        "db": 0,
+        "userEnv": "REDIS_USER",
+        "passwordEnv": "REDIS_PASSWORD",
+        "description": "cache, read only",
+        "allow": ["GET *", "TTL *", "HGETALL *", "KEYS user:*", "INFO ..."],
+        "block": ["regex(GET secret:.*)", "regex(.*secret.*)"]
+      }
+    ]
+  }
 }
 ```
 
@@ -35,6 +37,7 @@ ksproxy speaks the Redis protocol itself, over TCP or TLS, so nothing has to be 
 
 - **Flag and label.** `ksproxy start --redis a,b`. Label `rds`.
 - **Tunnel.** `tunnel` is allowed. No port is opened: the connection goes through the ssh stream, and with `tls` the certificate is still checked against the real host. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
+- **Port forward.** `portforward` takes the place of `host`, `port` and `tunnel`: the host and port come from the `to` of the port forward. See [TUNNELS.md](../TUNNELS.md#the-portforwards-section).
 - **Tool.** `redis_command { target, command, timeout_seconds? }`.
 - **Words and rules.** The command is plain words separated by spaces and tabs. The command name, and the subcommand of a command that has subcommands (`CONFIG`, `CLIENT`, `ACL`, `CLUSTER`, `OBJECT`, `XINFO` and the like), have their letters `a` to `z` turned into capitals, in the call and in every word rule, before matching. No other letter is changed, so a word with a letter such as `ſ` (U+017F) or the ligature `ﬂ` (U+FB02) never equals a command name or a subcommand. Every other word must match exactly. A star inside a word is literal. Rules:
   - `GET *` allows `get user:42` and `GET user:42`, and refuses `GET a b` and `SET a b`.
@@ -55,6 +58,24 @@ ksproxy speaks the Redis protocol itself, over TCP or TLS, so nothing has to be 
 - **Never reviewed.** Nothing beyond the refusals above: a closed command that no rule names is refused, not reviewed.
 - **Installed on the machine.** Nothing.
 - **Limits.** One timer covers the connection and the reply, and it is the call's time limit. A reply larger than the read limit is not shown at all: the call fails with `the reply is larger than the output limit and was cut off`. The read limit is the output limit, 256 KiB by default, plus a margin of 32 KiB, and more when a secret of the target has more than 128 characters (8 KiB less 1 KiB for each 1024 characters of the longest one). That size is counted in the raw reply, secrets included, so whether a reply near the limit is shown can tell something of the length of a secret in it. A smaller reply is shown cut at the output limit. A reply nested deeper than 32 levels or with an unknown type is an error. The reply is shown as the usual Redis client shows it: strings in double quotes with special characters escaped, `(integer) N`, `(nil)` and numbered lists. A refused `AUTH` or `SELECT` gives a fixed text and never repeats the server's answer. The user name and the password, as written and as shown escaped, are replaced by `[hidden]`.
+
+### A connection string from a variable
+
+`uriEnv` names a variable that holds the whole connection string, so that the inventory holds no address and no login. The variable can come from a command (see [SECRETS.md](../SECRETS.md#a-secret-from-a-command)).
+
+```json
+{ "name": "shop-cache", "uriEnv": "SHOP_CACHE_URI", "tls": true, "allow": ["GET *", "TTL *"] }
+```
+
+- **The entry.** `uriEnv` and `host` or `port` are refused together (`give uriEnv or host, not both`): the string names the server. `db` may be left out. `userEnv` next to `uriEnv` needs `passwordEnv`, since the password in a string belongs to the user in the string. One variable in two of `uriEnv`, `userEnv` and `passwordEnv` is refused. A `userEnv` named like a password is not refused on `redis`, as before: the kind hides the user name as a secret. What the entry names wins over the string for `db`, `userEnv` and `passwordEnv`, but the string's own parts are checked all the same.
+- **The forms that are read.** `redis://` and `rediss://`, as Upstash, Heroku and ioredis write them: `redis://default:PASSWORD@cache.example.test:6379/0`. The user may be left out (`redis://:PASSWORD@host`: the password is sent alone), and so may the password when there is no user. The path is the `db`, 1 to 5 digits; with no path, and no `db` in the entry, it is 0. IPv6 addresses are taken without their brackets. No `jdbc:` and no `+driver` are read. A user and a password are decoded from `%40`-style escapes. The refusals and their texts are those of [postgres](postgres.md#a-connection-string-and-a-user-name-from-variables): several servers, a raw `@`, `/`, `?`, `#` or `%`, a string over 8 KiB, and the forms left for later (`host:6380,password=...,ssl=True` of .NET and Azure, JSON).
+- **The login.** A user without a password is refused (`SHOP_CACHE_URI names a user without a password; add "passwordEnv" to the target`). No user and no password gives a server without a login, as today, and `start` notes `SHOP_CACHE_URI holds no login`, since a string that was cut at a raw `#` looks the same.
+- **Options after the `?`** that would change the server, the login or the database are refused, as for `postgres`. Every other option is not used, and `start` gives a note such as `SHOP_CACHE_URI: not used: 2 options`.
+- **TLS.** `tls` of the entry is the only switch. `rediss://`, or a TLS option of the string, asks for `"tls": true`: when the entry does not name `tls`, the target is skipped with `SHOP_CACHE_URI asks for TLS; set "tls": true on the target, or name "tls" yourself to accept less`. An entry that names `tls` wins, also `"tls": false`, which then ignores the `rediss` of the string (the note says so). With `"tls": true` the certificate is checked against the host of the string. The `redis` kind has no `caFile`: a server with a certificate that it signed itself (some managed providers, such as Heroku's Redis) needs the CA in `extraCaFiles` (see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)), and works only when the certificate names the host.
+- **What is hidden.** The whole string, the password and the user name, raw and escaped, are hidden in every answer, as the values of `userEnv` and `passwordEnv` are, and so are the values of the options that hold another secret, such as `sslpassword`, as on [postgres](postgres.md#a-connection-string-and-a-user-name-from-variables). A user name that is a common default (`default`) is not counted in the warning of `start` on short secrets. The host, port and database of a string are never written to `session.json`, the audit log, the `OPENING` line, `AGENT.md` or `list_targets`.
+- **At a reconnect** the command runs again, so a new string can name another server: `ksproxy reconnect` then says `now connects to another server (SHOP_CACHE_URI changed)`. Through a `tunnel` the route goes to the host of the string, and `rediss://` works: the certificate is checked against the real host. With a `portforward`, the server of the string must be the `to` of the port forward.
+
+**Mind that** whoever controls the string chooses the server that gets the password of `passwordEnv`. See [SECURITY.md](../../SECURITY.md).
 
 ## Block rules
 

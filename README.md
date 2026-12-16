@@ -11,6 +11,7 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 
 **Contents**
 
+- [New in 0.17.0](#new-in-0170)
 - [What you can do with it](#what-you-can-do-with-it)
 - [What it is for, and what it is not](#what-it-is-for-and-what-it-is-not)
 - [Install](#install)
@@ -22,11 +23,24 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
 
+## New in 0.17.0
+
+- **A table at start.** `ksproxy start` shows each target with its kind, status, description and rules, with no column for the host or address ([example](https://ksproxy.github.io/cli/#log)).
+- **One screen for your projects.** `ksproxy --interactive` shows every project, its targets and the log, starts and stops the projects, and reconnects their targets ([interactive screen](docs/INTERACTIVE.md)).
+- **Port forwards.** Write a route through an ssh server or a Kubernetes cluster once, in `portforwards`, and let several targets use it ([port forwards](docs/TUNNELS.md#the-portforwards-section)).
+- **Ports for yourself.** A port forward with a `localPort` gives your own programs `127.0.0.1:PORT`, with `ksproxy start --portforward` or alone with `ksproxy portforward` ([a port for yourself](docs/TUNNELS.md#a-port-for-yourself-localport)).
+- **Connection strings from a variable.** `uriEnv` on `postgres`, `mysql` and `redis`, and `userEnv` on `postgres` and `mysql`, so the inventory holds no login ([which field takes a variable](docs/SECRETS.md#which-field-takes-a-variable)).
+- **The inventory under `targets`.** `ksproxy init` writes the kinds under `targets`, and the older form is still read ([targets and rules](#targets-and-rules)).
+- **Connect your agent in one line.** `ksproxy mcp-template claude` prints the line for Claude Code, and `ksproxy mcp-template json` the config for other agents ([quick start](#quick-start)).
+- **Security fixes.** SQL that hides a keyword from your rules is refused, such as `1union`. Read [what to check in your inventory](CHANGELOG.md#0170---2026-12-16) before you update.
+
+All changes: [CHANGELOG.md](CHANGELOG.md).
+
 ## What you can do with it
 
 - **Read the logs of a service on a server,** with a command such as `journalctl -u nginx -n 200 --no-pager` ([ssh examples](docs/kinds/ssh.md#examples)).
 - **Look at a cluster** with `exec`, port forwarding and secrets kept closed unless a rule names them ([kubernetes examples](docs/kinds/kubernetes.md#examples)).
-- **Read a few rows of a database** with a read-only user ([postgres examples](docs/kinds/postgres.md#examples)), or of a SQLite file ([sqlite examples](docs/kinds/sqlite.md#examples)). A database that only a bastion server can reach works too, with the limits in [docs/TUNNELS.md](docs/TUNNELS.md): add `"tunnel": { "host": "bastion1" }` to the target.
+- **Read a few rows of a database** with a read-only user ([postgres examples](docs/kinds/postgres.md#examples)), or of a SQLite file ([sqlite examples](docs/kinds/sqlite.md#examples)). A database that only a bastion server can reach works too, with the limits in [docs/TUNNELS.md](docs/TUNNELS.md): add `"tunnel": { "host": "bastion1" }` to the target, or name a port forward with `"portforward": "NAME"`.
 - **Count the rows of a large file on a server** and bring back only the number ([ssh examples](docs/kinds/ssh.md#examples), under "Another example").
 - **Call an HTTP API** whose token the agent never sees ([http examples](docs/kinds/http.md#examples)).
 - **Use the tools of an MCP server** through an allow list ([mcp examples](docs/kinds/mcp.md#examples)).
@@ -58,9 +72,9 @@ npm install -g @ksproxy/cli
 
 1. **`ksproxy init`** writes a sample inventory to `~/.config/ksproxy/inventory.json` (mode 0600). It never overwrites a file.
 2. **Add your targets,** each with an `allow` list. [docs/EXAMPLES.md](docs/EXAMPLES.md) links to a read-only and a read-and-write target for every kind, on the page of each kind. Test a rule without opening anything: `ksproxy check ssh web1 df -h`. An agent can propose an entry for you to read: see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md).
-3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal. A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store: [docs/SECRETS.md](docs/SECRETS.md).
-4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format`. It checks every target and shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)).
-5. **Connect your agent once** with the line `start` prints. For Claude Code: `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`.
+3. **`ksproxy start`** asks which targets to open (or use `--all` or the kind flags), then shows a table of the targets with their kind, status, name, description and what they allow, stays in the foreground and prints one line per call. Run it with the environment variables your targets name; ssh may ask for a password in that terminal. A variable can also get its value from a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store: [docs/SECRETS.md](docs/SECRETS.md).
+4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format` and `--portforward`. It checks every target and shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)).
+5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code run `ksproxy mcp-template claude`: it prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, that you can copy or pipe to your shell. For every other agent run `ksproxy mcp-template json`: it prints the `mcpServers` JSON. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
 One session runs at a time per project: `start` refuses while one is live. To connect one target again while `start` runs, for example after its server was restarted, run `ksproxy reconnect TARGET` in another terminal ([docs/RECONNECT.md](docs/RECONNECT.md)).
@@ -68,18 +82,21 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | Command | What it does |
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
-| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `-v`, `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
-| `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format`), without opening a session. |
+| `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](docs/TUNNELS.md#a-port-for-yourself-localport)), `-v`, `--log-format`, `--project`, `--all-projects`, `--listen`, `--extra-ca-file`. |
+| `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
 | `ksproxy status` | Live sessions and the state of each target. |
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
+| `ksproxy portforward [--all \| NAME...]` | Open only your [ports for yourself](docs/TUNNELS.md#ksproxy-portforward-your-ports-without-a-start), without `start`, without targets and without anything for an agent. It stays in the foreground until Ctrl-C. |
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
 | `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events. |
+| `ksproxy --interactive` | One full-screen view of the projects, their targets and the access log. Start, stop, reconnect and doctor from it. A flag, not a command: nothing may follow it. See [docs/INTERACTIVE.md](docs/INTERACTIVE.md). |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
+| `ksproxy mcp-template claude`, `ksproxy mcp-template json` | Print the line that adds ksproxy to Claude Code, or the `mcpServers` JSON for another agent. `--project NAME` or `--all-projects`. |
 
-Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor` and `mcp` also take `--all-projects`, in place of `--project`.
+Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `portforward`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
 
 `start` and `ksproxy log` print log lines in columns: time, kind, name, status, duration and command. When `start` runs several projects, the name is `PROJECT/TARGET`:
 
@@ -96,12 +113,30 @@ Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor
 
 ## Targets and rules
 
+The inventory lists your targets by kind, under `targets`:
+
+```json
+{
+  "targets": {
+    "ssh": [
+      { "name": "web1", "host": "web1", "allow": ["uptime", "df -h"] }
+    ],
+    "postgres": [
+      { "name": "billing-db", "host": "db.example.com", "database": "billing", "user": "agent_ro", "passwordEnv": "BILLING_DB_PASSWORD", "allow": ["select ..."] }
+    ]
+  }
+}
+```
+
+- **Settings of the whole file** stand beside `targets`, not in it: `secrets`, `reviewers`, `extraCaFiles` and [`portforwards`](docs/TUNNELS.md#the-portforwards-section).
+- **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form: ksproxy refuses a file that mixes them and names the keys to move.
+
 | Kind | Flag | What the agent gets | Details |
 |---|---|---|---|
 | `ssh` | `--ssh` | commands on a server, also one behind another server (`jumps`), or after commands such as `sudo su` (`init`) | [ssh](docs/kinds/ssh.md), [JUMPS](docs/JUMPS.md) |
 | `kubernetes` | `--kube` | kubectl through a gate: `exec`, port forwarding and secrets only where a rule names them | [kubernetes](docs/kinds/kubernetes.md#the-kubernetes-command-gate) |
 | `local` | `--local` | a short list of commands in one folder, as you | [local](docs/kinds/local.md) |
-| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka` | requests, statements or client commands, run by `start` with the credential it holds. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) | [SERVICES](docs/SERVICES.md), [TUNNELS](docs/TUNNELS.md) |
+| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka` | requests, statements or client commands, run by `start` with the credential it holds. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) or use a port forward (`portforward`) | [SERVICES](docs/SERVICES.md), [TUNNELS](docs/TUNNELS.md) |
 | `sqlite` | none: the picker or `--all` | one SQL statement on a SQLite database file, on this machine or, read-only, on a server (`tunnel`): `sqlite3` runs there. No credential | [sqlite](docs/kinds/sqlite.md), [TUNNELS](docs/TUNNELS.md#a-client-on-a-server) |
 | `mcp` | none: the picker or `--all` | the tools of an MCP server, as `TARGET__TOOL` (`PROJECT__TARGET__TOOL` with one entry for every project) | [mcp](docs/kinds/mcp.md) |
 
@@ -118,7 +153,7 @@ A rule is a list of words matched against the call:
 
 - **Example:** `systemctl status *` allows `systemctl status nginx`, not `systemctl status --all`.
 - **A word you write opens it.** A thing that a kind keeps closed, such as kubectl `exec` or Redis `FLUSHDB`, is allowed when a rule writes that word; `*`, `...` and `"any"` open nothing ([what a rule opens](docs/RULES.md#what-a-rule-opens)).
-- **Strict inventory:** an unknown key is an error, so a typo never drops a restriction. A missing `allow` refuses everything.
+- **Strict inventory:** an unknown key is an error, and so is a list or a setting written twice, so a typo never drops a restriction. A missing `allow` refuses everything.
 - **`block` takes away.** An optional `block` list on any target refuses what it matches, also under `"allow": "any"` and `review`, and a blocked call is never sent to a reviewer. It is only as strong as `allow` is narrow ([block rules](docs/RULES.md#block-rules)).
 - **Every field, and what each token matches on each kind:** [docs/RULES.md](docs/RULES.md) and the page of the kind.
 

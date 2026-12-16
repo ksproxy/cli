@@ -402,9 +402,6 @@ export default {
     description: 'production cluster, read only',
     allow: ['topics --list', 'topics --describe --topic *', 'groups --list', 'groups --describe --group *'],
   }],
-  hint(target) {
-    return target.description ? `${target.bootstrap} - ${target.description}` : target.bootstrap;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, KAFKA_KEYS, where);
     const bootstrap = checkBootstrap(entry.bootstrap, where);

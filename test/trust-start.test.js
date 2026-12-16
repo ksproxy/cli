@@ -10,6 +10,7 @@ import { caOf, fakeTls } from './trust-helpers.js';
 import {
   cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
 
 // The extra CA files in ksproxy start and ksproxy start --all: trusted once by the process, before anything opens,
@@ -119,7 +120,8 @@ test('start trusts the extra CA files of the inventory once, says so before anyt
   const err = run.proc.stderr.text;
   const first = `${trustLine('Proxy Root CA', root)}\n${trustLine('Home Root CA', '~/certs/start-root.pem')}\n`;
   assert.ok(err.startsWith(first), err);
-  assert.ok(err.indexOf('OPENING') > first.length, err);
+  assert.ok(err.indexOf('KIND  STATUS') === first.length, err);
+  assert.ok(err.search(rowRe('loc', 'UP', 'infra', '.*')) > first.length, err);
   assert.deepEqual(fake.sets, [['DEFAULT CA', pems.root, pems.home]]);
   assert.equal(fake.gets, 1);
   // The system's CAs are read once, for the bundle of psql and mysql, and never set: the default list holds only
@@ -255,13 +257,13 @@ test('a local folder that holds an extra CA file of the inventory or of the flag
   nameCas(w, [inside]);
   const run = launch(w, { local: ['infra'] }, { tlsModule: fakeTls() });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, new RegExp(`loc {3}infra +SKIPPED +${escaped(HOLDS)}\\n`));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', `a repo +${escaped(HOLDS)}`));
   assert.match(run.proc.stderr.text, /nothing could be opened\n$/);
 
   nameCas(w, undefined);
   const flagged = startCli(['--local', 'infra', `--extra-ca-file=${inside}`], w, { tlsModule: fakeTls() });
   assert.equal(await flagged.done, 1);
-  assert.match(flagged.proc.stderr.text, new RegExp(`loc {3}infra +SKIPPED +${escaped(HOLDS)}\\n`));
+  assert.match(flagged.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', `a repo +${escaped(HOLDS)}`));
 });
 
 // Two projects, shop and ops, each with a local folder infra of its own, in the world given.
@@ -273,6 +275,109 @@ function twoProjects(w, cas) {
     writeInventory(w, who, { local: [{ name: 'infra', cwd, allow: ['cat *'] }], extraCaFiles: cas[who] });
   }
 }
+
+// The interactive screen runs the start of each project in its one process, at different times, with host.extraCasMore:
+// each adds the CAs of its own files to those that are there, which then count for every project that runs in it.
+const SCREEN_LINE = '[trust] these CAs count for every project that runs in this screen';
+const screenStart = (w, project, fake) => launch({ env: withProject(w.env, project) }, { local: ['infra'] }, { tlsModule: fake, extraCasMore: true });
+const bundleOf = (w, project) => fs.readFileSync(path.join(sessionFolder(w, project), 'extra-ca-bundle.pem'), 'utf8');
+const lines = (...texts) => texts.map((text) => (text.endsWith('\n') ? text : `${text}\n`)).join('');
+
+test('starts in one process with host.extraCasMore: a later start adds its CAs after those of the earlier one, says so, and writes the bundle of its own CAs', async () => {
+  const w = await caWorld();
+  const files = Object.fromEntries(['shared', 'shop', 'ops'].map((name) => [name, path.join(w.certs, `${name}-root.pem`)]));
+  const pems = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, caFile(file, `${name} CA`)]));
+  twoProjects(w, { shop: [files.shared, files.shop], ops: [`${w.certs}/./shared-root.pem`, files.ops] });
+  const fake = fakeTls();
+  const shop = screenStart(w, 'shop', fake);
+  await ready(shop);
+  assert.ok(shop.proc.stderr.text.startsWith(lines(trustLine('shared CA', files.shared), trustLine('shop CA', files.shop), SCREEN_LINE)), shop.proc.stderr.text);
+  const ops = screenStart(w, 'ops', fake);
+  await ready(ops);
+  assert.ok(ops.proc.stderr.text.startsWith(lines(trustLine('shared CA', `${w.certs}/./shared-root.pem`), trustLine('ops CA', files.ops), SCREEN_LINE)), ops.proc.stderr.text);
+  // The shared CA is not added again, and that of ops comes after those of shop: both count for both projects now.
+  assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shared, pems.shop], ['DEFAULT CA', pems.shared, pems.shop, pems.ops]]);
+  // Each bundle for psql and mysql is the one that a start of its project alone writes: the default CAs of before the
+  // first step, the system's CAs and the CAs of its own files.
+  assert.equal(bundleOf(w, 'shop'), lines('DEFAULT CA', 'SYSTEM CA', pems.shared, pems.shop));
+  assert.equal(bundleOf(w, 'ops'), lines('DEFAULT CA', 'SYSTEM CA', pems.shared, pems.ops));
+  assert.equal(await stopWith(ops), 0);
+  assert.equal(await stopWith(shop), 0);
+  assert.equal(fake.sets.length, 2);
+});
+
+test('a later start with host.extraCasMore whose extra CA file is bad stops before anything opens, and the CAs of the earlier start stay as they were', async () => {
+  const w = await caWorld();
+  const good = path.join(w.certs, 'proxy-root.pem');
+  const pem = caFile(good, 'Proxy Root CA');
+  const missing = path.join(w.certs, 'missing.pem');
+  twoProjects(w, { shop: [good], ops: [missing] });
+  const fake = fakeTls();
+  const shop = screenStart(w, 'shop', fake);
+  await ready(shop);
+  const ops = screenStart(w, 'ops', fake);
+  assert.equal(await ops.done, 1);
+  assert.equal(ops.proc.stderr.text, `extra CA file ${missing}: cannot be read\n`);
+  assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
+  assert.deepEqual(fake.sets, [['DEFAULT CA', pem]]);
+  assert.deepEqual(fake.current, ['DEFAULT CA', pem]);
+  assert.equal(await stopWith(shop), 0);
+});
+
+test('a start with host.extraCasMore whose read of the system CAs fails after its CAs were added says the [trust] line of the screen, then the reason, and stops', async () => {
+  const w = await caWorld();
+  const files = Object.fromEntries(['shop', 'ops'].map((name) => [name, path.join(w.certs, `${name}-root.pem`)]));
+  const pems = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, caFile(file, `${name} CA`)]));
+  twoProjects(w, { shop: [files.shop], ops: [files.ops] });
+  const fake = fakeTls();
+  const read = fake.getCACertificates;
+  fake.getCACertificates = (type) => {
+    if (type === 'system') throw new Error('the trust store could not be opened');
+    return read(type);
+  };
+  const failed = "the system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened";
+  // The first step: its CAs are in the list, so they count for every project that runs in this screen, though the
+  // start stops.
+  const shop = screenStart(w, 'shop', fake);
+  assert.equal(await shop.done, 1);
+  assert.equal(shop.proc.stderr.text, lines(trustLine('shop CA', files.shop), SCREEN_LINE, failed));
+  assert.equal(fs.existsSync(stateOf(w, 'shop')), false);
+  // A later step: the same, with its CAs added after those of the first.
+  const ops = screenStart(w, 'ops', fake);
+  assert.equal(await ops.done, 1);
+  assert.equal(ops.proc.stderr.text, lines(trustLine('ops CA', files.ops), SCREEN_LINE, failed));
+  assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
+  assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shop], ['DEFAULT CA', pems.shop, pems.ops]]);
+});
+
+test('a start with host.extraCasMore and no extra CA file trusts nothing and says no [trust] line', async () => {
+  const w = await caWorld();
+  twoProjects(w, { shop: undefined, ops: undefined });
+  const fake = fakeTls();
+  const shop = screenStart(w, 'shop', fake);
+  await ready(shop);
+  assert.ok(!shop.proc.stderr.text.includes('[trust]'), shop.proc.stderr.text);
+  assert.equal(fs.existsSync(path.join(sessionFolder(w, 'shop'), 'extra-ca-bundle.pem')), false);
+  assert.deepEqual(fake.sets, []);
+  assert.equal(await stopWith(shop), 0);
+});
+
+test('without host.extraCasMore a second start in one process still refuses a second set of extra CAs, as before', async () => {
+  const w = await caWorld();
+  const files = Object.fromEntries(['shop', 'ops'].map((name) => [name, path.join(w.certs, `${name}-root.pem`)]));
+  const pems = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, caFile(file, `${name} CA`)]));
+  twoProjects(w, { shop: [files.shop], ops: [files.ops] });
+  const fake = fakeTls();
+  const shop = launch({ env: withProject(w.env, 'shop') }, { local: ['infra'] }, { tlsModule: fake });
+  await ready(shop);
+  assert.ok(!shop.proc.stderr.text.includes(SCREEN_LINE), shop.proc.stderr.text);
+  const ops = launch({ env: withProject(w.env, 'ops') }, { local: ['infra'] }, { tlsModule: fake });
+  assert.equal(await ops.done, 1);
+  assert.equal(ops.proc.stderr.text, lines(trustLine('ops CA', files.ops), 'extra CAs were already set'));
+  assert.equal(fs.existsSync(stateOf(w, 'ops')), false);
+  assert.deepEqual(fake.sets, [['DEFAULT CA', pems.shop]]);
+  assert.equal(await stopWith(shop), 0);
+});
 
 test('start --all trusts the files of every project and of the flag once, before any session, and no start sets them again', async () => {
   const w = await caWorld();

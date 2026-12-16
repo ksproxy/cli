@@ -1,22 +1,30 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  clock, logOptionsFor, readAuditEntries, rotatedLogs, sanitizeForTerminal,
+  logOptionsFor, rotatedLogs, sanitizeForTerminal,
 } from './audit.js';
 import { allowWarnings } from './allowlist.js';
-import { NAME_RE, absolutePath, checkSecretVariable, isObject } from './checks.js';
+import { absolutePath, checkSecretVariable } from './checks.js';
+import { claudeCommand, mcpConfig } from './agent-md.js';
 import { doctor } from './doctor.js';
+import { NOTHING_AFTER, interactive } from './interactive/index.js';
 import {
   InventoryError, loadInventory, sampleInventory, tunnelRoute,
 } from './inventory.js';
+import {
+  FORWARD_KEY, SECTION_KEY, forwardWarnings, forwardsOf,
+} from './portforward.js';
+import { movedWarning } from './kinds/kubernetes/routes.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
 } from './kinds/index.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import { listenerLines } from './listen-status.js';
+import { lastCallSummary, lineSubjects, logRows } from './log-read.js';
 import { DEFAULT_FORMAT, makeLogPrinter, parseLogFormat } from './log-format.js';
 import { serve, SERVER_INFO } from './mcp.js';
 import { serveAll } from './mcp-all.js';
+import { parsePortforwardArgs, portforwardCommand } from './portforward-cli.js';
 import { reconnectCommand } from './reconnect-cli.js';
 import { secretsCommand } from './secrets-cli.js';
 import {
@@ -26,7 +34,7 @@ import {
 import {
   everyCredential, everySecretFile, liveSessions, otherInventories, projectFileNames, projectNames, usedPorts,
 } from './projects.js';
-import { start, withoutVariables } from './start.js';
+import { BIN_PATH, start, withoutVariables } from './start.js';
 import { startMany } from './start-many.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from './vault-access.js';
@@ -52,22 +60,25 @@ const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTI
 const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`;
 // The doctor line: the arguments of start, and target names as plain words.
 const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
-// The commands that take the arguments of start, a list of projects and --all-projects among them.
-const START_LIKE = ['start', 'doctor'];
+// The commands that take a list of projects and --all-projects, as start does.
+const START_LIKE = ['start', 'doctor', 'portforward'];
+// The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.
+const PORTFORWARD_USAGE = `  portforward [--project a,b | ${ALL_PROJECTS}] [--all | NAME...]
+${DESCRIPTION_INDENT}open your own ports, without targets; stay in the foreground`;
 // The reconnect line of the usage.
 const RECONNECT_USAGE_LINE = `${'  reconnect [--project NAME] TARGET'.padEnd(DESCRIPTION_INDENT.length)}connect one target of the running start again`;
 const NAMES_OF_ONE = 'target names belong to one project; use them with a single --project';
 const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 
 // The start line of the usage, from the list of kinds: the flag of each kind that is not brokered, then --all and
-// --verbose, then the flags of the brokered kinds, --project and --extra-ca-file on lines of their own, wrapped at
-// USAGE_WIDTH. A kind without a flag shows none.
+// --verbose, then the flags of the brokered kinds and --portforward, --project and --extra-ca-file on lines of their
+// own, wrapped at USAGE_WIDTH. A kind without a flag shows none.
 function startUsage() {
   const shown = flaggedKinds().map((kind, i) => ({ brokered: kind.brokered === true, text: `[--${kind.flag} ${i % 2 === 0 ? 'a,b' : 'x,y'}]` }));
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
   const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]'].join(' ')}`];
   let line = '';
-  for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), PROJECT_USAGE, EXTRA_CA_USAGE]) {
+  for (const text of [...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
       lines.push(START_INDENT + line);
       line = '';
@@ -96,6 +107,7 @@ ${START_LISTEN_USAGE}
 ${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
 ${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
+${PORTFORWARD_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
   list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
 ${RECONNECT_USAGE_LINE}
@@ -105,6 +117,8 @@ ${LOG_FORMAT_USAGE}
 ${checkUsage()}
 ${DESCRIPTION_INDENT}say whether a command would be allowed
   mcp [--project NAME | ${ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)
+  mcp-template <claude|json> [--project NAME | ${ALL_PROJECTS}]
+${DESCRIPTION_INDENT}print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
   secrets                                   list the names that the store remembers, with a hint of each value
@@ -114,6 +128,7 @@ ${DESCRIPTION_INDENT}say whether a command would be allowed
 Options:
   -h, --help                                show this help
   --version                                 show the version
+  --interactive                             show projects, targets and the log in one screen, and act on them
   --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
 `;
 
@@ -164,7 +179,7 @@ export function takeProject(args, {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
     if (open && arg === ALL_PROJECTS) {
-      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor and mcp` };
+      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, portforward, mcp and mcp-template` };
       if (every) return { error: `${ALL_PROJECTS} given twice` };
       if (given) return { error: ALL_AND_ONE };
       every = true;
@@ -230,20 +245,22 @@ function setLogFormat(options, value) {
 // The arguments of start: options, the object start takes as before, and for the listener the --listen values, whether
 // --new-token was given, and the TLS files or null. count is the number of projects: a kind flag names targets of one.
 // command is start or doctor: doctor takes the same arguments, and a word that does not start with a dash is a target
-// name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option.
+// name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option, and
+// --portforward, which names ports of the owner, read as their flags are; doctor checks no port of the owner, so it
+// takes no --portforward.
 // --log-format puts the format that parseLogFormat reads into options.logFormat, only when given: a pattern that it
 // refuses is an error here, before anything opens.
 function parseStartArgs(args, count, command = 'start') {
-  const flagged = flaggedKinds();
+  const flags = [...flaggedKinds().map((kind) => kind.flag), ...(command === 'start' ? [FORWARD_KEY] : [])];
   const options = {
-    ...Object.fromEntries(flagged.map((kind) => [kind.flag, null])), all: false, verbose: false,
+    ...Object.fromEntries(flags.map((flag) => [flag, null])), all: false, verbose: false,
   };
   const listen = [];
   const plain = [];
   const extraCaFiles = [];
   const files = { '--tls-cert': null, '--tls-key': null };
   let newToken = false;
-  const flagPattern = new RegExp(`^(--(?:${flagged.map((kind) => kind.flag).join('|')}))(?:=(.*))?$`);
+  const flagPattern = new RegExp(`^(--(?:${flags.join('|')}))(?:=(.*))?$`);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--all') {
@@ -305,8 +322,8 @@ function parseStartArgs(args, count, command = 'start') {
     return { error: '--new-token, --tls-cert and --tls-key work only with --listen' };
   }
   if ((cert === null) !== (key === null)) return { error: '--tls-cert and --tls-key go together' };
-  const named = count > 1 ? flagged.find((kind) => options[kind.flag] !== null) : undefined;
-  if (named !== undefined) return { error: `--${named.flag} names targets of one project; use it with a single --project` };
+  const named = count > 1 ? flags.find((flag) => options[flag] !== null) : undefined;
+  if (named !== undefined) return { error: `--${named} names targets of one project; use it with a single --project` };
   if (count > 1 && plain.length > 0) return { error: NAMES_OF_ONE };
   return {
     options, listen, newToken, tls: cert === null ? null : { cert, key }, names: plain, extraCaFiles,
@@ -375,32 +392,6 @@ function parseLogArgs(args) {
   return { options };
 }
 
-function isCall(entry) {
-  return entry.event === undefined || entry.event === 'call';
-}
-
-// The rows of one log file that log shows: those that pass --denied and --from, and without --json no call_start whose
-// end was read. ended holds the callIds of the calls among the entries read so far, this file's added: a call_start whose
-// callId is among them has its end, and is shown only with --json, which prints every line. Without --json a row that
-// gives no line, or that cannot be shown, is left out here, so that -n counts only rows that give a line.
-function logRows(file, options, printer, ended) {
-  let rows = readAuditEntries(file);
-  for (const { entry } of rows) {
-    if (isCall(entry) && typeof entry.callId === 'string') ended.add(entry.callId);
-  }
-  if (options.denied) rows = rows.filter(({ entry }) => isCall(entry) && entry.decision === 'refused');
-  if (options.from !== undefined) rows = rows.filter(({ entry }) => entry.from === options.from);
-  if (!options.json) rows = rows.filter(({ entry }) => entry.event !== 'call_start' || !ended.has(entry.callId));
-  return rows.filter(({ entry }) => {
-    if (options.json) return true;
-    try {
-      return printer.line(entry) !== null;
-    } catch {
-      return false;
-    }
-  });
-}
-
 // The rows are chosen first (the newest files are read only while -n needs more), then the width of the name column
 // is set from the targets of the rows that are shown, then the lines are built.
 function showLog(options, env, { proc, out }) {
@@ -426,28 +417,6 @@ function showLog(options, env, { proc, out }) {
   return 0;
 }
 
-// The entries since the session started: the current file, and older files while none of them holds the start.
-function sessionEntries(env) {
-  const read = (file) => readAuditEntries(file).map(({ entry }) => entry);
-  let entries = read(auditLogPath(env));
-  for (const name of rotatedLogs(logDir(env))) {
-    if (entries.some((entry) => entry.event === 'session_start')) break;
-    entries = [...read(path.join(logDir(env), name)), ...entries];
-  }
-  return entries;
-}
-
-function lastCallSummary(env) {
-  const entries = sessionEntries(env);
-  let from = 0;
-  entries.forEach((entry, i) => {
-    if (entry.event === 'session_start') from = i + 1;
-  });
-  const calls = entries.slice(from).filter(isCall);
-  if (calls.length === 0) return null;
-  return `  last call ${clock(calls[calls.length - 1].ts)} \u00b7 ${calls.length} calls this session`;
-}
-
 function init(env, { out }) {
   const file = inventoryPath(env);
   if (fs.existsSync(file)) {
@@ -460,42 +429,6 @@ function init(env, { out }) {
   writeFileAtomic(file, `${JSON.stringify(sampleInventory(taken), null, 2)}\n`);
   out(`wrote ${file} — edit it, then run: ${startCommand(env)}`);
   return 0;
-}
-
-// The entries of session.selected, the whole selection of start in its order, when it is a list of { kind, name } with a
-// known kind and a name that passes NAME_RE; else null. A value of the file is never trusted: anything else is ignored.
-// A kind and name that the list holds twice keep their first place: the repeat is dropped.
-function selectionOf(session) {
-  const { selected } = session;
-  const valid = Array.isArray(selected) && selected.every((entry) => isObject(entry)
-    && kindByKey(entry.kind) !== undefined && typeof entry.name === 'string' && NAME_RE.test(entry.name));
-  if (!valid) return null;
-  const seen = new Set();
-  return selected.filter(({ kind, name }) => {
-    const key = `${kind}:${name}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-// What each line of status is about, in order: { target } for a record of session.targets, { skipped: { kind, name } }
-// for a selected target without a record. With a valid selection the order is the selection's, and a record that it does
-// not name comes last; without one it is the order of session.targets.
-function lineSubjects(session) {
-  const selection = selectionOf(session);
-  if (selection === null) return session.targets.map((target) => ({ target }));
-  const records = new Map();
-  for (const target of session.targets) {
-    const key = `${target.kind}:${target.name}`;
-    if (!records.has(key)) records.set(key, target);
-  }
-  const named = selection.map((entry) => {
-    const target = records.get(`${entry.kind}:${entry.name}`);
-    return target === undefined ? { skipped: entry } : { target };
-  });
-  const used = new Set(named.map((item) => item.target));
-  return [...named, ...session.targets.filter((t) => !used.has(t)).map((target) => ({ target }))];
 }
 
 // The state column: 6 characters wide, and a longer state (connecting, skipped) keeps one space after it.
@@ -550,12 +483,19 @@ async function status(env, { out }) {
 const NO_INVENTORY = 'no inventory \u2014 run: ksproxy init';
 
 // The lines of one project: its name, then each kind that has targets (only, when it is not null, is the one kind to
-// show) with the names of its targets. A project without any target shows (no targets) when no kind is asked for, and
-// no line when one is.
+// show) with the names of its targets, then, when no kind is asked for, its port forwards. A project without any target
+// or port forward shows (no targets) when no kind is asked for, and no line when one is.
 function projectLines(name, inventory, only) {
   const kinds = KINDS.filter((kind) => (only === null || kind === only) && inventory[kind.key].length > 0);
-  if (kinds.length === 0) return only === null ? [`project ${name}`, '  (no targets)'] : [];
-  return [`project ${name}`, ...kinds.flatMap((kind) => [`  ${kind.key}`, ...inventory[kind.key].map((target) => `    ${target.name}`)])];
+  // The port forwards, without a kind word only: by name, and the description of one that has it. Never where it leads.
+  const forwards = only === null ? forwardsOf(inventory) : [];
+  if (kinds.length === 0 && forwards.length === 0) return only === null ? [`project ${name}`, '  (no targets)'] : [];
+  const described = (f) => (f.description === '' ? '' : ` - ${sanitizeForTerminal(f.description)}`);
+  return [
+    `project ${name}`,
+    ...kinds.flatMap((kind) => [`  ${kind.key}`, ...inventory[kind.key].map((target) => `    ${target.name}`)]),
+    ...(forwards.length === 0 ? [] : [`  ${SECTION_KEY}`, ...forwards.map((f) => `    ${f.name}${described(f)}`)]),
+  ];
 }
 
 // ksproxy list: the targets that the inventory files define, by project and kind, read from the files alone. taken is
@@ -624,6 +564,10 @@ function check(args, env, ctx) {
   }
   const warnings = kindOfArg.ruleWarnings === undefined ? allowWarnings(target.allow) : kindOfArg.ruleWarnings(target);
   for (const warning of warnings) err(`WARNING: ${kindOfArg.key} "${target.name}": ${warning}`);
+  for (const warning of forwardWarnings(inventory)) err(`WARNING: ${warning}`);
+  // A target through a cluster on which an agent may move its service, as start warns at its open.
+  const moved = movedWarning(inventory, tunnelRoute(inventory, kindOfArg.key, target.name));
+  if (moved !== null && kindOfArg.tunnelChecksCertificate?.(target) !== true) err(`WARNING: ${kindOfArg.key} "${target.name}": ${moved}`);
   // The files of every inventory file, as start protects them, and the route of a target with a tunnel.
   const secret = kindOfArg.forCheck === undefined ? null : everySecretFile(inventory, otherInventories(env));
   const prepared = secret === null
@@ -708,6 +652,14 @@ export async function main(argv, env = process.env, host = {}) {
     ctx.out(SERVER_INFO.version);
     return 0;
   }
+  // The flag counts only as the first word, and nothing may follow it.
+  if (command === '--interactive') {
+    if (args.length > 0) {
+      ctx.err(NOTHING_AFTER);
+      return 2;
+    }
+    return interactive(withProject(env, null), host);
+  }
   if (command === 'token') return token(args, withProject(env, null), ctx);
   if (command === 'secrets') {
     const secretsEnv = withProject(env, null);
@@ -724,7 +676,7 @@ export async function main(argv, env = process.env, host = {}) {
     list: START_LIKE.includes(command),
     env,
     named: command === 'list' || command === 'reconnect',
-    allProjects: START_LIKE.includes(command) || command === 'mcp',
+    allProjects: START_LIKE.includes(command) || command === 'mcp' || command === 'mcp-template',
   });
   if (taken.error) return usageError(ctx, taken.error);
   const projectEnv = withProject(env, taken.project);
@@ -749,6 +701,13 @@ export async function main(argv, env = process.env, host = {}) {
       const chosen = projectsOf(taken, env, ctx);
       if (chosen.code !== undefined) return chosen.code;
       return doctor({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
+    }
+    case 'portforward': {
+      const parsed = parsePortforwardArgs(taken.rest, projectCount(taken));
+      if (parsed.error) return usageError(ctx, parsed.error);
+      const chosen = projectsOf(taken, env, ctx);
+      if (chosen.code !== undefined) return chosen.code;
+      return portforwardCommand({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'status':
       return status(projectEnv, ctx);
@@ -777,6 +736,18 @@ export async function main(argv, env = process.env, host = {}) {
       // process alive. At the end of the input every answer is written by now.
       proc.exit(code);
       return code;
+    }
+    case 'mcp-template': {
+      const [agent, ...more] = taken.rest;
+      const wrong = agent !== 'claude' && agent !== 'json'
+        ? (agent === undefined ? 'no agent given' : `unknown agent: ${sanitizeForTerminal(agent)}`)
+        : (more.length > 0 ? `unexpected word: ${sanitizeForTerminal(more[0])}` : null);
+      if (wrong !== null) return usageError(ctx, `${wrong}: use claude or json`);
+      const every = taken.allProjects === true;
+      ctx.out(agent === 'claude'
+        ? claudeCommand(proc.execPath, BIN_PATH, { project: taken.project, everyProject: every })
+        : JSON.stringify(mcpConfig(proc.execPath, BIN_PATH, taken.project, every), null, 2));
+      return 0;
     }
     default:
       return usageError(ctx, `unknown command: ${command}`);

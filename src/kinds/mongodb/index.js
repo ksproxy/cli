@@ -211,6 +211,16 @@ function runRefusal(judged, target, rule) {
   return decision.allowed || decision.unmatched ? null : decision;
 }
 
+// The read commands that read data or collections, and so go by the read preference of the connection string. The
+// other commands of the read list ask about one server (serverStatus, ping, hello, buildInfo and the like) and stay on
+// the primary, as the doctor check does.
+const DATA_READS = ['find', 'aggregate', 'count', 'distinct', 'listCollections', 'listIndexes', 'collStats', 'dbStats'];
+
+// Whether a judged command goes by the read preference of the connection string: a command of DATA_READS (the one
+// inside explain) without $out or $merge, which write. ksproxy decides it, never the agent, and the document is not
+// changed for it; everything else goes to the primary.
+const isRead = (judged) => DATA_READS.includes(judged.name) && !judged.keys.some((key) => WRITING_KEYS.includes(key));
+
 // Runs one allowed call. The input is read and judged again (a decision after review keeps only the words), with the
 // rule that allowed it, and that judged copy is bounded and sent as data in the client's environment, with the fixed
 // arguments. Without a tunnel the result is the client's as it is; with one, tunnelHidden is hidden in both streams.
@@ -218,8 +228,10 @@ async function performMongo(target, decision, {
   env, secrets, timeoutMs, maxBytes, signal, input, opened,
 }) {
   const document = readCommand(input);
-  const refusal = runRefusal(judgeCommand(document), target, decision.rule);
+  const judged = judgeCommand(document);
+  const refusal = runRefusal(judged, target, decision.rule);
   if (refusal !== null) throw new AllowError(refusal.reason, refusal.short);
+  const read = isRead(judged);
   boundCommand(document, timeoutMs);
   const tunnel = opened?.tunnel;
   const uri = clientUri(tunnel, secrets[target.uriEnv]);
@@ -227,7 +239,9 @@ async function performMongo(target, decision, {
     program: target.program,
     fixedArgs: CLIENT_ARGS,
     env,
-    childEnv: { MGO_URI: uri, MGO_DB: target.database, MGO_DOC: JSON.stringify(document) },
+    childEnv: {
+      MGO_URI: uri, MGO_DB: target.database, MGO_DOC: JSON.stringify(document), ...(read ? { MGO_READ: '1' } : {}),
+    },
     homeInWorkFolder: true,
     timeoutMs,
     maxBytes,
@@ -244,6 +258,48 @@ async function performMongo(target, decision, {
 function hiddenForms(target, secrets) {
   const parts = passwordParts(secrets[target.uriEnv]);
   return [...parts, ...jsonForms([secrets[target.uriEnv], ...parts])];
+}
+
+// How long open waits for the answer to its one question, buildInfo, in milliseconds.
+const ASK_MS = 5000;
+const FERRET_NOTE = 'this server is FerretDB, which does not enforce the roles of its users: it does not hold read-only, and the rules of ksproxy are the only guard of this target';
+const FERRET_KEY = 'ferretdb';
+
+// Whether the text of a buildInfo reply names FerretDB: a JSON document with a top-level key that starts with ferretdb
+// in any letter case (ferretdb in FerretDB 2, ferretdbVersion in FerretDB 1). MongoDB has no such key.
+function isFerret(text) {
+  try {
+    const reply = JSON.parse(text);
+    return isObject(reply) && Object.keys(reply).some((key) => key.toLowerCase().startsWith(FERRET_KEY));
+  } catch {
+    return false;
+  }
+}
+
+// The notes of open for a read-only target: FERRET_NOTE when the server answers buildInfo as FerretDB, which takes a
+// read-only user and writes all the same. The question runs once, through the same client and fixed script as a
+// call, within ASK_MS; when it fails or throws, or the server is not FerretDB, there is no note and the target opens as
+// before.
+// The note goes to the owner (start and doctor), never to the agent.
+async function ferretNotes(target, program, {
+  env, secrets, tunnel, signal = new AbortController().signal,
+}) {
+  if (target.writes) return [];
+  try {
+    const result = await runClient({
+      program,
+      fixedArgs: CLIENT_ARGS,
+      env,
+      childEnv: { MGO_URI: clientUri(tunnel, secrets[target.uriEnv]), MGO_DB: target.database, MGO_DOC: JSON.stringify({ buildInfo: 1 }) },
+      homeInWorkFolder: true,
+      timeoutMs: ASK_MS,
+      maxBytes: DOCTOR_MAX_BYTES,
+      signal,
+    });
+    return result.exitCode === 0 && isFerret(result.stdout) ? [FERRET_NOTE] : [];
+  } catch {
+    return [];
+  }
 }
 
 // The program of the check: the one open resolved, or, in the trial of a tunnel, which runs before open, the one open
@@ -290,7 +346,7 @@ function agentLines(target) {
       : `- Writes are off: only the read and diagnostic commands (find, aggregate, count, distinct, the list and stats commands, ping, hello, explain) run on this target, when a rule allows them. The commands that change data (${WRITE_COMMANDS.join(', ')}) and every other command do not run on this target, also when a rule names them.`,
     `- Refused unless the rule that allows the command names them with an ending, such as \`find orders +key:$where\`: the keys ${and(code(FORBIDDEN_KEYS))} and the stages ${and(code(FORBIDDEN_STAGES))} anywhere in the document. ${target.writes ? '`$out` and `$merge` write to the collection that they name, also in another database.' : '`$out` and `$merge` write to a collection and do not run on this target.'}`,
     `- The client sets the database, the session and the transaction: a top-level key that starts with \`$\`, and ${and(code(PROTOCOL_KEYS))}, are refused.`,
-    `- Results are bounded: \`find\` returns at most ${RESULT_LIMIT} documents in one batch (a smaller \`limit\` is kept), \`aggregate\` returns its first batch of at most ${RESULT_LIMIT}, \`getMore\` returns a batch of at most ${RESULT_LIMIT}. An open cursor is closed and a line on stderr says more results exist; narrow the filter or use \`skip\` to see more. find, aggregate, count, distinct, listCollections, collStats and dbStats stop on the server just before the call's time limit, and so does the command inside explain.`,
+    `- Results are bounded: \`find\` returns at most ${RESULT_LIMIT} documents in one batch (a smaller \`limit\` is kept), \`aggregate\` returns its first batch of at most ${RESULT_LIMIT}, \`getMore\` returns a batch of at most ${RESULT_LIMIT}. An open cursor is closed, or, when the close fails or another server of the set answers it, left to end on the server by itself; a line on stderr says more results exist; narrow the filter or use \`skip\` to see more. find, aggregate, count, distinct, listCollections, collStats and dbStats stop on the server just before the call's time limit, and so does the command inside explain.`,
     target.joins
       ? '- `$lookup`, `$graphLookup` and `$unionWith` read other collections than the one the rules see; a command that uses them is never sent to the reviewer.'
       : '- `$lookup`, `$graphLookup` and `$unionWith` are refused on this target, because they read collections other than the one the rules see. So is `create` with `viewOn` or `pipeline`, which makes a view over another collection.',
@@ -315,9 +371,6 @@ export default {
     joins: false,
     allow: ['find orders', 'count *', 'aggregate orders', 'listCollections'],
   }],
-  hint(target) {
-    return target.description ? `database ${target.database} - ${target.description}` : `database ${target.database}`;
-  },
   validate(entry, where, { reviewers }) {
     checkKeys(entry, MONGODB_KEYS, where);
     const uriEnv = checkSecretVariable(entry.uriEnv, `${where}: uriEnv`, 'the connection string');
@@ -345,11 +398,16 @@ export default {
   openingMessage(target) {
     return `database ${target.database}, connection string from ${target.uriEnv}, ${target.writes ? 'writes allowed by rule' : 'read only'}`;
   },
-  open(target, { env, secrets }) {
+  async open(target, ctx) {
+    const { env, secrets } = ctx;
     const problem = uriProblem(target, secrets);
     if (problem !== null) return { ok: false, error: problem };
     const resolved = resolveProgram(mongoshBin(env), env);
-    return resolved.error === undefined ? { ok: true, extras: { program: resolved.program } } : { ok: false, error: resolved.error };
+    if (resolved.error !== undefined) return { ok: false, error: resolved.error };
+    const notes = await ferretNotes(target, resolved.program, ctx);
+    // A stop asked while the question ran: the target is not opened, as start stops.
+    if (ctx.signal?.aborted === true) return { ok: false, error: 'stopped' };
+    return notes.length === 0 ? { ok: true, extras: { program: resolved.program } } : { ok: true, extras: { program: resolved.program }, notes };
   },
   record(opened, { reviewed }) {
     const { target } = opened;

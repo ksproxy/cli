@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { doctor } from './doctor.js';
-import { startPlain } from './session.js';
+import { auditEntries, startPlain } from './session.js';
 
 const HOME = os.homedir();
 export const CA_FILE = path.join(HOME, 'certs', 'db-ca.pem');
@@ -19,7 +19,7 @@ const PROJECT = 'tls';
 const PG_LOG = '/pglog/postgresql.log';
 const MY_LOG = '/mylog/general.log';
 const CERT = "the server's TLS certificate did not verify";
-const SYSTEM_WAY = (host) => `the certificate was checked against the system's CAs and the host name ${host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+const SYSTEM_WAY = `the certificate was checked against the system's CAs and the "host" of this target; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
 const MARIADB_REQUIRE = 'the MariaDB client cannot require TLS without a check';
 const MARIADB_WAY = 'set "tls" to "verify" (with "caFile" when this system does not trust the CA), or to "prefer"';
 
@@ -50,15 +50,15 @@ const PROJECT_INVENTORY = {
     },
   ],
 };
-// Each target without tls and without caFile: its label, its name and the text of its OPENING line.
+// Each target without tls and without caFile: its label, its name and the text of its OPENING entry in the audit log.
 const PREFER = [
   ['pg', 'pg-prefer', 'agent_ro@db:5432/shop, read-only, TLS prefer'],
   ['my', 'my-prefer', 'agent_ro@crm-db:3306/crm, read-only, TLS prefer'],
 ];
 // Each failing target: its label, its name, the short reason and the way out.
 const FAILING = [
-  ['pg', 'pg-system', CERT, SYSTEM_WAY('db')],
-  ['my', 'my-system', CERT, SYSTEM_WAY('crm-db')],
+  ['pg', 'pg-system', CERT, SYSTEM_WAY],
+  ['my', 'my-system', CERT, SYSTEM_WAY],
   ['my', 'my-require', MARIADB_REQUIRE, MARIADB_WAY],
 ];
 
@@ -69,8 +69,10 @@ export function installCaFile() {
 }
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A line of the target with the status, or a said line (no status) with the text.
+// A line of doctor with the status, or a said line (no status) with the text.
 const lineOf = (label, name, status, text) => new RegExp(`${label} +${escaped(name)} +${status === null ? '' : `${status} +`}${escaped(text)}\n`);
+// A row of the table of start with the status: the label, the status, the name, then the rest, which ends with text.
+const rowOf = (label, name, status, text = '') => new RegExp(`(^|\n)${label} +${status} +${escaped(name)}( [^\n]*)?${text === '' ? '' : ` +${escaped(text)}`}\n`);
 
 // Gives the output of doctor and of start, for the leak check.
 export async function sqlTlsScenario({ checks, env }) {
@@ -93,13 +95,14 @@ export async function sqlTlsScenario({ checks, env }) {
   checks.begin('sql tls: start, targets without caFile');
   const started = await startPlain(env, ['--project', PROJECT]);
   const text = started.output();
-  checks.check('pg-require opens without caFile', /pg +pg-require +UP\n/.test(text), text);
+  checks.check('pg-require opens without caFile', rowOf('pg', 'pg-require', 'UP').test(text), text);
+  const openings = auditEntries(PROJECT).filter((entry) => entry.event === 'target_opening');
   for (const [label, name, opening] of PREFER) {
-    checks.check(`${name}: opens with TLS prefer`, lineOf(label, name, 'OPENING', opening).test(text)
-      && new RegExp(`${label} +${escaped(name)} +UP\n`).test(text), text);
+    checks.check(`${name}: opens with TLS prefer`, openings.some((entry) => entry.target === name && entry.message === opening)
+      && rowOf(label, name, 'UP').test(text), text);
   }
   for (const [label, name, reason, wayOut] of FAILING) {
-    checks.check(`${name}: SKIPPED, ${reason}`, lineOf(label, name, 'SKIPPED', reason).test(text), text);
+    checks.check(`${name}: SKIPPED, ${reason}`, rowOf(label, name, 'SKIPPED', reason).test(text), text);
     checks.check(`${name}: the way out is said before it`, lineOf(label, name, null, wayOut).test(text), text);
   }
   const how = await started.stop();

@@ -12,6 +12,7 @@ import { askReview, startReviewServer } from '../src/review.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { NO_LATE_OPENING, rowRe } from './start-rows.js';
 
 // The review of a target after a reconnect, and the audit entry of a reconnect. A target opened again keeps or gets
 // its review when the review service of start runs and start holds the key of its reviewer, which a reconnect never
@@ -135,7 +136,7 @@ const target = (name, more = {}) => ({ name, description: `the ${name} box`, all
 const reviewedBy = (reviewer, more = {}) => ({ review: { reviewer, policy: POLICY }, ...more });
 const needing = { tokenEnv: TWO, needs: true };
 const begin = (w, host = {}) => {
-  const run = launch(w, { all: true }, { limits: { followMs: 50 }, ...host });
+  const run = launch(w, { all: true }, { limits: { followMs: 50, ...NO_LATE_OPENING }, ...host });
   runs.add(run);
   return run;
 };
@@ -164,8 +165,9 @@ const auditOf = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').ma
 // The lines that start wrote to stderr from offset on, without the time.
 const linesFrom = (run, offset) => run.proc.stderr.text.slice(offset).split('\n').filter(Boolean)
   .map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
-// The lines of one reconnect of name in the terminal of start: REOPEN, OPENING, the result, then what follows it.
-const reopened = (name, ...rest) => [`agn ${name} REOPEN ${C12}`, `agn ${name} OPENING a live object`, `agn ${name} UP`, ...rest];
+// The lines of one reconnect of name in the terminal of start: REOPEN, the result UP with the description and the count
+// (no OPENING: agn is not slow, and the connection is only in the audit log), then what follows it.
+const reopened = (name, ...rest) => [`agn ${name} REOPEN ${C12}`, `agn ${name} UP the ${name} box, 1 rule`, ...rest];
 const nonceOf = (name) => againControl.opened.filter((o) => o.name === name).at(-1).nonce;
 const reached = (name) => ({ text: `exit code: 0\n--- stdout ---\n${name} reached ${nonceOf(name)}`, isError: false });
 // The key never leaves start: not in a line, an audit entry or a file of the session folder.
@@ -228,7 +230,7 @@ test('a review service that could not start does not run: a reconnect of a revie
   const w = await world([target('a1', reviewedBy('r1'))]);
   const run = begin(w, { startReviewServer: async () => { throw new Error('no review socket'); } });
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, /agn +a1 +WARN +review is off: could not start the review service\n/);
+  assert.match(run.proc.stderr.text, rowRe('agn', 'WARN', 'a1', 'review is off: could not start the review service'));
   const offset = run.proc.stderr.text.length;
   assert.deepEqual(await reconnect(w, 'a1'), warned('a1', C15));
   assert.deepEqual(linesFrom(run, offset), reopened('a1', `agn a1 WARN ${C15}`));
@@ -248,7 +250,7 @@ test('the key of the reviewer at a reconnect: none needed, held, never looked up
   ], { [TWO]: 'bad-value' });
   const run = begin(w);
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, /agn +k4 +WARN +review is off: AGN_MISSING_KEY is not set\n/);
+  assert.match(run.proc.stderr.text, rowRe('agn', 'WARN', 'k4', 'review is off: AGN_MISSING_KEY is not set'));
   assert.deepEqual(sessionOf(w).targets.map((t) => [t.name, t.review]), [['a0', true], ['k4', undefined]]);
   againControl.good = 'bad-value';
   // The result of each: UP while the review is on, else the WARN C16.
@@ -314,7 +316,7 @@ test('a reconnect of a brokered target while calls are off says calls are off ag
   const w = await world([target('a1', reviewedBy('r1')), target('a2')]);
   const run = begin(w, { startCallServer: async () => { throw new Error('no call socket'); } });
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, new RegExp(`agn +a1 +WARN +${CALLS_OFF}\n`));
+  assert.match(run.proc.stderr.text, rowRe('agn', 'WARN', 'a1', CALLS_OFF));
   let offset = run.proc.stderr.text.length;
   // The REVIEW line is never the result, and it is no WARN: the one WARN line is the result.
   assert.deepEqual(await reconnect(w, 'a1'), warned('a1', CALLS_OFF));
@@ -354,7 +356,7 @@ test('the warning of the open and review off at one reconnect: the warning of th
   const offset = run.proc.stderr.text.length;
   assert.deepEqual(await reconnect(w, 'a1'), warned('a1', 'the server is old', C15));
   assert.deepEqual(linesFrom(run, offset), [
-    `agn a1 REOPEN ${C12}`, 'agn a1 OPENING a live object', 'agn a1 WARN the server is old', `agn a1 WARN ${C15}`,
+    `agn a1 REOPEN ${C12}`, 'agn a1 WARN the server is old', `agn a1 WARN ${C15}`,
   ]);
   // A second reconnect with no warning of the open: review off alone is the result; the WARNs of the first one are gone.
   faults.warn = null;

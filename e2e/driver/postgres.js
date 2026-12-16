@@ -68,6 +68,14 @@ export async function postgresScenario({ checks, agent }) {
     `the refused update changed nothing: ${count(rows, 'shipped')} orders are shipped`,
   );
 
+  checks.begin('postgres: shop-db-uri and shop-db-user, the login from variables (agent_ro)');
+  // The whole connection string is in SHOP_DB_URI; the user name of the second target is in SHOP_DB_USER.
+  await allowed('shop-db-uri', 'select * from orders where id = 41', (text) => text.includes(rowLine(rows.get(41))), 'shop-db-uri: select * from orders where id = 41');
+  await allowed('shop-db-user', 'select * from orders where id = 41', (text) => text.includes(rowLine(rows.get(41))), 'shop-db-user: select * from orders where id = 41');
+  // The user name from userEnv is not hidden (a name such as shop would also hide shop_orders); the password is.
+  await allowed('shop-db-user', 'select current_user', (text) => text.includes('current_user\nagent_ro'), 'shop-db-user: the user name is shown, not [hidden]');
+  await refused('shop-db-uri', "update orders set status = 'paid' where id = 42", 'the target is read-only', 'this target is read-only');
+
   checks.begin('postgres: shop-db-wide, "select ..." on a read-only target');
   // The rule lets the call through; the function writes, and the read-only transaction of the target stops it.
   const write = "select set_order_status(42, 'cancelled')";

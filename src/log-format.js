@@ -96,7 +96,7 @@ function widthsOf(list, several, maxName) {
 // target of logFields is plain ASCII, so a cut never leaves half of a sign. A name that fits stays whole. A name
 // PROJECT/TARGET whose target passes the rule for target names is cut in its project part, down to the ellipsis alone,
 // so that the target stays whole. Any other name is cut at its end.
-function fitName({ name, project, target }, width) {
+export function fitName({ name, project, target }, width) {
   const room = width - target.length - 1;
   if (name.length <= width) return name;
   if (name !== `${project}/${target}` || !NAME_RE.test(target) || room < 1) return clip(name, width);
@@ -126,20 +126,27 @@ function piecesOf(parts, fields, widths, name) {
 }
 
 // The signs that take two places on a terminal: Hangul Jamo, symbols and arrows, CJK, Hangul, compatibility and
-// full-width forms, and everything from U+10000 (emoji among them). A range is narrow in part, so a line is sometimes
-// cut a little early, which is safe. Not "from U+1100 up": that would count Vietnamese letters, the ellipsis and dashes
-// as wide.
-const WIDE = /[\u1100-\u115f\u2300-\u2bff\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{10000}-\u{10ffff}]/u;
+// full-width forms, and from U+10000 the blocks of wide signs: the ideographic symbols, Tangut and Khitan, the kana and
+// Nushu, the Tai Xuan Jing and counting rod signs, the emoji and other pictographs, and the ideographs of planes 2 and
+// 3. A range is narrow in part, so a line is sometimes cut a little early, which is safe. Not "from U+1100 up": that
+// would count Vietnamese letters, the ellipsis and dashes as wide; not "from U+10000 up": that would count the letters
+// of old scripts, the signs of music and the private signs as wide.
+const WIDE = /[\u1100-\u115f\u2300-\u2bff\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{16fe0}-\u{18d7f}\u{1aff0}-\u{1b2ff}\u{1d300}-\u{1d37f}\u{1f000}-\u{1faff}\u{20000}-\u{3fffd}]/u;
+// The signs that take no place: they are drawn on the sign before them. Combining marks (not the spacing ones), the
+// variation selectors and the tag signs, with which a flag of a region is written.
+const NO_PLACE = /[\p{Mn}\p{Me}\ufe00-\ufe0f\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u;
 
-function placesOf(sign) {
+// The places of one sign on a terminal: 0, 1 or 2. Every other sign takes one.
+export function placesOf(sign) {
+  if (NO_PLACE.test(sign)) return 0;
   return WIDE.test(sign) ? 2 : 1;
 }
 
 // The line of the pieces: the spaces at the end removed, cut to max places with an ellipsis, so that the line, the
-// ellipsis too, is never wider than the terminal. A wide sign counts 2 places, any other sign 1, and a cut never leaves
-// half of a sign. With color each status that stands whole before the cut is written in the ANSI colour that
+// ellipsis too, is never wider than the terminal. A sign counts the places of placesOf, and a cut never leaves half of a
+// sign: the signs of no place after the last sign that is kept stay with it. With color each status that stands whole before the cut is written in the ANSI colour that
 // statusColor gives it. keptUnits, the place of the cut, counts UTF-16 units, as the places of the pieces do.
-function render(pieces, max, color) {
+export function render(pieces, max, color) {
   const plain = pieces.map((piece) => piece.text).join('').trimEnd();
   let places = 0;
   let units = 0;
@@ -180,8 +187,8 @@ function jsonLine(owner, entry) {
 // the widths of project, target and name; before it is called they are the smallest ones. maxName is the widest that
 // the name column gets, which a caller can lift. line builds the line of an entry, or null for an event that has no
 // line, cut at width and with the status coloured when color is true; name, when given, is the text of the name column
-// instead of the one built from the entry. said builds the line that a target says, never cut and never coloured, in
-// the default format when the pattern has no command. With json each line is one JSON object, never cut and never
+// instead of the one built from the entry. said builds the line that a target says, never coloured and never cut but at
+// the width that it gets, in the default format when the pattern has no command. With json each line is one JSON object, never cut and never
 // coloured: the entry as the file holds it, cut by clipEntry, or { ts, event said, kind, target, message } for a said
 // line.
 export function makeLogPrinter({
@@ -204,7 +211,7 @@ export function makeLogPrinter({
     },
     said({
       ts, kind, target, text,
-    }) {
+    }, { width } = {}) {
       if (format.json) {
         return jsonLine(owner, {
           ts, event: 'said', kind, target, message: String(text),
@@ -214,7 +221,7 @@ export function makeLogPrinter({
         ts, kind, target, text,
       }, { ...options, said: true });
       const parts = format.parts.some((part) => part.field === 'command') ? format.parts : DEFAULT_FORMAT.parts;
-      return render(piecesOf(parts, fields, widths, undefined), Infinity, false);
+      return render(piecesOf(parts, fields, widths, undefined), width ?? Infinity, false);
     },
   };
 }

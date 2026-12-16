@@ -25,6 +25,7 @@ import {
   FIXED, SQLITE3_KEY, STATE_KEY, CONFIG_KEY, VERSION_ARGS, sqliteWorld,
 } from './sqlite-helpers.js';
 import { checkKind } from './kind-contract.js';
+import { steady } from './steady.js';
 
 // The sqlite kind on its own: the inventory, the decision, the arguments and the input of a run on this machine and on
 // a server, the version check, the guard of a file on this machine, the doctor check and the probe. The stand-in
@@ -63,8 +64,8 @@ test('sqlite is a brokered kind without a flag, right after mysql, that meets th
 
 test('sqlite has no sample: ksproxy init writes nothing for it, and the contract asks a test for an entry', () => {
   assert.deepEqual(sqlite.sample, []);
-  assert.equal(Object.hasOwn(sampleInventory(), 'sqlite'), false);
-  assert.ok(Object.hasOwn(sampleInventory(), 'mysql'));
+  assert.equal(Object.hasOwn(sampleInventory().targets, 'sqlite'), false);
+  assert.ok(Object.hasOwn(sampleInventory().targets, 'mysql'));
   assert.throws(() => checkKind(sqlite, KINDS), /sqlite: entries to validate/);
 });
 
@@ -118,7 +119,8 @@ test('inventory: a file on a server is read-only; the route is kept beside the t
 // guards the file of every target not recorded on a server, against the folders of a world of the test.
 const open = (readOnly = true) => one({ allow: ['regex(.*)'], readOnly });
 const decideWorld = sqliteWorld('ks-sqlite-decide-');
-const decided = (target, text) => sqlite.decide(target, text, decideWorld.env);
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
+const decided = (target, text) => steadyDecide(sqlite, target, text, decideWorld.env);
 function refused(text, short, target = open(false)) {
   const decision = decided(target, text);
   assert.equal(decision.allowed, false, text);
@@ -309,7 +311,7 @@ test('decide: a file here is checked again on every call, so a file swapped for 
   const kube = path.join(w.base, 'kube.yaml');
   fs.writeFileSync(kube, 'apiVersion: v1\n');
   const target = sqlite.record(local(w, { allow: ['regex(.*)'] }), { env: w.env, secretFiles: [kube], reviewed: false });
-  const call = (text = 'select 1') => sqlite.decide(target, text, w.env);
+  const call = (text = 'select 1') => steadyDecide(sqlite, target, text, w.env);
   const own = { allowed: false, reason: OWN_FILES, short: 'ksproxy files' };
   assert.equal(call().allowed, true);
   const swap = (to) => {
@@ -334,11 +336,11 @@ test('decide: a file here is checked again on every call, so a file swapped for 
     env: w.env, secretFiles: [], reviewed: false,
   });
   assert.deepEqual([remote.onServer, remote.protected], [true, undefined]);
-  assert.equal(sqlite.decide(remote, 'select 1', w.env).allowed, true);
+  assert.equal(steadyDecide(sqlite, remote, 'select 1', w.env).allowed, true);
   // A target without a list is guarded with an empty list, as the local kind does: ksproxy's own folders are refused,
   // a secret file that no list names is not. ksproxy check gives its target a list through forCheck.
-  assert.deepEqual(sqlite.decide(one({ file: inState, allow: ['regex(.*)'] }), 'select 1', w.env), own);
-  assert.equal(sqlite.decide(one({ file: kube, allow: ['regex(.*)'] }), 'select 1', w.env).allowed, true);
+  assert.deepEqual(steadyDecide(sqlite, one({ file: inState, allow: ['regex(.*)'] }), 'select 1', w.env), own);
+  assert.equal(steadyDecide(sqlite, one({ file: kube, allow: ['regex(.*)'] }), 'select 1', w.env).allowed, true);
 });
 
 test('forCheck: ksproxy check marks a file on a server onServer, and gives a file here the protected list that start gives', () => {
@@ -354,12 +356,12 @@ test('forCheck: ksproxy check marks a file on a server onServer, and gives a fil
   for (const secretFilesProblem of [null, problem]) {
     const prepared = sqlite.forCheck(target, ctx({ route, secretFilesProblem }));
     assert.deepEqual(prepared, { target: { ...target, onServer: true } });
-    assert.equal(sqlite.decide(prepared.target, 'select 1', w.env).allowed, true);
+    assert.equal(steadyDecide(sqlite, prepared.target, 'select 1', w.env).allowed, true);
   }
   // A file here: the list of start, so a secret file of another kind is refused as at start.
   const here = sqlite.forCheck(target, ctx());
   assert.deepEqual(here, { target: { ...target, protected: sessionProtected([kube], w.env) } });
-  assert.deepEqual(sqlite.decide(here.target, 'select 1', w.env), { allowed: false, reason: OWN_FILES, short: 'ksproxy files' });
+  assert.deepEqual(steadyDecide(sqlite, here.target, 'select 1', w.env), { allowed: false, reason: OWN_FILES, short: 'ksproxy files' });
   assert.deepEqual(sqlite.forCheck(target, ctx({ secretFilesProblem: problem })), { refusal: problem });
 });
 
@@ -769,7 +771,7 @@ test('probe: select 1 on this machine or on the server; anything but exit code 0
   assert.equal(sqlite.backMessage, 'select 1 answers again');
 });
 
-test('the session: record, hint, opening line, rule warnings, the tool and the agent notes', () => {
+test('the session: record, opening line, rule warnings, the tool and the agent notes', () => {
   const target = one();
   const w = sqliteWorld();
   const secretFiles = [path.join(w.base, 'kube.yaml')];
@@ -789,8 +791,6 @@ test('the session: record, hint, opening line, rule warnings, the tool and the a
   assert.deepEqual(sqlite.record(remote, { env: w.env, secretFiles, reviewed: true }), {
     ...bare, onServer: true, state: 'up', review: true,
   });
-  assert.equal(sqlite.hint(target), '/srv/shop/shop.db - shop data');
-  assert.equal(sqlite.hint({ ...target, description: '' }), '/srv/shop/shop.db');
   assert.equal(sqlite.openingMessage(target), '/srv/shop/shop.db, read-only');
   assert.equal(sqlite.openingMessage(one({ readOnly: false })), '/srv/shop/shop.db, read-write');
   assert.deepEqual(sqlite.ruleWarnings(one({ allow: ['select * from t', 'select 1'] })), [

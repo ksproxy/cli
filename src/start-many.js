@@ -2,19 +2,22 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
-import { claudeCodeLine } from './agent-md.js';
+import { connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
 import { liveListener, parseListen, startListener } from './listen.js';
+import { ownerForwards } from './owner-ports.js';
 import {
   PROJECT_DEFAULT, initCommand, inventoryPath, sessionDir, withProject,
 } from './paths.js';
+import { FORWARD_KEY } from './portforward.js';
 import { checkbox } from './select.js';
 import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
+import { makeStartTable } from './start-table.js';
 import {
-  BIN_PATH, chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
+  chooseTargets, chosenNames, namesByKind, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
 import {
@@ -36,7 +39,7 @@ const RELAYED = ['SIGINT', 'SIGTERM', 'SIGHUP', 'uncaughtException', 'unhandledR
 const ANOTHER_STOPPED = 'another project stopped';
 const NO_LISTENER = 'the listener could not start';
 const OUTPUT_CLOSED = 'output closed';
-// With --all-projects: every project runs already, and no project is left that opened a target.
+// With --all-projects: every project runs already, and no project is left that opened anything.
 export const EVERY_RUNNING = 'every project is already running';
 const NOTHING_ANYWHERE = 'no project has anything to open';
 const LISTEN = '[listen] ';
@@ -179,10 +182,11 @@ export function notRunning(projects, env, onRunning) {
 }
 
 // Pre-checks 2 and 1 with --all-projects: first the projects that run are skipped, so that their inventories are not
-// loaded, then every inventory of the others loads, then a project whose inventory has no target is left out. A skipped
-// inventory that is JSON but not valid does not stop the start. One that is not JSON or cannot be read does not either,
-// but start then skips every local target, every sqlite target with a file on this machine and every target with a port
-// of the others, as for any other project: it cannot tell which files to protect from them and which ports are taken.
+// loaded, then every inventory of the others loads, then a project whose inventory has no target and no port of the
+// owner is left out. A skipped inventory that is JSON but not valid does not stop the start. One that is not JSON or
+// cannot be read does not either, but start then skips every local target, every sqlite target with a file on this
+// machine and every target with a port of the others, as for any other project: it cannot tell which files to protect
+// from them and which ports are taken.
 // Gives { entries, loaded }, loaded also with those left out, or { error }: the first inventory that does not load, with
 // the name of its project, or no project is left.
 function checkEveryProject(projects, env, { label, skip, leaveOut }) {
@@ -191,7 +195,7 @@ function checkEveryProject(projects, env, { label, skip, leaveOut }) {
   const { entries: loaded, error } = loadProjects(idle, env, label);
   if (error !== undefined) return { error };
   const entries = loaded.filter(({ project, inventory }) => {
-    const some = KINDS.some((kind) => inventory[kind.key].length > 0);
+    const some = KINDS.some((kind) => inventory[kind.key].length > 0) || ownerForwards(inventory).length > 0;
     if (!some) leaveOut(project);
     return some;
   });
@@ -259,16 +263,16 @@ function checkListen(plan, env, now, terminal) {
 }
 
 // Pre-check 7: the options each start gets, added to its entry of loadProjects with names, the chosen targets of the
-// project as chosenNames of src/start.js gives them: { chosen }, or { error }. --all or kind flags go to every start as
-// given, and chooseTargets finds the names they choose without a picker; a name that the inventory does not have gives
-// none, and the start of that project says so, as before. Else the picker runs here, once per project, one after the
+// project as chosenNames of src/start.js gives them: { chosen }, or { error }. --all, kind flags or --portforward go
+// to every start as given, and chooseTargets finds the names they choose without a picker; a name that the inventory
+// does not have gives none, and the start of that project says so, as before. Else the picker runs here, once per project, one after the
 // other, its titles with the prefix of the project, and the names picked go to the start of that project by kind key,
 // as named, which reaches a kind without a flag too, so start never runs a picker of its own. A project with nothing
 // picked is an error of a list; with --all-projects, leaveOut given, it gets the project, which is then not in chosen.
 // A picker that was cancelled (q, Ctrl-C, a signal, the end of the input) is an error of both: the owner stops the start.
 async function chooseAll(entries, options, proc, pick, label, leaveOut) {
   const given = namesByKind(options);
-  if (options.all || KINDS.some((kind) => given[kind.key])) {
+  if (options.all || KINDS.some((kind) => given[kind.key]) || Array.isArray(options[FORWARD_KEY])) {
     const chosen = [];
     for (const entry of entries) {
       const picked = await chooseTargets(entry.inventory, options, proc, pick);
@@ -289,7 +293,7 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
     };
     const picked = await chooseTargets(inventory, options, proc, ask);
     if (picked.error !== undefined) return { error: picked.error };
-    const named = Object.fromEntries(KINDS.map((kind) => [kind.key, picked.selection[kind.key].map((t) => t.name)]));
+    const named = Object.fromEntries([...KINDS.map((kind) => kind.key), FORWARD_KEY].map((key) => [key, picked.selection[key].map((t) => t.name)]));
     if (Object.values(named).some((list) => list.length > 0)) {
       chosen.push({ ...entry, options: { ...options, named }, names: chosenNames(project, picked.selection) });
     } else if (leaveOut === null || cancelled) {
@@ -306,7 +310,7 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
 // names), extraCaFiles (those of --extra-ca-file). env is the root env, without a project. host.process is the real
 // process, host.tlsModule the tls module of a test, and the other hooks of host go on to each start. Gives 0 only when
 // every session gave 0, none ended on its own, and the listener, when asked for, started. With everyProject a project
-// that was skipped or left out does not count, but one at least must have opened a target.
+// that was skipped or left out does not count, but one at least must have opened a target or a port of the owner.
 export async function startMany(plan, env, host) {
   const { options, listen, everyProject = false } = plan;
   const { process: proc } = host;
@@ -352,6 +356,11 @@ export async function startMany(plan, env, host) {
   // The chosen targets of every project that starts, for the widths of the log lines of each one: a project that runs
   // already, or that was left out before it starts, is not among them.
   const logNames = picked.chosen.flatMap(({ names }) => names);
+  // One table of the opening part for the whole run, in the default format: every project writes its rows into it, and
+  // the project that finishes last writes the summary. None with --log-format.
+  const table = options.logFormat === undefined
+    ? makeStartTable({ targets: logNames, projects: picked.chosen.map(({ project }) => project), several })
+    : null;
   const inventories = checked.loaded.map(({ inventory }) => inventory);
   const served = servedEnvs(projects, inventories, env);
   const secretFiles = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
@@ -375,7 +384,7 @@ export async function startMany(plan, env, host) {
   let typed = null;
   let warnTimer = null;
   let readyCount = 0;
-  // With everyProject: the projects that were left out, as their start ended with no target open. opened: every other
+  // With everyProject: the projects that were left out, as their start ended with nothing open. opened: every other
   // project of this start, set once they are all ready, for the listener and its lines.
   const leftOut = new Set();
   let opened = [];
@@ -392,19 +401,35 @@ export async function startMany(plan, env, host) {
     wake();
   };
 
+  // The table that one session gets: the shared one, but for its finish once the session is left out (leaving()):
+  // that finish waits for release, after the left out line, and its summary, which ends with a line end, is announced
+  // on stderr, as the session's own output is done. A session that is not left out finishes as it is.
+  const holdPart = (leaving) => {
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    const held = Object.create(table);
+    held.finish = (project, write) => {
+      if (!leaving()) return table.finish(project, write);
+      return released.then(() => table.finish(project, (text) => announce(proc.stderr, text.slice(0, -1))));
+    };
+    return { table: held, release };
+  };
+
   const closeListener = async () => {
     const listener = await listenerStart;
     if (listener !== null) await listener.close();
   };
-  // Stops every session with one close reason; only the first call does anything. When a listener was opened, it is
-  // closed first; else every session is told in the same step, as relay tells them, with nothing awaited before. The
-  // shared terminal is not stopped here: each session stops it when it hears its stop, so a question it ends is never
-  // answered before every session was told. The listener opens only once every session is ready, and a ready session
-  // asks nothing more. A session calls this only after a step of its own run, never while startMany starts it, so
-  // every stopper is there.
+  // Stops every session with one close reason; only the first call does anything. The table ends at once, without a
+  // summary. When a listener was opened, it is closed first; else every session is told in the same step, as relay
+  // tells them, with nothing awaited before. The shared terminal is not stopped here: each session stops it when it
+  // hears its stop, so a question it ends is never answered before every session was told. The listener opens only
+  // once every session is ready, and a ready session asks nothing more. A session calls this only after a step of its
+  // own run, never while startMany starts it, so every stopper is there.
   const stopAll = async (reason) => {
     if (stopping) return;
     stopping = true;
+    // A stop ends the table without a summary, before a project that ended on its own finishes its part.
+    table?.close();
     if (listenerOpened) await closeListener();
     for (const stop of stoppers) stop(reason);
   };
@@ -547,8 +572,10 @@ export async function startMany(plan, env, host) {
         readyCount += 1;
         checkReady();
       };
-      // With everyProject: this session began to end on its own, and no target of it was open.
+      // With everyProject: this session began to end on its own, and no target and no port of it was open.
       let nothingOpened = false;
+      // Its part of the shared table, held back while it is left out: the count line comes after its left out line.
+      const held = holdPart(() => nothingOpened);
       return start(own, withProject(env, project), {
         ...host,
         process: wrapper,
@@ -564,9 +591,10 @@ export async function startMany(plan, env, host) {
         terminalLabel: label(project),
         several,
         logNames,
+        ...(table === null ? {} : { table: held.table }),
         allCredentials,
         // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
-        // one with no target open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
+        // one with nothing open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
         ended: (anyOpen) => {
           if (everyProject && !anyOpen) nothingOpened = true;
           else endedAlone();
@@ -579,6 +607,7 @@ export async function startMany(plan, env, host) {
         wrapper.stderr.flush();
         if (nothingOpened) {
           announce(proc.stderr, leftOutLine(project));
+          held.release();
           leftOut.add(project);
           checkReady();
           return 0;
@@ -594,8 +623,10 @@ export async function startMany(plan, env, host) {
       failed = true;
       announce(proc.stderr, NOTHING_ANYWHERE);
     }
-    if (!stopping && opened.length > 1) {
-      announce(proc.stdout, claudeCodeLine(proc.execPath, BIN_PATH, { everyProject: true }));
+    // With several projects no project gives a hint of its own (host.several): the one hint for every project comes
+    // here, once at least one project opened.
+    if (!stopping && several && opened.length > 0) {
+      announce(proc.stdout, connectHint({ everyProject: true }));
     }
     if (!stopping && opened.length > 0 && listen.length > 0) {
       listenerOpened = true;

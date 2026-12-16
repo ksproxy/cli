@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readHidden, makeTerminal } from '../src/terminal.js';
+import { readHidden, makeTerminal, QUESTIONS_STOPPED } from '../src/terminal.js';
 
 const PROMPT = 'NAME for shop (hidden, Enter to skip): ';
 
@@ -805,7 +805,8 @@ test('a block: a stop that fired before takes no input, and a block that asks no
   assert.equal(await terminal.exclusive(async () => 'nothing asked', { hidden: true }), 'nothing asked');
   assert.equal(await terminal.exclusive(() => 'at once', { hidden: true }), 'at once');
   terminal.stop();
-  await assert.rejects(tries(terminal, [gate()]), /the questions were stopped/);
+  assert.equal(QUESTIONS_STOPPED, 'the questions were stopped');
+  await assert.rejects(tries(terminal, [gate()]), { message: QUESTIONS_STOPPED });
   assert.deepEqual(f.events, []);
   assert.deepEqual(calls, []);
 });

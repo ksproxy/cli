@@ -13,6 +13,7 @@ import { resetSteer, runsKind, steer } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
+import { openingsOf, rowRe } from './start-rows.js';
 import {
   JUMP, auditEntries, doctorOf, entry, filesUnder, noChildLeft as sharedNoChildLeft, pidsOf, said, tnlSockets, writeProject,
 } from './tunnel-helpers.js';
@@ -105,8 +106,11 @@ test('start opens runs targets through their routes, a call runs the client on t
   await ready(run);
   try {
     const lines = run.proc.stderr.text;
-    assert.match(lines, /tvr +a +OPENING +token from TVS_TOKEN, through bastion1$/m);
-    assert.match(lines, /tvr +b +OPENING +token from TVS_TOKEN, through bastion1, then 1 jump$/m);
+    // The OPENING rows have no connection (these targets have no description); the audit log keeps it.
+    for (const name of ['a', 'b', 'c']) assert.match(lines, rowRe('tvr', 'OPENING', name));
+    assert.deepEqual(openingsOf(w.auditLog, 'a'), ['token from TVS_TOKEN, through bastion1']);
+    assert.deepEqual(openingsOf(w.auditLog, 'b'), ['token from TVS_TOKEN, through bastion1, then 1 jump']);
+    assert.doesNotMatch(lines, /bastion1|TVS_TOKEN/);
     assert.equal(lines.includes(NO_CERTIFICATE_WHY), false);
     assert.equal(tnlSockets(w.socketDir).length, 2);
     // Each trial was one run with PING on its standard input.
@@ -196,7 +200,7 @@ test('a dead shared connection makes a runs target DOWN, and a call on it is ref
     const [socket] = tnlSockets(w.socketDir);
     fs.rmSync(path.join(w.socketDir, socket));
     await waitFor(() => said(w, 'target_down').length === 1, 10000, 'the DOWN line');
-    assert.ok([`a ${tunnelGoneText('bastion1', 'a')}`, 'a tvr is not answering'].includes(said(w, 'target_down')[0]));
+    assert.ok([`a ${tunnelGoneText('a')}`, 'a tvr is not answering'].includes(said(w, 'target_down')[0]));
     const refusal = 'the connection to this target is down';
     let answer;
     await waitFor(async () => {
@@ -231,7 +235,7 @@ test('doctor opens a runs target as start does, checks it through a run, and nam
   const failed = await doctorOf(w, ['--project', 'shop']);
   assert.equal(failed.code, 1);
   assert.match(failed.out, /tvr +a +FAIL +the route failed: ssh: connect to host 192\.0\.2\.10 port 22: Connection refused$/m);
-  assert.match(failed.out, /tvr +c +FAIL +the first server bastion2 failed: ssh exited with code 255$/m);
+  assert.match(failed.out, /tvr +c +FAIL +its first server failed: ssh exited with code 255$/m);
   delete w.env[RUN_FAIL_KEY];
   delete w.env[PROGRAM_KEY];
   const missing = await doctorOf(w, ['--project', 'shop', 'a']);
