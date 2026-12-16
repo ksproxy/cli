@@ -207,7 +207,7 @@ export function cachingSha2Password(password, scramble) {
 const METHODS = { [NATIVE]: nativePassword, [SHA2]: cachingSha2Password };
 
 // The error of a login method that the built-in client does not answer; its name only when it looks like one.
-// sha256_password is also what a MySQL server names for some users that do not exist, so its text says to check the user.
+// A MySQL server also names sha256_password for some users that do not exist, so its text says to check the user.
 function methodError(name) {
   if (name === CLEAR) return new WireError(CLEAR_TEXT);
   if (name === SHA256) return new WireError(SHA256_TEXT);

@@ -353,6 +353,7 @@ test('TLS: prefer uses TLS when it is offered, and goes on in plain text when it
   assert.equal(plain.connections[0].sslRequest, null);
   const required = await through(plain, { tls: 'require' });
   assert.deepEqual([required.code, required.stderr], [1, 'the server does not offer TLS\n']);
+  await waitFor(() => plain.connections[1].closed);
   assert.equal(plain.connections[1].handshake, null, 'nothing was sent');
 });
 
@@ -362,6 +363,7 @@ test('TLS: prefer with TLS offered and a handshake that fails ends the call, and
   assert.deepEqual([result.code, result.stderr], [1, 'the TLS handshake with the server failed\n']);
   assert.equal(s.connections.length, 1);
   assert.notEqual(s.connections[0].sslRequest, null);
+  await waitFor(() => s.connections[0].closed);
   assert.equal(s.connections[0].handshake, null, 'no login was sent');
 });
 
@@ -740,6 +742,7 @@ test('a request for a file of this machine ends the call, and nothing is sent', 
   const s = await server({ onQuery: (sql) => (sql.startsWith('load') ? [Buffer.from('\xfb/etc/passwd', 'latin1')] : [okPacket()]) });
   const result = await through(s, { statement: "load data local infile '/etc/passwd' into table t", readOnly: false });
   assert.deepEqual([result.code, result.stderr], [1, 'the server asked for a file of this machine; the built-in client sends none\n']);
+  await waitFor(() => s.connections[0].closed);
   const packetsAfter = s.connections[0].packets.at(-1);
   assert.equal(packetsAfter.payload[0], 0x03, 'the last thing the client sent is the statement');
 });
