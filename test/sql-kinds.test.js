@@ -295,6 +295,17 @@ test('the client is called with fixed options, the statement as one argument and
     assert.deepEqual(invocation.words, ['s']);
   }
   assert.equal(psqlInvocation({ ...target, readOnly: true }, 's', { password: 'pw', timeoutMs: 5000 }).childEnv.PGOPTIONS.startsWith('-c default_transaction_read_only=on'), true);
+  // QuestDB takes the time limit only as a startup option: when open found it, PGOPTIONS holds it too, with the same
+  // value as SET LOCAL. Without the startup options there is none.
+  const quest = psqlInvocation({ ...target, server: 'questdb' }, 's', { password: 'pw', timeoutMs: 30000 });
+  assert.equal(quest.childEnv.PGOPTIONS, '-c default_transaction_read_only=on -c statement_timeout=29000 -c standard_conforming_strings=on');
+  assert.ok(quest.fixedArgs.includes('SET LOCAL statement_timeout = 29000'));
+  assert.equal(psqlInvocation({ ...target, server: 'questdb', readOnly: false }, 's', { password: 'pw', timeoutMs: 1000 }).childEnv.PGOPTIONS,
+    '-c statement_timeout=500 -c standard_conforming_strings=on');
+  for (const server of ['postgres', 'cratedb', undefined]) {
+    assert.ok(!psqlInvocation({ ...target, server }, 's', { password: 'pw', timeoutMs: 30000 }).childEnv.PGOPTIONS.includes('statement_timeout'), String(server));
+  }
+  assert.equal(Object.hasOwn(psqlInvocation({ ...target, server: 'questdb' }, 's', { password: 'pw', timeoutMs: 30000, startupOptions: false }).childEnv, 'PGOPTIONS'), false);
   assert.deepEqual(mysqlInvocation({ ...target, port: 3306, readOnly: true }, statement, { password: 'pw', timeoutMs: 1000 }), {
     fixedArgs: [
       '--no-defaults', '--batch', '--quick', '--default-character-set=utf8mb4', '--local-infile=0', '--connect-timeout=10', '--host=db.internal',

@@ -115,7 +115,8 @@ export function postgresServer(value) {
 // them instead unless it tracks each setting: startupOptions false, which open learns from its refusal (PGBOUNCER),
 // leaves PGOPTIONS out, and the settings inside the transaction still hold every call. The time limit is set
 // only inside it (SET LOCAL statement_timeout), on every path, since PgBouncer refuses statement_timeout as a startup
-// option and then refuses every call. It is 1 s below ours, or half of ours when that is more, so that the server
+// option and then refuses every call; only on QuestDB, which open found and which takes the time limit only as a
+// startup option, is it in PGOPTIONS too. It is 1 s below ours, or half of ours when that is more, so that the server
 // usually stops the statement first and says why, and a short limit still leaves the statement time to run; it is
 // never 0, which means no limit. TLS is set in the
 // environment too: PGSSLMODE, and for verify PGSSLROOTCERT, the CA file, else the bundle of the extra CAs (caBundle),
@@ -130,6 +131,7 @@ export function psqlInvocation(target, statement, {
   const serverLimit = Math.max(1, Math.floor(timeoutMs / 2), timeoutMs - 1000);
   const options = [
     ...(readOnly ? ['-c default_transaction_read_only=on'] : []),
+    ...(target.server === 'questdb' ? [`-c statement_timeout=${serverLimit}`] : []),
     '-c standard_conforming_strings=on',
   ];
   const settings = [
