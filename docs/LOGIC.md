@@ -14978,7 +14978,7 @@ flowchart TD
 
 The block list comes right after the reader, so a blocked statement gets the block text, not the text of a fixed list or of read-only, and nothing after it is read: no finding is passed, so no `run` (`localInfile` of mysql) is given. The words are the very words that an allow rule is matched on. A block rule names nothing. A statement that no block rule matches is decided exactly as without the list; a target without `block`, or with `[]`, gets `null` here.
 
-A word that a rule does not name is judged as before: with no word named, the first finding refuses, then read-only, as the fixed refusal and the read-only check did before the rules. `firstWriting` gives the first word when `writesData` says the words write. `READ_ONLY_NEEDS` is the `needs` of the read-only refusal: `set "readOnly": false on the target`.
+A word that a rule does not name is judged as before: with no word named, the first finding refuses, then read-only, as the fixed refusal and the read-only check did before the rules. `firstWriting` gives the first word when `writesData` says the words write. For `SET STATEMENT ... FOR` (heldStart) it judges the statement after `FOR` instead, as a statement of its own, and gives its word (`delete` for `set statement sql_mode = '' for delete from t`); one whose `FOR` cannot be found for certain gives `set`, so a read-only target refuses it even when a rule writes out every word. `writesData` itself, which sqlite uses too, is unchanged. postgres has no `SET STATEMENT` and its server refuses one, so there it changes nothing that runs. `READ_ONLY_NEEDS` is the `needs` of the read-only refusal: `set "readOnly": false on the target`.
 
 ```mermaid
 flowchart TD
@@ -15313,7 +15313,11 @@ Each finding names the words it tests (see judgeFindings); a rule that names the
 
 ```mermaid
 flowchart TD
-    F1["mysqlFindings of the words, in this order"] --> F0["first word of MYSQL_CLIENT_WORDS, the first word: WORD is a command of the mysql client, not SQL, short client command"]
+    H1["mysqlFindings of the words"] --> H2{"heldStart of the words"}
+    H2 -->|"-1: no SET STATEMENT"| F1
+    H2 -->|"null: its FOR cannot be found for certain"| H3["one finding that tests every word: SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here, short set statement"]
+    H2 -->|"the index after FOR"| H4["the settings before FOR: withFirst of those words, each setting word as below, short server setting;<br/>then mysqlFindings of the words after FOR, a statement of its own, each at moved by that index"]
+    F1["statementFindings of the words, in this order"] --> F0["first word of MYSQL_CLIENT_WORDS, the first word: WORD is a command of the mysql client, not SQL, short client command"]
     F0 --> F2["loadFinding: first word load, second data or xml, both, and local when it is the third or fourth word: LOAD DATA and LOAD XML read a file, short load data, localFile with local"]
     F2 --> F3["pairsAt into then outfile or dumpfile, and data or index then directory, both words: they write files on the database server, short server file"]
     F3 --> F4["first word handler, install, uninstall, shutdown, restart, reset, purge, change, start, stop, kill,<br/>flush, grant, revoke, clone, binlog, import,<br/>and of TiDB backup, restore, flashback, admin, cancel, traffic, plan, query or recommend: WORD acts on the server, short server command"]
@@ -15326,6 +15330,8 @@ flowchart TD
     U2 -->|"yes"| U3["localInfile true"]
     U2 -->|"no"| U4["nothing"]
 ```
+
+`heldStart` of `src/kinds/engines/sql.js` reads `SET STATEMENT name = value [, ...] FOR statement` of MariaDB and Percona Server: the first two words `set statement`, then the first `for`. It gives -1 for any other statement, and null when that `FOR` cannot be found for certain: no `for`, nothing after it, a `(` or `)` before it (a value in brackets can hold a `FOR` of its own, as `FOR UPDATE` or `SUBSTRING(a FROM 1 FOR 2)`), or `value` right before it (`NEXT VALUE FOR` and `PREVIOUS VALUE FOR` name a sequence in a value). So the statement after `FOR` gets every refusal that it gets alone: `set statement sql_mode = '' for kill 5` is a server command, which `set ...` or `set statement sql_mode = * for ...` does not name and `set statement sql_mode = * for kill *` does. A word after `FOR` is never read as a setting (`... for select role from t` passes), and the time limit before it still is (`set statement max_statement_time = 0 for ...`).
 
 `set @@global.x` is caught because `global` is a word of it, and `set @x = 1, global y = 2` too. A quoted name counts by its plain name, so ``set `transaction_read_only` = 0`` is refused as well.
 
@@ -15462,6 +15468,7 @@ flowchart TD
 | `server command` | a first word that acts on the server, its rights or its replication |
 | `transaction control` | a statement that controls the transaction or runs a prepared statement |
 | `server setting` | a SET of a global setting, a password, the transaction or the read-only setting |
+| `set statement` | `mysql`: a `SET STATEMENT` whose `FOR` cannot be found for certain (heldStart) |
 | `server object` | CREATE, ALTER, DROP or RENAME of a server object |
 | `server function` | a call of `load_file`, `sys_exec`, `sys_eval`, `sys_get` or `sys_set` |
 | `waiting function` | a call of one of `WAIT_FUNCTIONS` |

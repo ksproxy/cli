@@ -106,6 +106,25 @@ export const MY_FIXED = [
   // TiDB: SET CONFIG of TiKV, PD or TiDB, SET BINDING; MySQL and TiDB: SET ROLE and SET DEFAULT ROLE.
   ['set config tikv `split.qps-threshold` = 1000', 'server setting'], ['set binding disabled for select * from t', 'server setting'],
   ['set default role all to u', 'server setting'], ['set role all', 'server setting'],
+  // MariaDB and Percona Server: SET STATEMENT ... FOR runs the statement after FOR, which is judged as a statement of its
+  // own, in any case and spacing; the settings before FOR are judged as those of SET. One whose FOR cannot be found for
+  // certain is refused: a bracket before it, NEXT VALUE FOR or PREVIOUS VALUE FOR, or no statement after it.
+  ...["set statement sql_mode = '' for kill 5", "SET STATEMENT sql_mode='' FOR SHUTDOWN", "set statement sql_mode = '' for grant all on x to y",
+    "set statement sql_mode = '' for flush tables", "set statement sql_mode = '' for install plugin x soname 'x.so'",
+    "set statement sql_mode = '' for handler t open", "set statement a = 1, b = 'x' for kill 5", "set statement sql_mode = '' for\n\tkill 5"]
+    .map((text) => [text, 'server command']),
+  ["set statement sql_mode = '' for create user x", 'server object'],
+  ["set statement sql_mode = '' for select load_file('/etc/passwd')", 'server function'],
+  ["set statement sql_mode = '' for select sleep(100)", 'waiting function'],
+  ["set statement sql_mode = '' for select 1 into outfile '/tmp/x'", 'server file'],
+  ["set statement sql_mode = '' for load data infile '/x' into table t", 'load data'],
+  ["set statement sql_mode = '' for begin", 'transaction control'],
+  ["set statement sql_mode = '' for set global x = 1", 'server setting'],
+  ['set statement max_statement_time = 0 for select 1', 'server setting'],
+  ['set statement `MAX_STATEMENT_TIME` = 0 for select 1', 'server setting'],
+  ...['set statement x = (1) for kill 5', 'set statement x = next value for s for kill 5', 'SET STATEMENT x = PREVIOUS VALUE FOR s FOR kill 5',
+    'set statement x = 1', 'set statement x = 1 for', "set statement x = concat('a') for select 1", 'set statement x = 1 ) for kill 5']
+    .map((text) => [text, 'set statement']),
 ];
 
 // The texts of a failed TLS check at open: the short reason of the SKIPPED line, and the way out that open says on a

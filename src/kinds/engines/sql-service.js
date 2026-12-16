@@ -12,7 +12,7 @@ import { resolveProgram } from '../command/index.js';
 import { runClient } from './command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf } from './doctor.js';
 import {
-  judgeFindings, matchStatementRule, namedStatementWords, readStatement, ruleStatement, splitRule, sqlBlockRuleWarnings,
+  heldStart, judgeFindings, matchStatementRule, namedStatementWords, readStatement, ruleStatement, splitRule, sqlBlockRuleWarnings,
   sqlRuleWarnings, statementTokens,
 } from './sql.js';
 
@@ -332,8 +332,15 @@ export function statementFieldWarnings(target, { findings, writing, dialect }) {
   });
 }
 
-// The word of a statement that writes, for a read-only target of postgres or mysql: its first word, or undefined.
-const firstWriting = (words) => (writesData(words) ? words[0] : undefined);
+// The word of a statement that writes, for a read-only target of postgres or mysql, or undefined. SET STATEMENT ... FOR
+// (heldStart) writes when the statement after FOR writes, which gives its own word; one whose FOR cannot be found for
+// certain gives set. Any other statement gives its first word when writesData says that it writes.
+function firstWriting(words) {
+  const held = heldStart(words);
+  if (held === null) return words[0];
+  if (held !== -1) return firstWriting(words.slice(held));
+  return writesData(words) ? words[0] : undefined;
+}
 
 function address(target) {
   return `${target.user}@${target.host}:${target.port}/${target.database}`;

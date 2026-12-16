@@ -4,7 +4,7 @@ import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
 import {
-  MYSQL_CLIENT_WORDS, calledFunctions, headWords, pairsAt, plainName, withFirst,
+  MYSQL_CLIENT_WORDS, calledFunctions, headWords, heldStart, pairsAt, plainName, withFirst,
 } from '../engines/sql.js';
 
 const TUNNEL_VERIFY = '"tls": "verify" cannot be used through a tunnel, because the MySQL and MariaDB clients check the certificate\'s name against the address they connect to, which is 127.0.0.1 there; write "tls": "prefer" instead and leave out "caFile", which only "verify" uses';
@@ -56,13 +56,34 @@ function loadFinding(words) {
   }];
 }
 
-// What the fixed lists find in the words, in their order (judgeFindings): a first word of the mysql client (the reader
-// lets a statement that starts with one through only when it is one line), LOAD DATA,
+const SETTING = 'changing a global setting, a password, the transaction or the read-only setting is not allowed: no rule of this target names it';
+const UNSURE_HELD = 'SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here: no rule of this target writes out every word';
+
+// SET of a global setting, a password, the transaction, read-only or the time limit: SET and each such word.
+const settingFindings = (words) => withFirst(words, (word) => SETTING_WORDS.includes(plainName(word)))
+  .map((at) => ({ at, reason: SETTING, short: 'server setting' }));
+
+// What the fixed lists find in the words, in their order (judgeFindings). SET STATEMENT ... FOR (heldStart): the
+// settings before FOR as those of SET, then the findings of the statement after FOR, as a statement of its own, at
+// its indexes in the words; one whose FOR cannot be found for certain is one finding that tests every word. Any other
+// statement: statementFindings.
+export function mysqlFindings(words) {
+  const held = heldStart(words);
+  if (held === null) return [{ at: words.map((_word, i) => i), reason: UNSURE_HELD, short: 'set statement' }];
+  if (held === -1) return statementFindings(words);
+  return [
+    ...settingFindings(words.slice(0, held)),
+    ...mysqlFindings(words.slice(held)).map((finding) => ({ ...finding, at: finding.at.map((i) => i + held) })),
+  ];
+}
+
+// The findings of one statement: a first word of the mysql client (the reader lets a statement that starts with one
+// through only when it is one line), LOAD DATA,
 // INTO OUTFILE or DUMPFILE and DATA or INDEX DIRECTORY (both words), a first word that acts on the server or controls
 // the transaction, SET of a global setting, a password, the transaction or read-only (SET and the word), CREATE, ALTER,
 // DROP or RENAME of a server object (the verb and the object word), and each call of a function that reads files or
 // runs a program, then each that waits, repeats work or locks.
-export function mysqlFindings(words) {
+function statementFindings(words) {
   const [first] = words;
   const serverFile = 'INTO OUTFILE, INTO DUMPFILE and DATA or INDEX DIRECTORY write files on the database server';
   return [
@@ -73,9 +94,7 @@ export function mysqlFindings(words) {
     ...(SERVER_COMMANDS.includes(first) ? [{ at: [0], reason: `"${first}" acts on the server, its rights or its replication`, short: 'server command' }] : []),
     ...(TRANSACTION_WORDS.includes(first)
       ? [{ at: [0], reason: `"${first}" controls the transaction or runs a prepared statement; each statement runs on its own`, short: 'transaction control' }] : []),
-    ...(first === 'set' ? withFirst(words, (word) => SETTING_WORDS.includes(plainName(word))) : []).map((at) => ({
-      at, reason: 'changing a global setting, a password, the transaction or the read-only setting is not allowed: no rule of this target names it', short: 'server setting',
-    })),
+    ...(first === 'set' ? settingFindings(words) : []),
     ...(OBJECT_VERBS.includes(first) ? withFirst(headWords(words), (word) => SERVER_OBJECTS.includes(word)) : [])
       .map((at) => ({ at, reason: `"${first}" of this object can run code, change rights or change the server`, short: 'server object' })),
     ...calledFunctions(words, SERVER_FUNCTIONS, []).map(({ name, at }) => ({
