@@ -1484,7 +1484,15 @@ export async function start(options, startEnv = process.env, host = {}) {
         return slot === undefined ? null : { target: slot.target, open: slot.state === 'open' };
       },
     }));
-    owners = ownerPorts(selection[FORWARD_KEY], { masters, lifecycle: (entry) => reconnectLine(entry), record });
+    // session.json follows each change of the state of a port, once it is written: as the line on the screen.
+    owners = ownerPorts(selection[FORWARD_KEY], {
+      masters,
+      lifecycle: (entry) => reconnectLine(entry),
+      record,
+      changed: () => {
+        if (sessionLive) writeSessionFiles({ kinds: [] });
+      },
+    });
     try {
       checkRouteSockets(routes, masters);
     } catch (err) {

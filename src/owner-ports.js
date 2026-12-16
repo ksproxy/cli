@@ -120,22 +120,24 @@ export async function listenOwner(port, max, connect, ended, guards = GUARDS) {
 
 // The ports of the owner of one start. forwards is what ownerForwards gave for the selection; masters the routes of
 // start (routeMasters); lifecycle prints and logs a line; record only logs an entry; signal() gives a stop signal, as
-// stopSignals does. listen is listenOwner (a test gives another), now the clock of OWNER_FAILED_MS.
+// stopSignals does. listen is listenOwner (a test gives another), now the clock of OWNER_FAILED_MS. changed() is called
+// each time the state of a port changes, right after its line, so that start writes session.json then.
 //   openAll(stopped): each port, in order, unless stopped(): OPENING, then UP and the WARN of ownerWarning, or SKIPPED
 //     with the reason. A port whose route is not open, or that is taken, is skipped. A connection whose stream fails
 //     with a fixed reason gets a WARN with it, once for each reason of a port within OWNER_FAILED_MS.
 //   opened(name): whether that port is open; list(): { name, state } of each, for session.json, state up, down or
 //     skipped; has(name): whether name is a port of this start.
-//   check(): one health round: each open port asks its route (masters.check), and says DOWN or UP when that changed.
+//   check(): one health round: each open port asks its route (masters.check), and says DOWN or UP when that changed;
+//     an answer that a reconnect of the port overtook is passed over.
 //   reconnect(name, signal): closes the port, opens its route again (masters.openAgain) and then the port. Gives the
 //     messages for ksproxy reconnect: the result line (fwd NAME UP ... or SKIPPED reason) and the end, 0 when the
 //     port is open; while a reconnect of it runs already, an error and end 1.
 //   closeAll(): closes every port and opens none from then on.
 export function ownerPorts(forwards, {
-  masters, lifecycle, record, listen = listenOwner, now = Date.now,
+  masters, lifecycle, record, listen = listenOwner, now = Date.now, changed = () => {},
 }) {
   const ports = new Map(forwards.map((f) => [f.name, {
-    forward: f, state: 'skipped', port: null, up: true, busy: false, said: new Map(),
+    forward: f, state: 'skipped', port: null, up: true, busy: false, said: new Map(), round: 0,
   }]));
   let shut = false;
   const line = (event, name, message) => lifecycle({
@@ -191,9 +193,11 @@ export function ownerPorts(forwards, {
     if (reason !== null) {
       one.state = 'skipped';
       line('target_skipped', name, reason);
+      changed();
       return `SKIPPED ${reason}`;
     }
     line('target_up', name, `on 127.0.0.1:${localPort}`);
+    changed();
     line('target_warn', name, ownerWarning(localPort));
     return `UP on 127.0.0.1:${localPort}`;
   };
@@ -211,12 +215,14 @@ export function ownerPorts(forwards, {
     for (const one of ports.values()) {
       if (shut || one.state === 'skipped' || one.busy) continue;
       const { name, route } = one.forward;
+      const { round } = one;
       const up = await masters.check(route.host);
-      if (shut || one.busy || one.state === 'skipped' || up === one.up) continue;
+      if (shut || one.round !== round || one.state === 'skipped' || up === one.up) continue;
       one.up = up;
       one.state = up ? 'up' : 'down';
       if (up) line('target_recovered', name, BACK);
       else line('target_down', name, goneText(route.host, name));
+      changed();
     }
   };
 
@@ -229,6 +235,7 @@ export function ownerPorts(forwards, {
   // The result text of a reconnect of one port.
   const again = async (one, signal) => {
     line('target_reconnect', one.forward.name, 'the owner asked to connect this port again');
+    one.round += 1;
     await closeOne(one);
     one.state = 'skipped';
     if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;

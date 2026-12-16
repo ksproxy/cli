@@ -484,6 +484,43 @@ test('ownerPorts: the health round says DOWN and UP when the route changes, and 
   assert.equal(skipped.masters.calls.some((call) => call[0] === 'check'), false);
 });
 
+test('ownerPorts: each change of the state of a port is told to changed, as its line is said, so session.json can match the screen', async () => {
+  const owners = ownerForwards(inventory);
+  const states = [];
+  const p = ports(owners, {}, {}, { changed: () => states.push(p.made.list().map((one) => one.state).join(',')) });
+  await p.made.openAll(() => false);
+  assert.deepEqual(states, ['up,skipped', 'up,up']);
+  p.masters.state.check = false;
+  await p.made.check();
+  assert.deepEqual(states.slice(2), ['down,up', 'down,down']);
+  await p.made.check();
+  assert.equal(states.length, 4, 'no change, nothing told');
+  p.masters.state.check = true;
+  await p.made.check();
+  assert.deepEqual(states.slice(4), ['up,down', 'up,up']);
+  const signal = new AbortController().signal;
+  await p.made.reconnect('admin-ui', signal);
+  assert.deepEqual(states.slice(6), ['up,up']);
+  p.masters.state.openAgain = { ok: false, error: 'no' };
+  await p.made.reconnect('admin-ui', signal);
+  assert.deepEqual(states.slice(7), ['skipped,up']);
+
+  // A check whose answer came before a reconnect that opened the port again says nothing of it: the answer is old.
+  const raced = ports([owners[0]]);
+  await raced.made.openAll(() => false);
+  raced.masters.state.check = false;
+  raced.masters.state.during = async () => {
+    delete raced.masters.state.during;
+    await raced.made.reconnect('admin-ui', signal);
+  };
+  raced.lines.length = 0;
+  await raced.made.check();
+  assert.deepEqual(texts(raced.lines).map((t) => t.split(' ')[2]), ['target_reconnect', 'target_up', 'target_warn']);
+  assert.deepEqual(raced.made.list(), [{ name: 'admin-ui', state: 'up' }]);
+  await p.made.closeAll();
+  await raced.made.closeAll();
+});
+
 test('ownerPorts: a reconnect closes the port, opens its route again and the port; one at a time; a stop says stopped', async () => {
   const [admin] = ownerForwards(inventory);
   const p = ports([admin]);
