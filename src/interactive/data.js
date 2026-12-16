@@ -117,8 +117,8 @@ function statOf(file) {
 }
 
 // The entries of a file that is JSON but no valid inventory, as they are: the objects of the lists of each kind, at the
-// top level and under "targets" (rawItems with placesOfForms), at most MAX_TARGETS. None when the
-// file cannot be read or is not JSON.
+// top level and under "targets" (rawItems with placesOfForms), at most MAX_TARGETS; of a list that stands twice, the last
+// one. None when the file cannot be read or is not JSON.
 function rawTargets(file) {
   let raw;
   try {

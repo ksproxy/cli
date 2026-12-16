@@ -57,7 +57,7 @@ The README has the short version. This page lists the inventory fields that ever
 
 | Field | Rule |
 |---|---|
-| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` (see [SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), and `secrets` (see [SECRETS.md](SECRETS.md)). |
+| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` (see [SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), and `secrets` (see [SECRETS.md](SECRETS.md)). No key may stand twice, here or directly in `targets`. |
 | `targets` | An object with optional `ssh`, `kubernetes`, `local` and service-kind arrays (see [SERVICES.md](SERVICES.md)) and `mcp` (see [kinds/mcp.md](kinds/mcp.md)). In the older form, which is still read, these stand at the top level, without `targets`. |
 | `reviewers`, `review` (optional) | Model review of commands no rule matches. See [MODEL-REVIEW.md](MODEL-REVIEW.md). |
 | `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, used once in one inventory file, whatever the kind. A second target with the name of one that comes first (in the order of the kinds, then of the file) is refused: `postgres "web1": name: duplicate name: "ssh" already has a target of this name`. Two inventory files may use the same name. |

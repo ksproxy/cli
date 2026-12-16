@@ -7,15 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
 import { readProjects } from '../src/interactive/data.js';
 import {
-  InventoryError, credentialVariables, routeKeyFiles, sampleInventory, tunnelRoute, validateInventory,
+  InventoryError, credentialVariables, loadInventory, routeKeyFiles, sampleInventory, tunnelRoute, validateInventory,
 } from '../src/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { withProject } from '../src/paths.js';
 import {
-  everyCredential, everySecretFile, otherInventories, usedPorts,
+  everyCredential, everySecretFile, otherInventories, portProblem, readableInventories, usedPorts,
 } from '../src/projects.js';
-import { placesOfForms, rawItems } from '../src/raw-inventory.js';
+import { placesOfForms, rawItems, repeatedKeyProblem } from '../src/raw-inventory.js';
 import { FULL, MINIMAL } from './interactive-fixtures.js';
 import {
   ENTER, choose, closeScreens, openScreen, showing, shown, type,
@@ -36,6 +36,12 @@ after(async () => {
 });
 
 const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets'];
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+// The pages that show a part of an inventory, or a whole one.
+const PAGES_WITH_EXAMPLES = [
+  'README.md', 'site/index.html', 'docs/JUMPS.md', 'docs/KINDS.md', 'docs/MODEL-REVIEW.md', 'docs/RULES.md', 'docs/SECRETS.md', 'docs/TUNNELS.md',
+  ...KINDS.map((kind) => `docs/kinds/${kind.key}.md`),
+];
 
 // A file of the older form in the new one: each kind under "targets", each setting where it was.
 function moved(raw) {
@@ -257,6 +263,101 @@ test('for a valid file both ways of rawItems give the same items', () => {
   }
 });
 
+// A key written twice: the text of the file, then what is said of it. JSON.parse keeps the last of two equal keys and
+// says nothing, so the entries of the first would be gone without a message.
+const AGAIN = (key, where, line, column) => `"${key}" is written twice${where}, again at line ${line}, column ${column}: put both into one`;
+const IN = ' in "targets"';
+const REPEATED = [
+  // At the top level, in the older form: a kind, an unknown key, and two spellings of one key.
+  ['{"ssh": [], "ssh": []}', AGAIN('ssh', '', 1, 13)],
+  ['{\n  "ssh": [],\n  "redis": [],\n  "ssh": [],\n  "redis": []\n}', AGAIN('ssh', '', 4, 3)],
+  ['{"ssh": [], "\\u0073sh": []}', AGAIN('ssh', '', 1, 13)],
+  ['{"shh": [], "shh": []}', AGAIN('shh', '', 1, 13)],
+  // "targets" twice, also beside kinds at the top level: this mistake is named first.
+  ['{"targets": {"ssh": []}, "targets": {"redis": []}}', AGAIN('targets', '', 1, 26)],
+  ['{\n  "targets": {"ssh": []},\n  "targets": {},\n  "targets": {}\n}', AGAIN('targets', '', 3, 3)],
+  ['{"targets": null, "\\u0074argets": [5]}', AGAIN('targets', '', 1, 19)],
+  ['{"ssh": [], "targets": {}, "shh": 1, "targets": {"ssh": []}}', AGAIN('targets', '', 1, 38)],
+  // In "targets": a kind, two spellings, a setting and an unknown key.
+  ['{\r\n  "targets": {\r\n    "ssh": [],\r\n    "ssh": []\r\n  }\r\n}', AGAIN('ssh', IN, 4, 5)],
+  ['{"targets": {"ssh": [], "\\u0073sh": []}}', AGAIN('ssh', IN, 1, 25)],
+  ['{"targets": {"redis": [], "ssh": [], "ssh": [], "redis": []}}', AGAIN('ssh', IN, 1, 38)],
+  ['{"targets": {"extraCaFiles": [], "extraCaFiles": []}}', AGAIN('extraCaFiles', IN, 1, 34)],
+  ['{"targets": {"shh": [], "shh": []}}', AGAIN('shh', IN, 1, 25)],
+  ['{"targets": {"targets": {}, "targets": {}}}', AGAIN('targets', IN, 1, 29)],
+  ['{"targets": {"__proto__": {}, "__proto__": {}}}', AGAIN('__proto__', IN, 1, 31)],
+  // A long key is cut.
+  [`{"targets": {"${'a'.repeat(5000)}": 1, "${'a'.repeat(5000)}": 2}}`, AGAIN(`${'a'.repeat(63)}…`, IN, 1, 5021)],
+  // Every kind, in both forms, and every setting.
+  ...KINDS.map(({ key }) => [`{\n"${key}": ${JSON.stringify(MINIMAL[key])},\n"${key}": []}`, AGAIN(key, '', 3, 1)]),
+  ...KINDS.map(({ key }) => [`{"targets": {\n"${key}": ${JSON.stringify(MINIMAL[key])},\n"${key}": []}}`, AGAIN(key, IN, 3, 1)]),
+  ...SETTINGS.flatMap((key) => ['', '"ssh": [],', '"targets": {},'].map((rest) => [`{${rest}"${key}": 1,\n"${key}": {}}`, AGAIN(key, '', 2, 1)])),
+];
+// Files with a key that stands twice deeper in the file: they are read as before, and the last one counts.
+const REPEATED_DEEPER = [
+  '{"targets": {"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}}',
+  '{"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}',
+  '{"ssh": [], "reviewers": {"r1": {}, "r1": {"baseUrl": "https://review.example.com/v1", "model": "m", "keyEnv": "REVIEW_KEY"}}}',
+];
+// The same key in two objects is no key written twice.
+const NOT_REPEATED = ['{"targets": {"ssh": []}, "secrets": {}, "reviewers": {}}', '{"ssh": [], "targets": {"ssh": []}}', '{"targets": {"targets": {"targets": 1}}}'];
+
+test('a file with a key twice at the top level or in "targets" is refused with the key and its place, in both forms', async () => {
+  const w = await world();
+  const load = (text) => {
+    writeText(w, null, text);
+    return loadInventory(fileOf(w, null));
+  };
+  for (const [text, problem] of REPEATED) {
+    assert.doesNotThrow(() => JSON.parse(text), text.slice(0, 80));
+    assert.equal(repeatedKeyProblem(text), problem);
+    assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory ${fileOf(w, null)}: ${problem}`, text.slice(0, 80));
+  }
+  for (const text of [...REPEATED_DEEPER, ...NOT_REPEATED, ...ODD.map(([odd]) => odd)]) assert.equal(repeatedKeyProblem(text), null, text.slice(0, 80));
+  assert.deepEqual(REPEATED_DEEPER.slice(0, 2).map((text) => load(text).ssh[0].name), ['web2', 'web2']);
+  assert.equal(load(REPEATED_DEEPER[2]).reviewers.r1.model, 'm');
+  // No value of the file is in the text.
+  const value = 'made-up-value';
+  for (const text of [`{"ssh": ["${value}"], "ssh": "${value}", "${value}": 1}`, `{"targets": {"ssh": ["${value}"], "ssh": "${value}"}, "${value}": 1}`]) {
+    assert.throws(() => load(text), (err) => err instanceof InventoryError && !err.message.includes(value));
+  }
+  // What the message for a kind at both places asks for keeps every entry.
+  const web = (name) => ({ name, host: `${name}.example.com` });
+  assert.equal(messageOf({ ssh: [web('web1')], targets: { ssh: [web('web2')] } }), BOTH('ssh'));
+  assert.deepEqual(load(JSON.stringify({ targets: { ssh: [web('web1'), web('web2')] } })).ssh.map(({ name }) => name), ['web1', 'web2']);
+});
+
+test('the samples and the examples of the pages have no key twice', async () => {
+  const w = await world();
+  const blocksOf = (page) => {
+    const text = fs.readFileSync(path.join(ROOT, page), 'utf8');
+    const found = page.endsWith('.html') ? text.matchAll(/<code>(\{[^<]*\})<\/code>/g) : text.matchAll(/^ *```json\n([\s\S]*?)^ *```$/gm);
+    return [...found].map(([, block]) => block);
+  };
+  const blocks = PAGES_WITH_EXAMPLES.flatMap((page) => {
+    const own = blocksOf(page);
+    assert.ok(own.length > 0, page);
+    return own;
+  });
+  blocks.push(JSON.stringify(sampleInventory(), null, 2));
+  for (const block of blocks) {
+    assert.doesNotThrow(() => JSON.parse(block), block);
+    assert.equal(repeatedKeyProblem(block), null, block);
+  }
+  // Those that are a whole file are valid; one page has a placeholder in it. An entry alone has a name, and "command" may
+  // be a field of it.
+  const placeOfKinds = ['targets', ...KINDS.map((kind) => kind.key)];
+  const whole = blocks.filter((block) => {
+    const value = JSON.parse(block);
+    return value.name === undefined && Object.keys(value).some((key) => placeOfKinds.includes(key));
+  });
+  assert.ok(whole.length >= 3, `${whole.length}`);
+  for (const block of whole) {
+    writeText(w, null, block.replace('<model id>', 'model-1'));
+    assert.doesNotThrow(() => loadInventory(fileOf(w, null)), block);
+  }
+});
+
 // The readers of the files of other projects. Every world is a temporary folder with its own config, state and home.
 
 async function world(extraEnv = {}) {
@@ -395,6 +496,60 @@ test('the files and the ports of a project that misspells "targets" are kept all
   }
 });
 
+test('another project whose file has a key twice lets no local target open, in both forms, and the refusal says why', async () => {
+  const w = await world();
+  const shop = withProject(w.env, 'shop');
+  const file = path.join(w.repo, 'keys', 'named');
+  fs.writeFileSync(file, 'made up\n');
+  writeInventory(w, 'shop', { targets: { ssh: [{ name: 'web9', host: 'web9.example.com', allow: ['uptime'] }], local: [local(w.repo)] } });
+  const list = (name, more) => JSON.stringify([{ name, host: `${name}.example.com`, ...more }]);
+  const first = list('web1', { identityFile: file });
+  const cases = [
+    [`{"ssh": ${first},\n"ssh": ${list('web2')}}`, AGAIN('ssh', '', 2, 1)],
+    [`{"ssh": ${first},\n"\\u0073sh": ${list('web2')}}`, AGAIN('ssh', '', 2, 1)],
+    [`{"extraCaFiles": ["${file}"],\n"extraCaFiles": []}`, AGAIN('extraCaFiles', '', 2, 1)],
+    [`{"targets": {"ssh": ${first}},\n"targets": {"redis": []}}`, AGAIN('targets', '', 2, 1)],
+    [`{"targets": {"ssh": ${first},\n"ssh": ${list('web2')}}}`, AGAIN('ssh', IN, 2, 1)],
+  ];
+  const own = validateInventory({});
+  const messageFor = (problem) => `cannot read ${fileOf(w, 'ops')} to protect the files it names: ${problem}`;
+  for (const [text, problem] of cases) {
+    writeText(w, 'ops', text);
+    assert.deepEqual(otherInventories(shop), { others: [], unreadable: fileOf(w, 'ops'), reason: problem });
+    assert.equal(everySecretFile(own, otherInventories(shop)).problem, messageFor(problem));
+    assert.deepEqual(await cli(w, ['check', '--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `DENIED: ${messageFor(problem)}\n`, err: '' });
+    // A kind that protects no file is checked as before, and the project itself is refused for the same reason.
+    assert.equal((await cli(w, ['check', '--project', 'shop', 'ssh', 'web9', 'uptime'])).code, 0);
+    assert.deepEqual(await cli(w, ['list', '--project', 'ops']), { code: 1, out: '', err: `inventory ${fileOf(w, 'ops')}: ${problem}\n` });
+    // In a start the local target is skipped, and the other one opens.
+    const run = launch({ env: shop }, { all: true });
+    await ready(run);
+    assert.equal(await stopWith(run), 0);
+    assert.match(run.proc.stderr.text, rowRe('ssh', 'UP', 'web9', '1 rule'));
+    assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'infra', escaped(messageFor(problem))));
+  }
+});
+
+test('another project whose file has a key twice: no cluster opens, its variables are not named, and the files after it are still read', async () => {
+  const w = await world();
+  const shop = withProject(w.env, 'shop');
+  const kube = KINDS.find((kind) => kind.key === 'kubernetes');
+  const problem = AGAIN('kubernetes', IN, 1, 32);
+  writeText(w, 'ops', '{"targets": {"kubernetes": [], "kubernetes": []}}');
+  writeInventory(w, 'shop', { targets: {} });
+  writeInventory(w, 'web', moved(inFolder('/k')));
+  const ports = usedPorts(shop);
+  assert.deepEqual(ports, { used: new Map(), unreadable: fileOf(w, 'ops'), reason: problem });
+  assert.equal(portProblem(kube, { proxyPort: 18001 }, ports), `cannot read ${fileOf(w, 'ops')} to check its ports: ${problem}`);
+  const credentials = ['BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD'];
+  for (const text of ['{"targets": {"kubernetes": [], "kubernetes": []}}', ...REPEATED.map(([odd]) => odd)]) {
+    writeText(w, 'ops', text);
+    assert.deepEqual(readableInventories(shop), [{ where: 'project web', raw: moved(inFolder('/k')) }], text.slice(0, 80));
+    assert.deepEqual(everyCredential(shop), credentials, text.slice(0, 80));
+    assert.deepEqual(everyCredential(withProject(w.env, 'ops')), credentials, text.slice(0, 80));
+  }
+});
+
 test('start skips and doctor fails a local target whose folder holds a file named under "targets" of another project', async () => {
   const w = await world();
   const file = path.join(w.repo, 'keys', 'named');
@@ -523,6 +678,26 @@ test('the screen reads a valid file in the new form as one in the older form, an
     assert.equal(mixed.error, refusal, text.slice(0, 80));
     assert.deepEqual(mixed.targets.filter(({ raw }) => raw === null || typeof raw !== 'object'), [], text.slice(0, 80));
   }
+});
+
+test('the screen says why a file with a key twice is refused and shows the entries that are left of it, and none of another object than "targets"', async () => {
+  const w = await world();
+  const list = (...names) => names.map((name) => ({ name, host: `${name}.example.com` }));
+  const read = (text) => {
+    writeText(w, 'ops', text);
+    const { projects: [project] } = readProjects(w.env);
+    return { error: project.error, names: project.targets.map(({ kind, name }) => `${kind} ${name}`) };
+  };
+  const refused = (problem) => `inventory ${fileOf(w, 'ops')}: ${problem}`;
+  const [two, one] = [JSON.stringify(list('web1', 'web2')), JSON.stringify(list('web3'))];
+  assert.deepEqual(read(`{"targets": {"ssh": ${two}},\n"targets": {"ssh": ${one}}}`), { error: refused(AGAIN('targets', '', 2, 1)), names: ['ssh web3'] });
+  assert.deepEqual(read(`{"ssh": ${two},\n"ssh": ${one}}`), { error: refused(AGAIN('ssh', '', 2, 1)), names: ['ssh web3'] });
+  for (const [text, problem] of REPEATED) assert.equal(read(text).error, refused(problem), text.slice(0, 80));
+  // Only the places of the two forms hold targets for the screen; the other readers look into every object of the file.
+  assert.deepEqual(read(JSON.stringify({ target: { ssh: list('web1') }, targets: { ssh: list('web2') }, ssh: list('web3') })), {
+    error: 'inventory: unknown key "target"', names: ['ssh web3', 'ssh web2'],
+  });
+  assert.deepEqual(read(JSON.stringify({ target: { ssh: list('web1') } })), { error: 'inventory: unknown key "target"', names: [] });
 });
 
 test('ksproxy --interactive shows the targets of a file in the new form, and the error and the entries of one that mixes the forms', async () => {

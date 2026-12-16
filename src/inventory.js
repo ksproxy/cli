@@ -7,6 +7,7 @@ import { jsonErrorPlace } from './json-place.js';
 import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
+import { repeatedKeyProblem } from './raw-inventory.js';
 import { readLimitedFile } from './trust.js';
 
 export { InventoryError };
@@ -277,5 +278,7 @@ export function loadInventory(file, initHint = 'ksproxy init') {
     const hint = LONE_STAR_ESCAPE.test(text) ? '; in the inventory file a backslash is written twice: \\\\*' : '';
     throw new InventoryError(`inventory ${file} is not valid JSON${where}${hint}`);
   }
+  const problem = repeatedKeyProblem(text);
+  if (problem !== null) throw new InventoryError(`inventory ${file}: ${problem}`);
   return validateInventory(raw);
 }

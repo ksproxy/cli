@@ -138,7 +138,7 @@ A rule is a list of words matched against the call:
 
 - **Example:** `systemctl status *` allows `systemctl status nginx`, not `systemctl status --all`.
 - **A word you write opens it.** A thing that a kind keeps closed, such as kubectl `exec` or Redis `FLUSHDB`, is allowed when a rule writes that word; `*`, `...` and `"any"` open nothing ([what a rule opens](docs/RULES.md#what-a-rule-opens)).
-- **Strict inventory:** an unknown key is an error, so a typo never drops a restriction. A missing `allow` refuses everything.
+- **Strict inventory:** an unknown key is an error, and so is a list or a setting written twice, so a typo never drops a restriction. A missing `allow` refuses everything.
 - **`block` takes away.** An optional `block` list on any target refuses what it matches, also under `"allow": "any"` and `review`, and a blocked call is never sent to a reviewer. It is only as strong as `allow` is narrow ([block rules](docs/RULES.md#block-rules)).
 - **Every field, and what each token matches on each kind:** [docs/RULES.md](docs/RULES.md) and the page of the kind.
 

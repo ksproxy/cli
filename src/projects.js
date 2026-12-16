@@ -10,7 +10,7 @@ import {
   PROJECT_DEFAULT, PROJECT_RE, expandHome, inventoryPath, projectOf, projectsDir, rootStateDir, sessionDir as sessionDirOf,
   withProject,
 } from './paths.js';
-import { rawItems } from './raw-inventory.js';
+import { rawItems, repeatedKeyProblem } from './raw-inventory.js';
 import { liveSession } from './session.js';
 import { FileProblem, readLimitedFile } from './trust.js';
 
@@ -87,14 +87,15 @@ export function liveSessions(env, live) {
 // projects/default.json is one of them: no command uses it as a project, since the name default means inventory.json,
 // but the secret files and the ports it names are still kept from every command. Each file is read by readLimitedFile
 // without pipes, so any pipe or a device is refused at once and a file is read up to 4 MiB. unreadable is the first
-// file, or the projects folder, that exists but cannot be read or is not JSON; the files after it are not read. reason is
-// what readLimitedFile says of that file, is not a regular file or is larger than 4 MiB, else null.
+// file, or the projects folder, that exists but cannot be read, is not JSON or has a key twice, so that a part of it is
+// lost (repeatedKeyProblem); the files after it are not read. reason is what readLimitedFile says of that file, is not a
+// regular file or is larger than 4 MiB, or what repeatedKeyProblem says of it, else null.
 export function otherInventories(env) {
   return readOthers(env, true);
 }
 
-// Every other inventory file that can be read and is JSON, as otherInventories reads them, with a file that cannot be
-// read or is not JSON skipped and the files after it still read: { where, raw } each. Nothing of a skipped file is kept.
+// Every other inventory file that otherInventories can read, with a file that it would stop at skipped and the files
+// after it still read: { where, raw } each. Nothing of a skipped file is kept.
 export function readableInventories(env) {
   return readOthers(env, false).others;
 }
@@ -117,7 +118,10 @@ function readOthers(env, stopAtFirst) {
     const file = project === null ? inventoryPath(withProject(env, null)) : path.join(folder, `${project}.json`);
     let raw;
     try {
-      raw = JSON.parse(readLimitedFile(file).toString('utf8'));
+      const text = readLimitedFile(file).toString('utf8');
+      raw = JSON.parse(text);
+      const problem = repeatedKeyProblem(text);
+      if (problem !== null) throw new FileProblem(problem);
     } catch (err) {
       if (err.code === 'ENOENT' || !stopAtFirst) continue;
       return { others, unreadable: file, reason: err instanceof FileProblem ? err.message : null };
@@ -130,8 +134,8 @@ function readOthers(env, stopAtFirst) {
 // The credential variables that every valid inventory file names: the file of env's own project, read as loadInventory
 // reads it, then the others, each checked as loadInventory checks it. inventories is what otherInventories gave for env;
 // when it stopped at a file that cannot be read, every other file is read again with readableInventories. A file that
-// cannot be read, is not JSON or is not a valid inventory names none, and the files after it are still read. A
-// credential command and a keychain program never get any of these variables, of this project or of another one.
+// cannot be read, is not JSON, has a key twice or is not a valid inventory names none, and the files after it are still
+// read. A credential command and a keychain program never get any of these variables, of this project or of another one.
 export function everyCredential(env, inventories = otherInventories(env)) {
   const readable = inventories.unreadable === null ? inventories.others : readableInventories(env);
   const namesOf = (read) => {
@@ -191,7 +195,7 @@ export function otherSecretFiles(inventories) {
     .map((file) => path.resolve(file)))];
 }
 
-// The end of a refusal for a file that could not be read: the reason readLimitedFile gave after a colon, or nothing.
+// The end of a refusal for a file that could not be read: the reason of otherInventories after a colon, or nothing.
 const reasonOf = ({ reason }) => (reason === null ? '' : `: ${reason}`);
 
 // The files that local targets may never reach: those of this command's inventory (secretFiles of each kind, then the

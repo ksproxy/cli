@@ -4053,7 +4053,7 @@ flowchart TD
 
 ## src/inventory.js
 
-Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles` and `secrets`, which stand at the top level in both forms. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
+Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level or directly in `targets`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles` and `secrets`, which stand at the top level in both forms. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
 
 ### sampleInventory
 
@@ -4082,7 +4082,9 @@ flowchart TD
     L5 --> L4{"the text holds a backslash before a star, the backslash not itself after a backslash?"}
     L4 -->|"no"| E3["ERROR: inventory FILE is not valid JSON, then at line N, column M when the place is known, and never text of the file"]
     L4 -->|"yes"| E7["ERROR: the same, ending in: in the inventory file a backslash is written twice: two backslashes and a star"]
-    L3 -->|"yes"| V1["validateInventory"]
+    L3 -->|"yes"| L6{"repeatedKeyProblem of the text, see src/raw-inventory.js: null?"}
+    L6 -->|"no: a key twice at the top level or in targets, in either form"| E9["ERROR: inventory FILE: its text, which names the key and the line and column of the second"]
+    L6 -->|"yes"| V1["validateInventory"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
     V2 -->|"yes"| V3["kindLists of the file, see the next diagram: the object that holds the list of each kind"]
@@ -4289,25 +4291,43 @@ The review block of one target is checked by `checkReview`, drawn in the `src/ch
 
 ## src/json-place.js
 
-`jsonErrorPlace` only runs after `JSON.parse` has failed, which stays the judge of whether a file is valid JSON. It gives the place of the mistake as two numbers, so that the error never holds text of the file, and never depends on the wording of the parser of a Node version.
+`jsonErrorPlace` only runs after `JSON.parse` has failed, which stays the judge of whether a file is valid JSON. It gives the place of the mistake as two numbers (`placeOf`), so that the error never holds text of the file, and never depends on the wording of the parser of a Node version. `repeatedKey` only runs after `JSON.parse` has succeeded, which keeps the last of two equal keys and does not say so: it gives the first key that stands twice in one object, and the place of the second.
 
 ```mermaid
 flowchart TD
     J1["jsonErrorPlace of text"] --> J4{"scanText of the text gives -1, the text is valid?"}
     J4 -->|"yes"| J3["OK: null"]
-    J4 -->|"no"| J5["index: the first character that cannot continue a valid document, or the length of the text"]
-    J5 --> J6["line: 1 and one more for each line end before the index: a line feed, a carriage return and line feed together, or a carriage return alone"]
-    J6 --> J7["column: the index minus the start of its line, plus 1, in UTF-16 units, a tab as one"]
-    J7 --> J8["OK: line and column, numbers only"]
+    J4 -->|"no"| J5["placeOf of the index: the first character that cannot continue a valid document, or the length of the text"]
+    J5 --> J8["OK: line and column, numbers only"]
+    P1["placeOf of text and an index"] --> P2["line: 1 and one more for each line end before the index: a line feed, a carriage return and line feed together, or a carriage return alone"]
+    P2 --> P3["column: the index minus the start of its line, plus 1, in UTF-16 units, a tab as one"]
+    P3 --> P4["OK: line and column"]
 ```
-
-`scanText` reads the text as JSON (RFC 8259) with a stack of the closing characters of the open containers, so a deeply nested text never overflows the call stack. `skipSpace` skips the characters for which `isSpace` is true, a space, tab, line feed and carriage return; a byte order mark is not white space.
 
 ```mermaid
 flowchart TD
-    T1["scanText of text: i at 0, an empty stack, want a value"] --> T2["skipSpace"]
+    R1["repeatedKey of text and inside, a list of keys"] --> R2["scanText of the text, which gives each key with the depth of its object"]
+    R2 --> R3{"one found already, or an object that is not looked at: deeper than 2,<br/>or of depth 2 and not directly under a key of inside?"}
+    R3 -->|"yes"| R4["nothing to do"]
+    R3 -->|"no"| R5["JSON.parse of the text of the key, so that two spellings of it are one key"]
+    R5 --> R6{"seen before in this object?"}
+    R6 -->|"yes"| R7["found: the key, its parent, null for the outermost object, and placeOf where it starts"]
+    R6 -->|"no"| R8["seen from now on"]
+    R7 --> R9
+    R8 --> R9["a key of the outermost object: it is the parent of the keys of depth 2 that follow, and none of those is seen yet"]
+    R4 --> R10{"more keys?"}
+    R9 --> R10
+    R10 -->|"yes"| R3
+    R10 -->|"no"| R11["OK: what was found, or null"]
+```
+
+`scanText` reads the text as JSON (RFC 8259) with a stack of the closing characters of the open containers, so a deeply nested text never overflows the call stack. `onKey`, when given, gets each key with the depth of its object, the size of that stack, and where the key starts and ends. `skipSpace` skips the characters for which `isSpace` is true, a space, tab, line feed and carriage return; a byte order mark is not white space.
+
+```mermaid
+flowchart TD
+    T1["scanText of text and onKey: i at 0, an empty stack, want a value"] --> T2["skipSpace"]
     T2 --> T3{"want a key?"}
-    T3 -->|"yes"| T4{"a string at i, scanString ends without a bad place, then skipSpace, then a colon?"}
+    T3 -->|"yes"| T4{"a string at i, scanString ends without a bad place, onKey gets it, then skipSpace, then a colon?"}
     T4 -->|"no"| T5["OK: the index of the bad place"]
     T4 -->|"yes"| T6["past the colon, want a value"] --> T2
     T3 -->|"no"| T7{"an opening brace or bracket at i?"}
@@ -8333,7 +8353,7 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/projects.js
 
-What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read or is not JSON. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON, from `rawItems` of `src/raw-inventory.js`, which finds them at the top level and in every object of the file, also under a misspelled `targets`. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
+What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read, is not JSON or has a key twice at the top level or in `targets` (`repeatedKeyProblem` of `src/raw-inventory.js`): `JSON.parse` would drop the first one, so nothing may open on what is left. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON, from `rawItems` of `src/raw-inventory.js`, which finds them at the top level and in every object of the file, also under a misspelled `targets`. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, or the text of `repeatedKeyProblem`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
 
 ### projectFileNames and projectNames
 
@@ -8405,11 +8425,11 @@ flowchart TD
     O6 --> O7
     O7 --> O8{"the project of this command, or the default for none? Never default, which projectOf gives as none"}
     O8 -->|"yes"| O9["skip it"]
-    O8 -->|"no"| O10["readLimitedFile without pipes, see src/trust.js, of inventory.json for the default,<br/>else projectsDir/NAME.json, then JSON.parse of its UTF-8 text"]
+    O8 -->|"no"| O10["readLimitedFile without pipes, see src/trust.js, of inventory.json for the default,<br/>else projectsDir/NAME.json, then JSON.parse of its UTF-8 text,<br/>then repeatedKeyProblem of the text, see src/raw-inventory.js, thrown as a FileProblem when it is not null"]
     O10 --> O11{"thrown?"}
     O11 -->|"ENOENT, also a link to a file that is gone"| O9
     O11 -->|"any other error, a FileProblem or not JSON, when not stopAtFirst: skipped, nothing of it kept"| O9
-    O11 -->|"a FileProblem, when stopAtFirst: a folder, any pipe or a device, at once, or over 4 MiB"| O16["OK: the others so far, unreadable is that file, reason is its message,<br/>is not a regular file or is larger than 4 MiB, the later files are not read"]
+    O11 -->|"a FileProblem, when stopAtFirst: a folder, any pipe or a device, at once, over 4 MiB, or a key twice"| O16["OK: the others so far, unreadable is that file, reason is its message,<br/>is not a regular file, is larger than 4 MiB or the text for the key, the later files are not read"]
     O11 -->|"any other error, or not JSON, when stopAtFirst"| O12["OK: the others so far, unreadable is that file, reason null, the later files are not read"]
     O11 -->|"no"| O13["add whereOf of the project and the value read, not checked:<br/>the default inventory, projects/default.json for default, else project NAME"]
     O9 --> O14{"more?"}
@@ -8427,7 +8447,7 @@ flowchart TD
     C2 -->|"yes"| C4["readableInventories of env: every other file read again, a bad one skipped"]
     C3 --> C5["first the file of the project of env: loadInventory of inventoryPath of env,<br/>then each other file: validateInventory of the value read"]
     C4 --> C5
-    C5 --> C6{"it throws: cannot be read, not JSON or not a valid inventory?"}
+    C5 --> C6{"it throws: cannot be read, not JSON, a key twice or not a valid inventory?"}
     C6 -->|"yes"| C7["names none, the files after it are still read"]
     C6 -->|"no"| C8["credentialVariables of src/inventory.js: the variables of its targets and reviewers"]
     C7 --> C9["OK: every name of every valid inventory file, in that order, a name may come twice"]
@@ -8502,10 +8522,12 @@ The real text is `port N is also used by project NAME; give each project its own
 
 ## src/raw-inventory.js
 
-The one place where an inventory file that is read as JSON and not checked gives its entries, `rawItems`: the file of another project, in `src/projects.js`, and a file that is not valid, on the interactive screen, in `rawTargets` of `src/interactive/data.js`. It reads the list at each place that its last argument gives (`itemsAt` reads one of them), and there are two answers:
+What is read of an inventory file before it is checked. `rawItems` is the one place where a file that is read as JSON and not checked gives its entries: the file of another project, in `src/projects.js`, and a file that is not valid, on the interactive screen, in `rawTargets` of `src/interactive/data.js`. It reads the list at each place that its last argument gives (`itemsAt` reads one of them), and there are two answers:
 
 - `everyPlace`, when nothing is given: the top level and every object directly in the file. A file that mixes the two forms, or misspells `targets`, is not valid, but the key files, the CA files and the ports that it names must still be kept from the targets of the other projects. A reader that looked at fewer places would find no entry there, without any message.
 - `placesOfForms`, for the screen: the top level and `targets`, the places of the two forms. An object of another meaning never shows as a target.
+
+`repeatedKeyProblem` says what is wrong with the text of a file in which a key stands twice at the top level or directly in `targets`. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. A key that stands twice deeper, as a field in one entry, is not looked at. A key longer than `MAX_KEY`, 64, is clipped.
 
 ```mermaid
 flowchart TD
@@ -8517,6 +8539,9 @@ flowchart TD
     I1["itemsAt of a holder and a key"] --> I2{"the holder is an object, and its key holds a list?"}
     I2 -->|"yes"| I3["that list"]
     I2 -->|"no"| I4["an empty list"]
+    K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it and targets, see src/json-place.js: null?"}
+    K2 -->|"yes"| K3["OK: null"]
+    K2 -->|"no"| K4["KEY is written twice, in targets when it stands there, again at line N, column M: put both into one"]
 ```
 
 ## src/reconnect-cli.js
@@ -11387,7 +11412,7 @@ A file that cannot be read, is not JSON or is not a valid inventory stands in th
 flowchart TD
     W1["rawTargets of a file that loadInventory refused"] --> W2{"readLimitedFile and JSON.parse give a value?"}
     W2 -->|"no: missing, not a regular file, over 4 MiB, not JSON"| W3["none"]
-    W2 -->|"yes"| W4["for each kind: rawItems of src/raw-inventory.js with placesOfForms, the items at the top level, then those under targets, or none"]
+    W2 -->|"yes"| W4["for each kind: rawItems of src/raw-inventory.js with placesOfForms, the items at the top level, then those under targets, or none.<br/>Of a list that stands twice JSON.parse keeps the last"]
     W4 --> W6["the objects among the first MAX_TARGETS of these items"]
     W6 --> W7["each as it is in raw, target null, tunnel false, and name: a text clipped to 64, else null"]
     W7 --> W8["at most MAX_TARGETS over all kinds"]
