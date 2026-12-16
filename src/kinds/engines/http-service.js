@@ -1,10 +1,11 @@
 import { describeAllow, isRegexRule } from '../../allowlist.js';
 import {
-  InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable, plainHttpWarnings,
+  InventoryError, addressHidden, addressWarnings, checkAllow, checkKeys, checkReview, checkSecretVariable, plainHttpWarnings,
+  shownAddress,
 } from '../../checks.js';
 import { REVIEWED } from '../shared.js';
 import { DOCTOR_MAX_BYTES, hiddenOf, httpVerdict } from './doctor.js';
-import httpKind, { QUERY_NOTE, endingsNote } from '../http/index.js';
+import httpKind, { ADDRESS_WHY, QUERY_NOTE, endingsNote } from '../http/index.js';
 import {
   blockField, blockLines, checkHttpBlock, httpBlockRefusal, httpRuleWarnings,
 } from './http-block.js';
@@ -142,10 +143,12 @@ export function httpServiceKind(spec) {
     // The warnings of start and check: those of the rules, the block rules first, and one for plain http to a host
     // that is not this machine.
     ruleWarnings(target) {
-      return [...httpRuleWarnings(target, pathOptions), ...plainHttpWarnings(target.baseUrl, 'url')];
+      return [
+        ...httpRuleWarnings(target, pathOptions), ...plainHttpWarnings(target.baseUrl, 'url'), ...addressWarnings(target.baseUrl, 'url', ADDRESS_WHY),
+      ];
     },
     openingMessage(target) {
-      return `${target.baseUrl}, ${authText(target.auth)}`;
+      return `${shownAddress(target.baseUrl)}, ${authText(target.auth)}`;
     },
     // The service address for a tunnel: the host and port of url, which holds no secret.
     tunnelTo(target) {
@@ -167,7 +170,7 @@ export function httpServiceKind(spec) {
         description: target.description,
         allow: target.allow,
         ...blockField(target),
-        baseUrl: target.baseUrl,
+        baseUrl: shownAddress(target.baseUrl),
         auth: target.auth,
         state: 'up',
         ...(reviewed ? { review: true } : {}),
@@ -202,12 +205,16 @@ export function httpServiceKind(spec) {
     }) {
       const request = readRequest(input, pathOptions);
       return send({
-        baseUrl: target.baseUrl, headers: headersOf(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
+        baseUrl: opened?.target?.baseUrl ?? target.baseUrl, headers: headersOf(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
       });
     },
     // The base64 credential of basic auth and the secrets as a JSON body shows them, which the core hides with the values.
     hiddenForms(target, secrets) {
       return encodedForms(engineAuth(target.auth), secrets);
+    },
+    // The pieces of the address that look like a secret, from the opened entry: the session record shows them as [hidden].
+    hiddenNow(opened) {
+      return addressHidden(opened?.target?.baseUrl);
     },
     // The doctor check: the one fixed GET of the spec through the same send, never a rule of the agent; through the
     // tunnel when the entry has one, the entry of the trial at start ({ kind, target } and the tunnel) included.
@@ -226,7 +233,7 @@ export function httpServiceKind(spec) {
       return httpVerdict(result, {
         request: `GET ${spec.doctorPath}`,
         describe: spec.doctorDescribe,
-        hidden: hiddenOf(secrets, encodedForms(engineAuth(target.auth), secrets)),
+        hidden: hiddenOf(secrets, [...encodedForms(engineAuth(target.auth), secrets), ...addressHidden(target.baseUrl)]),
         signal,
       });
     },

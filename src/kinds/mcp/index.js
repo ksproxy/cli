@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  InventoryError, checkInteger, checkKeys, checkSecretVariable, isObject, plainHttpWarnings,
+  InventoryError, addressFindings, addressHidden, checkInteger, checkKeys, checkSecretVariable, isObject, plainHttpWarnings,
+  secretStrength, shownAddress, textHoldsSecret,
 } from '../../checks.js';
 import { minimalEnv } from '../../exec.js';
 import { processStartTime } from '../../session.js';
 import { clip } from '../../text.js';
-import { jsonBodyForms } from '../shared.js';
+import { echoForms, jsonBodyForms } from '../shared.js';
 import { LOADER_PREFIXES, checkProgram, resolveProgram } from '../command/index.js';
 import { workRoot } from '../engines/command.js';
 import {
@@ -49,6 +50,7 @@ const SETTING = /^([A-Za-z_][A-Za-z0-9_]*)=./;
 const HEADER = /^([A-Za-z0-9-]+)\s*:\s*\S/;
 const SECRET_HEADER = /auth|token|secret|key|passw(?:or)?d/i;
 const WHOLE_COMMAND = 'the command is written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}';
+const HOLD_IT = 'write {"fromEnv": NAME} so that start holds it and hides it';
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_WORDS = 50;
 const MAX_WORD_BYTES = 1024;
@@ -188,9 +190,10 @@ function checkLogin(entry, where) {
 
 // The server part of a record of a remote target: an oauth one holds its scopes and no token variable.
 function remoteRecord(target) {
-  if (target.login === 'oauth') return { url: target.url, login: 'oauth', scopes: target.scopes };
+  const url = shownAddress(target.url);
+  if (target.login === 'oauth') return { url, login: 'oauth', scopes: target.scopes };
   return {
-    url: target.url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv,
+    url, login: target.login, tokenEnv: target.tokenEnv, userEnv: target.userEnv,
   };
 }
 
@@ -226,16 +229,28 @@ function hiddenForms(target, secrets) {
   if (target.url !== undefined) return encodedForms(engineAuth(target), secrets);
   const values = Object.values(secrets);
   const own = values.flatMap(trimmedForms);
-  return [...own, ...jsonBodyForms([...values, ...own])];
+  return [...own, ...jsonBodyForms([...values, ...own]), ...values.flatMap(echoForms)];
 }
 
-const hiddenOf = (target, secrets) => [...Object.values(secrets), ...hiddenForms(target, secrets)];
+// Every text to hide for a target while it opens and in its answers: the secrets, their forms, and for a remote server the
+// pieces of its address that look like a secret and the values of its query of 8 characters or more. The address is
+// sent from memory, so these are the target's own, never the record's.
+const hiddenOf = (target, secrets) => [...Object.values(secrets), ...hiddenForms(target, secrets), ...addressHidden(target.url)];
 
-// The warnings of a url whose query names look like a secret: each by its index, never its name or value.
+// What the warnings for a secret in the url say is done with it.
+const PATH_WHY = 'the log and session.json show it as [hidden], but the inventory file holds it as written';
+const QUERY_WHY = 'the log and session.json hold the origin and the path only, and answers hide its value when it has 8 characters or more, but the inventory file holds it as written; give the secret through login "token" or "basic" with tokenEnv, which start holds and hides';
+
+// The warnings of a url: each piece of its path and each value of its query that looks like a secret, and each query
+// name that looks like one, by its index, never the name or the value.
 function urlWarnings(url) {
-  return [...new URL(url).searchParams.keys()].flatMap((name, i) => (SECRET_QUERY.test(name)
-    ? [`url.query[${i}]: its name looks like a secret; the url is written whole to session.json, so give the secret through login "token" or "basic" with tokenEnv, which start holds and hides`]
-    : []));
+  const found = new Set(addressFindings(url).map((one) => one.at));
+  const paths = [...found].filter((at) => at.startsWith('path')).map((at) => `url.${at}: looks like a secret; ${PATH_WHY}`);
+  const queries = [...new URL(url).searchParams.keys()].flatMap((name, i) => {
+    if (SECRET_QUERY.test(name)) return [`url.query[${i}]: its name looks like a secret; ${QUERY_WHY}`];
+    return found.has(`query[${i}]`) ? [`url.query[${i}]: its value looks like a secret; ${QUERY_WHY}`] : [];
+  });
+  return [...paths, ...queries];
 }
 
 // The warnings of a command whose words seem to hold a secret: each by its index, never the word.
@@ -246,6 +261,7 @@ function commandWarnings(command) {
     const value = word.startsWith('-') ? word.slice(word.indexOf('=') + 1) : word;
     if (SECRET_HEADER.test(HEADER.exec(value)?.[1] ?? '')) return [`command[${i}]: looks like a header that gives a secret; ${WHOLE_COMMAND}`];
     if (SECRET_LIKE.test(SETTING.exec(value)?.[1] ?? '')) return [`command[${i}]: sets a variable whose name looks like a secret; ${WHOLE_COMMAND}`];
+    if (textHoldsSecret(word)) return [`command[${i}]: holds a text that looks like a secret; ${WHOLE_COMMAND}`];
     return [];
   });
 }
@@ -476,7 +492,7 @@ function connectLogin(target, login, signal, holder) {
 async function openOauth(target, ctx) {
   const { signal } = ctx;
   const holder = { live: null };
-  let hidden = [];
+  let hidden = addressHidden(target.url);
   const say = (text, how) => ctx.say(hideSecrets(text, hidden), how);
   const options = {
     ...ctx.login, env: ctx.env, fetchImpl: connectors.fetch, signal, say, limits,
@@ -608,10 +624,13 @@ export default {
   ruleWarnings(target) {
     const rules = [...regexWarnings(target.allow), ...mcpBlockWarnings(target.allow, blockOf(target))];
     if (target.url !== undefined) return [...rules, ...urlWarnings(target.url), ...plainHttpWarnings(target.url, 'url')];
-    const plain = Object.entries(target.env).filter(([name, value]) => typeof value === 'string' && SECRET_LIKE.test(name));
+    const plain = Object.entries(target.env).filter(([, value]) => typeof value === 'string');
     return [
       ...rules,
-      ...plain.map(([name]) => `env.${name}: holds a plain text, but its name looks like a secret; write {"fromEnv": NAME} so that start holds it and hides it`),
+      ...plain.flatMap(([name, value]) => {
+        if (SECRET_LIKE.test(name)) return [`env.${name}: holds a plain text, but its name looks like a secret; ${HOLD_IT}`];
+        return secretStrength(name, value) === 'strong' ? [`env.${name}: holds a plain text that looks like a secret; ${HOLD_IT}`] : [];
+      }),
       ...commandWarnings(target.command),
     ];
   },
@@ -626,8 +645,7 @@ export default {
   },
   openingMessage(target) {
     if (target.url !== undefined) {
-      const url = new URL(target.url);
-      return `${url.origin}${url.pathname}, ${loginText(target)}`;
+      return `${shownAddress(target.url)}, ${loginText(target)}`;
     }
     const count = Object.keys(target.env).length;
     return `${clip(commandText(target.command), 120)}, ${count} ${count === 1 ? 'variable' : 'variables'}`;

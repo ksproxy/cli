@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **One check for "this looks like a secret"** (`secretLike` of a name and a value), used by the warnings below. It reads the name (`Authorization`, `X-Api-Key`, `SSH_PASSPHRASE`, `AZURE_STORAGE_CONNECTION_STRING`, a webhook url; never a name that ends in type, name, user, email, mode, affinity, version, id, url, host, region or file) and the value (`Bearer`, `Basic` or `Token` and a long word, `eyJ`, `ghp_`, `github_pat_`, `glpat-`, `glsa_`, `hvs.`, `npm_`, `xox`, `AKIA`, `-----BEGIN`, `sk-`, an address with a user part or a query name that looks like a secret, and a long mix of letters and digits as "maybe"). A warning names the field and the number of the rule, never the value and never a host.
+- **A warning for a rule or a `description` that holds a secret,** of any kind of target, as a rule is cut at spaces, `/`, `=`, brackets and quotes and each piece is checked (`GET /hooks/ghp_...`, `--url=https://TOKEN@host`).
+- **`http`, `elasticsearch` and `rabbitmq`: a warning for a part of the path of `baseUrl` or `url` that looks like a secret.** That part is `[hidden]` in the opening line of the log, in `session.json` and in answers. The request still goes to the address as written.
+- **`mcp`, remote server: the log and `session.json` hold the origin and the path of `url` only,** with a part of the path that looks like a secret as `[hidden]`. The query is sent from memory; its values of 8 characters or more are hidden in answers. A warning for a path part or a query value that looks like a secret, by place (`url.path[N]`, `url.query[N]`).
+- **`mcp` and `command`: warnings for `https://TOKEN@host` and `?api_key=` in the words of a command (`mcp`) or in `args` (`command`),** and for a plain `env` value of a local `mcp` server that looks like a secret.
+- **`command` hides the same forms of a secret as a local `mcp` server:** without the spaces and the line end at its ends, and inside JSON.
+- **More forms of a secret are hidden in answers, from 8 characters on:** the token alone when the variable holds `Token abc`, the decoded `id:key` of an Elasticsearch API key, and a secret in percent encoding (capital and small letters) and in form encoding. This is so for `http`, `elasticsearch`, `rabbitmq`, `mcp` and `command`.
+- **`http`, header form of `auth`: a warning for a `headerName` that ksproxy, the server or a proxy reads for another purpose than a login** (`Keep-Alive`, `Upgrade`, `Accept-Encoding`, `Origin`, `Referer`, `X-Forwarded-For`, `Sec-Fetch-Mode` and the like).
+
+### Changed
+
+- **`http`: a `headerName` that makes a server use another method, path or host than the rule allowed no longer loads.** These names are refused with a text that says why: `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`, `X-Original-Method`, `X-Original-URL`, `X-Original-URI`, `X-Rewrite-URL`, `X-HTTP-Host-Override`, `X-Original-Host` and `X-Host`. This is the one entry that loaded in 0.17.0 and no longer loads; give the secret through `bearerEnv` or `basicUserEnv` and `basicPasswordEnv`, or use another header name.
+- **`mcp`, remote server: `session.json` no longer holds the query of `url`.** Before, it held the whole `url`.
+- **The warning for a query name that looks like a secret in the `url` of an `mcp` target has a new text,** since `url` is no longer written whole to `session.json`.
+- **`http`, `elasticsearch` and `rabbitmq` read the address of a call from the opened entry,** as the record of the session holds it with a hidden part.
+
 ## [0.17.0] - 2026-12-16
 
 ### Added

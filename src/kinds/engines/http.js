@@ -6,9 +6,11 @@ import zlib from 'node:zlib';
 import {
   AllowError, decideNamed, isRegexRule, matchNamed, matchWords,
 } from '../../allowlist.js';
-import { checkServiceUrl } from '../../checks.js';
+import { checkServiceUrl, headerGroup } from '../../checks.js';
 import { clip } from '../../text.js';
-import { MAX_JSON_DEPTH, jsonBodyForms, tooDeep } from '../shared.js';
+import {
+  MAX_JSON_DEPTH, echoForms, jsonBodyForms, tooDeep,
+} from '../shared.js';
 import { streamConnector } from './resp.js';
 
 // The http engine: the strict reader of a request, its words for the rules, and the one request it sends.
@@ -469,11 +471,23 @@ export function authSecrets(auth) {
   return { env: authVariables(auth), files: [], ...users };
 }
 
-// A header name that the header form of auth may use: letters, digits and "-", never one ksproxy sets itself.
+// A header name that the header form of auth may use: letters, digits and "-", never one ksproxy sets itself, and never
+// one that makes a server act on another method, path or host than the rule allowed (the group "route" of headerGroup).
 export function headerNameProblem(name) {
+  if (typeof name === 'string' && HEADER_NAME_RE.test(name) && headerGroup(name) === 'route') {
+    return 'is a name that can make the server use another method, path or host than the rule allowed, so it is refused';
+  }
   return typeof name === 'string' && HEADER_NAME_RE.test(name) && !FORBIDDEN_HEADERS.includes(name.toLowerCase())
     ? null
     : `must be letters, digits and "-", and not one of ${FORBIDDEN_HEADERS.join(', ')}`;
+}
+
+// The warning for a header name of auth that ksproxy or the server reads for another purpose than a login (the groups
+// connection, body, login and who of headerGroup) and that headerNameProblem lets through: [] or one text, by field.
+export function headerNameWarnings(name, field) {
+  return ['connection', 'body', 'login', 'who'].includes(headerGroup(name))
+    ? [`${field}: this header name is read by ksproxy, the server or a proxy for another purpose than a login; it may not do what you expect`]
+    : [];
 }
 
 // null when the secrets can be put into the auth header, else the text that skips the target.
@@ -522,7 +536,7 @@ export function encodedForms(auth, secrets) {
     own = [authHeader(auth, secrets).authorization.slice('Basic '.length),
       ...trimmedForms(secrets[auth.basicUserEnv]), ...trimmedForms(secrets[auth.basicPasswordEnv])];
   } else if (auth !== null) own = trimmedForms(secrets[authVariables(auth)[0]]);
-  return [...own, ...jsonBodyForms([...Object.values(secrets), ...own])];
+  return [...own, ...jsonBodyForms([...Object.values(secrets), ...own]), ...Object.values(secrets).flatMap(echoForms)];
 }
 
 // The URL to fetch: the origin and path of the base, then the segments, then the query. The result must keep the

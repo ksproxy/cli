@@ -6,7 +6,7 @@ import {
   adoptOldLogs, appendAudit, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
 import { agentMdText, connectHint, mcpConfig } from './agent-md.js';
-import { allowWarnings } from './allowlist.js';
+import { targetWarnings } from './checks.js';
 import { reapDoctorFolders } from './doctor-folder.js';
 import {
   InventoryError, credentialVariables, loadInventory, tunnelRoute,
@@ -842,7 +842,7 @@ export async function openTarget(kind, t, {
   });
   // A local target with a programs list runs commands without a rule, so an empty allow list refuses nothing there.
   if (Array.isArray(t.allow) && t.allow.length === 0 && t.programs === undefined) line('target_warn', EMPTY_ALLOW);
-  for (const warning of kind.ruleWarnings === undefined ? allowWarnings(t.allow) : kind.ruleWarnings(t)) {
+  for (const warning of targetWarnings(kind, t)) {
     line('target_warn', warning);
   }
   const connection = kind.openingMessage(t, context);

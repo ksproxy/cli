@@ -1,6 +1,7 @@
 import { describeAllow, isRegexRule } from '../../allowlist.js';
 import {
-  InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable, isObject, plainHttpWarnings,
+  InventoryError, addressHidden, addressWarnings, checkAllow, checkKeys, checkReview, checkSecretVariable, isObject, plainHttpWarnings,
+  shownAddress,
 } from '../../checks.js';
 import { hostAnswers } from './reach.js';
 import {
@@ -10,7 +11,7 @@ import { clip } from '../../text.js';
 import { REVIEWED } from '../shared.js';
 import {
   BODY_WORD, METHOD_OVERRIDES, PAGING_HINT, authHeader, authProblem, authSecrets, connectOf, decideRequest, encodedForms,
-  endingProblem, headerNameProblem, readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem, send, splitRule,
+  endingProblem, headerNameProblem, headerNameWarnings, readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem, send, splitRule,
   urlAddress, validateBaseUrl,
 } from '../engines/http.js';
 
@@ -19,6 +20,8 @@ const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['heade
 const HOLDS = {
   bearerEnv: 'the token', basicUserEnv: 'the user name', basicPasswordEnv: 'the password', headerEnv: 'the header value',
 };
+// What a warning for a secret in the address says is done with it.
+export const ADDRESS_WHY = 'the log, session.json and the answers show it as [hidden], but the inventory file holds it as written; a secret that must stay private belongs in a variable that the auth fields name';
 const NOT_FOR_REVIEW = 'a request with a body is not sent to the reviewer, who cannot see the body';
 const MAX_AUDITED_QUERY = 1024;
 const QUERY_TYPES = ['string', 'number', 'boolean'];
@@ -120,10 +123,14 @@ export default {
   // The warnings of start and check: those of the rules, the block rules first, and one for plain http to a host that
   // is not this machine.
   ruleWarnings(target) {
-    return [...httpRuleWarnings(target), ...plainHttpWarnings(target.baseUrl, 'baseUrl')];
+    const header = target.auth?.headerName === undefined ? [] : headerNameWarnings(target.auth.headerName, 'auth.headerName');
+    return [
+      ...httpRuleWarnings(target), ...plainHttpWarnings(target.baseUrl, 'baseUrl'), ...header,
+      ...addressWarnings(target.baseUrl, 'baseUrl', ADDRESS_WHY),
+    ];
   },
   openingMessage(target) {
-    return `${target.baseUrl}, ${authText(target.auth)}`;
+    return `${shownAddress(target.baseUrl)}, ${authText(target.auth)}`;
   },
   // The service address for a tunnel: the host and port of baseUrl, which holds no secret.
   tunnelTo(target) {
@@ -150,7 +157,7 @@ export default {
       description: target.description,
       allow: target.allow,
       ...blockField(target),
-      baseUrl: target.baseUrl,
+      baseUrl: shownAddress(target.baseUrl),
       auth: target.auth,
       state: 'up',
       ...(reviewed ? { review: true } : {}),
@@ -182,12 +189,16 @@ export default {
   }) {
     const request = readRequest(input);
     return send({
-      baseUrl: target.baseUrl, headers: authHeader(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
+      baseUrl: opened?.target?.baseUrl ?? target.baseUrl, headers: authHeader(target.auth, secrets), ...request, timeoutMs, maxBytes, signal, ...connectOf(opened),
     });
   },
   // The base64 credential of basic auth and the secrets as a JSON body shows them, which the core hides with the values.
   hiddenForms(target, secrets) {
     return encodedForms(target.auth, secrets);
+  },
+  // The pieces of the address that look like a secret, from the opened entry: the session record shows them as [hidden].
+  hiddenNow(opened) {
+    return addressHidden(opened?.target?.baseUrl);
   },
   // ksproxy check http NAME METHOD PATH [+body]: the words as the request the tool would get.
   checkInput(words) {

@@ -6,13 +6,14 @@ import {
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject,
+  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject, textHoldsSecret,
 } from '../../checks.js';
 import { configDir, expandHome, rootStateDir, stateDir } from '../../paths.js';
 import { clip } from '../../text.js';
-import { REVIEWED } from '../shared.js';
+import { REVIEWED, echoForms, jsonBodyForms } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
+import { trimmedForms } from '../engines/http.js';
 import { neverBlocksText, ruleWords } from './block-words.js';
 
 const COMMAND_KEYS = ['name', 'program', 'args', 'env', 'description', 'allow', 'block', 'review'];
@@ -299,10 +300,20 @@ export default {
   // makes dead.
   ruleWarnings(target) {
     const block = blockWarnings(target.allow, target.block);
+    const args = target.args.flatMap((arg, i) => (textHoldsSecret(arg)
+      ? [`args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with {"fromEnv": NAME}`]
+      : []));
     const slow = block.filter((warning) => warning.startsWith('block['));
     const dead = block.filter((warning) => !warning.startsWith('block['));
     const first = [...slow, ...neverBlocks(target)].sort((a, b) => blockIndex(a) - blockIndex(b));
-    return [...first, ...allowWarnings(target.allow), ...dead];
+    return [...first, ...allowWarnings(target.allow), ...dead, ...args];
+  },
+  // The forms of a secret that a program may print, where they differ from the value: without the spaces and line ends at
+  // its ends, written inside a JSON text, and the forms of echoForms.
+  hiddenForms(target, secrets) {
+    const values = Object.values(secrets);
+    const own = values.flatMap(trimmedForms);
+    return [...own, ...jsonBodyForms([...values, ...own]), ...values.flatMap(echoForms)];
   },
   forCheck(target, { env }) {
     const resolved = resolveProgram(target.program, env);

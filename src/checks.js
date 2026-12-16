@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { validateRule } from './allowlist.js';
+import { allowWarnings, validateRule } from './allowlist.js';
 import { expandHome } from './paths.js';
 
 export class InventoryError extends Error {}
@@ -241,4 +241,187 @@ export function checkReview(entry, where, reviewers, allow, { programs: needsPro
       reviewer, policy: policy.trim(), accept: levels, ...listed,
     },
   };
+}
+
+// "Does this look like a secret?" One answer for every field that ksproxy writes down or shows: secretLike.
+
+const NAME_WORDS = new Set([
+  'authorization', 'bearer', 'token', 'secret', 'password', 'passwd', 'pass', 'pwd', 'passphrase', 'passcode', 'pat', 'cred',
+  'credential', 'jwt', 'assertion', 'cookie', 'sig', 'signature', 'dsn', 'apikey', 'accesskey', 'secretkey',
+]);
+const KEY_BEFORE = new Set(['api', 'app', 'application', 'access', 'secret', 'private', 'auth', 'signing', 'encryption', 'master', 'license']);
+const NEVER_LAST = new Set(['type', 'name', 'user', 'email', 'mode', 'affinity', 'version', 'id', 'url', 'host', 'region', 'file']);
+const VALUE_STARTS = ['eyJ', 'ghp_', 'github_pat_', 'glpat-', 'glsa_', 'hvs.', 'npm_', 'xox', 'AKIA', '-----BEGIN'];
+const SCHEME_WORD = /^(?:Bearer|Basic|Token) \S{12,}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const QUERY_NAME = /[?&]([^=&#\s]+)=/g;
+const SCHEME_URL = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+const NAME_PARTS = /[^A-Za-z0-9]+/;
+const LEAST_MAYBE = 20;
+const LEAST_SK = 20;
+
+const singular = (word) => (word.endsWith('s') ? word.slice(0, -1) : word);
+const isOne = (set, word) => set.has(word) || set.has(singular(word));
+
+// The parts of a name, split at "-", "_" and capital letters, in lower case: Cf-Access-Jwt-Assertion, OPENAI_API_KEYS, X-ApiKeys.
+function partsOf(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .split(NAME_PARTS).filter((part) => part !== '').map((part) => part.toLowerCase());
+}
+
+// Whether a name (of a header, a variable or a query) says that its value is a secret. Never by the name alone when
+// its last part says what the value is (type, name, user, email, mode, affinity, version, id, url, host, region, file),
+// but a webhook url is one.
+export function nameLooksSecret(name) {
+  const parts = typeof name === 'string' ? partsOf(name) : [];
+  if (parts.includes('webhook') && parts.includes('url')) return true;
+  if (parts.length === 0 || isOne(NEVER_LAST, parts[parts.length - 1])) return false;
+  return parts.some((part, i) => isOne(NAME_WORDS, part)
+    || (['key', 'code'].includes(singular(part)) && i > 0 && KEY_BEFORE.has(parts[i - 1]))
+    || (part === 'connection' && singular(parts[i + 1] ?? '') === 'string'));
+}
+
+// The names of the query of a text that holds one, ?name=value or &name=value, that look like a secret.
+const queryHasSecretName = (text) => [...text.matchAll(QUERY_NAME)].some((match) => nameLooksSecret(match[1]));
+
+// An address that holds a user part, or a query name that looks like a secret.
+function addressHoldsSecret(text) {
+  if (!SCHEME_URL.test(text)) return false;
+  const url = parseUrl(text);
+  return url !== null && (url.username !== '' || url.password !== '' || queryHasSecretName(text));
+}
+
+// Whether a value is a secret by its own form: a scheme word and a long word, a known start of a token, an address with
+// a user part or a query name that looks like a secret.
+function valueLooksSecret(value) {
+  if (SCHEME_WORD.test(value)) return true;
+  if (value.startsWith('sk-') && value.length >= LEAST_SK) return true;
+  return VALUE_STARTS.some((start) => value.startsWith(start)) || addressHoldsSecret(value) || queryHasSecretName(value);
+}
+
+// A long text of letters and digits with no space, "/", ":" or ".", that is no UUID: it may be a key.
+const looksRandom = (value) => value.length >= LEAST_MAYBE && !/[\s/:.]/.test(value) && /[A-Za-z]/.test(value) && /[0-9]/.test(value) && !UUID.test(value);
+
+// 'value' when the value is a secret by its form, 'name' when the name says so, 'maybe' when the value is long and random,
+// else null. name may be '' for a text that has none. The value is never part of an answer, so no text can leak it.
+export function secretLike(name, value) {
+  const text = typeof value === 'string' ? value : '';
+  if (valueLooksSecret(text)) return 'value';
+  if (nameLooksSecret(name)) return 'name';
+  return looksRandom(text) ? 'maybe' : null;
+}
+
+// How sure a field is that it holds a secret: 'strong' for a value that is one, or a name that says so with a value of
+// 12 characters or more; 'weak' for a name with a short value, or a maybe; else null. A field that takes plain values
+// refuses the strong ones and warns for the weak ones.
+const LEAST_NAMED = 12;
+export function secretStrength(name, value) {
+  const found = secretLike(name, value);
+  if (found === null) return null;
+  const long = typeof value === 'string' && value.length >= LEAST_NAMED;
+  return found === 'value' || (found === 'name' && long) ? 'strong' : 'weak';
+}
+
+// The pieces of a text that rules, descriptions and command words are checked by: the whole text, the pieces cut at
+// spaces, "=", brackets and quotes, and those cut again at "/", so that "GET /hooks/ghp_..." and "--url=https://TOKEN@host"
+// are both found.
+export function textPieces(text) {
+  const words = text.split(/[\s=()'"]+/).filter((piece) => piece !== '');
+  return [...new Set([text, ...words, ...words.flatMap((word) => word.split('/').filter((piece) => piece !== ''))])];
+}
+
+// Whether a text holds a secret by its form (secretLike gives 'value' for it or for one of its pieces).
+export const textHoldsSecret = (text) => typeof text === 'string' && textPieces(text).some((piece) => secretLike('', piece) === 'value');
+
+// The texts of a rule: a string is one, an object (a rule of an mcp target) gives every string in it.
+function ruleTexts(rule) {
+  if (typeof rule === 'string') return [rule];
+  if (Array.isArray(rule)) return rule.flatMap(ruleTexts);
+  return isObject(rule) ? Object.values(rule).flatMap(ruleTexts) : [];
+}
+
+// The warnings of a target for the texts that the agent reads: its description and each rule of allow and block that
+// holds a secret. Each names the field, with the number of the rule, never the text.
+export function secretTextWarnings(target) {
+  const warning = (field) => `${field}: holds a text that looks like a secret; the agent reads it, so name a variable for the secret instead`;
+  const holds = (rule) => ruleTexts(rule).some(textHoldsSecret);
+  const rules = (field) => (Array.isArray(target[field]) ? target[field].flatMap((rule, i) => (holds(rule) ? [warning(`${field}[${i}]`)] : [])) : []);
+  return [...(textHoldsSecret(target.description) ? [warning('description')] : []), ...rules('allow'), ...rules('block')];
+}
+
+// The text decoded from percent-encoding, or as it is when that is not possible.
+function unescaped(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+// The pieces of the path and the values of the query of an address that look like a secret: a list of { at, hide },
+// at "path[N]" or "query[N]" (N counts the non-empty pieces, and the pairs, in order), hide the texts to hide, as they
+// stand in the address and decoded. A path piece has no name; a query value is checked with its name.
+export function addressFindings(href) {
+  const url = typeof href === 'string' ? parseUrl(href) : null;
+  if (url === null) return [];
+  const found = [];
+  url.pathname.split('/').filter((piece) => piece !== '').forEach((piece, n) => {
+    const plain = unescaped(piece);
+    if (secretLike('', plain) !== null || secretLike('', piece) !== null) found.push({ at: `path[${n}]`, hide: [...new Set([piece, plain])] });
+  });
+  url.search.slice(1).split('&').filter((pair) => pair !== '').forEach((pair, n) => {
+    const [name, ...rest] = pair.split('=');
+    const raw = rest.join('=');
+    const plain = unescaped(raw.replaceAll('+', ' '));
+    if (secretLike(unescaped(name), plain) !== null) found.push({ at: `query[${n}]`, hide: [...new Set([raw, plain])].filter((text) => text !== '') });
+  });
+  return found;
+}
+
+// The address without its query, and each path piece that looks like a secret written as [hidden]: what the log and
+// session.json hold. The address as the inventory has it stays in memory, and is what is sent.
+export function shownAddress(href) {
+  const url = parseUrl(href);
+  const pieces = new Set(addressFindings(href).filter((one) => one.at.startsWith('path')).map((one) => one.hide[0]));
+  return `${url.origin}${url.pathname.split('/').map((piece) => (pieces.has(piece) ? '[hidden]' : piece)).join('/')}`;
+}
+
+// The values of the query of an address of 8 characters or more, as written and decoded: the texts that an answer may
+// repeat, and that a call hides.
+export function queryValues(href) {
+  const url = parseUrl(href);
+  const raw = url === null ? [] : url.search.slice(1).split('&').map((pair) => pair.split('=').slice(1).join('='));
+  return [...new Set(raw.flatMap((text) => [text, unescaped(text.replaceAll('+', ' '))]))].filter((text) => [...text].length >= 8);
+}
+
+// Every text of an address to hide in an answer: the pieces of the path that look like a secret and the values of the
+// query of 8 characters or more.
+export function addressHidden(href) {
+  return [...new Set([...addressFindings(href).filter((one) => one.at.startsWith('path')).flatMap((one) => one.hide), ...queryValues(href)])];
+}
+
+// The warnings for an address, in a list: one for each piece of the path and each value of the query that looks like a
+// secret, by field and place, never the text. why says what is done with it.
+export function addressWarnings(href, field, why) {
+  return addressFindings(href).map((one) => `${field}.${one.at}: looks like a secret; ${why}`);
+}
+
+// The groups of the header names that ksproxy sets itself or that change what a server does with a request, by the
+// lower case name: null for any other name. A name of the group "route" can make a server treat a request as another
+// method, path or host than the rule allowed.
+const HEADER_GROUPS = [
+  ['connection', (n) => ['host', 'connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'expect', 'content-length'].includes(n) || n.startsWith('proxy-')],
+  ['body', (n) => ['accept', 'accept-encoding', 'content-type', 'content-encoding', 'range'].includes(n)],
+  ['login', (n) => ['authorization', 'cookie', 'cookie2', 'set-cookie'].includes(n)],
+  ['route', (n) => ['x-http-method-override', 'x-http-method', 'x-method-override', 'x-original-method', 'x-original-url', 'x-original-uri', 'x-rewrite-url', 'x-http-host-override', 'x-original-host', 'x-host'].includes(n)],
+  ['who', (n) => ['origin', 'referer', 'forwarded', 'via', 'x-real-ip'].includes(n) || n.startsWith('x-forwarded-') || n.startsWith('sec-')],
+  ['mcp', (n) => n.startsWith('mcp-') || n === 'last-event-id'],
+];
+export const headerGroup = (name) => HEADER_GROUPS.find(([, test]) => test(name.toLowerCase()))?.[0] ?? null;
+
+// Every warning of start and check for a target: those of its kind (or of its allow rules when the kind has none), then
+// those for a description or a rule that holds a secret.
+export function targetWarnings(kind, target) {
+  const own = kind.ruleWarnings === undefined ? allowWarnings(target.allow) : kind.ruleWarnings(target);
+  return [...own, ...secretTextWarnings(target)];
 }

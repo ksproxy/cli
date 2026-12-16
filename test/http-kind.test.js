@@ -566,3 +566,32 @@ test('a secret that could split a header skips the target at open, and an unlist
     method: 'GET', path: '/api/health', query: 'verbose=yes+please', body: false,
   });
 });
+
+test('a secret in the path of the base URL, in a rule and in a description: warned, hidden in the log, session.json, AGENT.md and answers; sent as written', async () => {
+  const marker = 'ghp_MARKERbase1234567';
+  const world = await httpWorld({
+    targets: [{
+      name: 'g4', baseUrl: `${serviceUrl}/${marker}`, description: `token ${marker}x`, allow: ['GET /echo-headers', `GET /hooks/${marker}y`],
+    }],
+  });
+  const checked = await cli(['check', 'http', 'g4', 'GET', '/echo-headers'], world.env);
+  assert.equal(checked.code, 0);
+  const told = checked.stderr.split('\n').filter((line) => line !== '');
+  assert.deepEqual(told.map((line) => line.split(': ').slice(0, 2).join(': ')), [
+    'WARNING: http "g4"', 'WARNING: http "g4"', 'WARNING: http "g4"',
+  ]);
+  assert.ok(told[0].startsWith('WARNING: http "g4": baseUrl.path[1]: looks like a secret; '));
+  assert.ok(told[1].startsWith('WARNING: http "g4": description: holds a text that looks like a secret; '));
+  assert.ok(told[2].startsWith('WARNING: http "g4": allow[1]: holds a text that looks like a secret; '));
+  const run = launch(world, { http: ['g4'] });
+  await ready(run);
+  const agentEnv = { ...world.env };
+  const reply = await callTool('http_request', { target: 'g4', method: 'GET', path: '/echo-headers' }, agentEnv);
+  assert.equal(reply.isError, false, reply.text);
+  assert.equal(seen.at(-1).url, `/prefix/${marker}/echo-headers`);
+  assert.equal(await stopWith(run), 0);
+  const everything = [run.proc.stdout.text, run.proc.stderr.text, reply.text, fs.readFileSync(world.auditLog, 'utf8'), checked.stderr];
+  for (const file of filesUnder(path.join(world.base, 'st'))) if (!file.endsWith('AGENT.md')) everything.push(fs.readFileSync(file, 'utf8'));
+  assert.ok(everything.some((text) => text.includes('/[hidden]')), 'the address is shown hidden');
+  for (const text of everything) assert.ok(!text.includes(`/${marker}`) && !text.includes(`${marker}/`), `the address piece in: ${text.slice(0, 200)}`);
+});
