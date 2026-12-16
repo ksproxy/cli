@@ -10,7 +10,8 @@ import {
   auditLogPath, controlSocketPath, sessionDir, socketDir, withProject,
 } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
-import { cameBack, listeners } from './screen-grid.js';
+import { DRAW_PACE_MS } from '../src/interactive/screen.js';
+import { cameBack, fakeClock, listeners } from './screen-grid.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
@@ -629,4 +630,137 @@ test('a kill while s reads the session of a project that answers late starts not
       silent.close(resolve);
     });
   }
+});
+
+// A clock whose time stands still for the screen: after the first paint, each draw waits for its timer. While the clock
+// pumps, each timer runs at the next turn of the event loop; held, the timers wait until it pumps again.
+function stillClock() {
+  const clock = fakeClock();
+  let pumping = true;
+  return {
+    now: () => 0,
+    setTimeout(fn, ms) {
+      const id = clock.setTimeout(fn, ms);
+      if (pumping) setImmediate(() => clock.advance(ms));
+      return id;
+    },
+    clearTimeout: (id) => clock.clearTimeout(id),
+    get pending() {
+      return clock.pending;
+    },
+    hold() {
+      pumping = false;
+      clock.advance(DRAW_PACE_MS);
+    },
+    pump() {
+      pumping = true;
+      clock.advance(DRAW_PACE_MS);
+    },
+  };
+}
+
+// Reads of keys that come before the paint of the question that the first read asks: the clock is held, each read is
+// read whole and drawn, the draw of the first one waits, and nothing shows the question yet. Then the clock pumps again.
+async function beforePaint(t, clock, question, reads) {
+  clock.hold();
+  for (const [i, keys] of reads.entries()) {
+    type(t, keys);
+    // eslint-disable-next-line no-await-in-loop
+    await waitFor(() => t.input.readableLength === 0, 10000, `the read of ${JSON.stringify(keys)}`);
+    // The render that the keys asked for, at the next turn of the event loop.
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setImmediate(resolve); });
+    if (i === 0) assert.equal(clock.pending, 1, 'the draw of the question waits');
+  }
+  assert.ok(!shown(t).includes(question), shown(t));
+  clock.pump();
+}
+
+const gone = (t, question) => waitFor(() => !shown(t).includes(question), 10000, later(() => `the question to go:\n${shown(t)}`));
+
+test('a key typed before its question is painted does not answer it: x and q, in one read and in two', LIMIT, async () => {
+  const world = await shopWorld();
+  const clock = stillClock();
+  const t = openScreen(world.env, { host: { clock } });
+  await startShop(t);
+  const questions = [['Stop shop? y/n', ['xy'], ['x', 'y']], ['This stops shop. Quit? y/n', ['qy'], ['q', 'y'], [`${CTRL_C}${CTRL_C}`], [CTRL_C, 'Y']]];
+  for (const [question, ...cases] of questions) {
+    for (const reads of cases) {
+      // eslint-disable-next-line no-await-in-loop
+      await beforePaint(t, clock, question, reads);
+      // eslint-disable-next-line no-await-in-loop
+      await showing(t, question);
+      type(t, 'n');
+      // eslint-disable-next-line no-await-in-loop
+      await gone(t, question);
+      assert.equal(t.grid.alternate, true, `${JSON.stringify(reads)} answered nothing`);
+      assert.match(rowOf(t, 'shop'), /running here/);
+    }
+  }
+  // A window too small shows no question: no key answers it until the window is large enough and the question shows.
+  t.grid.resize(50, 20);
+  await showing(t, 'The window is too small.');
+  for (const keys of ['q', 'y']) {
+    type(t, keys);
+    // eslint-disable-next-line no-await-in-loop
+    await waitFor(() => t.input.readableLength === 0, 10000, `the read of ${keys}`);
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setImmediate(resolve); });
+  }
+  t.grid.resize(100, 20);
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'n');
+  await gone(t, 'This stops shop. Quit? y/n');
+  assert.match(rowOf(t, 'shop'), /running here/);
+  // Two Ctrl-C before the paint: the second is dropped. Pressed again once the question shows, it counts as yes.
+  await beforePaint(t, clock, 'This stops shop. Quit? y/n', [CTRL_C, CTRL_C]);
+  await showing(t, 'This stops shop. Quit? y/n');
+  assert.equal(t.code, null);
+  type(t, CTRL_C);
+  assert.equal(await finished(t), 0);
+  assert.match(t.grid.normalText(), /CLOSING +Ctrl-C/);
+  back(t);
+});
+
+test('a key typed before its question is painted does not answer it: r, and the question of s, in one read and in two', LIMIT, async () => {
+  const world = await shopWorld();
+  // An OPENING line of another start of shop, and no READY: s asks first.
+  const log = auditLogPath(withProject(world.env, 'shop'));
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.appendFileSync(log, `${JSON.stringify({
+    ts: new Date().toISOString(), event: 'target_opening', kind: 'ssh', target: 'web1', message: 'web1.example.com',
+  })}\n`);
+  const clock = stillClock();
+  const t = openScreen(world.env, { host: { clock } });
+  await rowShows(t, 'shop', 'opening elsewhere');
+  await choose(t, 'shop');
+  const opening = 'shop may be opening in another terminal. Start it here too? y/n';
+  for (const reads of [['sy'], ['s', 'y']]) {
+    // eslint-disable-next-line no-await-in-loop
+    await beforePaint(t, clock, opening, reads);
+    // eslint-disable-next-line no-await-in-loop
+    await showing(t, opening);
+    type(t, 'n');
+    // eslint-disable-next-line no-await-in-loop
+    await gone(t, opening);
+    assert.equal(t.grid.alternate, true);
+    assert.equal(timesOnNormal(t, 'targets?'), 0, `${JSON.stringify(reads)} started nothing`);
+  }
+  type(t, '\r');
+  await showing(t, 'web1');
+  const reconnect = 'Reconnect web1 of shop? This ends its running calls. y/n';
+  for (const reads of [['ry'], ['r', 'y']]) {
+    // eslint-disable-next-line no-await-in-loop
+    await beforePaint(t, clock, reconnect, reads);
+    // eslint-disable-next-line no-await-in-loop
+    await showing(t, reconnect);
+    type(t, 'n');
+    // eslint-disable-next-line no-await-in-loop
+    await gone(t, reconnect);
+    assert.equal(t.grid.alternate, true, `${JSON.stringify(reads)} reconnected nothing`);
+  }
+  assert.equal(t.grid.normalText(), '');
+  type(t, 'q');
+  assert.equal(await finished(t), 0);
+  back(t);
 });
