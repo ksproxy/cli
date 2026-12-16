@@ -155,7 +155,7 @@ test('what the fixed refusals leave to the rules', () => {
     'select a from t where b to x',
     // A column or a table called directory, kill, cancel, backup or snapshot, and COPY to stdout around them.
     'select directory from t', 'select * from directory', 'select kill from t', 'select * from kill', 'select * from t where kill = 1',
-    'select backup, snapshot, cancel from t', 'select add, remove, assume, exit from t', 'alter table t add column x int', 'copy directory to stdout', 'copy t (directory) to stdout', 'copy kill from stdin',
+    'select backup, snapshot, cancel from t', 'select add, remove, assume, exit from t', 'create table service (account int)', 'select * from service', 'alter table t add column x int', 'copy directory to stdout', 'copy t (directory) to stdout', 'copy kill from stdin',
     'copy (select * from directory) to stdout', 'copy (select a from t where b in (select 1 from u)) to stdout',
     "copy (select extract(year from d) from t) to stdout with (format csv)", 'COPY T TO STDOUT', 'copy t to stdout (format csv)',
     'copy t to stdout csv header', 'copy t from stdin;', 'copy', 'copy (select cancel from t) to stdout', "select replace(a, 'x', 'y') from t", 'set search_path = global_x',
@@ -257,18 +257,25 @@ test('mysql: SET STATEMENT ... FOR runs the statement after FOR, which the fixed
     assert.equal(mysql.decide(target(['set ...'], false), text).allowed, true, text);
   }
   // A rule that writes out every word of one whose FOR cannot be found for certain passes the fixed refusal, but a
-  // read-only target still refuses it, by its first word.
+  // read-only target still refuses it, by its first word, when a word follows a FOR; with none nothing can run.
   const unsure = 'set statement x = ( 1 ) for update t set a = 1';
   assert.equal(mysql.decide(target(['set ...'], false), unsure).short, 'set statement');
   assert.equal(mysql.decide(target(['set ...'], false), unsure).reason, 'SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here: no rule of this target writes out every word');
   assert.equal(mysql.decide(target([unsure], false), unsure).allowed, true);
-  assert.equal(mysql.decide(target([unsure], true), unsure).reason, '"set" can change data or the schema, and this target is read-only');
-  // A rule that only such statements match gets the warning of the read-only field.
-  assert.deepEqual(mysql.ruleWarnings({ allow: ["set statement sql_mode = '' for delete from t", 'set statement sql_mode = * for select 1'], readOnly: true }),
-    ['allow[0]: this rule never allows anything: set "readOnly": false on the target']);
+  for (const text of [unsure, 'set statement x = ( 1 ) for select 1', 'set statement x = previous value for s for select 1', 'set statement x = next value for s for select 1']) {
+    assert.equal(mysql.decide(target([text], true), text).reason, '"set" can change data or the schema, and this target is read-only', text);
+  }
+  assert.equal(mysql.decide(target(['set statement x = 1 for'], true), 'set statement x = 1 for').allowed, true);
+  // A rule that only such statements match gets the warning of the read-only field; one that can still allow a read
+  // gets none.
+  assert.deepEqual(mysql.ruleWarnings({
+    allow: ["set statement sql_mode = '' for delete from t", 'set statement sql_mode = * for select 1', 'set statement ...', "set statement sql_mode = '' for ...", 'set ...'],
+    readOnly: true,
+  }), ['allow[0]: this rule never allows anything: set "readOnly": false on the target']);
   // postgres has no SET STATEMENT, and its server refuses it; the read-only guard judges it the same way.
   assert.equal(postgres.decide(target(['set ...'], true), 'set statement x = 1 for delete from t').short, 'read-only target');
   assert.equal(postgres.decide(target(['set ...'], true), 'set statement_timeout = 5').allowed, true);
+  assert.equal(postgres.decide(target(['set ...'], true), 'set statement.x = 1').allowed, true, 'a setting of its own, statement.x');
   // writesData, which sqlite uses too, is as before.
   assert.equal(writesData(readStatement("set statement sql_mode = '' for delete from t", 'mysql')), false);
 });
@@ -284,6 +291,8 @@ test('a read-only target refuses what takes or sets a value of a sequence, which
     [mysql, 'select next  value\n for `s`', 'next'], [mysql, 'select next value from s', 'next'], [mysql, 'select next 1000 values from s', 'next'],
     [mysql, 'SELECT NEXT 1000 VALUES FROM s', 'next'], [mysql, 'select next :n values from s', 'next'], [mysql, 'select s.nextval from dual', 'nextval'],
     [mysql, 'select a, (select next value for s) from t', 'next'], [mysql, "set statement sql_mode = '' for select nextval(s)", 'nextval'],
+    [mysql, 'select s.`nextval` from dual', 'nextval'], [mysql, 'select `s`.`NEXTVAL` from dual', 'nextval'],
+    [mysql, 'set statement x = s.nextval for select 1', 'nextval'], [mysql, 'set statement x = `s` . `nextval` for select 1', 'nextval'],
   ];
   for (const [kind, text, word] of rows) {
     const decision = refused(kind, text);
@@ -302,6 +311,9 @@ test('a read-only target refuses what takes or sets a value of a sequence, which
     [postgres, 'select nextval from t'], [mysql, 'select next from t'], [mysql, 'select next_value, setval_at from t'],
     [mysql, 'select a.next, b.values from a, b'], [mysql, 'select * from t where next = 1 and value = 2'], [postgres, "select 'nextval(' from t"],
     [mysql, 'select next value as v from t'], [mysql, 'select next from t union values (1)'], [mysql, 'select next from t where a in (select 1) union values (1)'],
+    [mysql, 'select * from t where next in (values row(1))'],
+    // PostgreSQL has no NEXT VALUE, NEXT n VALUES or .nextval: there they are a column, an alias and a VALUES list.
+    [postgres, 'select next value from t'], [postgres, 'select t.nextval from t'], [postgres, 'select * from t where next in (values (1), (2))'],
   ]) {
     assert.equal(refused(kind, text).allowed, true, text);
   }
