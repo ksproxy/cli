@@ -3,7 +3,7 @@ import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
 import {
-  calledFunctions, headWords, pairsAt, plainName, withFirst,
+  calledFunctions, headWords, plainName, withFirst,
 } from '../engines/sql.js';
 
 const OBJECT_VERBS = ['create', 'alter', 'drop'];
@@ -82,7 +82,7 @@ function copiedFiles(words) {
 
 // What the fixed lists find in the words, in their order (judgeFindings): COPY with a program or a quoted file, a
 // first word that runs code on the server, CREATE, ALTER or DROP of a server object (the verb and the object word, or
-// the verb and SERVICE ACCOUNT, a service account of QuestDB Enterprise, which holds rights and tokens), SET
+// the verb and SERVICE ACCOUNT right after it, a service account of QuestDB Enterprise, which holds rights and tokens), SET
 // or RESET of the role, the transaction or read-only (the verb and the setting word), transaction control, and each
 // call of a function that reads files, runs SQL given as text or acts on the server, then each that waits or locks.
 export function postgresFindings(words) {
@@ -92,7 +92,7 @@ export function postgresFindings(words) {
     ...(first === 'copy' ? copiedFiles(words) : []).map((at) => ({ at, reason: copy, short: 'copy with a file or program' })),
     ...(SERVER_COMMANDS.includes(first) ? [{ at: [0], reason: `"${first}" runs code or acts on the server outside one query`, short: 'server command' }] : []),
     ...(OBJECT_VERBS.includes(first)
-      ? [...withFirst(headWords(words), (word) => SERVER_OBJECTS.includes(word)), ...pairsAt(headWords(words), ['service'], ['account']).map((at) => [0, ...at])]
+      ? [...withFirst(headWords(words), (word) => SERVER_OBJECTS.includes(word)), ...(words[1] === 'service' && words[2] === 'account' ? [[0, 1, 2]] : [])]
       : [])
       .map((at) => ({ at, reason: `"${first}" of this object can run code, change rights or reach outside the database`, short: 'server object' })),
     ...(first === 'set' || first === 'reset' ? withFirst(words, (word) => SETTING_WORDS.includes(plainName(word))) : [])
