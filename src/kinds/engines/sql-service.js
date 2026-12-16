@@ -129,9 +129,9 @@ function bundleOf(target, bundle) {
   return target.tls === 'verify' && target.caFile === null && typeof bundle === 'string' ? bundle : null;
 }
 
-// The host a certificate was checked against, in a way out: its name, or for a host from a connection string the name
-// of the variable, since the host of a string is never shown.
-const checkedHost = (target) => (target.uriEnv === undefined ? `the host name ${target.host}` : `the host in ${target.uriEnv}`);
+// The host a certificate was checked against, in a way out: never its name, since no host is shown; the field "host"
+// for a target of its own, or for a host from a connection string the name of the variable.
+const checkedHost = (target) => (target.uriEnv === undefined ? 'the "host" of this target' : `the host in ${target.uriEnv}`);
 
 // The way out of a certificate that did not verify, by what it was checked against: the CA in caFile, the bundle of
 // the extra CAs, or the system's CAs.

@@ -587,8 +587,8 @@ test('tlsFailure: the fixed reason and way out for each TLS failure of the real 
     'ERROR 2026 (HY000): SSL connection error: error:0A000086:SSL routines::certificate verify failed',
   ];
   for (const text of certificates) {
-    assert.deepEqual(tlsFailure(text, verify), { error: CERT, wayOut: SYSTEM_WAY(host) }, text);
-    assert.deepEqual(tlsFailure(text, withCa), { error: CERT, wayOut: CA_WAY(host) }, text);
+    assert.deepEqual(tlsFailure(text, verify), { error: CERT, wayOut: SYSTEM_WAY }, text);
+    assert.deepEqual(tlsFailure(text, withCa), { error: CERT, wayOut: CA_WAY }, text);
   }
   for (const text of [
     'psql: error: connection to server at "db" (192.0.2.4), port 5432 failed: server does not support SSL, but SSL was required',
@@ -624,20 +624,20 @@ test('tlsFailure: the names of the target are taken out of the text first, so on
   assert.equal(tlsFailure(`psql: error: connection to server at "${host}" (192.0.2.4), port 5432 failed: FATAL:  password authentication failed for user "certificate_ro"`, target), null);
   assert.equal(tlsFailure('psql: error: connection to server at "CERTIFICATE-DB.INTERNAL" (192.0.2.4), port 5432 failed: FATAL:  database "Certificate.Main" does not exist', target), null);
   // A real certificate text that also names the host still gives the certificate reason.
-  assert.deepEqual(tlsFailure(`psql: error: connection to server at "${host}" (192.0.2.4), port 5432 failed: server certificate for "other" does not match host name "${host}"`, target), { error: CERT, wayOut: SYSTEM_WAY(host) });
+  assert.deepEqual(tlsFailure(`psql: error: connection to server at "${host}" (192.0.2.4), port 5432 failed: server certificate for "other" does not match host name "${host}"`, target), { error: CERT, wayOut: SYSTEM_WAY });
   // A name with characters that mean something in a regular expression is taken out as plain text.
   const odd = { ...target, host: 'a+b.example.com', user: '', database: undefined };
   assert.equal(tlsFailure('failed for a+b.example.com', odd), null);
-  assert.deepEqual(tlsFailure('certificate verify failed for a+b.example.com', odd), { error: CERT, wayOut: SYSTEM_WAY('a+b.example.com') });
+  assert.deepEqual(tlsFailure('certificate verify failed for a+b.example.com', odd), { error: CERT, wayOut: SYSTEM_WAY });
   // A short name that does not hold the word stays in the text: a real certificate failure is still named.
   const real = 'psql: error: connection to server failed: SSL error: certificate verify failed';
   for (const names of [{ user: 'a' }, { host: 'cert' }, { database: 'c' }, { user: 'ate', database: 'cert' }]) {
-    assert.deepEqual(tlsFailure(real, { ...target, host: 'db.example.com', user: 'agent', database: 'main', ...names }), { error: CERT, wayOut: SYSTEM_WAY(names.host ?? 'db.example.com') }, JSON.stringify(names));
+    assert.deepEqual(tlsFailure(real, { ...target, host: 'db.example.com', user: 'agent', database: 'main', ...names }), { error: CERT, wayOut: SYSTEM_WAY }, JSON.stringify(names));
   }
   // A name that is exactly the word is not taken out: it would take the client's own word away.
   const exact = 'psql: error: connection to server at "db1.example.com", port 5432 failed: SSL error: certificate verify failed';
   for (const names of [{ host: 'certificate' }, { database: 'certificate' }, { user: 'CERTIFICATE' }]) {
-    assert.deepEqual(tlsFailure(exact, { ...target, host: 'db1.example.com', user: 'agent', database: 'main', ...names }), { error: CERT, wayOut: SYSTEM_WAY(names.host ?? 'db1.example.com') }, JSON.stringify(names));
+    assert.deepEqual(tlsFailure(exact, { ...target, host: 'db1.example.com', user: 'agent', database: 'main', ...names }), { error: CERT, wayOut: SYSTEM_WAY }, JSON.stringify(names));
   }
   // The other tests do not change.
   assert.deepEqual(tlsFailure('server does not support SSL', { ...target, host: 'does not support SSL' }), { error: NO_TLS, wayOut: NONE_WAY('verify') });
@@ -806,7 +806,7 @@ test('open: a TLS failure skips the target with a fixed reason and says the way 
     assert.deepEqual(await kind.open(one({ host: bad, tls: 'verify' }), w.ctx()), { ok: false, error: CERT }, at);
     assert.deepEqual(await kind.open(one({ host: bad, caFile: w.ca }), w.ctx()), { ok: false, error: CERT }, at);
     assert.deepEqual(await kind.open(one({ host: none, tls: 'verify' }), w.ctx()), { ok: false, error: NO_TLS }, at);
-    assert.deepEqual(w.said, [SYSTEM_WAY(bad), CA_WAY(bad), NONE_WAY('verify')], at);
+    assert.deepEqual(w.said, [SYSTEM_WAY, CA_WAY, NONE_WAY('verify')], at);
     assert.equal((await kind.open(one({ host: bad, tls: 'prefer' }), w.ctx())).ok, true, at);
     assert.equal((await kind.open(one({ host: none, tls: 'prefer' }), w.ctx())).ok, true, at);
     // Without tls and without caFile it is prefer: the same hosts open.
@@ -993,7 +993,7 @@ test('postgres: no other failure leads to a second try, and the second try is th
   fs.rmSync(log, { force: true });
   const certOnly = bouncer(w, 'psql-bouncer-cert', log, BOUNCER_TEXTS[0], 'SSL error: certificate verify failed');
   assert.deepEqual(await postgres.open(onePg({ tls: 'verify', caFile: w.ca }), w.ctx({ KSPROXY_PSQL: certOnly })), { ok: false, error: TLS_TEXT.CERT });
-  assert.deepEqual(w.said, [TLS_TEXT.CA_WAY('db.internal')]);
+  assert.deepEqual(w.said, [TLS_TEXT.CA_WAY]);
   assert.equal(lines().length, 2);
   // It fails in another way: the target opens as before a failure, and its calls go without the options.
   const otherAfter = bouncer(w, 'psql-bouncer-down', log, BOUNCER_TEXTS[1], 'FATAL:  database "shop" does not exist');

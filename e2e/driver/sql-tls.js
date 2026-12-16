@@ -19,7 +19,7 @@ const PROJECT = 'tls';
 const PG_LOG = '/pglog/postgresql.log';
 const MY_LOG = '/mylog/general.log';
 const CERT = "the server's TLS certificate did not verify";
-const SYSTEM_WAY = (host) => `the certificate was checked against the system's CAs and the host name ${host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+const SYSTEM_WAY = `the certificate was checked against the system's CAs and the "host" of this target; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
 const MARIADB_REQUIRE = 'the MariaDB client cannot require TLS without a check';
 const MARIADB_WAY = 'set "tls" to "verify" (with "caFile" when this system does not trust the CA), or to "prefer"';
 
@@ -57,8 +57,8 @@ const PREFER = [
 ];
 // Each failing target: its label, its name, the short reason and the way out.
 const FAILING = [
-  ['pg', 'pg-system', CERT, SYSTEM_WAY('db')],
-  ['my', 'my-system', CERT, SYSTEM_WAY('crm-db')],
+  ['pg', 'pg-system', CERT, SYSTEM_WAY],
+  ['my', 'my-system', CERT, SYSTEM_WAY],
   ['my', 'my-require', MARIADB_REQUIRE, MARIADB_WAY],
 ];
 

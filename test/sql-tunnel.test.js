@@ -271,7 +271,7 @@ test('the trial through a tunnel names a TLS failure as open does: the fixed rea
   const pg = (extra) => postgres.doctor(trial(onePg(extra)), w.ctx());
   // The stand-in psql fails by the real host name, which --host keeps through a tunnel.
   const bad = 'bad-cert.example.com';
-  assert.deepEqual(await pg({ host: bad, tls: 'verify' }), { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY(bad) });
+  assert.deepEqual(await pg({ host: bad, tls: 'verify' }), { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY });
   for (const tls of ['require', 'verify']) {
     assert.deepEqual(await pg({ host: 'no-tls.example.com', tls }), { ok: false, detail: TLS_TEXT.NO_TLS, wayOut: TLS_TEXT.NONE_WAY(tls) });
   }
@@ -284,8 +284,8 @@ test('the trial through a tunnel names a TLS failure as open does: the fixed rea
   const through = (program, extra) => postgres.doctor(trial(onePg(extra)), w.ctx({ KSPROXY_PSQL: program }));
   assert.deepEqual(await through(noTls, { tls: 'require' }), { ok: false, detail: TLS_TEXT.NO_TLS, wayOut: TLS_TEXT.NONE_WAY('require') });
   const verified = await through(certFailed, { tls: 'verify' });
-  assert.deepEqual(verified, { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY('db.internal') });
-  // The way out names the fields and the host name of the target, never the loopback address or port of the tunnel.
+  assert.deepEqual(verified, { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY });
+  // The way out names the fields of the target, never the loopback address or port of the tunnel.
   assert.ok(!verified.wayOut.includes('127.0.0.1') && !verified.wayOut.includes('40123'), verified.wayOut);
   // mysql with require against a server without TLS: the same reason and its way out.
   const version = "if [ \"$1\" = --version ]; then echo 'mysql  Ver 8.4.3 for Linux on x86_64 (MySQL Community Server - GPL)'; exit 0; fi";
@@ -506,8 +506,8 @@ test('a real doctor: a TLS failure through a tunnel is named as without one, onc
   assert.equal(code, 1, proc.stdout.text);
   const lines = proc.stdout.text.split('\n');
   for (const [label, name, reason, wayOut] of [
-    ['pg', 'tbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY(bad)],
-    ['pg', 'pbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY(bad)],
+    ['pg', 'tbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY],
+    ['pg', 'pbad', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY],
     ['my', 'maria', TLS_TEXT.MARIADB_REQUIRE, TLS_TEXT.MARIADB_TUNNEL_WAY],
   ]) {
     const at = (re) => lines.map((line, i) => (re.test(line) ? i : -1)).filter((i) => i !== -1);

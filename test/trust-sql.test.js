@@ -179,10 +179,10 @@ test('the opening line and the way out of a certificate that did not verify name
 
   const cert = 'psql: error: connection to server at "db" (192.0.2.4), port 5432 failed: SSL error: certificate verify failed';
   const verify = { host: BAD, tls: 'verify', caFile: null };
-  assert.deepEqual(tlsFailure(cert, verify, BUNDLE), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.BUNDLE_WAY(BAD) });
-  assert.deepEqual(tlsFailure(cert, verify, null), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY(BAD) });
-  assert.deepEqual(tlsFailure(cert, verify), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY(BAD) });
-  assert.deepEqual(tlsFailure(cert, { ...verify, caFile: '/ca/db.pem' }, BUNDLE), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.CA_WAY(BAD) });
+  assert.deepEqual(tlsFailure(cert, verify, BUNDLE), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.BUNDLE_WAY });
+  assert.deepEqual(tlsFailure(cert, verify, null), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY });
+  assert.deepEqual(tlsFailure(cert, verify), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.SYSTEM_WAY });
+  assert.deepEqual(tlsFailure(cert, { ...verify, caFile: '/ca/db.pem' }, BUNDLE), { error: TLS_TEXT.CERT, wayOut: TLS_TEXT.CA_WAY });
   // The other failures and the texts that are not about TLS do not change.
   assert.deepEqual(tlsFailure('server does not support SSL, but SSL was required', verify, BUNDLE), { error: TLS_TEXT.NO_TLS, wayOut: TLS_TEXT.NONE_WAY('verify') });
   assert.equal(tlsFailure('FATAL:  password authentication failed for user "agent_ro"', verify, BUNDLE), null);
@@ -259,7 +259,7 @@ test('open: only a verify target without a caFile checks TLS with the bundle and
   assert.deepEqual(await mysql.open(oneMy({ host: BAD, tls: 'verify' }), ctx), { ok: false, error: TLS_TEXT.CERT });
   assert.deepEqual(await postgres.open(onePg({ host: BAD, caFile: w.ca }), ctx), { ok: false, error: TLS_TEXT.CERT });
   assert.deepEqual(await postgres.open(onePg({ host: BAD, tls: 'verify' }), w.ctx()), { ok: false, error: TLS_TEXT.CERT });
-  assert.deepEqual(w.said, [TLS_TEXT.BUNDLE_WAY(BAD), TLS_TEXT.BUNDLE_WAY(BAD), TLS_TEXT.CA_WAY(BAD), TLS_TEXT.SYSTEM_WAY(BAD)]);
+  assert.deepEqual(w.said, [TLS_TEXT.BUNDLE_WAY, TLS_TEXT.BUNDLE_WAY, TLS_TEXT.CA_WAY, TLS_TEXT.SYSTEM_WAY]);
 });
 
 test('perform and doctor: the bundle that open kept, or for the trial before open the bundle of the context', async () => {
@@ -305,11 +305,11 @@ test('perform and doctor: the bundle that open kept, or for the trial before ope
   // A certificate that does not verify against the bundle: the reason and the way out of open.
   assert.deepEqual(
     await postgres.doctor(trial(onePg({ host: BAD, tls: 'verify' })), w.ctx({ extraCaBundle: w.bundle })),
-    { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.BUNDLE_WAY(BAD) },
+    { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.BUNDLE_WAY },
   );
   assert.deepEqual(
     await postgres.doctor({ ...pgOpened, target: onePg({ host: BAD, tls: 'verify' }), caBundle: w.bundle }, w.ctx()),
-    { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.BUNDLE_WAY(BAD) },
+    { ok: false, detail: TLS_TEXT.CERT, wayOut: TLS_TEXT.BUNDLE_WAY },
   );
 });
 
@@ -473,7 +473,7 @@ test('a start that ends before READY removes the bundle too; a certificate that 
   const run = track(launch(w, { pg: ['badcert'] }, { tlsModule: fakeTls() }));
   assert.equal(await run.done, 1);
   const err = run.proc.stderr.text;
-  assert.match(err, rowRe('pg', '', 'badcert', escaped(TLS_TEXT.BUNDLE_WAY(BAD))), err);
+  assert.match(err, rowRe('pg', '', 'badcert', escaped(TLS_TEXT.BUNDLE_WAY)), err);
   assert.match(err, rowRe('pg', 'SKIPPED', 'badcert', escaped(TLS_TEXT.CERT)), err);
   assert.match(err, /nothing could be opened\n/);
   assert.deepEqual(w.seen().map((line) => line.file), [w.bundle]);
@@ -529,7 +529,7 @@ test('doctor writes the bundle in its temporary folder before the targets open, 
     assert.match(out, new RegExp(`${label} +${name} +OK +select 1 answered\\n`), out);
   }
   const lines = out.split('\n');
-  const way = lines.findIndex((line) => new RegExp(`pg +badcert +${escaped(TLS_TEXT.BUNDLE_WAY(BAD))}$`).test(line));
+  const way = lines.findIndex((line) => new RegExp(`pg +badcert +${escaped(TLS_TEXT.BUNDLE_WAY)}$`).test(line));
   const failed = lines.findIndex((line) => new RegExp(`pg +badcert +FAIL +${escaped(TLS_TEXT.CERT)}$`).test(line));
   assert.ok(way !== -1 && way < failed, out);
   assert.match(out, /\n6 of 7 targets OK\n$/);

@@ -369,12 +369,12 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
     ],
   });
   const failures = [
-    ['pg', 'badcert', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY(bad)],
+    ['pg', 'badcert', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY],
     ['pg', 'notls', TLS_TEXT.NO_TLS, TLS_TEXT.NONE_WAY('require')],
     ['pg', 'oldpq', TLS_TEXT.OLD_PSQL, TLS_TEXT.OLD_WAY],
     ['pg', 'noca', `caFile ${gone} is not a file that can be read`, null],
     ['my', 'mariareq', TLS_TEXT.MARIADB_REQUIRE, TLS_TEXT.MARIADB_WAY],
-    ['my', 'mybad', TLS_TEXT.CERT, TLS_TEXT.CA_WAY(bad)],
+    ['my', 'mybad', TLS_TEXT.CERT, TLS_TEXT.CA_WAY],
   ];
   // The way out is said on a line of its own, before the SKIPPED or FAIL line, and is never cut.
   // At start these are rows of the table (a said row for the way out); in doctor they are lines as before.
