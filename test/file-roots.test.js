@@ -19,7 +19,7 @@ const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const FLAG = '--from-file';
 
 // sqlite has no sample: an entry of the test stands in for it.
-const SAMPLE = { ...sampleInventory(), sqlite: [{ name: 'shop', file: '/srv/shop/shop.db' }] };
+const SAMPLE = { ...sampleInventory().targets, sqlite: [{ name: 'shop', file: '/srv/shop/shop.db' }] };
 
 let base;
 let home;

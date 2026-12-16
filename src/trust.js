@@ -27,7 +27,8 @@ export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 // The most bytes an extra CA file may hold.
 export const MAX_CA_FILE_BYTES = MAX_FILE_BYTES;
 
-// Why readLimitedFile does not read a file, as a refusal says it after the file's name.
+// Why a file of ksproxy's own is not read, as a refusal says it after the file's name: thrown by readLimitedFile, and for
+// an inventory file of another project with a key twice (src/projects.js).
 export class FileProblem extends Error {}
 
 // The paths that a process substitution, <(...), gives on Linux and macOS: /dev/fd/N, and /proc/self/fd/N on Linux.

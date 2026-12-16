@@ -11,6 +11,7 @@ import {
   PROJECT_DEFAULT, PROJECT_RE, expandHome, inventoryPath, projectOf, projectsDir, rootStateDir, sessionDir as sessionDirOf,
   withProject,
 } from './paths.js';
+import { rawItems, repeatedKeyProblem } from './raw-inventory.js';
 import { liveSession } from './session.js';
 import { FileProblem, readLimitedFile } from './trust.js';
 
@@ -87,14 +88,15 @@ export function liveSessions(env, live) {
 // projects/default.json is one of them: no command uses it as a project, since the name default means inventory.json,
 // but the secret files and the ports it names are still kept from every command. Each file is read by readLimitedFile
 // without pipes, so any pipe or a device is refused at once and a file is read up to 4 MiB. unreadable is the first
-// file, or the projects folder, that exists but cannot be read or is not JSON; the files after it are not read. reason is
-// what readLimitedFile says of that file, is not a regular file or is larger than 4 MiB, else null.
+// file, or the projects folder, that exists but cannot be read, is not JSON or has a key twice, so that a part of it is
+// lost (repeatedKeyProblem); the files after it are not read. reason is what readLimitedFile says of that file, is not a
+// regular file or is larger than 4 MiB, or what repeatedKeyProblem says of it, else null.
 export function otherInventories(env) {
   return readOthers(env, true);
 }
 
-// Every other inventory file that can be read and is JSON, as otherInventories reads them, with a file that cannot be
-// read or is not JSON skipped and the files after it still read: { where, raw } each. Nothing of a skipped file is kept.
+// Every other inventory file that otherInventories can read, with a file that it would stop at skipped and the files
+// after it still read: { where, raw } each. Nothing of a skipped file is kept.
 export function readableInventories(env) {
   return readOthers(env, false).others;
 }
@@ -117,7 +119,10 @@ function readOthers(env, stopAtFirst) {
     const file = project === null ? inventoryPath(withProject(env, null)) : path.join(folder, `${project}.json`);
     let raw;
     try {
-      raw = JSON.parse(readLimitedFile(file).toString('utf8'));
+      const text = readLimitedFile(file).toString('utf8');
+      raw = JSON.parse(text);
+      const problem = repeatedKeyProblem(text);
+      if (problem !== null) throw new FileProblem(problem);
     } catch (err) {
       if (err.code === 'ENOENT' || !stopAtFirst) continue;
       return { others, unreadable: file, reason: err instanceof FileProblem ? err.message : null };
@@ -130,24 +135,23 @@ function readOthers(env, stopAtFirst) {
 // The credential variables that every valid inventory file names: the file of env's own project, read as loadInventory
 // reads it, then the others, each checked as loadInventory checks it. inventories is what otherInventories gave for env;
 // when it stopped at a file that cannot be read, every other file is read again with readableInventories. A file that
-// cannot be read, is not JSON or is not a valid inventory names none, and the files after it are still read. A
-// credential command and a keychain program never get any of these variables, of this project or of another one.
+// cannot be read, is not JSON, has a key twice or is not a valid inventory names none, and the files after it are still
+// read. A credential command and a keychain program never get any of these variables, of this project or of another one.
 export function everyCredential(env, inventories = otherInventories(env)) {
   const readable = inventories.unreadable === null ? inventories.others : readableInventories(env);
-  return [{ raw: null }, ...readable].flatMap(({ raw }) => {
+  const namesOf = (read) => {
     try {
-      return credentialVariables(raw === null ? loadInventory(inventoryPath(env)) : validateInventory(raw));
+      return credentialVariables(read());
     } catch {
       return [];
     }
-  });
+  };
+  return [...namesOf(() => loadInventory(inventoryPath(env))), ...readable.flatMap(({ raw }) => namesOf(() => validateInventory(raw)))];
 }
 
-// The entries of one kind in an inventory read as JSON: the objects in its list, or none.
-function entriesOf(raw, key) {
-  const list = isObject(raw) ? raw[key] : undefined;
-  return Array.isArray(list) ? list.filter(isObject) : [];
-}
+// The entries of one kind in an inventory read as JSON: the objects in its lists, at the top level and in every object
+// of the file, "targets" or another one (rawItems), or none.
+const entriesOf = (raw, key) => rawItems(raw, key).filter(isObject);
 
 // The ports that the other inventory files and the live sessions of the other projects, or of the default, name, by
 // the ports of each kind that has them: used maps each integer port to where it is named first. unreadable and reason are
@@ -179,12 +183,6 @@ export function usedPorts(env, inventories = otherInventories(env)) {
   return { used, unreadable: inventories.unreadable, reason: inventories.reason };
 }
 
-// The items of the extraCaFiles list of an inventory read as JSON, whatever they are, or none.
-function extraCaFilesOf(raw) {
-  const list = isObject(raw) ? raw.extraCaFiles : undefined;
-  return Array.isArray(list) ? list : [];
-}
-
 // The key file that the tunnel of a raw entry names, whatever it is, and the known hosts files of its options, or none.
 const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
   ? [entry.tunnel.identityFile, ...knownHostsFiles(entry.tunnel.options)] : []);
@@ -193,19 +191,20 @@ const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
 // its entries there, then tunnelKeyOf of the entries of every kind and of the portforward entries, then the extra CA
 // files of each file, each kept when it is a text that is an absolute path once a leading ~ is expanded, normalised, and
 // kept once. A CA file is kept from them since a local target that could replace it could read the traffic of every TLS
-// target.
+// target. rawItems gives the portforward entries and the CA files too, so that a file that has them under "targets",
+// which is not valid, keeps them as well.
 export function otherSecretFiles(inventories) {
   return [...new Set([
     ...KINDS.flatMap((kind) => (kind.secretFiles === undefined ? []
       : inventories.others.flatMap(({ raw }) => kind.secretFiles(entriesOf(raw, kind.key))))),
     ...KINDS.flatMap((kind) => inventories.others.flatMap(({ raw }) => entriesOf(raw, kind.key).flatMap(tunnelKeyOf))),
     ...inventories.others.flatMap(({ raw }) => entriesOf(raw, FORWARD_KEY).flatMap(tunnelKeyOf)),
-    ...inventories.others.flatMap(({ raw }) => extraCaFilesOf(raw)),
+    ...inventories.others.flatMap(({ raw }) => rawItems(raw, 'extraCaFiles')),
   ].filter((file) => typeof file === 'string').map(expandHome).filter((file) => path.isAbsolute(file))
     .map((file) => path.resolve(file)))];
 }
 
-// The end of a refusal for a file that could not be read: the reason readLimitedFile gave after a colon, or nothing.
+// The end of a refusal for a file that could not be read: the reason of otherInventories after a colon, or nothing.
 const reasonOf = ({ reason }) => (reason === null ? '' : `: ${reason}`);
 
 // The files that local targets may never reach: those of this command's inventory (secretFiles of each kind, then the

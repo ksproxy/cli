@@ -45,13 +45,14 @@ export function clusterTo(to) {
   };
 }
 
-// What the targets of a raw inventory hold, before they are checked, since the entries come first: names maps the name
-// of each target to the key of its kind, and ports holds the ports of the kubernetes targets (proxyPort and
-// tunnel.localPort). An entry whose name or localPort a target has is refused as the entry, at that field. keys are
-// the keys of the kinds.
-export function heldByTargets(raw, keys) {
-  const names = new Map(keys.flatMap((key) => (raw[key] ?? []).filter(isObject).map((entry) => [entry.name, key])));
-  const ports = new Set((raw.kubernetes ?? []).filter(isObject).flatMap((entry) => [entry.proxyPort, entry.tunnel?.localPort]));
+// What the targets of a file hold, before they are checked, since the entries come first: names maps the name of each
+// target to the key of its kind, and ports holds the ports of the kubernetes targets (proxyPort and tunnel.localPort). An
+// entry whose name or localPort a target has is refused as the entry, at that field. lists is the object that holds the
+// list of each kind, each a list or absent (kindLists of src/inventory.js: the file, or its "targets"), and keys are the
+// keys of the kinds.
+export function heldByTargets(lists, keys) {
+  const names = new Map(keys.flatMap((key) => (lists[key] ?? []).filter(isObject).map((entry) => [entry.name, key])));
+  const ports = new Set((lists.kubernetes ?? []).filter(isObject).flatMap((entry) => [entry.proxyPort, entry.tunnel?.localPort]));
   return { names, ports };
 }
 

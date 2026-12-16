@@ -95,7 +95,7 @@ The rules, the review, the limits and the log of each target stay those of its p
 With a list such as `--project shop,ops`, a project that already runs, or one with nothing to open, ends the whole `start` with exit 1.
 
 - **The kind flags,** such as `--ssh web1`, and `--portforward` need a single project.
-- **When the inventory file of a running project is broken** (it cannot be read or is not JSON), `start` cannot tell which files and ports that project uses. To be safe, it then opens no `local` target, no Kubernetes cluster and no `sqlite` target with a file on this machine in the other projects. A project that has only such targets is left out.
+- **When the inventory file of a running project is broken** (it cannot be read, is not JSON or has a list or setting twice), `start` cannot tell which files and ports that project uses. To be safe, it then opens no `local` target, no Kubernetes cluster and no `sqlite` target with a file on this machine in the other projects. A project that has only such targets is left out.
 - **An old project named `default`** is an error here too, when `inventory.json` exists: see [The name `default`](#the-name-default).
 
 `ksproxy doctor --all-projects` checks every project that does not run. A project that runs has the line `SKIPPED already running (pid N)`, which is not a failure. A project without any target is a failure: `FAIL nothing selected`. When every project runs, doctor says `every project is already running: nothing to check` and exits 0. See [DOCTOR.md](DOCTOR.md#a-project-with-a-running-session).
@@ -174,7 +174,7 @@ Kubernetes ports are checked across files:
 
 - A `proxyPort` or `tunnel.localPort` may be named in one inventory file only, because the port is what ties a cluster to its proxy.
 - When another inventory file, or a live session of another project or of the default, names the same port, `start` skips that cluster with `port 8001 is also used by project ops; give each project its own port`. So a call through one project never reaches the cluster of another.
-- When another inventory file cannot be read or is not valid JSON, `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for.
+- When another inventory file cannot be read or is not valid JSON, `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for. When a key stands twice at the top level or in `targets`, it ends in the key and its place, such as `: "ssh" is written twice in "targets", again at line 9, column 5: put both into one`.
 - The `localPort` of a `portforward` entry is compared only with the other inventory files, not with live sessions (see [TUNNELS.md](TUNNELS.md#the-portforward-section)). The `identityFile` and the known hosts files of the `tunnel` of a `portforward` entry in another inventory file are kept from local targets, as those of the `tunnel` of a target are.
 - `ksproxy init`, with or without `--project`, writes a sample whose ports no other inventory file and no live session uses.
 

@@ -4,7 +4,8 @@
 // elsewhere (jumps from docs/JUMPS.md, a "select ..." rule from docs/kinds/postgres.md). The caFile of the postgres and mysql
 // examples is the CA of the run, which main.js copies there (see sql-tls.js). The rules of the examples are kept word
 // for word; only the calls are adapted to what the containers have (see ssh.js), and kafka-ops has one more rule for a
-// cluster of one node (see kafka.js). Each group of the run (see main.js) writes the kinds of its servers only.
+// cluster of one node (see kafka.js). Each group of the run (see main.js) writes the kinds of its servers only, group b
+// under "targets" and the others at the top level.
 //
 // The connection strings and user names from variables (uriEnv and userEnv of docs/kinds/postgres.md, mysql.md and
 // redis.md): shop-db-uri and shop-db-user, crm-db-uri and crm-db-user, cache-uri, and pg-tunnel-uri through a tunnel.

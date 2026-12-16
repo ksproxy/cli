@@ -13,6 +13,7 @@ import {
 } from '../paths.js';
 import { forwardOfTarget, forwardsOf } from '../portforward.js';
 import { projectNames } from '../projects.js';
+import { placesOfForms, rawItems } from '../raw-inventory.js';
 import { SESSION_FILE, pidAlive } from '../session.js';
 import { startFollower } from '../start.js';
 import { clip } from '../text.js';
@@ -122,8 +123,9 @@ function statOf(file) {
   }
 }
 
-// The entries of a file that is JSON but no valid inventory, as they are: the objects of the list of each kind, at
-// most MAX_TARGETS. None when the file cannot be read or is not JSON.
+// The entries of a file that is JSON but no valid inventory, as they are: the objects of the lists of each kind, at the
+// top level and under "targets" (rawItems with placesOfForms), at most MAX_TARGETS; of a list that stands twice, the last
+// one. None when the file cannot be read or is not JSON.
 function rawTargets(file) {
   let raw;
   try {
@@ -131,9 +133,8 @@ function rawTargets(file) {
   } catch {
     return [];
   }
-  const listOf = (kind) => (isObject(raw) && Array.isArray(raw[kind.key]) ? raw[kind.key].slice(0, MAX_TARGETS) : []);
   const nameOf = (entry) => (typeof entry.name === 'string' ? clip(entry.name, MAX_NAME) : null);
-  return KINDS.flatMap((kind) => listOf(kind).filter(isObject).map((entry) => ({
+  return KINDS.flatMap((kind) => rawItems(raw, kind.key, placesOfForms).slice(0, MAX_TARGETS).filter(isObject).map((entry) => ({
     kind: kind.key, name: nameOf(entry), target: null, raw: entry, tunnel: false,
   }))).slice(0, MAX_TARGETS);
 }

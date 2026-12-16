@@ -251,7 +251,7 @@ Once a stop was asked, a reconnect starts no new ssh for a shared connection and
 
 ## The portforward section
 
-A `tunnel` is written on each target. A `portforward` entry is written once and named by one or more targets. It is also the way to reach a service inside a Kubernetes cluster, which a `tunnel` cannot do. `portforward` is a top-level array of `inventory.json`, next to the kinds.
+A `tunnel` is written on each target. A `portforward` entry is written once and named by one or more targets. It is also the way to reach a service inside a Kubernetes cluster, which a `tunnel` cannot do. `portforward` is a top-level array of `inventory.json`. In a file that has `targets` it stands beside `targets`, not in it.
 
 ```json
 {

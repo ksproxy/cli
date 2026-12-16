@@ -1,9 +1,10 @@
-import test from 'node:test';
+import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import util from 'node:util';
 import {
-  InventoryError, routeKeyFiles, tunnelRoute, validateInventory,
+  InventoryError, routeKeyFiles, tunnelRoute, validateInventory as validate,
 } from '../src/inventory.js';
+import { KINDS } from '../src/kinds/index.js';
 import {
   BAD_CLUSTER_TO, clusterTo, forwardOfTarget, forwardWarnings, forwardsOf,
 } from '../src/portforward.js';
@@ -23,6 +24,31 @@ const PG = {
 };
 const SSH_FWD = { name: 'billing-pg', to: 'db1.example.com:5432', tunnel: { host: 'bastion1', jumps: ['ssh ops@192.0.2.10'] } };
 const KUBE_FWD = { name: 'billing-k8s', to: 'postgres.billing.svc:5432', tunnel: { kubernetes: 'k8s-dev' } };
+
+// The two forms of a file: the kinds at the top level, the older one, or under "targets". The section stands at the top
+// level in both. Each test of this file runs in both forms: form makes the one of the running test out of a file that a
+// test wrote in the older form.
+const KIND_KEYS = KINDS.map((kind) => kind.key);
+const FORMS = {
+  'the kinds at the top level': (raw) => raw,
+  'the kinds under "targets"': (raw) => {
+    const own = Object.entries(raw);
+    return {
+      ...Object.fromEntries(own.filter(([key]) => !KIND_KEYS.includes(key))),
+      targets: Object.fromEntries(own.filter(([key]) => KIND_KEYS.includes(key))),
+    };
+  },
+};
+let form = null;
+const validateInventory = (raw) => validate(form(raw));
+const test = (name, run) => {
+  for (const [word, make] of Object.entries(FORMS)) {
+    nodeTest(`${name} (${word})`, async (t) => {
+      form = make;
+      await run(t);
+    });
+  }
+};
 
 const refused = (raw) => {
   try {

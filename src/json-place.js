@@ -1,5 +1,6 @@
-// Where a text stops being valid JSON, for the error of a file that is not JSON. The place is two numbers: it never
-// holds text of the file, which can hold a secret, and it does not depend on the wording of the parser of a Node version.
+// Where a text stops being valid JSON, for the error of a file that is not JSON, and where a key stands twice, which
+// JSON.parse does not say. The place is two numbers: it never holds text of the file, which can hold a secret, and it
+// does not depend on the wording of the parser of a Node version.
 
 const ESCAPES = '"\\/bfnrt';
 const HEX = /^[0-9a-fA-F]$/;
@@ -96,7 +97,9 @@ function scanSimple(text, i) {
 
 // The index of the first character that cannot continue a valid document, the length of the text when it ends too
 // early, or -1 when the text is one valid document. Containers are kept on a stack, so that no depth can overflow.
-function scanText(text) {
+// onKey gets each key: how deep its object is, 1 for the outermost one, and the indexes where the text of the key, with
+// its quotes, starts and ends.
+function scanText(text, onKey = () => {}) {
   const stack = [];
   let i = 0;
   let want = 'value';
@@ -105,6 +108,7 @@ function scanText(text) {
     if (want === 'key') {
       const key = text[i] === '"' ? scanString(text, i) : stopAt(i);
       if (key.bad >= 0) return key.bad;
+      onKey(stack.length, i, key.next);
       i = skipSpace(text, key.next);
       if (text[i] !== ':') return i;
       i += 1;
@@ -147,13 +151,10 @@ function scanText(text) {
   }
 }
 
-// The place where text stops being valid JSON: { line, column }, both counted from 1, or null when no such place is
-// found. It never throws, as the scan keeps its own stack and not the call stack, and never returns text of the file.
-// The column counts UTF-16 units, a tab as one. A line ends at a line feed, at a carriage return and line feed
-// together, or at a carriage return alone, as Node's parser and editors count.
-export function jsonErrorPlace(text) {
-  const index = scanText(text);
-  if (index < 0) return null;
+// The place of an index of text: { line, column }, both counted from 1. The column counts UTF-16 units, a tab as one. A
+// line ends at a line feed, at a carriage return and line feed together, or at a carriage return alone, as Node's parser
+// and editors count.
+function placeOf(text, index) {
   let line = 1;
   let lineStart = 0;
   const ends = /\r\n|\r|\n/g;
@@ -162,4 +163,35 @@ export function jsonErrorPlace(text) {
     lineStart = end.index + end[0].length;
   }
   return { line, column: index - lineStart + 1 };
+}
+
+// The place where text stops being valid JSON, as placeOf gives it, or null when no such place is found. It never throws,
+// as the scan keeps its own stack and not the call stack, and never returns text of the file.
+export function jsonErrorPlace(text) {
+  const index = scanText(text);
+  return index < 0 ? null : placeOf(text, index);
+}
+
+// The first key of text, a valid JSON document, that stands a second time in one object: { parent, key, line, column },
+// the place being the one of the second, or null. Two objects are looked at: the outermost one, parent null, and the one
+// directly under each of its keys that inside names, that key being the parent. Two spellings of one key, with and
+// without an escape, are the same key. It goes through the text once, with the stack of scanText, so no depth can
+// overflow.
+export function repeatedKey(text, inside) {
+  const outer = new Set();
+  const inner = new Set();
+  let parent = null;
+  let found = null;
+  scanText(text, (depth, start, end) => {
+    if (found !== null || depth > 2 || (depth === 2 && !inside.includes(parent))) return;
+    const key = JSON.parse(text.slice(start, end));
+    const seen = depth === 1 ? outer : inner;
+    if (seen.has(key)) found = { parent: depth === 1 ? null : parent, key, ...placeOf(text, start) };
+    seen.add(key);
+    if (depth === 1) {
+      parent = key;
+      inner.clear();
+    }
+  });
+  return found;
 }
