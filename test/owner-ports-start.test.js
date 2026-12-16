@@ -93,14 +93,16 @@ const reconnect = async (w, name) => {
 test('--all opens the ports of the owner below the targets, with their warnings; the port works without a call; the agent never sees it', async () => {
   const [adminPort, jumpPort] = [await freePort(), await freePort()];
   const w = await world({
-    portforward: [
-      {
-        name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: adminPort, description: 'the admin page',
-      },
-      {
-        name: 'jump-ui', to: 'db1.example.com:5434', tunnel: { host: 'bastion1', jumps: ['ssh -i .ssh/app_key opsuser@192.0.2.10'] }, localPort: jumpPort,
-      },
-    ],
+    portforwards: {
+      ssh: [
+        {
+          name: 'admin-ui', to: 'db1.example.com:5433', host: 'bastion1', localPort: adminPort, description: 'the admin page',
+        },
+        {
+          name: 'jump-ui', to: 'db1.example.com:5434', host: 'bastion1', jumps: ['ssh -i .ssh/app_key opsuser@192.0.2.10'], localPort: jumpPort,
+        },
+      ],
+    },
     postgres: [{
       name: 'billing-db', portforward: 'admin-ui', database: 'billing', user: 'agent_ro', passwordEnv: VAR, allow: ['select ...'],
     }],
@@ -161,7 +163,8 @@ test('--all opens the ports of the owner below the targets, with their warnings;
 
     // session.json lists the ports by name and state, for ksproxy reconnect; AGENT.md and list_targets do not.
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
-    assert.deepEqual(session.forwards, [{ name: 'admin-ui', state: 'up' }, { name: 'jump-ui', state: 'up' }]);
+    assert.deepEqual(session.forwards, [{ name: 'admin-ui', description: 'the admin page', state: 'up' }, { name: 'jump-ui', description: '', state: 'up' }]);
+    assert.deepEqual(session.forwardPorts, [adminPort, jumpPort]);
     const listed = await callTool('list_targets', {}, w.agentEnv);
     for (const text of [listed.text, fs.readFileSync(path.join(w.sessionDir, 'AGENT.md'), 'utf8')]) {
       for (const part of ['admin-ui', 'jump-ui', String(adminPort), String(jumpPort)]) assert.ok(!text.includes(part), `${part} in ${text}`);
@@ -183,7 +186,7 @@ test('--all opens the ports of the owner below the targets, with their warnings;
 
 test('a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened', async () => {
   const port = await freePort();
-  const w = await world({ portforward: [{ name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: port }] });
+  const w = await world({ portforwards: { ssh: [{ name: 'admin-ui', to: 'db1.example.com:5433', host: 'bastion1', localPort: port }] } });
   const run = launch(w, { named: { portforward: ['admin-ui'] } });
   await ready(run);
   try {
@@ -214,10 +217,12 @@ test('a project with only ports of the owner starts; a port that is taken is ski
 test('ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open', async () => {
   const [adminPort, otherPort] = [await freePort(), await freePort()];
   const w = await world({
-    portforward: [
-      { name: 'admin-ui', to: 'db1.example.com:5433', tunnel: { host: 'bastion1' }, localPort: adminPort },
-      { name: 'other-ui', to: 'db1.example.com:5434', tunnel: { host: 'bastion1' }, localPort: otherPort },
-    ],
+    portforwards: {
+      ssh: [
+        { name: 'admin-ui', to: 'db1.example.com:5433', host: 'bastion1', localPort: adminPort },
+        { name: 'other-ui', to: 'db1.example.com:5434', host: 'bastion1', localPort: otherPort },
+      ],
+    },
     postgres: [{
       name: 'billing-db', portforward: 'admin-ui', database: 'billing', user: 'agent_ro', passwordEnv: VAR, allow: ['select ...'],
     }],
@@ -239,7 +244,7 @@ test('ksproxy start --portforward NAME opens only that port, with no picker and 
     socket.destroy();
     await assert.rejects(connectTo(otherPort), { code: 'ECONNREFUSED' });
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
-    assert.deepEqual(session.forwards, [{ name: 'admin-ui', state: 'up' }]);
+    assert.deepEqual(session.forwards, [{ name: 'admin-ui', description: '', state: 'up' }]);
   } finally {
     assert.equal(await stopWith(alone), 0);
   }

@@ -111,9 +111,11 @@ test('a project with a port of the owner: the picker of its start offers it apar
   const world = await shopWorld({
     shop: {
       ...SHOP,
-      portforward: [{
-        name: 'admin-ui', to: 'admin.example.com:8080', tunnel: { host: 'bastion1' }, localPort: port, description: 'the admin page',
-      }],
+      portforwards: {
+        ssh: [{
+          name: 'admin-ui', to: 'admin.example.com:8080', host: 'bastion1', localPort: port, description: 'the admin page',
+        }],
+      },
     },
   });
   world.env[['KSPROXY', 'FAKE_SSH_STREAM_PORT'].join('_')] = String(service.port);

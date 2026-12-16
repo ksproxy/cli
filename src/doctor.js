@@ -4,7 +4,7 @@ import path from 'node:path';
 import { logOptionsFor } from './audit.js';
 import { makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
 import { hideSecrets } from './kinds/engines/http.js';
-import { credentialVariables } from './inventory.js';
+import { credentialVariables, tunnelRoute } from './inventory.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { secretSources } from './secret-sources.js';
 import { KINDS } from './kinds/index.js';
@@ -12,7 +12,7 @@ import {
   STATE_FOLDER, ensureDir, inventoryPath, projectOf, sessionDir, socketDir, withProject,
 } from './paths.js';
 import {
-  everyCredential, everySecretFile, otherInventories, usedPorts,
+  everyCredential, everySecretFile, otherInventories, portTaken, usedPorts,
 } from './projects.js';
 import {
   EVERY_RUNNING, listenerProblem, loadProject, nameOf, notRunning, parseAddresses, readTls, runningSession,
@@ -20,7 +20,10 @@ import {
 } from './start-many.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import { clusterForwards, placesThrough, routeMasters } from './kinds/kubernetes/routes.js';
-import { FORWARD_KEY } from './portforward.js';
+import { OWNER_LABEL } from './owner-ports.js';
+import {
+  FORWARD_KEY, forwardCluster, forwardsOf, hideRoute, newClusters,
+} from './portforward.js';
 import {
   checkRouteSockets, chooseTargets, chosenNames, closeTarget, namesByKind, openFirstServers, openTarget,
   prepareTargets, routesOf, stopSignals, trustCas, withoutVariables,
@@ -62,10 +65,17 @@ function bindOnce(address, text) {
   });
 }
 
+// The port forwards that doctor tests: each one with a new server or a new cluster, as { name, description, route }. One
+// that goes through a target is tested with that target.
+const newForwards = (inventory) => forwardsOf(inventory).filter((f) => f.target === null).map((f) => ({
+  name: f.name, description: f.description, route: tunnelRoute(inventory, FORWARD_KEY, f.name),
+}));
+
 // The selection of one project as start makes it from the options, without the picker: the names of the kind flags,
 // by kind key, and each plain name added to the kind that holds the target of that name, a kind without a flag too (a
-// name is used once in one inventory file, so a plain name means at most one target); with neither --all nor a name
-// every target is chosen. Gives { selection } or { error }.
+// name is used once in one inventory file, so a plain name means at most one target); with neither a kind flag nor a
+// name every target is chosen, and every port forward with a new server or cluster (newForwards) under FORWARD_KEY.
+// Gives { selection } or { error }.
 async function selectionOf(inventory, options, names, proc) {
   const named = namesByKind(options);
   for (const name of names) {
@@ -77,11 +87,11 @@ async function selectionOf(inventory, options, names, proc) {
     for (const kind of kinds) named[kind.key] = [...(named[kind.key] ?? []), name];
   }
   const merged = { ...options, named };
-  const given = options.all || KINDS.some((kind) => named[kind.key]);
-  const chosen = await chooseTargets(inventory, given ? merged : { ...merged, all: true }, proc, null);
-  // The ports of the owner are no target of doctor: nothing of them is opened or checked.
+  const some = KINDS.some((kind) => named[kind.key]);
+  const chosen = await chooseTargets(inventory, options.all || some ? merged : { ...merged, all: true }, proc, null);
+  // No port of the owner is opened: only the new server or cluster of a port forward is tested.
   if (chosen.error !== undefined) return chosen;
-  return { selection: { ...chosen.selection, [FORWARD_KEY]: [] } };
+  return { selection: { ...chosen.selection, [FORWARD_KEY]: some ? [] : newForwards(inventory) } };
 }
 
 // The forms of a target's secrets that its kind hides, as start finds the short ones: none for a kind without
@@ -153,7 +163,10 @@ export async function doctor(plan, env, host) {
   // --extra-ca-file as start does.
   const tlsKey = plan.tls === null ? [] : [path.resolve(plan.tls.key)];
   const flagCas = plan.extraCaFiles.map((entry) => entry.path);
-  const counts = { ok: 0, total: 0, failed: 0 };
+  // forwardsOk, forwards: the port forwards that doctor tests, which are no targets.
+  const counts = {
+    ok: 0, total: 0, failed: 0, forwardsOk: 0, forwards: 0,
+  };
   let stopping = false;
   let reason = null;
   let wake;
@@ -248,8 +261,8 @@ export async function doctor(plan, env, host) {
       lookup: (name) => lookup(name, t.name), ports, context: { ...context, signal: signals.signal(), say }, lifecycle, open, onOpened: () => {}, onSecrets, tunnel,
     });
     if (result.skipped !== undefined) {
-      // A failure of a first server names it: the text of ssh alone does not say which layer failed.
-      const message = result.firstServer === undefined ? result.skipped : `the first server ${result.firstServer} failed: ${result.skipped}`;
+      // A failure of a first server says so, without its host: the text of ssh alone does not say which layer failed.
+      const message = result.firstFailed === true ? `its first server failed: ${result.skipped}` : result.skipped;
       report(project, false, { kind: kind.label, target: t.name, message }, hide);
       return;
     }
@@ -270,6 +283,17 @@ export async function doctor(plan, env, host) {
     await closeTarget(kind, result.opened, openEnv, limits);
   };
 
+  // One port forward with a new server or cluster: OK with "connected", or the version of a new cluster, or FAIL with
+  // what its route said, without a host, an address or a path (hideRoute). The line has its description only in OPENING
+  // of the log of start, never here: as for a target, only its name.
+  const checkForward = async (project, { name, route }, masters) => {
+    const result = await masters.open(route.host, route);
+    if (stopping) return;
+    if (result.ok) counts.forwardsOk += 1;
+    const message = result.ok ? (result.version === undefined ? 'connected' : `server ${result.version}`) : hideRoute(result.error);
+    report(project, result.ok, { kind: OWNER_LABEL, target: name, message }, []);
+  };
+
   // One project with a loaded inventory and no live session, and its selection, chosen before anything is printed: the
   // socket paths of start, then each selected target in a temporary state folder, removed at the end. credentials are
   // the variables of every loaded inventory: no target gets any of them in its env. extraCas is what trustCas trusted,
@@ -286,11 +310,13 @@ export async function doctor(plan, env, host) {
     }
     const { selection } = picked;
     const chosen = KINDS.flatMap((kind) => selection[kind.key].map((t) => ({ kind, t })));
-    if (chosen.length === 0) {
+    const forwards = selection[FORWARD_KEY];
+    if (chosen.length === 0 && forwards.length === 0) {
       report(project, false, { message: 'nothing selected' }, heldValues, 'targets');
       return;
     }
     counts.total += chosen.length;
+    counts.forwards += forwards.length;
     const inventories = otherInventories(own);
     const { files, problem: secretFilesProblem } = everySecretFile(inventory, inventories);
     const ports = usedPorts(own, inventories);
@@ -315,7 +341,15 @@ export async function doctor(plan, env, host) {
       report(project, false, { message: err.message }, heldValues, 'sockets');
     }
     const places = (name) => placesThrough(routes, name);
-    const cluster = (name) => ({ target: inventory.kubernetes.find((k) => k.name === name), open: true });
+    // A new cluster of the port forwards checks its version too, as doctor checks that of a kubernetes target, and its
+    // tunnel needs a port that no other project names, as start says it.
+    const cluster = (name) => {
+      const target = forwardCluster(inventory, name);
+      const own = newClusters(inventory).includes(name);
+      return {
+        target, open: true, own, problem: own ? portTaken(target.tunnel?.localPort, ports) ?? undefined : undefined,
+      };
+    };
     // The shared connection of a first server, in the state folder that start will use: opens nothing here.
     try {
       checkRouteSockets(routes, routeMasters(sharedMasters(bare), clusterForwards({
@@ -372,6 +406,13 @@ export async function doctor(plan, env, host) {
         await checkTarget(kind, t, {
           project, lookup, heldValues, ports, context, tunnel: route === undefined ? undefined : { route, masters, stepMs: limits.tunnelStepMs },
         });
+      }
+      // Then each new server or cluster of the port forwards: its connection is made, as for the route of a target,
+      // and a new cluster gives its version. Every first server is open by then, or failed.
+      if (!firstServers && forwards.length > 0) await openFirstServers(routes, masters, () => stopping);
+      for (const forward of forwards) {
+        if (stopping) break;
+        await checkForward(project, forward, masters);
       }
     } finally {
       // The shared connections of this project live for its run: closed before its temporary folder is removed.
@@ -450,7 +491,8 @@ export async function doctor(plan, env, host) {
       }
     }
     if (stopping) report(RUN, false, { message: `stopped: ${reason}` }, [], 'doctor');
-    write(`${counts.ok} of ${counts.total} targets OK\n`);
+    const ports = counts.forwards === 0 ? '' : `; ${counts.forwardsOk} of ${counts.forwards} port forwards OK`;
+    write(`${counts.ok} of ${counts.total} targets OK${ports}\n`);
     return counts.failed === 0 ? 0 : 1;
   } finally {
     for (const [name, handler] of handlers) proc.off(name, handler);

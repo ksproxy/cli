@@ -497,19 +497,21 @@ const CASES = [
     opening: ['maria'],
   },
   {
-    // The route and the address from portforward entries: one that a target uses and that is a port of the owner too,
+    // The route and the address from port forwards: one that a target uses and that is a port of the owner too,
     // and a port of the owner alone. The rows of a port show the local address, and nothing of its entry.
     kind: 'postgres',
     env: { NC_PASSWORD: SECRET, [key('PSQL')]: fixture('fake-psql.js') },
     more: () => ({
-      portforward: [
-        {
-          name: 'pg-way', to: `${HOST}:${PORT}`, tunnel: route(), localPort: stand.ownPorts[0], description: 'made-up port',
-        },
-        {
-          name: 'web-ui', to: `${HOST}:${PORT}`, tunnel: route(), localPort: stand.ownPorts[1],
-        },
-      ],
+      portforwards: {
+        ssh: [
+          {
+            name: 'pg-way', to: `${HOST}:${PORT}`, ...route(), localPort: stand.ownPorts[0], description: 'made-up port',
+          },
+          {
+            name: 'web-ui', to: `${HOST}:${PORT}`, ...route(), localPort: stand.ownPorts[1],
+          },
+        ],
+      },
     }),
     targets: async () => {
       stand.ownPorts = await freePorts(2);

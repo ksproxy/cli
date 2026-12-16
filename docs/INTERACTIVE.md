@@ -67,7 +67,7 @@ The targets of a project:
  enter settings   r reconnect   l log   esc back   ? help   q quit
 ```
 
-No screen shows a field of a connection (no host, port, address, URL, user, database, folder, file, program or tunnel; of a URL only `http` or `https`), nor the connection of an `OPENING` line of the log. Some texts can name a host, a port or a file: the error of an inventory file that is not valid, which can quote a port, the host of a tunnel or the path of the file, and text that a program or a server gives, the `WARN`, `SKIPPED` and `DOWN` lines and the lines marked `* ` on the Log screen. The `UP` line of [your own port](#the-actions) shows its address on this machine, `127.0.0.1:PORT`. See [What a target shows](#what-a-target-shows). A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
+No screen shows a field of a connection (no host, port, address, URL, user, database, folder, file, program or tunnel; of a URL only `http` or `https`), nor the connection of an `OPENING` line of the log. Some texts can name a host, a port or a file: the error of an inventory file that is not valid, which can quote a port, the host of a tunnel or the path of the file, and text that a program or a server gives, such as what ssh printed, in the `WARN`, `SKIPPED` and `DOWN` lines and the lines marked `* ` on the Log screen. The texts of ksproxy itself in these lines never name the first server or a jump of a tunnel, nor the route of a port forward: a tunnel that does not answer is `the shared connection of its tunnel does not answer`, and a port forward is named by its name. The `UP` line of [your own port](#the-actions) shows its address on this machine, `127.0.0.1:PORT`. See [What a target shows](#what-a-target-shows). A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
 
 Keys of every screen:
 
@@ -121,7 +121,7 @@ The screen of one target shows the word of its state, such as `up`, `down`, `con
 
 | Kind | Shown |
 | --- | --- |
-| every kind | `description`, `maxOutputKiB`, and `portforward`, the name of the entry that the target uses (nothing of where it leads) |
+| every kind | `description`, `maxOutputKiB`, and `portforward`, the name of the port forward that the target uses (nothing of where it leads) |
 | `ssh`, `kubernetes`, `local` | nothing more |
 | `http`, `elasticsearch`, `rabbitmq` | `tls`, the scheme of `baseUrl` or `url`; the names of the credential variables in `auth` |
 | `command` | the names of the variables of `env` |
@@ -178,7 +178,7 @@ Other answers:
 
 **Start** runs `ksproxy start` for that project inside the screen. You can start more than one project. Each project has its own questions, its own stop, and its own targets and log.
 
-**Your own ports** (a `portforward` entry with a `localPort`, see [TUNNELS.md](TUNNELS.md#a-port-for-yourself-localport)) come as in `ksproxy start`: the picker of `s` offers them in a group of their own, `Which ports for yourself?`, and only the ones that you pick open. `s` never opens everything by itself, as `--all` does. A port is no target: it is not in the list or in the number of targets. Its lines are on the Log screen with the kind `fwd`, and its `UP` line shows the address you connect to. To open one again, run `ksproxy reconnect NAME` in a terminal; `r` is for targets.
+**Your own ports** (a port forward with a `localPort`, see [TUNNELS.md](TUNNELS.md#a-port-for-yourself-localport)) come as in `ksproxy start`: the picker of `s` offers them in a group of their own, `Which ports for yourself?`, and only the ones that you pick open. `s` never opens everything by itself, as `--all` does. A port is no target: it is not in the list or in the number of targets. Its lines are on the Log screen with the kind `fwd`, and its `UP` line shows the address you connect to. To open one again, run `ksproxy reconnect NAME` in a terminal; `r` is for targets.
 
 **A cluster** (a `kubernetes` target) runs its `kubectl proxy` without the terminal in the screen, so that a Ctrl-C on the screen does not end it. A kubeconfig whose login asks in the terminal, for a password or a code, cannot ask there, and the cluster does not open. Start that project with `ksproxy start` in a terminal of its own, or log in first, so that the login does not ask. A browser that the login opened stays open when the cluster stops or reconnects, unless `kubectl proxy` does not end in time and has to be killed.
 

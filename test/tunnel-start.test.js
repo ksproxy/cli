@@ -295,7 +295,7 @@ test('a dead shared connection makes its targets DOWN, a call on one fails clean
     // The health loop checks the targets one after another: it checks the shared connection, then asks the kind. When
     // the socket goes, at most one target is between its check and its probe, so at most one DOWN line carries the
     // kind's own text; the other carries the text of the lost connection.
-    const gone = (name) => tunnelGoneText('bastion1', name);
+    const gone = (name) => tunnelGoneText(name);
     const downs = said(w, 'target_down');
     assert.equal(downs.length, 2);
     // The target in flight gets its line first, so the lines come in either order: each is found by its name.
@@ -346,7 +346,7 @@ test('a shared connection whose check fails once comes back: DOWN, then UP, and 
     fs.writeFileSync(failOnce, 'bastion1');
     await waitFor(() => said(w, 'target_recovered').length === 1, 10000, 'the UP line');
     assert.equal(fs.existsSync(failOnce), false, 'the fake failed one check');
-    assert.deepEqual(said(w, 'target_down'), [`b ${tunnelGoneText('bastion1', 'b')}`]);
+    assert.deepEqual(said(w, 'target_down'), [`b ${tunnelGoneText('b')}`]);
     assert.deepEqual(said(w, 'target_recovered'), [`b ${listenerKind.backMessage}`]);
     const lines = run.proc.stderr.text;
     assert.ok(lines.indexOf('DOWN') < lines.lastIndexOf('UP'), 'the DOWN line comes before the UP line');
@@ -484,7 +484,7 @@ test('doctor names the layer that failed: the first server, the route, the servi
   const first = await doctorOf(w, ['--project', 'shop']);
   assert.equal(first.code, 1);
   assert.match(first.out, /tvs +a +FAIL +the service did not answer through the tunnel: no answer to PING$/m);
-  assert.match(first.out, /tvs +c +FAIL +the first server bastion2 failed: ssh exited with code 255$/m);
+  assert.match(first.out, /tvs +c +FAIL +its first server failed: ssh exited with code 255$/m);
   assert.match(first.out, new RegExp(`tvs +a +WARN +${NO_CERTIFICATE_WHY}$`, 'm'));
   service.silent = false;
   w.env[FAIL_KEY] = '0';
@@ -588,5 +588,5 @@ test('identityFile and options: the shared connection opens with them, a missing
   const r = await doctorOf(w, ['--project', 'shop']);
   assert.equal(r.code, 1);
   assert.match(r.out, /tvs +a +OK +PONG$/m);
-  assert.ok(r.out.includes(`the first server bastion2 failed: identity file not found: ${gone}`), r.out);
+  assert.ok(r.out.includes(`its first server failed: identity file not found: ${gone}`), r.out);
 });

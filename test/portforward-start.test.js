@@ -27,7 +27,7 @@ after(async () => {
   await service.close();
 });
 
-const FORWARD = { name: 'billing-pg', to: 'db1.example.com:5433', tunnel: { host: 'bastion1', jumps: ['ssh -i .ssh/app_key opsuser@192.0.2.10'] } };
+const FORWARD = { name: 'billing-pg', to: 'db1.example.com:5433', host: 'bastion1', jumps: ['ssh -i .ssh/app_key opsuser@192.0.2.10'] };
 const PARTS = ['billing-pg', 'bastion1', 'app_key', 'opsuser', '192.0.2.10'];
 const pg = (name) => ({
   name, portforward: 'billing-pg', database: 'billing', user: 'agent_ro', passwordEnv: VAR, allow: ['select ...'],
@@ -54,15 +54,16 @@ const reportOf = (reply) => JSON.parse(reply.text.split('\n--- stdout ---\n')[1]
 const auditOf = (w) => fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
 test('two postgres targets through one ssh entry open through one shared connection; a call gets the host of "to" and a loopback port', async () => {
-  const w = await world({ portforward: [FORWARD], postgres: [pg('billing-db'), pg('billing-ro')] });
+  const w = await world({ portforwards: { ssh: [FORWARD] }, postgres: [pg('billing-db'), pg('billing-ro')] });
   const run = launch(w, { pg: ['billing-db', 'billing-ro'] });
   await ready(run);
   try {
     const err = run.proc.stderr.text;
     assert.equal(/SKIPPED/.test(err), false, err);
-    // The connection and the route are in the log only: the OPENING row, which comes at once for a route whose first
-    // server may ask, has the description alone, here none.
-    assert.deepEqual(openingsOf(w.auditLog, 'billing-db'), ['agent_ro@db1.example.com:5433/billing, read-only, TLS prefer, through bastion1, then 1 jump']);
+    // The connection is in the log only, and its route by the name of the port forward: the OPENING row, which comes at
+    // once for a route whose first server may ask, has the description alone, here none.
+    assert.deepEqual(openingsOf(w.auditLog, 'billing-db'), ['agent_ro@db1.example.com:5433/billing, read-only, TLS prefer, through portforward billing-pg']);
+    for (const part of PARTS.slice(1)) assert.ok(!fs.readFileSync(w.auditLog, 'utf8').includes(part), part);
     assert.match(err, rowRe('pg', 'OPENING', 'billing-db'));
     assert.match(err, rowRe('pg', 'UP', 'billing-db', '1 rule'));
     for (const part of ['db1.example.com', '5433', ...PARTS]) assert.ok(!err.includes(part), `${part} in ${err}`);
@@ -88,7 +89,7 @@ test('two postgres targets through one ssh entry open through one shared connect
 
 test('a certificate that does not verify: the way out names the "to" of the portforward, not a "host" that the target does not have, at start and in doctor', async () => {
   const w = await world({
-    portforward: [{ ...FORWARD, to: 'bad-cert.example.com:5433' }], postgres: [{ ...pg('billing-db'), tls: 'verify' }],
+    portforwards: { ssh: [{ ...FORWARD, to: 'bad-cert.example.com:5433' }] }, postgres: [{ ...pg('billing-db'), tls: 'verify' }],
   });
   const WAY = 'the certificate was checked against the system\'s CAs and the host in "to" of portforward billing-pg; name the CA that signed it in "caFile"';
   const run = launch(w, { pg: ['billing-db'] });

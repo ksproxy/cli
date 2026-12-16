@@ -18,7 +18,11 @@ import {
 } from './init.js';
 import { REVIEWED } from '../shared.js';
 
-const SSH_KEYS = ['name', 'host', 'identityFile', 'options', 'jumps', 'init', 'description', 'allow', 'block', 'review'];
+// The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
+// (src/portforward.js). sshConnection checks them for both.
+export const SSH_CONNECTION_KEYS = Object.freeze(['host', 'identityFile', 'options', 'jumps']);
+// Every key of an ssh target.
+export const SSH_KEYS = Object.freeze(['name', ...SSH_CONNECTION_KEYS, 'init', 'description', 'allow', 'block', 'review']);
 
 const NEEDS_INIT = 'a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, '
   + 'for example "init": ["sh"], because each server on the way would read it';
@@ -105,14 +109,15 @@ function wordsNotForReview(argv) {
   return null;
 }
 
-function checkJumps(entry, where, allow) {
+// The jumps of an entry: undefined when left out, else the list of the jump texts with their words joined by single
+// spaces.
+function checkJumps(entry, where) {
   const list = entry.jumps;
-  if (list === undefined) return {};
+  if (list === undefined) return undefined;
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_JUMPS) {
     throw new InventoryError(`${where}: jumps: must be a list of 1 to ${MAX_JUMPS} ssh commands`);
   }
-  if (allow === 'any') throw new InventoryError(`${where}: jumps: a target with jumps needs a list of rules, not "any"`);
-  const out = list.map((jump, j) => {
+  return list.map((jump, j) => {
     if (typeof jump !== 'string' || jump.trim() === '') {
       throw new InventoryError(`${where}: jumps[${j}]: must be an ssh command, for example "ssh -i .ssh/key user@server"`);
     }
@@ -127,7 +132,23 @@ function checkJumps(entry, where, allow) {
       throw new InventoryError(`${where}: jumps[${j}]: ${err.message}`);
     }
   });
-  return { jumps: out };
+}
+
+// The connection to a server, the fields of SSH_CONNECTION_KEYS of an entry: an ssh target, or a new server of a port
+// forward, which both call it, so that each field has the same check and the same message in both. Gives { host }, with
+// identityFile, options and jumps only when they are given; jumps is the list of the jump texts with their words joined
+// by single spaces.
+export function sshConnection(entry, where) {
+  checkHost(entry.host, `${where}: host`);
+  const identityFile = checkIdentityFile(entry.identityFile, `${where}: identityFile`);
+  const options = checkSshOptions(entry.options, `${where}: options`);
+  const jumps = checkJumps(entry, where);
+  return {
+    host: entry.host,
+    ...(identityFile === undefined ? {} : { identityFile }),
+    ...(options.length === 0 ? {} : { options }),
+    ...(jumps === undefined ? {} : { jumps }),
+  };
 }
 
 // The opener of a group: (, (?:, (?=, (?!, (?<=, (?<!, (?<name> or a modifier group such as (?i: or (?i-s:.
@@ -404,18 +425,16 @@ export default {
   ],
   validate(entry, where, { reviewers }) {
     checkKeys(entry, SSH_KEYS, where);
-    checkHost(entry.host, `${where}: host`);
-    const identityFile = checkIdentityFile(entry.identityFile, `${where}: identityFile`);
-    const options = checkSshOptions(entry.options, `${where}: options`);
+    const connection = sshConnection(entry, where);
     const allow = checkAllow(entry, where);
     const block = checkBlock(entry, where);
+    if (connection.jumps !== undefined && allow === 'any') {
+      throw new InventoryError(`${where}: jumps: a target with jumps needs a list of rules, not "any"`);
+    }
     return {
       kind: 'ssh',
       name: entry.name,
-      host: entry.host,
-      ...(identityFile === undefined ? {} : { identityFile }),
-      ...(options.length === 0 ? {} : { options }),
-      ...checkJumps(entry, where, allow),
+      ...connection,
       ...checkInit(entry, where, allow),
       description: entry.description ?? '',
       allow,

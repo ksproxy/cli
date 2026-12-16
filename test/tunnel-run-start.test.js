@@ -200,7 +200,7 @@ test('a dead shared connection makes a runs target DOWN, and a call on it is ref
     const [socket] = tnlSockets(w.socketDir);
     fs.rmSync(path.join(w.socketDir, socket));
     await waitFor(() => said(w, 'target_down').length === 1, 10000, 'the DOWN line');
-    assert.ok([`a ${tunnelGoneText('bastion1', 'a')}`, 'a tvr is not answering'].includes(said(w, 'target_down')[0]));
+    assert.ok([`a ${tunnelGoneText('a')}`, 'a tvr is not answering'].includes(said(w, 'target_down')[0]));
     const refusal = 'the connection to this target is down';
     let answer;
     await waitFor(async () => {
@@ -235,7 +235,7 @@ test('doctor opens a runs target as start does, checks it through a run, and nam
   const failed = await doctorOf(w, ['--project', 'shop']);
   assert.equal(failed.code, 1);
   assert.match(failed.out, /tvr +a +FAIL +the route failed: ssh: connect to host 192\.0\.2\.10 port 22: Connection refused$/m);
-  assert.match(failed.out, /tvr +c +FAIL +the first server bastion2 failed: ssh exited with code 255$/m);
+  assert.match(failed.out, /tvr +c +FAIL +its first server failed: ssh exited with code 255$/m);
   delete w.env[RUN_FAIL_KEY];
   delete w.env[PROGRAM_KEY];
   const missing = await doctorOf(w, ['--project', 'shop', 'a']);

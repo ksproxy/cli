@@ -17,13 +17,17 @@ const review = (n) => ({ reviewer: 'rev1', policy: M(n), accept: ['sure', 'likel
 export const FULL = {
   reviewers: { rev1: { baseUrl: 'https://web1.example.com/v1', model: 'model1', keyEnv: 'REVIEW_KEY' } },
   secrets: { PG_PASS: { command: ['/usr/local/bin/getpw', '--name', M(60)] }, REVIEW_KEY: { command: ['getkey', M(61)] } },
-  portforward: [{
-    name: 'shop-way',
-    to: '192.0.2.29:5433',
-    tunnel: { host: 'bastion3', jumps: [`ssh ${M(62)}@bastion2`], identityFile: `/home/someone/${M(63)}` },
-    localPort: 18082,
-    description: M(64),
-  }],
+  portforwards: {
+    ssh: [{
+      name: 'shop-way',
+      to: '192.0.2.29:5433',
+      host: 'bastion3',
+      jumps: [`ssh ${M(62)}@bastion2`],
+      identityFile: `/home/someone/${M(63)}`,
+      localPort: 18082,
+      description: M(64),
+    }],
+  },
   ssh: [{
     name: 'web1',
     host: 'web1.example.com',

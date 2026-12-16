@@ -1006,7 +1006,7 @@ test('start, a reconnect and doctor: a target with a string and a portforward op
   fs.writeFileSync(movingFile, MY_URI);
   const OTHER = 'its address is not the one of portforward shop-way';
   const world = await sqlWorld({
-    portforward: [{ name: 'shop-way', to: `${HOST.toUpperCase()}:${PORT}`, tunnel: { host: 'bastion1' } }],
+    portforwards: { ssh: [{ name: 'shop-way', to: `${HOST.toUpperCase()}:${PORT}`, host: 'bastion1' }] },
     postgres: [
       {
         name: 'far', uriEnv: 'SHOP_DB_URI', allow: ['regex(.*)'], portforward: 'shop-way',
@@ -1037,7 +1037,7 @@ test('start, a reconnect and doctor: a target with a string and a portforward op
     const err = run.proc.stderr.text;
     assert.match(err, rowRe('pg', 'UP', 'far', '1 rule'));
     assert.match(err, rowRe('pg', 'SKIPPED', 'wrong', OTHER));
-    assert.deepEqual(openingsOf(world.auditLog, 'wrong'), ['connection string from WRONG_DB_URI, read-only, TLS prefer, through bastion1']);
+    assert.deepEqual(openingsOf(world.auditLog, 'wrong'), ['connection string from WRONG_DB_URI, read-only, TLS prefer, through portforward shop-way']);
     const pg = await streamTo(world, 'far', `${HOST}:${PORT}`);
     assert.equal(pg.argv[pg.argv.indexOf('--host') + 1], HOST);
     assert.equal(pg.env.PGHOSTADDR, '127.0.0.1');

@@ -8,7 +8,8 @@ import { KINDS } from './kinds/index.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
 import {
-  FORWARD_KEY, checkForwardAddress, checkForwards, heldByTargets, keepForwards, takeForward, validateForwarded,
+  FORWARD_KINDS, FORWARD_KEY, SECTION_KEY, checkForwardAddress, checkSection, checkSharedRoute, heldByTargets, keepForwards,
+  newClusterFiles, settleForwards, takeForward, validateForwarded,
 } from './portforward.js';
 import { repeatedKeyProblem } from './raw-inventory.js';
 import { readLimitedFile } from './trust.js';
@@ -129,16 +130,17 @@ export function tunnelRoute(inventory, kindKey, name) {
   return routes.get(`${kindKey}:${name}`) ?? null;
 }
 
-// The files of the service tunnels of an inventory that validateInventory gave, which no local target may reach, in the
-// order of the targets: the identityFile of each route that names one, then the known hosts files of its options
-// (knownHostsFiles). Any other object, a copy included, throws: a lost route must never look like one without files,
+// The files of the service tunnels and of the port forwards of an inventory that validateInventory gave, which no local
+// target may reach: the identityFile of each route that names one, then the known hosts files of its options
+// (knownHostsFiles), in the order of the routes, then the files of each new cluster of the port forwards
+// (newClusterFiles). Any other object, a copy included, throws: a lost route must never look like one without files,
 // which would leave them open to local targets.
 export function routeKeyFiles(inventory) {
   const routes = ROUTES.get(inventory);
   if (routes === undefined) throw new Error('routeKeyFiles: not an inventory that validateInventory gave');
-  return [...routes.values()].flatMap((route) => [
+  return [...[...routes.values()].flatMap((route) => [
     ...(route.identityFile === undefined ? [] : [route.identityFile]), ...knownHostsFiles(route.options),
-  ]);
+  ]), ...newClusterFiles(inventory)];
 }
 
 // The tunnel of one entry. Only a brokered kind is concerned; ssh and local refuse it as an unknown key, and the
@@ -153,18 +155,9 @@ function takeTunnel(kind, entry, where) {
   return { own, route: checkTunnel(tunnel, where) };
 }
 
-// The same-server rule of the service tunnels: the targets behind one first server share one connection
-// (sharedMasters), so each must give the identityFile and options of the first route to that host in this inventory
-// (same path after "~/" is expanded, same settings in the same order), or leave both out as it did. seen maps a host
-// to the fields of its first route.
-function checkSharedRoute(route, where, seen) {
-  const fields = JSON.stringify([route.identityFile ?? null, route.options ?? []]);
-  const first = seen.get(route.host);
-  if (first === undefined) seen.set(route.host, fields);
-  else if (first !== fields) {
-    throw new InventoryError(`${where}: tunnel: every target behind ${route.host} must give the same identityFile and options, or none (they share one connection)`);
-  }
-}
+// The refusal of the same-server rule (checkSharedRoute of src/portforward.js) for the tunnel of a target: the targets
+// and port forwards behind one first server share one connection.
+const TUNNEL_SHARED = (host) => (where) => `${where}: tunnel: every target behind ${host} must give the same identityFile and options, or none (they share one connection)`;
 
 // The frozen route that tunnelRoute gives: host and jumps, and identityFile and options only when they are given. For
 // a target that uses a portforward entry, forward, the name of the entry, and expect, its "to", which the connector
@@ -182,12 +175,9 @@ function frozenRoute(route, forward = null) {
   });
 }
 
-// The names of the kubernetes targets of lists, what kindLists gives, that a portforward entry may name: before they are
-// checked, since the entries come first.
-const clusterNames = (lists) => (lists.kubernetes ?? []).filter(isObject).map((entry) => entry.name);
-
-// The keys that hold a setting of the whole file. They stand at the top level in both forms.
-const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets', FORWARD_KEY];
+// The keys that hold a setting of the whole file. They stand at the top level in both forms, as the section of the port
+// forwards does.
+const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets'];
 
 // What is wrong with the kinds in left, at least one, which stand at the top level beside "targets": one text that names
 // them all. A kind that is in "targets" too is not to be moved, since two lists under one key would lose one of them.
@@ -213,13 +203,16 @@ function leftText(left, targets) {
 // "targets", and a setting inside it, are refused with the place where the key belongs.
 function kindLists(raw) {
   const kinds = KINDS.map((kind) => kind.key);
-  checkKeys(raw, ['targets', ...kinds, ...SETTINGS], 'inventory');
+  checkKeys(raw, ['targets', ...kinds, ...SETTINGS, SECTION_KEY], 'inventory');
   const { targets = raw } = raw;
   const where = targets === raw ? 'inventory' : 'inventory: targets';
   if (targets !== raw) {
     if (!isObject(targets)) throw new InventoryError(`${where}: must be an object`);
     const left = Object.keys(raw).filter((key) => kinds.includes(key));
     if (left.length > 0) throw new InventoryError(`inventory: ${leftText(left, targets)}`);
+    if (Object.hasOwn(targets, SECTION_KEY)) {
+      throw new InventoryError(`inventory: "${SECTION_KEY}" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level`);
+    }
     const setting = Object.keys(targets).find((key) => SETTINGS.includes(key));
     if (setting !== undefined) {
       throw new InventoryError(`inventory: "${setting}" is in "targets", but it is a setting of the whole file: move it to the top level`);
@@ -241,19 +234,25 @@ export function validateInventory(raw) {
   const validated = {};
   const routes = new Map();
   const shared = new Map();
-  // One map for the whole file: a name is used once, whatever the kind. It gives the key of the kind that holds a name.
+  // One map for the whole file: a name is used once, whatever the kind, the entries of the port forwards included. It
+  // gives the key of the kind that holds a name, or the list of the section.
   const seenNames = new Map();
-  // The portforward entries come first, so that a target can name one; the route of each entry is kept as
-  // "portforward:NAME", for its key files, the port of the owner and, through ssh, the same-server rule.
-  const forwards = checkForwards(raw[FORWARD_KEY], {
-    seenNames, seenPorts: ctx.seenPorts, clusters: clusterNames(lists), held: heldByTargets(lists, KINDS.map((kind) => kind.key)),
+  // The port forwards come first, so that a target can name one; their routes once the ssh and kubernetes targets are
+  // checked, as an entry may go through one of them. The route of each entry is kept as "portforward:NAME", for its key
+  // files, the port of the owner and, through ssh, the same-server rule, which the routes of the entries meet first.
+  const section = checkSection(raw[SECTION_KEY], {
+    seenNames, seenPorts: ctx.seenPorts, held: heldByTargets(lists, KINDS.map((kind) => kind.key)),
   });
-  for (const forward of forwards.values()) {
-    if (forward.cluster === null) checkSharedRoute(forward.route, `${FORWARD_KEY} "${forward.name}"`, shared);
-    routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route, forward));
-  }
+  const forwards = section.entries;
+  let settled = false;
+  const settle = () => {
+    settled = true;
+    settleForwards(section, validated, shared);
+    for (const forward of forwards.values()) routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route, forward));
+  };
   const uses = new Map();
   for (const kind of KINDS) {
+    if (!settled && !FORWARD_KINDS.includes(kind.key)) settle();
     validated[kind.key] = (lists[kind.key] ?? []).map((entry, i) => {
       const where = checkCommon(kind.key, entry, i, seenNames);
       // maxOutputKiB, fileRoots and the tunnel are checked here, the same for every kind, and the kind checks the rest
@@ -275,7 +274,7 @@ export function validateInventory(raw) {
         // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
         const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
         if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
-        if (forward === null || forward.cluster === null) checkSharedRoute(route, where, shared);
+        if (forward === null) checkSharedRoute(route, where, shared, TUNNEL_SHARED(route.host));
         routes.set(`${kind.key}:${target.name}`, frozenRoute(route, forward));
       }
       return target;
@@ -284,7 +283,7 @@ export function validateInventory(raw) {
   const secrets = checkSecrets(raw.secrets, credentialVariables({ ...validated, reviewers: ctx.reviewers }));
   const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles, secrets };
   ROUTES.set(inventory, routes);
-  keepForwards(inventory, forwards, uses);
+  keepForwards(inventory, section, uses);
   return inventory;
 }
 

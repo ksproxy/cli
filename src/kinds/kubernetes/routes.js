@@ -1,37 +1,41 @@
+import path from 'node:path';
 import { isRegexRule } from '../../allowlist.js';
 import { socketPath } from '../../paths.js';
 import { CLUSTER_HOST } from '../../portforward.js';
-import { kindByKey } from '../index.js';
 import { READ_VERBS } from './cluster.js';
 import { podStream } from '../engines/pod-stream.js';
 import {
   FORWARD_START_MS, closeForwardProxy, forwardHealth, openForwardProxy,
 } from './forward.js';
 
-// The routes through a cluster: a target whose portforward entry names a kubernetes target reaches its service over a
-// pod stream, through the second kubectl proxy of that cluster (src/kinds/kubernetes/forward.js). clusterForwards keeps
-// that proxy, one per cluster, as sharedMasters keeps the ssh connections, and routeMasters puts both behind the one
-// set of calls that start and doctor make, by the host of a route.
+// The routes through a cluster: a port forward through a cluster, and a target that uses one, reach its service over a
+// pod stream, through the second kubectl proxy of that cluster (src/kinds/kubernetes/forward.js). The cluster is a
+// kubernetes target of the file, or a new cluster of the port forwards. clusterForwards keeps that proxy, one per
+// cluster, as sharedMasters keeps the ssh connections, and routeMasters puts both behind the one set of calls that
+// start, doctor and ksproxy portforward make, by the host of a route.
 
 const isCluster = (host) => host.startsWith(CLUSTER_HOST);
 const nameOf = (host) => host.slice(CLUSTER_HOST.length);
 
-// byFlags: the start chose its targets by the flags of its command line, so the text names the flag that picks the
-// cluster too. In the picker, or with the picks of several projects, no flag helps, and the text is the short one.
-export const notPicked = (name, byFlags = false) => `its cluster ${name} is not picked${byFlags ? `: add --${kindByKey('kubernetes').flag} ${name}` : ''}`;
 export const notOpen = (name) => `its cluster ${name} is not open`;
 export const clusterDown = (name) => `its cluster ${name} is down: run ksproxy reconnect ${name}`;
+// The DOWN text of a line whose route goes through a cluster that is open for the port forwards only: no target of the
+// start is that cluster, so the reconnect is that of the line itself (named), which opens the cluster again.
+export const ownClusterDown = (named) => `its cluster does not answer: if it stays down, run ksproxy reconnect ${named} or ksproxy start again`;
 const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
 // How long one health answer of a proxy serves every target and port through its cluster: one GET for a whole round,
 // not one for each of them.
 export const ASK_REUSE_MS = 2000;
 
-// The proxies of the forwards of one start (or one doctor run), one per cluster:
-//   cluster(name): null when the kubernetes target is not in the selection, else { target, open }: open is true while
-//     its own proxy is open.
+// The proxies of the forwards of one start (or one doctor run, or one ksproxy portforward), one per cluster:
+//   cluster(name, again): { target, open, own, problem }; again is true when openAgain asks, before the proxy opens again. target is the kubernetes target of that name, or the new cluster
+//     (forwardCluster of src/portforward.js); open is true while the cluster can take the proxy: for a target of the
+//     selection, while its own proxy is open. own: the cluster is open for the port forwards only (a kubernetes target
+//     that is not in the selection, or a new cluster): its proxy opens the ssh tunnel of the cluster itself, lets GET
+//     /version through and checks it (openForwardProxy). problem: a text that keeps it from opening (a port of its
+//     tunnel that another project uses), or undefined.
 //   places(name): the places of the routes through it, for its --accept-paths.
-//   ownTunnel: for ksproxy doctor, the proxy opens the ssh tunnel of its cluster itself (openForwardProxy).
-//   byFlags: start chose its targets by the flags of its command line: a cluster that is not picked names its flag.
+//   ownTunnel: for ksproxy doctor, every proxy opens the ssh tunnel of its cluster itself (openForwardProxy).
 //   io: the open, close, health and stream of src/kinds/kubernetes/forward.js and pod-stream.js; a test gives its own.
 //   now: the clock of the reuse of a health answer (ASK_REUSE_MS); a test gives its own.
 //   signal: the stop of the run (Ctrl-C), which ends the start of a proxy that is under way, as closeAll does.
@@ -40,7 +44,9 @@ export const ASK_REUSE_MS = 2000;
 // every later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the
 // error. Each other namespace of its routes is asked once too, by the GET of its first place: a route whose namespace
 // has a problem (the role is short there) gets it as its error, while the routes of the other namespaces open.
-// A cluster that is not picked or not open is said at each call, and nothing is kept for it.
+// A cluster that is not open or has a problem is said at each call, and nothing is kept for it. goneText(name, named)
+// is the DOWN text of a line, named the name of its target or port: that of clusterDown for a kubernetes target of the
+// selection, else ownClusterDown, as the reconnect of the line opens the cluster again.
 // openAgain(name, signal, route) keeps a proxy that answers well, and asks its other namespaces again, else closes it
 // and opens a new one; two calls at once share one. Without a route, the result is the one of the proxy alone. closeCluster(name) closes the proxy of a cluster that is reconnected, so that its streams end first, and gives
 // whether there was one to open again; its targets are down until an openAgain. check(name) asks the proxy (forwardHealth) and keeps the answer: connect throws while
@@ -48,7 +54,7 @@ export const ASK_REUSE_MS = 2000;
 // same proxy for ASK_REUSE_MS, while no open or close came between. closeAll() aborts a start under way, closes them all
 // and opens nothing more.
 export function clusterForwards({
-  env, sessionDir, cluster, places, ownTunnel = false, byFlags = false, io = {
+  env, sessionDir, cluster, places, ownTunnel = false, io = {
     open: openForwardProxy, close: (handle) => closeForwardProxy(handle, {}, env), health: forwardHealth, stream: podStream,
   }, now = Date.now, signal: runStop, startMs = FORWARD_START_MS,
 }) {
@@ -70,7 +76,7 @@ export function clusterForwards({
   const reach = (name) => {
     if (shut) return { result: CLOSED };
     const found = cluster(name);
-    if (found === null) return { result: { ok: false, error: notPicked(name, byFlags) } };
+    if (found.problem !== undefined) return { result: { ok: false, error: `the forwards of ${name}: ${found.problem}` } };
     if (!found.open) return { result: { ok: false, error: notOpen(name) } };
     return { found, proxy: entryOf(name) };
   };
@@ -96,11 +102,12 @@ export function clusterForwards({
   };
 
   // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,
-  // what it started is closed and nothing is kept.
-  const opened = async (name, proxy, found, signal) => {
+  // what it started is closed and nothing is kept. again: a reconnect, at which the ssh of its own tunnel cannot ask.
+  const opened = async (name, proxy, found, signal, again = false) => {
     const stopped = stopOf(signal);
+    const own = found.own === true;
     const r = await io.open(found.target, places(name), {
-      sessionDir, ownTunnel, startMs, signal: stopped,
+      sessionDir, ownTunnel: ownTunnel || own, version: own, startMs, signal: stopped, again,
     }, env);
     proxy.round += 1;
     if (!r.ok) return stopped.aborted ? CLOSED : { ok: false, error: `the forwards of ${name}: ${r.error}` };
@@ -114,7 +121,7 @@ export function clusterForwards({
       return CLOSED;
     }
     Object.assign(proxy, { handle: r.handle, ok: true, problems });
-    return { ok: true };
+    return r.version === null || r.version === undefined ? { ok: true } : { ok: true, version: r.version };
   };
 
   // The result of an open of the proxy of name for route: the problem of the namespace of the route, when it had one at
@@ -156,8 +163,18 @@ export function clusterForwards({
     return { proxy, round, ok: await proxy.last.answer };
   };
 
+  // Whether an open of the proxy of name may start the ssh of a tunnel that asks its own question on the terminal: a
+  // cluster with a tunnel whose proxy opens it (own, or ownTunnel).
+  const asks = (name) => {
+    const found = cluster(name);
+    return (ownTunnel || found.own === true) && Boolean(found.target.tunnel);
+  };
+
   return {
+    // The socket of the proxy of name; for a cluster that opens its ssh tunnel itself, that of the tunnel is checked
+    // first, as its limit is smaller (socketPath throws when a path is too long).
     socketFor(name) {
+      if (asks(name)) socketPath('tun', name, env);
       return socketPath('kfw', name, env);
     },
     open(name, route) {
@@ -180,7 +197,12 @@ export function clusterForwards({
         }
         await ended(proxy);
         if (shut || signal?.aborted) return CLOSED;
-        return opened(name, proxy, found, signal);
+        // The proxy opens again: the cluster is asked again first, with again, so that the problem of a cluster for the
+        // port forwards only is found with the ports that the other projects name now. A proxy that answers well keeps
+        // its tunnel and is never refused so.
+        const now = cluster(name, true);
+        if (now.problem !== undefined) return { ok: false, error: `the forwards of ${name}: ${now.problem}` };
+        return opened(name, proxy, found, signal, true);
       }), name, proxy, route);
     },
     async closeCluster(name) {
@@ -213,6 +235,10 @@ export function clusterForwards({
     async answers(name) {
       return (await asked(name)).ok;
     },
+    goneText(name, named) {
+      return cluster(name).own === true ? ownClusterDown(named) : clusterDown(name);
+    },
+    asks,
     async closeAll() {
       shut = true;
       stop.abort();
@@ -235,6 +261,12 @@ export function routeMasters(masters, clusters) {
     openAgain: (host, setting, signal) => by(host, (n) => clusters.openAgain(n, signal, setting), (h) => masters.openAgain(h, setting, signal)),
     check: (host) => by(host, clusters.check, masters.check),
     answers: (host) => by(host, clusters.answers, masters.answers),
+    // The DOWN text of the line named whose route goes to host, for a cluster; null for an ssh connection, whose text
+    // is the caller's.
+    goneText: (host, named) => (isCluster(host) ? clusters.goneText(nameOf(host), named) : null),
+    // Whether the open of a route to host may start the ssh of a tunnel of a cluster that asks on the terminal
+    // (clusters.asks); a first server is said by routeAsks.
+    asks: (host) => isCluster(host) && clusters.asks(nameOf(host)),
     connector: (route, to) => (isCluster(route.host) ? clusters.connector(route, to) : masters.connector(route, to)),
     runner: (route) => masters.runner(route),
     closeCluster: (name) => clusters.closeCluster(name),
@@ -259,30 +291,31 @@ export function placesThrough(routes, name) {
   return [...routes.values()].filter((route) => route.kubernetes === name);
 }
 
-// Whether the shared connection of a host is a cluster's, and its text when it is down: the one of the cluster, or null
-// for the host of an ssh connection.
-export function clusterGoneText(host) {
-  return isCluster(host) ? clusterDown(nameOf(host)) : null;
-}
 
-// What the OPENING entry of the log file says of a route through a cluster, or null for another route.
-export function clusterRouteText(route) {
-  return route.kubernetes === undefined ? null : `through the cluster ${route.kubernetes}`;
-}
-
-// Whether the open of a route may start an ssh that can ask its own question on the terminal: every route but one through
-// a cluster, which its own target opened before.
+// Whether the open of a route starts an ssh of its own that can ask a question on the terminal: every route but one
+// through a cluster. Such a route may start the ssh tunnel of its cluster all the same: openMayAsk.
 export const routeAsks = (route) => !isCluster(route.host);
+
+// routeAsks, or a route through a cluster whose proxy opens its ssh tunnel itself (masters.asks of routeMasters): the
+// OPENING line of what opens it is shown at once, before that ssh starts.
+export const openMayAsk = (route, masters) => routeAsks(route) || masters.asks?.(route.host) === true;
 
 // The warning of a target whose route goes through a cluster on which an agent may do more than read: a rule whose verb
 // is not one of READ_VERBS, a regex rule, allow "any", or a reviewer, as the plan asks (a reviewer of a cluster is
 // asked only about reading verbs today, but that may change). Such an agent may change
 // the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. The
-// caller shows it only for a target that does not check the certificate of its service. Null when there is none.
-export function movedWarning(inventory, route) {
+// caller shows it only for a target that does not check the certificate of its service. reach: the kubernetes targets
+// that an agent may use, those of the selection for start, every one of the file by default. Each of them on the same
+// kubeconfig file as the cluster of the route reaches that cluster, under another name too: the first one with such
+// rules is named. Null when there is none, and for a new cluster of the port forwards: validateInventory refuses one on
+// the kubeconfig of a kubernetes target. A file of another name for the same API server cannot be told.
+export function movedWarning(inventory, route, reach = inventory.kubernetes) {
   if (route?.kubernetes === undefined) return null;
   const cluster = inventory.kubernetes.find((k) => k.name === route.kubernetes);
-  const reads = Array.isArray(cluster.allow) && cluster.allow.every((rule) => !isRegexRule(rule) && READ_VERBS.has(rule.trim().split(/\s+/)[0]));
-  if (reads && !cluster.review) return null;
-  return `the rules of ${cluster.name} let an agent move the service of portforward ${route.forward} to a pod of its own, which then gets the password`;
+  if (cluster === undefined) return null;
+  const file = path.resolve(cluster.kubeconfig);
+  const reads = (k) => Array.isArray(k.allow) && k.allow.every((rule) => !isRegexRule(rule) && READ_VERBS.has(rule.trim().split(/\s+/)[0]));
+  const mover = reach.find((k) => path.resolve(k.kubeconfig) === file && (!reads(k) || Boolean(k.review)));
+  if (mover === undefined) return null;
+  return `the rules of ${mover.name} let an agent move the service of portforward ${route.forward} to a pod of its own, which then gets the password`;
 }

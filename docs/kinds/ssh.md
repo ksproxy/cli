@@ -22,6 +22,8 @@ An `ssh` target is a server that you reach with your own ssh setup, also one tha
 | `ssh[].init` (optional) | ssh targets only. 1 to 10 commands that run on the server before each command of the agent, such as `["sudo su", "cd /var/log"]`. The first one opens the shell that runs the others and the agent's command. Each is plain words only: letters, digits and `_ @ % + = : , . / -`, with no other character, even where a rule of the target holds one. `allow` must be a list, not `"any"`. See [Commands that run first: init](#commands-that-run-first-init). |
 | `block` (optional) | A list of rules that refuse a command whatever `allow` holds, also with `"allow": "any"`. See [Block rules](#block-rules). |
 
+An entry of the list `ssh` of the section `portforwards` goes through an ssh target with `"target": "NAME"`, or through a new server with `host`, `identityFile`, `options` and `jumps`, which have the same rules and texts as here (see [The portforwards section](../TUNNELS.md#the-portforwards-section)).
+
 ## Your own key and ssh settings
 
 Without `identityFile` and `options`, ssh takes the key and the settings for `host` from your ssh configuration or from your ssh agent, as before. With them, a server needs no entry in your ssh configuration:

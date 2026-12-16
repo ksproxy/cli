@@ -12,6 +12,7 @@ When `ksproxy start` fails, run the same line again with `doctor` in place of `s
 - [The pre-checks of `start`](#the-pre-checks-of-start)
 - [Each target](#each-target)
 - [A target through a cluster](#a-target-through-a-cluster)
+- [Port forwards with a new server or cluster](#port-forwards-with-a-new-server-or-cluster)
 - [Output](#output)
 - [A project with a running session](#a-project-with-a-running-session)
 - [What it writes, and what it contacts](#what-it-writes-and-what-it-contacts)
@@ -75,7 +76,7 @@ The check is fixed by ksproxy. It is never taken from your `allow` rules, and it
 
 ## A target through a cluster
 
-A target that uses a `portforward` entry whose `tunnel` is `{ "kubernetes": "k8s-dev" }` is reached through the cluster (see [The portforward section](TUNNELS.md#the-portforward-section)). For it, doctor opens only two things: the ssh tunnel of the cluster, when the kubernetes target has one, and the second `kubectl proxy` for port-forwards. It does not open the proxy of the agent. It runs the one fixed check of the kind through them, then closes them.
+A target that uses a port forward of the list `kubernetes` is reached through the cluster (see [The portforwards section](TUNNELS.md#the-portforwards-section)). For it, doctor opens only two things: the ssh tunnel of the cluster, when it has one, and the second `kubectl proxy` for port-forwards. It does not open the proxy of the agent. It runs the one fixed check of the kind through them, then closes them.
 
 When a first part of the route fails, the line names the layer. For example:
 
@@ -85,7 +86,22 @@ the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh
 
 Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line gives the last 3 lines of its log in place of the file name: `the forwards of k8s-dev: the kubectl proxy of the forwards did not start: LINE | LINE | LINE`, or `... did not start, and said nothing`. In those lines every character that is not printable ASCII is `?`, and only plain words are shown. Any other word, such as a link, an address, a path, a number, or a name with a dot, a dash, a digit or a quote, is `<hidden>`. So is the word after a word such as `lookup`, `host`, `server:`, `for`, `not`, `user`, `context` or `Get`, and the word after a word that holds `token`, `password`, `secret`, `key` or `Bearer`, such as `apikey:`, also with an `=` or `:` between them.
 
-The reasons of a failed trial are the fixed texts of [Through a cluster](TUNNELS.md#through-a-cluster). A `portforward` entry through ssh is checked as a target with that `tunnel` is.
+The reasons of a failed trial are the fixed texts of [Through a cluster](TUNNELS.md#through-a-cluster). A target with a port forward through ssh is checked as a target with that `tunnel` is.
+
+## Port forwards with a new server or cluster
+
+Without a kind flag or a name, doctor also tests each port forward that goes through a new server or a new cluster. A port forward through a target is tested with that target. The line has the kind `fwd` and the name of the port forward, and never its server, its `to`, its kubeconfig or its route:
+
+```text
+10:00:04  fwd   orders      OK                connected
+10:00:05  fwd   reports     OK                server v1.31.2
+2 of 2 targets OK; 2 of 2 port forwards OK
+```
+
+- **A new server** is `OK connected` when its shared connection opens. Doctor does not reach the service of `to` through it.
+- **A new cluster** opens its ssh tunnel, when it has one, and its second `kubectl proxy`, asks for the version of the cluster, and asks each namespace of its port forwards once, as `start` does. It is `OK server VERSION`, or `FAIL` with the reason, such as `the forwards of reports: its kubeconfig file is not found` or `the forwards of reports: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`.
+- **A text of the route,** such as what ssh said, is shown with each host, address and path as `<hidden>`.
+- **The last line counts them apart:** `2 of 2 targets OK; 2 of 2 port forwards OK`.
 
 ## Output
 

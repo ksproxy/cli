@@ -201,7 +201,7 @@ test('the trial of a runs kind has a step for the first server and each jump, an
 
 test('a first server that failed skips a runs target with the text of ssh and its name, and runs nothing', async () => {
   const s = setup({ [HOST_FAIL_KEY]: 'bastion2' });
-  assert.deepEqual(await opening(TARGET(), { host: 'bastion2', jumps: [] }, s), { skipped: 'ssh exited with code 255', firstServer: 'bastion2' });
+  assert.deepEqual(await opening(TARGET(), { host: 'bastion2', jumps: [] }, s), { skipped: 'ssh exited with code 255', firstFailed: true });
   assert.deepEqual(steer.trials, []);
   assert.deepEqual(pids(s.env), []);
   await s.masters.closeAll();

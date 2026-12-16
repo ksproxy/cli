@@ -17,7 +17,11 @@ import {
 import { REVIEWED } from '../shared.js';
 
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
-const KUBE_KEYS = ['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review'];
+// The fields of the connection to a cluster: a kubernetes target has them, and so has a new cluster of a port forward
+// (src/portforward.js). kubeConnection checks them for both.
+export const KUBE_CONNECTION_KEYS = Object.freeze(['kubeconfig', 'tunnel']);
+// Every key of a kubernetes target.
+export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review']);
 const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options'];
 
 function downMessage(target, state) {
@@ -37,6 +41,36 @@ const SAMPLE = [
     allow: ['get ...', 'describe ...', 'logs ...', 'rollout status ...', 'apply -f *'],
   },
 ];
+
+// The connection to a cluster, the fields of KUBE_CONNECTION_KEYS of an entry: a kubernetes target, or a new cluster of
+// a port forward, which both call it, so that each field has the same check and the same message in both. The port of the
+// tunnel is checked with seenPorts, as every port of the file. Gives { kubeconfig, tunnel }: kubeconfig with "~/"
+// expanded, tunnel null or { host, localPort, remote }, with identityFile and options only when they are given.
+export function kubeConnection(entry, where, seenPorts) {
+  const kubeconfig = absolutePath(entry.kubeconfig, `${where}: kubeconfig`);
+  if (entry.tunnel === undefined) return { kubeconfig, tunnel: null };
+  if (!isObject(entry.tunnel)) throw new InventoryError(`${where}: tunnel: must be an object`);
+  checkKeys(entry.tunnel, TUNNEL_KEYS, `${where}: tunnel`);
+  checkHost(entry.tunnel.host, `${where}: tunnel.host`);
+  checkPort(entry.tunnel.localPort, `${where}: tunnel.localPort`, seenPorts);
+  const remotePort = typeof entry.tunnel.remote === 'string' ? Number(entry.tunnel.remote.split(':').pop()) : NaN;
+  if (typeof entry.tunnel.remote !== 'string' || !REMOTE_RE.test(entry.tunnel.remote)
+    || remotePort < 1 || remotePort > 65535) {
+    throw new InventoryError(`${where}: tunnel.remote: must be host:port`);
+  }
+  const identityFile = checkIdentityFile(entry.tunnel.identityFile, `${where}: tunnel.identityFile`);
+  const options = checkSshOptions(entry.tunnel.options, `${where}: tunnel.options`);
+  return {
+    kubeconfig,
+    tunnel: {
+      host: entry.tunnel.host,
+      localPort: entry.tunnel.localPort,
+      remote: entry.tunnel.remote,
+      ...(identityFile === undefined ? {} : { identityFile }),
+      ...(options.length === 0 ? {} : { options }),
+    },
+  };
+}
 
 // The fields that a target with fileRoots adds to its session record: fileRoots, the files that ksproxy protects, and
 // protectedProblem when they could not all be known. None for a target without the key.
@@ -126,30 +160,9 @@ export default {
   },
   validate(entry, where, { reviewers, seenPorts }) {
     checkKeys(entry, KUBE_KEYS, where);
-    const kubeconfig = absolutePath(entry.kubeconfig, `${where}: kubeconfig`);
+    // The proxy port first, so that a tunnel port that is the same is refused at the tunnel.
     checkPort(entry.proxyPort, `${where}: proxyPort`, seenPorts);
-
-    let tunnel = null;
-    if (entry.tunnel !== undefined) {
-      if (!isObject(entry.tunnel)) throw new InventoryError(`${where}: tunnel: must be an object`);
-      checkKeys(entry.tunnel, TUNNEL_KEYS, `${where}: tunnel`);
-      checkHost(entry.tunnel.host, `${where}: tunnel.host`);
-      checkPort(entry.tunnel.localPort, `${where}: tunnel.localPort`, seenPorts);
-      const remotePort = typeof entry.tunnel.remote === 'string' ? Number(entry.tunnel.remote.split(':').pop()) : NaN;
-      if (typeof entry.tunnel.remote !== 'string' || !REMOTE_RE.test(entry.tunnel.remote)
-        || remotePort < 1 || remotePort > 65535) {
-        throw new InventoryError(`${where}: tunnel.remote: must be host:port`);
-      }
-      const identityFile = checkIdentityFile(entry.tunnel.identityFile, `${where}: tunnel.identityFile`);
-      const options = checkSshOptions(entry.tunnel.options, `${where}: tunnel.options`);
-      tunnel = {
-        host: entry.tunnel.host,
-        localPort: entry.tunnel.localPort,
-        remote: entry.tunnel.remote,
-        ...(identityFile === undefined ? {} : { identityFile }),
-        ...(options.length === 0 ? {} : { options }),
-      };
-    }
+    const { kubeconfig, tunnel } = kubeConnection(entry, where, seenPorts);
 
     let manifestRoots = [];
     if (entry.manifestRoots !== undefined) {

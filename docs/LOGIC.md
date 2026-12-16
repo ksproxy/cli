@@ -327,7 +327,7 @@ The bundle of the extra CAs, `extra-ca-bundle.pem`, holds the default CAs of the
 
 ### 2b. Opening the targets, kind by kind
 
-The open loop walks the slots of the run, one per selected target (see "The slots, openOptions and writeSessionFiles" in the section of `src/start.js`): the kinds in list order (ssh, kubernetes, local, then the brokered kinds), and inside a kind its selected targets in inventory order, one at a time. The log label is the kind's label (`ssh`, `kube`, `loc`, `http` and so on). The secret files come from `everySecretFile` in `src/projects.js`, in this order: `secretFilesOf` of the whole inventory, every entry and not only the selected ones (today the key file and the known hosts files of `options` of every ssh entry, the kubeconfig and the key and known hosts files of the tunnel of every cluster entry, the `caFile` of a SQL entry and the client file of every Kafka entry); then `routeKeyFiles` of `src/inventory.js`, the key file and the known hosts files of every service tunnel, which live in the routes and not on the targets, and which throws for an inventory that `validateInventory` did not give; then the extra CA files of the inventory; then `otherSecretFiles`, the same files named in every other inventory file and their extra CA files. The files of `--extra-ca-file` come last (`host.extraCaFiles`). When another inventory file cannot be read, `secretFilesProblem` is set and every local target is refused by its `open` with it.
+The open loop walks the slots of the run, one per selected target (see "The slots, openOptions and writeSessionFiles" in the section of `src/start.js`): the kinds in list order (ssh, kubernetes, local, then the brokered kinds), and inside a kind its selected targets in inventory order, one at a time. The log label is the kind's label (`ssh`, `kube`, `loc`, `http` and so on). The secret files come from `everySecretFile` in `src/projects.js`, in this order: `secretFilesOf` of the whole inventory, every entry and not only the selected ones (today the key file and the known hosts files of `options` of every ssh entry, the kubeconfig and the key and known hosts files of the tunnel of every cluster entry, the `caFile` of a SQL entry and the client file of every Kafka entry); then `routeKeyFiles` of `src/inventory.js`, the key file and the known hosts files of every service tunnel and port forward, which live in the routes and not on the targets, and the kubeconfig and the tunnel files of every new cluster of the port forwards, and which throws for an inventory that `validateInventory` did not give; then the extra CA files of the inventory; then `otherSecretFiles`, the same files named in every other inventory file and their extra CA files. The files of `--extra-ca-file` come last (`host.extraCaFiles`). When another inventory file cannot be read, `secretFilesProblem` is set and every local target is refused by its `open` with it.
 
 ```mermaid
 flowchart TD
@@ -348,7 +348,7 @@ flowchart TD
     B5a -->|"done, next target"| B1
     B5a -->|"leave the loop"| B30
     B5a -->|"it throws"| B5t["SKIPPED: an error stopped the open of this kind, KIND_FAILED_WHY, a fixed text, for this target and each later one of its kind;<br/>a target that opened before the throw, onOpened gave its slot the entry, keeps its UP or WARN row and gets none.<br/>Recorded and shown as lifecycle entries; the error is thrown on: CLOSING error: MESSAGE, see the fatal path"]
-    B1 -->|"no slot left"| B31["owners.openAll, the ports of the owner, below the targets, none opened once a stop is asked;<br/>then WARN for each open slot whose entry has its port open: sharedWarning of the entry, before the stop check"]
+    B1 -->|"no slot left"| B31["owners.openAll, the ports of the owner, below the targets, none opened once a stop is asked,<br/>one that another project names SKIPPED with port N is also used by WHERE;<br/>then WARN for each open slot whose entry has its port open: sharedWarning of the entry, before the stop check"]
     B30 --> B31
     B31 --> C0["diagram 2c"]
 ```
@@ -450,7 +450,7 @@ flowchart TD
     W6b --> WL
     WL -->|"yes"| WM["the record with maxOutputKiB added, the same for every kind, no line printed for it"]
     WL -->|"no"| WN["the record as the kind gave it, unchanged"]
-    WM --> WS["the session object: version 1, project NAME for a project only, pid, startedAt, callGo true,<br/>targets, the records of the open slots, and selected, the kind key and name of every slot, in selection order,<br/>and forwards, name and state of each port of the owner, only when one is selected"]
+    WM --> WS["the session object: version 1, project NAME for a project only, pid, startedAt, callGo true,<br/>targets, the records of the open slots, and selected, the kind key and name of every slot, in selection order,<br/>forwards, name, description and state of each port of the owner, only when one is selected,<br/>and forwardPorts, the ports that the port forwards hold on this machine, only when there is one"]
     WN --> WS
     WS --> WP{"processStartTime of own pid known?"}
     WP -->|"yes"| WQ["add processStartedAt"]
@@ -685,7 +685,7 @@ flowchart TD
     H13 -->|"yes"| C1
     H13 -->|"no"| H14{"up now?"}
     H14 -->|"yes"| H15["UP with the backMessage of the kind, see the table under 5b"]
-    H14 -->|"no"| H16["DOWN with downMessage of the kind, given the opened entry too, diagram 5b, or tunnelGoneText while the check of the shared connection fails"]
+    H14 -->|"no"| H16["DOWN with downMessage of the kind, given the opened entry too, diagram 5b, or goneTextOf of its route, see src/start.js, while the check of its route fails"]
     H15 --> C1
     H16 --> C1
 ```
@@ -2837,7 +2837,7 @@ With `acks` (a session whose `session.json` says `callGo`), the request carries 
 
 ## src/checks.js
 
-The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, which `checkForwards` of `src/portforward.js` throws too), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required.
+The checks that every kind of target shares when `src/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`, and `plainHttpWarnings` gives the warning for plain http to another host. `LOCAL_HOSTS` holds the names of this machine that get no such warning (`localhost`, `127.0.0.1` and `[::1]`); `plainLoginHosts` of `src/kinds/mcp/oauth-http.js` uses it too. TLS is the owner's choice and is never required.
 
 ### checkSecretVariable
 
@@ -2920,7 +2920,7 @@ flowchart TD
     A6b -->|"no"| A8["OK: a copy of the rules"]
 ```
 
-The exact texts behind the duplicate name labels: `ssh "web1": name: duplicate name` for a second target of the same kind, and `postgres "web1": name: duplicate name: "ssh" already has a target of this name` for a name that a target of another kind holds. The target that is met first keeps the name: the order of the kinds, then the order in the file. A `portforward` entry is checked before the kinds but never keeps the name of a target: `checkForwards` of `src/portforward.js` refuses the entry, `portforward "k8s-dev": name: duplicate name: "kubernetes" already has a target of this name`. `checkCommon(kind, entry, index, seenNames)` takes the map from `validateInventory`; the names of reviewers and of secrets are not target names and are not in it.
+The exact texts behind the duplicate name labels: `ssh "web1": name: duplicate name` for a second target of the same kind, and `postgres "web1": name: duplicate name: "ssh" already has a target of this name` for a name that a target of another kind holds. The target that is met first keeps the name: the order of the kinds, then the order in the file. An entry of the `portforwards` section is checked before the kinds, with the label `portforwards.ssh` or `portforwards.kubernetes` as its kind, but never keeps the name of a target: `checkSection` of `src/portforward.js` refuses the entry, `portforwards.ssh "k8s-dev": name: duplicate name: "kubernetes" already has a target of this name`. `checkCommon(kind, entry, index, seenNames)` takes the map from `validateInventory`; the names of reviewers and of secrets are not target names and are not in it.
 
 ### checkBlock
 
@@ -3498,14 +3498,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    PL1["projectLines of a name, a validated inventory and the kind to show or null"] --> PL2["the kinds of KINDS, in order, that have at least one target, and are the asked kind when one is asked"]
-    PL2 --> PL3{"none?"}
+    PL1["projectLines of a name, a validated inventory and the kind to show or null"] --> PL2["the kinds of KINDS, in order, that have at least one target, and are the asked kind when one is asked;<br/>the port forwards, forwardsOf of src/portforward.js, only when no kind is asked"]
+    PL2 --> PL3{"no such kind and no port forward?"}
     PL3 -->|"yes, and no kind was asked"| PL4["OK: project NAME, then two spaces and (no targets)"]
     PL3 -->|"yes, a kind was asked"| PL5["OK: no line, the project is left out"]
     PL3 -->|"no"| PL6["OK: project NAME, then for each kind two spaces and its key, and for each target four spaces and its name, in the order of the inventory"]
+    PL6 --> PL7{"any port forward?"}
+    PL7 -->|"yes"| PL8["then two spaces and portforwards, the SECTION_KEY, and for each port forward four spaces and its name,<br/>then a space, a dash, a space and its description cleaned by sanitizeForTerminal, when it has one"]
+    PL7 -->|"no"| PL9["nothing more"]
 ```
 
-Only the name of a target is used: no host, no description and no other field.
+Only the name of a target is used: no host, no description and no other field. A port forward shows its name and its description, never its kind word, where it leads or its route.
 
 ### init
 
@@ -3733,11 +3736,11 @@ The lines are those of the kinds: today only the kubernetes kind gives one, `clo
 
 ## src/doctor.js
 
-Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed: `the first server HOST failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. `doctor` opens nothing of a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`, `parseAddresses`, `readTls`, `listenerProblem`, `tokenProblem`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. The extra CA files are trusted with `trustCas` of `src/start.js`, as `start` trusts them. It never runs the picker, never makes or changes a token, and writes no session file, agent file, call socket or audit entry.
+Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed, never the first server itself: `its first server failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. After the targets of a project it tests each port forward with a new server or a new cluster (`newForwards`, see "Checking the port forwards" below): one that goes through a target is tested with that target. `doctor` opens nothing of a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`, `parseAddresses`, `readTls`, `listenerProblem`, `tokenProblem`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. The extra CA files are trusted with `trustCas` of `src/start.js`, as `start` trusts them. It never runs the picker, never makes or changes a token, and writes no session file, agent file, call socket or audit entry.
 
 Where the files go: a kind puts its sockets and proxy pid files in the socket folder and the kubernetes kind its log in the session folder, both built on `stateDir`. For each project, `doctor` makes a temporary folder `d-XXXXXX` with an owner record inside the root state folder (`makeDoctorFolder` of `src/doctor-folder.js`) and gives the kinds an env whose `STATE_FOLDER` (see `src/paths.js`) is that folder: the sockets go to `d-XXXXXX/s`, the kube logs to `d-XXXXXX/session`. `rootStateDir` and `configDir` stay the real ones, so the folder checks of the local and command kinds are those of `start`, and every local target refuses a path inside the root state folder, the temporary one included. The folder is removed when the project is done, after a stop too; a doctor killed with SIGKILL leaves it, and the next `doctor` or `start` cleans it up (`reapDoctorFolders`). Inside the root state folder its socket paths are about as long as those of `start`; the system's temporary folder is long on macOS and would push an ssh socket over its 83 bytes.
 
-Every line is a line of the log, built by a printer of `src/log-format.js` in its default format (events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. There is one printer for each project of the plan and one for the lines of the whole run, all with the same list of names (`setNames`), so that every line of one report has the same columns; `several` is the rule of the prefix, a list of two or more projects or `--all-projects`. No line has `[NAME] ` in front: the lines go straight to stdout. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a line of `said` of the printer of its project, with the name that the printer builds, `PROJECT/TARGET` with several projects, else the target, never clipped, with every value that is hidden in the other lines hidden. The values of a line are hidden before the printer gets them (`hideSecrets`). The name column holds, with several projects, a target as `PROJECT/TARGET` (`default/...` for the default project), a check of a project (`inventory`, `session`, `targets`, `sockets`) as the project, a space and the check, which keeps it apart from a target of the same name, and a check of the whole run (`extra CAs`, `leftovers`, `listen`, `tls`, `listener`, `token`, `doctor`) as the check alone. With one project the name is the target, or the check alone. The width is the longest of the names of all projects of the run, at least 10 and with no upper width, unlike `start`: every printer is made with `maxName` `Infinity`, because the lines are never cut, so a long name stays whole and two names that start alike stay apart. The names that count are the `session` line of each project that is skipped, the `inventory` line of each project that is not skipped, also when its inventory does not load or its session runs, and each target that is selected (`chosenNames` of `src/start.js`): the checks of the whole run are never longer than 10 characters, and the checks `session`, `targets` and `sockets` of a project never longer than its `inventory` check, so they cannot widen the column. A check gives its name once, to `report` or `precheck`, which hands it to the printer as the name of the line. The kind column is two dashes for a check that is not a target, and the name column names the check:
+Every line is a line of the log, built by a printer of `src/log-format.js` in its default format (events `doctor_ok` as OK and `doctor_fail` as FAIL, never written to a log), with no clipping to the width of the terminal (`NO_CLIP`): the reasons of `start` can be long. There is one printer for each project of the plan and one for the lines of the whole run, all with the same list of names (`setNames`), so that every line of one report has the same columns; `several` is the rule of the prefix, a list of two or more projects or `--all-projects`. No line has `[NAME] ` in front: the lines go straight to stdout. The `open` of a kind gets the `ctx.signal` and `ctx.say` of `start`: the signal fires when a stop is asked, and a line the kind says is a line of `said` of the printer of its project, with the name that the printer builds, `PROJECT/TARGET` with several projects, else the target, never clipped, with every value that is hidden in the other lines hidden. The values of a line are hidden before the printer gets them (`hideSecrets`). The name column holds, with several projects, a target as `PROJECT/TARGET` (`default/...` for the default project), a check of a project (`inventory`, `session`, `targets`, `sockets`) as the project, a space and the check, which keeps it apart from a target of the same name, and a check of the whole run (`extra CAs`, `leftovers`, `listen`, `tls`, `listener`, `token`, `doctor`) as the check alone. With one project the name is the target, or the check alone. The width is the longest of the names of all projects of the run, at least 10 and with no upper width, unlike `start`: every printer is made with `maxName` `Infinity`, because the lines are never cut, so a long name stays whole and two names that start alike stay apart. The names that count are the `session` line of each project that is skipped, the `inventory` line of each project that is not skipped, also when its inventory does not load or its session runs, and each target and port forward that is selected (`chosenNames` of `src/start.js`): the checks of the whole run are never longer than 10 characters, and the checks `session`, `targets` and `sockets` of a project never longer than its `inventory` check, so they cannot widen the column. A check gives its name once, to `report` or `precheck`, which hands it to the printer as the name of the line. The kind column is two dashes for a check that is not a target, and the name column names the check:
 
 | Column | OK text | FAIL text |
 | --- | --- | --- |
@@ -3771,7 +3774,7 @@ flowchart TD
     D9 --> D8
     D8 -->|"none left"| D11{"a stop was asked?"}
     D11 -->|"yes"| D12["FAIL doctor: stopped: REASON"]
-    D11 -->|"no"| D13["the last line: N of M targets OK, M the targets selected in the projects reached"]
+    D11 -->|"no"| D13["the last line: N of M targets OK, M the targets selected in the projects reached,<br/>then, when any port forward was tested, a semicolon and X of Y port forwards OK"]
     D12 --> D13
     D13 --> D14{"any FAIL line?"}
     D14 -->|"no"| D15["0"]
@@ -3855,24 +3858,24 @@ flowchart TD
     P1["held: the credential variables of this inventory with their values from env, the strings among them are hidden in every line,<br/>with each value that lookup finds later added"] --> P2["the selection, made before the first line: selectionOf of the inventory, the options and the target names"]
     P2 --> P3{"an error?"}
     P3 -->|"yes"| P4["FAIL targets: the error, nothing of this project opens"]
-    P3 -->|"no"| P5{"nothing selected?"}
+    P3 -->|"no"| P5{"no target and no port forward selected?"}
     P5 -->|"yes"| P6["FAIL targets: nothing selected"]
-    P5 -->|"no"| P7["M grows by the selected targets.<br/>otherInventories, everySecretFile and usedPorts, as start does, the TLS key file when given, as startMany adds it,<br/>and the paths of plan.extraCaFiles, the files of --extra-ca-file, as start adds them"]
+    P5 -->|"no"| P7["M grows by the selected targets, Y by the selected port forwards.<br/>otherInventories, everySecretFile and usedPorts, as start does, the TLS key file when given, as startMany adds it,<br/>and the paths of plan.extraCaFiles, the files of --extra-ca-file, as start adds them"]
     P7 --> P8["bare: the env of the project without the variables of every loaded inventory. sources: secretSources of held, the secrets,<br/>bare without everyCredential of the project env for a command, the store and the terminal of the run,<br/>ask false: a variable, a command, the store, never a question"]
     P8 --> P7a["routes: routesOf the selection, before anything is made"]
     P7a --> P9{"prepareTargets of the selection with bare, the paths start would use, throws?"}
-    P9 -->|"yes"| P10["FAIL sockets: its message, and go on"]
+    P9 -->|"yes: FAIL sockets, its message, and go on"| P9a
     P9 -->|"no"| P9a{"checkRouteSockets of the routes of the selection with routeMasters of sharedMasters of bare and clusterForwards, which opens nothing, throws?"}
-    P10 --> P9a
     P9a -->|"yes"| P10a["FAIL sockets: its message, the path in the state folder of start, and go on"]
     P9a -->|"no"| P11["makeDoctorFolder of env and the pid of the process: the folder d-XXXXXX in the root state folder, with its owner record"]
     P10a --> P11
-    P11 --> P11a["openEnv: bare with STATE_FOLDER set to that folder, sharedMasters of openEnv for this project's run,<br/>with clusterForwards with ownTunnel behind routeMasters: a route through a cluster opens only its ssh tunnel and the proxy of its forwards"]
+    P11 --> P11a["openEnv: bare with STATE_FOLDER set to that folder, sharedMasters of openEnv for this project's run,<br/>with clusterForwards with ownTunnel behind routeMasters: a route through a cluster opens only its ssh tunnel and the proxy of its forwards,<br/>own and with its version for a new cluster, whose tunnel port portTaken checks"]
     P11a --> P12["ensureDir of the s and session folders of openEnv, then extraCaBundle: writeBundle of that session folder and the result of trustCas,<br/>the bundle of the extra CAs, mode 0600, or null and nothing written without any extra CA file"]
     P12 --> P13{"prepareTargets of the selection with openEnv, then checkRouteSockets, throws?"}
     P13 -->|"yes"| P14["FAIL sockets: its message, no target of this project opens"]
     P13 -->|"no"| P15{"next selected target, kinds in list order?"}
-    P15 -->|"a stop was asked, or none left"| P16["closeAll of the shared connections, then remove the temporary folder, the bundle with it, in every case"]
+    P15 -->|"a stop was asked"| P16["closeAll of the shared connections, then remove the temporary folder, the bundle with it, in every case"]
+    P15 -->|"none left"| P18["the port forwards, see Checking the port forwards, then P16"]
     P15 -->|"yes"| P17["before the first target with a route, openFirstServers as start does, a stop there leaves the loop.<br/>Check the target, see below, with the context of start: openEnv, its session folder, the secret files, their problem,<br/>extraCaBundle, what prepare gave, login, and the tunnel parts route, masters and stepMs for a target with a route"]
     P17 --> P15
     P14 --> P16
@@ -3894,7 +3897,7 @@ flowchart TD
     T5 -->|"yes"| T6["closeTarget at once, the result is late"]
     T5 -->|"no"| T7["the result of open"]
     T2 --> T8{"what openTarget gives?"}
-    T8 -->|"skipped"| T9["FAIL with the text of the SKIPPED line, hidden, and for a first server that failed: the first server HOST failed: TEXT"]
+    T8 -->|"skipped"| T9["FAIL with the text of the SKIPPED line, hidden, and when the first server of its route failed, firstFailed: its first server failed: TEXT"]
     T8 -->|"late"| T10["nothing more"]
     T8 -->|"opened"| T11{"a stop was asked?"}
     T11 -->|"yes"| T13
@@ -3904,6 +3907,29 @@ flowchart TD
     T14 -->|"yes"| T13["closeTarget: the kind's close when it has one, bounded by limits under closeLimit, else closeMs, then the tunnel"]
     T15 --> T13
 ```
+
+### Checking the port forwards
+
+A port forward is no target: `doctor` opens no port of the owner. It makes the connection of each port forward with a new server or a new cluster, as `start` makes the route of a target, and says whether it works. `newForwards` gives them, `{ name, description, route }` with the route of `tunnelRoute` under `portforward:NAME`, in the order of the section, and `routesOf` counts their routes, for the sockets and the places of a cluster. `cluster` of a name gives `clusterForwards` the kubernetes target or the new cluster of that name (`forwardCluster` of `src/portforward.js`), always `open`; a new cluster is `own`, so its proxy checks the version of the cluster, and its `problem` is `portTaken` of `src/projects.js` for its tunnel port, as `start` says it. The line of a port forward has the kind `fwd` (`OWNER_LABEL` of `src/owner-ports.js`) and its name, never its description, its host, its address or its kubeconfig.
+
+```mermaid
+flowchart TD
+    W1["after the last target of the project, no stop asked"] --> W2{"a port forward is selected, and no target opened the first servers yet?"}
+    W2 -->|"yes"| W3["openFirstServers of the routes, as start does"]
+    W2 -->|"no"| W4
+    W3 --> W4{"next port forward, in the order of the section, and no stop asked?"}
+    W4 -->|"none left, or a stop"| W9["closeAll of the shared connections, then the temporary folder is removed"]
+    W4 -->|"yes"| W5["checkForward: masters.open of the host of its route, with the route"]
+    W5 --> W6{"a stop was asked meanwhile?"}
+    W6 -->|"yes"| W9
+    W6 -->|"no"| W7{"ok?"}
+    W7 -->|"yes"| W8["OK fwd NAME: server VERSION for a new cluster, else connected. X grows by one"]
+    W7 -->|"no"| W10["FAIL fwd NAME: hideRoute of the error, see src/portforward.js"]
+    W8 --> W4
+    W10 --> W4
+```
+
+The error of a new cluster is the one of its proxy, such as `the forwards of reports: the login of the cluster was refused or failed`, or `the forwards of reports: its kubeconfig file is not found`. The error of a new server is the one of its shared connection, such as `ssh exited with code 255`, or `identity file not found: <hidden>` for a key file that is not there. A FAIL line makes `doctor` give 1, as for a target.
 
 ### runCheck, selectionOf, formsOf and bindOnce
 
@@ -3925,7 +3951,7 @@ flowchart TD
     S2 -->|"yes"| S3["ERROR: unknown target NAME, known targets: every name once, or none"]
     S2 -->|"no"| S4["the name joins named under the key of the kind that holds it, a kind without a flag too: one kind at most, as a name is used once in a file"]
     S4 --> S2
-    S2 -->|"no name left"| S5["chooseTargets with the options and named, and with all when neither --all nor any name was given, never the picker;<br/>the ports of the owner of a selection are dropped: doctor opens and checks nothing of them"]
+    S2 -->|"no name left"| S5["chooseTargets with the options and named, and with all when neither --all nor any name was given, never the picker;<br/>the ports of the owner of a selection are dropped: doctor opens no port of the owner.<br/>Under FORWARD_KEY: newForwards of the inventory when no kind flag and no name was given, else none"]
     F1["formsOf of kind, target, secrets"] --> F2["hiddenForms of the kind, none without it or when it throws"]
     B1["bindOnce of address and text"] --> B2["listen, then close: null, or cannot listen on TEXT: MESSAGE.<br/>A connection that arrives meanwhile is destroyed at once, so the close never waits for it"]
 ```
@@ -4064,7 +4090,7 @@ flowchart TD
 
 ## src/inventory.js
 
-Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level or directly in `targets`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles`, `secrets` and `portforward`, which stand at the top level in both forms. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
+Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level, directly in `targets` or directly in `portforwards`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles` and `secrets`, which stand at the top level in both forms, as the section of the port forwards does, `portforwards` (`SECTION_KEY` of `src/portforward.js`), which `kindLists` refuses inside `targets` with a text of its own. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
 
 ### sampleInventory
 
@@ -4100,8 +4126,8 @@ flowchart TD
     V2 -->|"no"| E4["ERROR: top level must be an object"]
     V2 -->|"yes"| V3["kindLists of the file, see the next diagram: the object that holds the list of each kind"]
     V3 -->|"refused"| E5["ERROR: the text of kindLists"]
-    V3 -->|"OK"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below,<br/>then one seenNames map for the whole file, shared by the portforward entries and the targets,<br/>then checkForwards with clusterNames and heldByTargets of that object, see the src/portforward.js section"]
-    V7 --> V5["then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below"]
+    V3 -->|"OK"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below,<br/>then one seenNames map for the whole file, shared by the port forwards and the targets,<br/>then checkSection of the portforwards section with heldByTargets of that object, see the src/portforward.js section"]
+    V7 --> V5["then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below.<br/>Before the first kind that is not ssh or kubernetes: settleForwards, the routes of the port forwards,<br/>each kept as frozenRoute under portforward:NAME"]
     V5 --> V11["checkSecrets of the secrets value and credentialVariables of the targets and reviewers just checked, see the diagrams below"]
     V11 --> V6["OK: one list per kind in list order, the reviewers, extraCaFiles and secrets, the routes kept beside this inventory"]
 ```
@@ -4110,7 +4136,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    K1["kindLists of a file that is an object"] --> K2{"only targets, the key of each kind in the list (all fourteen) and the keys of SETTINGS?"}
+    K1["kindLists of a file that is an object"] --> K2{"only targets, the key of each kind in the list (all fourteen), the keys of SETTINGS and portforwards?"}
     K2 -->|"no"| E1["ERROR: inventory: unknown key KEY"]
     K2 -->|"yes"| K3{"targets given?"}
     K3 -->|"no: the older form"| K4["the lists are in the file itself"]
@@ -4118,7 +4144,9 @@ flowchart TD
     K5 -->|"no"| E2["ERROR: inventory: targets: must be an object"]
     K5 -->|"yes"| K6{"a kind at the top level too, also one with an empty list?"}
     K6 -->|"yes"| E3["ERROR: inventory: leftText of all these kinds, in the order of the file"]
-    K6 -->|"no"| K7{"a key of SETTINGS in targets?"}
+    K6 -->|"no"| K6a{"portforwards in targets?"}
+    K6a -->|"yes"| E8["ERROR: inventory: portforwards is in targets, but the port forwards are a section of their own, beside targets: move it to the top level"]
+    K6a -->|"no"| K7{"a key of SETTINGS in targets?"}
     K7 -->|"yes"| E4["ERROR: inventory: KEY is in targets, but it is a setting of the whole file: move it to the top level"]
     K7 -->|"no"| K8{"only the key of each kind in targets?"}
     K8 -->|"no"| E5["ERROR: inventory: targets: unknown key KEY"]
@@ -4133,7 +4161,7 @@ flowchart TD
     T3 --> T4["OK: the texts that name a kind, joined by a semicolon, each with all its kinds at once"]
 ```
 
-The real texts write a wrong key in double quotes, and `targets` too, as in `inventory: "postgres" is at the top level, but this file has "targets": move it into "targets"`, or for more than one `"postgres", "redis" are at the top level, but this file has "targets": move them into "targets"`. Two have no quotes: `inventory: targets: must be an object` and `inventory: targets: ssh: must be an array`. A kind at both places gets a text of its own, since moving its list would give `targets` two lists under one key. All kinds that are left at the top level are named. Of several other wrong keys, the first one of the file is named, but for kinds that are no list, where the first one in the list of kinds is named. The messages for an entry name its kind and its name, never the form.
+The real texts write a wrong key in double quotes, and `targets` too, as in `inventory: "postgres" is at the top level, but this file has "targets": move it into "targets"` and `inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level`, or for more than one `"postgres", "redis" are at the top level, but this file has "targets": move them into "targets"`. Two have no quotes: `inventory: targets: must be an object` and `inventory: targets: ssh: must be an array`. A kind at both places gets a text of its own, since moving its list would give `targets` two lists under one key. All kinds that are left at the top level are named. Of several other wrong keys, the first one of the file is named, but for kinds that are no list, where the first one in the list of kinds is named. The messages for an entry name its kind and its name, never the form.
 
 ### One entry: maxOutputKiB, fileRoots, the tunnel and the kind
 
@@ -4222,45 +4250,47 @@ flowchart TD
     T2 -->|"no: ssh and local refuse tunnel as an unknown key, kubernetes checks its own"| T3["the entry goes to the kind as it is, no route"]
     T2 -->|"yes"| T4["tunnel taken off the entry"]
     T4 --> T5{"tunnel given?"}
-    T5 -->|"no"| T6["the entry without it, no route"]
+    T5 -->|"no"| T6["the entry without it, no route of its own: the route of its port forward, or none"]
     T5 -->|"yes"| T7{"the kind has tunnelTo, a service behind the route, or tunnelRuns true, a client on its last server?"}
     T7 -->|"no"| E1["ERROR: KIND NAME: this kind cannot use a tunnel"]
     T7 -->|"yes"| T8["checkTunnel of tunnel at where, drawn in the src/kinds/engines/tunnel.js section"]
     T8 -->|"refused"| E2["ERROR: KIND NAME: tunnel, the reason of checkTunnel"]
     T8 -->|"OK"| T9["the entry without it, and the route: host and jumps"]
     T9 --> T10["the validate of the kind, then maxOutputKiB and fileRoots, as above"]
-    T10 --> T11{"the kind has tunnelProblem?"}
-    T11 -->|"no"| T13
-    T11 -->|"yes"| T12{"tunnelProblem of the target, pure, no secret, gives a text?"}
-    T12 -->|"yes"| E3["ERROR: KIND NAME: tunnel: that text"]
-    T12 -->|"no"| T14["checkSharedRoute of the route, where, and the first servers seen so far in this inventory, see below"]
+    T6 -->|"a route"| T10
+    T10 --> T11{"the kind has tunnelProblem, and it gives a text for the target, pure, no secret?"}
+    T11 -->|"yes"| E3["ERROR: KIND NAME: tunnel: that text"]
+    T11 -->|"no"| T12{"its own tunnel, no portforward?"}
+    T12 -->|"yes"| T14["checkSharedRoute of src/portforward.js with the route, where, the first servers seen so far in this inventory,<br/>those of the port forwards first, and TUNNEL_SHARED of its host, see below"]
+    T12 -->|"no: the route of its port forward met the rule in settleForwards"| T13
     T14 --> T13["frozenRoute of the route, kept under KIND:NAME in a map outside the inventory and its targets,<br/>so no copy or text of either holds it"]
 ```
 
-### checkSharedRoute and frozenRoute
+### TUNNEL_SHARED and frozenRoute
 
-`clusterNames` gives the names of the `kubernetes` targets in the lists that `kindLists` found, in either form, which a `portforward` entry may name, since the entries are checked before the kinds. This diagram shows the same-server rule of the service tunnels. The targets behind one first server share one connection (`sharedMasters` in `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded) and the same `options` (the same settings in the same order), or leave both out. An ssh target and a Kubernetes tunnel have a connection of their own and are not counted here.
+The same-server rule of the service tunnels is `checkSharedRoute` of `src/portforward.js`, drawn there: the targets and the port forwards behind one first server share one connection (`sharedMasters` in `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded) and the same `options` (the same settings in the same order), or leave both out. One map, `shared`, holds the first servers of the whole file: the routes of the port forwards meet it first, in `settleForwards`, then the tunnel of each target, which gets the refusal of `TUNNEL_SHARED` of its host. A target that uses a port forward is not counted again, and an ssh target and a Kubernetes tunnel have a connection of their own and are not counted here.
 
 ```mermaid
 flowchart TD
-    S1["checkSharedRoute of a route, where, and seen: a map of each first server to the fields of its first route"] --> S2["its fields: the identityFile or none, and the options or an empty list"]
-    S2 --> S3{"the host is in seen?"}
-    S3 -->|"no"| S4["OK: its fields are kept in seen for the host"]
-    S3 -->|"yes"| S5{"the same fields as those kept?"}
-    S5 -->|"yes"| S6["OK"]
-    S5 -->|"no"| E1["ERROR: KIND NAME: tunnel: every target behind HOST must give the same identityFile and options, or none, as they share one connection"]
-    F1["frozenRoute of a route"] --> F2["OK: a frozen object of host, a frozen copy of jumps,<br/>and identityFile and a frozen copy of options only when they are given;<br/>for a portforward entry, also through a cluster, forward and expect, and through a cluster kubernetes, namespace, service, pod and port"]
+    S1["TUNNEL_SHARED of the host of a route"] --> S2["the refusal of checkSharedRoute for the tunnel of a target, of where:<br/>KIND NAME: tunnel: every target behind HOST must give the same identityFile and options, or none, as they share one connection"]
+    F1["frozenRoute of a route and the port forward of the target, or none"] --> F2["OK: a frozen object of host, a frozen copy of jumps,<br/>and identityFile and a frozen copy of options only when they are given"]
+    F2 --> F3{"a port forward?"}
+    F3 -->|"no"| F4["nothing more"]
+    F3 -->|"yes"| F5["forward, the name of the entry, and expect, its to;<br/>through a cluster also its cluster: kubernetes, namespace, service, pod and port"]
 ```
+
+The real text of the refusal ends in `or none (they share one connection)`. `frozenRoute` makes the route of a target and, with the entry itself as its port forward, the route of each port forward, kept under `portforward:NAME`.
 
 ### routeKeyFiles
 
-This diagram shows the files of the service tunnels of one inventory that `everySecretFile` of `src/projects.js` adds to the files that no local target may reach, as it adds a kubeconfig. It throws for any other object, as `tunnelRoute` does: a lost route must never look like one without files, which would leave them open to local targets.
+This diagram shows the files of the service tunnels and of the port forwards of one inventory that `everySecretFile` of `src/projects.js` adds to the files that no local target may reach, as it adds a kubeconfig. It throws for any other object, as `tunnelRoute` does: a lost route must never look like one without files, which would leave them open to local targets.
 
 ```mermaid
 flowchart TD
     K1["routeKeyFiles of an inventory"] --> K2{"an inventory that validateInventory gave, with its routes?"}
     K2 -->|"no, any other object, a copy included"| K3["THROWS: routeKeyFiles: not an inventory that validateInventory gave"]
-    K2 -->|"yes"| K4["OK: for every route in the order of the targets: its identityFile when it names one,<br/>then knownHostsFiles of its options, see src/kinds/ssh/master.js"]
+    K2 -->|"yes"| K4["for every route in the order of the routes, the port forwards first: its identityFile when it names one,<br/>then knownHostsFiles of its options, see src/kinds/ssh/master.js"]
+    K4 --> K5["OK: then newClusterFiles of src/portforward.js: the kubeconfig and the tunnel files of each new cluster"]
 ```
 
 Two kinds give `tunnelProblem` today: `mysql`, which refuses `"tls": "verify"` through a tunnel, and `sqlite`, a client on the last server, which refuses `"readOnly": false` there.
@@ -4483,7 +4513,7 @@ flowchart TD
 
 The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
-The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
+`SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options` and `jumps`: an ssh target has them, and so has a new server of a port forward (`src/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps` and `checkInit`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
 ```mermaid
 flowchart TD
@@ -4492,40 +4522,43 @@ flowchart TD
 ```
 
 
-### ssh entries, checkJumps and checkInit
+### ssh entries, sshConnection, checkJumps and checkInit
 
-The shared checks (`checkCommon`, `checkKeys`, `checkHost`, `checkAllow`, `checkReview`) are drawn in the `src/checks.js` section. `validate` of this kind runs after `checkCommon`; `checkJumps` and `checkInit` are private to this file.
+The shared checks (`checkCommon`, `checkKeys`, `checkHost`, `checkAllow`, `checkReview`) are drawn in the `src/checks.js` section. `validate` of this kind runs after `checkCommon`; `checkJumps` and `checkInit` are private to this file. `sshConnection(entry, where)` is exported: `checkEntry` of `src/portforward.js` calls it for a new server, with `portforwards.ssh "NAME"` as where.
 
-#### ssh entries, keys, host and allow
+#### ssh entries: the keys and sshConnection
 
-This diagram shows the checks of an ssh entry that come before the jumps.
+This diagram shows the checks of an ssh entry that come before the rules: the keys, then the connection.
 
 ```mermaid
 flowchart TD
-    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys name, host, identityFile, options, jumps, init, description, allow, block, review?"}
+    S0["checkCommon, see src/checks.js, run by validateInventory"] --> S1{"ssh: only the keys of SSH_KEYS, name, host, identityFile, options, jumps, init, description, allow, block, review?"}
     S1 -->|"no"| E5["ERROR: unknown key"]
-    S1 -->|"yes"| S2{"host a string of letters, digits, dot, underscore, at and dash,<br/>starting with a letter or digit?"}
+    S1 -->|"yes"| C1["sshConnection of the entry and where"]
+    C1 --> S2{"host a string of letters, digits, dot, underscore, at and dash,<br/>starting with a letter or digit?"}
     S2 -->|"no"| E6["ERROR: host must match, no leading dash"]
     S2 -->|"yes"| S3["checkIdentityFile at WHERE: identityFile, see src/checks.js, with its errors"]
     S3 --> S4["checkSshOptions at WHERE: options, see src/kinds/ssh/master.js, with its errors"]
-    S4 --> A1["checkAllow, any allowed, the target keeps identityFile and options only when they are given"]
+    S4 --> S5["checkJumps, see below"]
+    S5 --> S6["OK: host, with identityFile, options and jumps only when they are given"]
+    S6 --> A1["checkAllow, any allowed"]
     A1 --> B1["block: checkBlock, an empty list when block is left out, else a copy of the list.<br/>A word rule or a regex rule, and block is a list also when allow is any"]
-    B1 --> Z1["continues in: checkJumps"]
+    B1 --> J3{"jumps given, and allow is any?"}
+    J3 -->|"yes"| E12["ERROR: WHERE: jumps: a target with jumps needs a list of rules, not any"]
+    J3 -->|"no"| Z1["continues in: checkInit and the review, the target keeps the fields of the connection"]
 ```
 
 #### checkJumps
 
-This diagram shows the checks of the jumps of an ssh entry.
+This diagram shows the checks of the jumps of an entry, a target or a new server of a port forward.
 
 ```mermaid
 flowchart TD
-    Y0["comes from: ssh entries, keys, host and allow"] --> J1{"ssh entry with a jumps key?"}
-    J1 -->|"no"| J9["OK: no jumps in the validated target"]
+    Y0["comes from: sshConnection"] --> J1{"a jumps key?"}
+    J1 -->|"no"| J9["OK: undefined, no jumps in the connection"]
     J1 -->|"yes"| J2{"a list of 1 to 5 entries?"}
     J2 -->|"no"| E11["ERROR: jumps must be a list of 1 to 5 ssh commands"]
-    J2 -->|"yes"| J3{"allow is any?"}
-    J3 -->|"yes"| E12["ERROR: a target with jumps needs a list of rules, not any"]
-    J3 -->|"no"| J4["next entry, index J"]
+    J2 -->|"yes"| J4["next entry, index J"]
     J4 --> J4a{"a string that is not blank?"}
     J4a -->|"no"| E14["ERROR: jumps[J] must be an ssh command, for example 'ssh -i .ssh/key user@server'"]
     J4a -->|"yes"| J4b{"contains a tilde?"}
@@ -4535,10 +4568,10 @@ flowchart TD
     J5 -->|"no"| E13["ERROR: jumps index and the error text"]
     J5 -->|"yes"| J4d{"more entries?"}
     J4d -->|"yes"| J4
-    J4d -->|"no"| J6["OK: jumps, each entry as its words joined by single spaces"]
-    J6 --> Z2["continues in: checkInit and the review"]
-    J9 --> Z2
+    J4d -->|"no"| J6["OK: the list of jumps, each entry as its words joined by single spaces"]
 ```
+
+The rule about `allow` `any` is not in `checkJumps`, since a new server of a port forward has no rules: `validate` asks it once it has the rules.
 
 #### checkInit and the review
 
@@ -4546,7 +4579,7 @@ This diagram shows the checks of the field `init` and the review that end the va
 
 ```mermaid
 flowchart TD
-    Y0["comes from: checkJumps"] --> I1{"ssh entry with an init key?"}
+    Y0["comes from: ssh entries: the keys and sshConnection"] --> I1{"ssh entry with an init key?"}
     I1 -->|"no"| I9["OK: no init in the validated target"]
     I1 -->|"yes"| I2["checkInitList, see src/kinds/ssh/init.js"]
     I2 --> I3{"a list of 1 to 10 entries?"}
@@ -4985,7 +5018,7 @@ The text of a check that did not run reads `init did not run the check command; 
 
 The Kubernetes kind as a plain object: key `kubernetes`, flag `kube`, log label `kube`, word `kube`, noun `cluster`, count noun `cluster(s)`, and the tool `kubectl` with the argument names `cluster` and `args` (an array) and its definition. The mechanics are in `src/kinds/kubernetes/cluster.js`.
 
-The kind also holds `sample` and `validate` (the checks of one cluster entry, below). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets. For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
+`KUBE_CONNECTION_KEYS` are the fields of the connection to a cluster, `kubeconfig` and `tunnel`: a kubernetes target has them, and so has a new cluster of a port forward (`src/portforward.js`). `kubeConnection` checks them for both, so each field has the same check and the same message in both; `TUNNEL_KEYS` are the keys of a tunnel and `REMOTE_RE` the form of its `remote`. `KUBE_KEYS` are every key of a kubernetes target: `name`, `kubeconfig`, `proxyPort`, `tunnel`, `manifestRoots`, `description`, `allow`, `block` and `review`. The kind also holds `sample` and `validate` (the checks of one cluster entry, below). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets; for another inventory file, its entries include the new clusters of its port forwards (`entriesOf` of `src/projects.js`). For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
 
 ```mermaid
 flowchart TD
@@ -5005,7 +5038,7 @@ flowchart TD
 
 ### The ports: ports, freeSample and nextFree
 
-`sample` is the list `SAMPLE`, one cluster with the proxy port 8001 and the tunnel port 16443. `ports` lets the core keep two inventory files from sharing a port (`usedPorts` and `portProblem` in `src/projects.js`), and `freeSample` lets `ksproxy init` write a sample that shares none. `nextFree` is private to this file.
+`sample` is the list `SAMPLE`, one cluster with the proxy port 8001 and the tunnel port 16443. `ports` lets the core keep two inventory files from sharing a port (`usedPorts` and `portProblem` in `src/projects.js`; the entries of another file include the new clusters of its port forwards, whose tunnel ports count too), and `freeSample` lets `ksproxy init` write a sample that shares none. `nextFree` is private to this file.
 
 ```mermaid
 flowchart TD
@@ -5023,42 +5056,43 @@ flowchart TD
 
 ### Kubernetes entries
 
-#### Kubernetes entries, keys, kubeconfig and port
+#### Kubernetes entries, keys and port
 
-This diagram shows the checks of the keys, the kubeconfig path and the proxy port. A `localPort` of a `portforward` entry that is one of these ports never gets here: the entry, checked first, is refused at its field (`heldByTargets` of `src/portforward.js`).
+This diagram shows the checks of the keys and the proxy port. The proxy port comes first, so that a tunnel port that is the same is refused at the tunnel. A `localPort` of a port forward, or the tunnel port of a new cluster, that is one of these ports never gets here: the entry, checked first, is refused at its field (`heldByTargets` of `src/portforward.js`).
 
 ```mermaid
 flowchart TD
-    K0["checkCommon, run by validateInventory"] --> K1{"only the keys name, kubeconfig, proxyPort,<br/>tunnel, manifestRoots, description, allow, block, review?"}
+    K0["checkCommon, run by validateInventory"] --> K1{"only the keys of KUBE_KEYS, name, kubeconfig, proxyPort,<br/>tunnel, manifestRoots, description, allow, block, review?"}
     K1 -->|"no"| E0["ERROR: unknown key"]
-    K1 -->|"yes"| K2{"absolutePath of kubeconfig: a non-empty string, absolute after expanding a leading tilde?"}
-    K2 -->|"no"| E1["ERROR: kubeconfig must be a non-empty path, or absolute or start with tilde slash"]
-    K2 -->|"yes"| K3{"checkPort of proxyPort: an integer from 1024 to 65535?"}
+    K1 -->|"yes"| K3{"checkPort of proxyPort: an integer from 1024 to 65535?"}
     K3 -->|"no"| E2["ERROR: proxyPort must be an integer between 1024 and 65535"]
     K3 -->|"yes"| K4{"port already used in the file?"}
     K4 -->|"yes"| E3["ERROR: port is already used elsewhere in the inventory"]
-    K4 -->|"no"| K5{"tunnel present?"}
-    K5 -->|"yes"| Z1["continues in: Kubernetes entries, the tunnel"]
-    K5 -->|"no"| Z2["continues in: Kubernetes entries, manifestRoots, allow and review"]
+    K4 -->|"no"| Z1["continues in: Kubernetes entries, kubeConnection"]
 ```
 
-#### Kubernetes entries, the tunnel
+#### Kubernetes entries, kubeConnection
 
-This diagram shows the checks of the tunnel object.
+This diagram shows `kubeConnection(entry, where, seenPorts)`, the checks of the connection to a cluster. `checkEntry` of `src/portforward.js` calls it for a new cluster, with `portforwards.kubernetes "NAME"` as where.
 
 ```mermaid
 flowchart TD
-    Y0["comes from: Kubernetes entries, keys, kubeconfig and port, a tunnel is present"] --> T1{"an object with only host, localPort, remote, identityFile and options?"}
+    Y0["kubeConnection of the entry, where and seenPorts"] --> K2{"absolutePath of kubeconfig: a non-empty string, absolute after expanding a leading tilde?"}
+    K2 -->|"no"| E1["ERROR: kubeconfig must be a non-empty path, or absolute or start with tilde slash"]
+    K2 -->|"yes"| K5{"tunnel present?"}
+    K5 -->|"no"| T0["OK: kubeconfig with the tilde expanded, tunnel null"]
+    K5 -->|"yes"| T1{"an object with only host, localPort, remote, identityFile and options?"}
     T1 -->|"no"| E4["ERROR: tunnel must be an object, or unknown key"]
     T1 -->|"yes"| T2{"host valid as for ssh?"}
     T2 -->|"no"| E5["ERROR: tunnel.host must match"]
-    T2 -->|"yes"| T3{"localPort valid and unused, as for proxyPort?"}
+    T2 -->|"yes"| T3{"localPort valid and unused, as for proxyPort, with seenPorts?"}
     T3 -->|"no"| E6["ERROR: tunnel.localPort, as for proxyPort"]
-    T3 -->|"yes"| T4{"remote is host colon port, port from 1 to 65535?"}
+    T3 -->|"yes"| T4{"remote is host colon port, REMOTE_RE, port from 1 to 65535?"}
     T4 -->|"no"| E7["ERROR: tunnel.remote must be host:port"]
     T4 -->|"yes"| T5["checkIdentityFile at WHERE: tunnel.identityFile, then checkSshOptions at WHERE: tunnel.options, with their errors"]
-    T5 --> T6["the tunnel: host, localPort, remote, and identityFile and options only when they are given"]
-    T6 --> Z3["continues in: Kubernetes entries, manifestRoots, allow and review"]
+    T5 --> T6["OK: kubeconfig, and the tunnel: host, localPort, remote, and identityFile and options only when they are given"]
+    T0 --> Z3["for a target: continues in Kubernetes entries, manifestRoots, allow and review"]
+    T6 --> Z3
 ```
 
 #### Kubernetes entries, manifestRoots, allow and review
@@ -5067,7 +5101,7 @@ This diagram shows the last checks of a cluster entry and the target it produces
 
 ```mermaid
 flowchart TD
-    Y1["comes from: Kubernetes entries, keys, kubeconfig and port, or the tunnel"] --> K6{"manifestRoots present?"}
+    Y1["comes from: Kubernetes entries, kubeConnection"] --> K6{"manifestRoots present?"}
     K6 -->|"yes"| M1{"an array of paths, each absolute after expanding a leading tilde?"}
     M1 -->|"no"| E8["ERROR: manifestRoots must be an array, or a path error"]
     M1 -->|"yes"| K7["checkAllow, any allowed"]
@@ -6124,28 +6158,33 @@ The diagrams draw a double quote as a single quote. This is the exact short text
 
 ## src/kinds/kubernetes/forward.js
 
-The second kubectl proxy of a cluster target: the one of the entries of the `portforward` section whose tunnel names that target. The first proxy serves the agent on a port; this one listens on a socket file, `kfw-NAME` in the private socket folder, which only the pod streams of ksproxy use (see the `src/kinds/engines/pod-stream.js` section). It runs with `KUBERC` off and `KUBECTL_KUBERC` false, as every kubectl of ksproxy, in a process group of its own, and logs to `fwd-NAME.log` in the session folder.
+The second kubectl proxy of a cluster: the one of the port forwards of the `portforwards` section, and of the targets that use one, that go through that cluster. The cluster is a kubernetes target of the selection, opened before, or a cluster that is open for the port forwards only: a kubernetes target that is not in the selection, or a new cluster of the port forwards (see `src/kinds/kubernetes/routes.js`). The first proxy, of a kubernetes target, serves the agent on a port; this one listens on a socket file, `kfw-NAME` in the private socket folder, which only the pod streams of ksproxy use (see the `src/kinds/engines/pod-stream.js` section). It runs with `KUBERC` off and `KUBECTL_KUBERC` false, as every kubectl of ksproxy, in a process group of its own, and logs to `fwd-NAME.log` in the session folder.
 
-`forwardAcceptPaths` gives its `--accept-paths`, so that it lets through only what the streams need: for a service entry, the service, the list of the pods of its namespace and the port-forward of any pod there (its selector may pick any); for a pod entry, that pod and its port-forward. `FORWARD_REJECT_METHODS` refuses POST, PUT, PATCH and DELETE; a port-forward is a GET that asks for an upgrade. `forwardProxyArgs` puts them together. `probePath` is the path of the service, or the pod, of a place: `placeProblem` asks for it through `apiGet` and gives null when it works (a place that is not found counts, as each stream asks again), else the fixed reason. The pid file `fwd-NAME.pid` has the form of the first proxy, with `group: true`, so that `reapStaleProxies` stops one that a killed run left. It is written at once after the spawn, with the time of the spawn, and again with the start time that `processStartTime` gives, so that a run killed while the proxy starts leaves no proxy without a record. `signal`, the stop of `start` (`NEVER` when nothing stops it), ends the start at once: the wait for the socket and the first GET end, and what was started is closed.
+`forwardAcceptPaths` gives its `--accept-paths`, so that it lets through only what the streams need: for a service entry, the service, the list of the pods of its namespace and the port-forward of any pod there (its selector may pick any); for a pod entry, that pod and its port-forward. With `version`, for a cluster that is open for the port forwards only, `VERSION_PATH`, `/version`, comes first, so that the proxy lets through the check of its version too, as the proxy of a kubernetes target does. `FORWARD_REJECT_METHODS` refuses POST, PUT, PATCH and DELETE; a port-forward is a GET that asks for an upgrade. `forwardProxyArgs` puts them together. `versionOf` asks `GET /version` through the socket (`apiGet` of `src/kinds/engines/pod-stream.js`) and gives the `gitVersion` of the answer, each run of control characters (`CONTROL_RUN`) as one space and cut at 64 characters, or the problem: the fixed reason of the failure, or `REASONS.answer` for an answer without a version. `probePath` is the path of the service, or the pod, of a place: `placeProblem` asks for it through `apiGet` and gives null when it works (a place that is not found counts, as each stream asks again), else the fixed reason. The pid file `fwd-NAME.pid` has the form of the first proxy, with `group: true`, so that `reapStaleProxies` stops one that a killed run left. It is written at once after the spawn, with the time of the spawn, and again with the start time that `processStartTime` gives, so that a run killed while the proxy starts leaves no proxy without a record. `signal`, the stop of `start` (`NEVER` when nothing stops it), ends the start at once: the wait for the socket and the first GET end, and what was started is closed.
 
-A proxy that did not start is told by `fwd-NAME.log` for `start`, whose session folder stays while it runs. `doctor` (`ownTunnel`) removes its folder, and the log with it, at its end, so for it `logTail` gives the last 3 lines of the log that are not empty, from its last 4096 bytes, each cut at 200 characters and joined by ` | `, or `, and said nothing`. In those lines each character that is not printable ASCII is `?`, and `plainWords` says only plain words, since no other text of doctor shows the host of a cluster: a word of `PLAIN`, 1 to 20 letters with a little punctuation around them, such as `error:` or `(refused)`. Every other word, such as a link, an address, a path, a number or a name with a dot, a dash, a digit or a quote, is `<hidden>`, and so is the word after a word whose letters hold a word of `SECRET` (`token`, `password`, `passwd`, `pwd`, `secret`, `key`, `bearer`, `basic`, `authorization`, `credential`, so also `apikey:` or `client-secret`), the word after a word whose letters are a word of `NAMED` (`lookup`, `host`, `hostname`, `server`, `for`, `not`, `user`, `username`, `context`, `cluster`, `match`, `via`, `at`, `get`, `post`, also as `server:`), and the next words of a list that such a word begins, while each ends in a comma. A word of punctuation alone, such as `=` or `:`, is hidden and keeps what the word before it began. Hidden words that follow each other are one `<hidden>`. `FORWARD_START_MS`, 10 s, is the limit of the start of a proxy, `startMs`; `clusterForwards` gives it, and a test of `start` gives a longer one through `host.limits.forwardStartMs`.
+A proxy of a kubernetes target of the selection that did not start is told by `fwd-NAME.log` for `start`, whose session folder stays while it runs. With `ownTunnel`, for `doctor`, which removes its folder and the log with it at its end, and for a cluster that is open for the port forwards only, the log is not named: `logTail` gives the last 3 lines of the log that are not empty, from its last 4096 bytes, each cut at 200 characters and joined by ` | `, or `, and said nothing`. In those lines each character that is not printable ASCII is `?`, and `plainWords` says only plain words, since no other text of doctor shows the host of a cluster: a word of `PLAIN`, 1 to 20 letters with a little punctuation around them, such as `error:` or `(refused)`. Every other word, such as a link, an address, a path, a number or a name with a dot, a dash, a digit or a quote, is `<hidden>`, and so is the word after a word whose letters hold a word of `SECRET` (`token`, `password`, `passwd`, `pwd`, `secret`, `key`, `bearer`, `basic`, `authorization`, `credential`, so also `apikey:` or `client-secret`), the word after a word whose letters are a word of `NAMED` (`lookup`, `host`, `hostname`, `server`, `for`, `not`, `user`, `username`, `context`, `cluster`, `match`, `via`, `at`, `get`, `post`, also as `server:`), and the next words of a list that such a word begins, while each ends in a comma. A word of punctuation alone, such as `=` or `:`, is hidden and keeps what the word before it began. Hidden words that follow each other are one `<hidden>`. `FORWARD_START_MS`, 10 s, is the limit of the start of a proxy, `startMs`; `clusterForwards` gives it, and a test of `start` gives a longer one through `host.limits.forwardStartMs`.
 
-With `ownTunnel`, for `ksproxy doctor`, which keeps no cluster open, the ssh tunnel of a cluster that has one is opened first (`openMaster`, as `openCluster` opens it) and closed with the proxy (`closeMaster`); the proxy of the agent is not started. `socketAnswers` tells whether something answers on the socket file; `alive` whether the process has not exited; `waitForExit` waits for its exit up to a limit; `signalGroup` signals its group, or the process alone when that fails.
+With `ownTunnel`, for a cluster that is open for the port forwards only and for `ksproxy doctor`, which keeps no cluster open, the ssh tunnel of a cluster that has one is opened first (`openMaster`, as `openCluster` opens it) and closed with the proxy (`closeMaster`); the proxy of the agent is not started. That ssh gets the stop signal, so a stop ends it at once. With `again`, at a reconnect, it also gets `batch`, so it cannot ask a question, as the tunnel of a target at a reconnect. Before anything is started, a kubeconfig file that does not exist is refused with `its kubeconfig file is not found`, without its path, which a port forward never shows. `socketAnswers` tells whether something answers on the socket file; `alive` whether the process has not exited; `waitForExit` waits for its exit up to a limit; `signalGroup` signals its group, or the process alone when that fails.
 
 ```mermaid
 flowchart TD
-    A["openForwardProxy of the cluster target and its places"] --> T{"ownTunnel, and the cluster has an ssh tunnel?"}
+    A["openForwardProxy of the cluster, name, kubeconfig and tunnel, its places, and ownTunnel and version"] --> K{"the kubeconfig file exists?"}
+    K -->|"no"| R0
+    K -->|"yes"| T{"ownTunnel, and the cluster has an ssh tunnel?"}
     T -->|"no"| B
-    T -->|"yes"| T2["ownTunnel: openMaster of the ssh tunnel of the cluster first, kept in handle.tunnel"]
-    T2 -->|"it failed"| R0["closeForwardProxy; FAIL: ssh tunnel: the error"]
-    T2 -->|"opened"| B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs;<br/>write the pid file at once, then again with the start time of ps"]
+    T -->|"yes"| T2["ownTunnel: openMaster of the ssh tunnel of the cluster first, with the signal, and batch when again, kept in handle.tunnel"]
+    T2 -->|"it failed"| R0["closeForwardProxy; FAIL: its kubeconfig file is not found, or ssh tunnel: the error"]
+    T2 -->|"opened"| B["remove a socket file left by an earlier run; spawn kubectl proxy with forwardProxyArgs and version;<br/>write the pid file at once, then again with the start time of ps"]
     B --> C{"socketAnswers within startMs, 10 s, while the process lives?"}
-    C -->|"no"| R1["closeForwardProxy; FAIL: the kubectl proxy of the forwards did not start; see fwd-NAME.log,<br/>or for doctor, ownTunnel, logTail of that log in place of the name"]
-    C -->|"yes"| D["placeProblem of the first place"]
+    C -->|"no"| R1["closeForwardProxy; FAIL: the kubectl proxy of the forwards did not start; see fwd-NAME.log,<br/>or with ownTunnel, for doctor and for a cluster open for the port forwards only, logTail of that log in place of the name"]
+    C -->|"yes"| V{"version?"}
+    V -->|"yes"| V2["versionOf: the version of the cluster, or the problem, then placeProblem of the first place only when there is none"]
+    V -->|"no"| D["placeProblem of the first place"]
+    V2 --> E
     B -->|"the signal aborts, at any step"| R2["closeForwardProxy; FAIL: the error of the abort, nothing left running"]
     D --> E{"the proxy does not answer?"}
     E -->|"yes"| R1
-    E -->|"no"| OK["OK: the handle, and problem: null or the fixed reason, the login or the role"]
+    E -->|"no"| OK["OK: the handle, problem: null or the fixed reason, the login or the role,<br/>and version: the version of the cluster with version, else null"]
 ```
 
 ```mermaid
@@ -6164,9 +6203,11 @@ flowchart TD
 
 ## src/kinds/kubernetes/routes.js
 
-The routes through a cluster. A target whose `portforward` entry names a `kubernetes` target reaches its service over pod streams (`podStream` of `src/kinds/engines/pod-stream.js`), through the proxy of the forwards of that cluster (`openForwardProxy` of `src/kinds/kubernetes/forward.js`). `clusterForwards` keeps that proxy, one per cluster, with the calls that `sharedMasters` of `src/kinds/engines/tunnel.js` has for the ssh connections, and `routeMasters` puts both behind one set of calls by the host of a route: `isCluster` tells a host of `clusterHost`, `kubernetes:NAME`, and `nameOf` gives its cluster. `notPicked`, `notOpen` and `clusterDown` are the texts of a cluster that is not in the selection, not open, or down; with `byFlags`, which `start` gives when the flags of its command line chose the targets, `notPicked` names the flag to add too (`its cluster k8s-dev is not picked: add --kube k8s-dev`, the flag of `kindByKey` of `kubernetes`); `clusterGoneText` gives the last for the host of a cluster and null for an ssh host, and `clusterRouteText` what the OPENING entry of the log file says, never a line on the screen. `routeAsks` is false for a route through a cluster, whose own target opened before, and true for any other: its first server may ask a question on the terminal. `placesThrough` gives the places of the routes through one cluster, for its `--accept-paths`.
+The routes through a cluster. A port forward through a cluster, and a target that uses one, reach the service over pod streams (`podStream` of `src/kinds/engines/pod-stream.js`), through the proxy of the forwards of that cluster (`openForwardProxy` of `src/kinds/kubernetes/forward.js`). The cluster is a kubernetes target of the file, or a new cluster of the port forwards. `clusterForwards` keeps that proxy, one per cluster, with the calls that `sharedMasters` of `src/kinds/engines/tunnel.js` has for the ssh connections, and `routeMasters` puts both behind one set of calls by the host of a route, for `start` and `doctor`: `isCluster` tells a host of `clusterHost`, `kubernetes:NAME`, and `nameOf` gives its cluster. `notOpen` and `clusterDown` are the texts of a cluster that is not open, or down. `ownClusterDown` is the DOWN text of a line whose route goes through a cluster that is open for the port forwards only: no target of the start is that cluster, so the text names the reconnect of the line itself, which opens the cluster again: `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. `routeAsks` is false for a route through a cluster and true for any other: the first server of an ssh route may ask a question on the terminal. `asks` of `clusterForwards` is true for a cluster with an ssh tunnel whose proxy opens that tunnel itself (`own`, or `ownTunnel`): that ssh may ask too. `routeMasters` gives it by host, false for an ssh host. `openMayAsk` of a route and `masters` is `routeAsks`, or `asks` of `masters` when it has one: `start` and `ownerPorts` then show the OPENING line at once, before the ssh starts. `placesThrough` gives the places of the routes through one cluster, for its `--accept-paths`.
 
-`movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, allow `any`, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address.
+`movedWarning` is the WARN of a target through a cluster on which an agent may do more than read: a rule whose verb is not one of `READ_VERBS` of `src/kinds/kubernetes/cluster.js`, a regex rule, allow `any`, or a reviewer. Such an agent may change the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. `openTarget` shows it after `NO_CERTIFICATE_WHY`, so only for a target that does not check the certificate of its service. It names the entry, never its address. It takes the inventory, the route and `reach`, the kubernetes targets that an agent may use: every one of the file by default, as `ksproxy check` uses it, and those of its selection for `start`. A target of `reach` on the same kubeconfig file as the cluster of the route reaches that cluster, also under another name: the first one with such rules is named. The files are compared by their resolved path, so a file of another name for the same API server is not found. It is null for a new cluster: `validateInventory` refuses one on the kubeconfig of a kubernetes target. `ownerPorts` gets it as `moved`, for a WARN line after the UP of a port for the owner, whose client ksproxy does not know.
+
+`cluster` of `clusterForwards`, which `start` and `doctor` give, says what a cluster is for each name: `{ target, open, own, problem }`. It gets `again`, true when `openAgain` asks once more before it opens a proxy that did not answer, so that `start` reads the ports of the other files and live sessions again, as for a kubernetes target. A proxy that answers well keeps its tunnel, and is never refused so. `target` is the kubernetes target of that name or the new cluster (`forwardCluster` of `src/portforward.js`). `open` is true while the cluster can take the proxy: for a kubernetes target of the selection of `start`, while its own proxy is open. `own` says that the cluster is open for the port forwards only, a kubernetes target that `start` did not select or a new cluster: its proxy opens the ssh tunnel of the cluster itself (`ownTunnel`) and asks the version of the cluster first (`version`); `doctor` gives `own` for a new cluster only, as it opens every tunnel itself anyway. `problem` is a text that keeps the cluster from opening, such as a tunnel port that another project names (`portTaken` of `src/projects.js`), or undefined. `goneText` of a name and the line `named` is the DOWN text of that line: `clusterDown` for a kubernetes target of the selection, else `ownClusterDown`; `routeMasters` gives it by host, and null for an ssh host, whose text is the caller's.
 
 ### clusterForwards
 
@@ -6174,20 +6215,24 @@ The routes through a cluster. A target whose `portforward` entry names a `kubern
 flowchart TD
     A["open of a cluster"] --> B{"closeAll was called?"}
     B -->|"yes"| R1["the forwards are closed"]
-    B -->|"no"| C{"cluster of the name: in the selection, and its own proxy open?"}
-    C -->|"no"| R2["its cluster NAME is not picked, with add --kube NAME after it when byFlags, or is not open; nothing is kept"]
+    B -->|"no"| C{"cluster of the name: no problem, and open?"}
+    C -->|"no"| R2["the forwards of NAME: the problem, or its cluster NAME is not open; nothing is kept"]
     C -->|"yes"| D{"an open of it ran already?"}
     D -->|"yes"| R3["the result of that open, until openAgain"]
-    D -->|"no"| E["openForwardProxy with the places of the cluster, ownTunnel for doctor,<br/>and a signal that closeAll, the stop of the run or the signal of a reconnect aborts"]
+    D -->|"no"| E["openForwardProxy with the places of the cluster, ownTunnel for doctor or an own cluster, version for an own cluster,<br/>again for a reconnect, and a signal that closeAll, the stop of the run or the signal of a reconnect aborts"]
     E --> F{"failed, or a problem in the first answer?"}
     F -->|"yes"| R4["the forwards of NAME: the reason; a proxy with a problem is closed"]
     F -->|"no"| NS["askNamespaces: each other namespace of the places once, forwardHealth of its first place with the signal of the open,<br/>each problem kept for that namespace; a stop ends the ask under way, no other is asked, and the new proxy is closed"]
-    NS --> OK["ok: connect gives a pod stream for the place of the route;<br/>forRoute: the open of a route whose namespace has a problem gives the forwards of NAME: the reason"]
-    G["openAgain"] --> H{"a proxy that forwardHealth finds well, asked with the signal of the reconnect?"}
+    NS --> OK["ok, with the version of an own cluster: connect gives a pod stream for the place of the route;<br/>forRoute: the open of a route whose namespace has a problem gives the forwards of NAME: the reason"]
+    G["openAgain"] --> G2{"cluster of the name: no problem, and open?"}
+    G2 -->|"no"| R2
+    G2 -->|"yes"| H{"a proxy that forwardHealth finds well, asked with the signal of the reconnect?"}
     H -->|"yes"| NS
     H -->|"no"| I["ended: the proxy is closed, its streams with it"] --> I2{"closeAll was called, or the signal aborted?"}
     I2 -->|"yes"| R1
-    I2 -->|"no"| E
+    I2 -->|"no"| I3{"cluster of the name with again: a problem, as the ports read again now give it?"}
+    I3 -->|"yes"| R5["the forwards of NAME: the problem, kept for open too, until the next openAgain"]
+    I3 -->|"no"| E
     J["closeCluster, at a reconnect of the cluster"] --> K["ended; open gives its cluster NAME is down until openAgain"]
     L["check"] --> M["forwardHealth, or the answer of the same round less than ASK_REUSE_MS old;<br/>the answer is kept unless an open came meanwhile, by the round"]
 ```
@@ -8437,34 +8482,124 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/portforward.js
 
-The `portforward` section of an inventory: each entry is one way to one service, through ssh (a tunnel as a target's `tunnel`) or through a `kubernetes` target of the same file. A target names an entry with its field `portforward`; `FORWARD_KEY` is that word, the key of the section. `validateInventory` checks the entries before the kinds, so that a target can name one, and keeps them beside the inventory, as it keeps the routes: no spread, JSON or listing of the inventory holds one. The route of an entry through a cluster has the host `clusterHost` of the cluster, `CLUSTER_HOST` and its name (`kubernetes:NAME`), which no ssh host can be, as `HOST_RE` has no colon, no jumps, and the place of the entry; `src/kinds/kubernetes/routes.js` takes it from there.
+The `portforwards` section of an inventory (`SECTION_KEY`). It stands at the top level of a file, beside `targets` or the kinds, in both forms, and holds one list for each kind that a port forward goes through: `FORWARD_KINDS`, `ssh` and then `kubernetes`, the order of `KINDS` and the order of the checks. Each entry is one way to one service, its `to`. It goes either through an existing target of its kind in the same file, `"target": "NAME"`, or through a new server or a new cluster, written with the connection fields of a target of that kind: `CONNECTION_KEYS`, which are `SSH_CONNECTION_KEYS` of `src/kinds/ssh/index.js` (`host`, `identityFile`, `options`, `jumps`) and `KUBE_CONNECTION_KEYS` of `src/kinds/kubernetes/index.js` (`kubeconfig`, `tunnel`). The same function of the kind checks them in a target and in an entry (`sshConnection`, `kubeConnection`), so each field has the same check and the same message in both. `OWN_KEYS` are the fields of an entry of either kind: `name`, `to`, `localPort`, `description` and `target`. `AGENT_KEYS` are the fields of a target that are for the agent (`allow`, `block`, `review`, `init`, `manifestRoots`, `proxyPort`, `fileRoots`, `maxOutputKiB`): an entry with one is refused with the text of `agentText`, never as an unknown key. `A_KIND` is the kind with its article and `WAYS` the two ways of a kind, for the texts.
 
-### checkForwards: one entry
+A target names an entry with its field `portforward`. `FORWARD_KEY` is that word; it is also the flag `--portforward` of `start` and the prefix of the key of the route of an entry, `portforward:NAME`. `validateInventory` of `src/inventory.js` checks the section before the kinds, so that a target can name an entry, settles the routes of the entries once the ssh and kubernetes targets are checked, and keeps everything beside the inventory, as it keeps the routes: no spread, JSON or listing of the inventory holds an entry, and no agent gets one. The route of an entry through a cluster has the host `clusterHost` of the cluster, `CLUSTER_HOST` and its name (`kubernetes:NAME`), which no ssh host can be, as `HOST_RE` has no colon; it has no jumps, and it holds the place of the entry. `src/kinds/kubernetes/routes.js` takes it from there.
+
+For example, `billing-pg` goes to `db1.example.com:5432` through the new server `bastion1.example.com` and a jump to `192.0.2.10`, `cache-route` to `192.0.2.30:6379` through the ssh target `web1`, `billing-k8s` to `postgres.billing.svc:5432` through the kubernetes target `k8s-dev`, and `reports` to `reports.reports.svc:8080` through a new cluster with the kubeconfig `~/.kube/reports.yaml` and a tunnel through `bastion2.example.com`.
+
+### checkSection: the section and its lists
 
 ```mermaid
 flowchart TD
-    P1["checkForwards of the section"] --> P2{"absent?"}
-    P2 -->|"yes"| P3["OK: no entry"]
-    P2 -->|"no"| P4{"an array?"}
-    P4 -->|"no"| E1["ERROR: inventory: portforward: must be an array"]
-    P4 -->|"yes"| P5["each entry: checkCommon with the names of the targets of the file, and a name that a target holds, heldByTargets, is refused:<br/>portforward NAME: name: duplicate name: KEY already has a target of this name;<br/>then checkEntry: only name, to, tunnel, localPort and description"]
-    P5 --> P6{"tunnel an object?"}
-    P6 -->|"no"| E2["ERROR: portforward NAME: tunnel: needed"]
-    P6 -->|"yes, with kubernetes"| P7{"kubernetes alone, and the name of a kubernetes target of this file?"}
-    P7 -->|"no"| E3["ERROR: stands alone, or: there is no kubernetes target NAME in this file"]
-    P7 -->|"yes"| P8{"clusterTo of to, see below?"}
-    P8 -->|"no"| E4["ERROR: portforward NAME: to: through a cluster it must be ..."]
-    P6 -->|"yes, without kubernetes"| P9["checkTunnel, as a target's tunnel, then checkTo of to, as the -W address"]
-    P9 -->|"refused"| E5["ERROR: portforward NAME: the reason"]
-    P8 -->|"yes"| P10{"localPort absent, or checkPort: 1024 to 65535 and not used elsewhere in the file,<br/>and not a port of a kubernetes target, heldByTargets?"}
-    P9 -->|"OK"| P10
-    P10 -->|"no"| E6["ERROR: portforward NAME: localPort: the reason"]
-    P10 -->|"yes"| P11["OK: name, description, to, localPort or null, the cluster or null,<br/>and the route: the ssh route, or clusterHost of the cluster with no jumps and the place"]
+    S1["checkSection of the section, seenNames, seenPorts and held, what heldByTargets gave"] --> S2{"absent?"}
+    S2 -->|"yes"| S3["OK: no entry and no new cluster"]
+    S2 -->|"no"| S4{"an object with only the keys ssh and kubernetes?"}
+    S4 -->|"not an object"| E1["ERROR: inventory: portforwards: must be an object with the lists ssh and kubernetes"]
+    S4 -->|"another key"| E2["ERROR: inventory: portforwards: unknown key KEY"]
+    S4 -->|"yes"| S5["next list: ssh, then kubernetes, an absent one passed over"]
+    S5 --> S6{"an array?"}
+    S6 -->|"no"| E3["ERROR: inventory: portforwards.KIND: must be an array"]
+    S6 -->|"yes"| S7{"next entry: an entry of the other list has its name?"}
+    S7 -->|"yes"| E4["ERROR: portforwards.KIND NAME: name: duplicate name: portforwards.OTHER already has an entry of this name"]
+    S7 -->|"no"| S8["checkCommon with the label portforwards.KIND and seenNames, see src/checks.js:<br/>an object, the name, a second entry of the same name in the list, the description"]
+    S8 --> S9{"a target of the file has the name, held.names?"}
+    S9 -->|"yes"| E5["ERROR: portforwards.KIND NAME: name: duplicate name: KEY already has a target of this name"]
+    S9 -->|"no"| S10["checkEntry, see below, kept under its name"]
+    S10 --> S7
+    S7 -->|"no entry left"| S5
+    S5 -->|"no list left"| S11["OK: entries, the ssh entries first, each list in the order of the file,<br/>and clusters, each new cluster by its kubeconfig file"]
 ```
 
-`heldByTargets` gives what the targets in the lists that `kindLists` of `src/inventory.js` found, in either form, hold before they are checked, since the entries come first: the name of each target with the key of its kind, and the `proxyPort` and `tunnel.localPort` of each kubernetes target. So a clash with a target is refused at the entry and its field, with the text of `portUsed` for a port: `portforward "billing-pg": localPort: port 8011 is already used elsewhere in the inventory`.
+The exact texts of the two names: `portforwards.kubernetes "billing-pg": name: duplicate name: portforwards.ssh already has an entry of this name`, said before `checkCommon`, which would call the entry a target, and `portforwards.ssh "k8s-dev": name: duplicate name: "kubernetes" already has a target of this name`. A second entry of the same name in one list is `portforwards.ssh "billing-pg": name: duplicate name`. The names of the entries share `seenNames` with the targets of the file, and their ports share `seenPorts`.
 
-An entry through ssh then goes through `checkSharedRoute`, as a target does, and its route is kept as `portforward:NAME`, so that `routeKeyFiles` gives its key and known hosts files whether a target uses it or not. The route of every entry, also one through a cluster, is kept as `portforward:NAME`, with `forward` and `expect`, for the ports of the owner (see the `src/owner-ports.js` section).
+`heldByTargets` gives what the targets in the lists that `kindLists` of `src/inventory.js` found, in either form, hold before they are checked, since the entries come first: `names`, the name of each target with the key of its kind, `ports`, the `proxyPort` and `tunnel.localPort` of each kubernetes target, and `kubeconfigs`, the file of the kubeconfig of each kubernetes target that has a name and a path there (`fileOf`: `absolutePath`, then `path.resolve`, or null), with its name. `portsOf` makes the ports of the file as an entry sees them for `checkPort`: those checked so far (`seenPorts`) and those of the targets, which come later. So a clash with a target is refused at the entry and its field, with the text of `portUsed`: `portforwards.kubernetes "reports": tunnel.localPort: port 16443 is already used elsewhere in the inventory`. Its third value is the tunnel port of the first entry of the same new cluster, which a second entry gives again: that is no port of its own. `checkSshTo` checks the `to` of a way through ssh with `checkTo` of `src/kinds/engines/tunnel.js`, as the `-W` address: `HOST:PORT`, or an IPv6 address in square brackets and a port, without jumps (`portforwards.ssh "cache-route": to: an IPv6 service address cannot be used with jumps`).
+
+### checkEntry: the fields and the way
+
+```mermaid
+flowchart TD
+    C1["checkEntry of the kind, the entry, where, seenPorts, held and clusters"] --> C2{"a field of AGENT_KEYS, the first in that order?"}
+    C2 -->|"proxyPort"| E1["ERROR: WHERE: proxyPort: a port forward needs none, since no agent uses it"]
+    C2 -->|"any other"| E2["ERROR: WHERE: FIELD: a port forward has no rules, since the agent cannot use it"]
+    C2 -->|"none"| C3{"checkKeys: only OWN_KEYS and the connection fields of the kind?"}
+    C3 -->|"no"| E3["ERROR: WHERE: unknown key KEY"]
+    C3 -->|"yes"| C4{"target given?"}
+    C4 -->|"yes, and a connection field too"| E4["ERROR: WHERE: give one way, not both: WAYS of the kind"]
+    C4 -->|"no, and no connection field"| E5["ERROR: WHERE: needed: WAYS of the kind"]
+    C4 -->|"one way"| C5{"kubernetes: clusterTo of to, see below?"}
+    C5 -->|"refused"| E6["ERROR: WHERE: to: through a cluster it must be SERVICE.NAMESPACE.svc:PORT or POD.SERVICE.NAMESPACE.svc:PORT"]
+    C5 -->|"OK: the place, or ssh, no place"| C6{"which way?"}
+    C6 -->|"target"| C7["the way through a target, see the next diagram"]
+    C6 -->|"a new server"| C8["sshConnection of the entry, see src/kinds/ssh/index.js,<br/>then checkSshTo of to, with jumps when the server has some"]
+    C6 -->|"a new cluster"| C9["the new cluster, see the next diagram"]
+    C7 --> C10{"localPort absent, or checkPort: 1024 to 65535, and not taken in the file, portsOf?"}
+    C8 --> C10
+    C9 --> C10
+    C10 -->|"no"| E7["ERROR: WHERE: localPort: the reason"]
+    C10 -->|"yes"| C11["OK: name, description, kind, to, localPort or null, target or null,<br/>connection, what sshConnection or kubeConnection gave, or null, place or null, and where"]
+```
+
+WHERE is `portforwards.KIND "NAME"`. The text of the two ways of an ssh entry is `either "target", the name of an ssh target of this file, or a new server: "host", with optional "identityFile", "options" and "jumps"`, and of a kubernetes entry `either "target", the name of a kubernetes target of this file, or a new cluster: "kubeconfig", with an optional "tunnel"`. A field of the agent is refused before every other field, so an entry copied from a target says what it does not need first.
+
+### checkEntry: through a target, or a new cluster
+
+```mermaid
+flowchart TD
+    T1["the way through a target"] --> T2{"target a text?"}
+    T2 -->|"no"| E1["ERROR: WHERE: target: must be the name of A_KIND target of this file"]
+    T2 -->|"yes"| T3{"held.names has it?"}
+    T3 -->|"no"| E2["ERROR: WHERE: target: there is no KIND target NAME in this file"]
+    T3 -->|"yes, of another kind"| E3["ERROR: WHERE: target: NAME is not A_KIND target: its kind is KEY"]
+    T3 -->|"yes, of this kind"| T4["ssh: checkSshTo of to as without jumps:<br/>the jumps of the target are not known yet, settleForwards checks it again"]
+    N1["a new cluster"] --> N2["absolutePath of kubeconfig, then path.resolve: the file of the cluster"]
+    N2 --> N2k{"held.kubeconfigs has that file: a kubernetes target of the file has it?"}
+    N2k -->|"yes"| E5["ERROR: WHERE: kubeconfig: it is the one of the kubernetes target NAME: write target: NAME"]
+    N2k -->|"no"| N3["kubeConnection of the entry, see src/kinds/kubernetes/index.js, with portsOf:<br/>the tunnel port of the first entry of the same file is not taken"]
+    N3 --> N4{"clusters has that file already?"}
+    N4 -->|"no"| N5["a new cluster: the name of this entry, the file, kubeconfig and tunnel, kept in clusters"]
+    N4 -->|"yes"| N6{"the same tunnel as the first entry, or none as it?"}
+    N6 -->|"yes"| N7["no new cluster: the entry shares the one of the first entry"]
+    N6 -->|"no"| E4["ERROR: WHERE: tunnel: must be the one of portforwards.kubernetes FIRST, which has the same kubeconfig: they share one cluster"]
+```
+
+The real texts put the names in double quotes, as in `portforwards.ssh "cache-route": target: there is no ssh target "billing-pg" in this file` and `portforwards.kubernetes "reports-ui": tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`. The kubeconfig of a target is checked before the ports, so a new cluster that copies the kubeconfig and the tunnel of a kubernetes target gets `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`, not a text about its tunnel port: that cluster is the target, so a second proxy of it is never opened.
+
+### settleForwards: the routes
+
+```mermaid
+flowchart TD
+    R1["settleForwards of the section, the validated ssh and kubernetes targets, and seen of the same-server rule"] --> R2{"next entry, in the order of the section: its kind?"}
+    R2 -->|"ssh"| R3["sshRoute of its new server, or of its ssh target, whose jumps are known now:<br/>host, the jumps or an empty list, identityFile and options when given"]
+    R3 --> R4{"through a target: checkSshTo of to again, with the jumps of the target?"}
+    R4 -->|"refused"| E1["ERROR: WHERE: to: an IPv6 service address cannot be used with jumps"]
+    R4 -->|"OK, or a new server"| R5{"checkSharedRoute of the route, see below?"}
+    R5 -->|"refused"| E2["ERROR: FORWARD_SHARED: for a new server WHERE: every port forward and every tunnel through one first server must give the same identityFile and options, or none;<br/>through a target WHERE: target: the ssh target NAME gives other identityFile or options than another port forward or tunnel through its first server"]
+    R5 -->|"OK"| R6["no cluster"]
+    R2 -->|"kubernetes"| R7{"through a target?"}
+    R7 -->|"yes"| R8["the cluster is the kubernetes target of that name"]
+    R7 -->|"no"| R10["the cluster is the new cluster of that file, with the name of its first entry"]
+    R8 --> R11["cluster: kubernetes, the name of the cluster, and the place;<br/>route: host clusterHost of that name, no jumps, and the fields of the cluster"]
+    R10 --> R11
+    R6 --> R12["the route and the cluster put on the entry"]
+    R11 --> R12
+```
+
+`validateInventory` calls it once, before the first kind that is not in `FORWARD_KINDS`, so after the ssh and kubernetes targets and before any target that may name an entry. The real text for a new server ends in ` (they share one connection)`. An entry through an ssh target did not write the `identityFile` or the `options` itself, so its text names the target: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other identityFile or options than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
+
+### checkSharedRoute
+
+The same-server rule of the routes through ssh. Every route to one first server shares one connection (`sharedMasters` of `src/kinds/engines/tunnel.js`), so in one inventory each must give the same `identityFile` (after `~/` is expanded) and the same `options` (the same settings in the same order), or leave both out as the first did. `seen` is one map for the whole file: the routes of the port forwards meet the rule first, in `settleForwards`, then the `tunnel` of each target. `said` makes the refusal of where: `FORWARD_SHARED` for a port forward, which does not name the host, as only its own entry or its target holds it, and `TUNNEL_SHARED` of `src/inventory.js` for the tunnel of a target. An ssh target and the tunnel of a cluster have a connection of their own and are not counted here, and a target that uses a port forward is not counted again: its route is that of the entry.
+
+```mermaid
+flowchart TD
+    S1["checkSharedRoute of a route, where, seen and said"] --> S2["its fields: the identityFile or none, and the options or an empty list"]
+    S2 --> S3{"the host is in seen?"}
+    S3 -->|"no"| S4["OK: its fields are kept in seen for the host"]
+    S3 -->|"yes"| S5{"the same fields as those kept?"}
+    S5 -->|"yes"| S6["OK"]
+    S5 -->|"no"| E1["ERROR: said of where"]
+```
 
 ### clusterTo
 
@@ -8479,6 +8614,8 @@ flowchart TD
     C4 -->|"3 parts"| C6["OK: the pod, its service, its namespace and the port"]
 ```
 
+The message never repeats the value. A part of a name (`LABEL`, the port `CLUSTER_PORT`) can never become an option, another path or a part of a URL.
+
 ### A target with portforward
 
 ```mermaid
@@ -8487,9 +8624,9 @@ flowchart TD
     T2 -->|"no"| T3["the entry as it is, no entry: takeTunnel as before"]
     T2 -->|"yes"| T4{"a brokered kind with tunnelTo?"}
     T4 -->|"no: sqlite, kafka, command, mcp, ssh, local, kubernetes"| E1["ERROR: KIND NAME: this kind cannot use a portforward"]
-    T4 -->|"yes"| T5{"no tunnel beside it, and the name of an entry of this file?"}
-    T5 -->|"no"| E2["ERROR: cannot be used together, or: there is no portforward NAME in this file"]
-    T5 -->|"yes"| T7{"postgres, mysql or redis, without uriEnv?"}
+    T4 -->|"yes"| T5{"no tunnel beside it, a text, and the name of an entry of the section?"}
+    T5 -->|"no"| E2["ERROR: portforward and tunnel cannot be used together, or portforward: must be the name of an entry of the portforwards section,<br/>or portforward: there is no entry NAME in the portforwards section of this file"]
+    T5 -->|"yes"| T7{"postgres, mysql or redis, ADDRESS_KINDS, without uriEnv?"}
     T7 -->|"yes"| T8{"host and port left out?"}
     T8 -->|"no"| E4["ERROR: host and port come from portforward NAME; leave them out"]
     T8 -->|"yes"| T9["host and port taken from to by addressOf, an IPv6 address without its brackets"]
@@ -8498,29 +8635,60 @@ flowchart TD
     T10 --> T11
     T11 --> T12{"checkForwardAddress: a kind that keeps its address, and tunnelTo gives it without a secret?"}
     T12 -->|"yes, not the one of to in any letter case"| E5["ERROR: KIND NAME: its address is not the one of portforward NAME"]
-    T12 -->|"otherwise"| T13["the route of the entry, with forward and expect, and the place through a cluster, kept for the target;<br/>tunnelProblem as for a tunnel, and checkSharedRoute for a route through ssh"]
+    T12 -->|"otherwise"| T13["the route of the entry, with forward and expect, and the place through a cluster, kept for the target;<br/>tunnelProblem as for a tunnel. The same-server rule is not asked again: the route of the entry met it"]
 ```
 
-For an address that is in a secret (`mongodb`, and a `postgres`, `mysql` or `redis` target with `uriEnv`), the connector of `sharedMasters` compares it with `expect` when the connection is made, and refuses it with the same text.
+The exact text of a `to` that the kind refuses: `postgres "billing-db": portforward f: its "to" cannot be used by this kind: host: ` and the reason of the kind. For an address that is in a secret (`mongodb`, and a `postgres`, `mysql` or `redis` target with `uriEnv`), the connector of `sharedMasters`, or of `clusterForwards`, compares it with `expect` when the connection is made, and refuses it with the same text.
 
-### forwardsOf, forwardOfTarget and forwardWarnings
+### keepForwards and what is kept
 
 ```mermaid
 flowchart TD
-    F1["forwardsOf, forwardOfTarget or forwardWarnings of an inventory"] --> F2{"an inventory that validateInventory gave?"}
-    F2 -->|"no, a copy included"| E1["THROWS: not an inventory that validateInventory gave"]
-    F2 -->|"forwardsOf"| F3["OK: each entry, frozen: name, description, localPort or null, through ssh or kubernetes,<br/>and the targets that use it; never to or the route"]
+    K1["keepForwards of the inventory, the section and uses, KIND:NAME to the name of an entry"] --> K2["FORWARDS keeps beside the inventory: list, each entry frozen, byTarget, and clusters, each new cluster by name, frozen"]
+    F1["forwardsOf, forwardOfTarget, forwardCluster, newClusters, newClusterFiles or forwardWarnings of an inventory"] --> F2{"kept: an inventory that validateInventory gave?"}
+    F2 -->|"no, a copy included"| E1["THROWS: FN: not an inventory that validateInventory gave"]
+    F2 -->|"forwardsOf"| F3["OK: each entry, frozen: name, description, localPort or null, kind, target or null, cluster or null,<br/>and usedBy, the KIND:NAME of each target that uses it. Never to, a host, a kubeconfig or the route"]
     F2 -->|"forwardOfTarget"| F4["OK: the name of the entry that KIND:NAME uses, or null"]
-    F2 -->|"forwardWarnings"| F5["OK: for each entry without localPort that no target uses:<br/>portforward NAME: no target uses it and it has no localPort, so it does nothing"]
+    F2 -->|"forwardCluster of NAME"| F5["OK: the new cluster NAME, frozen: name, kubeconfig and tunnel; else the kubernetes target NAME; else null"]
+    F2 -->|"newClusters"| F6["OK: the names of the new clusters, in the order of the section"]
+    F2 -->|"newClusterFiles"| F7["OK: for each new cluster its kubeconfig, the identityFile of its tunnel and knownHostsFiles of its options"]
+    F2 -->|"forwardWarnings"| F8["OK: for each entry without localPort that no target uses:<br/>portforwards.KIND NAME: no target uses it and it has no localPort, so it does nothing"]
 ```
 
-`keepForwards` keeps the entries and the targets that use them beside the inventory at the end of `validateInventory`. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARNING: ` and the text; in the real text NAME is in double quotes. `usedPorts` of `src/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` their key and known hosts files.
+`validateInventory` calls `keepForwards` at its end. `forwardCluster` is only for the opener of a cluster (`start` and `doctor`), as the kubeconfig and the tunnel are never shown. `newClusterFiles` goes into `routeKeyFiles` of `src/inventory.js`, so no local target reaches the files of a new cluster; the files of a new server are those of its route, which `routeKeyFiles` gives too. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARNING: ` and the text, in which NAME is in double quotes: `portforwards.ssh "billing-pg": no target uses it and it has no localPort, so it does nothing`. `ksproxy list` shows the name and the description of each entry (`projectLines` of `src/cli.js`). `usedPorts` of `src/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` the key and known hosts files of their new servers and the files of their new clusters.
+
+### hideRoute and routeSaid
+
+The screens, the log and doctor never show the host, the address, the kubeconfig or the route of a port forward. A text about its route, such as what ssh said when its connection failed, goes through `hideRoute` first. A word stays when it matches one of `SHOWN`: a plain word, letters, digits, `-` and `_`, at most 64, with a little punctuation around it; a page of the docs of ksproxy, such as `docs/TUNNELS.md`; the log of the forwards of a cluster, such as `fwd-k8s-dev.log`; or the `|` that `logTail` puts between the lines of a log. Any other word, such as a host with a dot, an address or a path, becomes `HIDDEN`. So does the word after a word whose letters are one of `NAMING` (`to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from`, `lookup`, `address`, `added`, `resolve`), unless it is one of `SMALL_WORD` (`is`, `are`, `was`, `not`, `no`, `the`, `a`, `an`, `its`, `this`, `project`, `check`, `protect`), the small words of the fixed texts of ksproxy, as in `cannot read <hidden> to check its ports`. Hidden words that follow each other are one. `routeSaid` gives a text about a route as it may be shown: through `hideRoute` for the route of a port forward, one with `forward`, else as it is.
+
+```mermaid
+flowchart TD
+    H1["hideRoute of a text"] --> H2["the words of the text as a string, split at white space"]
+    H2 --> H3{"next word: right after a naming word, and not a small word?"}
+    H3 -->|"yes"| H6["hidden"]
+    H3 -->|"no"| H4{"a word of SHOWN: a plain word, a page of the docs, fwd-NAME.log, or a bar?"}
+    H4 -->|"yes"| H5["said"]
+    H4 -->|"no"| H6
+    H6 --> H7{"the last word said is HIDDEN already?"}
+    H7 -->|"no"| H8["HIDDEN is said"]
+    H7 -->|"yes"| H9["nothing more"]
+    H5 --> H10["naming: whether the letters of this word are one of NAMING"]
+    H8 --> H10
+    H9 --> H10
+    H10 -->|"more words"| H3
+    H10 -->|"no word left"| H11["OK: the words said, joined by single spaces"]
+    R1["routeSaid of a route and a text"] --> R2{"the route has forward?"}
+    R2 -->|"yes"| R3["hideRoute of the text"]
+    R2 -->|"no"| R4["the text as it is"]
+```
+
+`HIDDEN` is the word hidden in angle brackets. So `ssh: connect to host bastion1.example.com port 22: Connection refused` is said as `ssh: connect to <hidden> port 22: Connection refused`, and `identity file not found: /home/someone/.ssh/id_bastion` as `identity file not found: <hidden>`, while `its address is not the one of portforward admin-ui`, the fixed reasons of a pod stream and `the forwards of k8s-dev: ` before one stay as they are. `ownerPorts` of `src/owner-ports.js` uses `hideRoute` for the reason of a port that did not open, `checkForward` of `src/doctor.js` for a port forward that failed, and `openTunnel` of `src/start.js` uses `routeSaid` for a target whose route is that of a port forward.
 
 ## src/owner-ports.js
 
-The ports for the owner. A `portforward` entry with a `localPort` gets a listener on `127.0.0.1` at that port while `ksproxy start` runs, so that a browser or a database program of the owner reaches the service. It has no gate: no rule, no review and no record of what is sent. Any program on this machine can use the port, an agent with a shell too. It is no kind and no target: no record, no tool, no AGENT.md and no `list_targets` names it. Only `session.json` lists it, as `forwards`, for `ksproxy reconnect`. The route is the one of the entry, kept as `portforward:NAME` by `src/inventory.js`, also through a cluster.
+The ports for the owner. A port forward with a `localPort` gets a listener on `127.0.0.1` at that port while `ksproxy start` runs, so that a browser or a database program of the owner reaches the service. It has no gate: no rule, no review and no record of what is sent. Any program on this machine can use the port, an agent with a shell too. It is no kind and no target: no record, no tool, no AGENT.md and no `list_targets` names it. Only `session.json` lists it, as `forwards`, by its name, its description and its state, for `ksproxy reconnect`. The route is the one of the entry, kept as `portforward:NAME` by `src/inventory.js`, through a new server, an ssh target or a cluster. No line of a port names the host, the address or the route of its entry: a reason that the route gives goes through `hideRoute` of `src/portforward.js`.
 
-`OWNER_LABEL` is the kind column of its lines, `fwd` (`PORT_KIND` of `src/audit.js`). `OWNER_JUMP_CONNECTIONS`, 2, is the most connections at once of a port whose route has ssh jumps; any other port takes `MAX_LISTENER_CONNECTIONS`, 16, of `src/kinds/engines/tunnel.js`. `ownerWarning` is the text of the WARN of an open port, with its number, and `sharedWarning` the text of the WARN that a target gets while the entry it uses has a `localPort`. `ownerForwards` gives the entries that have a `localPort`, in the order of the section, each with its frozen route, and `withoutLocalPort` the refusal of the first of some names that is no port of the owner, when it is an entry without `localPort`, for `--portforward` in `chooseTargets` of `src/start.js`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. When that first name is not in the section at all, it gives null, and the refusal of an unknown name follows, so the first wrong name is the one said. `listenOwner` opens one port and `ownerPorts` runs all the ports of one start. The inner names are `goneText`, the DOWN text, `BACK`, the UP text, `failedText`, the text of the WARN of a connection that failed, `toldReason`, the reason that it names: a fixed text of `REASONS` of a pod stream as it is, any other text, such as the error of an ssh that may name a host, as `SSH_FAILED`, `the stream through ssh failed`, from the set `FIXED`, and `STOPPED`, the reason of a port that a stop cut short. `OWNER_FAILED_MS`, 60 s, is the time in which the same reason of the same port is not said again. `GUARDS` holds `::1`: `listenOwner` holds the same port there too and closes every connection to it at once, so that no other program can listen at `localhost` on IPv6 and get what a browser sends there, which may try `::1` first. `ABSENT` holds the errors of an address that the machine does not have (`EAFNOSUPPORT`, `EADDRNOTAVAIL`): such a guard is passed over. `bound` listens with one server at a host and port, exclusive, and `shutOf` closes one server. `portAnswers` tries a connection to `127.0.0.1` at a port, for at most `PROBE_MS`, 2 s: on macOS a program that listens on `0.0.0.0` answers there while a bind of `127.0.0.1` at its port works, so only a connection tells that the port is taken. A connection whose own port is that port met itself, which loopback can do when nothing listens at a port of the ephemeral range: that is no answer.
+`OWNER_LABEL` is the kind column of its lines, `fwd` (`PORT_KIND` of `src/audit.js`). `OWNER_JUMP_CONNECTIONS`, 2, is the most connections at once of a port whose route has ssh jumps; any other port takes `MAX_LISTENER_CONNECTIONS`, 16, of `src/kinds/engines/tunnel.js`. `ownerWarning` is the text of the WARN of an open port, with its number, and `sharedWarning` the text of the WARN that a target gets while the entry it uses has a `localPort`. `routeGone` is the DOWN text of a port whose route through ssh does not answer: `its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. `ownerForwards` gives the entries that have a `localPort`, in the order of the section, each `{ name, description, localPort, route }` with its frozen route, and `withoutLocalPort` the refusal of the first of some names that is no port of the owner, when it is an entry without `localPort`, for `--portforward` in `chooseTargets` of `src/start.js`: `portforward "NAME" has no localPort, so it opens with the target that uses it`. When that first name is not in the section at all, it gives null, and the refusal of an unknown name follows, so the first wrong name is the one said. `listenOwner` opens one port and `ownerPorts` runs all the ports of one start. The inner names are `BACK`, the UP text, `failedText`, the text of the WARN of a connection that failed, `toldReason`, the reason that it names: a fixed text of `REASONS` of a pod stream as it is, any other text, such as the error of an ssh that may name a host, as `SSH_FAILED`, `the stream through ssh failed`, from the set `FIXED`, and `STOPPED`, the reason of a port that a stop cut short. `OWNER_FAILED_MS`, 60 s, is the time in which the same reason of the same port is not said again. `GUARDS` holds `::1`: `listenOwner` holds the same port there too and closes every connection to it at once, so that no other program can listen at `localhost` on IPv6 and get what a browser sends there, which may try `::1` first. `ABSENT` holds the errors of an address that the machine does not have (`EAFNOSUPPORT`, `EADDRNOTAVAIL`): such a guard is passed over. `bound` listens with one server at a host and port, exclusive, and `shutOf` closes one server. `portAnswers` tries a connection to `127.0.0.1` at a port, for at most `PROBE_MS`, 2 s: on macOS a program that listens on `0.0.0.0` answers there while a bind of `127.0.0.1` at its port works, so only a connection tells that the port is taken. A connection whose own port is that port met itself, which loopback can do when nothing listens at a port of the ephemeral range: that is no answer.
 
 ### listenOwner
 
@@ -8545,14 +8713,16 @@ flowchart TD
 
 ### ownerPorts
 
-`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now`, `changed`, `opening` and `signal` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `opening` and `signal`, the stop signal of `start`, are for `noticeOf` of `src/opening-line.js`: `lifecycle` writes the OPENING entry to the log file only, and the line on the screen comes as the one of a target does. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. The UP entry, `target_up`, has the fields of the one of a target: the description, when there is one, and as its `count` the address `127.0.0.1:PORT`, which the table of `start` shows in its last column and a log line after the description. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`.
+`ownerPorts` of the forwards, `masters`, `lifecycle`, `record`, `listen`, `now`, `changed`, `opening`, `signal`, `taken`, `gone` and `moved` keeps one state per port: `up`, `down` or `skipped`. `changed`, which `start` gives, is called right after each line that changes a state (UP, SKIPPED, DOWN, UP again), and when a reconnect closes the port, which is `skipped` until it is open again, so that `start` writes `session.json` again and its `forwards` match the screen. `now` is the clock of `OWNER_FAILED_MS`, which a test gives. `taken` of a port gives why it may not open, as another inventory file or another live session names it, or null: `start` gives `portTaken` of `src/projects.js` with the ports it read once at its begin, and at a reconnect, when `again` is true, with the ports it reads anew, as for a kubernetes target; the default is null. `gone` of a name and a route is the DOWN text of a port whose route does not answer: by default `goneText` of `masters` for the host of a cluster (see `src/kinds/kubernetes/routes.js`), else `routeGone`. `openAll` opens each port in the order of the section, below the targets, and stops at once when a stop was asked. `openOne` gets the route of the port, with `masters.open`, then its connector and then the listener of `listen`, which is `listenOwner` unless a test gives another. `opening` and `signal`, the stop signal of `start`, are for `noticeOf` of `src/opening-line.js`: `lifecycle` writes the OPENING entry to the log file only, and the line on the screen comes as the one of a target does. `said` prints the result: the UP line and the WARN line, or the SKIPPED line. The UP entry, `target_up`, has the fields of the one of a target: the description, when there is one, and as its `count` the address `127.0.0.1:PORT`, which the table of `start` shows in its last column and a log line after the description. `check` is one health round, `closeOne` closes one port, `reconnect` opens one port again and `closeAll` closes every port and opens none from then on. The rest of the object is `opened`, `has`, `count` and `list`, which gives `{ name, description, state }` of each port, for `session.json`.
 
 ```mermaid
 flowchart TD
     O1["openAll of stopped"] --> O2{"stopped, or closeAll was called?"}
     O2 -->|"yes"| O3["no more ports are opened"]
     O2 -->|"no"| O4["next port: the OPENING entry, with its description when it has one, for the log file"]
-    O4 --> N1{"routeAsks: a route that may ask on the terminal, so not one through a cluster?"}
+    O4 --> T1{"taken of its localPort gives a text?"}
+    T1 -->|"yes"| T2["said: fwd NAME SKIPPED: port N is also used by WHERE, give each project its own port,<br/>or cannot read FILE to check its ports. Nothing of the route is opened"]
+    T1 -->|"no"| N1{"openMayAsk: a route that may ask on the terminal, a first server or a cluster that opens its own tunnel?"}
     N1 -->|"yes"| N2["now of the notice, awaited: the OPENING line on the screen before the route opens"]
     N1 -->|"no"| N3["start of the notice: the line only when the open takes long"]
     N2 --> N4{"a stop came meanwhile?"}
@@ -8560,19 +8730,29 @@ flowchart TD
     N4 -->|"yes"| O3
     N4 -->|"no"| O5["openOne: masters.open of the route, then masters.connector, then listen of localPort.<br/>Then the end of the notice, however it ended"]
     O5 --> O6{"the route failed, the connector threw, or the port is taken?"}
-    O6 -->|"yes"| O7["said: fwd NAME SKIPPED, with the reason of the route, the message of the connector (its address is not the one of the entry) or port PORT could not be opened: EADDRINUSE"]
+    O6 -->|"yes"| O7["said: fwd NAME SKIPPED, with hideRoute of the reason of the route or of the message of the connector,<br/>its address is not the one of the entry, or port PORT could not be opened: EADDRINUSE"]
     O6 -->|"no"| O8{"a stop was asked, or closeAll came, while it opened?"}
     O8 -->|"yes"| O9["the port is closed again, SKIPPED stopped"]
-    O8 -->|"no"| O10["said: fwd NAME UP, its description and 127.0.0.1:PORT, then WARN: ownerWarning"]
+    O8 -->|"no"| O10["said: fwd NAME UP, its description and 127.0.0.1:PORT, then WARN: ownerWarning,<br/>and WARN: moved of its route when that gives a text"]
+    T2 --> O2
+    O7 --> O2
+    O9 --> O2
+    O10 --> O2
+```
+
+```mermaid
+flowchart TD
     C1["check, at the end of each health round"] --> C2["each port that is not skipped and not busy: masters.check of the host of its route"]
     C2 --> C3{"the answer differs from the state kept?"}
     C3 -->|"no, or the port was skipped or reconnected meanwhile, its round"| C4["nothing is said"]
-    C3 -->|"yes, down"| C5["fwd NAME DOWN, goneText: the cluster down text, else its route does not answer"]
+    C3 -->|"yes, down"| C5["fwd NAME DOWN, gone of the name and the route: the text of its cluster, else routeGone"]
     C3 -->|"yes, up"| C6["fwd NAME UP: its route answers again"]
     F1["a connection of a port ends, with the reason of its stream, as toldReason says it"] --> F2{"a reason, not said for this port within OWNER_FAILED_MS, and not closing?"}
     F2 -->|"yes"| F3["fwd NAME WARN a connection failed: REASON, failedText"]
     F2 -->|"no"| C4
 ```
+
+The text of a cluster is `its cluster k8s-dev is down: run ksproxy reconnect k8s-dev` when the kubernetes target `k8s-dev` is in the selection, and `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again` for a cluster that is open for the port forwards only, whose reconnect is that of the port itself.
 
 ```mermaid
 flowchart TD
@@ -8581,8 +8761,11 @@ flowchart TD
     R2 -->|"no"| R4["again: fwd NAME REOPEN, then closeOne: the port is closed, its connections with it"]
     R4 --> R5{"a stop was asked?"}
     R5 -->|"yes"| R6["SKIPPED stopped"]
-    R5 -->|"no"| R7["masters.openAgain of the route, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
+    R5 -->|"no"| R5a{"taken of its localPort, with again, gives a text?"}
+    R5a -->|"yes"| R5b["said: SKIPPED with that text, the route is not opened again"]
+    R5a -->|"no"| R7["masters.openAgain of the route, then openOne and said: UP and the WARN of ownerWarning, as at the start"]
     R7 --> R8["for the command: the line fwd NAME UP on 127.0.0.1:PORT and end 0, or SKIPPED with the reason and end 1"]
+    R5b --> R8
     X1["closeAll"] --> X2["shut is set, then closeOne of every port"]
 ```
 
@@ -8590,7 +8773,7 @@ Each connection that ends is logged by `record` as one `forward_connection` entr
 
 ## src/projects.js
 
-What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read, is not JSON or has a key twice at the top level or in `targets` (`repeatedKeyProblem` of `src/raw-inventory.js`): `JSON.parse` would drop the first one, so nothing may open on what is left. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON, from `rawItems` of `src/raw-inventory.js`, which finds them at the top level and in every object of the file, also under a misspelled `targets`. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, or the text of `repeatedKeyProblem`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
+What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read, is not JSON or has a key twice at the top level, in `targets` or in `portforwards` (`repeatedKeyProblem` of `src/raw-inventory.js`): `JSON.parse` would drop the first one, so nothing may open on what is left. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, the ports of their port forwards too, `portProblem` says why a target may not open because of them, and `portTaken` why one port of a port forward may not, with the same texts, `usedText` and `unreadableText`. `otherSecretFiles` collects the files that hold credentials in those files, those of their port forwards among them, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens, `portProblem` for each selected target and `portTaken` for each port of the owner and the tunnel of each cluster that is open for the port forwards only, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON, from `rawItems` of `src/raw-inventory.js`, which finds them at the top level and in every object of the file, also under a misspelled `targets`, and in the lists of its `portforwards`: so the new servers of the port forwards of a file count as ssh entries, and their new clusters as kubernetes entries, for the secret files and the ports. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, or the text of `repeatedKeyProblem`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
 
 ### projectFileNames and projectNames
 
@@ -8701,7 +8884,7 @@ flowchart TD
     U2 --> U3["next kind in list order"]
     U3 --> U4{"the kind has ports?"}
     U4 -->|"no"| U9
-    U4 -->|"yes"| U5["the sources: each other file with entriesOf of it and the key of the kind,<br/>then each of those sessions with its targets that are objects of that kind"]
+    U4 -->|"yes"| U5["the sources: each other file with entriesOf of it and the key of the kind, the new clusters of its port forwards included,<br/>then each of those sessions with its targets that are objects of that kind"]
     U5 --> U6["ports of the kind for the entries of each source, in that order"]
     U6 --> U7{"an integer that used does not hold yet?"}
     U7 -->|"yes"| U8["used maps it to whereOf of the source"]
@@ -8709,13 +8892,14 @@ flowchart TD
     U8 --> U6
     U6 -->|"no port left"| U9{"more kinds?"}
     U9 -->|"yes"| U3
-    U9 -->|"no"| U11["then each other file in order: the localPort of each entry of entriesOf of it and portforward,<br/>kept when an integer that used does not hold yet: used maps it to the where of that file"]
-    U11 --> U10["OK: used, and unreadable and reason of the inventories"]
-    E1["entriesOf of a value read and a key"] --> E2["rawItems of both, see src/raw-inventory.js:<br/>the items at the top level and in every object of the file, or none"]
+    U9 -->|"no"| U11["then each other file in order: the localPort of each entry of forwardItems of it and ssh, then kubernetes,<br/>then each of those sessions: each port of its forwardPorts, when it is a list"]
+    U11 --> U12["each kept when an integer that used does not hold yet: used maps it to the where of that file or session"]
+    U12 --> U10["OK: used, and unreadable and reason of the inventories"]
+    E1["entriesOf of a value read and a key"] --> E2["rawItems of both, see src/raw-inventory.js:<br/>the items at the top level, in every object of the file and in the lists of its portforwards, or none"]
     E2 --> E3["OK: the objects among them"]
 ```
 
-So the first place that names a port is the one a message names: the default file, the project files in name order, then the live sessions. A file that cannot be read gives no ports, and `portProblem` then refuses every target of a kind that has ports.
+So the first place that names a port is the one a message names: the default file, the project files in name order, then the live sessions. A file that cannot be read gives no ports, and `portProblem` then refuses every target of a kind that has ports, and `portTaken` every port of a port forward. `forwardPorts` of a `session.json` holds the ports that its start holds for its port forwards (see `src/start.js`): the port of the owner of each selected entry, and the tunnel port of each cluster that is open for the port forwards only, which no record of a target names.
 
 ### otherSecretFiles and everySecretFile
 
@@ -8723,7 +8907,7 @@ So the first place that names a port is the one a message names: the default fil
 flowchart TD
     S1["otherSecretFiles of the other inventories"] --> S2["for each kind in list order that has secretFiles, and each other file in order"]
     S2 --> S3["secretFiles of the kind for entriesOf of that file and the key of the kind"]
-    S3 --> S10["then for each kind in list order and each other file: tunnelKeyOf of each of its entries,<br/>the identityFile of its tunnel when the tunnel is an object, whatever it is, and knownHostsFiles of its options,<br/>then the same tunnelKeyOf of each entry of entriesOf of each other file and portforward"]
+    S3 --> S10["then for each kind in list order and each other file: tunnelKeyOf of each of its entries,<br/>the identityFile of its tunnel when the tunnel is an object, whatever it is, and knownHostsFiles of its options"]
     S10 --> S9["then rawItems of each other file in order and extraCaFiles, see src/raw-inventory.js"]
     S9 --> S4{"each value a text?"}
     S4 -->|"no, such as a missing field"| S5["dropped"]
@@ -8739,47 +8923,58 @@ flowchart TD
     A5 --> A6
 ```
 
-The files of the other inventory files are kept in `session.json` too, in the `protected` list of each local target, so a call checks them as `start` did.
+The entries of a kind include those of the port forwards of a file (`entriesOf`), so the key file and the known hosts files of a new server come from `secretFiles` of the ssh kind, and the kubeconfig and the files of the tunnel of a new cluster from that of the kubernetes kind. The files of the other inventory files are kept in `session.json` too, in the `protected` list of each local target, so a call checks them as `start` did.
 
-### portProblem
+### portProblem and portTaken
 
 ```mermaid
 flowchart TD
     P1["portProblem of kind, target and the used ports"] --> P2{"the kind has ports?"}
     P2 -->|"no, every kind but kubernetes today"| P3["OK: null"]
     P2 -->|"yes"| P4{"unreadable is set?"}
-    P4 -->|"yes"| P5["cannot read FILE to check its ports,<br/>then reasonOf of the used ports: a colon and the reason, or nothing when it is null"]
+    P4 -->|"yes"| P5["unreadableText: cannot read FILE to check its ports,<br/>then reasonOf of the used ports: a colon and the reason, or nothing when it is null"]
     P4 -->|"no"| P6{"a port of the target, from ports of the kind, is in used?"}
     P6 -->|"no"| P3
-    P6 -->|"yes"| P7["port N is also used by WHERE, give each project its own port, for the first such port"]
+    P6 -->|"yes"| P7["usedText: port N is also used by WHERE, give each project its own port, for the first such port"]
     P5 --> P8["start records SKIPPED with it after the OPENING line, and open is not called"]
     P7 --> P8
+    T1["portTaken of a port and the used ports"] --> T2{"no port, undefined?"}
+    T2 -->|"yes"| T3["OK: null"]
+    T2 -->|"no"| T4{"unreadable is set?"}
+    T4 -->|"yes"| P5b["unreadableText, as above"]
+    T4 -->|"no"| T5{"used has the port?"}
+    T5 -->|"no"| T3
+    T5 -->|"yes"| P7b["usedText of the port, as above"]
 ```
+
+`start` asks `portTaken` for each port of the owner before it opens (`taken` of `ownerPorts`, a SKIPPED line), and for the tunnel port of each cluster that is open for the port forwards only (the `problem` of that cluster in `clusterForwards`, see `src/kinds/kubernetes/routes.js`, so each route through it fails with `the forwards of NAME: ` and the text); `doctor` asks it for the tunnel port of each new cluster.
 
 The real text is `port N is also used by project NAME; give each project its own port`, with `the default inventory` in place of `project NAME` for the default, and `projects/default.json` for that file. The port is the only thing that ties a cluster to its proxy, so two files that name it would let a call of one project reach the cluster of another.
 
 ## src/raw-inventory.js
 
-What is read of an inventory file before it is checked. `rawItems` is the one place where a file that is read as JSON and not checked gives its entries: the file of another project, in `src/projects.js`, and a file that is not valid, on the interactive screen, in `rawTargets` of `src/interactive/data.js`. It reads the list at each place that its last argument gives (`itemsAt` reads one of them), and there are two answers:
+What is read of an inventory file before it is checked. `rawItems` is the one place where a file that is read as JSON and not checked gives its entries: the file of another project, in `src/projects.js`, and a file that is not valid, on the interactive screen, in `rawTargets` of `src/interactive/data.js`. It reads the list at each place that its last argument gives (`itemsAt` reads one of them), and there are three answers:
 
-- `everyPlace`, when nothing is given: the top level and every object directly in the file. A file that mixes the two forms, or misspells `targets`, is not valid, but the key files, the CA files and the ports that it names, those of its `portforward` entries too, must still be kept from the targets of the other projects. A reader that looked at fewer places would find no entry there, without any message.
-- `placesOfForms`, for the screen: the top level and `targets`, the places of the two forms. An object of another meaning never shows as a target.
+- `everyPlace`, when nothing is given: the places of `places`, the top level and every object directly in the file, and the places of `forwardPlaces`, the `portforwards` of each of those, each place once. A file that mixes the two forms, misspells `targets` or puts `portforwards` into it is not valid, but the key files, the CA files and the ports that it names, those of its port forwards too, must still be kept from the targets of the other projects. So the new servers of its port forwards count as ssh entries and its new clusters as kubernetes entries, wherever they stand. A reader that looked at fewer places would find no entry there, without any message.
+- `placesOfForms`, for the screen: the top level and `targets`, the places of the two forms. No port forward and no object of another meaning ever shows as a target.
+- `forwardPlaces`, through `forwardItems` of a file and the key of a kind: the lists of the port forwards alone, for what only they have, the `localPort` that `usedPorts` of `src/projects.js` reads.
 
-`repeatedKeyProblem` says what is wrong with the text of a file in which a key stands twice at the top level or directly in `targets`. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. A key that stands twice deeper, as a field in one entry, is not looked at. A key longer than `MAX_KEY`, 64, is clipped.
+`repeatedKeyProblem` says what is wrong with the text of a file in which a key stands twice at the top level, directly in `targets` or directly in `portforwards`. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. A key that stands twice deeper, as a field in one entry, is not looked at. A key longer than `MAX_KEY`, 64, is clipped.
 
 ```mermaid
 flowchart TD
-    R1["rawItems of a value read as JSON, a key, a kind, portforward or extraCaFiles, and placesOf"] --> R2{"the value is an object?"}
+    R1["rawItems of a value read as JSON, a key, a kind or extraCaFiles, and placesOf"] --> R2{"the value is an object?"}
     R2 -->|"no"| R3["none"]
-    R2 -->|"yes"| R4["the places of placesOf: everyPlace when not given, or placesOfForms"]
+    R2 -->|"yes"| R4["the places of placesOf: everyPlace when not given, placesOfForms, or forwardPlaces for forwardItems"]
+    P1["everyPlace of a file"] --> P2["places: the file, then each value directly in it,<br/>then forwardPlaces: the portforwards of each of those that is an object, each place once"]
     R4 --> R6["itemsAt of each place and the key, in that order, the top level first"]
     R6 --> R5["OK: a new list of all of them, whatever the items are. It never throws"]
     I1["itemsAt of a holder and a key"] --> I2{"the holder is an object, and its key holds a list?"}
     I2 -->|"yes"| I3["that list"]
     I2 -->|"no"| I4["an empty list"]
-    K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it and targets, see src/json-place.js: null?"}
+    K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it, targets and portforwards, see src/json-place.js: null?"}
     K2 -->|"yes"| K3["OK: null"]
-    K2 -->|"no"| K4["KEY is written twice, in targets when it stands there, again at line N, column M: put both into one"]
+    K2 -->|"no"| K4["KEY is written twice, in targets or in portforwards when it stands there, again at line N, column M: put both into one"]
 ```
 
 ## src/reconnect-cli.js
@@ -8808,7 +9003,7 @@ flowchart TD
     F14 -->|"no"| F16["PROBLEM: no running session has a target named NAME"]
 ```
 
-`selects` of a session and a name is true when `selected` is a list that holds an entry whose `name` is that name, or `forwards`, the list of the ports of the owner (name and state), does. `listsName` is that look at one list. A session file without `selected`, a `selected` that is not a list, and an entry that is not an object give false, so such a session holds nothing. The kind in an entry is not read.
+`selects` of a session and a name is true when `selected` is a list that holds an entry whose `name` is that name, or `forwards`, the list of the ports of the owner (name, description and state), does. `listsName` is that look at one list. A session file without `selected`, a `selected` that is not a list, and an entry that is not an object give false, so such a session holds nothing. The kind in an entry is not read.
 
 ### reconnectCommand
 
@@ -9947,7 +10142,7 @@ flowchart TD
 
 ## src/kinds/engines/pod-stream.js
 
-A stream of bytes to a port of a pod, for an entry of the `portforward` section whose tunnel is a kubernetes target. It speaks to the second kubectl proxy of that cluster (see the `src/kinds/kubernetes/forward.js` section) through its socket file, and imports only `node:crypto`, `node:http` and `node:stream`. The protocol is `PROTOCOL`, `v4.channel.k8s.io`: a WebSocket on which each message starts with a channel byte, 0 for the data and 1 for the error text, and each channel starts with two bytes that name the port. Every failure is one of the fixed texts of `REASONS`, made by `failure`; `reasonOf` gives that text, or that the proxy does not answer for any other error, and `statusReason` gives the text of an HTTP status (401, and 500 when kubectl could not get its login, are the login; 403 the role; 404 not found). No text of the server reaches the owner or the log: `errorReason` reads only whether the error text says the connection was refused.
+A stream of bytes to a port of a pod, for a port forward of the `portforwards` section that goes through a cluster, a kubernetes target or a new cluster, and for a target that uses one. It speaks to the second kubectl proxy of that cluster (see the `src/kinds/kubernetes/forward.js` section) through its socket file, and imports only `node:crypto`, `node:http` and `node:stream`. The protocol is `PROTOCOL`, `v4.channel.k8s.io`: a WebSocket on which each message starts with a channel byte, 0 for the data and 1 for the error text, and each channel starts with two bytes that name the port. Every failure is one of the fixed texts of `REASONS`, made by `failure`; `reasonOf` gives that text, or that the proxy does not answer for any other error, and `statusReason` gives the text of an HTTP status (401, and 500 when kubectl could not get its login, are the login; 403 the role; 404 not found). No text of the server reaches the owner or the log: `errorReason` reads only whether the error text says the connection was refused.
 
 `apiGet` is one GET with the host `localhost` (kubectl proxy refuses any other) and a body of at most `MAX_MESSAGE` bytes, 16 MiB, read as JSON, all of it within its time limit; a body cut off before its end means the proxy went away. `findPod` asks anew for each connection; `isObject`, `ready` (running, ready, not being deleted) and `namedPort` read what the server gives, `enc` encodes each part of a path. `clientFrame` makes a masked frame of the client; `frameReader` joins the frames of the server, in any pieces. It keeps the pieces in a short list: a piece is joined to the ones before it while it is at least half as long as the last of them, so a large frame is copied a few times at most, and one that comes a byte at a time waits in a few buffers. The pieces of a message in pieces wait in a list of the same kind (`keep`), and an empty one is not kept, so a server that sends many small or empty pieces makes a few buffers, not one for each piece. `push.partial` says whether a frame or a message in pieces was begun and not ended, and `push.buffers` and `push.pieces` how many buffers wait, for a test. `upgrade` asks for the port-forward of the pod, and the answer must carry the accept of its key. `podStream` gives the stream at once; data goes out in frames of at most `MAX_SEND` bytes, 64 KiB, and the stream must be up within `STREAM_OPEN_MS`, 10 s. Only the latest ping is answered, and only while at most `PONG_CAP` bytes, 64 KiB, wait to be sent; else the drain answers it, so a server that sends pings and never reads cannot make the pongs grow.
 
@@ -10314,7 +10509,7 @@ flowchart TD
     C4 -->|"yes, or ports of the owner named"| C5["pickByName for each kind in list order, with its cliName as the label: its flag, or the key of a kind without one,<br/>then for the ports of the owner under FORWARD_KEY: --portforward, or named from startMany,<br/>first withoutLocalPort: an entry of the section without localPort"]
     C5 --> C6{"a name not in the inventory for that kind, or an entry without localPort?"}
     C6 -->|"yes"| C7["ERROR: unknown LABEL target NAME, with the known LABEL targets or none, the first such kind wins,<br/>the ports of the owner last: for an entry without localPort, portforward NAME has no localPort, so it opens with the target that uses it"]
-    C6 -->|"no"| C8["OK: the named targets, in inventory order, and byFlags, true when the names came from the command line, not from named"]
+    C6 -->|"no"| C8["OK: the named targets, in inventory order, and the named ports of the owner"]
     C4 -->|"no"| C9{"stdin is a terminal?"}
     C9 -->|"no"| C10["ERROR: no targets selected: use FLAGS or --all when not running in a terminal, FLAGS the flag of each kind of flaggedKinds<br/>in list order that is not brokered or has a target in the inventory, then --portforward when an entry has a localPort,<br/>joined by commas, a kind without a flag named by none"]
     C9 -->|"yes"| C11["kinds that have at least one target, in list order, then the group portforward when an entry has a localPort,<br/>each item: the key as key and label, the hint N and the kind's countNoun"]
@@ -10368,7 +10563,7 @@ flowchart TD
     O2 -->|"no"| O4["lifecycle: a target_warn for each warning of ruleWarnings of the kind, else of allowWarnings"]
     O3 --> O4
     O4 --> O5["lifecycle: target_opening with openingMessage of the target and the context, and for a route a comma and routeText of it.<br/>start writes it to the log file only. noticeOf: the notice of the OPENING line on the screen"]
-    O5 --> O5n{"a route that may ask, routeAsks, so not one through a cluster; without a route, sshMayAsk of the kind?"}
+    O5 --> O5n{"a route that may ask, openMayAsk: a first server or a cluster that opens its own tunnel; without a route, sshMayAsk of the kind?"}
     O5n -->|"yes"| O5m["now of the notice, awaited: the line at once, once no question of the terminal is open"]
     O5n -->|"no"| O5a
     O5m --> O5a{"a route, a kind without tunnelRuns, and tunnelChecksCertificate of the kind does not give true for the target?"}
@@ -10394,7 +10589,7 @@ flowchart TD
     O8r -->|"yes: a tunnel step that a stop ended, such as a shared connection that another open started"| O8d
     O8r -->|"no"| O8f{"a wayOut with it?"}
     O8f -->|"yes, said first: say of the context, the ctx.say of open, a line of its own"| O8e
-    O8f -->|"no"| O8e["lifecycle: target_skipped with its text, gives skipped, and firstServer when a first server failed"]
+    O8f -->|"no"| O8e["lifecycle: target_skipped with its text, gives skipped, and firstFailed when the first server of its route failed"]
     O8c -->|"the tunnel"| O10["open, next diagram"]
 ```
 
@@ -10447,7 +10642,7 @@ flowchart TD
 
 ### The service tunnels: the routes and the first servers
 
-A service target with a route (`tunnel` in the inventory, kept beside the target by `src/inventory.js`), or a target whose kind has `tunnelRuns` and whose client runs on the last server of its route, is opened through a shared connection to its first server (`sharedMasters` of `src/kinds/engines/tunnel.js`). `start` makes one `sharedMasters` of its env without credentials once the selection is known. `doctor` makes one per project with the env of its temporary folder, which opens the first servers, and one more with the env without credentials (the state folder of `start`), only to check the socket paths that `start` will use: that one opens nothing. `routesOf` gives the route of each selected target that has one, by `KIND:NAME`, in the order `start` opens the targets (`tunnelRoute` of the inventory that `loadInventory` gave, never a copy). `checkRouteSockets` checks the socket of every first server after `prepareTargets` and before anything opens: a path over its limit, or two hosts on one socket, is printed and `start` gives 1 (`doctor`: FAIL sockets). `routeText` is what the OPENING line adds, and `tunnelGoneText` the core's own DOWN text. A route through a cluster goes the same way: `start` and `doctor` put `sharedMasters` and `clusterForwards` behind `routeMasters` of `src/kinds/kubernetes/routes.js`, which sends each call for a host of a cluster to the proxy of its forwards. Its first server is that proxy: `openTunnel` names no first server for it, and when its route fails with no reason of its own, the reason is that the cluster is down. The tunnel parts of a target through a cluster also hold `moved`, the text of `movedWarning`. At a reconnect of a cluster, `masters.closeCluster` ends the proxy of its forwards before its own entry is closed, and, when there was one, `masters.openAgain` of its host opens it again once the cluster is open: each target through it comes back at its own health check.
+A service target with a route (`tunnel` in the inventory, kept beside the target by `src/inventory.js`), or a target whose kind has `tunnelRuns` and whose client runs on the last server of its route, is opened through a shared connection to its first server (`sharedMasters` of `src/kinds/engines/tunnel.js`). `start` makes one `sharedMasters` of its env without credentials once the selection is known. `doctor` makes one per project with the env of its temporary folder, which opens the first servers, and one more with the env without credentials (the state folder of `start`), only to check the socket paths that `start` will use: that one opens nothing. `routesOf` gives the route of each selected target that has one, by `KIND:NAME`, in the order `start` opens the targets (`tunnelRoute` of the inventory that `loadInventory` gave, never a copy). `checkRouteSockets` checks the socket of every first server after `prepareTargets` and before anything opens: a path over its limit, or two hosts on one socket, is printed and `start` gives 1 (`doctor`: FAIL sockets). `routeText` is what the OPENING entry of the log file adds: the first server and the number of jumps, or for the route of a port forward only its name, `through portforward NAME`. No line on the terminal names the first server: `tunnelGoneText` is the core's own DOWN text of a target with its own tunnel, which names only the target (its first part, `TUNNEL_NOT_ANSWERING`, is also the reason of such a route that failed), `forwardGoneText` that of a target whose route is that of a port forward, and `goneTextOf` picks the text of a route: that of its cluster (`goneText` of `routeMasters`), else one of those two. A route through a cluster goes the same way: `start` and `doctor` put `sharedMasters` and `clusterForwards` behind `routeMasters` of `src/kinds/kubernetes/routes.js`, which sends each call for a host of a cluster to the proxy of its forwards. Its first server is that proxy, and when its route fails with no reason of its own, the reason is the text of its cluster. The error of the route of a port forward is said through `routeSaid` of `src/portforward.js`, without a host, an address or a path. The tunnel parts of a target through a cluster also hold `moved`, the text of `movedWarning`. At a reconnect of a cluster, `masters.closeCluster` ends the proxy of its forwards before its own entry is closed, and, when there was one, `masters.openAgain` of its host opens it again once the cluster is open: each target through it comes back at its own health check.
 
 ```mermaid
 flowchart TD
@@ -10460,16 +10655,28 @@ flowchart TD
     F4 --> F5{"a stop was asked?"}
     F5 -->|"yes"| F7["leave the loop: cleanup closes every shared connection after its open ended"]
     F5 -->|"no"| F6
-    T1["routeText of a route"] --> T0{"through a cluster, clusterRouteText?"}
-    T0 -->|"yes"| T9["through the cluster NAME"]
+```
+
+This diagram shows the texts of a route: the one of the OPENING entry, which goes to the log file only, and the DOWN text of a target whose route does not answer.
+
+```mermaid
+flowchart TD
+    T1["routeText of a route"] --> T0{"the route of a port forward, with forward?"}
+    T0 -->|"yes"| T9["through portforward NAME, never its host"]
     T0 -->|"no"| T2{"jumps?"}
     T2 -->|"none"| T3["through HOST"]
     T2 -->|"one"| T4["through HOST, then 1 jump"]
     T2 -->|"more"| T5["through HOST, then N jumps"]
-    G1["tunnelGoneText of HOST and the name of the target"] --> G3{"the host of a cluster, clusterGoneText?"}
-    G3 -->|"yes"| G4["its cluster CLUSTER is down: run ksproxy reconnect CLUSTER"]
-    G3 -->|"no"| G2["the shared connection to HOST does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again"]
+    G1["goneTextOf of a route, the name of the target and masters"] --> G3{"goneText of masters for its host: a cluster?"}
+    G3 -->|"yes"| G4["that text: its cluster CLUSTER is down, run ksproxy reconnect CLUSTER, or ownClusterDown of NAME"]
+    G3 -->|"no, null for an ssh host"| G5{"the route of a port forward?"}
+    G5 -->|"no"| G2["tunnelGoneText of NAME: the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again"]
+    G5 -->|"yes"| G6["forwardGoneText: the route of portforward FORWARD does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again"]
 ```
+
+The real texts of the cluster are `its cluster k8s-dev is down: run ksproxy reconnect k8s-dev` and `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`.
+
+A cluster whose routes `start` opens is the kubernetes target of that name while it is open, when the target is in the selection. Else it is open for the port forwards only (`own`): a kubernetes target that is not in the selection, or a new cluster of the port forwards (`forwardCluster` of `src/portforward.js`). Nothing of it reaches the agent: no record, no tool and no file names it. Its proxy opens its ssh tunnel itself and checks its version first, and its tunnel port must be one that no other project names (`portTaken` of `src/projects.js`), else every route through it fails with `the forwards of NAME: port N is also used by WHERE; give each project its own port`. `ownClusters` are the names of those clusters among the routes. `forwardPorts`, which `session.json` holds when there is one, are the ports that the port forwards of this start hold on this machine: the port of the owner of each selected entry and the tunnel port of each of those clusters, so that another project does not take one while this start runs (`usedPorts` of `src/projects.js`).
 
 A first server that fails keeps its result in `masters`, `{ ok: false, error }` with `ssh exited with code N` as for an ssh target, or the reason about its identity file (`identity file not found: PATH`), and `openTunnel` skips each target behind it with that text, until a reconnect of one of them opens that connection again (`masters.openAgain`, see 9.3). `NO_CERTIFICATE_WHY`, the one WARN of a tunnelled target whose kind has no `tunnelChecksCertificate` or whose hook does not give true, reads `the servers on the route can read and change the traffic: this target does not check the certificate of the service`; TLS is never required. A kind with `tunnelRuns` never gets it: its client runs on the last server, so there is no service and no certificate, and the servers on its route are trusted as the jumps of an ssh target are.
 
@@ -10480,8 +10687,8 @@ This diagram shows the tunnel of one target, before its kind's `open`: a service
 ```mermaid
 flowchart TD
     U1["openTunnel of kind, target, secrets, route, masters, env, signal, stepMs, listen, extraCaBundle, null when not given"] --> U2{"masters.open of the first server, with the route for its identityFile and options: ok?"}
-    U2 -->|"no"| U3["skipped: its error, and firstServer: the host only for an ssh route, none for a route through a cluster"]
-    U2 -->|"yes"| U4["the control: host, down and closed false, check through masters.check of the host"]
+    U2 -->|"no"| U3["skipped: routeSaid of its error, hidden for the route of a port forward,<br/>and firstFailed true for a route that has a first server, routeAsks: not one through a cluster"]
+    U2 -->|"yes"| U4["the control: host, down and closed false, check through masters.check of the host,<br/>gone: goneTextOf of the route for a name"]
     U4 --> U5{"tunnelRuns of the kind is true?"}
     U5 -->|"yes"| U6["runTunnel of masters.runner of the route, and watch, below"]
     U5 -->|"no"| U7["streamTunnel of the kind, the target, the secrets, the route, masters, listen, the control and watch, below"]
@@ -10535,13 +10742,13 @@ flowchart TD
     U16 -->|"no, passed"| U18["gives the tunnel"]
     U16 -->|"no, failed"| U19a["routeFailure"]
     U19a --> U19d{"no reason, the signal has not fired, and answers of the masters<br/>for the first server, run once, is false?"}
-    U19d -->|"yes"| U19e["the reason: clusterGoneText of the host for a route through a cluster, else the shared connection to HOST does not answer"]
+    U19d -->|"yes"| U19e["the reason: goneText of the masters for a cluster, else the shared connection of its tunnel does not answer,<br/>or the route of portforward FORWARD does not answer"]
     U19d -->|"no"| U19f["close"]
     U19e --> U19f
     U19f --> U19b{"the signal fired meanwhile?"}
     U19b -->|"yes"| U19c["gives late, nothing is said"]
     U19b -->|"no"| U19{"a reason?"}
-    U19 -->|"yes"| U20["skipped: the route failed: oneLine of it, no way out"]
+    U19 -->|"yes"| U20["skipped: the route failed: routeSaid of oneLine of it, no way out"]
     U19 -->|"no"| U21{"the trial gave a wayOut?"}
     U21 -->|"yes"| U22["skipped: oneLine of the detail as it is, and the wayOut"]
     U21 -->|"no"| U24{"tunnelRuns of the kind is true?"}
@@ -10601,7 +10808,7 @@ flowchart TD
     H2 -->|"no"| H5{"the kind has probe?"}
     H5 -->|"no"| H6["targetState"]
     H5 -->|"yes"| H7["probe of the kind while holdTunnel holds the gate, released after"]
-    H4 --> H8["downText: tunnelGoneText of the first server and the name of the target for TUNNEL_GONE, else downMessage of the kind"]
+    H4 --> H8["downText: gone of the control, goneTextOf of the route and the name of the target, for TUNNEL_GONE, else downMessage of the kind"]
 ```
 
 `cleanup` first runs `owners.closeAll`, then `masters.closeForwards`, so that no stream outlives the cluster it goes through; then it runs `closeOne` at once for every opened entry whose kind has `close` or that has a tunnel, then `closeAll` of the shared connections, one at a time after each open ended, then empties the socket folder. While the check of a shared connection fails, no connection of a stream kind can be made over it. A target is UP again only when a later check of the shared connection passes and the kind's own state is up: while the kind's state is down, the target stays DOWN and no new line is written. `tunnelChecked` sets `down` of the control from the check and gives it; once the control was closed (a stop, a late close) it stays down whatever a later check says. Nothing opens a shared connection again by itself, so one that really dropped fails every later check, and its targets stay down. The owner's reconnect of a target behind it opens it again (`masters.openAgain`), and then the other targets behind it come back at their own health check; else they stay down until `start` is run again.
@@ -11011,7 +11218,7 @@ The exact text of check 5: `another ksproxy start is listening (pid N)`. Check 5
 ```mermaid
 flowchart TD
     C1["chooseAll of the entries, options, the real process, pick, label, and leaveOut, null with a list"] --> C2{"--all, or namesByKind of the options gives names for some kind, a kind flag given, or --portforward given?"}
-    C2 -->|"yes"| C3["OK: every start gets the options as given, kind flags and --portforward are resolved by name in start as before,<br/>so a port whose cluster is not picked names the flag to add.<br/>names: chooseTargets of the inventory and the options, with no picker, then chosenNames of what it chose,<br/>none for an error, an unknown name, which the start of that project says, as before"]
+    C2 -->|"yes"| C3["OK: every start gets the options as given, kind flags and --portforward are resolved by name in start as before.<br/>names: chooseTargets of the inventory and the options, with no picker, then chosenNames of what it chose,<br/>none for an error, an unknown name, which the start of that project says, as before"]
     C2 -->|"no"| C4{"several projects, or --all-projects also with one left, and stdin is not a terminal?"}
     C4 -->|"yes"| X1["ERROR: several projects need --all when not running in a terminal"]
     C4 -->|"no"| C5["next project, in the order given"]
@@ -11031,7 +11238,7 @@ flowchart TD
     P1["pick: host.checkbox, else checkbox of src/select.js on the real stdin and stderr, the real process for its signals"]
 ```
 
-Kind flags and `--portforward` with several projects never get here: `parseStartArgs` in `src/cli.js` refuses them. `--portforward` with one project and `--listen` goes to the start as given, as the kind flags do, so that a port whose cluster is not picked names the flag to add. A picker is cancelled with `q`, Esc or Ctrl-C, by SIGTERM or SIGHUP, or by the end of the input: `pick` then gives null. With `--all-projects` that stops the start, since the owner, or the signal, asks for an end and not for the question about the next project.
+Kind flags and `--portforward` with several projects never get here: `parseStartArgs` in `src/cli.js` refuses them. `--portforward` with one project and `--listen` goes to the start as given, as the kind flags do. A port whose cluster is not picked needs no flag: that start opens the cluster for the port forwards only (see "The service tunnels" in the section of `src/start.js`). A picker is cancelled with `q`, Esc or Ctrl-C, by SIGTERM or SIGHUP, or by the end of the input: `pick` then gives null. With `--all-projects` that stops the start, since the owner, or the signal, asks for an end and not for the question about the next project.
 
 ### startMany: running the sessions
 
@@ -11729,7 +11936,7 @@ flowchart TD
     R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null, tunnel: whether tunnelRoute of src/inventory.js gives a route whose first server can ask (routeAsks),<br/>and forward: the name that forwardOfTarget gives, or null. ports: the name of each entry of forwardsOf with a localPort"]
 ```
 
-`tunnel` of a Target is only true or false: whether the target opens through a first server, which the start may wait for before it opens anything behind it. It is false for a route through a cluster. Where the tunnel leads is not kept, and no screen shows it. `mayTunnelLater` reads it. `forward` is the name of the `portforward` entry of the target, which the screen of the target shows. `ports` holds the names of the ports of the owner: they are no targets, and only the log screen uses them, for the width of its names.
+`tunnel` of a Target is only true or false: whether the target opens through a first server, which the start may wait for before it opens anything behind it. It is false for a route through a cluster. Where the tunnel leads is not kept, and no screen shows it. `mayTunnelLater` reads it. `forward` is the name of the port forward that the target names in its field `portforward`, which the screen of the target shows. `ports` holds the names of the ports of the owner: they are no targets, and only the log screen uses them, for the width of its names.
 
 A file that cannot be read, is not JSON or is not a valid inventory stands in the list with its error, as in `ksproxy list`. A file that is JSON but not valid also gives its entries as they are (`raw`), so that a screen can name them; they are never validated, and `target` is null.
 
@@ -13421,7 +13628,7 @@ Nothing is held without a bound. For ssh, kubernetes and local, `run` also keeps
 
 ### The tunnel of an opened entry: keepTunnel, tunnelControl and holdTunnel
 
-`start` and `doctor` keep the core's own state of each tunnel here, by the entry's tunnel object, never on the entry: no kind, record or file can reach it. A kind reads only `opened.tunnel`: `{ connect }` for a kind that takes the stream, `{ host, port, hold }`, with `forward`, the name of a `portforward` entry, for a target that uses one, for a kind with `tunnelListener`. `answerCall` refuses a call on a target while the check of its shared connection fails with `TUNNEL_DOWN`, and holds the gate of the listener while `perform` runs. Right after that check, it refuses a call on a target whose server refused its credential: `refusedReason` of the kind (only the `mcp` kind has it) gives the reason, and the text is `refusedText` of `src/kinds/mcp/index.js`.
+`start` and `doctor` keep the core's own state of each tunnel here, by the entry's tunnel object, never on the entry: no kind, record or file can reach it. A kind reads only `opened.tunnel`: `{ connect }` for a kind that takes the stream, `{ host, port, hold }`, with `forward`, the name of the port forward of a target that uses one, for a kind with `tunnelListener`. `answerCall` refuses a call on a target while the check of its shared connection fails with `TUNNEL_DOWN`, and holds the gate of the listener while `perform` runs. Right after that check, it refuses a call on a target whose server refused its credential: `refusedReason` of the kind (only the `mcp` kind has it) gives the reason, and the text is `refusedText` of `src/kinds/mcp/index.js`.
 
 ```mermaid
 flowchart TD

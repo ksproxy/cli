@@ -8,7 +8,7 @@ import { kindByKey } from '../src/kinds/index.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
 import { withProject } from '../src/paths.js';
 import {
-  everySecretFile, isProjectFolder, liveSessions, otherInventories, portProblem, projectFileNames, projectNames, usedPorts,
+  everySecretFile, isProjectFolder, liveSessions, otherInventories, portProblem, portTaken, projectFileNames, projectNames, usedPorts,
 } from '../src/projects.js';
 import { writeSession } from '../src/session.js';
 import { callTool } from '../src/tools.js';
@@ -250,6 +250,24 @@ test('usedPorts takes the integer ports of the kind from every other file and ev
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: { localPort: 2002 } }), { used, unreadable: null }), 'port 2002 is also used by the default inventory; give each project its own port');
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: null }), { used, unreadable: null }), null);
   assert.equal(portProblem(kindByKey('ssh'), web1('shop'), blocked), null, 'a kind without ports is never refused here');
+});
+
+test('usedPorts takes the integer ports of the port forwards of another live session too; portTaken says them, and every port while a file cannot be read', async () => {
+  const w = await world();
+  const session = (dir, extra) => writeSession(dir, {
+    version: 1, pid: process.pid, startedAt: 't', targets: [], ...extra,
+  });
+  session(path.join(stateOf(w, 'ops'), 'session'), { forwardPorts: [2010, '2011', null, 2012] });
+  session(path.join(stateOf(w, 'web'), 'session'), { forwardPorts: 'x' });
+  session(path.join(stateOf(w, 'shop'), 'session'), { forwardPorts: [2013] });
+  const ports = usedPorts(envOf(w, 'shop'));
+  assert.deepEqual([...ports.used], [[2010, 'project ops'], [2012, 'project ops']]);
+  assert.equal(portTaken(2010, ports), 'port 2010 is also used by project ops; give each project its own port');
+  assert.equal(portTaken(2013, ports), null, 'the own session of the project is no other');
+  assert.equal(portTaken(undefined, ports), null);
+  const blocked = { used: new Map(), unreadable: '/cfg/projects/x.json', reason: null };
+  assert.equal(portTaken(3000, blocked), 'cannot read /cfg/projects/x.json to check its ports');
+  assert.equal(portTaken(undefined, blocked), null);
 });
 
 test('projectNames gives the default first when inventory.json exists, then the project files by name, whatever the project of the env', async () => {

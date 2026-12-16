@@ -205,7 +205,7 @@ test('the shared connection is opened again only when it is down', LIMIT, async 
   // The target that was between its check and its probe when the connection went gets the text of its kind.
   for (const name of ['s1', 's2']) {
     const line = downs.find((d) => d.startsWith(`${name} `));
-    assert.ok(line === `${name} ${tunnelGoneText('bastion1', name)}` || line === `${name} tvs is not answering`, String(line));
+    assert.ok(line === `${name} ${tunnelGoneText(name)}` || line === `${name} tvs is not answering`, String(line));
   }
   const checks = () => bastion(w).filter((e) => e === 'check bastion1').length;
   const now = checks();
