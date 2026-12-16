@@ -36,10 +36,11 @@ Copy the address into your browser. The line comes on standard error, before the
 | --- | --- |
 | `ksproxy start ... --web` | The line above, then the usual start. |
 | `ksproxy start --web=anything` | The error of an unknown option, exit code 2. |
-| `ksproxy doctor --web`, `ksproxy portforward --web` | The error of an unknown option, exit code 2. |
+| `ksproxy doctor --web` | The error of an unknown option, exit code 2. |
+| `ksproxy portforward --web` | `--web is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
 | `ksproxy --interactive` | No `--web`: it takes no options. See [INTERACTIVE.md](INTERACTIVE.md). |
 
-When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN the web page could not start: REASON` and goes on. When the page ends by itself, it prints `WARN the web page has ended` and goes on. It does not start the page again.
+When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN the web page could not start: REASON` and goes on. When the page ends by itself, it prints `WARN the web page has ended` and goes on. It does not start the page again. When `start` ends by itself (an error, or nothing was opened), the tab says it has no connection and keeps trying; the page ends with `start`.
 
 ## The five screens
 
@@ -71,17 +72,17 @@ The table on Overview, Logs and the screen of a target is the line of `ksproxy l
 - **Older** reads the lines before the first one shown.
 - **A click on a row** shows the whole record: the full command, the rule, the reason and the sizes.
 
-The page keeps the last 2,000 lines. Older lines are read again from the log file with Older.
+The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. Older lines are read again from the log file with Older.
 
 ## What is not on the page
 
 - **No connection of a target.** No host, port, address, URL, user, database, folder, file, program, tunnel or jump. The description of the target stands in its place.
 - **No secret value,** never, also not a hint of one. Only names, sources and dates.
-- **Reasons only in Logs.** Overview and Targets show the word of a state and its time. A reason can name a host.
+- **Reasons only in the log table.** Overview and Targets show the word of a state and its time. A reason can name a host, so it stands only in the log table (Overview, Logs, a target).
 - **The warnings of `ksproxy check` are not on it.**
 - **Ports of a separate `ksproxy portforward`** show only through their log lines (`OPEN`, `CLOSED`).
-- **No reviewer.** The page does not say which model reviews, or with what key.
-- **The one case where paths go to the page:** the paths of `node` and of `ksproxy` on the Agents screen, only while Full paths is on. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes).
+- **No reviewer.** The page does not show the settings of the reviewer: which model reviews, or with what key. Its log lines are shown.
+- **The one case where paths go to the page:** the paths of `node` and of `ksproxy`. The `paths` line goes in the first picture to every tab, and the browser keeps it; only the showing of them on the Agents screen depends on the toggle Full paths. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes).
 
 ## How it stays light and apart
 

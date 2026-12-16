@@ -629,6 +629,8 @@ export async function startMany(plan, env, host) {
             announce(proc.stderr, leftOutLine(project));
             held.release();
             leftOut.add(project);
+            // The page was told this project began: it is not running here any more.
+            page?.send({ ended: project });
             checkReady();
             return 0;
           }

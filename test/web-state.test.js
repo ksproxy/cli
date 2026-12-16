@@ -455,9 +455,20 @@ test('10,000 refused calls with 10,000 made-up target names are one count', asyn
 // Every piece of a connection that FULL has, and its marks. 18082 is the local port of the port forward shop-way, which
 // the page shows as 127.0.0.1:18082.
 const NEVER = [MARK, ...CONNECTION.filter((piece) => piece !== '18082')];
+// Only the strings and numbers that carry text count: the numeric and place fields (times, places as dev:inode:offset)
+// are skipped by their key, since a short piece such as 6443 would meet them by chance. A host or a path in any string
+// still fails.
+const NOT_TEXT = new Set(['at', 'ms', 'since', 'time', 'date', 'ts', 'created', 'expires', 'lastCall', 'firstSeen', 'seq']);
+const textsOf = (value, key = null) => {
+  if (NOT_TEXT.has(key)) return [];
+  if (typeof value === 'string') return [value];
+  if (typeof value === 'number') return [String(value)];
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) => textsOf(v, Array.isArray(value) ? key : k));
+};
 const leaks = (value) => {
-  const json = JSON.stringify(value);
-  return NEVER.filter((piece) => json.includes(piece));
+  const texts = textsOf(value);
+  return NEVER.filter((piece) => texts.some((text) => (/^\d+$/.test(text) ? text === piece : text.includes(piece))));
 };
 
 test('a target of each kind, a port forward and extraCaFiles with marks: only fieldsOf, rulesOf, names and states leave', async () => {
@@ -979,6 +990,25 @@ test('the paths line by default: this node and bin/ksproxy.js of this tree', () 
     assert.equal(line.node, process.execPath);
     assert.equal(line.bin, path.join(path.dirname(new URL('../package.json', import.meta.url).pathname), 'bin', 'ksproxy.js'));
     assert.ok(fs.existsSync(line.bin));
+  } finally {
+    s.state.close();
+  }
+});
+
+test('told {ended}: the project is no longer run by this start, with its secrets, and a bad name is ignored', async () => {
+  const env = world({ shop: FULL });
+  const s = opened(env);
+  try {
+    s.state.told({ project: 'shop' });
+    s.state.told({ project: null });
+    s.state.told({ secrets: { project: 'shop', items: [{ name: 'PG_PASS', source: 'env' }] } });
+    await waitFor(() => latest(s, 'project', (l) => l.project === 'shop')?.own === true, 5000, 'own');
+    s.state.told({ ended: 7 });
+    s.state.told({ ended: 'shop' });
+    s.state.told({ ended: null });
+    await waitFor(() => latest(s, 'project', (l) => l.project === 'shop')?.own === false, 5000, 'not own');
+    assert.ok(!s.state.projects().includes('default'));
+    assert.deepEqual(latest(s, 'secrets', (l) => l.project === 'shop').items.filter((i) => i.state === 'set'), []);
   } finally {
     s.state.close();
   }

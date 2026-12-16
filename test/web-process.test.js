@@ -87,7 +87,7 @@ test('ready, then the address; the program, its flags and its options', async ()
   assert.deepEqual(seen.kills, [[4242, 'SIGKILL']]);
 });
 
-test('Node 26: --allow-net is added', async () => {
+test('a Node that lists --allow-net: it is added', async () => {
   const { promise, seen, child } = open({ allowed: ALL });
   child.say({ ready: { port: 1, key: KEY } });
   (await promise).close();
@@ -255,12 +255,13 @@ test('a code folder that cannot be read, or a permission that fails, gives a fai
   assert.equal(spawned, 0);
 });
 
-test('nodeFlags: the flags of this Node, and --allow-net from Node 26 on', () => {
+test('nodeFlags: the flags this Node lists, --allow-net only when it lists it, whatever its version', () => {
   assert.ok(nodeFlags().has('--permission'));
   const flags = new Set(['--permission']);
-  assert.ok(nodeFlags({ allowedNodeEnvironmentFlags: flags, versions: { node: '26.0.0' } }).has('--allow-net'));
+  assert.ok(!nodeFlags({ allowedNodeEnvironmentFlags: flags, versions: { node: '26.0.0' } }).has('--allow-net'));
   assert.ok(!nodeFlags({ allowedNodeEnvironmentFlags: flags, versions: { node: '24.9.1' } }).has('--allow-net'));
   assert.ok(nodeFlags({ allowedNodeEnvironmentFlags: new Set(['--allow-net']), versions: { node: '25.0.0' } }).has('--allow-net'));
+  assert.ok(nodeFlags({ allowedNodeEnvironmentFlags: new Set(['--allow-net']), versions: { node: '24.0.0' } }).has('--allow-net'));
 });
 
 test('pageEnv and spawnOptions keep only the five names that are set', () => {

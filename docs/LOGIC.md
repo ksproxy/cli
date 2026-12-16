@@ -11998,7 +11998,7 @@ flowchart TD
     E3 --> E5["flush both of its streams"]
     E4 --> E5
     E5 --> E6{"nothingOpened?"}
-    E6 -->|"yes"| E9["left out, its clean-up is done: announce PREFIX nothing to open: left out on stderr, release its part of the table, HP3,<br/>add it to leftOut, then checkReady, the others do not wait for it any longer. Its code counts as 0"]
+    E6 -->|"yes"| E9["left out, its clean-up is done: announce PREFIX nothing to open: left out on stderr, release its part of the table, HP3,<br/>add it to leftOut, tell the page ended with its name, then checkReady, the others do not wait for it any longer. Its code counts as 0"]
     E6 -->|"no"| E8["endedAlone, then wake the main flow"]
     N1["announce of a stream and a text"] --> N2["write the line"]
     N2 -->|"it throws: the output is gone"| N3["failed, stopAll with OUTPUT_CLOSED"]
@@ -21582,7 +21582,7 @@ flowchart TD
 
 ## src/web/process.js
 
-The page process of `ksproxy start --web`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process ended` (all in `REASONS`), or `no address within 5 s`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeFlags` the flags this Node takes, with `--allow-net` from Node 26 on, and `permissionFlags` the permission flags.
+The page process of `ksproxy start --web`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process ended` (all in `REASONS`), or `no address within 5 s`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeFlags` the flags this Node lists (`--allow-net` is there when this Node has it, whatever its version), and `permissionFlags` the permission flags.
 
 Lines that come in the same chunk as the address wait until the promise is resolved, and are given to `onLine` on the next turn, so that `onLine` can use the page it got; an end of the page in that moment waits for them too. A `close()` before that turn drops both. A throw of `onLine` or `onEnd` is ignored, and a throw anywhere after the spawn kills the child and gives `the page process did not start`.
 
@@ -21647,7 +21647,7 @@ flowchart TD
     P6 -->|"no"| P8{"the store ROOT/vault, as written or by its real path, inside one of the folders, or one of them inside it?"}
     P8 -->|"yes"| P9["error: the store would be readable"]
     P8 -->|"no"| P10["--permission, --allow-fs-read=FOLDER/* for each folder, --allow-fs-read=FILE for each file"]
-    P10 --> P11{"allowed has --allow-net, as on Node 26?"}
+    P10 --> P11{"allowed has --allow-net (this Node lists it)?"}
     P11 -->|"yes"| P12["and --allow-net"]
 ```
 
@@ -21688,7 +21688,7 @@ The state of the web page of `ksproxy start --web`, inside the page process: wha
 
 **Light.** `makeState` and `told` read nothing. `open` reads the projects (`readProjects` of `src/interactive/data.js`) and for each project its log (`firstRead` of `src/web/read.js`), then follows each log every `FOLLOW_MS` (`startFollower` of `src/log-follow.js`, from the place where the first read ended) and reads the sessions and the listener every `SESSION_MS` (2 s). `close`, when the last tab is gone, stops every follower and timer and drops all that was read; the next `open` reads again. It keeps the last `MAX_LINES` (2,000) log lines or `MAX_BYTES` (8 MiB) of them for all projects together, whichever is less (`newRing`, `pushItem`): each line holds the cells, its command cut to `CELL_MAX`; `record` reads the whole entry from the file again. The first read of each project goes to a ring of its own, then all are put together by time (`merge`), at `open` and for a project added later, so a project read later does not push out the newer lines of another, and only the lines that stay are kept and sent. Each line gets a number when it is taken (`seq`); a flush sends the lines kept whose number is above the last one sent, so a burst of lines never waits in memory beyond the ring, and the picture is the ring as of the last flush. The targets of a running session are read before the first read of a project (`sessionTargets`, by `liveOf`), so that its calls are counted under a target that only the session has and with the rules of the session. Each project keeps the tally of `src/interactive/data.js` too (`newLogTally`, `feedLogTally`) and gives it to `sessionView`, so the log is read once. The followers stop with `stop(false)`: nothing is read at `close` or after a project is gone. At most 1,000 projects and secrets lists from `told` are kept. `OLDER_LINES` (200) are what `older` gives.
 
-**What it asks.** Never `ps`, `ssh`, `isLive`, `status` or `kind.state`. A session runs while the pid of its `session.json` takes signal 0. The control socket of a project that this `start` runs (known by `told({ project })`, kept in `here`) is never asked; that of another project only when its `session.json` changed (`sessionView` with `askOnce`).
+**What it asks.** Never `ps`, `ssh`, `isLive`, `status` or `kind.state`. A session runs while the pid of its `session.json` takes signal 0. The control socket of a project that this `start` runs (known by `told({ project })`, kept in `here` until `told({ ended })`) is never asked; that of another project only when its `session.json` changed (`sessionView` with `askOnce`).
 
 **What may leave.** Only the lines of the list at the top of the file, each built field by field by `src/web/lines.js`. Settings and rules come only from `fieldsOf` and `rulesOf` of `src/interactive/fields.js`; every log entry goes through `bare` of `src/log-read.js` before `logFields` of `src/audit.js` makes its cells, in the stream, in older lines and in one record (the page searches in those cells). The error of an inventory file is only `cannot read the inventory` or `not valid`. The one `paths` line holds the absolute path of node and of `bin/ksproxy.js` (`process.execPath` and a path from `import.meta.url`, or the `node` and `bin` options), built by `pathsLine` field by field; it is only in the picture, once, for the Full paths view of Agents, and in no log line, record or error. `projectName` reads the project of a told line (null and `default` are the default project). `toldItems` keeps of told secrets and remembered names only a name of a variable, a source of `env`, `command`, `store` or `typed`, and a date. `forwardsOfProject` takes name, description and local port of the port forwards of the inventory (`inventoryOf`). `dropStart` takes the `STARTED` line of a call away when its call comes, and sends `unlog`; `cellsOf` gives the cells, or null for an entry that has no line or that `logFields` cannot read.
 
@@ -21713,10 +21713,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A1["told of a line"] --> A2{"project, secrets, remembered or stopping?"}
+    A1["told of a line"] --> A2{"project, ended, secrets, remembered or stopping?"}
+    A2 -->|"ended"| A3b["a project of --all-projects that was left out: not here any more, and its secrets are dropped; its word comes from session.json"]
     A2 -->|"project"| A3["here: the project runs in this start"]
     A2 -->|"secrets"| A4["toldItems: name, source, date of each, by project"]
     A2 -->|"remembered"| A5["toldItems: name and date, or null while the store is locked"]
+    A3b --> A7
     A2 -->|"stopping"| A6["hello stopping true"]
     A3 --> A7["open: flush soon. Closed: only kept"]
     A4 --> A7

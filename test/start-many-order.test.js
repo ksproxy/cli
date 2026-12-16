@@ -112,3 +112,22 @@ test('--all-projects: a Ctrl-C before the project that opened nothing ends on it
   const err = run.proc.stderr.text;
   assert.ok(!err.includes(' targets: '), err);
 });
+
+test('--all-projects with --web: the page is told {ended} of a project that is left out after it began, and of no other', async () => {
+  const w = await world();
+  const sent = [];
+  const proc = fakeProcess({ stdin: { isTTY: true } });
+  proc.stderr.isTTY = true;
+  const openPage = async () => ({ address: 'http://127.0.0.1:1/#k=ab', send: (line) => sent.push(line), close: () => {} });
+  const run = { proc, done: main(['start', '--all-projects', '--all', '--web'], w.env, { limits: { followMs: 50 }, process: proc, openPage }) };
+  registerRun(run);
+  await waitFor(() => /live +UP +shop\/l1/.test(run.proc.stderr.text), 20000, 'the UP row of shop');
+  assert.ok(!sent.some((line) => 'ended' in line));
+  gate.open = true;
+  await waitFor(() => run.proc.stderr.text.includes(LEFT_OPS), 20000, 'the left out line of ops');
+  const ended = sent.filter((line) => 'ended' in line);
+  assert.deepEqual(ended, [{ ended: 'ops' }]);
+  assert.ok(sent.findIndex((line) => line.project === 'ops') < sent.findIndex((line) => line.ended === 'ops'));
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});

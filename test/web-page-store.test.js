@@ -258,3 +258,24 @@ test('the paths line is kept as nodePath and binPath, and the text of Agents use
   assert.equal(agentText({ ...base, program: 'json', projects: ['default'], full }), JSON.stringify(mcpConfig(full.nodePath, full.binPath, null, false), null, 2));
   assert.equal(agentText({ ...base, program: 'json', every: true, full }), JSON.stringify(mcpConfig(full.nodePath, full.binPath, null, true), null, 2));
 });
+
+test('a line that comes twice, as when an inventory file vanishes and returns, shows once', () => {
+  const store = newStore();
+  apply(store, log(1));
+  apply(store, log(2));
+  release(store, 0, false);
+  goLive(store);
+  apply(store, log(1));
+  apply(store, log(3));
+  apply(store, log(3));
+  release(store, FLUSH_MS, false);
+  assert.deepEqual(store.rows.map((r) => r.command), ['c3', 'c2', 'c1']);
+  // A line taken away and sent again in one batch comes back once.
+  apply(store, unlog(2));
+  apply(store, log(2));
+  apply(store, log(2));
+  release(store, FLUSH_MS * 2, false);
+  assert.deepEqual(store.rows.map((r) => r.command), ['c3', 'c2', 'c1']);
+  addOlder(store, 'shop', [log(0), log(0), log(1)]);
+  assert.deepEqual(store.rows.map((r) => r.command), ['c3', 'c2', 'c1', 'c0']);
+});

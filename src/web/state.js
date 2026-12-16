@@ -31,7 +31,7 @@ import {
 //   open(onChange)  starts to read: the projects and their logs at once, then the logs every FOLLOW_MS and the sessions
 //                   and the listener every SESSION_MS. Each change goes to onChange as a line, all of one read together.
 //   close()         stops all reading, ends every timer and drops what was read. Nothing is read before open or after.
-//   told(line)      a line of start: {project}, {secrets}, {remembered}, {stopping}; kept also while closed.
+//   told(line)      a line of start: {project}, {ended}, {secrets}, {remembered}, {stopping}; kept also while closed.
 //   picture()       the whole state as lines: what a new tab gets first. Empty while closed.
 //   projects()      the names of the projects, default for the default one.
 //   older(project, at)   the OLDER_LINES log lines before a place, or null.
@@ -424,6 +424,12 @@ export function makeState(env, {
       told.secrets.set(projectName(line.secrets.project), toldItems(line.secrets.items, true));
     }
     if (Object.hasOwn(line, 'remembered')) told.remembered = line.remembered === null ? null : toldItems(line.remembered, false);
+    // A project of --all-projects that was left out: it is not this start's any more, so its word comes from its session
+    // file, as for a project of another start.
+    if (Object.hasOwn(line, 'ended') && (line.ended === null || typeof line.ended === 'string')) {
+      told.own.delete(projectName(line.ended));
+      told.secrets.delete(projectName(line.ended));
+    }
     if (line.stopping === true) told.stopping = true;
     if (run !== null) soon(run);
   }

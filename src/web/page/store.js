@@ -74,11 +74,17 @@ const byTime = (a, b) => Number(b.ms) - Number(a.ms);
 // Lets everything that waits into the rows.
 function flush(store, now) {
   const added = [];
+  const known = new Set(store.rows.map(rowKey));
   for (const line of store.waiting) {
+    const key = rowKey(line);
     if (line.t === 'log') {
-      added.unshift(line);
+      // The same row twice, as when the file of a project vanished and came back, stays once.
+      if (!known.has(key)) {
+        known.add(key);
+        added.unshift(line);
+      }
     } else {
-      const key = rowKey(line);
+      known.delete(key);
       const at = added.findIndex((one) => rowKey(one) === key);
       if (at === -1) store.rows = store.rows.filter((row) => rowKey(row) !== key);
       else added.splice(at, 1);
@@ -122,7 +128,11 @@ export function toggle(store, now) {
 // Older lines of a project, read with Older: the ones not shown yet go into the rows; none new means no older ones.
 export function addOlder(store, project, lines) {
   const known = new Set(store.rows.map(rowKey));
-  const fresh = lines.filter((line) => line.t === 'log' && !known.has(rowKey(line)));
+  const fresh = lines.filter((line) => {
+    if (line.t !== 'log' || known.has(rowKey(line))) return false;
+    known.add(rowKey(line));
+    return true;
+  });
   if (fresh.length === 0) store.noOlder.add(project);
   // The rows read now are kept: when the total is over MAX_ROWS the newest go, which come again with the stream.
   store.rows = [...store.rows, ...fresh].sort(byTime).slice(-MAX_ROWS);

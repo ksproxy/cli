@@ -79,11 +79,10 @@ export function spawnOptions(env) {
   return { detached: true, stdio: ['pipe', 'pipe', 'ignore'], env: pageEnv(env) };
 }
 
-// The flags of Node that the program accepts, with --allow-net on Node 26 and later.
+// The flags of Node that the program accepts, as this Node lists them: --allow-net is there when this Node has it, not
+// by the number of its version.
 export function nodeFlags(proc = process) {
-  const flags = new Set(proc.allowedNodeEnvironmentFlags);
-  if (Number(proc.versions.node.split('.')[0]) >= 26) flags.add('--allow-net');
-  return flags;
+  return new Set(proc.allowedNodeEnvironmentFlags);
 }
 
 // The permission flags of the page, from the real code folder and the folders of env: { flags } or { error }. allowed
