@@ -15,7 +15,7 @@ import {
 import { openingsOf, rowRe } from './start-rows.js';
 import { noChildLeft } from './tunnel-helpers.js';
 import {
-  API, HIDDEN, forwardWorld, ping,
+  API, HIDDEN, NS, POD, SERVICE, forwardWorld, ping, pods,
 } from './portforward-world.js';
 
 // A real start of the four forms of a port forward, through the fake ssh in stream mode and the fake kubectl with its

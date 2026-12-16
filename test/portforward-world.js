@@ -9,13 +9,13 @@ import { freePorts, makeWorld } from './start-helpers.js';
 // it). Every service is the loopback service of the test, at servicePort.
 
 const key = (...parts) => ['KSPROXY', ...parts].join('_');
-const NS = (ns) => `/api/v1/namespaces/${ns}`;
-const POD = (name) => ({
+export const NS = (ns) => `/api/v1/namespaces/${ns}`;
+export const POD = (name) => ({
   metadata: { name },
   status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] },
 });
-const SERVICE = (app, port) => ({ spec: { selector: { app }, ports: [{ port, targetPort: port }] } });
-const pods = (ns, app) => `${NS(ns)}/pods?labelSelector=${encodeURIComponent(`app=${app}`)}`;
+export const SERVICE = (app, port) => ({ spec: { selector: { app }, ports: [{ port, targetPort: port }] } });
+export const pods = (ns, app) => `${NS(ns)}/pods?labelSelector=${encodeURIComponent(`app=${app}`)}`;
 // The stand-in API of both clusters: each service has one ready pod, whose port is the loopback service of the test.
 export const API = (port) => ({
   objects: {
