@@ -3512,7 +3512,7 @@ flowchart TD
     C15 --> C11["decide of the kind: the words as args when its tool takes an array, today kube,<br/>else the words joined by spaces, and when the kind has checkInput, today http, elasticsearch, rabbitmq and mongodb, what checkInput makes of the words"]
     C15b --> C11
     C11 --> C16{"allowed?"}
-    C16 -->|"yes"| A1["ALLOW: print ALLOWED by rule: RULE, then the lines of the kind's checkExtra when it has one,<br/>for ssh with a prefix: sent to HOST: the prefix and the command, the exact remote string, 0"]
+    C16 -->|"yes"| A1["ALLOW: print ALLOWED by rule: RULE, then the lines of the kind's checkExtra when it has one,<br/>for ssh with a prefix: sent to NAME, the name of the target, never its host: the prefix and the command, the exact remote string, 0"]
     C16 -->|"no"| C17["reviewRoute of the kind's key, the decision and whether the inventory target has a review,<br/>review not undefined here, where a call passes review true"]
     C17 --> C18{"an argument list to send?"}
     C18 -->|"yes"| R3["REFUSE: print NOT ON THE ALLOWLIST: a running session asks reviewer NAME, 1, no model is called"]
@@ -4685,13 +4685,13 @@ flowchart TD
     S2 -->|"yes"| S3["up"]
     S2 -->|"no"| S4["down"]
     E1["checkExtra of target and decision, for an allowed ksproxy check"] --> E0{"usableInit of the init of the target?"}
-    E0 -->|"init"| E5["OK: two lines, sent to HOST: sentText, then on its standard input: initInput without its newline"]
+    E0 -->|"init"| E5["OK: two lines, sent to NAME, the name of the target: sentText, then on its standard input: initInput without its newline"]
     E0 -->|"no init"| E2{"the decision has a prefix?"}
     E2 -->|"no"| E3["OK: no line"]
-    E2 -->|"yes"| E4["OK: one line, sent to HOST: the prefix and the command, the exact remote string"]
+    E2 -->|"yes"| E4["OK: one line, sent to NAME: the prefix and the command, the exact remote string"]
 ```
 
-For the example of `docs/kinds/ssh.md` the two lines read `sent to HOST: sudo su` and `on its standard input: cd /var/log && grep -c error app.log`.
+The line names the target, not its host, as the table of `start` does: the target's own host is not on the screen of `ksproxy check`. The prefix of a jump is the exact remote string, and keeps its words, the address of each hop with them. For the example of `docs/kinds/ssh.md` the two lines read `sent to web1: ssh ... -- sudo su` and `on its standard input: cd /var/log && grep -c error app.log`.
 
 ### secretFiles
 
@@ -13181,7 +13181,7 @@ flowchart TD
 
 ### doctor
 
-The check is `GET /api/whoami`. A good answer is a JSON body with a name that is a text that is not empty, and the detail is `user` and the name. When the name is the user name of the credential, `shown` hides it, so the detail is `user` and hidden in brackets. Any other body is a failure.
+The check is `GET /api/whoami`. A good answer is a JSON body with a name that is a text that is not empty, and the detail is the fixed text `the user is known`: the line never names the user, whatever name the server reports. Any other body is a failure.
 
 ## src/kinds/engines/resp.js
 
@@ -16577,7 +16577,7 @@ flowchart TD
     W16 -->|"yes"| W17["the setting warning of the table: docker run -e NAME=VALUE"]
     W15 --> W13
     W17 --> W13
-    W7 --> W13["each warning names the field and the index, never a name or a value: neither field is hidden,<br/>as the url and the command go whole to session.json, and the command and the url's origin and path to the OPENING line"]
+    W7 --> W13["each warning names the field and the index, never a name or a value: neither field is hidden,<br/>as the url and the command go whole to session.json, and the command and the url's origin and path to the target_opening entry of the audit log"]
     W10 --> W13
     W12 --> W13
 ```

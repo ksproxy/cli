@@ -170,28 +170,29 @@ test('elasticsearch: a host that is down, a time-out and Ctrl-C fail with a shor
   assert.deepEqual(await running, { ok: false, detail: 'stopped' });
 });
 
-test('rabbitmq: GET /api/whoami and the user name the server reports', async () => {
+test('rabbitmq: GET /api/whoami, and a fixed detail that never names the user the server reports', async () => {
   const service = await httpService(json(200, { name: 'ops-reader', tags: [] }));
   const secrets = { MQ_USER: USER, MQ_PASSWORD: SECRET };
   const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
-  assert.deepEqual(answer, { ok: true, detail: 'user ops-reader' });
+  assert.deepEqual(answer, { ok: true, detail: 'the user is known' });
   assert.deepEqual([service.seen[0].method, service.seen[0].url], ['GET', '/api/whoami']);
 });
 
-test('rabbitmq: a name that is a secret value or an encoded form of one is hidden, and a control character is cleaned', async () => {
+test('rabbitmq: whatever name the server reports, a secret, a control character or a long one, the detail is the same', async () => {
   const secrets = { MQ_USER: USER, MQ_PASSWORD: SECRET };
-  for (const name of [USER, SECRET, b64(`${USER}:${SECRET}`)]) {
+  for (const name of [USER, SECRET, b64(`${USER}:${SECRET}`), 'a\u0007b\nc   d', 'n'.repeat(500)]) {
     const service = await httpService(json(200, { name }));
     const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
-    assert.deepEqual(answer, { ok: true, detail: 'user [hidden]' });
+    assert.deepEqual(answer, { ok: true, detail: 'the user is known' });
     noLeak(answer);
   }
-  const service = await httpService(json(200, { name: 'a\u0007b\nc   d' }));
-  const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
-  assert.deepEqual(answer, { ok: true, detail: 'user a b c d' });
-  const long = await httpService(json(200, { name: 'n'.repeat(500) }));
-  const cut = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(long.url), {}, secrets), ctxOf({}, secrets));
-  assert.equal(cut.detail.length, 160);
+  // No name, or one that is not a text, is an answer that was not as expected.
+  for (const body of [{}, { name: '' }, { name: 7 }]) {
+    const service = await httpService(json(200, body));
+    const answer = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));
+    assert.equal(answer.ok, false, JSON.stringify(body));
+    assert.match(answer.detail, /but the answer was not as expected$/);
+  }
 });
 
 test('rabbitmq: a refused login, a wrong answer, a host that is down and a time-out fail clearly', async () => {

@@ -522,9 +522,9 @@ export default {
   checkExtra(target, decision) {
     const init = usableInit(target.init);
     if (init === undefined) {
-      return decision.prefix === undefined ? [] : [`sent to ${target.host}: ${decision.prefix} ${decision.command}`];
+      return decision.prefix === undefined ? [] : [`sent to ${target.name}: ${decision.prefix} ${decision.command}`];
     }
-    return [`sent to ${target.host}: ${sentText(init, decision)}`, `on its standard input: ${initInput(init, decision.command).slice(0, -1)}`];
+    return [`sent to ${target.name}: ${sentText(init, decision)}`, `on its standard input: ${initInput(init, decision.command).slice(0, -1)}`];
   },
   toolBullet: '- `ssh_exec { server, command, timeout_seconds? }` - run one command on an ssh server.',
   cutHint: 'tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first',

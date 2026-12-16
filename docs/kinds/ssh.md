@@ -106,7 +106,7 @@ cd /var/log && grep -c error app.log
 
 ```
 ALLOWED by rule: grep ...
-sent to deploy@bastion1.example.com: ssh -T -e none -o BatchMode=yes -o ConnectTimeout=10 deploy@192.0.2.20 -- sudo su
+sent to web1: ssh -T -e none -o BatchMode=yes -o ConnectTimeout=10 deploy@192.0.2.20 -- sudo su
 on its standard input: cd /var/log && grep -c error app.log
 ```
 
