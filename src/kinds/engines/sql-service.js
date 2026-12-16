@@ -153,10 +153,10 @@ function certificateWayOut(target, caBundle, forward) {
 // Why a failed TLS check skips the target, from the client's standard error: { error, wayOut }, or null when the
 // failure is not about TLS. error is the short reason of the SKIPPED line; wayOut names the fields that fix it, and
 // the extra CAs when the client got their bundle, caBundle; forward is the name of the portforward entry of the target,
-// which the tunnel carries, or not given. A text
-// that names a certificate counts only for verify: with require nothing checks one, so such a text (a client
-// certificate the server asks for, for example) is not a TLS failure. The word is looked for only after the names of the
-// target that hold the word and are longer than it (host, user, database) were taken out of the text, so that a host such as certificate-db.internal is not one.
+// which the tunnel carries, or not given. A text that names a certificate counts only for verify: with require nothing
+// checks one, so such a text (a client certificate the server asks for, for example) is not a TLS failure. The word is
+// looked for only after the names of the target that hold the word and are longer than it (host, user, database) were
+// taken out of the text, so that a host such as certificate-db.internal is not one.
 export function tlsFailure(text, target, caBundle = null, forward = undefined) {
   if (OLD_LIBPQ.test(text)) {
     return { error: 'this psql cannot use the system\'s CAs', wayOut: 'using the system\'s CAs needs libpq 16 or later; name the CA that signed the server\'s certificate in "caFile"' };

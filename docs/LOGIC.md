@@ -11662,10 +11662,10 @@ flowchart TD
     R3 -->|"no"| R5["loadInventory of src/inventory.js, with the init command of the project"]
     R5 --> R6{"it threw?"}
     R6 -->|"yes"| R7["error: its message, the text that ksproxy list prints after project NAME and a colon<br/>targets: rawTargets of the file, and no ports"]
-    R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null, tunnel: whether tunnelRoute of src/inventory.js gives a route,<br/>and forward: the name that forwardOfTarget gives, or null. ports: the name of each entry of forwardsOf with a localPort"]
+    R6 -->|"no"| R8["error null. targets: each target of each kind, in the order of the kinds, with the validated target, raw null, tunnel: whether tunnelRoute of src/inventory.js gives a route whose first server can ask (routeAsks),<br/>and forward: the name that forwardOfTarget gives, or null. ports: the name of each entry of forwardsOf with a localPort"]
 ```
 
-`tunnel` of a Target is only true or false: whether the target opens through a tunnel. Where the tunnel leads is not kept, and no screen shows it. `mayTunnelLater` reads it. `forward` is the name of the `portforward` entry of the target, which the screen of the target shows. `ports` holds the names of the ports of the owner: they are no targets, and only the log screen uses them, for the width of its names.
+`tunnel` of a Target is only true or false: whether the target opens through a first server, which the start may wait for before it opens anything behind it. It is false for a route through a cluster. Where the tunnel leads is not kept, and no screen shows it. `mayTunnelLater` reads it. `forward` is the name of the `portforward` entry of the target, which the screen of the target shows. `ports` holds the names of the ports of the owner: they are no targets, and only the log screen uses them, for the width of its names.
 
 A file that cannot be read, is not JSON or is not a valid inventory stands in the list with its error, as in `ksproxy list`. A file that is JSON but not valid also gives its entries as they are (`raw`), so that a screen can name them; they are never validated, and `target` is null.
 

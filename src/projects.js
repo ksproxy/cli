@@ -191,9 +191,9 @@ const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
 
 // The files that local targets may never reach in the other inventory files: what secretFiles of each kind gives for
 // its entries there, then tunnelKeyOf of the entries of every kind and of the portforward entries, then the extra CA
-// files of each file, each
-// kept when it is a text that is an absolute path once a leading ~ is expanded, normalised, and kept once. A CA file is
-// kept from them since a local target that could replace it could read the traffic of every TLS target.
+// files of each file, each kept when it is a text that is an absolute path once a leading ~ is expanded, normalised, and
+// kept once. A CA file is kept from them since a local target that could replace it could read the traffic of every TLS
+// target.
 export function otherSecretFiles(inventories) {
   return [...new Set([
     ...KINDS.flatMap((kind) => (kind.secretFiles === undefined ? []

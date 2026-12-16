@@ -89,8 +89,8 @@ The rules, the review, the limits and the log of each target stay those of its p
 
 1. **A project that already runs is skipped:** `[shop] already running (pid N): skipped`. So after you create a project, run the same command in another terminal, and it opens only what does not run yet. When every project runs, `start` says `every project is already running` and exits 1.
 2. **Every other inventory file must be valid.** If one is not, nothing opens and `start` exits 1. The message starts with the name of the project, such as `[shop] `. The same happens when a file in the `extraCaFiles` of a project with targets cannot be read, holds no certificate, or holds one that cannot be read. An expired certificate only gives a warning. That message names the file, not the project.
-3. **A project with nothing to open is left out:** `[shop] nothing to open: left out`. Its file has no target, you picked nothing for it, or none of its targets opened. The others go on. When no project is left, `start` says `no project has anything to open` and exits 1. `q` or Ctrl-C in the picker ends the whole `start`.
-4. **When a project that opened a target stops on its own, all of them stop,** and `start` exits 1.
+3. **A project with nothing to open is left out:** `[shop] nothing to open: left out`. Its file has no target and no port for yourself, you picked nothing for it, or nothing of it opened. The others go on. When no project is left, `start` says `no project has anything to open` and exits 1. `q` or Ctrl-C in the picker ends the whole `start`.
+4. **When a project that opened a target or a port for yourself stops on its own, all of them stop,** and `start` exits 1.
 
 With a list such as `--project shop,ops`, a project that already runs, or one with nothing to open, ends the whole `start` with exit 1.
 

@@ -507,6 +507,25 @@ test('sessionView: the ports of the owner open last, so a start whose ports were
   assert.deepEqual([running.word, running.targets, running.moreTargets], [WORDS.noRequests, [], 0]);
 });
 
+test('sessionView: a target through a cluster makes no start wait: its cluster was SKIPPED and it was not picked, so the start is stopped', async () => {
+  const env = world({
+    shop: {
+      kubernetes: [{
+        name: 'k8s-dev', kubeconfig: '~/k8s-dev.yaml', proxyPort: 18001, allow: ['get ...'],
+      }],
+      portforward: [{ name: 'orders-way', to: 'orders.shop.svc:5432', tunnel: { kubernetes: 'k8s-dev' } }],
+      postgres: [{
+        name: 'orders', portforward: 'orders-way', database: 'orders', user: 'agent_ro', passwordEnv: 'PG_PASS', allow: ['select 1'],
+      }],
+    },
+  });
+  const project = projectOf(env, 'shop');
+  assert.deepEqual(project.targets.map((t) => [t.name, t.tunnel, t.forward]), [['k8s-dev', false, null], ['orders', false, 'orders-way']]);
+  const cluster = (event, ts) => ({ ts, event, kind: 'kubernetes', target: 'k8s-dev', ...(event === 'target_skipped' ? { message: 'port 18001 is also used' } : {}) });
+  appendLog(logOf(env, 'shop'), [cluster('target_opening', ago(2000)), cluster('target_skipped', ago(1900))]);
+  assert.equal((await sessionView(env, project)).word, WORDS.stopped);
+});
+
 test('sessionView: a start killed while it opened does not keep a later failed start opening', async () => {
   const env = world({ shop: { ssh: [web1, db1] } });
   // Killed with SIGKILL at the open of web1: its OPENING has no end. A later start opens only db1, which is SKIPPED.

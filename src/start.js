@@ -620,9 +620,10 @@ const oneLine = (text) => clip(text.trim().replace(/\s*\n\s*/g, '; '), REASON_MA
 
 // The tunnel of a service target: tunnelTo, the connector, and the listener for a kind with tunnelListener. Gives
 // { skipped } or { tunnel, hold, end }: the tunnel is { connect } or { host, port, hold }, the second with forward, the
-// name of the portforward entry of the target, when it uses one, for its texts; the streams never throw an unhandled error; hold is the gate of the listener, nothing while control is down, or a gate that does nothing; end
-// closes the listener (which waits for its holds), then destroys every stream still open and waits until each one's
-// ssh is gone. A throw of the connector and the reason of each stream are seen by the trial while watch.seen is set.
+// name of the portforward entry of the target, when it uses one, for its texts; the streams never throw an unhandled
+// error; hold is the gate of the listener, nothing while control is down, or a gate that does nothing; end closes the
+// listener (which waits for its holds), then destroys every stream still open and waits until each one's ssh is gone. A
+// throw of the connector and the reason of each stream are seen by the trial while watch.seen is set.
 async function streamTunnel(kind, t, secrets, {
   route, masters, listen, control, watch,
 }) {

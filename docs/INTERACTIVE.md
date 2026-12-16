@@ -67,7 +67,7 @@ The targets of a project:
  enter settings   r reconnect   l log   esc back   ? help   q quit
 ```
 
-No screen shows a field of a connection (no host, port, address, URL, user, database, folder, file, program or tunnel; of a URL only `http` or `https`), nor the connection of an `OPENING` line of the log. Some texts can name a host, a port or a file: the error of an inventory file that is not valid, which can quote a port, the host of a tunnel or the path of the file, and text that a program or a server gives, the `WARN`, `SKIPPED` and `DOWN` lines and the lines marked `* ` on the Log screen. See [What a target shows](#what-a-target-shows). A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
+No screen shows a field of a connection (no host, port, address, URL, user, database, folder, file, program or tunnel; of a URL only `http` or `https`), nor the connection of an `OPENING` line of the log. Some texts can name a host, a port or a file: the error of an inventory file that is not valid, which can quote a port, the host of a tunnel or the path of the file, and text that a program or a server gives, the `WARN`, `SKIPPED` and `DOWN` lines and the lines marked `* ` on the Log screen. The `UP` line of [your own port](#the-actions) shows its address on this machine, `127.0.0.1:PORT`. See [What a target shows](#what-a-target-shows). A target without a description has an empty `DESCRIPTION`. A long description is cut at the end of the line.
 
 Keys of every screen:
 

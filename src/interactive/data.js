@@ -5,6 +5,7 @@ import { PORT_KIND, rotatedLogs } from '../audit.js';
 import { NAME_RE, isObject } from '../checks.js';
 import { loadInventory, tunnelRoute } from '../inventory.js';
 import { KINDS, kindByKey } from '../kinds/index.js';
+import { routeAsks } from '../kinds/kubernetes/routes.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../kinds/shared.js';
 import { isCall, lineSubjects } from '../log-read.js';
 import {
@@ -38,8 +39,9 @@ import { readLimitedFile } from '../trust.js';
 //       target    the target as validateInventory gave it, or null when the file is not valid
 //       raw       null, or the entry as the file has it when the file is JSON but not a valid inventory (at most
 //                 MAX_TARGETS of them; error then says why the file is not valid)
-//       tunnel    whether the target opens through a tunnel, that of a portforward too; false for a raw entry. Never
-//                 where the tunnel leads
+//       tunnel    whether the target opens through a first server, that of a portforward too; false for a route through
+//                 a cluster, which no start waits for before it opens the target, and for a raw entry. Never where the
+//                 tunnel leads
 //       forward   the name of the portforward entry that the target uses, or null; not there for a raw entry
 //     ports     the names of the ports of the owner (the portforward entries with a localPort), which are no targets:
 //               only for the columns of the log; none for a file that is not valid
@@ -154,14 +156,17 @@ function readProject(env, name, previous) {
       ...base, error: err.message, targets: rawTargets(file), ports: [],
     };
   }
-  const targets = KINDS.flatMap((kind) => inventory[kind.key].map((target) => ({
-    kind: kind.key,
-    name: target.name,
-    target,
-    raw: null,
-    tunnel: tunnelRoute(inventory, kind.key, target.name) !== null,
-    forward: forwardOfTarget(inventory, kind.key, target.name),
-  })));
+  const targets = KINDS.flatMap((kind) => inventory[kind.key].map((target) => {
+    const route = tunnelRoute(inventory, kind.key, target.name);
+    return {
+      kind: kind.key,
+      name: target.name,
+      target,
+      raw: null,
+      tunnel: route !== null && routeAsks(route),
+      forward: forwardOfTarget(inventory, kind.key, target.name),
+    };
+  }));
   const ports = forwardsOf(inventory).filter((forward) => forward.localPort !== null).map((forward) => forward.name);
   return {
     ...base, error: null, targets, ports,

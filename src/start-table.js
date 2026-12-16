@@ -89,9 +89,9 @@ function piecesOf(widths, {
 // header({ width }) gives the header the first time, else null, and null once the table was closed. row(entry, { project,
 // width, color }) gives the row of a lifecycle entry of a target, cut at width and coloured as a log line, and counts it
 // for the summary (stateOf). The last column of an UP row is the count of its entry: what a target allows, or the local
-// address of a port of the owner (kind fwd). said({ kind, target, text }, { project, width }) gives a line that a target says: an empty
-// status, the text where the description begins, cut at width when one is given (a line that repeats the output of
-// another program), else never cut. finish(project, write) waits until every project finished, or the
+// address of a port of the owner (kind fwd). said({ kind, target, text }, { project, width }) gives a line that a target
+// says: an empty status, the text where the description begins, cut at width when one is given (a line that repeats the
+// output of another program), else never cut. finish(project, write) waits until every project finished, or the
 // table was closed: the project that finishes last writes the summary of the rows through write when a target is open
 // (up or with a warning), an empty line before and after it. close() ends the table without a summary and frees every
 // wait. running is true from the header until the end.

@@ -183,10 +183,10 @@ export function notRunning(projects, env, onRunning) {
 
 // Pre-checks 2 and 1 with --all-projects: first the projects that run are skipped, so that their inventories are not
 // loaded, then every inventory of the others loads, then a project whose inventory has no target and no port of the
-// owner is left out. A skipped
-// inventory that is JSON but not valid does not stop the start. One that is not JSON or cannot be read does not either,
-// but start then skips every local target, every sqlite target with a file on this machine and every target with a port
-// of the others, as for any other project: it cannot tell which files to protect from them and which ports are taken.
+// owner is left out. A skipped inventory that is JSON but not valid does not stop the start. One that is not JSON or
+// cannot be read does not either, but start then skips every local target, every sqlite target with a file on this
+// machine and every target with a port of the others, as for any other project: it cannot tell which files to protect
+// from them and which ports are taken.
 // Gives { entries, loaded }, loaded also with those left out, or { error }: the first inventory that does not load, with
 // the name of its project, or no project is left.
 function checkEveryProject(projects, env, { label, skip, leaveOut }) {
@@ -310,8 +310,7 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
 // names), extraCaFiles (those of --extra-ca-file). env is the root env, without a project. host.process is the real
 // process, host.tlsModule the tls module of a test, and the other hooks of host go on to each start. Gives 0 only when
 // every session gave 0, none ended on its own, and the listener, when asked for, started. With everyProject a project
-// that was skipped or left out does not count, but one at least must have opened a target or a port of the
-// owner.
+// that was skipped or left out does not count, but one at least must have opened a target or a port of the owner.
 export async function startMany(plan, env, host) {
   const { options, listen, everyProject = false } = plan;
   const { process: proc } = host;
