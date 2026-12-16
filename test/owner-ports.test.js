@@ -128,6 +128,16 @@ test('the selection: --all takes the ports of the owner, the flags none, startMa
   assert.deepEqual(picked.selection.portforward.map((f) => f.name), ['jump-ui']);
   assert.deepEqual(picked.selection.postgres.map((t) => t.name), ['billing-db']);
 
+  // The description of a port is cleaned and cut as that of a target is: nothing in it can reach the terminal.
+  const description = `\u001b[2Jred‮\nline ${'x'.repeat(400)}`;
+  const loud = validateInventory({ portforward: [{ ...ADMIN, description }] });
+  await chooseTargets(loud, {}, { stdin: { isTTY: true } }, async (request) => {
+    const [{ hint }] = request.items;
+    assert.ok(!/[\u0000-\u001f\u007f-\u009f‮]/.test(hint), JSON.stringify(hint));
+    assert.ok(hint.length > 0 && hint.length < 200, hint);
+    return [0];
+  });
+
   const cancelled = await chooseTargets(inventory, {}, { stdin: { isTTY: true } }, async () => null);
   assert.deepEqual(cancelled.selection.portforward, []);
   const onlyPorts = validateInventory({ portforward: [ADMIN] });
