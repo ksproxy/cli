@@ -18,7 +18,7 @@ import { REASONS, apiGet } from '../engines/pod-stream.js';
 export const FORWARD_CLOSE_MS = 5000;
 const KILL_MS = 1000;
 // The limit of the start: the socket file, then the first answer of the API.
-const START_MS = 10000;
+export const FORWARD_START_MS = 10000;
 const PROBE_MS = 4000;
 // The signal of a start that nothing stops.
 const NEVER = new AbortController().signal;
@@ -173,7 +173,7 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
 // stop of start), the start ends at once, with { ok: false, error } and nothing left running. The pid file is written
 // at once after the spawn, with the time of the spawn, and then with the start time that ps gives, if it gives one.
 export async function openForwardProxy(cluster, places, {
-  sessionDir, startMs = START_MS, ownTunnel = false, signal = NEVER,
+  sessionDir, startMs = FORWARD_START_MS, ownTunnel = false, signal = NEVER,
 }, env = process.env) {
   const logName = `fwd-${cluster.name}.log`;
   const handle = {
