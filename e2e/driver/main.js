@@ -37,7 +37,8 @@ import {
 
 // The groups: the kinds of the inventory, the scenarios, the targets over https with the CA of the run, which fail
 // the check of doctor without it, and the tunnelled targets (label and name), whose route is a secret of the run for
-// the leak check.
+// the leak check. The inventory of a group with underTargets has its kinds under "targets", as ksproxy init writes them;
+// that of any other group has them at the top level, the older form, so that the run uses both.
 const GROUPS = {
   a: {
     kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp'],
@@ -53,6 +54,7 @@ const GROUPS = {
   },
   b: {
     kinds: ['elasticsearch', 'kafka', 'command'],
+    underTargets: true,
     scenarios: [
       ['elasticsearch', elasticsearchScenario], ['elasticsearch tunnel', esTunnelScenario], ['kafka', kafkaScenario],
       ['command', commandScenario],
@@ -106,7 +108,8 @@ const keep = (name, text) => fs.writeFileSync(path.join(OUT, name), text);
 fs.mkdirSync(OUT, { recursive: true });
 const configDir = path.join(HOME, '.config', 'ksproxy');
 fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-fs.writeFileSync(path.join(configDir, 'inventory.json'), `${JSON.stringify(inventory, null, 2)}\n`, { mode: 0o600 });
+const written = group.underTargets ? { targets: inventory } : inventory;
+fs.writeFileSync(path.join(configDir, 'inventory.json'), `${JSON.stringify(written, null, 2)}\n`, { mode: 0o600 });
 
 checks.begin('start');
 // The credentials, only in the environment of start. The CA of the run makes start trust the servers over https and
