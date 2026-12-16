@@ -17,6 +17,9 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 const TOKEN = 'grafana-S3CR3T-71c0e5-unmistakable';
 const TOKEN_VAR = 'GRAFANA_TEST_TOKEN';
@@ -193,7 +196,7 @@ test('an http entry is validated into a target, and every mistake is an inventor
 
 test('decide: the rules, a body that needs +body, and a body that is never sent to the reviewer', () => {
   const target = { allow: ALLOW };
-  const call = (input) => httpKind.decide(target, input);
+  const call = (input) => steadyDecide(httpKind, target, input);
   assert.deepEqual(call({ method: 'get', path: '/api/search', query: { query: 'cpu' } }), {
     allowed: true, rule: 'GET /api/search', argv: ['GET', '/api', '/search', '?query=cpu'],
   });
@@ -229,8 +232,8 @@ test('decide: the rules, a body that needs +body, and a body that is never sent 
   assert.deepEqual(call({ method: 'GET', path: '/a/../b' }), {
     allowed: false, reason: 'path may not contain a "." or ".." segment', short: 'dot segment',
   });
-  assert.deepEqual(httpKind.decide({ allow: [] }, { method: 'GET', path: '/x' }).short, 'allowlist is empty');
-  assert.deepEqual(httpKind.decide({ allow: 'any' }, { method: 'DELETE', path: '/x', body: {} }).rule, 'any');
+  assert.deepEqual(steadyDecide(httpKind, { allow: [] }, { method: 'GET', path: '/x' }).short, 'allowlist is empty');
+  assert.deepEqual(steadyDecide(httpKind, { allow: 'any' }, { method: 'DELETE', path: '/x', body: {} }).rule, 'any');
 });
 
 test('the opening line, the session record, the secrets and the notes', () => {

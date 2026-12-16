@@ -8,9 +8,10 @@ import kubernetesKind from '../src/kinds/kubernetes/index.js';
 import {
   REJECT_PATHS, hardRefusalDetail, proxyArgs, rejectPaths,
 } from '../src/kinds/kubernetes/cluster.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
-const decide = (allow, args, extra = {}) => kubernetesKind.decide({ manifestRoots: [], allow, ...extra }, args);
+const decide = (allow, args, extra = {}) => steady(() => kubernetesKind.decide({ manifestRoots: [], allow, ...extra }, args));
 const allowedBy = (allow, args, extra) => decide(allow, args, extra).allowed;
 const NOT_NAMED = 'no rule of this target names it';
 
@@ -1076,7 +1077,7 @@ test('a sample that the naming could not read for its count or time proves nothi
     [`regex(exec web1 -- ${words.join(' ')})`, ['exec', 'web1', '--', ...words], 'exec'],
     [`regex(get secrets ${words.join(' ')})`, ['get', 'secrets', ...words], 'secrets'],
   ]) {
-    const refused = kubernetesKind.decide({ manifestRoots: [], allow: [long] }, args);
+    const refused = steady(() => kubernetesKind.decide({ manifestRoots: [], allow: [long] }, args));
     assert.match(refused.reason, /too long or too open to name its words/);
     assert.equal(opens(long, key), true);
   }

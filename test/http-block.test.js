@@ -10,6 +10,7 @@ import { httpBlockRefusal, httpRuleWarnings } from '../src/kinds/engines/http-bl
 import { matchRule } from '../src/allowlist.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { reviewRoute } from '../src/tools.js';
+import { steady } from './steady.js';
 
 // The three kinds on the http engine, each with a made-up entry, its place in an error and its pathOptions.
 const KINDS3 = {
@@ -31,7 +32,8 @@ const fails = (key, extra, message) => assert.throws(() => one(key, extra), (err
   assert.equal(err.message, `${KINDS3[key].where}: ${message}`);
   return true;
 });
-const decideOf = (key, extra, input) => KINDS3[key].kind.decide(one(key, extra), input);
+const decideRaw = (key, extra, input) => KINDS3[key].kind.decide(one(key, extra), input);
+const decideOf = (key, extra, input) => steady(() => decideRaw(key, extra, input));
 const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, {
@@ -107,13 +109,13 @@ test('block wins over a matching rule, a rule that names a closed word, "any" an
   for (const key of KEYS) {
     const target = { ...one(key, { allow: ['GET /other'] }), review: true };
     const input = { method: 'GET', path: '/api/queues' };
-    const open = KINDS3[key].kind.decide(target, input);
+    const open = steady(() => KINDS3[key].kind.decide(target, input));
     assert.equal(open.unmatched, true, key);
     assert.notEqual(reviewRoute(key, open, true), null, key);
-    const blocked = KINDS3[key].kind.decide({ ...target, block: ['GET /api/...'] }, input);
+    const blocked = steady(() => KINDS3[key].kind.decide({ ...target, block: ['GET /api/...'] }, input));
     isBlocked(blocked, blockedText(0, 'GET /api/...'));
     assert.equal(reviewRoute(key, blocked, true), null, key);
-    const any = KINDS3[key].kind.decide({ ...target, allow: 'any', block: ['regex(.*)'] }, input);
+    const any = steady(() => KINDS3[key].kind.decide({ ...target, allow: 'any', block: ['regex(.*)'] }, input));
     isBlocked(any, blockedText(0, 'regex(.*)'));
   }
 });
@@ -159,7 +161,7 @@ test('the refusal names the first rule of the list that matches, with the body w
   const request = readRequest(words);
   assert.equal(httpBlockRefusal(request, undefined), null);
   assert.equal(httpBlockRefusal(request, []), null);
-  assert.equal(httpBlockRefusal(request, ['GET /x', 'regex(GET.*)']), null);
+  assert.equal(steady(() => httpBlockRefusal(request, ['GET /x', 'regex(GET.*)'])), null);
 });
 
 test('block is tried after the reader and before every check, fixed refusal and rule', () => {
@@ -198,7 +200,7 @@ test('block is tried after the reader and before every check, fixed refusal and 
 
 test('a slow regex block rule counts as matching, and a request longer than 1000 characters is refused by every regex block rule', () => {
   for (const key of KEYS) {
-    const slow = decideOf(key, { allow: 'any', block: ['GET /y', SLOW_RULE] }, { method: 'GET', path: LONG_PATH });
+    const slow = decideRaw(key, { allow: 'any', block: ['GET /y', SLOW_RULE] }, { method: 'GET', path: LONG_PATH });
     isBlocked(slow, `blocked for this target: the rule block[1] ${SLOW_RULE} took longer than 100 ms on this command, so it counts as matching`);
     // What is counted: the method, each path segment with its slash, joined by single spaces, and " +body" with a body.
     const exactly = `/${'a'.repeat(1000 - 'GET /'.length)}`;
@@ -391,7 +393,7 @@ test('only narrower (a): without block, with [] and with undefined, every decisi
       const { block: _, ...without } = base;
       const forms = [without, base, { ...base, block: undefined }, { ...base, block: [] }];
       for (const input of REQUESTS[key]) {
-        const decisions = forms.map((target) => kind.decide(target, input));
+        const decisions = forms.map((target) => steady(() => kind.decide(target, input)));
         for (const decision of decisions.slice(1)) assert.deepEqual(decision, decisions[0], `${key} ${JSON.stringify(allow)} ${JSON.stringify(input)}`);
         assert.equal('blocked' in decisions[0], false);
       }
@@ -415,7 +417,7 @@ test('only narrower (b): with a block list, a request is refused with the block 
         const target = { ...one(key, { allow }), block };
         const without = { ...target, block: [] };
         for (const input of REQUESTS[key]) {
-          const decision = kind.decide(target, input);
+          const decision = steady(() => kind.decide(target, input));
           const at = `${key} ${JSON.stringify(allow)} ${JSON.stringify(block)} ${JSON.stringify(input)}`;
           if (expectedBlocked(input, block, options)) {
             assert.deepEqual(Object.keys(decision), ['allowed', 'blocked', 'reason', 'short'], at);
@@ -424,7 +426,7 @@ test('only narrower (b): with a block list, a request is refused with the block 
             assert.match(decision.reason, /^blocked for this target/, at);
             blocked += 1;
           } else {
-            assert.deepEqual(decision, kind.decide(without, input), at);
+            assert.deepEqual(decision, steady(() => kind.decide(without, input)), at);
             same += 1;
           }
         }

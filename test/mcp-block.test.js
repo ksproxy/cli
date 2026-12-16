@@ -9,10 +9,16 @@ import { callTool } from '../src/tools.js';
 import { writeSession } from '../src/session.js';
 import mcp from '../src/kinds/mcp/index.js';
 import {
-  allowingRule, blockedCall, blocksTool, checkMcpAllow, checkMcpBlock, decideCall, describeRule, mcpBlockWarnings,
+  allowingRule, blockedCall as blockedCallOnce, blocksTool, checkMcpAllow, checkMcpBlock, decideCall as decideCallOnce, describeRule, mcpBlockWarnings,
 } from '../src/kinds/mcp/rules.js';
 import { exportTools, indexTools } from '../src/kinds/mcp/export.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
+
+// A quick regex rule can run past 100 ms on a busy machine, so these go through steady. The slow tests call the Once
+// forms.
+const blockedCall = (...args) => steady(() => blockedCallOnce(...args));
+const decideCall = (...args) => steady(() => decideCallOnce(...args));
 
 const W = 'mcp "jira"';
 const allowOf = (allow) => checkMcpAllow({ allow }, W);
@@ -185,7 +191,7 @@ test('which side a block rule takes for each form of an argument', () => {
 
 test('a slow pattern, a value longer than 1000 characters and a pattern that cannot be tried count as matching', () => {
   const rule = (value) => [{ tool: 'x', arguments: { k: value } }];
-  assert.deepEqual(blockedCall(rule(SLOW), 'x', { k: SLOW_TEXT }), blocked(
+  assert.deepEqual(blockedCallOnce(rule(SLOW), 'x', { k: SLOW_TEXT }), blocked(
     `blocked for this target: the rule block[0] x {"k":"${SLOW}"} took longer than 100 ms on the argument k, so it counts as matching`,
   ));
   // The same rule on a short value matches or not in time.
@@ -196,7 +202,7 @@ test('a slow pattern, a value longer than 1000 characters and a pattern that can
   // The rule is clipped to 64 characters in these texts.
   const long = `regex(${'.*'.repeat(12)}x${'y?'.repeat(30)})`;
   const clipped = `x {"k":"${long}"}`.slice(0, 63);
-  assert.equal(blockedCall(rule(long), 'x', { k: SLOW_TEXT }).reason, `blocked for this target: the rule block[0] ${clipped}… took longer than 100 ms on the argument k, so it counts as matching`);
+  assert.equal(blockedCallOnce(rule(long), 'x', { k: SLOW_TEXT }).reason, `blocked for this target: the rule block[0] ${clipped}… took longer than 100 ms on the argument k, so it counts as matching`);
   // A value longer than 1000 characters, as a text or as compact JSON, is not tried and counts as matching.
   assert.deepEqual(blockedCall(rule('regex(b)'), 'x', { k: 'a'.repeat(1001) }), blocked(
     'blocked for this target: the argument k is longer than 1000 characters, so the rule block[0] x {"k":"regex(b)"} counts as matching',
@@ -212,7 +218,7 @@ test('a slow pattern, a value longer than 1000 characters and a pattern that can
   const two = [{ tool: 'x', arguments: { k: 'regex(b)', m: SLOW } }];
   assert.equal(blockedCall(two, 'x', { k: 'a'.repeat(1001), m: SLOW_TEXT }).reason, 'blocked for this target: the argument k is longer than 1000 characters, so the rule block[0] x {"k":"regex(b)","m":"regex(.*.*.*.*.*.*.*.*.*.*.*.*x)"} counts as matching');
   const both = [{ tool: 'x', arguments: { m: SLOW, k: 'regex(b)' } }];
-  assert.equal(blockedCall(both, 'x', { k: 'a'.repeat(1001), m: SLOW_TEXT }).reason, 'blocked for this target: the rule block[0] x {"m":"regex(.*.*.*.*.*.*.*.*.*.*.*.*x)","k":"regex(b)"} took longer than 100 ms on the argument m, so it counts as matching');
+  assert.equal(blockedCallOnce(both, 'x', { k: 'a'.repeat(1001), m: SLOW_TEXT }).reason, 'blocked for this target: the rule block[0] x {"m":"regex(.*.*.*.*.*.*.*.*.*.*.*.*x)","k":"regex(b)"} took longer than 100 ms on the argument m, so it counts as matching');
 });
 
 // Targets and calls of the two tables of "only narrower".

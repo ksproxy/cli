@@ -9,11 +9,12 @@ import { run } from '../src/exec.js';
 import { validateInventory } from '../src/inventory.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import { zshEqualsWord } from '../src/kinds/ssh/master.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 // A word that a rule of an ssh target names is sent as the owner wrote it; every other word of the agent stays plain.
 
-const decide = sshKind.decide;
+const decide = (...args) => steady(() => sshKind.decide(...args));
 const JUMP = 'ssh deploy@192.0.2.20';
 const PREFIX = 'ssh -T -e none -o BatchMode=yes -o ConnectTimeout=10 deploy@192.0.2.20 --';
 const NEEDS_INIT = 'a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, '
@@ -328,7 +329,7 @@ test('never wider: under *, ..., regex(.*), a regex with \\S+ and "any" every bu
     for (const setup of SETUPS) {
       const t = { allow, ...setup };
       for (const command of COMMANDS) {
-        const base = baseDecide(t, command);
+        const base = steady(() => baseDecide(t, command));
         const now = decide(t, command);
         if (base === 'any refused') {
           assert.equal(now.short, 'allowlist is "any"');

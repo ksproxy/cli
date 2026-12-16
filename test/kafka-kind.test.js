@@ -18,6 +18,7 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-kafka.js', import.meta.url));
@@ -134,7 +135,7 @@ const programs = Object.fromEntries(FIRST_WORDS.map((word) => [word, `/opt/kafka
 const decideTarget = (extra = {}) => ({
   kind: 'kafka', name: 'k', bootstrap: 'h:1', clientConfig: null, binDir: null, writes: false, allow: [], programs, ...extra,
 });
-const decideWith = (extra, input) => kafkaKind.decide(decideTarget(extra), input);
+const decideWith = (extra, input) => steady(() => kafkaKind.decide(decideTarget(extra), input));
 
 test('kafka is a brokered kind appended to the list and meets the contract', () => {
   assert.equal(KINDS[12], kafkaKind);

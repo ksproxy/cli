@@ -9,6 +9,7 @@ import {
 } from '../src/kinds/mongodb/document.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { cleanupAll, trackDir } from './start-helpers.js';
+import { steady } from './steady.js';
 
 // A word that a rule writes opens a closed thing of the mongodb kind: a command by its command word, a key or a stage
 // by the ending +key:NAME. A wildcard, a part of a regex that is not written out, and no rule at all open nothing.
@@ -22,7 +23,8 @@ const fake = fileURLToPath(new URL('./fixtures/fake-mongosh.js', import.meta.url
 const target = (allow, extra = {}) => ({
   kind: 'mongodb', name: 'orders', uriEnv: URI_VAR, database: 'shop', writes: false, joins: false, description: '', allow, ...extra,
 });
-const decideWith = (allow, command, extra = {}) => mongodb.decide(target(allow, extra), { command });
+const mongoDecide = (t, input) => steady(() => mongodb.decide(t, input));
+const decideWith = (allow, command, extra = {}) => mongoDecide(target(allow, extra), { command });
 const allowedBy = (allow, command, rule, extra = {}) => {
   const decision = decideWith(allow, command, extra);
   assert.equal(decision.allowed, true, JSON.stringify(decision));
@@ -341,22 +343,22 @@ test('the run judges again with the rule that allowed the command, and bounds a 
   });
 
   const out = { aggregate: 'orders', pipeline: [{ $out: 'logs-old' }] };
-  const decision = mongodb.decide(recorded, { command: out });
+  const decision = mongoDecide(recorded, { command: out });
   assert.equal(decision.rule, 'aggregate orders +key:$out');
   assert.equal((await run(decision, out)).exitCode, 0);
   const more = { getMore: 7, collection: 'orders', batchSize: 5000 };
-  assert.equal((await run(mongodb.decide(recorded, { command: more }), more)).exitCode, 0);
+  assert.equal((await run(mongoDecide(recorded, { command: more }), more)).exitCode, 0);
   assert.deepEqual(JSON.parse(lines()[1].doc), { getMore: 7, collection: 'orders', batchSize: 100 });
 
   // A regex rule with two ways: the run tries every way of the rule, as decide did.
   const rename = { renameCollection: 'shop.orders', to: 'shop.logs-old' };
-  const renamed = mongodb.decide(recorded, { command: rename });
+  const renamed = mongoDecide(recorded, { command: rename });
   assert.equal(renamed.rule, 'regex((\\S+|renameCollection) \\S+)');
   assert.equal((await run(renamed, rename)).exitCode, 0);
   // A rule whose first way names only explain: decide allows by the later way, which names getMore, and so does the run.
   const later = { ...recorded, allow: ['regex(explain \\S+|\\S+ getMore)'] };
   const inner = { explain: { getMore: 1 } };
-  const byLater = mongodb.decide(later, { command: inner });
+  const byLater = mongoDecide(later, { command: inner });
   assert.deepEqual(byLater, { allowed: true, rule: 'regex(explain \\S+|\\S+ getMore)', argv: ['explain', 'getMore'] });
   assert.equal((await mongodb.perform(later, byLater, {
     env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command: inner },

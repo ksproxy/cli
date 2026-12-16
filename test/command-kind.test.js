@@ -18,6 +18,7 @@ import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
 import { openingsOf, rowRe } from './start-rows.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
@@ -227,7 +228,7 @@ test('resolveProgram of project shop refuses a program anywhere in the root stat
 
 test('decide: plain words only, flags only where a rule writes them, the fixed options never repeated', () => {
   const target = { args: ['--format', 'text', '-q'], allow: ALLOW };
-  const call = (input) => commandKind.decide(target, input);
+  const call = (input) => steady(() => commandKind.decide(target, input));
   assert.deepEqual(call('usage disk'), { allowed: true, rule: 'usage *', argv: ['usage', 'disk'] });
   assert.equal(call('summary').rule, 'summary');
   assert.equal(call('usage daily').rule, 'usage *');
@@ -264,11 +265,11 @@ test('decide: plain words only, flags only where a rule writes them, the fixed o
     assert.equal(decision.short, short, input);
     assert.equal(decision.unmatched, undefined, input);
   }
-  assert.equal(commandKind.decide({ args: [], allow: [] }, 'x').short, 'allowlist is empty');
+  assert.equal(steady(() => commandKind.decide({ args: [], allow: [] }, 'x')).short, 'allowlist is empty');
 });
 
 test('a regex rule allows a word that starts with "-" only when the pattern writes it as a whole word', () => {
-  const decideWith = (rule, input) => commandKind.decide({ args: [], allow: [rule] }, input).allowed;
+  const decideWith = (rule, input) => steady(() => commandKind.decide({ args: [], allow: [rule] }, input)).allowed;
   assert.equal(decideWith('regex(r -[a-z])', 'r -x'), false);
   assert.equal(decideWith('regex(r --?x)', 'r -x'), false);
   assert.equal(decideWith('regex(r -x?)', 'r -x'), false);
@@ -290,7 +291,7 @@ test('a regex rule allows a word that starts with "-" only when the pattern writ
 });
 
 test('a flag in a group that allows zero times is named only when the group was used', () => {
-  const decideWith = (rule, input) => commandKind.decide({ args: [], allow: [rule] }, input).allowed;
+  const decideWith = (rule, input) => steady(() => commandKind.decide({ args: [], allow: [rule] }, input)).allowed;
   for (const rule of ['regex(r(?: --force){0}( \\S+)*)', 'regex(r(( --force) x){0}( \\S+)*)', 'regex(r(( --force)+ x){00,3}( \\S+)*)']) {
     assert.equal(decideWith(rule, 'r --force'), false, rule);
   }

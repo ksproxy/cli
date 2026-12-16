@@ -6,6 +6,7 @@ import { matchNamed, matchRule } from '../src/allowlist.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { reviewRoute } from '../src/tools.js';
 import { agentMdText } from '../src/agent-md.js';
+import { steady } from './steady.js';
 
 const ALLOW = ['find orders', 'count *', 'aggregate orders', 'listCollections', 'explain find orders', 'insert orders'];
 
@@ -18,7 +19,7 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
 const target = (extra = {}) => ({
   kind: 'mongodb', name: 'orders', uriEnv: 'ORDERS_URI', database: 'shop', writes: false, joins: false, description: '', allow: ALLOW, ...extra,
 });
-const decide = (command, extra = {}) => mongodb.decide(target(extra), { command });
+const decide = (command, extra = {}) => steady(() => mongodb.decide(target(extra), { command }));
 const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, { allowed: false, blocked: true, reason, short: 'blocked' });
@@ -108,19 +109,19 @@ test('block wins over a matching rule, a rule that names the command, writes, jo
   isBlocked(decide({ find: 'orders' }, { allow: ['...'], block: ['find ...'] }), blockedText(0, 'find ...'));
   // A rule that names a command of the closed list opens it; block still wins.
   const naming = target({ writes: true, allow: ['eval ...', 'applyOps', 'getMore'], block: ['eval ...', 'regex(getMore|applyOps)'] });
-  isBlocked(mongodb.decide(naming, { command: { eval: 'x' } }), blockedText(0, 'eval ...'));
-  isBlocked(mongodb.decide(naming, { command: { applyOps: [] } }), blockedText(1, 'regex(getMore|applyOps)'));
-  isBlocked(mongodb.decide(naming, { command: { getMore: 5, collection: 'x' } }), blockedText(1, 'regex(getMore|applyOps)'));
+  isBlocked(steady(() => mongodb.decide(naming, { command: { eval: 'x' } })), blockedText(0, 'eval ...'));
+  isBlocked(steady(() => mongodb.decide(naming, { command: { applyOps: [] } })), blockedText(1, 'regex(getMore|applyOps)'));
+  isBlocked(steady(() => mongodb.decide(naming, { command: { getMore: 5, collection: 'x' } })), blockedText(1, 'regex(getMore|applyOps)'));
   // A rule with an ending that opens a key: block wins, and the key is never looked at.
   const opening = target({ writes: true, allow: ['aggregate orders +key:$out'], block: ['aggregate orders'] });
-  isBlocked(mongodb.decide(opening, { command: { aggregate: 'orders', pipeline: [{ $out: 'x' }] } }), blockedText(0, 'aggregate orders'));
+  isBlocked(steady(() => mongodb.decide(opening, { command: { aggregate: 'orders', pipeline: [{ $out: 'x' }] } })), blockedText(0, 'aggregate orders'));
   // A target with writes and joins, and review on.
   const wide = target({
     writes: true, joins: true, review: true, allow: ['...'], block: ['delete ...', 'regex(.*)'],
   });
-  isBlocked(mongodb.decide({ ...wide, block: ['delete ...'] }, { command: { delete: 'orders', deletes: [] } }), blockedText(0, 'delete ...'));
-  isBlocked(mongodb.decide(wide, { command: { find: 'orders' } }), blockedText(1, 'regex(.*)'));
-  assert.equal(reviewRoute('mongodb', mongodb.decide(wide, { command: { find: 'orders' } }), true), null);
+  isBlocked(steady(() => mongodb.decide({ ...wide, block: ['delete ...'] }, { command: { delete: 'orders', deletes: [] } })), blockedText(0, 'delete ...'));
+  isBlocked(steady(() => mongodb.decide(wide, { command: { find: 'orders' } })), blockedText(1, 'regex(.*)'));
+  assert.equal(reviewRoute('mongodb', steady(() => mongodb.decide(wide, { command: { find: 'orders' } })), true), null);
   // The same command without the block field goes to the reviewer: unmatched on a target whose rule does not match.
   const reviewed = decide({ find: 'secrets' }, { review: true });
   assert.equal(reviewed.unmatched, true);
@@ -148,22 +149,22 @@ test('block is tried after the reader and before every field, built-in list and 
     { dropDatabase: 1 },
     { usersInfo: 1 },
     { Find: 'orders' },
-  ]) isBlocked(mongodb.decide(target(wide), { command }), blockedText(0, '...'));
+  ]) isBlocked(steady(() => mongodb.decide(target(wide), { command })), blockedText(0, '...'));
   // Without the block, the same commands are refused by the field or list.
-  assert.equal(mongodb.decide(target({ allow: all }), { command: { find: 'orders', filter: { $where: '1' } } }).short, 'forbidden key');
-  assert.equal(mongodb.decide(target({ allow: all }), { command: { eval: 'x' } }).short, 'command never allowed');
+  assert.equal(steady(() => mongodb.decide(target({ allow: all }), { command: { find: 'orders', filter: { $where: '1' } } })).short, 'forbidden key');
+  assert.equal(steady(() => mongodb.decide(target({ allow: all }), { command: { eval: 'x' } })).short, 'command never allowed');
 });
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
   const slow = mongodb.decide(target({ allow: ['find ...'], block: [SLOW] }), { command: { find: SLOW_COLLECTION } });
   isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
-  assert.equal(mongodb.decide(target({ allow: ['find ...'], block: [SLOW] }), { command: { find: 'orders' } }).allowed, true);
+  assert.equal(steady(() => mongodb.decide(target({ allow: ['find ...'], block: [SLOW] }), { command: { find: 'orders' } })).allowed, true);
   // The longest words: explain, a name of 64 characters and a collection of 255 characters of two units each, 583 units.
   const name = 'c'.repeat(64);
   const widest = { explain: { [name]: '\u{1F600}'.repeat(255) } };
   const words = judgeCommand(readCommand({ command: widest })).words;
   assert.equal(words.join(' ').length, 583);
-  const wide = mongodb.decide(target({ allow: ['...'], writes: true, block: ['regex(explain .*)'] }), { command: widest });
+  const wide = steady(() => mongodb.decide(target({ allow: ['...'], writes: true, block: ['regex(explain .*)'] }), { command: widest }));
   isBlocked(wide, blockedText(0, 'regex(explain .*)'));
   // A value that is not a string leaves the command name alone as the words.
   assert.deepEqual(judgeCommand(readCommand({ command: { find: 5 } })).words, ['find']);
@@ -178,9 +179,9 @@ test('only narrower (a): no block, a missing block and [] decide the same, and e
   ];
   for (const extra of [{}, { writes: true }, { joins: true }, { writes: true, joins: true, review: true }, { allow: [] }, { allow: ['...'], writes: true }]) {
     for (const command of commands) {
-      const base = mongodb.decide(target(extra), { command });
-      assert.deepEqual(mongodb.decide(target({ ...extra, block: [] }), { command }), base, JSON.stringify([extra, command]));
-      assert.deepEqual(mongodb.decide({ ...target(extra), block: undefined }, { command }), base);
+      const base = steady(() => mongodb.decide(target(extra), { command }));
+      assert.deepEqual(steady(() => mongodb.decide(target({ ...extra, block: [] }), { command })), base, JSON.stringify([extra, command]));
+      assert.deepEqual(steady(() => mongodb.decide({ ...target(extra), block: undefined }, { command })), base);
     }
   }
 });
@@ -200,8 +201,8 @@ test('only narrower (b): with block, a command is refused with the block text, o
   for (const extra of [{}, { writes: true, joins: true }, { allow: ['...'], writes: true }, { allow: ['...'], writes: true, review: true }]) {
     for (const block of lists) {
       for (const command of commands) {
-        const base = mongodb.decide(target(extra), { command });
-        const got = mongodb.decide(target({ ...extra, block }), { command });
+        const base = steady(() => mongodb.decide(target(extra), { command }));
+        const got = steady(() => mongodb.decide(target({ ...extra, block }), { command }));
         if (got.blocked === true) {
           blockedCount += 1;
           assert.equal(got.allowed, false);
@@ -239,7 +240,7 @@ test('a regex block rule sees the words joined by single spaces; a word never ho
 
 test('forms a block rule does not see: a command inside applyOps or bulkWrite, a stage, a join, a name inside the document', () => {
   const rw = { writes: true, allow: ['...', 'applyOps', 'bulkWrite', 'getMore', 'renameCollection *', 'Find ...', 'DROP ...', 'Drop ...'] };
-  const under = (block, command, extra = {}) => mongodb.decide(target({ ...rw, ...extra, block }), { command });
+  const under = (block, command, extra = {}) => steady(() => mongodb.decide(target({ ...rw, ...extra, block }), { command }));
   // applyOps and bulkWrite: the words are the command name, so a rule on delete or insert does not see what they carry.
   const apply = { applyOps: [{ op: 'd', ns: 'shop.orders', o: { _id: 1 } }] };
   const bulk = { bulkWrite: 1, ops: [{ deleteOne: { filter: {} } }], nsInfo: [{ ns: 'shop.orders' }] };
@@ -279,7 +280,7 @@ test('forms a block rule does not see: a command inside applyOps or bulkWrite, a
 
 test('forms a block rule does not see: explain, letter case of a command name, the words are not the keys of an ending', () => {
   const rw = { writes: true, allow: ['...', 'applyOps', 'bulkWrite', 'getMore', 'renameCollection *', 'Find ...', 'DROP ...', 'Drop ...'] };
-  const under = (block, command, extra = {}) => mongodb.decide(target({ ...rw, ...extra, block }), { command });
+  const under = (block, command, extra = {}) => steady(() => mongodb.decide(target({ ...rw, ...extra, block }), { command }));
   const explained = { explain: { find: 'orders' } };
   // explain puts its own word first, so a rule on the inner command does not see it; a rule on explain does.
   assert.equal(under(['find orders', 'find ...'], explained).allowed, true);
@@ -297,12 +298,12 @@ test('forms a block rule does not see: explain, letter case of a command name, t
   const opened = { allow: ['find orders +key:$where'] };
   const withWhere = { find: 'orders', filter: { $where: '1' } };
   assert.equal(under(['regex(.*\\$where.*)', 'regex(.*key.*)'], withWhere, opened).allowed, true);
-  assert.deepEqual(mongodb.decide(target({ ...opened, block: [] }), { command: withWhere }).argv, ['find', 'orders']);
+  assert.deepEqual(steady(() => mongodb.decide(target({ ...opened, block: [] }), { command: withWhere })).argv, ['find', 'orders']);
   isBlocked(under(['find orders'], withWhere, opened), blockedText(0, 'find orders'));
 });
 
 test('forms of the notes: no empty word, no word with a space, one dot counts one unit, a star never takes a flag-like word', () => {
-  const under = (block, command, allow = ['...']) => mongodb.decide(target({ writes: true, allow, block }), { command });
+  const under = (block, command, allow = ['...']) => steady(() => mongodb.decide(target({ writes: true, allow, block }), { command }));
   // An empty word, a word with a space inside, at its start or at its end: the reader refuses them, so no rule, block or allow, can miss them.
   for (const collection of ['', ' orders', 'orders ', 'get secrets', 'a\tb']) {
     assert.equal(under(['regex(.*secrets.*)', '...'], { find: collection }).short, 'bad collection name', JSON.stringify(collection));
@@ -332,17 +333,17 @@ test('performMongo judges with the very words of decide, also inside explain, fo
   ];
   for (const command of inputs) {
     const input = { command };
-    const seenByDecide = mongodb.decide(target({ allow: ['...'], writes: true, joins: true }), input).argv;
+    const seenByDecide = steady(() => mongodb.decide(target({ allow: ['...'], writes: true, joins: true }), input)).argv;
     // perform reads the very input again, with the same two functions, so the words are the same pure function of the input.
     const seenByPerform = judgeCommand(readCommand(input)).words;
     assert.deepEqual(seenByPerform, seenByDecide, JSON.stringify(command));
     // So a command that the block list lets through at decide is let through at perform, and one that it refuses never reaches perform.
     for (const block of [['find ...'], ['explain ...'], ['...'], ['regex(.*orders.*)'], ['getMore'], ['applyOps']]) {
-      const decision = mongodb.decide(target({ allow: ['...'], writes: true, joins: true, block }), input);
+      const decision = steady(() => mongodb.decide(target({ allow: ['...'], writes: true, joins: true, block }), input));
       const blocked = decision.blocked === true;
-      const again = mongodb.decide(target({ allow: ['...'], writes: true, joins: true, block }), { command: JSON.parse(JSON.stringify(command)) });
+      const again = steady(() => mongodb.decide(target({ allow: ['...'], writes: true, joins: true, block }), { command: JSON.parse(JSON.stringify(command)) }));
       assert.deepEqual(again, decision);
-      assert.equal(blocked, mongodb.decide(target({ allow: ['...'], writes: true, joins: true, block }), input).blocked === true);
+      assert.equal(blocked, steady(() => mongodb.decide(target({ allow: ['...'], writes: true, joins: true, block }), input)).blocked === true);
     }
   }
 });

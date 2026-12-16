@@ -21,7 +21,10 @@ import { MY_FIXED, PG_FIXED, TLS_TEXT } from './sql-fixed.js';
 // The refusal of the fixed list of a kind when no rule names a word.
 const postgresRefusal = (words) => judgeFindings(postgresFindings(words), []).refusal;
 const mysqlRefusal = (words) => judgeFindings(mysqlFindings(words), []).refusal;
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 const fakePsql = fileURLToPath(new URL('./fixtures/fake-psql.js', import.meta.url));
 const fakeMysql = fileURLToPath(new URL('./fixtures/fake-mysql.js', import.meta.url));
@@ -115,7 +118,7 @@ test('every mistake in an entry is an inventory error; no value can become an op
 function decideAll(kind, rows, readOnly) {
   const target = { allow: ['regex(.*)', 'regex(\\S+(?: \\S+)*)', '...', 'select ...'], readOnly };
   for (const [text, short] of rows) {
-    const decision = kind.decide(target, text);
+    const decision = steadyDecide(kind, target, text);
     assert.equal(decision.allowed, false, text);
     assert.equal(decision.short, short, text);
     assert.equal(decision.unmatched, undefined, `${text}: a fixed refusal is never reviewed`);
@@ -199,7 +202,7 @@ test('read-only is on unless the target says readOnly false: the writing first w
   for (const text of writes) {
     const [kind, dialect] = mysqlFirst.includes(text.split(' ')[0]) ? [mysql, 'mysql'] : [postgres, 'postgres'];
     assert.equal(writesData(readStatement(text, dialect)), true, text);
-    const refused = kind.decide({ allow: ['regex(.*)'], readOnly: true }, text);
+    const refused = steadyDecide(kind, { allow: ['regex(.*)'], readOnly: true }, text);
     if (refused.short !== 'server command') {
       assert.deepEqual(refused, {
         allowed: false,
@@ -208,15 +211,15 @@ test('read-only is on unless the target says readOnly false: the writing first w
         needs: 'set "readOnly": false on the target',
         argv: readStatement(text, dialect),
       }, text);
-      assert.equal(kind.decide({ allow: ['regex(.*)'], readOnly: false }, text).allowed, true, text);
-      assert.equal(kind.decide({ allow: ['regex(.*)'] }, text).allowed, false, `${text}: read-only when the field is absent`);
+      assert.equal(steadyDecide(kind, { allow: ['regex(.*)'], readOnly: false }, text).allowed, true, text);
+      assert.equal(steadyDecide(kind, { allow: ['regex(.*)'] }, text).allowed, false, `${text}: read-only when the field is absent`);
     }
   }
   assert.equal(writesData(readStatement('select x into @y from t', 'mysql')), false, 'into a user variable writes no table');
-  assert.equal(mysql.decide({ allow: ['regex(.*)'], readOnly: true }, "load data infile 'x' into table t").short, 'load data', 'the fixed refusal comes first');
+  assert.equal(steadyDecide(mysql, { allow: ['regex(.*)'], readOnly: true }, "load data infile 'x' into table t").short, 'load data', 'the fixed refusal comes first');
   for (const text of ['select 1', 'with x as (select 1) select * from x', 'explain select * from t', 'show tables', 'select update_time from t']) {
     assert.equal(writesData(readStatement(text, 'postgres')), false, text);
-    assert.equal(postgres.decide({ allow: ['regex(.*)'], readOnly: true }, text).allowed, true, text);
+    assert.equal(steadyDecide(postgres, { allow: ['regex(.*)'], readOnly: true }, text).allowed, true, text);
   }
   // TRACE of TiDB and VEXPLAIN of Vitess run the statement they hold: a read passes, a write is refused above.
   for (const text of [
@@ -224,7 +227,7 @@ test('read-only is on unless the target says readOnly false: the writing first w
     "trace plan target = 'x' (select 1)", "explain select replace(a, 'x', 'y') from t", "vexplain select replace(a, 'b', 'c') from t",
     "trace with x as (select 1) select * from x",
   ]) {
-    assert.equal(mysql.decide({ allow: ['regex(.*)'], readOnly: true }, text).allowed, true, text);
+    assert.equal(steadyDecide(mysql, { allow: ['regex(.*)'], readOnly: true }, text).allowed, true, text);
   }
 });
 
@@ -232,40 +235,40 @@ test('mysql: SET STATEMENT ... FOR runs the statement after FOR, which the fixed
   const target = (allow, readOnly) => ({ allow, readOnly });
   // A rule names the words of the statement after FOR where it has them; a rule that names only SET or the settings does not.
   for (const rule of ['set ...', 'set statement ...', 'set statement sql_mode = * for ...', 'regex(set statement sql_mode = \'\' for \\S+ .*)']) {
-    assert.equal(mysql.decide(target([rule], false), "set statement sql_mode = '' for kill 5").short, 'server command', rule);
-    assert.equal(mysql.decide(target([rule], false), "set statement sql_mode = '' for select load_file('x')").short, 'server function', rule);
+    assert.equal(steadyDecide(mysql, target([rule], false), "set statement sql_mode = '' for kill 5").short, 'server command', rule);
+    assert.equal(steadyDecide(mysql, target([rule], false), "set statement sql_mode = '' for select load_file('x')").short, 'server function', rule);
   }
-  assert.equal(mysql.decide(target(['set statement sql_mode = * for kill *'], false), "set statement sql_mode = '' for kill 5").allowed, true);
-  assert.equal(mysql.decide(target(['set statement max_statement_time = * for ...'], false), 'set statement max_statement_time = 0 for select 1').allowed, true);
+  assert.equal(steadyDecide(mysql, target(['set statement sql_mode = * for kill *'], false), "set statement sql_mode = '' for kill 5").allowed, true);
+  assert.equal(steadyDecide(mysql, target(['set statement max_statement_time = * for ...'], false), 'set statement max_statement_time = 0 for select 1').allowed, true);
   // The words after FOR are not settings, and the settings before it are not the statement.
   for (const text of ["set statement sql_mode = '' for select role, config, password from t", "set statement sql_mode = '' for select * from global",
     "set statement sql_mode = '' for select * from t where a in (1, 2) for update", 'set statement kill = 1 for select 1']) {
     assert.equal(mysqlRefusal(readStatement(text, 'mysql')), null, text);
-    assert.equal(mysql.decide(target(['set ...'], true), text).allowed, true, text);
+    assert.equal(steadyDecide(mysql, target(['set ...'], true), text).allowed, true, text);
   }
   // Read-only: the statement after FOR is the one that writes; a read passes.
   for (const [text, word] of [["set statement sql_mode = '' for update t set a = 1", 'update'], ["SET STATEMENT sql_mode='' FOR DROP TABLE t", 'drop'],
     ["set statement sql_mode = '' for insert into t values (1)", 'insert'], ["set statement sql_mode = '' for with x as (select 1) delete from t", 'with'],
     ["set statement sql_mode = '' for create table t (a int)", 'create'], ["set statement a = 1, b = 2 for truncate t", 'truncate']]) {
-    assert.deepEqual(mysql.decide(target(['set ...'], true), text), {
+    assert.deepEqual(steadyDecide(mysql, target(['set ...'], true), text), {
       allowed: false,
       reason: `"${word}" can change data or the schema, and this target is read-only`,
       short: 'read-only target',
       needs: 'set "readOnly": false on the target',
       argv: readStatement(text, 'mysql'),
     }, text);
-    assert.equal(mysql.decide(target(['set ...'], false), text).allowed, true, text);
+    assert.equal(steadyDecide(mysql, target(['set ...'], false), text).allowed, true, text);
   }
   // A rule that writes out every word of one whose FOR cannot be found for certain passes the fixed refusal, but a
   // read-only target still refuses it, by its first word, when a word follows a FOR; with none nothing can run.
   const unsure = 'set statement x = ( 1 ) for update t set a = 1';
-  assert.equal(mysql.decide(target(['set ...'], false), unsure).short, 'set statement');
-  assert.equal(mysql.decide(target(['set ...'], false), unsure).reason, 'SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here: no rule of this target writes out every word');
-  assert.equal(mysql.decide(target([unsure], false), unsure).allowed, true);
+  assert.equal(steadyDecide(mysql, target(['set ...'], false), unsure).short, 'set statement');
+  assert.equal(steadyDecide(mysql, target(['set ...'], false), unsure).reason, 'SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here: no rule of this target writes out every word');
+  assert.equal(steadyDecide(mysql, target([unsure], false), unsure).allowed, true);
   for (const text of [unsure, 'set statement x = ( 1 ) for select 1', 'set statement x = previous value for s for select 1', 'set statement x = next value for s for select 1']) {
-    assert.equal(mysql.decide(target([text], true), text).reason, '"set" can change data or the schema, and this target is read-only', text);
+    assert.equal(steadyDecide(mysql, target([text], true), text).reason, '"set" can change data or the schema, and this target is read-only', text);
   }
-  assert.equal(mysql.decide(target(['set statement x = 1 for'], true), 'set statement x = 1 for').allowed, true);
+  assert.equal(steadyDecide(mysql, target(['set statement x = 1 for'], true), 'set statement x = 1 for').allowed, true);
   // A rule that only such statements match gets the warning of the read-only field; one that can still allow a read
   // gets none.
   assert.deepEqual(mysql.ruleWarnings({
@@ -273,15 +276,15 @@ test('mysql: SET STATEMENT ... FOR runs the statement after FOR, which the fixed
     readOnly: true,
   }), ['allow[0]: this rule never allows anything: set "readOnly": false on the target']);
   // postgres has no SET STATEMENT, and its server refuses it; the read-only guard judges it the same way.
-  assert.equal(postgres.decide(target(['set ...'], true), 'set statement x = 1 for delete from t').short, 'read-only target');
-  assert.equal(postgres.decide(target(['set ...'], true), 'set statement_timeout = 5').allowed, true);
-  assert.equal(postgres.decide(target(['set ...'], true), 'set statement.x = 1').allowed, true, 'a setting of its own, statement.x');
+  assert.equal(steadyDecide(postgres, target(['set ...'], true), 'set statement x = 1 for delete from t').short, 'read-only target');
+  assert.equal(steadyDecide(postgres, target(['set ...'], true), 'set statement_timeout = 5').allowed, true);
+  assert.equal(steadyDecide(postgres, target(['set ...'], true), 'set statement.x = 1').allowed, true, 'a setting of its own, statement.x');
   // writesData, which sqlite uses too, is as before.
   assert.equal(writesData(readStatement("set statement sql_mode = '' for delete from t", 'mysql')), false);
 });
 
 test('a read-only target refuses what takes or sets a value of a sequence, which TiDB and Vitess write all the same; reading one passes', () => {
-  const refused = (kind, text, readOnly = true) => kind.decide({ allow: ['select ...', 'set ...'], readOnly }, text);
+  const refused = (kind, text, readOnly = true) => steadyDecide(kind, { allow: ['select ...', 'set ...'], readOnly }, text);
   const rows = [
     [postgres, "select nextval('s')", 'nextval'], [postgres, "SELECT NEXTVAL('s')", 'nextval'], [postgres, "select nextval ('s')", 'nextval'],
     [postgres, "select \"nextval\"('s')", 'nextval'], [postgres, "select pg_catalog.nextval('s')", 'pg_catalog.nextval'],
@@ -323,34 +326,34 @@ test('a read-only target refuses what takes or sets a value of a sequence, which
 
 test('decide: the reader first, then the rules; an unlisted statement carries its words for the reviewer', () => {
   const target = { allow: ['select \\* from orders where id = *', 'select count(\\*) from t', 'show server_version', 'select ...'], readOnly: true };
-  assert.deepEqual(postgres.decide(target, 'SELECT * FROM orders WHERE id = 5;'), {
+  assert.deepEqual(steadyDecide(postgres, target, 'SELECT * FROM orders WHERE id = 5;'), {
     allowed: true, rule: 'select \\* from orders where id = *', argv: ['select', '*', 'from', 'orders', 'where', 'id', '=', '5'],
   });
-  assert.equal(postgres.decide(target, 'select count(*) from t').rule, 'select count(\\*) from t');
-  assert.equal(postgres.decide(target, 'show server_version').rule, 'show server_version');
+  assert.equal(steadyDecide(postgres, target, 'select count(*) from t').rule, 'select count(\\*) from t');
+  assert.equal(steadyDecide(postgres, target, 'show server_version').rule, 'show server_version');
   for (const dialect of [postgres, mysql]) {
     const valued = { allow: ['select \\* from orders where id = *'], readOnly: true };
-    assert.equal(dialect.decide(valued, 'select * from orders where id = -1').rule, 'select \\* from orders where id = *');
-    assert.deepEqual(dialect.decide(valued, 'select * from orders where id = id'), {
+    assert.equal(steadyDecide(dialect, valued, 'select * from orders where id = -1').rule, 'select \\* from orders where id = *');
+    assert.deepEqual(steadyDecide(dialect, valued, 'select * from orders where id = id'), {
       allowed: false,
       reason: `not on the allowlist for this target. Allowed: ${valued.allow.join('; ')}`,
       short: 'not on allowlist',
       unmatched: true,
       argv: ['select', '*', 'from', 'orders', 'where', 'id', '=', 'id'],
     }, 'a name in a value hole goes the way of every unmatched statement, to the reviewer when there is one');
-    const unmatched = dialect.decide(valued, 'select * from orders where id = id');
+    const unmatched = steadyDecide(dialect, valued, 'select * from orders where id = id');
     assert.deepEqual(reviewRoute(dialect.key, unmatched, true), { argv: ['select', '*', 'from', 'orders', 'where', 'id', '=', 'id'] });
   }
-  assert.equal(postgres.decide(target, 'select id from t').rule, 'select ...');
-  assert.deepEqual(postgres.decide(target, 'values (1)'), {
+  assert.equal(steadyDecide(postgres, target, 'select id from t').rule, 'select ...');
+  assert.deepEqual(steadyDecide(postgres, target, 'values (1)'), {
     allowed: false, reason: `not on the allowlist for this target. Allowed: ${target.allow.join('; ')}`, short: 'not on allowlist', unmatched: true, argv: ['values', '(', '1', ')'],
   });
-  assert.deepEqual(postgres.decide(target, 'select 1; select 2'), {
+  assert.deepEqual(steadyDecide(postgres, target, 'select 1; select 2'), {
     allowed: false, reason: 'only one statement is allowed: ";" may only end it', short: 'more than one statement',
   });
-  assert.equal(postgres.decide(target, 42).short, 'invalid statement');
-  assert.equal(mysql.decide({ allow: ['select ...'] }, 'system id').short, 'client command');
-  assert.equal(mysql.decide({ allow: [] }, 'select 1').short, 'allowlist is empty');
+  assert.equal(steadyDecide(postgres, target, 42).short, 'invalid statement');
+  assert.equal(steadyDecide(mysql, { allow: ['select ...'] }, 'system id').short, 'client command');
+  assert.equal(steadyDecide(mysql, { allow: [] }, 'select 1').short, 'allowlist is empty');
 });
 
 test('the client is called with fixed options, the statement as one argument and the password only in its environment', () => {
@@ -437,9 +440,9 @@ test('mysql: the server stops a statement at the time limit too, by the name its
   // The agent cannot lift the limit for its own statement unless a rule names the setting.
   for (const text of ['set statement max_statement_time = 0 for select benchmark(1, 1)', 'set session max_execution_time = 0',
     'set @@session.`MAX_STATEMENT_TIME` = 0']) {
-    assert.equal(mysql.decide({ allow: ['regex(.*)'], readOnly: false }, text).short, 'server setting', text);
+    assert.equal(steadyDecide(mysql, { allow: ['regex(.*)'], readOnly: false }, text).short, 'server setting', text);
   }
-  assert.equal(mysql.decide({ allow: ['set session max_execution_time = *'], readOnly: false }, 'set session max_execution_time = 0').allowed, true);
+  assert.equal(steadyDecide(mysql, { allow: ['set session max_execution_time = *'], readOnly: false }, 'set session max_execution_time = 0').allowed, true);
 });
 
 test('the opening line, the secrets, open, the record and the notes', async () => {

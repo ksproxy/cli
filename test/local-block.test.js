@@ -6,6 +6,7 @@ import localKind from '../src/kinds/local/index.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { reviewRoute } from '../src/tools.js';
 import { agentMdText } from '../src/agent-md.js';
+import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 
 let base;
@@ -40,7 +41,9 @@ const ALLOW = ['cat *', 'ls ...', 'rm *', 'git status', 'git log ...', './run.sh
 const target = (extra = {}) => ({
   kind: 'local', name: 'infra', cwd, allow: ALLOW, protected: [], ...extra,
 });
-const decide = (command, extra = {}) => localKind.decide(target(extra), command, env);
+const localDecide = (...args) => steady(() => localKind.decide(...args));
+const decideOnce = (command, extra = {}) => localKind.decide(target(extra), command, env);
+const decide = (command, extra = {}) => steady(() => decideOnce(command, extra));
 const one = (entry) => validateInventory({ local: [{ name: 'infra', cwd, allow: ['cat *'], ...entry }] }).local[0];
 const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
   assert.ok(err instanceof InventoryError, err.message);
@@ -124,7 +127,7 @@ test('the plain matcher of a block rule is matchRule on the tokens, a literal \\
 });
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
-  const slow = decide(`cat ${'a'.repeat(30)}`, { allow: ['cat *'], block: [SLOW] });
+  const slow = decideOnce(`cat ${'a'.repeat(30)}`, { allow: ['cat *'], block: [SLOW] });
   isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
   assert.equal(decide('cat a', { block: [SLOW] }).allowed, true);
   const long = `cat ${'a'.repeat(1100)}`;
@@ -148,9 +151,9 @@ test('only narrower (a): no block, a missing block and [] decide the same, and r
   ];
   for (const extra of extras) {
     for (const command of COMMANDS) {
-      const without = localKind.decide(target(extra), command, env);
-      assert.deepEqual(localKind.decide(target({ ...extra, block: [] }), command, env), without, JSON.stringify([extra, command]));
-      assert.deepEqual(localKind.decide(target({ ...extra, block: undefined }), command, env), without);
+      const without = localDecide(target(extra), command, env);
+      assert.deepEqual(localDecide(target({ ...extra, block: [] }), command, env), without, JSON.stringify([extra, command]));
+      assert.deepEqual(localDecide(target({ ...extra, block: undefined }), command, env), without);
     }
   }
 });
@@ -166,8 +169,8 @@ test('only narrower (b): with block, a command is refused with the block text, o
   for (const extra of extras) {
     for (const block of lists) {
       for (const command of COMMANDS) {
-        const without = localKind.decide(target(extra), command, env);
-        const got = localKind.decide(target({ ...extra, block }), command, env);
+        const without = localDecide(target(extra), command, env);
+        const got = localDecide(target({ ...extra, block }), command, env);
         if (got.blocked === true) {
           blockedCount += 1;
           assert.equal(got.allowed, false);
@@ -261,8 +264,8 @@ test('what the words do not hold cannot be blocked: the folder, the files and th
 });
 
 test('the folder check and a target without a usable allowlist come before the block list', () => {
-  assert.equal(localKind.decide(target({ allow: 'x', block: ['...'] }), 'cat a', env).short, 'allowlist is empty');
-  const gone = localKind.decide(target({ cwd: '/', block: ['...'] }), 'cat a', env);
+  assert.equal(localDecide(target({ allow: 'x', block: ['...'] }), 'cat a', env).short, 'allowlist is empty');
+  const gone = localDecide(target({ cwd: '/', block: ['...'] }), 'cat a', env);
   assert.equal(gone.short, 'folder not allowed');
 });
 
@@ -324,9 +327,9 @@ test('the record and forCheck carry block only when it is not empty, so the sess
   assert.deepEqual(localKind.forCheck(one({ block: ['rm ...'] }), { env, secretFiles: [] }).target.block, ['rm ...']);
   // The session record is what the proxy decides with: the same decision as the inventory target.
   const session = { ...record({ block: ['cat a'] }), protected: [] };
-  isBlocked(localKind.decide(session, 'cat a', env), blockedText(0, 'cat a'));
+  isBlocked(localDecide(session, 'cat a', env), blockedText(0, 'cat a'));
   const none = record({});
-  assert.equal(localKind.decide({ ...none, protected: [] }, 'cat a', env).allowed, true);
+  assert.equal(localDecide({ ...none, protected: [] }, 'cat a', env).allowed, true);
 });
 
 test('the first word of a block rule: * blocks one-word commands, * ... a program word without a minus, ... every command', () => {

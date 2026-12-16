@@ -7,6 +7,9 @@ import {
 } from '../src/kinds/index.js';
 import './guard.js';
 import { checkKind } from './kind-contract.js';
+import { steady } from './steady.js';
+
+const steadyDecide = (kind, ...args) => steady(() => kind.decide(...args));
 
 const OPTIONAL = [
   'wordsNotForReview', 'notForReview', 'reviewServerCheck', 'scrubDirs', 'scrubText', 'forCheck', 'checkExtra', 'secretFiles',
@@ -295,11 +298,11 @@ test('every kind takes block, refuses "any" there, and refuses a blocked call wi
     const one = (block) => validateInventory({ [kind.key]: [{ ...entry, block }] })[kind.key][0];
     assert.throws(() => one('any'), (err) => err instanceof InventoryError && /: block: must be /.test(err.message), kind.key);
     const rule = kind.key === 'mcp' ? 'delete_issue' : 'regex(.*)';
-    const decision = kind.decide(one([rule]), CALLS[kind.key], {});
+    const decision = steadyDecide(kind, one([rule]), CALLS[kind.key], {});
     assert.deepEqual(decision, {
       allowed: false, blocked: true, reason: `blocked for this target by the rule block[0]: ${rule}`, short: 'blocked',
     }, kind.key);
     // Without the list the same call is not blocked.
-    assert.equal(kind.decide(one([]), CALLS[kind.key], {}).blocked, undefined, kind.key);
+    assert.equal(steadyDecide(kind, one([]), CALLS[kind.key], {}).blocked, undefined, kind.key);
   }
 });

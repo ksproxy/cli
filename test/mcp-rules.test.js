@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { InventoryError } from '../src/checks.js';
 import {
-  MAX_ARGUMENT_BYTES, checkMcpAllow, checkPinned, decideCall, describeRule, describeRules, readCall, regexWarnings, sortedJson,
+  MAX_ARGUMENT_BYTES, checkMcpAllow, checkPinned, decideCall as decideCallOnce, describeRule, describeRules, readCall, regexWarnings, sortedJson,
 } from '../src/kinds/mcp/rules.js';
 import { pinProblem } from '../src/kinds/mcp/pin.js';
 import {
@@ -11,6 +11,9 @@ import {
 import {
   MAX_EXPORTED, SESSION_BUDGET, cleanText, exportTools, indexTools, isDuplicate, toolsFileText,
 } from '../src/kinds/mcp/export.js';
+import { steady } from './steady.js';
+
+const decideCall = (...args) => steady(() => decideCallOnce(...args));
 
 const W = 'mcp "jira"';
 const allowOf = (allow) => checkMcpAllow({ allow }, W);
