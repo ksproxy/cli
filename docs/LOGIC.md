@@ -11456,6 +11456,7 @@ The keys of each footer, `FOOTERS`, in this order:
 | Help | `esc back`, `q quit` |
 | Log, made by `logScreen` | `f refused only` or `f all lines`, `/ search`, `a all projects` or `a one project`, `space hold` or `space follow`, `esc back`, `? help`, `q quit` |
 | Log, while a search is typed | `enter search`, `esc cancel` |
+| Log, while a question stands over a typed search | `y yes`, `ctrl-c yes`, `any other key no` |
 
 The help screen shows `HELP`, the keys of every screen and then those of each screen with what they do, as `helpLines` writes them; `docs/INTERACTIVE.md` gives the same keys.
 
@@ -11565,7 +11566,7 @@ flowchart TD
 
 A section of the screen of one target is apart from the next by an empty line. A long value or rule is wrapped onto the next lines, never cut. The screen shows no connection: no warning of `ksproxy check`, as that of plain http names the host, and only the fields of `fieldsOf`.
 
-### logScreen, logRows and attempt
+### logScreen, logRows, attempt and typingFooter
 
 ```mermaid
 flowchart TD
@@ -11594,9 +11595,14 @@ flowchart TD
     S4 -->|"yes, else"| S6["No log lines yet."]
     S2 --> S7["title: log of the project, or log of all projects. Right: following or held, refused only, search and its text"]
     S2 --> S8{"a search typed?"}
-    S8 -->|"yes"| S9["the message line: a question of the main loop, so that it is seen, else search and the typed text.<br/>Keys: enter search, esc cancel"]
+    S8 -->|"yes"| S9["the message line: a question of the main loop, so that it is seen, else search and the typed text.<br/>Keys: typingFooter"]
     S8 -->|"no"| S10["the message. The keys of the log, each one naming what it turns to"]
+    F1["typingFooter of the state"] --> F2{"a message: a question over the search?"}
+    F2 -->|"no"| F3["enter search, esc cancel"]
+    F2 -->|"yes"| F4["y yes, ctrl-c yes, any other key no: the keys that answer it, while the search waits"]
 ```
+
+Only the quit question can stand over a search being typed: Ctrl-C is the only key of a search that asks a question, and while a question stands every key answers it. So the keys of `FOOTERS.asked` are those of the quit question, at which Ctrl-C is yes too. Once it is answered no, the search shows again with its keys.
 
 An `OPENING` line on the Log screen is the line of `ksproxy log` without its text, which says where the target leads (its host, address, folder, file or program, and its tunnel). So the screen shows no connection, and a search does not find one. The log file and `ksproxy log` keep the whole line.
 
