@@ -104,6 +104,7 @@ ksproxy (`@ksproxy/cli`, Node.js 24 or later, MIT) lets AI agents run allowliste
 - **Opus only for two things:** every review, and the pieces that a plan names under "Models", each with its reason. Start a subagent on Opus for them. When you want Opus for another piece, say the reason in one line.
 - Never Fable. Say in your report which model did what.
 - This session plans, gives out the pieces and checks the results. The pieces are done by subagents, at the same time where they touch no common file.
+- **Nested cloud sessions** (the owner, 2026-12-16: "you must run all the jobs in nested cloud sessions with right model in parallel if possible"): each item runs in a nested cloud session of its own, on Sonnet, on its own branch, at the same time as the others where they do not depend on each other. Name the model in every call that starts a session or a subagent. The main session plans, gives out the items, passes the owner's answers on and reports to him; the item sessions report to it.
 
 **Working with the owner**
 
