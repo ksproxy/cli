@@ -75,7 +75,8 @@ export async function interactive(env, host = {}) {
   // What runs aside now, for a Ctrl-C: { interrupt } of a start before it is ready, doctor or a reconnect.
   let current = null;
   // The question on the message line: what yes does, whether a Ctrl-C counts as yes, and shown, the number of the first
-  // draw that shows it (null until then). A key answers it only once the terminal shows that draw.
+  // draw that shows it at the size of the window now (null until then). A key answers it only once the terminal shows
+  // that draw.
   let pending = null;
   // s reads the session of its project afresh: the keys that come meanwhile are dropped, as those after a key that
   // steps aside are.
@@ -151,7 +152,7 @@ export async function interactive(env, host = {}) {
   }
 
   // The screen of the state now, drawn at most once a turn of the event loop however often the data changed.
-  // A question is shown by the first draw of a size that shows the message line.
+  // A question is shown by the first draw of a size that shows the message line, after the last new size.
   const render = () => {
     drawSoon = false;
     if (closed) return;
@@ -361,8 +362,11 @@ export async function interactive(env, host = {}) {
     screen.open({
       onKey,
       onSignal,
+      // A new size: a question counts as not shown until a draw at this size shows it, as the window may hide it now, or
+      // be too small for it.
       onResize: (size) => {
         state = putData(state, { size });
+        if (pending !== null) pending.shown = null;
         changed();
       },
       onEnd: (reason) => (SCREEN_ENDS.has(reason) ? finish(reason) : fail(reason)),

@@ -159,7 +159,7 @@ The state of a target is read from `session.json` and from the lines `target_dow
 
 Each action exists as a command or as Ctrl-C today. A question shows on the line above the keys, on the full screen, and is answered with one key: `y` or `Y` is yes, any other key is no. Ctrl-C is yes only at the question of the quit.
 
-A key counts as an answer only once the question shows. A key that you typed before, together with the key that asked or just after it, is dropped. While the window is too small, the question does not show, so every key is dropped until you make the window larger.
+A key counts as an answer only once the question shows. A key that you typed before, together with the key that asked or just after it, is dropped. When the window changes size, the question has to show again at the new size before a key answers it. While the window is too small, the question does not show, so every key is dropped until you make the window larger and the question shows again.
 
 | Key | Action | Question |
 | --- | --- | --- |

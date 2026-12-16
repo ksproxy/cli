@@ -806,3 +806,59 @@ test('a key typed before its question is painted does not answer it: r, and the 
   assert.equal(await finished(t), 0);
   back(t);
 });
+
+// Keys typed, read whole, and the render they asked for done, at the next turn of the event loop.
+async function typedAll(t, keys) {
+  type(t, keys);
+  await waitFor(() => t.input.readableLength === 0, 10000, `the read of ${JSON.stringify(keys)}`);
+  await new Promise((resolve) => { setImmediate(resolve); });
+}
+
+test('a question counts as shown only at the size of the window: a window made too small hides it until it is painted again', LIMIT, async () => {
+  const world = await shopWorld();
+  const clock = stillClock();
+  const t = openScreen(world.env, { host: { clock } });
+  await startShop(t);
+  const question = 'Stop shop? y/n';
+  const tooSmall = 'The window is too small.';
+  // The question shows, then the window is made too small: no key answers it, also one read before the new size is
+  // drawn, until the window is large again and the question is painted again.
+  type(t, 'x');
+  await showing(t, question);
+  t.grid.resize(50, 20);
+  await typedAll(t, 'y');
+  await showing(t, tooSmall);
+  await typedAll(t, 'y');
+  t.grid.resize(100, 20);
+  await showing(t, question);
+  type(t, 'n');
+  await gone(t, question);
+  assert.match(rowOf(t, 'shop'), /running here/);
+  // The window is made too small before the question is painted: the too-small screen is painted, and then the window
+  // is large again, but the question is not painted yet. No key answers it meanwhile.
+  clock.hold();
+  await typedAll(t, 'x');
+  assert.equal(clock.pending, 1, 'the draw of the question waits');
+  t.grid.resize(50, 20);
+  await new Promise((resolve) => { setImmediate(resolve); });
+  clock.pump();
+  await showing(t, tooSmall);
+  await typedAll(t, 'y');
+  clock.hold();
+  t.grid.resize(100, 20);
+  // The draw of the new size, which waits.
+  await new Promise((resolve) => { setImmediate(resolve); });
+  await typedAll(t, 'y');
+  assert.ok(!shown(t).includes(question), shown(t));
+  clock.pump();
+  await showing(t, question);
+  type(t, 'n');
+  await gone(t, question);
+  assert.equal(t.grid.alternate, true);
+  assert.match(rowOf(t, 'shop'), /running here/);
+  type(t, 'q');
+  await showing(t, 'This stops shop. Quit? y/n');
+  type(t, 'y');
+  assert.equal(await finished(t), 0);
+  back(t);
+});
