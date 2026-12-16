@@ -2,7 +2,8 @@
 
 This page lists tools and databases that ksproxy can serve with the kinds it has, and the kind to use for each. Each line is a tool that was tried on a real server.
 
-- **Tried** means a real server, with ksproxy 0.15.0.
+- **Tried** means a real server, in one of two ways: the trial with ksproxy 0.15.0, or the end-to-end tests (`scripts/e2e.sh`), which run real servers in containers before each release.
+- **Only in the end-to-end tests:** Redis 7 (`redis:7-alpine`), Elasticsearch 8.19 (`elasticsearch:8.19.25`), RabbitMQ 3.10 (`rabbitmq:3.10.5-management`) and SQLite 3 (the `sqlite3` program of the test image). The other rows were tried in the 0.15.0 trial, and PostgreSQL 17, MariaDB 11.4 and MongoDB 7 are in the end-to-end tests too.
 - The fields of each kind are on its page in [kinds](kinds/).
 
 ## The table
