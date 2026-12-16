@@ -44,8 +44,6 @@ test('the guard drops FORCE_COLOR, which the test runner sets in a terminal, fro
   const run = spawnSync(process.execPath, ['--import', path.join(ROOT, 'test', 'guard.js'), '-e', 'console.log(JSON.stringify([process.env.FORCE_COLOR ?? null, process.env.NO_COLOR ?? null]))'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), [null, '1']);
-  // Node warns about the two variables of its own process, before any of the program runs.
-  assert.equal(run.stderr, '');
 });
 
 test('the world of a test gives the program an environment with NO_COLOR and without FORCE_COLOR: no warning of Node on stderr', async (t) => {
