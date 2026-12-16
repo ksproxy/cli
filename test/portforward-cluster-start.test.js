@@ -6,6 +6,7 @@ import path from 'node:path';
 import { main } from '../src/cli.js';
 import { reconnectCommand } from '../src/reconnect-cli.js';
 import { callTool } from '../src/tools.js';
+import { pidGone } from '../src/session.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith, waitFor,
@@ -143,6 +144,19 @@ test('the proxy of the forwards goes: the target is down; a reconnect of the clu
     assert.equal(await stopWith(run), 0);
   }
   assert.deepEqual(leftovers(w), []);
+});
+
+test('Ctrl-C while the proxy of the forwards starts: the stop ends that start at once, and the proxy is gone', { timeout: 60000 }, async () => {
+  const w = await world();
+  // The proxy of the forwards would listen after a minute; the start gives it 10 s, which the stop must not wait for.
+  w.env.KSPROXY_FAKE_KUBECTL_SLOW = '60000';
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  await waitFor(() => fs.existsSync(path.join(w.socketDir, 'fwd-k8s-dev.pid')), 20000, 'the start of the proxy of the forwards');
+  const pid = forwardPid(w);
+  const stoppedAt = Date.now();
+  await stopWith(run);
+  assert.ok(Date.now() - stoppedAt < 9000, 'the stop did not wait for the start limit of the proxy');
+  assert.equal(pidGone(pid, process.kill), true);
 });
 
 test('ksproxy doctor of a target through a cluster opens only the proxy of the forwards, and passes', async () => {

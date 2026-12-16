@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   ensureDir, kubectlBin, socketDir as socketDirOf, socketPath, writeFileAtomic,
 } from '../../paths.js';
@@ -19,6 +20,8 @@ const KILL_MS = 1000;
 // The limit of the start: the socket file, then the first answer of the API.
 const START_MS = 10000;
 const PROBE_MS = 4000;
+// The signal of a start that nothing stops.
+const NEVER = new AbortController().signal;
 export const FORWARD_REJECT_METHODS = '^(POST|PUT|PATCH|DELETE)$';
 // A pod name, as a service may pick any pod of its namespace.
 const POD_NAME = '[a-z0-9]([-a-z0-9.]*[a-z0-9])?';
@@ -128,8 +131,12 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
 // or the fixed reason of the first answer (the login failed, the role is short), or { ok: false, error }: then nothing
 // is left running, also when a step throws (a socket path too long, a session folder that is gone). With ownTunnel
 // (ksproxy doctor, which does not keep the cluster open), the ssh tunnel of a cluster that has one is opened first, as
-// openCluster opens it, and closed with the proxy; the proxy of the agent is not started.
-export async function openForwardProxy(cluster, places, { sessionDir, startMs = START_MS, ownTunnel = false }, env = process.env) {
+// openCluster opens it, and closed with the proxy; the proxy of the agent is not started. Once signal is aborted (the
+// stop of start), the start ends at once, with { ok: false, error } and nothing left running. The pid file is written
+// at once after the spawn, with the time of the spawn, and then with the start time that ps gives, if it gives one.
+export async function openForwardProxy(cluster, places, {
+  sessionDir, startMs = START_MS, ownTunnel = false, signal = NEVER,
+}, env = process.env) {
   const logName = `fwd-${cluster.name}.log`;
   const handle = {
     child: null, socket: null, pidFile: null, tunnel: null,
@@ -150,9 +157,11 @@ export async function openForwardProxy(cluster, places, { sessionDir, startMs = 
       if (!opened.ok) throw new Error(`ssh tunnel: ${opened.error}`);
       handle.tunnel = { host: cluster.tunnel.host, socket: tunnelSocket, pid: opened.pid };
     }
+    signal.throwIfAborted();
     fs.rmSync(socket, { force: true });
     handle.socket = socket;
     const logFd = fs.openSync(path.join(sessionDir, logName), 'a', 0o600);
+    const spawnedAt = Date.now();
     try {
       handle.child = spawn(kubectlBin(env), forwardProxyArgs(cluster.kubeconfig, socket, places), {
         stdio: ['ignore', logFd, logFd],
@@ -167,16 +176,19 @@ export async function openForwardProxy(cluster, places, { sessionDir, startMs = 
     if (Number.isInteger(child.pid)) {
       const pidFile = path.join(dir, `fwd-${cluster.name}.pid`);
       handle.pidFile = pidFile;
-      const record = { pid: child.pid, startedAt: processStartTime(child.pid), program: path.basename(kubectlBin(env)) };
+      const record = { pid: child.pid, startedAt: spawnedAt, program: path.basename(kubectlBin(env)) };
+      writeFileAtomic(pidFile, `${JSON.stringify(record)}\n`);
+      record.startedAt = processStartTime(child.pid) ?? spawnedAt;
       writeFileAtomic(pidFile, `${JSON.stringify(record)}\n`);
     }
     const deadline = Date.now() + startMs;
     let up = false;
     while (!up && Number.isInteger(child.pid) && alive(child) && Date.now() < deadline) {
       up = await socketAnswers(socket);
-      if (!up) await new Promise((r) => setTimeout(r, 100));
+      if (!up) await sleep(100, null, { signal });
     }
-    const problem = up ? await placeProblem(socket, places[0], PROBE_MS) : REASONS.proxyGone;
+    const problem = up ? await placeProblem(socket, places[0], PROBE_MS, signal) : REASONS.proxyGone;
+    signal.throwIfAborted();
     if (problem === REASONS.proxyGone) throw new Error(`the kubectl proxy of the forwards did not start; see ${logName}`);
     return { ok: true, handle, problem };
   } catch (err) {

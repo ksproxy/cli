@@ -99,7 +99,10 @@ test('open: a cluster that is not picked or not open is said each time; then one
   const [a, b] = await Promise.all([w.clusters.open('k8s-dev'), w.clusters.open('k8s-dev')]);
   assert.deepEqual(a, { ok: true });
   assert.equal(a, b);
-  assert.deepEqual(w.log, [['open', 'k8s-dev', 1, { sessionDir: '/st/session', ownTunnel: false }]]);
+  assert.equal(w.log.length, 1);
+  const [what, name, count, { signal, ...options }] = w.log[0];
+  assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, { sessionDir: '/st/session', ownTunnel: false }]);
+  assert.equal(signal.aborted, false);
   assert.equal(w.clusters.socketFor('k8s-dev'), path.join('/st', 's', 'kfw-k8s-dev'));
 });
 
@@ -231,6 +234,43 @@ test('openAgain: a proxy that answers is kept; one that does not is closed and o
   assert.equal(a, b);
   assert.deepEqual(await a, { ok: true });
   assert.equal(w.clusters.connector(ROUTE, ROUTE.expect)().socket, '/s/kfw-2');
+});
+
+test('the stop reaches the start of a proxy: closeAll, or the signal of openAgain, aborts the signal of its open', async () => {
+  const w = world();
+  let go;
+  w.state.wait = new Promise((resolve) => {
+    go = resolve;
+  });
+  const opening = w.clusters.open('k8s-dev');
+  await until(() => w.log.length === 1);
+  const { signal } = w.log[0][3];
+  const closing = w.clusters.closeAll();
+  assert.equal(signal.aborted, true);
+  w.state.next = { ok: false, error: 'stopped' };
+  go();
+  assert.deepEqual(await opening, { ok: false, error: 'the forwards are closed' });
+  await closing;
+  assert.deepEqual(w.log.filter(([what]) => what === 'close'), []);
+
+  // A reconnect that is stopped while its new proxy starts: that start is aborted, and the new proxy is not kept.
+  const again = world();
+  await again.clusters.open('k8s-dev');
+  again.state.healthy = 'gone';
+  let next;
+  again.state.wait = new Promise((resolve) => {
+    next = resolve;
+  });
+  const stop = new AbortController();
+  const reopening = again.clusters.openAgain('k8s-dev', stop.signal);
+  await until(() => again.log.filter(([what]) => what === 'open').length === 2);
+  const second = again.log.filter(([what]) => what === 'open')[1][3].signal;
+  assert.equal(second.aborted, false);
+  stop.abort();
+  assert.equal(second.aborted, true);
+  next();
+  assert.deepEqual(await reopening, { ok: false, error: 'the forwards are closed' });
+  assert.deepEqual(again.log.filter(([what]) => what === 'close'), [['close', '/s/kfw-1'], ['close', '/s/kfw-2']]);
 });
 
 test('closeCluster: ends the proxy and says the cluster is down until openAgain; false for a cluster with none', async () => {
