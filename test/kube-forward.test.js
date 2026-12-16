@@ -176,6 +176,36 @@ test('openForwardProxy writes the pid file of the proxy before it asks ps for it
   }
 });
 
+test('with ownTunnel (doctor, whose folder goes) a proxy that did not start is told by the last lines of its log, with nothing to hide', async () => {
+  const said = [
+    'I1216 starting',
+    'E1216 proxy.go:42] error: Get "https://api.k8s.example.com:6443/api?timeout=32s": dial tcp 192.0.2.10:6443: connect: refused',
+    'E1216 dial tcp [2001:db8::10]:6443 and k8s-api.internal.example.com: no route',
+    '\u001b[31mtoken=s3cr3t-value Authorization: Bearer abc.def\u202e\u0085 eyJhbGciOiJSUzI1NiIsImtpZCI6IkFCQyJ9 end\u0007',
+    '',
+  ].join('\n');
+  const w = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1', KSPROXY_FAKE_KUBECTL_SAY: said });
+  const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir, ownTunnel: true }, w.env);
+  assert.deepEqual(opened, {
+    ok: false,
+    error: 'the kubectl proxy of the forwards did not start: '
+      + 'E1216 <hidden>:42] error: Get "<hidden>": dial tcp <hidden>:6443: connect: refused'
+      + ' | E1216 dial tcp <hidden>:6443 and <hidden>: no route'
+      + ' | ?[31mtoken=<hidden> Authorization: Bearer <hidden> <hidden> end?',
+  });
+  for (const part of ['example.com', '192.0.2', '2001:db8', 's3cr3t', 'abc.def', 'eyJ', '\u001b', '\u202e']) {
+    assert.equal(opened.error.includes(part), false, part);
+  }
+  // A long line is cut, and only the last lines are said.
+  const long = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1', KSPROXY_FAKE_KUBECTL_SAY: `${'x '.repeat(3000)}\na\nb\nc\n${'y '.repeat(150)}\n` });
+  const cut = await openForwardProxy(long.cluster, [svc], { sessionDir: long.sessionDir, ownTunnel: true }, long.env);
+  assert.equal(cut.error, `the kubectl proxy of the forwards did not start: b | c | ${'y '.repeat(100).trim()}`);
+  const quiet = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1' });
+  assert.deepEqual(await openForwardProxy(quiet.cluster, [svc], { sessionDir: quiet.sessionDir, ownTunnel: true }, quiet.env), {
+    ok: false, error: 'the kubectl proxy of the forwards did not start, and said nothing',
+  });
+});
+
 test('closeForwardProxy kills a proxy that ignores SIGTERM within its limit', async () => {
   const w = world({}, { KSPROXY_FAKE_KUBECTL_IGNORE_TERM: '1' });
   const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir }, w.env);

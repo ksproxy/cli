@@ -101,6 +101,43 @@ async function placeProblem(socket, place, timeoutMs, signal) {
   }
 }
 
+// What a proxy that did not start said, for ksproxy doctor, whose folder and the log in it go when it ends: the last
+// TAIL_LINES lines of the log that are not empty, each cut at TAIL_WIDTH, joined by " | ", from its last TAIL_BYTES.
+// Every character that is not printable ASCII is "?", and what may be a link, an address, a host name or a credential
+// is HIDDEN, as no other text of doctor shows the host of a cluster.
+const TAIL_BYTES = 4096;
+const TAIL_LINES = 3;
+const TAIL_WIDTH = 200;
+const HIDDEN = '<hidden>';
+const HEX = '[0-9a-f]{1,4}';
+const MASKS = [
+  [/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, HIDDEN],
+  [/(token|password|passwd|pwd|secret|key)(\s*[=:]\s*)\S+/gi, `$1$2${HIDDEN}`],
+  [/\b(bearer|basic)(\s+)\S+/gi, `$1$2${HIDDEN}`],
+  [/\[[0-9a-f:.%]*:[0-9a-f:.%]*\]/gi, HIDDEN],
+  [/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, HIDDEN],
+  [new RegExp(`(?:${HEX}:){1,7}:(?:${HEX}(?::${HEX})*)?|::(?:${HEX}(?::${HEX})*)?|\\b(?:${HEX}:){2,7}${HEX}\\b`, 'gi'), HIDDEN],
+  [/\b(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*\b/gi, HIDDEN],
+  [/[A-Za-z0-9+/_=-]{24,}/g, HIDDEN],
+];
+function logTail(file) {
+  const fd = fs.openSync(file, 'r');
+  let text;
+  try {
+    const { size } = fs.fstatSync(fd);
+    const length = Math.min(size, TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    fs.readSync(fd, buffer, 0, length, size - length);
+    text = buffer.toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+  const lines = text.split(/[\r\n]+/)
+    .map((line) => MASKS.reduce((done, [mask, put]) => done.replace(mask, put), line.replace(/[^\x20-\x7e]/g, '?')).trim())
+    .filter((line) => line !== '').slice(-TAIL_LINES).map((line) => line.slice(0, TAIL_WIDTH).trim());
+  return lines.length === 0 ? ', and said nothing' : `: ${lines.join(' | ')}`;
+}
+
 // Stops the proxy of the forwards: SIGTERM to its process group, SIGKILL after closeMs less KILL_MS, then removes its
 // socket file, which kubectl leaves, and its pid file. A group whose proxy is gone already is not signalled: its pid
 // may belong to another process by then. Never throws.
@@ -131,7 +168,8 @@ export async function closeForwardProxy(handle, { closeMs = FORWARD_CLOSE_MS } =
 // or the fixed reason of the first answer (the login failed, the role is short), or { ok: false, error }: then nothing
 // is left running, also when a step throws (a socket path too long, a session folder that is gone). With ownTunnel
 // (ksproxy doctor, which does not keep the cluster open), the ssh tunnel of a cluster that has one is opened first, as
-// openCluster opens it, and closed with the proxy; the proxy of the agent is not started. Once signal is aborted (the
+// openCluster opens it, and closed with the proxy; the proxy of the agent is not started, and a proxy that does not
+// start is told by the last lines of its log (logTail), not by its name. Once signal is aborted (the
 // stop of start), the start ends at once, with { ok: false, error } and nothing left running. The pid file is written
 // at once after the spawn, with the time of the spawn, and then with the start time that ps gives, if it gives one.
 export async function openForwardProxy(cluster, places, {
@@ -189,7 +227,10 @@ export async function openForwardProxy(cluster, places, {
     }
     const problem = up ? await placeProblem(socket, places[0], PROBE_MS, signal) : REASONS.proxyGone;
     signal.throwIfAborted();
-    if (problem === REASONS.proxyGone) throw new Error(`the kubectl proxy of the forwards did not start; see ${logName}`);
+    if (problem === REASONS.proxyGone) {
+      const told = ownTunnel ? logTail(path.join(sessionDir, logName)) : `; see ${logName}`;
+      throw new Error(`the kubectl proxy of the forwards did not start${told}`);
+    }
     return { ok: true, handle, problem };
   } catch (err) {
     await closeForwardProxy(handle, {}, env);

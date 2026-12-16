@@ -14,8 +14,11 @@ if (argv.includes('proxy') && unixArg !== undefined) {
   // The proxy of the port forwards: the fake API server of fake-kube-api.js on the socket file, with the paths of
   // --accept-paths and the methods of --reject-methods as kubectl proxy keeps them. KSPROXY_FAKE_KUBECTL_API is the
   // JSON of its objects, ports and mode; KSPROXY_FAKE_KUBECTL_SLOW waits that many ms before it listens, and
-  // KSPROXY_FAKE_KUBECTL_EXIT makes it exit at once with that code.
-  if (process.env.KSPROXY_FAKE_KUBECTL_EXIT) process.exit(Number(process.env.KSPROXY_FAKE_KUBECTL_EXIT));
+  // KSPROXY_FAKE_KUBECTL_EXIT makes it exit at once with that code, after it wrote KSPROXY_FAKE_KUBECTL_SAY to stderr.
+  if (process.env.KSPROXY_FAKE_KUBECTL_EXIT) {
+    process.stderr.write(process.env.KSPROXY_FAKE_KUBECTL_SAY ?? '');
+    process.exit(Number(process.env.KSPROXY_FAKE_KUBECTL_EXIT));
+  }
   const { serveFakeApi } = await import('./fake-kube-api.js');
   const value = (name) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   // KSPROXY_FAKE_KUBECTL_API_FILE, when set, names a file of that JSON, read when the proxy starts, so that a test can
