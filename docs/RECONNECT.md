@@ -35,7 +35,7 @@ A target whose server was down needs only `ksproxy reconnect`, once the server i
 
 The screen of `ksproxy --interactive` has the same action: `r` on a target asks, then connects it again, also for a project of another terminal. See [INTERACTIVE.md](INTERACTIVE.md).
 
-The command works for a port for yourself too (a port forward with a `localPort`): `ksproxy reconnect web1-ui` closes the port, opens its route again and then the port.
+The command works for a port for yourself too (a port forward with a `localPort`): `ksproxy reconnect web1-ui` closes the port, opens its route again and then the port. This is for a port that a running `ksproxy start` holds. The ports of `ksproxy portforward` (without a start) have no reconnect: end it with Ctrl-C and run it again (see [TUNNELS.md](TUNNELS.md#ksproxy-portforward-your-ports-without-a-start)).
 
 The command takes one target name, of any kind, and `--project NAME` as the other commands do (`default` is the default inventory). The name is a target name as the inventory rule allows it: lower case letters, digits and `-`, 1 to 31 characters, the first one a letter or a digit. Any other line of arguments (no name, two names, a word that starts with `-`) is a usage error: the text `usage: ksproxy reconnect [--project NAME] TARGET`, then the usage of ksproxy, and exit code 2. A list of projects such as `--project a,b` is refused, as for every command but `start` and `doctor`.
 

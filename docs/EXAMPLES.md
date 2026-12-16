@@ -1,6 +1,6 @@
 # Examples: a read-only and a read-and-write target for each kind
 
-The page of each kind gives two inventory entries for it, under "Examples". The first lets the agent look but change nothing. The second also allows a few chosen changes, and nothing more. Copy the one you need and change the names.
+The page of each kind gives two inventory entries for it, under "Examples". The first lets the agent look but change nothing. The second also allows a few chosen changes, and nothing more. Some pages add one more, such as a target behind a server. Copy the one you need and change the names.
 
 How to read the examples:
 
@@ -35,14 +35,38 @@ The `portforwards` section of an inventory names a way to a service once. A targ
 
 ```json
 {
-  "kubernetes": [
-    {
-      "name": "k8s-dev",
-      "kubeconfig": "~/.kube/dev-viewer.yaml",
-      "proxyPort": 8001,
-      "allow": ["get ...", "logs ..."]
-    }
-  ],
+  "targets": {
+    "kubernetes": [
+      {
+        "name": "k8s-dev",
+        "kubeconfig": "~/.kube/dev-viewer.yaml",
+        "proxyPort": 8001,
+        "allow": ["get ...", "logs ..."]
+      }
+    ],
+    "postgres": [
+      {
+        "name": "orders-db",
+        "portforward": "orders-route",
+        "database": "orders",
+        "user": "agent_ro",
+        "passwordEnv": "ORDERS_DB_PASSWORD",
+        "tls": "verify",
+        "caFile": "~/certs/orders-ca.pem",
+        "allow": ["select count(\\*) from orders"]
+      },
+      {
+        "name": "billing-db",
+        "portforward": "billing-route",
+        "database": "billing",
+        "user": "agent_ro",
+        "passwordEnv": "BILLING_DB_PASSWORD",
+        "tls": "verify",
+        "caFile": "~/certs/billing-ca.pem",
+        "allow": ["select count(\\*) from invoices"]
+      }
+    ]
+  },
   "portforwards": {
     "ssh": [
       {
@@ -67,29 +91,7 @@ The `portforwards` section of an inventory names a way to a service once. A targ
         "description": "the reports page"
       }
     ]
-  },
-  "postgres": [
-    {
-      "name": "orders-db",
-      "portforward": "orders-route",
-      "database": "orders",
-      "user": "agent_ro",
-      "passwordEnv": "ORDERS_DB_PASSWORD",
-      "tls": "verify",
-      "caFile": "~/certs/orders-ca.pem",
-      "allow": ["select count(\\*) from orders"]
-    },
-    {
-      "name": "billing-db",
-      "portforward": "billing-route",
-      "database": "billing",
-      "user": "agent_ro",
-      "passwordEnv": "BILLING_DB_PASSWORD",
-      "tls": "verify",
-      "caFile": "~/certs/billing-ca.pem",
-      "allow": ["select count(\\*) from invoices"]
-    }
-  ]
+  }
 }
 ```
 

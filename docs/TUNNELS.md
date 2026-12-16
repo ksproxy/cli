@@ -257,12 +257,24 @@ A `tunnel` is written on each target. A port forward is written once, in the sec
 
 ```json
 {
-  "ssh": [
-    { "name": "web1", "host": "deploy@192.0.2.40", "allow": ["uptime"] }
-  ],
-  "kubernetes": [
-    { "name": "k8s-dev", "kubeconfig": "~/.kube/dev.yaml", "proxyPort": 8001, "allow": ["get ..."] }
-  ],
+  "targets": {
+    "ssh": [
+      { "name": "web1", "host": "deploy@192.0.2.40", "allow": ["uptime"] }
+    ],
+    "kubernetes": [
+      { "name": "k8s-dev", "kubeconfig": "~/.kube/dev.yaml", "proxyPort": 8001, "allow": ["get ..."] }
+    ],
+    "postgres": [
+      {
+        "name": "billing-db",
+        "portforward": "billing",
+        "database": "billing",
+        "user": "agent_ro",
+        "passwordEnv": "BILLING_DB_PASSWORD",
+        "allow": ["select ..."]
+      }
+    ]
+  },
   "portforwards": {
     "kubernetes": [
       { "name": "billing", "target": "k8s-dev", "to": "billing-db.billing.svc:5432", "localPort": 15432 },
@@ -273,17 +285,7 @@ A `tunnel` is written on each target. A port forward is written once, in the sec
       { "name": "cache-route", "target": "web1", "to": "192.0.2.30:6379" },
       { "name": "orders", "host": "bastion1.example.com", "identityFile": "~/.ssh/bastion1", "to": "192.0.2.20:5432", "localPort": 15433 }
     ]
-  },
-  "postgres": [
-    {
-      "name": "billing-db",
-      "portforward": "billing",
-      "database": "billing",
-      "user": "agent_ro",
-      "passwordEnv": "BILLING_DB_PASSWORD",
-      "allow": ["select ..."]
-    }
-  ]
+  }
 }
 ```
 
@@ -326,7 +328,7 @@ More rules:
 - Several targets may use one port forward.
 - `ksproxy check` warns `portforwards.ssh "NAME": no target uses it and it has no localPort, so it does nothing`.
 
-**What is shown.** The screens of `start` and of the interactive screen, the log, `session.json`, `ksproxy doctor`, `ksproxy check` and `ksproxy list` show the name and the description of a port forward. They never show its `host`, its kubeconfig or its route. Its `to` shows only where a target that uses the port forward names the same address itself: the `OPENING` entry of that target in the log starts with the target's own address, as for any target, and ends with `, through portforward NAME`. A text that its route gives, such as what ssh said when a connection failed, is shown with each host, address and path hidden as `<hidden>`. The interactive screen does not show a port forward as a target.
+**What is shown.** The screens of `start` and of the interactive screen, the log, `session.json`, `ksproxy doctor`, `ksproxy check` and `ksproxy list` show the name and the description of a port forward. In their own rows and log entries they never show its `host`, its kubeconfig or its route. Its `to` shows only with a target that uses it: in the `OPENING` entry of that target in the log, which starts with the target's address, as for any target, and ends with `, through portforward NAME` (for postgres, mysql and redis the `to` is the target's address), and in `session.json`. A text that its route gives, such as what ssh said when a connection failed, is hidden where ksproxy writes it (its rows and its log entries): a word that is not a plain word, such as a host with a dot, an address or a path, becomes `<hidden>`, and so does the word after `to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from` and a few more. What ssh itself writes to the terminal of `start`, `doctor` or `portforward`, such as `ssh: Could not resolve hostname web9: ...`, is shown as ssh wrote it and can name the host. The interactive screen does not show a port forward as a target.
 
 ### A port for yourself: localPort
 
@@ -373,10 +375,10 @@ ksproxy portforward --all-projects --all    every port of every project
 ```
 
 - **Which ports.** Names open those port forwards. `--all` opens every one with a `localPort`. With neither, the picker asks `Which ports for yourself?`, as `start` does. A name that is not in the section, or one without `localPort`, stops the command before anything opens, with the texts of `start --portforward`.
-- **Projects.** It takes `--project NAME`, a list such as `--project shop,ops`, and `--all-projects`. Names belong to one project: with several projects, give `--all`, or pick in the picker of each project. With `--all-projects`, a project without a port for yourself is left out: `[ops] nothing to open: left out`.
+- **Projects.** It takes `--project NAME`, a list such as `--project shop,ops`, and `--all-projects`. Names belong to one project: with several projects they are refused (`the names of port forwards belong to one project; use them with a single --project`), so give `--all` or pick in the picker of each project. `--all` and names together are refused: `give --all or the names of port forwards, not both`. With `--all-projects`, a project without a port for yourself is left out: `[ops] nothing to open: left out`. With one project or a list, a project without one ends the command: `nothing to open: no port forward has a localPort`.
 - **No other option.** The kind flags and the other options of `start` are refused, never ignored: `--kube is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`.
 - **A terminal.** Its input must be a terminal, also with names or `--all`: `ksproxy portforward needs a terminal: run it in one`. This only keeps a program from running it by mistake. It is no protection: a program can make a terminal.
-- **What it shows.** The rows of the ports in `start`: the kind `fwd`, the state, the name, the description and the address you connect to. Never `to`, the host or the route. Then `Leave this running. Ctrl-C closes every port.`
+- **What it shows.** The rows of the ports in `start`: the kind `fwd`, the state, the name, the description and the address you connect to. Its rows never show `to`, the host or the route; what ssh itself writes can name the host (see [What is shown](#the-portforwards-section)). Then `Leave this running. Ctrl-C closes every port.`
 - **The end.** Ctrl-C, `SIGTERM` and `SIGHUP` close every port, and it ends with exit code 0. When no port could open, it says `nothing could be opened` and ends with 1. An error that nothing caught closes every port too, and ends with 1.
 - **Nothing for an agent.** It writes no `session.json` and no AGENT.md, and opens no socket of `start`. No tool and no `list_targets` names its ports. A running `start` does not change: the check of a port that it holds makes no connection to it.
 - **Beside a start.** It runs beside a `start` of the same project, and two of it can run at once. Each has its own temporary state folder. A port that is open already, for example in the running `start`, is `SKIPPED port PORT could not be opened: EADDRINUSE`. A port of another project is `SKIPPED port PORT is also used by project NAME; give each project its own port`. A cluster whose `tunnel.localPort` is in use already is `SKIPPED the forwards of NAME: port PORT of its tunnel is already in use`, so its ports do not open in a second run at the same time. It is the same the other way round: while `ksproxy portforward` holds the tunnel of a cluster, a `start` that picks that cluster as a kubernetes target cannot open its tunnel, and that target is `SKIPPED`. End `ksproxy portforward` before such a `start`. What a killed run left is cleaned up by the next `ksproxy portforward`, `start` or `doctor`.
@@ -389,6 +391,8 @@ What is said above about a port for yourself holds here too: it is open to every
 ### Through ssh
 
 A target that uses a port forward of the list `ssh` opens exactly as a target with a `tunnel` to the same server does. It has the same shared connection for each first server, the same trial, the same limits and, when it does not check the certificate of the service, the same `NO_CERTIFICATE` warning: `the servers on the route can read and change the traffic: this target does not check the certificate of the service`. Everything above on this page holds.
+
+When its shared connection stops answering, such a target is `DOWN` with `the route of portforward NAME does not answer: if it stays down, run ksproxy reconnect TARGET or ksproxy start again`, where `TARGET` is the target of the line.
 
 - **Through an ssh target** (`"target": "web1"`), the route is the connection of that target: its `host`, `identityFile`, `options` and `jumps`. It goes over the shared connection to that `host`, the one that every tunnel to it uses, with those settings. The ssh target need not be picked, its rules do not matter, and nothing the agent may do changes.
 - **Through a new server** (`"host"`), the route is that server, with the fields given.
@@ -450,4 +454,4 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 
 **In doctor.** `ksproxy doctor` of such a target opens only the ssh tunnel of the cluster, when it has one, and the second proxy. It does not open the proxy of the agent. Without a kind flag or a name, doctor also tests each new server and each new cluster of the port forwards: `fwd orders OK connected`, `fwd reports OK server v1.31.2`, or `FAIL` and the reason without a host or a path. The last line counts them apart: `2 of 2 targets OK; 2 of 2 port forwards OK`. A port forward through a target is tested with that target. See [DOCTOR.md](DOCTOR.md#a-target-through-a-cluster).
 
-**What the agent sees.** Nothing new. The table of `start` does not show the connection of a target (host, port, user, database or URL) or the `to` of a port forward. `list_targets` and the session files show what a target with that host and port would show: for postgres and mysql the host, port, database and user, for http the `baseUrl`, and for postgres, mysql and redis the host and port come from `to`. The route itself is never shown: not the ssh host, the jumps, the identity file or the options, and, through a cluster, nothing of the place beyond what the target shows. A port forward, a new server and a new cluster add nothing for the agent.
+**What the agent sees.** Nothing new. The table of `start` does not show the connection of a target (host, port, user, database or URL) or the `to` of a port forward. `list_targets` shows only the kind, name, description, state, rules and limits of a target, never its host, port, database, user or URL, with a port forward as without one. Only `session.json` and the `target_opening` entry of the log file hold those fields, and for a postgres, mysql or redis target with `portforward` the host and the port there come from `to`. The route itself is never shown: not the ssh host, the jumps, the identity file or the options, and, through a cluster, nothing of the place beyond what the target holds. A port forward, a new server and a new cluster add nothing for the agent.

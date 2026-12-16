@@ -11,6 +11,7 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 
 **Contents**
 
+- [New in 0.17.0](#new-in-0170)
 - [What you can do with it](#what-you-can-do-with-it)
 - [What it is for, and what it is not](#what-it-is-for-and-what-it-is-not)
 - [Install](#install)
@@ -22,11 +23,23 @@ Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
 
+## New in 0.17.0
+
+- **A table at start.** `ksproxy start` shows each target with its kind, status, description and rules, with no column for the host or address ([example](https://ksproxy.github.io/cli/#log)).
+- **One screen for your projects.** `ksproxy --interactive` shows every project, its targets and the log, starts and stops the projects, and reconnects their targets ([interactive screen](docs/INTERACTIVE.md)).
+- **Port forwards.** Write a route through an ssh server or a Kubernetes cluster once, in `portforwards`, and let several targets use it ([port forwards](docs/TUNNELS.md#the-portforwards-section)).
+- **Ports for yourself.** A port forward with a `localPort` gives your own programs `127.0.0.1:PORT`, with `ksproxy start --portforward` or alone with `ksproxy portforward` ([a port for yourself](docs/TUNNELS.md#a-port-for-yourself-localport)).
+- **Connection strings from a variable.** `uriEnv` on `postgres`, `mysql` and `redis`, and `userEnv` on `postgres` and `mysql`, so the inventory holds no login ([which field takes a variable](docs/SECRETS.md#which-field-takes-a-variable)).
+- **The inventory under `targets`.** `ksproxy init` writes the kinds under `targets`, and the older form is still read ([targets and rules](#targets-and-rules)).
+- **Connect your agent in one line.** `ksproxy mcp-template claude` prints the line for Claude Code, and `ksproxy mcp-template json` the config for other agents ([quick start](#quick-start)).
+
+All changes: [CHANGELOG.md](CHANGELOG.md).
+
 ## What you can do with it
 
 - **Read the logs of a service on a server,** with a command such as `journalctl -u nginx -n 200 --no-pager` ([ssh examples](docs/kinds/ssh.md#examples)).
 - **Look at a cluster** with `exec`, port forwarding and secrets kept closed unless a rule names them ([kubernetes examples](docs/kinds/kubernetes.md#examples)).
-- **Read a few rows of a database** with a read-only user ([postgres examples](docs/kinds/postgres.md#examples)), or of a SQLite file ([sqlite examples](docs/kinds/sqlite.md#examples)). A database that only a bastion server can reach works too, with the limits in [docs/TUNNELS.md](docs/TUNNELS.md): add `"tunnel": { "host": "bastion1" }` to the target.
+- **Read a few rows of a database** with a read-only user ([postgres examples](docs/kinds/postgres.md#examples)), or of a SQLite file ([sqlite examples](docs/kinds/sqlite.md#examples)). A database that only a bastion server can reach works too, with the limits in [docs/TUNNELS.md](docs/TUNNELS.md): add `"tunnel": { "host": "bastion1" }` to the target, or name a port forward with `"portforward": "NAME"`.
 - **Count the rows of a large file on a server** and bring back only the number ([ssh examples](docs/kinds/ssh.md#examples), under "Another example").
 - **Call an HTTP API** whose token the agent never sees ([http examples](docs/kinds/http.md#examples)).
 - **Use the tools of an MCP server** through an allow list ([mcp examples](docs/kinds/mcp.md#examples)).
@@ -122,7 +135,7 @@ The inventory lists your targets by kind, under `targets`:
 | `ssh` | `--ssh` | commands on a server, also one behind another server (`jumps`), or after commands such as `sudo su` (`init`) | [ssh](docs/kinds/ssh.md), [JUMPS](docs/JUMPS.md) |
 | `kubernetes` | `--kube` | kubectl through a gate: `exec`, port forwarding and secrets only where a rule names them | [kubernetes](docs/kinds/kubernetes.md#the-kubernetes-command-gate) |
 | `local` | `--local` | a short list of commands in one folder, as you | [local](docs/kinds/local.md) |
-| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka` | requests, statements or client commands, run by `start` with the credential it holds. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) | [SERVICES](docs/SERVICES.md), [TUNNELS](docs/TUNNELS.md) |
+| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka` | requests, statements or client commands, run by `start` with the credential it holds. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) or use a port forward (`portforward`) | [SERVICES](docs/SERVICES.md), [TUNNELS](docs/TUNNELS.md) |
 | `sqlite` | none: the picker or `--all` | one SQL statement on a SQLite database file, on this machine or, read-only, on a server (`tunnel`): `sqlite3` runs there. No credential | [sqlite](docs/kinds/sqlite.md), [TUNNELS](docs/TUNNELS.md#a-client-on-a-server) |
 | `mcp` | none: the picker or `--all` | the tools of an MCP server, as `TARGET__TOOL` (`PROJECT__TARGET__TOOL` with one entry for every project) | [mcp](docs/kinds/mcp.md) |
 
