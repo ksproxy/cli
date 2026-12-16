@@ -86,6 +86,8 @@ npm install -g @ksproxy/cli
 5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code run `ksproxy mcp-template claude`: it prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, that you can copy or pipe to your shell. For every other agent run `ksproxy mcp-template json`: it prints the `mcpServers` JSON. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
+To watch it in a browser, add `--web`: `ksproxy start --all --web`. It prints an address with a key on standard error. Open it on this machine to see your projects, targets, logs as they grow and secrets by name, and to copy the text that connects an agent. The page shows no host and no secret value, and it ends with `start` ([docs/WEB-PAGE.md](docs/WEB-PAGE.md)).
+
 One session runs at a time per project: `start` refuses while one is live. To connect one target again while `start` runs, for example after its server was restarted, run `ksproxy reconnect TARGET` in another terminal ([docs/RECONNECT.md](docs/RECONNECT.md)).
 
 | Command | What it does |
@@ -100,6 +102,7 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
 | `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events. |
 | `ksproxy --interactive` | One full-screen view of the projects, their targets and the access log. Start, stop, reconnect and doctor from it. A flag, not a command: nothing may follow it. See [docs/INTERACTIVE.md](docs/INTERACTIVE.md). |
+| `ksproxy start --web` | The same `start`, and a page in your browser, only on this machine: projects, targets, logs as they grow, secrets by name and the text to connect an agent. It only shows and copies. See [docs/WEB-PAGE.md](docs/WEB-PAGE.md). |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME [VALUE]`, `ksproxy secrets forget NAME` | List (with a hint of each value in a terminal), set (typed hidden, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers. See [docs/SECRETS.md](docs/SECRETS.md). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |

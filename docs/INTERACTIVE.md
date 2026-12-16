@@ -18,6 +18,7 @@ ksproxy --interactive
 - [Exit codes](#exit-codes)
 - [What it never does](#what-it-never-does)
 - [Where it runs](#where-it-runs)
+- [The web page shows the same facts](#the-web-page-shows-the-same-facts)
 - [Known limits](#known-limits)
 - [Trust and extra CA files](#trust-and-extra-ca-files)
 
@@ -234,6 +235,10 @@ See [What the interactive mode changes](../SECURITY.md#what-the-interactive-mode
 Only in a real terminal: standard input, standard output and standard error must each be a terminal, and `TERM` must not be `dumb`. Anywhere else it says `--interactive needs a terminal` and exits with 1.
 
 The check for a terminal is no wall. A program can make a terminal, so an agent with a shell of your user could open the screen, as it could run any command. See [What the interactive mode changes](../SECURITY.md#what-the-interactive-mode-changes).
+
+## The web page shows the same facts
+
+`ksproxy start --web` opens a page in your browser with the same facts: projects, targets, logs, secrets by name. Use `--web` with `ksproxy start`, not with `ksproxy --interactive`. The screen starts projects inside its own process and takes no options, so `ksproxy --interactive --web` is refused. See [WEB-PAGE.md](WEB-PAGE.md).
 
 ## Known limits
 

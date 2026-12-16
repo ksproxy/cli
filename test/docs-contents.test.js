@@ -29,6 +29,7 @@ const PAGES = {
   'docs/SERVICES.md': 2,
   'docs/SESSION-AND-LOG.md': 2,
   'docs/TUNNELS.md': 2,
+  'docs/WEB-PAGE.md': 2,
   'docs/kinds/command.md': 2,
   'docs/kinds/elasticsearch.md': 2,
   'docs/kinds/http.md': 2,

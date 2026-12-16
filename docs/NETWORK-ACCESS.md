@@ -89,6 +89,7 @@ Every rule, refusal, review and limit of `ksproxy mcp` applies to these calls un
 - The lines `[listen] cannot listen: …` and `[listen] cannot make a new token: …` go to stderr.
 - `ksproxy status` shows the listen addresses, the token and each client with its last call and number of calls.
 - Every logged call from the network carries the address, shown as `from ADDRESS`. `ksproxy log --from 192.168.1.31` shows only those entries.
+- `ksproxy start --listen ... --web` shows the listener and its clients on the Overview and Agents screens of the web page: each address, program, state, last call and number of calls. The page never shows the token. Wrong tokens show as the state `wrong token`. See [WEB-PAGE.md](WEB-PAGE.md).
 - The address and the client name are information, not proof (see [SECURITY.md](../SECURITY.md#what-the-network-listener-changes)).
 
 ## Stopping and running

@@ -24,6 +24,8 @@ src/kinds/<name>/index.js   one kind: ssh, kubernetes, local or one of the servi
 src/kinds/<name>/*.js       the mechanics of that kind (master.js, cluster.js, folder.js)
 src/kinds/engines/*.js      what several kinds share, such as http, command, sql, connection-string, tunnel and doctor
 src/interactive/*.js        the screen of ksproxy --interactive (see INTERACTIVE.md)
+src/web/*.js                the web page of ksproxy start --web: process, server and state (see WEB-PAGE.md)
+src/web/page/*              the files that the browser loads
 src/*.js                    the core: inventory, start, tools, review, audit, cli
 test/fixtures/kind-echo.js  a test-only kind, the smallest example
 test/fixtures/kind-again.js a test-only brokered kind for the tests of a target that is connected again (see below)
