@@ -194,6 +194,8 @@ const logKind = (key) => kindByKey(key).label;
 
 // The lines of a target that are rows of the table of the opening part while it runs.
 const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', 'target_warn', 'target_review']);
+// The text of the SKIPPED line of each target of a kind whose open threw: the error is said once, by CLOSING.
+const KIND_FAILED_WHY = 'an error stopped the open of this kind';
 
 // A target as its kind recorded it, with the maxOutputKiB of its inventory entry when it has one: the same for every
 // kind, so that no kind's record has to copy it.
@@ -1090,12 +1092,11 @@ export async function start(options, startEnv = process.env, host = {}) {
     ms: limits.openingMs,
     exclusive: (fn) => terminal.exclusive(fn),
   };
-  // This project's part of the table is done: up and skipped are its open and its skipped targets. The project of
-  // startMany that finishes last writes the summary. Gives the wait until every project finished, or the table ended.
+  // This project's part of the table is done. The project of startMany that finishes last writes the summary, which
+  // counts the rows of every project. Gives the wait until every project finished, or the table ended.
   const finishTable = () => {
     if (table === null) return Promise.resolve();
-    const up = slots.filter((slot) => slot.state === 'open').length;
-    return table.finish(ownProject, { up, skipped: slots.length - up }, (text) => write('stderr', text, true));
+    return table.finish(ownProject, (text) => write('stderr', text, true));
   };
 
   const announceClosing = () => {
@@ -1613,7 +1614,22 @@ export async function start(options, startEnv = process.env, host = {}) {
           if (stopping) break;
         }
         const { kind, target: t } = slot;
-        const result = await openTarget(kind, t, openOptions(slot, (name) => sources.lookup(name, t.name)));
+        let result;
+        try {
+          result = await openTarget(kind, t, openOptions(slot, (name) => sources.lookup(name, t.name)));
+        } catch (err) {
+          // A kind whose open throws: a SKIPPED row with a fixed text for this target and each later one of its kind, so
+          // that each has its row and is counted; the error itself ends the run, and only CLOSING says it. A target that
+          // opened before the throw (onOpened set its entry) keeps the row it has, UP or WARN.
+          for (const other of slots.slice(slots.indexOf(slot) + (slot.opened === null ? 0 : 1))) {
+            if (other.kind === kind) {
+              lifecycle({
+                event: 'target_skipped', kind: kind.label, target: other.target.name, message: KIND_FAILED_WHY,
+              });
+            }
+          }
+          throw err;
+        }
         if (result.late) break;
         if (result.opened === undefined) continue;
         slot.state = 'open';

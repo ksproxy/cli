@@ -38,9 +38,11 @@ test('the table of the opening: a header, a row for each target, the summary wit
   assert.equal(table.row(entry('target_opening', 'mcp', 'confluence', { message: 'Confluence' })), 'mcp   OPENING  confluence  Confluence');
   // A line that a target says: an empty status, the text where the description begins, never cut.
   assert.equal(table.said({ kind: 'mcp', target: 'jira', text: `open this address in a browser to log in: ${'x'.repeat(300)}` }), `mcp            jira        open this address in a browser to log in: ${'x'.repeat(300)}`);
+  // The summary counts the rows on the screen: jira's WARN after its UP leaves it up, and confluence, with only its
+  // OPENING row, is not counted.
   const written = [];
-  await table.finish(null, { up: 3, skipped: 1 }, (text) => written.push(text));
-  assert.deepEqual(written, ['\n4 targets: 3 up, 1 skipped\n\n']);
+  await table.finish(null, (text) => written.push(text));
+  assert.deepEqual(written, ['\n3 targets: 2 up, 1 skipped\n\n']);
   assert.equal(table.running, false);
 });
 
@@ -54,12 +56,49 @@ test('the summary: one target, no skipped part, nothing when nothing is up', asy
   const one = makeStartTable({ targets: TARGETS.slice(0, 1), projects: [null] });
   const written = [];
   one.header({});
-  await one.finish(null, { up: 1, skipped: 0 }, (text) => written.push(text));
+  one.row(entry('target_up', 'mysql', 'shop-live', { count: '6 rules' }));
+  await one.finish(null, (text) => written.push(text));
   assert.deepEqual(written, ['\n1 target: 1 up\n\n']);
   const none = makeStartTable({ targets: TARGETS.slice(0, 2), projects: [null] });
   none.header({});
-  await none.finish(null, { up: 0, skipped: 2 }, (text) => written.push(text));
+  none.row(entry('target_skipped', 'mysql', 'shop-live', { message: 'no' }));
+  // A WARN before a SKIPPED row, such as a warning of a rule, leaves the target skipped.
+  none.row(entry('target_warn', 'mcp', 'jira', { message: 'allow[0]: a warning' }));
+  none.row(entry('target_skipped', 'mcp', 'jira', { message: 'no' }));
+  await none.finish(null, (text) => written.push(text));
   assert.equal(written.length, 1, 'no summary when nothing opened: the text of today stays');
+});
+
+test('the summary counts the rows on the screen: a target with only WARN rows is with a warning, a part of 0 is left out', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const table = makeStartTable({ targets: names.map((target) => ({ project: null, target, kind: 'live' })), projects: [null] });
+  table.header({});
+  const row = (event, target, message = 'text') => table.row(entry(event, 'live', target, { message }));
+  row('target_up', 'a');
+  // b opened with a warning in place of UP, after a warning of a rule: only WARN rows.
+  row('target_warn', 'b');
+  row('target_warn', 'b');
+  row('target_skipped', 'c');
+  // d: a warning of a rule, UP, then a warning of its open: up.
+  row('target_warn', 'd');
+  row('target_up', 'd');
+  row('target_warn', 'd');
+  row('target_review', 'd');
+  // e: a warning of a rule, then SKIPPED.
+  row('target_warn', 'e');
+  row('target_skipped', 'e');
+  // f: only an OPENING row, as when a stop came while it opened: not counted.
+  row('target_opening', 'f');
+  const written = [];
+  await table.finish(null, (text) => written.push(text));
+  assert.deepEqual(written, ['\n5 targets: 2 up, 1 with a warning, 2 skipped\n\n']);
+
+  // Only targets with a warning: the parts of 0 are left out, and the summary is written, as they are open.
+  const warned = makeStartTable({ targets: [{ project: null, target: 'w', kind: 'live' }], projects: [null] });
+  warned.header({});
+  warned.row(entry('target_warn', 'live', 'w', { message: 'opened with a warning' }));
+  await warned.finish(null, (text) => written.push(text));
+  assert.deepEqual(written.slice(1), ['\n1 target: 1 with a warning\n\n']);
 });
 
 test('no description on any target: no DESCRIPTION column, and a said line begins where ALLOWED does', () => {
@@ -121,17 +160,19 @@ test('several projects: the name is PROJECT/TARGET, the summary counts every pro
   assert.equal(table.row(entry('target_up', 'postgres', 'db', { count: '2 rules' }), { project: 'shop' }), 'pg    UP       shop/db' + ' '.repeat(20) + '2 rules');
   assert.equal(table.row(entry('target_up', 'ssh', 'web1', { description: 'Web', count: '1 rule' }), { project: null }), 'ssh   UP       default/web1  Web' + ' '.repeat(10) + '1 rule');
   assert.equal(table.said({ kind: 'ssh', target: 'web1', text: 'hi' }, { project: null }), 'ssh            default/web1  hi');
+  // A target of the same name in another project is a target of its own.
+  table.row(entry('target_skipped', 'postgres', 'db', { message: 'no' }), { project: null });
   const written = [];
   let firstDone = false;
-  const first = table.finish('shop', { up: 1, skipped: 0 }, (text) => written.push(text)).then(() => { firstDone = true; });
+  const first = table.finish('shop', (text) => written.push(text)).then(() => { firstDone = true; });
   await Promise.resolve();
   assert.equal(firstDone, false, 'a project waits for the others');
   assert.equal(table.running, true);
-  await table.finish(null, { up: 1, skipped: 1 }, (text) => written.push(text));
+  await table.finish(null, (text) => written.push(text));
   await first;
   assert.deepEqual(written, ['\n3 targets: 2 up, 1 skipped\n\n']);
   // A second finish of a project changes nothing.
-  await table.finish('shop', { up: 5, skipped: 5 }, (text) => written.push(text));
+  await table.finish('shop', (text) => written.push(text));
   assert.equal(written.length, 1);
 });
 
@@ -139,11 +180,12 @@ test('close ends the table without a summary and frees every project that waits'
   const table = makeStartTable({ targets: TARGETS, projects: ['a', 'b'], several: true });
   table.header({});
   const written = [];
-  const waiting = table.finish('a', { up: 1, skipped: 0 }, (text) => written.push(text));
+  table.row(entry('target_up', 'mcp', 'jira'), { project: 'a' });
+  const waiting = table.finish('a', (text) => written.push(text));
   table.close();
   await waiting;
   assert.equal(table.running, false);
-  await table.finish('b', { up: 1, skipped: 0 }, (text) => written.push(text));
+  await table.finish('b', (text) => written.push(text));
   assert.deepEqual(written, []);
   // A table closed before its header gives no header.
   const early = makeStartTable({ targets: TARGETS, projects: [null] });

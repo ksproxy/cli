@@ -405,9 +405,9 @@ export async function startMany(plan, env, host) {
     let release;
     const released = new Promise((resolve) => { release = resolve; });
     const held = Object.create(table);
-    held.finish = (project, counts, write) => {
-      if (!leaving()) return table.finish(project, counts, write);
-      return released.then(() => table.finish(project, counts, (text) => announce(proc.stderr, text.slice(0, -1))));
+    held.finish = (project, write) => {
+      if (!leaving()) return table.finish(project, write);
+      return released.then(() => table.finish(project, (text) => announce(proc.stderr, text.slice(0, -1))));
     };
     return { table: held, release };
   };

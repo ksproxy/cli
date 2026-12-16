@@ -324,6 +324,7 @@ flowchart TD
     B5p -->|"none"| B5a["open it: see 2b, continued: opening one target"]
     B5a -->|"done, next target"| B1
     B5a -->|"leave the loop"| B30
+    B5a -->|"it throws"| B5t["SKIPPED: an error stopped the open of this kind, KIND_FAILED_WHY, a fixed text, for this target and each later one of its kind;<br/>a target that opened before the throw, onOpened gave its slot the entry, keeps its UP or WARN row and gets none.<br/>Recorded and shown as lifecycle entries; the error is thrown on: CLOSING error: MESSAGE, see the fatal path"]
     B1 -->|"no slot left"| C0["diagram 2c"]
     B30 --> C0
 ```
@@ -9662,7 +9663,7 @@ flowchart TD
     T3 --> T4["lifecycle: record, then show, but for target_opening, which goes to the log file only"]
     T4 --> T5["opening, of openTarget: show of the entry with the time it is shown, ms from limits.openingMs,<br/>exclusive of the terminal. The stop signal of each open ends its notice, at the begin and at a reconnect"]
     T5 --> T6["sayAbout: with tableRows, said of the table, else said of the printer"]
-    T6 --> T7["finishTable: finish of the table with the project, its open slots as up and the others as skipped,<br/>and a write of the summary to stderr, whole"]
+    T6 --> T7["finishTable: finish of the table with the project and a write of the summary to stderr, whole.<br/>The summary counts the rows that the table showed, of every project"]
     T7 --> T8["after the session files are written: ownRowsDone, then lastLines, finishTable raced with the stop.<br/>Only the last lines wait for it, see W14. A stop: they are not printed"]
     T8 --> T9["the clean-up: its own table is closed, no summary, as the run failed or stopped. A table of startMany:<br/>finishTable, so that no project waits for one that ended; startMany holds it until the left out line of a project left out.<br/>stopAll has closed it when the run failed"]
     T9 --> T10["requestStop of a stop, not of a run that ended on its own: close of the table, no summary"]
@@ -10437,7 +10438,7 @@ flowchart TD
     M3 -->|"yes"| M5["the column, each description padded by places"]
     M4 --> M6["header: the first time only, and not after close: KIND STATUS NAME DESCRIPTION ALLOWED, never coloured, cut at the width"]
     M5 --> M6
-    M6 --> M7["row of an entry: logFields with the project and several, the name by fitName"]
+    M6 --> M7["row of an entry: stateOf the event and the state of the target before, by project and target, kept when it gives one;<br/>then logFields with the project and several, the name by fitName"]
     M7 --> M8{"the event?"}
     M8 -->|"opening"| M9["the description, the last column empty"]
     M8 -->|"up"| M10["the description, the count of the entry in the last column"]
@@ -10452,15 +10453,20 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    F1["finish of a project, up, skipped and write"] --> F2{"the table ended, or the project finished before?"}
+    F1["finish of a project and write"] --> F2{"the table ended, or the project finished before?"}
     F2 -->|"yes"| F6["wait for the end"]
-    F2 -->|"no"| F3["the counts added, the project done"]
+    F2 -->|"no"| F3["the project done"]
     F3 --> F4{"every project done?"}
     F4 -->|"no"| F6
-    F4 -->|"yes"| F5["when anything is up: write of an empty line, summaryText, an empty line. Then the end"]
+    F4 -->|"yes"| F5["the states of the targets counted: up, warned, skipped.<br/>When a target is up or warned: write of an empty line, summaryText, an empty line. Then the end"]
     F5 --> F6
     C1["close"] --> C2["the end without a summary: running is false, every wait of finish ends"]
-    T1["summaryText of up and skipped"] --> T2["N targets: U up, then S skipped when any, 1 target for one"]
+    ST1["stateOf of an event and the state before"] --> ST2{"the event?"}
+    ST2 -->|"up"| ST3["up, whatever came before"]
+    ST2 -->|"skipped"| ST4["skipped, whatever came before"]
+    ST2 -->|"warn"| ST5["the state before, or warned for a target without one:<br/>a target that opened with a warning in place of UP; a warning of a rule before UP or SKIPPED is then replaced"]
+    ST2 -->|"opening or review"| ST6["the state before: not counted by itself"]
+    T1["summaryText of up, warned and skipped"] --> T2["N targets: U up, W with a warning, S skipped, each part left out when it is 0,<br/>N their sum, 1 target for one"]
 ```
 
 ## src/start-many.js

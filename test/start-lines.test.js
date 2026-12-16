@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import live, { control, liveKind, resetControl } from './fixtures/kind-live.js';
+import { readAuditEntries } from '../src/audit.js';
 import { main } from '../src/cli.js';
 import { KINDS } from '../src/kinds/index.js';
 import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
@@ -23,7 +24,23 @@ slow.open = async (target, ctx) => {
   await waitFor(() => gate.open, 20000, 'the gate to open');
   return openSlow(target, ctx);
 };
-KINDS.push(live, slow);
+// A live kind whose open gives a warning in place of UP.
+const warned = liveKind('wrn');
+const openWarned = warned.open;
+warned.open = async (target, ctx) => ({ ...(await openWarned(target, ctx)), warn: 'opened with a warning' });
+// A live kind whose open throws, as a fault of a kind would.
+const thrower = liveKind('thr');
+thrower.open = async () => {
+  throw new Error('boom inside the kind');
+};
+// A live kind whose open gives notes that are not a list: openTarget throws once the target is UP.
+const noted = liveKind('nte');
+const openNoted = noted.open;
+noted.open = async (target, ctx) => ({ ...(await openNoted(target, ctx)), notes: 5 });
+// thr before wrn: a target of a kind after the one that throws gets no row.
+KINDS.push(live, slow, thrower, warned, noted);
+// The fixed text of the SKIPPED row of each target of a kind whose open threw.
+const KIND_FAILED = 'an error stopped the open of this kind';
 
 after(() => cleanupAll());
 beforeEach(() => {
@@ -59,6 +76,8 @@ function runMain(w, argv, host = {}) {
   registerRun(run);
   return run;
 }
+
+const sessionTargets = (w) => JSON.parse(fs.readFileSync(path.join(sessionDir(w.env), 'session.json'), 'utf8')).targets.map((t) => t.name);
 
 const readyIn = (run, text = 'Leave this running') => waitFor(() => run.proc.stdout.text.includes(text), 20000, 'the session to be ready');
 
@@ -109,6 +128,59 @@ test('the table: a header, one row for each line of a target, a late OPENING row
   assert.equal(await run.done, 0);
   // After the table every line is a log line, with its time.
   assert.match(run.proc.stderr.text, /\n\n4 targets: 3 up, 1 skipped\n\n\d\d:\d\d:\d\d {2}-- {4}session {5}CLOSING {11}Ctrl-C\n/);
+});
+
+test('the summary counts the rows on the screen: a target that opened with only a WARN row is with a warning', async () => {
+  const w = await world({
+    live: [{ name: 'l1', description: 'shop live', allow: ['ping'] }, { name: 'l2', allow: ['ping'], tokenEnv: 'LIVE_MISSING_TOKEN' }],
+    wrn: [{ name: 'w1', description: 'warned', allow: ['ping'] }],
+  });
+  const run = runMain(w, ['start', '--all'], { limits: NO_LATE_OPENING });
+  await readyIn(run);
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('wrn', 'WARN', 'w1', 'opened with a warning'));
+  assert.doesNotMatch(err, /wrn +UP/);
+  assert.ok(err.includes('\n\n3 targets: 1 up, 1 with a warning, 1 skipped\n\n'), err);
+  assert.deepEqual(sessionTargets(w), ['l1', 'w1']);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
+});
+
+test('a kind whose open throws: a SKIPPED row with a fixed text for each of its targets, in the log too, then the run ends with the error', async () => {
+  const w = await world({
+    live: [{ name: 'l1', description: 'shop live', allow: ['ping'] }],
+    thr: [{ name: 't1', description: 'throws', allow: ['ping'] }, { name: 't2', allow: ['ping'] }],
+    wrn: [{ name: 'w1', allow: ['ping'] }],
+  });
+  const run = runMain(w, ['start', '--all'], { limits: NO_LATE_OPENING });
+  assert.equal(await run.done, 1);
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('live', 'UP', 'l1', 'shop live +1 rule'));
+  assert.match(err, rowRe('thr', 'SKIPPED', 't1', `throws +${KIND_FAILED}`));
+  assert.match(err, rowRe('thr', 'SKIPPED', 't2', KIND_FAILED));
+  assert.ok(err.indexOf('thr   SKIPPED  t1') < err.indexOf('thr   SKIPPED  t2'), err);
+  // The run ends there: a target of a later kind is not opened and has no row.
+  assert.doesNotMatch(err, /\nwrn /);
+  assert.match(err, /CLOSING +error: boom inside the kind/);
+  // The rows do not say the error: only CLOSING does.
+  assert.equal(err.split('boom inside the kind').length, 2, err);
+  const skipped = readAuditEntries(w.auditLog).map(({ entry }) => entry).filter((entry) => entry.event === 'target_skipped');
+  assert.deepEqual(skipped.map(({ kind, target, message }) => ({ kind, target, message })), [
+    { kind: 'thr', target: 't1', message: KIND_FAILED },
+    { kind: 'thr', target: 't2', message: KIND_FAILED },
+  ]);
+});
+
+test('a kind that throws once its target is UP: that target keeps its UP row, each later one of its kind is SKIPPED', async () => {
+  const w = await world({ nte: [{ name: 'n1', allow: ['ping'] }, { name: 'n2', allow: ['ping'] }] });
+  const run = runMain(w, ['start', '--all'], { limits: NO_LATE_OPENING });
+  assert.equal(await run.done, 1);
+  const err = run.proc.stderr.text;
+  assert.match(err, rowRe('nte', 'UP', 'n1', '1 rule'));
+  assert.doesNotMatch(err, /nte +SKIPPED +n1/);
+  assert.match(err, rowRe('nte', 'SKIPPED', 'n2', KIND_FAILED));
+  const skipped = readAuditEntries(w.auditLog).map(({ entry }) => entry).filter((entry) => entry.event === 'target_skipped');
+  assert.deepEqual(skipped.map(({ target }) => target), ['n2']);
 });
 
 test('a target that opens before openingMs has no OPENING row, and no description means no DESCRIPTION column', async () => {
