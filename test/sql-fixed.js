@@ -31,6 +31,9 @@ export const PG_FIXED = [
   ['create trusted procedural language x', 'server object'],
   ['create event trigger t on ddl_command_start execute function f()', 'server object'],
   ["alter system set x = 'y'", 'server object'],
+  // QuestDB Enterprise: a service account, which holds rights and tokens.
+  ...['create service account sa', "alter service account sa create token type rest with ttl '1d'", 'DROP SERVICE ACCOUNT sa']
+    .map((text) => [text, 'server object']),
   ['set role admin', 'role or read-only setting'],
   ['SET SESSION AUTHORIZATION admin', 'role or read-only setting'],
   ['reset role', 'role or read-only setting'],
