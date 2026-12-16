@@ -351,6 +351,7 @@ if (argv.includes('-M') && masterWait !== undefined && fs.existsSync(masterWait)
 //   kbdint84  "Password: " (the same with OpenSSH 8.4)
 //   hostkey   the question on an unknown host key, of several lines; only "yes" goes on, else "Host key verification
 //             failed." and 255
+//   hang      waits until it is killed, and lets SIGTERM pass, as an ssh that is stuck
 //   jump      a child process, as the ssh of a ProxyJump, with the words "-l alice -p 2222 -W [HOST]:2222 jump1" and
 //             another pid, asks "alice@jump1's password: "; it ends with 0 when it got KSPROXY_FAKE_SSH_ASK_JUMP_PASSWORD,
 //             else with 255. When it fails, this ssh says "Connection closed by UNKNOWN port 65535" and ends with 255.
@@ -427,6 +428,9 @@ async function askSteps(host) {
       });
       const code = await new Promise((resolve) => { child.on('exit', (c) => resolve(c)); });
       if (code !== 0) await loginFails('Connection closed by UNKNOWN port 65535');
+    } else if (step === 'hang') {
+      process.on('SIGTERM', () => {});
+      await new Promise(() => { setInterval(() => {}, 60000); });
     } else if (!(step in ASK_PROMPTS)) {
       refuse(`no such step: ${step}`);
     } else if (!loggedIn && !batch) {

@@ -195,7 +195,7 @@ export async function askpassServer({
     const token = randomBytes(32).toString('hex');
     const ender = new AbortController();
     const state = {
-      pid: null, asked: false, given: false, error: null,
+      pid: null, asked: false, given: false, error: null, open: 0,
     };
     const end = () => {
       logins.delete(token);
@@ -214,7 +214,7 @@ export async function askpassServer({
       });
       if (!queued) fail(HELPER_NO_ANSWER);
     };
-    const question = async (request, conn, gone) => {
+    const answerOne = async (request, conn, gone) => {
       if (!readable(request)) {
         fail(CANNOT_SHOW);
         conn.destroy();
@@ -266,6 +266,15 @@ export async function askpassServer({
       }
       give(conn, answer);
     };
+    // A question is open from its line until it was answered or refused.
+    const question = async (request, conn, gone) => {
+      state.open += 1;
+      try {
+        await answerOne(request, conn, gone);
+      } finally {
+        state.open -= 1;
+      }
+    };
     logins.set(token, { question, end });
     const loginEnv = { ...env };
     delete loginEnv.SSH_ASKPASS_PROMPT;
@@ -284,6 +293,8 @@ export async function askpassServer({
       },
       signal: ender.signal,
       result: () => ({ asked: state.asked, given: state.given, error: state.error }),
+      // True while a question of this login waits for its answer, as one in the terminal.
+      questionOpen: () => state.open > 0,
       end,
     };
   };

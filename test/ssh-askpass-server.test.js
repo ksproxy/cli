@@ -758,3 +758,22 @@ test('a login with the terminal: the host key answered, the password from the st
   assert.deepEqual(none.result(), { asked: false, given: false, error: NO_TERMINAL });
   assert.equal(none.signal.aborted, true);
 });
+
+test('questionOpen: true while a question waits for its answer, false before and after', TIMEOUT, async (t) => {
+  const w = await world(t);
+  let release;
+  const login = w.server.login({
+    target: 'web1', password: PASSWORD, other: () => new Promise((resolve) => { release = () => resolve('yes'); }),
+  });
+  login.started(10);
+  assert.equal(login.questionOpen(), false);
+  const got = raw(login.env.KSPROXY_ASK_SOCKET, line({ token: login.env.KSPROXY_ASK_TOKEN, pid: 10, prompt: Q_HOST_KEY }));
+  await until(() => release !== undefined, 'the question');
+  assert.equal(login.questionOpen(), true);
+  release();
+  assert.equal(await got, answerLine('yes'));
+  assert.equal(login.questionOpen(), false);
+  // A question that ends the login is no longer open either.
+  assert.equal(await raw(login.env.KSPROXY_ASK_SOCKET, line({ token: login.env.KSPROXY_ASK_TOKEN, pid: 10, prompt: 'x', more: 1 })), '');
+  assert.equal(login.questionOpen(), false);
+});

@@ -8999,15 +8999,15 @@ The shared connection runs with `-f`, so it is not a child of ksproxy, and its s
 
 ### openMaster and checkMaster
 
-`openMaster` takes `askpass`, one login of `askpassServer` (`src/kinds/ssh/askpass.js`) made for this open, for a saved password; without it the words and the environment of the ssh are those of before, byte for byte. `openOnce` is the open itself; `openMaster` ends the login on every way out and adds `password: { asked, given }` of the login to the result, which the callers need to remember the value, to warn that it was not needed and not to send it twice to one server. With `askpass`, `batch` is not used: `BatchMode=yes` would switch the password off, and the login of a reconnect, whose `other` is null, ends at every question but the password. `passwordEnd` gives the text of a failed ssh with a saved password.
+`openMaster` takes `askpass`, one login of `askpassServer` (`src/kinds/ssh/askpass.js`) made for this open, for a saved password; without it the words and the environment of the ssh are those of before, byte for byte. `openOnce` is the open itself; `openMaster` ends the login on every way out and adds `password: { asked, given }` of the login to the result, which the callers need to remember the value, to warn that it was not needed and not to send it twice to one server. With `askpass`, `batch` is not used, and `masterArgs` drops it with `password` too: `BatchMode=yes` would switch the password off, and the login of a reconnect, whose `other` is null, ends at every question but the password. `passwordEnd` gives the text of a failed ssh with a saved password.
 
 ```mermaid
 flowchart TD
-    W1["openMaster of socket, host, extra, identityFile and options, an empty list by default, signal and batch, only at a reconnect, and askpass"] --> W2{"askpass given?"}
+    W1["openMaster of socket, host, extra, identityFile and options, an empty list by default, signal and batch, only at a reconnect,<br/>askpass, and timeoutMs of the ssh, 120 s, which only tests change"] --> W2{"askpass given?"}
     W2 -->|"no"| W3["openOnce, its result as it is"]
     W2 -->|"yes"| W4["openOnce"]
     W4 --> W5["the result, with password: asked and given of the login"]
-    W5 --> W6["end of the login, on every way out: its token is worth nothing now, a question still open ends"]
+    W5 --> W6["end of the login on every way out, if openOnce did not end it already:<br/>its token is worth nothing now, a question still open ends"]
     O1["openOnce"] --> O1a{"identityFile given?"}
     O1a -->|"yes"| O1b{"identityProblem of the file: a reason?"}
     O1b -->|"yes"| X0["FAIL: that reason, and nothing runs"]
@@ -9017,8 +9017,8 @@ flowchart TD
     S1 -->|"yes"| X4["FAIL: stopped, and no ssh runs"]
     S1 -->|"no"| T1{"askpass?"}
     T1 -->|"no"| Z1["continues in: openOnce, the ssh"]
-    T1 -->|"yes"| T2["the trial: run the program file of the login without an argument, 10 s, with signal"]
-    T2 --> T3{"signal fired by now?"}
+    T1 -->|"yes"| T2["the trial: run the program file of the login without an argument, 10 s,<br/>stopped by signal or the login's signal"]
+    T2 --> T3{"signal or the login's signal fired by now?"}
     T3 -->|"yes"| X4
     T3 -->|"no"| T4{"exit code 0?"}
     T4 -->|"no"| T5["FAIL: the ssh helper cannot run in SESSION_FOLDER, the real path, and no ssh runs"]
@@ -9030,11 +9030,12 @@ flowchart TD
     Y1["comes from: openOnce, before the ssh"] --> A1{"askpass?"}
     A1 -->|"no"| A2["masterArgs with batch, env: noQuestionEnv with batch, else env; the stop: signal"]
     A1 -->|"yes"| A3["masterArgs with password, batch not used; env: the login's env;<br/>the stop: signal or the login's signal; onSpawn: started of the login"]
-    A2 --> O3["run ssh with them, the terminal inherited, 120 s timeout: when the stop fires, run kills that ssh at once.<br/>noQuestionEnv: SSH_ASKPASS /usr/bin/false and SSH_ASKPASS_REQUIRE force, so an ssh it starts<br/>for a ProxyJump cannot ask either, with OpenSSH 8.4 or later"]
+    A2 --> O3["run ssh with them, the terminal inherited, timeoutMs: when the stop fires, run kills that ssh at once.<br/>noQuestionEnv: SSH_ASKPASS /usr/bin/false and SSH_ASKPASS_REQUIRE force, so an ssh it starts<br/>for a ProxyJump cannot ask either, with OpenSSH 8.4 or later"]
     A3 --> O3
-    O3 --> S2{"signal fired by now?"}
+    O3 --> E1["with askpass: note whether the login's signal fired and whether a question is open,<br/>then end the login at once, so a question in the terminal stops with the ssh"]
+    E1 --> S2{"signal fired by now?"}
     S2 -->|"yes"| X5["stoppedOpen: a check gives the pid of a connection the ssh made, closeMaster with it. FAIL: stopped"]
-    S2 -->|"no"| L1{"askpass, and the login's signal fired?"}
+    S2 -->|"no"| L1{"askpass, and the login's signal had fired?"}
     L1 -->|"yes"| L2["the same clean-up. FAIL: the login's text, or stopped when the helper was closed, at the end of start"]
     L1 -->|"no"| O4{"spawn error?"}
     O4 -->|"yes"| X1["FAIL: the spawn error"]
@@ -9050,7 +9051,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    P1["passwordEnd of the login and the result of run, the login without a text:<br/>a login with a text fired its signal, which openOnce looked at first"] --> P4{"killed by SIGKILL?"}
+    P1["passwordEnd of the login, the result of run and open, the login without a text:<br/>a login with a text fired its signal, which openOnce looked at first"] --> P7{"the time limit ended the ssh?"}
+    P7 -->|"yes"| P8{"a question was open?"}
+    P8 -->|"yes"| P9["the question of ssh was not answered"]
+    P8 -->|"no"| P6
+    P7 -->|"no"| P4{"killed by SIGKILL?"}
     P4 -->|"yes"| P5["the ssh helper gave no answer: the program file ended the ssh that asked,<br/>as when the helper's connection was refused at the limit of connections"]
     P4 -->|"no"| P6["endText: after it got NAME when the value was given, else ssh exited with code N"]
 ```
@@ -9175,7 +9180,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     M1["masterArgs of socket, host, extra, and identityFile and options, an empty list by default, and batch and password, false by default"] --> M2["-M -N -f"]
-    M2 --> MB{"batch, only at a reconnect?"}
+    M2 --> MB{"batch, only at a reconnect, and not password, which drops it?"}
     MB -->|"yes"| MC["-o BatchMode=yes, before every other setting, so no setting of options switches it off"]
     MB -->|"no"| MP
     MC --> MP{"password, for a saved password?"}
@@ -9283,7 +9288,7 @@ flowchart TD
 
 ## src/kinds/ssh/askpass.js
 
-The side of `ksproxy start` for a saved ssh password (`passwordEnv`). `askpassServer` listens on the socket `ask-sock` of the socket folder (`askSocketPath`), mode `0600`, and writes the program file `ssh-askpass` (`ASK_PROGRAM_NAME`) in the session folder with its own mode `0700` (`writeProgram`; `writeFileAtomic` gives `0600`). Both folders are the caller's. `login` gives the parts of one ssh login: its `env` (the caller's, without `SSH_ASKPASS_PROMPT`, with `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`, `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`, 32 random bytes in hex), `started(pid)`, a `signal` that fires when the login must end, `result()` (`{ asked, given, error }`) and `end`, and for `openMaster` the `name` of the secret and the `program` file. `given` is true only once the value was handed to the helper's connection: the callback of the write, not the write that was queued; a write that fails ends the login with `HELPER_NO_ANSWER`. The value is refused before any ssh starts when it is empty (`NAME is not set`) or when `sshPasswordProblem` says so. It is only ever written to the helper's connection. A connection is one line in, at most `MAX_ASK_LINE_BYTES` (4096) within `requestTimeoutMs` (5000 ms), read by `requestOf`; at most `MAX_ASK_CONNECTIONS` (8) are open at once. A wrong token, a line too long, late or broken: the connection is closed and nothing is said. `close` ends every login that runs, then closes the socket, then removes the program file.
+The side of `ksproxy start` for a saved ssh password (`passwordEnv`). `askpassServer` listens on the socket `ask-sock` of the socket folder (`askSocketPath`), mode `0600`, and writes the program file `ssh-askpass` (`ASK_PROGRAM_NAME`) in the session folder with its own mode `0700` (`writeProgram`; `writeFileAtomic` gives `0600`). Both folders are the caller's. `login` gives the parts of one ssh login: its `env` (the caller's, without `SSH_ASKPASS_PROMPT`, with `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`, `KSPROXY_ASK_SOCKET` and `KSPROXY_ASK_TOKEN`, 32 random bytes in hex), `started(pid)`, a `signal` that fires when the login must end, `result()` (`{ asked, given, error }`) and `end`, and for `openMaster` the `name` of the secret, the `program` file and `questionOpen()`, true while a question of the login waits for its answer (from its line until it was answered or refused). `given` is true only once the value was handed to the helper's connection: the callback of the write, not the write that was queued; a write that fails ends the login with `HELPER_NO_ANSWER`. The value is refused before any ssh starts when it is empty (`NAME is not set`) or when `sshPasswordProblem` says so. It is only ever written to the helper's connection. A connection is one line in, at most `MAX_ASK_LINE_BYTES` (4096) within `requestTimeoutMs` (5000 ms), read by `requestOf`; at most `MAX_ASK_CONNECTIONS` (8) are open at once. A wrong token, a line too long, late or broken: the connection is closed and nothing is said. `close` ends every login that runs, then closes the socket, then removes the program file.
 
 `decide` is the decision on one question; `PASSWORD_RE` is the form of a password question; `readable` accepts only `{ token, pid, prompt }`. `terminalQuestion` gives the `other` of a login of `start`: the question in the owner's terminal, hidden, through `terminal.exclusive` and `terminal.ask` with the login's stop, its text made by `questionText`. `other` also gets `jump`, true for a question of another ssh than the started one (the ssh of a jump), and the first line then says `ssh of a jump to TARGET:`, so the owner does not take it for a question of the target. `programText` writes the program file, each path quoted by `shellQuote`. The texts are in `src/kinds/ssh/login-texts.js` and exported here too; `endText` and `afterItGotText` are for `openMaster`, which knows the exit code.
 
@@ -9291,9 +9296,9 @@ The side of `ksproxy start` for a saved ssh password (`passwordEnv`). `askpassSe
 | --- | --- |
 | `the server refused NAME` (`refusedText`) | the password question came a second time in one login |
 | `ssh exited with code N after it got NAME; if the server refused it, replace it` (`afterItGotText`) | ssh failed after the value was given, and no other text came |
-| `the question of ssh was not answered` (`NOT_ANSWERED`) | `other` gave no answer, an answer ssh cannot take, or Enter alone at a password question; or it threw |
+| `the question of ssh was not answered` (`NOT_ANSWERED`) | `other` gave no answer, an answer ssh cannot take, or Enter alone at a password question; or it threw; or the time limit of `openMaster` ended the ssh while a question was open |
 | `ssh asked a question that ksproxy cannot show` (`CANNOT_SHOW`) | a question over 4 KiB (the helper sends `long`) or one that is not `readable` |
-| `the ssh helper gave no answer` (`HELPER_NO_ANSWER`) | the answer could not be written: the helper's connection was gone |
+| `the ssh helper gave no answer` (`HELPER_NO_ANSWER`) | the answer could not be written: the helper's connection was gone; or the program file ended the ssh (SIGKILL), e.g. when the helper was refused at the connection limit (`openMaster`) |
 | `ssh asked a question, and ksproxy start has no terminal` (`NO_TERMINAL`) | another question, and the terminal cannot ask |
 | `ssh asked a question that a reconnect cannot answer` (`RECONNECT_CANNOT`) | another question, and `other` is null |
 

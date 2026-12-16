@@ -373,3 +373,80 @@ test('the other ways out with askpass: a key file, a spawn error, a failure befo
   });
   assert.equal(early.signal.aborted, true);
 });
+
+test('a question left open when the time limit ends the ssh: the question of ssh was not answered', TIMEOUT, async (t) => {
+  const w = await world(t, { steps: 'hostkey,password' });
+  let stop;
+  const one = login(w, {
+    other: (text, options) => new Promise((resolve) => {
+      ({ stop } = options);
+      stop.addEventListener('abort', () => resolve(null));
+    }),
+  });
+  const r = await openMaster({
+    socket: w.socket, host: 'web1', askpass: one, timeoutMs: 1500,
+  }, w.env);
+  assert.deepEqual(r, { ok: false, error: NOT_ANSWERED, password: { asked: false, given: false } });
+  assert.equal(stop.aborted, true);
+});
+
+test('the time limit with no question open keeps the text of the code, also after a SIGKILL', TIMEOUT, async (t) => {
+  // hang: the fake ssh waits and lets SIGTERM pass, so run sends SIGKILL 2 s later; that is no "no answer".
+  const w = await world(t, { steps: 'hang' });
+  assert.deepEqual(await openMaster({
+    socket: w.socket, host: 'web1', askpass: login(w), timeoutMs: 500,
+  }, w.env), { ok: false, error: 'ssh exited with code null', password: { asked: false, given: false } });
+  const v = await world(t, { steps: 'password,hang' });
+  assert.deepEqual(await openMaster({
+    socket: v.socket, host: 'web1', askpass: login(v), timeoutMs: 1500,
+  }, v.env), { ok: false, error: afterItGotText(null, NAME), password: { asked: true, given: true } });
+});
+
+test('the question of the ssh is stopped as soon as the ssh ends, before its connection is cleaned up', TIMEOUT, async (t) => {
+  const w = await world(t, { steps: 'hostkey,password' });
+  const hold = path.join(w.root, 'exit-wait');
+  const owner = new AbortController();
+  let stop;
+  const one = login(w, {
+    other: (text, options) => new Promise((resolve) => {
+      ({ stop } = options);
+      stop.addEventListener('abort', () => resolve(null));
+    }),
+  });
+  const env = { ...w.env, [key('FAKE_SSH_EXIT_WAIT')]: hold };
+  const opening = openMaster({
+    socket: w.socket, host: 'web1', askpass: one, signal: owner.signal,
+  }, env);
+  await until(() => stop !== undefined, 'the host key question');
+  // From now on the -O exit of the clean-up waits until the file is gone.
+  fs.writeFileSync(hold, '');
+  let done = false;
+  opening.then(() => { done = true; });
+  owner.abort();
+  for (let i = 0; i < 300 && !stop.aborted; i += 1) await tick(10);
+  assert.equal(stop.aborted, true);
+  assert.equal(done, false);
+  fs.rmSync(hold);
+  assert.deepEqual(await opening, { ok: false, error: 'stopped', password: { asked: false, given: false } });
+});
+
+test('the end of the login during the trial stops the trial, and no ssh runs', TIMEOUT, async (t) => {
+  const slow = path.join(tempDir('ksp-masks-'), 'node');
+  fs.writeFileSync(slow, '#!/bin/sh\nsleep 30\n', { mode: 0o700 });
+  const w = await world(t, { steps: 'password', server: { node: slow } });
+  const one = login(w);
+  const started = Date.now();
+  const opening = openMaster({ socket: w.socket, host: 'web1', askpass: one }, w.env);
+  await tick(300);
+  await w.server.close();
+  assert.deepEqual(await opening, { ok: false, error: 'stopped', password: { asked: false, given: false } });
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(masters(w), []);
+});
+
+test('masterArgs: password drops batch, so the password cannot be switched off', () => {
+  assert.deepEqual(
+    masterArgs('/s', 'web1', [], { batch: true, password: true }),
+    masterArgs('/s', 'web1', [], { password: true }),
+  );
+});
