@@ -82,6 +82,27 @@ test('the widths: a long name and a long description are cut at 40 with an ellip
   assert.equal(wide, `loc   UP       x${' '.repeat(41)}数据库${' '.repeat(36)}2 rules`);
 });
 
+test('the widths: combining marks, variation selectors and tag signs take no place, an old script one, the column stays', () => {
+  const marks = 'Cafe\u0301 cre\u0300me bru\u0302le\u0301e';
+  const flag = '\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} \u2764\ufe0f';
+  const old = '\u{10330}\u{10331}\u{10332}';
+  const table = makeStartTable({
+    targets: [
+      { project: null, target: 'a', kind: 'loc', description: marks },
+      { project: null, target: 'b', kind: 'loc', description: flag },
+      { project: null, target: 'c', kind: 'loc', description: old },
+    ],
+    projects: [null],
+  });
+  // The longest description, marks, takes 17 places.
+  assert.equal(table.header({}), `KIND  STATUS   NAME  DESCRIPTION${' '.repeat(8)}ALLOWED`);
+  assert.equal(table.row(entry('target_up', 'local', 'a', { description: marks, count: '1 rule' })), `loc   UP       a     ${marks}  1 rule`);
+  // The flag takes two places, a space one, the heart two.
+  assert.equal(table.row(entry('target_up', 'local', 'b', { description: flag, count: '1 rule' })), `loc   UP       b     ${flag}${' '.repeat(14)}1 rule`);
+  // A letter of an old script takes one place.
+  assert.equal(table.row(entry('target_up', 'local', 'c', { description: old, count: '1 rule' })), `loc   UP       c     ${old}${' '.repeat(16)}1 rule`);
+});
+
 test('a row is cleaned, cut at the width with an ellipsis and coloured as a log line; the header never is coloured', () => {
   const table = makeStartTable({ targets: [{ project: null, target: 'web1', kind: 'ssh', description: 'Web\u001b[31m' }], projects: [null] });
   assert.equal(table.header({ width: 20 }), 'KIND  STATUS   NAME…');

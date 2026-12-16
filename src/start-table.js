@@ -17,7 +17,7 @@ const GAP = '  ';
 // The rows that show the description of their target; WARN and REVIEW give their text in the last column only.
 const WITH_DESCRIPTION = new Set(['target_opening', 'target_up', 'target_skipped']);
 
-// The places of a text on a terminal: a wide sign counts 2.
+// The places of a text on a terminal, by placesOf: 0, 1 or 2 for each sign.
 function placesIn(text) {
   let places = 0;
   for (const sign of text) places += placesOf(sign);
