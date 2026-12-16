@@ -90,7 +90,7 @@ The reasons of a failed trial are the fixed texts of [Through a cluster](TUNNELS
 
 ## Port forwards with a new server or cluster
 
-Without a kind flag or a name, doctor also tests each port forward that goes through a new server or a new cluster. A port forward through a target is tested with that target. The line has the kind `fwd` and the name of the port forward, and never its server, its `to`, its kubeconfig or its route:
+Without a kind flag or a name, doctor also tests each port forward that goes through a new server or a new cluster. A port forward through a target is tested with that target. The row has the kind `fwd` and the name of the port forward, and does not show its server, its `to`, its kubeconfig or its route:
 
 ```text
 10:00:04  fwd   orders      OK                connected
@@ -100,7 +100,7 @@ Without a kind flag or a name, doctor also tests each port forward that goes thr
 
 - **A new server** is `OK connected` when its shared connection opens. Doctor does not reach the service of `to` through it.
 - **A new cluster** opens its ssh tunnel, when it has one, and its second `kubectl proxy`, asks for the version of the cluster, and asks each namespace of its port forwards once, as `start` does. It is `OK server VERSION`, or `FAIL` with the reason, such as `the forwards of reports: its kubeconfig file is not found` or `the forwards of reports: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`.
-- **A text of the route,** such as what ssh said, is shown with each host, address and path as `<hidden>`.
+- **A text of the route** in a row of ksproxy, such as what ssh said, has each host, address and path as `<hidden>`. What ssh itself writes to the terminal is not changed: with a wrong host, a line such as `ssh: Could not resolve hostname web9: ...` can appear above the rows, and it names the host.
 - **The last line counts them apart:** `2 of 2 targets OK; 2 of 2 port forwards OK`.
 
 ## Output
