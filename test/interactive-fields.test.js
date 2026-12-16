@@ -58,8 +58,8 @@ test('the list of fields: the description, the names of the credential variables
     local: [],
     http: ['baseUrl', 'auth'],
     command: ['env'],
-    elasticsearch: ['baseUrl', 'auth'],
-    rabbitmq: ['baseUrl', 'auth'],
+    elasticsearch: ['baseUrl', 'url', 'auth'],
+    rabbitmq: ['baseUrl', 'url', 'auth'],
     redis: ['tls', 'userEnv', 'passwordEnv'],
     postgres: sql,
     mysql: sql,
@@ -70,11 +70,13 @@ test('the list of fields: the description, the names of the credential variables
   });
 });
 
-test('every field name of the list is a key of the targets of its kind', () => {
+test('every field name of the list is a key of the targets of its kind, as validated or as written in the file', () => {
   const items = targetsOf(FULL);
   assert.deepEqual(Object.keys(SHOWN), KINDS.map((kind) => kind.key));
   for (const kind of KINDS) {
     const keys = new Set(items.filter((item) => item.kind === kind.key).flatMap((item) => Object.keys(item.target)));
+    // The keys of the file, which an entry of a file that is not valid has, such as url of elasticsearch.
+    for (const entry of FULL[kind.key]) for (const key of Object.keys(entry)) keys.add(key);
     for (const name of SHOWN[kind.key]) assert.ok(keys.has(name), `${kind.key}: ${name}`);
   }
   const every = new Set(items.flatMap((item) => Object.keys(item.target)));
@@ -181,6 +183,13 @@ test('an entry of a file that is not valid shows each field of the list that it 
   };
   assert.deepEqual(rows(api), ['tls=set', 'description=set']);
   assert.deepEqual(rows({ ...api, kind: 'mcp', raw: { url: `http://${MARK}-46` } }), ['tls=set']);
+  // elasticsearch and rabbitmq write their URL as url in the file, the validated target holds it as baseUrl: an entry
+  // that is not valid shows it as tls set too, of https or http.
+  for (const kind of ['elasticsearch', 'rabbitmq']) {
+    for (const url of [`https://192.0.2.20:9200/${MARK}-47`, `http://192.0.2.21:15672/${MARK}-48`]) {
+      assert.deepEqual(rows({ ...api, kind, raw: { url, description: 'search' } }), ['tls=set', 'description=set'], `${kind} ${url}`);
+    }
+  }
   assert.equal(rulesOf(item), null);
 });
 
