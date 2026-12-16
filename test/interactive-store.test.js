@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
+import { keychainProgram } from '../src/keychain.js';
 import { connectors } from '../src/kinds/mcp/index.js';
 import { withProject } from '../src/paths.js';
 import { callTool } from '../src/tools.js';
@@ -81,13 +82,15 @@ async function world({ oauth = false, keychain = false } = {}) {
     FAKE_KEYCHAIN_LOG: path.join(base, 'keychain.log'),
     ...(keychain ? { DBUS_SESSION_BUS_ADDRESS: BUS } : {}),
   };
-  // A second object of the store, as ksproxy secrets uses one: it types PASS when it is asked.
-  w.store = () => vaultAccess({
+  // A second object of the store, as ksproxy secrets uses one: it types PASS when it is asked. Without a keychain it
+  // takes the platform linux, so that a store it makes asks for a passphrase on every machine; with keychain, the
+  // platform of the machine. A test may give another platform.
+  w.store = (platform = keychain ? process.platform : 'linux') => vaultAccess({
     env: w.env,
     terminal: {
       canAsk: true, exclusive: (fn) => fn(), ask: async () => ({ value: PASS }), note() {},
     },
-    platform: keychain ? process.platform : 'linux',
+    platform,
     scrypt: FAST,
   });
   return w;
@@ -138,8 +141,16 @@ async function quit(t, names) {
   return t.done;
 }
 
-test('a start that asks a secret: the question on the normal screen with the label of the project, the store made to keep it, and the target opens', LIMIT, async () => {
-  const w = await world();
+const NEW_PASS = 'new passphrase for the ksproxy store (hidden):';
+const keychainItems = (w) => (fs.existsSync(w.env.FAKE_KEYCHAIN_FILE)
+  ? Object.keys(JSON.parse(fs.readFileSync(w.env.FAKE_KEYCHAIN_FILE, 'utf8'))) : []);
+
+// A start that asks a secret, when no store is there yet. The store of the screen is made at its first use, on the
+// platform of the machine that runs the test, as for a user: with a keychain (macOS, or Linux with a session bus) its
+// key goes to the keychain stand-in and nothing is asked; without one (Linux without a session bus) a new passphrase
+// is typed twice. Either way the value is remembered in the store and the target opens with it.
+async function startWithSecret(w) {
+  const keychain = keychainProgram(w.env, process.platform) !== null;
   writeProject(w.env, 'shop', withToken(w));
   const t = openScreen(w.env);
   await choose(t, 'shop');
@@ -148,24 +159,35 @@ test('a start that asks a secret: the question on the normal screen with the lab
   await onNormal(t, question('shop'));
   await reading(t);
   type(t, `${TOKEN}\r`);
-  // The value is remembered in the one store of the screen, made now with a new passphrase typed twice.
-  for (const prompt of ['new passphrase for the ksproxy store (hidden):', 'the same passphrase again (hidden):']) {
-    // eslint-disable-next-line no-await-in-loop
-    await onNormal(t, prompt);
-    // eslint-disable-next-line no-await-in-loop
-    await reading(t);
-    type(t, `${PASS}\r`);
+  if (!keychain) {
+    for (const prompt of [NEW_PASS, 'the same passphrase again (hidden):']) {
+      // eslint-disable-next-line no-await-in-loop
+      await onNormal(t, prompt);
+      // eslint-disable-next-line no-await-in-loop
+      await reading(t);
+      type(t, `${PASS}\r`);
+    }
   }
   await onNormal(t, '[shop] Leave this running', 30000);
   await goBack(t);
+  assert.equal(timesOnNormal(t, NEW_PASS), keychain ? 0 : 1, 'a new passphrase is asked only without a keychain');
+  assert.equal(keychainItems(w).length, keychain ? 1 : 0, 'the key of the store is in the keychain only with one');
   assert.ok(!t.grid.text.includes(TOKEN), 'the secret is never shown');
   assert.ok(!t.grid.text.includes(PASS), 'nor the passphrase');
-  assert.equal((await w.store().read('secret', 'JIRA_TOKEN')).value, TOKEN);
+  assert.equal((await w.store(process.platform).read('secret', 'JIRA_TOKEN')).value, TOKEN);
   const call = await callTool('mcp_call', { target: 'jira', tool: 'get_issue', arguments: { issue_key: 'SHOP-1' } }, withProject(w.env, 'shop'));
   assert.equal(call.isError, false);
   assert.equal(w.mcp.requests().filter((r) => r.message?.method === 'tools/call').at(-1).headers.authorization, `Bearer ${TOKEN}`);
   assert.equal(await quit(t, 'shop'), 0);
   back(t);
+}
+
+test('a start that asks a secret: the question on the normal screen with the label of the project, the store made to keep it as this machine makes it, and the target opens', LIMIT, async () => {
+  await startWithSecret(await world());
+});
+
+test('a start that asks a secret with a keychain: the key of the new store goes to the keychain, no passphrase is asked, and the target opens', LIMIT, async () => {
+  await startWithSecret(await world({ keychain: true }));
 });
 
 test('two projects of the screen that need the passphrase at once: one store, asked once, and both reconnects end UP', LIMIT, async () => {
