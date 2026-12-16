@@ -20,36 +20,58 @@ const REDIRECT = 'a server of the login answered with a redirect, which is not f
 const UNREACHABLE = 'a server of the login could not be reached';
 
 // The length from which a hidden text is matched anywhere in a text of the login. A shorter one is matched only as a
-// whole piece (wholePieces), so that a short secret does not end every login by matching an ordinary word of its
+// whole piece (addressPieces), so that a short secret does not end every login by matching an ordinary word of its
 // addresses, such as "to" in "token".
 export const MIN_HIDDEN = 8;
+// The characters that part the pieces of an address. A short hidden text that holds one cannot be a single piece, so it
+// is matched anywhere in the text, as written and decoded.
+const SEPARATOR = /[./=&?:]/;
+// The host and the port of an address as it is written, before URL puts the host in small letters and decodes it.
+const AUTHORITY = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^/?#@]*@)?(\[[^\]/?#]*\]|[^:/?#]*)(?::([^/?#]*))?/;
 
-const decodedPiece = (piece) => {
+const decodedText = (text) => {
   try {
-    return decodeURIComponent(piece.replaceAll('+', ' '));
+    return decodeURIComponent(text);
   } catch {
-    return piece;
+    return text;
   }
 };
+const decodedPiece = (piece) => decodedText(piece.replaceAll('+', ' '));
 
-// The whole pieces of a text of the login: the text, and for an address each label of its host, each part of its path
-// and each name and value of its query, each as written and decoded.
-function wholePieces(text) {
+// The whole pieces of a text of the login: pieces, the text, and for an address each part of its path, each name and
+// value of its query (also as URLSearchParams reads them) and its port, each as written and decoded; labels, each label
+// of its host as written, decoded and as URL reads it, in small letters; hosts, its host in the same three forms.
+function addressPieces(text) {
   const url = parsed(text);
-  if (url === null) return [text];
-  const raw = [...url.hostname.split('.'), ...url.pathname.split('/'), ...url.search.slice(1).split(/[&=]/)];
-  return [text, ...raw, ...raw.map(decodedPiece)];
+  if (url === null) return { pieces: [text], labels: [], hosts: [] };
+  const [, host = '', port = ''] = AUTHORITY.exec(text) ?? [];
+  const raw = [...url.pathname.split('/'), ...url.search.slice(1).split(/[&=]/), url.port, port];
+  const hosts = [url.hostname, host, decodedText(host)].map((each) => each.toLowerCase());
+  return {
+    pieces: [text, ...raw, ...raw.map(decodedPiece), ...[...url.searchParams].flat()],
+    labels: hosts.flatMap((each) => each.split('.')),
+    hosts,
+  };
+}
+
+// A short hidden text in a text of the login: one that holds a SEPARATOR anywhere in the text, as written and decoded,
+// or in its host in any letter case; another as a whole piece, or as a whole host label in any letter case.
+function holdsShort(text, value, found) {
+  const lower = value.toLowerCase();
+  if (SEPARATOR.test(value)) {
+    return [text, decodedText(text), decodedPiece(text)].some((each) => each.includes(value)) || found.hosts.some((each) => each.includes(lower));
+  }
+  return found.pieces.includes(value) || found.labels.includes(lower);
 }
 
 // A text of the servers of the login that holds a hidden text: a value of a secret header of the target or one of its
 // forms (none is empty). A hidden text of MIN_HIDDEN characters or more counts anywhere in the text; a shorter one only
-// as a whole piece of it (a whole query value or name, path part or host label, or a whole scope word, client id or
-// token). Such a scope
-// word is dropped, and such an address, client id or token is not used, so that the value never reaches the browser,
-// the terminal, the store or another address.
+// as a whole piece of it (a whole query value or name, path part, port or host label, or a whole scope word, client id
+// or token), or anywhere when it holds a SEPARATOR. Such a scope word is dropped, and such an address, client id or
+// token is not used, so that the value never reaches the browser, the terminal, the store or another address.
 export function holdsHidden(text, hidden) {
-  const pieces = wholePieces(text);
-  return hidden.some((value) => ([...value].length >= MIN_HIDDEN ? text.includes(value) : pieces.includes(value)));
+  const found = addressPieces(text);
+  return hidden.some((value) => ([...value].length >= MIN_HIDDEN ? text.includes(value) : holdsShort(text, value, found)));
 }
 
 function parsed(text) {

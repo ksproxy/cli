@@ -105,6 +105,37 @@ test('holdsHidden: a text of 8 characters or more anywhere; a shorter one only a
   assert.equal(holdsHidden('https://a.example.com/token', ['to']), false);
 });
 
+test('holdsHidden: a short text with a separator anywhere, a host label in any case, as written and decoded, and the port', () => {
+  // A short value that holds a separator (. / = & ? :) cannot be one piece: it counts anywhere, as written or decoded.
+  for (const [text, value] of [
+    ['https://auth.example/authorize?tenant=YWI=', 'YWI='], ['https://ab.cd.auth.example/authorize', 'ab.cd'],
+    ['https://AB.cd.auth.example/authorize', 'ab.cd'], ['https://auth.example/t/a/b/authorize', 'a/b'],
+    ['https://auth.example/t/a%2Fb/authorize', 'a/b'], ['https://auth.example/authorize?k=v&x=1', 'k=v'],
+    ['https://auth.example/authorize?q=a+b%3Fc', 'a b?c'], ['read:x', 'd:x'], ['mcp.read', 'p.r'],
+  ]) assert.equal(holdsHidden(text, [value]), true, `${value} in ${text}`);
+  assert.equal(holdsHidden('https://auth.example/authorize?k=v', ['k=w']), false);
+  // A host label, as written, decoded or as URL reads it, in any letter case; elsewhere the letter case counts.
+  for (const text of [
+    'https://XK9.auth.example/authorize', 'https://%58K9.auth.example/authorize', 'https://xk9.auth.example/authorize',
+    'https://u@XK9.auth.example:8443/a', 'https://auth.example/authorize?t=XK9', 'https://auth.example/XK9',
+  ]) assert.equal(holdsHidden(text, ['XK9']), true, text);
+  for (const text of ['https://auth.example/xk9', 'https://auth.example/a?t=xk9', 'https://xk9a.auth.example/a', 'https://%58K9a.auth.example/a']) {
+    assert.equal(holdsHidden(text, ['XK9']), false, text);
+  }
+  // The port, as written and as URL reads it; a default port that URL drops still counts as written.
+  assert.equal(holdsHidden('https://auth.example:4711/authorize', ['4711']), true);
+  assert.equal(holdsHidden('https://auth.example:443/authorize', ['443']), true);
+  assert.equal(holdsHidden('http://[::1]:4711/a', ['4711']), true);
+  assert.equal(holdsHidden('https://auth.example:47110/authorize', ['4711']), false);
+  // A text that URL reads but that has no host, such as a client id: the text and the parts of its path only.
+  assert.equal(holdsHidden('urn:a-XK9', ['XK9']), false);
+  assert.equal(holdsHidden('urn:XK9', ['XK9']), true);
+  // A normal login with a short secret still works: no piece of its addresses, scope words, client id or token is it.
+  for (const text of ['https://auth.example/authorize', 'https://auth.example/token', 'https://auth.example/register', 'read', 'client-ab-1', 'tok-ab-2']) {
+    assert.equal(holdsHidden(text, ['ab', 'to', 'au']), false, text);
+  }
+});
+
 test('the limits of a request of the login', () => {
   assert.equal(LOGIN_REQUEST_MS, 30000);
   assert.equal(MAX_LOGIN_ANSWER_BYTES, 1048576);

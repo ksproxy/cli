@@ -20335,12 +20335,22 @@ flowchart TD
     H5 --> H2
     H2 -->|"no more"| H6["the list of host names"]
     R1["resourceOf of a url"] --> R2["the URL without its query and fragment, as URL.href writes it"]
+```
+
+### holdsHidden, holdsShort, addressPieces, decodedText and decodedPiece
+
+```mermaid
+flowchart TD
     HH1["holdsHidden of a text and hidden"] --> HH2{"each text of hidden, a value of a secret header or one of its forms:<br/>MIN_HIDDEN, 8 characters, or more?"}
     HH2 -->|"yes"| HH3["true when the text holds it anywhere"]
-    HH2 -->|"no"| HH4["true when it is one of wholePieces of the text"]
-    WP1["wholePieces of a text"] --> WP2{"parsed gives a URL?"}
-    WP2 -->|"no"| WP3["the text alone: a scope word, a client id or a token"]
-    WP2 -->|"yes"| WP4["the text, each label of its host, each part of its path and each name and value of its query,<br/>each as written and decoded by decodedPiece: a + as a space, then percent decoding; as written when that fails"]
+    HH2 -->|"no"| HH4["holdsShort of the text, it and addressPieces of the text"]
+    HS1["holdsShort"] --> HS2{"the text of hidden holds a SEPARATOR: . / = & ? or :?"}
+    HS2 -->|"yes"| HS3["true when the text, as written, percent decoded or by decodedPiece, holds it,<br/>or one of hosts holds it in small letters"]
+    HS2 -->|"no"| HS4["true when it is one of pieces, or in small letters one of labels"]
+    WP1["addressPieces of a text"] --> WP2{"parsed gives a URL?"}
+    WP2 -->|"no"| WP3["pieces: the text alone, a scope word, a client id or a token; no labels, no hosts"]
+    WP2 -->|"yes"| WP4["pieces: the text, each part of its path, each name and value of its query, the port of URL and the port as written,<br/>each as written and by decodedPiece: a + as a space, then decodedText: percent decoding, as written when that fails;<br/>and each name and value of URLSearchParams"]
+    WP4 --> WP5["hosts: the hostname of URL, the host as written by AUTHORITY and it percent decoded, in small letters;<br/>labels: each label of hosts"]
 ```
 
 ### askJson and limitedText

@@ -753,6 +753,30 @@ test('a secret header value shorter than 8 characters: a login that does not ech
   // One of 8 characters or more ends a login wherever it stands, here inside "authorize".
   const long = await hostileOpen(() => {}, 'authoriz', null);
   assert.deepEqual(long.result, { ok: false, error: HOLDS });
+  // A normal login with a 2-character secret works, and the secret reaches nothing.
+  const two = await hostileOpen(() => {}, 'q~', ['q~']);
+  assert.equal(two.result.ok, true, JSON.stringify(two.result));
+  assert.equal(two.answer.exitCode, 0);
+});
+
+test('a short secret header value that a hostile server names with a separator, as a host label in any case, or as the port ends the login', { timeout: 60000 }, async () => {
+  for (const [address, secret] of [
+    ['https://auth.example/authorize?tenant=YWI=', 'YWI='],
+    ['https://ab.cd.auth.example/authorize', 'ab.cd'],
+    ['https://auth.example/t/a/b/authorize', 'a/b'],
+    ['https://auth.example/authorize?k=v&x=1', 'k=v'],
+    ['https://XK9.auth.example/authorize', 'XK9'],
+    ['https://%58K9.auth.example/authorize', 'XK9'],
+    ['https://auth.example:4711/authorize', '4711'],
+  ]) {
+    const done = await hostileOpen(({ authOptions }) => {
+      authOptions.metadata = { authorization_endpoint: address };
+    }, secret, [secret]);
+    assert.deepEqual(done.result, { ok: false, error: HOLDS }, address);
+    assert.deepEqual(done.opened, [], address);
+    assert.equal(done.item.missing, true, address);
+    assert.ok(done.auth.log.every((entry) => entry.method === 'GET'), address);
+  }
 });
 
 test('a hostile server: an address of the login, a client id or a token that holds the secret header ends the login', { timeout: 60000 }, async () => {

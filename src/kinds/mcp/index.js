@@ -256,7 +256,8 @@ const hiddenOf = (target, secrets) => [...Object.values(secrets), ...hiddenForms
 
 // The values of the target's secretHeaders and their forms: as they are and trimmed, of any length; echoed (encoded for
 // an address or a form) and inside a JSON text, each of MIN_HIDDEN characters or more. A browser login uses no text of
-// its servers that holds one (see discover); holdsHidden matches one shorter than MIN_HIDDEN only as a whole piece.
+// its servers that holds one (see discover); holdsHidden matches one shorter than MIN_HIDDEN only as a whole piece,
+// or anywhere when it holds a separator of an address.
 function headerHidden(target, secrets) {
   const values = Object.values(target.secretHeaders ?? {}).map((variable) => secrets[variable]);
   const own = [...values, ...values.flatMap(trimmedForms)];
