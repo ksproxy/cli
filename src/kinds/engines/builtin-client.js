@@ -18,6 +18,8 @@ const MAX_HOST = 253;
 const MAX_NAME = 256;
 const TLS_MODES = ['verify', 'require', 'prefer'];
 const KEYS = ['kind', 'host', 'port', 'name', 'user', 'password', 'database', 'tls', 'caFile', 'readOnly', 'statement'];
+// Fields a request may leave out.
+const OPTIONAL_KEYS = ['maxBytes'];
 
 const NOT_VALID = 'the request to the built-in client is not valid';
 const UNEXPECTED = 'the built-in client failed unexpectedly';
@@ -27,8 +29,11 @@ const UNEXPECTED = 'the built-in client failed unexpectedly';
 // the target's host, the name its certificate is checked against. caFile is the CA file that verify trusts: the
 // target's own, else the bundle of the extra CAs (caBundle), else null for the CAs of Node and of the system. A
 // statement of null asks for the TLS check of open, which logs in and runs nothing: a server counts a connection that
-// ends before its login as an error, and blocks the host after enough of them.
-export function builtinInvocation(target, statement, { password, tunnel, caBundle = null }) {
+// ends before its login as an error, and blocks the host after enough of them. maxBytes, the output limit of the call
+// that runClient gets too, goes into the request when it is given: the engine reads no more once its output passes it.
+export function builtinInvocation(target, statement, {
+  password, tunnel, caBundle = null, maxBytes,
+}) {
   const request = {
     kind: target.kind,
     host: tunnel?.host ?? target.host,
@@ -41,6 +46,7 @@ export function builtinInvocation(target, statement, { password, tunnel, caBundl
     caFile: target.tls === 'verify' ? target.caFile ?? caBundle ?? null : null,
     readOnly: target.readOnly !== false,
     statement,
+    ...(maxBytes === undefined ? {} : { maxBytes }),
   };
   return {
     program: process.execPath,
@@ -70,10 +76,11 @@ const FIELDS = {
   caFile: (value) => value === null || (typeof value === 'string' && path.isAbsolute(value)),
   readOnly: (value) => typeof value === 'boolean',
   statement: (value) => value === null || (typeof value === 'string' && value.isWellFormed()),
+  maxBytes: (value) => Number.isSafeInteger(value) && value >= 1,
 };
 
 // The request in text: a JSON object with exactly the fields of builtinInvocation, each of its type, for a kind that
-// engines speaks. Anything else is one fixed text that repeats nothing of it.
+// engines speaks, and maybe the optional ones. Anything else is one fixed text that repeats nothing of it.
 export function readRequest(text, engines = ENGINES) {
   let request;
   try {
@@ -82,10 +89,11 @@ export function readRequest(text, engines = ENGINES) {
     throw new WireError(NOT_VALID);
   }
   if (request === null || typeof request !== 'object' || Array.isArray(request)) throw new WireError(NOT_VALID);
+  const valid = (key) => FIELDS[key](request[key], engines);
   const keys = Object.keys(request);
-  if (keys.length !== KEYS.length || !KEYS.every((key) => Object.hasOwn(request, key) && FIELDS[key](request[key], engines))) {
-    throw new WireError(NOT_VALID);
-  }
+  const optional = keys.filter((key) => OPTIONAL_KEYS.includes(key));
+  const complete = KEYS.every((key) => Object.hasOwn(request, key) && valid(key));
+  if (keys.length !== KEYS.length + optional.length || !complete || !optional.every(valid)) throw new WireError(NOT_VALID);
   return request;
 }
 

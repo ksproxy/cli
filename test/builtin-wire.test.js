@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import { Duplex } from 'node:stream';
 import tls from 'node:tls';
 import {
-  LOGIN_MS, MAX_READ, Wire, WireError, tlsOptions, useTls,
+  LOGIN_MS, MAX_CHUNKS, MAX_READ, Wire, WireError, tlsOptions, useTls,
 } from '../src/kinds/engines/wire.js';
 import { caSigned } from './fixtures/self-signed.js';
 
@@ -154,6 +155,50 @@ test('a server that sends much more than is read is paused, and goes on when the
   while (read < big.length) read += (await wire.read(Math.min(50000, big.length - read))).length;
   assert.equal(read, big.length);
   assert.equal(wire.socket.isPaused(), false);
+  wire.close();
+});
+
+// A socket that the test feeds itself, one data event at a time.
+function fedSocket() {
+  const socket = new EventEmitter();
+  Object.assign(socket, {
+    pause() {}, resume() {}, destroy() {}, write() {}, end() {}, unref() {},
+  });
+  return socket;
+}
+
+test('pieces that come one byte at a time are joined each MAX_CHUNKS in a row, and reads across them give the bytes in order', async () => {
+  assert.equal(MAX_CHUNKS, 1024);
+  const socket = fedSocket();
+  const wire = new Wire(socket);
+  const bytes = Buffer.from(Array.from({ length: 3 * MAX_CHUNKS + 10 }, (_, i) => (i * 7) % 256));
+  for (const byte of bytes) socket.emit('data', Buffer.from([byte]));
+  assert.equal(wire.chunks.length, 3 + 10, 'three joined pieces and the ten that came after them');
+  assert.equal(wire.size, bytes.length);
+  // Reads that end inside a joined piece, across pieces and in the pieces not yet joined.
+  const parts = [];
+  for (const n of [5, MAX_CHUNKS, 1, 2 * MAX_CHUNKS - 3, 7]) parts.push(await wire.read(n));
+  assert.deepEqual(Buffer.concat(parts), bytes);
+  assert.equal(wire.size, 0);
+  assert.equal(wire.chunks.length, 0);
+  // A read that waits takes in pieces of one byte, more than MAX_CHUNKS of them, and gets them all in order.
+  const waiting = wire.read(2 * MAX_CHUNKS + 1);
+  const more = Buffer.from(Array.from({ length: 2 * MAX_CHUNKS + 3 }, (_, i) => (i * 13) % 256));
+  for (const byte of more) socket.emit('data', Buffer.from([byte]));
+  assert.deepEqual(await waiting, more.subarray(0, 2 * MAX_CHUNKS + 1));
+  assert.deepEqual(await wire.read(2), more.subarray(2 * MAX_CHUNKS + 1));
+  wire.close();
+});
+
+test('pieces that come after reads left fewer of them than were new are still joined each MAX_CHUNKS', async () => {
+  const socket = fedSocket();
+  const wire = new Wire(socket);
+  for (let i = 0; i < MAX_CHUNKS - 1; i += 1) socket.emit('data', Buffer.from([1]));
+  // The read takes all but one of the new pieces; the next MAX_CHUNKS - 1 make one piece with that one.
+  assert.equal((await wire.read(MAX_CHUNKS - 2)).length, MAX_CHUNKS - 2);
+  for (let i = 0; i < MAX_CHUNKS - 1; i += 1) socket.emit('data', Buffer.from([2]));
+  assert.equal(wire.chunks.length, 1);
+  assert.deepEqual(await wire.read(MAX_CHUNKS), Buffer.concat([Buffer.from([1]), Buffer.alloc(MAX_CHUNKS - 1, 2)]));
   wire.close();
 });
 

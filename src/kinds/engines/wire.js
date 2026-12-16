@@ -13,6 +13,9 @@ export const LOGIN_MS = 10000;
 export const MAX_READ = 16 * 1024 * 1024;
 // Bytes taken in before they are read; above this the socket is paused until a read needs more.
 const HIGH_WATER = 4 * 1024 * 1024;
+// Pieces that came in a row and are joined into one: a server that sends one byte at a time makes one piece of each,
+// and so many pieces would cost far more memory than their bytes, and time to take.
+export const MAX_CHUNKS = 1024;
 
 const REACH = 'the server could not be reached';
 const HANDSHAKE = 'the TLS handshake with the server failed';
@@ -75,6 +78,8 @@ export class Wire {
   constructor(socket, { highWater = HIGH_WATER } = {}) {
     this.chunks = [];
     this.size = 0;
+    // The pieces at the end of chunks that came since the last join.
+    this.fresh = 0;
     this.highWater = highWater;
     this.waiting = null;
     this.failure = null;
@@ -156,9 +161,15 @@ export class Wire {
     });
   }
 
+  // Keeps a piece; each MAX_CHUNKS pieces in a row become one, so that each byte is copied once more at most.
   received(chunk) {
     this.chunks.push(chunk);
     this.size += chunk.length;
+    this.fresh += 1;
+    if (this.fresh === MAX_CHUNKS) {
+      this.chunks.push(Buffer.concat(this.chunks.splice(-MAX_CHUNKS)));
+      this.fresh = 0;
+    }
     this.serve();
     if (this.size > this.highWater && this.waiting?.n === undefined) this.socket.pause();
   }
@@ -172,18 +183,22 @@ export class Wire {
   }
 
   // The first n bytes taken in, which are there. The buffer is made only now, so its size comes from bytes that
-  // arrived, never from a length the server wrote.
+  // arrived, never from a length the server wrote. The pieces are walked with an index and the whole ones taken out
+  // in one step, so that a read of many pieces costs as much as their bytes.
   take(n) {
     const out = Buffer.alloc(n);
     let at = 0;
+    let used = 0;
     while (at < n) {
-      const chunk = this.chunks[0];
+      const chunk = this.chunks[used];
       const piece = Math.min(chunk.length, n - at);
       chunk.copy(out, at, 0, piece);
       at += piece;
-      if (piece === chunk.length) this.chunks.shift();
-      else this.chunks[0] = chunk.subarray(piece);
+      if (piece === chunk.length) used += 1;
+      else this.chunks[used] = chunk.subarray(piece);
     }
+    this.chunks.splice(0, used);
+    this.fresh = Math.min(this.fresh, this.chunks.length);
     this.size -= n;
     return out;
   }
@@ -215,6 +230,7 @@ export class Wire {
     if (this.size > 0 || this.socket.readableLength > 0) {
       this.chunks = [];
       this.size = 0;
+      this.fresh = 0;
       this.fail(new WireError(EARLY));
       throw this.failure;
     }

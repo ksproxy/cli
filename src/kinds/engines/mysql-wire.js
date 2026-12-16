@@ -7,8 +7,9 @@ import { WireError, useTls } from './wire.js';
 // sends is hostile: each length is checked against the packet before anything is taken from it, and a message that is
 // not expected at its place ends the call.
 
-// The most a message of several packets may hold.
-export const MAX_MESSAGE = 64 * 1024 * 1024;
+// The most a message of several packets may hold: 16 MiB, the largest packet the client tells the server it takes, as
+// the mysql program takes by default. A row is printed from one buffer, so its size bounds the memory of a call.
+export const MAX_MESSAGE = 16 * 1024 * 1024;
 // The rows of a result at most, as the mysql kind sets them.
 export const ROW_LIMIT = 1000;
 // The collation of the login: utf8mb4_general_ci.
@@ -18,7 +19,7 @@ const MAX_COLUMNS = 4096;
 // The most that a message of the login, a setting, an OK or the definition of a column may hold: 4096 columns of
 // such definitions stay within 16 MiB, whatever the server sends.
 const SMALL = 4096;
-const CLIENT_MAX_PACKET = 16 * 1024 * 1024;
+const CLIENT_MAX_PACKET = MAX_MESSAGE;
 
 export const CAPS = {
   LONG_PASSWORD: 0x1,
@@ -49,6 +50,7 @@ const NO_FILE = 'the server asked for a file of this machine; the built-in clien
 const CLEAR_TEXT = 'the server asked for the password in plain text (mysql_clear_password); the built-in client never sends it; use the program';
 const FULL_NEEDS_TLS = 'the server asked for the password itself (the long form of caching_sha2_password), which the built-in client sends only over TLS; set "tls" to "verify" (with "require" a false server in the middle can still get it), or let the program log in once so that the server keeps the login in its cache';
 const SWITCHED_TWICE = 'the server asked to change the login method twice';
+const LOCKED = 'the account of the user is locked; an administrator of the server unlocks it with ALTER USER ... ACCOUNT UNLOCK';
 const TOO_LONG = 'the statement is longer than 16 MiB';
 const LOGIN_TEXTS = {
   1045: 'the server refused the user or the password',
@@ -59,6 +61,12 @@ const LOGIN_TEXTS = {
   3159: 'the server requires TLS for this user',
   1040: 'the server has too many connections',
   1203: 'the server has too many connections',
+  // The client does not say that it can handle an expired password, so the server refuses the login with 1862.
+  1862: 'the password of the user has expired; set a new one with the program (ALTER USER), then give that one to ksproxy',
+  // 3118 in MySQL, 4151 in MariaDB.
+  3118: LOCKED,
+  4151: LOCKED,
+  3955: 'the account of the user is locked for a while after too many failed logins; check the password that ksproxy gives, then wait, or have an administrator of the server unlock it with ALTER USER ... ACCOUNT UNLOCK',
 };
 const LOGIN_FAILED = 'the login failed';
 // The settings of the session, each sent alone, each needing its OK before the next.
@@ -275,15 +283,17 @@ export async function greet(wire, request) {
   };
 }
 
-// The login: the answer of the greeting's method, or for a method it does not speak an empty answer under that same
-// name, so that the server changes to the user's own method and gets a hash only for a method it asked for; then at
-// most one change of the method, and for caching_sha2_password its fast form, or its long form, which hands over the
-// password, over TLS only. mysql_clear_password is never answered. Anything else ends the call.
+// The login: the answer of the greeting's method, or for a method it does not speak (sha256_password, client_ed25519,
+// mysql_clear_password) the answer of caching_sha2_password under its own name, which the MySQL client names in that
+// case too: a MySQL server then asks again under the user's own method, and a server that takes the first answer gets
+// a valid one. An empty answer under the greeting's name would be taken for an empty password by sha256_password, a
+// refused login the server counts. Then at most one change of the method, and for caching_sha2_password its fast
+// form, or its long form, which hands over the password, over TLS only. mysql_clear_password is never answered.
+// Anything else ends the call.
 export async function login(wire, request, session) {
   const { state, greeting, flags } = session;
-  let method = greeting.plugin;
-  const first = Object.hasOwn(METHODS, method) ? METHODS[method](request.password, greeting.scramble) : Buffer.alloc(0);
-  writePacket(wire, state, handshakeResponse(flags, request, method, first));
+  let method = Object.hasOwn(METHODS, greeting.plugin) ? greeting.plugin : SHA2;
+  writePacket(wire, state, handshakeResponse(flags, request, method, METHODS[method](request.password, greeting.scramble)));
   let switched = false;
   let more = false;
   for (;;) {
@@ -384,8 +394,9 @@ const line = (fields) => Buffer.concat([...fields.flatMap((field, i) => (i === 0
 // The line of a row, its values printed with printValue.
 export const printRow = (values) => line(values.map(printValue));
 
-// The line of the names of the columns, as they are, not escaped.
-export const printNames = (names) => line(names);
+// The line of the names of the columns, written out as values are, so that a name with a tab, a line end or a NUL
+// makes no column or row of its own. The mysql program writes names as they are; here the answer counts more.
+export const printNames = (names) => line(names.map(printValue));
 
 // The name of a column from its definition, which is read to its end.
 function columnName(payload) {
@@ -416,8 +427,26 @@ async function emit(out, data) {
   if (!out.write(data)) await new Promise((resolve) => { out.once('drain', resolve); });
 }
 
-// One result: the names, then the rows until the end of rows, or an error. Gives the status, or null after an error.
-async function printResult(wire, state, payload, { stdout, stderr }) {
+// What printResult gives when the output limit was passed.
+const FULL = Symbol('full');
+
+// The lines of a call on stdout and stderr, and whether stdout passed limit bytes, the output limit of the call:
+// runClient cuts the call there, so the rows after it would never be shown.
+function printer({ stdout, stderr }, limit) {
+  let written = 0;
+  return {
+    async line(data) {
+      written += data.length;
+      await emit(stdout, data);
+    },
+    full: () => written > limit,
+    error: (data) => emit(stderr, data),
+  };
+}
+
+// One result: the names, then the rows until the end of rows, or an error. Gives the status, null after an error, or
+// FULL once the lines passed the output limit, without reading on.
+async function printResult(wire, state, payload, print) {
   const cursor = new Cursor(payload);
   const count = cursor.lenInt();
   cursor.end();
@@ -427,24 +456,28 @@ async function printResult(wire, state, payload, { stdout, stderr }) {
   const eof = await readPacket(wire, state, SMALL);
   if (eof[0] !== 0xfe) throw refuse('the columns do not end where they should');
   eofStatus(eof);
-  await emit(stdout, printNames(names));
+  await print.line(printNames(names));
   for (;;) {
+    if (print.full()) return FULL;
     const row = await readPacket(wire, state);
     if (row[0] === 0xfe && row.length < 9) return eofStatus(row);
     if (row[0] === 0xff) {
-      await emit(stderr, errorLine(readError(row)));
+      await print.error(errorLine(readError(row)));
       return null;
     }
-    await emit(stdout, printRow(rowValues(row, count)));
+    await print.line(printRow(rowValues(row, count)));
   }
 }
 
 // The settings of the session, then the statement as it is, its results printed until the last one, then the end.
-// Gives exit code 0, or 1 after an error of the server, which is printed as the program prints it.
+// Gives exit code 0, or 1 after an error of the server, which is printed as the program prints it. Once stdout passed
+// the output limit of the request (maxBytes, when it has one) the call reads no more and ends with the code so far;
+// the connection is closed in the middle of the rows, without COM_QUIT.
 export async function run(wire, request, session, out) {
   await setting(wire, NAMES);
   await setting(wire, SELECT_LIMIT);
   if (request.readOnly) await setting(wire, READ_ONLY);
+  const print = printer(out, request.maxBytes ?? Infinity);
   const state = query(wire, request.statement);
   let code = 0;
   for (let more = true; more;) {
@@ -453,7 +486,7 @@ export async function run(wire, request, session, out) {
     if (kind === 0x00) {
       more = (okStatus(payload) & MORE_RESULTS) !== 0;
     } else if (kind === 0xff) {
-      await emit(out.stderr, errorLine(readError(payload)));
+      await print.error(errorLine(readError(payload)));
       code = 1;
       more = false;
     } else if (kind === 0xfb) {
@@ -461,7 +494,8 @@ export async function run(wire, request, session, out) {
     } else if (kind === 0xfe) {
       throw refuse('a result was expected');
     } else {
-      const status = await printResult(wire, state, payload, out);
+      const status = await printResult(wire, state, payload, print);
+      if (status === FULL) return code;
       code = status === null ? 1 : code;
       more = status !== null && (status & MORE_RESULTS) !== 0;
     }

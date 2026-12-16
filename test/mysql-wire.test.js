@@ -128,9 +128,9 @@ const LOGIN = Buffer.concat([
 ]);
 const SETTINGS = Buffer.concat([packet(1, okPacket()), packet(1, okPacket()), packet(1, okPacket())]);
 
-test('the limits: 1000 rows a result, 64 MiB a message', () => {
+test('the limits: 1000 rows a result, 16 MiB a message, the largest packet the client says it takes', () => {
   assert.equal(ROW_LIMIT, 1000);
-  assert.equal(MAX_MESSAGE, 64 * 1024 * 1024);
+  assert.equal(MAX_MESSAGE, 16 * 1024 * 1024);
 });
 
 test('the two login answers pass the check of a server, which holds only the hash it stores', () => {
@@ -262,13 +262,13 @@ test('handshakeResponse holds the flags, 16 MiB, collation 45, the user, the ans
   assert.deepEqual(parsed.rest, Buffer.alloc(0));
 });
 
-test('printValue writes a backslash, a tab, a newline and a NUL out, and NULL for no value; the names stay as they are', () => {
+test('printValue writes a backslash, a tab, a newline and a NUL out, and NULL for no value; the names are written out the same way', () => {
   assert.deepEqual(printValue(null), Buffer.from('NULL'));
   assert.deepEqual(printValue(Buffer.alloc(0)), Buffer.alloc(0));
   assert.deepEqual(printValue(Buffer.from('a\\b\tc\nd\0e\rf')), Buffer.from('a\\\\b\\tc\\nd\\0e\rf'));
   assert.deepEqual(printValue(Buffer.from([0xff, 0x00, 0x80])), Buffer.from([0xff, 0x5c, 0x30, 0x80]));
   assert.deepEqual(printRow([Buffer.from('1'), null, Buffer.from('')]), Buffer.from('1\tNULL\t\n'));
-  assert.deepEqual(printNames([Buffer.from('a\tb'), Buffer.from('c')]), Buffer.from('a\tb\tc\n'));
+  assert.deepEqual(printNames([Buffer.from('a\tb'), Buffer.from('c\nd\0e\\f')]), Buffer.from('a\\tb\tc\\nd\\0e\\\\f\n'));
 });
 
 test('printValue takes a large value full of bytes to write out in one pass, and gives a value without them as it is', () => {
@@ -398,12 +398,37 @@ test('mysql_native_password: as the method of the greeting, and as the one the s
   assert.equal(changed.connections[0].authResponses.length, 2);
 });
 
-test('a greeting with a method the client does not speak gets an empty answer under its name, and the server changes the method', async () => {
-  const s = await server({ plugin: 'mysql_native_password', greet: { plugin: 'client_ed25519', caps: SERVER_CAPS & ~SERVER.SSL } });
-  assert.equal((await through(s)).code, 0);
-  assert.equal(s.connections[0].handshake.plugin, 'client_ed25519');
-  assert.deepEqual(s.connections[0].authResponses[0], Buffer.alloc(0), 'no hash for a method the server did not ask for');
-  assert.equal(s.connections[0].authResponses[1].length, 20);
+test('a greeting with a method the client does not speak gets the answer of caching_sha2_password, which the server takes or changes', async () => {
+  // A server whose own method is sha256_password, for a user of caching_sha2_password: as a MySQL server does, it asks
+  // again under the user's method with a new scramble, and that answer logs in.
+  const sha2User = await server({
+    greet: { plugin: 'sha256_password', caps: SERVER_CAPS & ~SERVER.SSL },
+    switchTo: { plugin: 'caching_sha2_password', data: Buffer.from('ABCDEFGHIJKLMNOPQRST\0') },
+  });
+  assert.equal((await through(sha2User)).code, 0);
+  assert.equal(sha2User.connections[0].handshake.plugin, 'caching_sha2_password');
+  assert.deepEqual(sha2User.connections[0].authResponses.map((response) => response.length), [32, 32]);
+  // A server that takes the first answer gets a valid one.
+  const takesFirst = await server({ greet: { plugin: 'sha256_password', caps: SERVER_CAPS & ~SERVER.SSL } });
+  assert.equal((await through(takesFirst)).code, 0);
+  assert.equal(takesFirst.connections[0].authResponses.length, 1);
+  // For a user of mysql_native_password the server changes to it.
+  const nativeUser = await server({ plugin: 'mysql_native_password', greet: { plugin: 'client_ed25519', caps: SERVER_CAPS & ~SERVER.SSL } });
+  assert.equal((await through(nativeUser)).code, 0);
+  assert.deepEqual(nativeUser.connections[0].authResponses.map((response) => response.length), [32, 20]);
+  // For a user of sha256_password it changes to that, which is refused by its name; nothing more is sent.
+  const sha256User = await server({
+    greet: { plugin: 'sha256_password', caps: SERVER_CAPS & ~SERVER.SSL }, switchTo: { plugin: 'sha256_password' },
+  });
+  assert.deepEqual(await through(sha256User), {
+    code: 1, stdout: '', stderr: 'the server asks for the login method sha256_password, which the built-in client does not speak; use the program\n', raw: Buffer.alloc(0),
+  });
+  assert.equal(sha256User.connections[0].authResponses.length, 1);
+  // The empty password gives an empty answer here too.
+  const empty = await server({ password: '', greet: { plugin: 'sha256_password', caps: SERVER_CAPS & ~SERVER.SSL } });
+  assert.equal((await through(empty, { password: '' })).code, 0);
+  assert.equal(empty.connections[0].handshake.plugin, 'caching_sha2_password');
+  assert.deepEqual(empty.connections[0].authResponses[0], Buffer.alloc(0));
 });
 
 test('a login that the server ends with OK at once, without more data, is a login', async () => {
@@ -498,7 +523,13 @@ test('caching_sha2_password: a second more-data message, or one of another form,
 test('a refused login is a fixed text by the number of the error, never what the server wrote', async () => {
   const wrong = await server({ password: 'other' });
   assert.deepEqual((await through(wrong)).stderr, 'the server refused the user or the password\n');
-  for (const [code, text] of [[1049, 'the server does not know the database'], [1040, 'the server has too many connections'], [1251, 'the login failed']]) {
+  const locked = 'the account of the user is locked; an administrator of the server unlocks it with ALTER USER ... ACCOUNT UNLOCK';
+  for (const [code, text] of [
+    [1049, 'the server does not know the database'], [1040, 'the server has too many connections'], [1251, 'the login failed'],
+    [1862, 'the password of the user has expired; set a new one with the program (ALTER USER), then give that one to ksproxy'],
+    [3118, locked], [4151, locked],
+    [3955, 'the account of the user is locked for a while after too many failed logins; check the password that ksproxy gives, then wait, or have an administrator of the server unlock it with ALTER USER ... ACCOUNT UNLOCK'],
+  ]) {
     const s = await server({
       login: async (connection, handshake, io) => {
         io.send([errPacket(code, '42000', `no ${PASSWORD}`)]);
@@ -551,6 +582,57 @@ test('no rows prints the names; a write prints nothing', async () => {
   assert.deepEqual(await through(s, { statement: 'update t set a = 1', readOnly: false }), {
     code: 0, stdout: '', stderr: '', raw: Buffer.alloc(0),
   });
+});
+
+test('a name of a column with a tab, a line end, a NUL or a backslash is written out, so that it makes no column or row of its own', async () => {
+  const s = await server({ onQuery: (sql) => (sql.startsWith('select') ? resultSet(['a\tb', 'c\nd', 'e\0f', 'g\\h'], [['1', '2', '3', '4']]) : [okPacket()]) });
+  const result = await through(s, { statement: 'select * from odd_names' });
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, 'a\\tb\tc\\nd\te\\0f\tg\\\\h\n1\t2\t3\t4\n');
+});
+
+// Rows of one column that never end: a column n, then rows 1, 2, 3 and on, more each few milliseconds, and no end of
+// rows. timers keeps each interval so that the test stops it at its end, or after() when it failed before.
+const timers = [];
+const stopTimers = () => timers.splice(0).forEach((timer) => clearInterval(timer));
+after(stopTimers);
+function endless(sql, connection, seq) {
+  if (!sql.startsWith('select n')) return [okPacket()];
+  const next = rowStream(connection, seq);
+  next(5);
+  timers.push(setInterval(() => next(5), 5));
+  return undefined;
+}
+
+test('the output limit of the request: the call stops reading once what it printed passes it, with the rows so far', async () => {
+  const s = await server({ onQuery: endless });
+  // n, then rows 1 to 9 are 20 bytes; row 10 passes 20.
+  assert.deepEqual(await through(s, { statement: 'select n from endless', maxBytes: 20 }), {
+    code: 0, stdout: 'n\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n', stderr: '', raw: Buffer.from('n\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n'),
+  });
+  // The names alone pass a limit of 1.
+  assert.deepEqual((await through(s, { statement: 'select n from endless', maxBytes: 1 })).stdout, 'n\n');
+  stopTimers();
+  // Exactly the limit does not pass it: the call goes on to the end of the rows.
+  const ending = await server({ onQuery: (sql) => (sql.startsWith('select') ? resultSet(['n'], [['1'], ['2']]) : [okPacket()]) });
+  assert.deepEqual((await through(ending, { statement: 'select n from t', maxBytes: 6 })).stdout, 'n\n1\n2\n');
+  await waitFor(() => ending.connections[0].closedByClient);
+});
+
+test('the output limit of the request: a later result and an error after the limit are not read, and no COM_QUIT is sent', async () => {
+  const twoResults = packets(1, [
+    ...resultSet(['a'], [['1'], ['2']], { status: AUTOCOMMIT | MORE_RESULTS }), ...resultSet(['b'], [['3']]),
+  ]);
+  const written = [];
+  const result = await call({ maxBytes: 3 }, { connect: scripted(Buffer.concat([LOGIN, SETTINGS, twoResults]), written, { end: false }) });
+  assert.deepEqual([result.code, result.stdout, result.stderr], [0, 'a\n1\n', '']);
+  assert.deepEqual(written.at(-1), Buffer.concat([Buffer.from([9, 0, 0, 0, 3]), Buffer.from('select 1')]), 'the last bytes sent: the statement');
+  const errorAfter = packets(1, [lenInt(1), columnDef('a'), eofPacket(), rowPacket(['1']), errPacket(1317, '70100', 'interrupted')]);
+  const stopped = await call({ maxBytes: 3 }, { connect: scripted(Buffer.concat([LOGIN, SETTINGS, errorAfter]), [], { end: false }) });
+  assert.deepEqual([stopped.code, stopped.stdout, stopped.stderr], [0, 'a\n1\n', '']);
+  // With room for the row the error is read and printed, as without a limit.
+  const room = await call({ maxBytes: 4 }, { connect: scripted(Buffer.concat([LOGIN, SETTINGS, errorAfter]), [], { end: false }) });
+  assert.deepEqual([room.code, room.stdout, room.stderr], [1, 'a\n1\n', 'ERROR 1317 (70100) at line 1: interrupted\n']);
 });
 
 test('several results of a procedure are printed one after the other; an error in one ends the call there', async () => {
@@ -713,7 +795,7 @@ const target = (port) => ({
 });
 
 function realCall(port, statement, { timeoutMs = 10000, maxBytes = 65536 } = {}) {
-  const invocation = builtinInvocation(target(port), statement, { password: PASSWORD });
+  const invocation = builtinInvocation(target(port), statement, { password: PASSWORD, maxBytes });
   return runClient({
     ...invocation, env: { ...process.env, KSPROXY_STATE_DIR: path.join(tmp, 'state') }, timeoutMs, maxBytes,
   });
@@ -770,6 +852,7 @@ test('the real script: a large answer stops at the output limit with the rows so
   });
   const result = await realCall(s.port, 'select n from big', { maxBytes: 2000 });
   assert.equal(result.truncated, true);
+  assert.equal(result.timedOut, false);
   assert.ok(result.stdout.startsWith('n\n1\n2\n3\n'));
   assert.equal(result.stdout.length, 2000);
 });

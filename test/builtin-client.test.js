@@ -166,6 +166,13 @@ test('builtinInvocation: readOnly is true unless the target says false', () => {
   assert.equal(readOnly(false), false);
 });
 
+test('builtinInvocation: the output limit of the call goes into the request when it is given, and only then', () => {
+  const requestWith = (options) => JSON.parse(builtinInvocation(target(), 'select 1', { password: PASSWORD, ...options }).input);
+  assert.equal(requestWith({ maxBytes: 65536 }).maxBytes, 65536);
+  assert.equal(Object.hasOwn(requestWith({}), 'maxBytes'), false);
+  assert.equal(Object.hasOwn(requestWith({ maxBytes: undefined }), 'maxBytes'), false);
+});
+
 test('builtinInvocation: the TLS check has no statement, and the password to log in', () => {
   const request = JSON.parse(builtinInvocation(target({ tls: 'require' }), null, { password: PASSWORD }).input);
   assert.equal(request.statement, null);
@@ -177,6 +184,8 @@ test('readRequest takes a request with every field of the right type', () => {
   assert.deepEqual(readRequest(JSON.stringify(requestOf()), engines), requestOf());
   assert.deepEqual(readRequest(JSON.stringify(requestOf({ statement: null })), engines), requestOf({ statement: null }));
   assert.deepEqual(readRequest(JSON.stringify(requestOf({ password: '' })), engines).password, '');
+  assert.deepEqual(readRequest(JSON.stringify(requestOf({ maxBytes: 1 })), engines), requestOf({ maxBytes: 1 }));
+  assert.equal(readRequest(JSON.stringify(requestOf({ maxBytes: 262144 })), engines).maxBytes, 262144);
 });
 
 test('readRequest refuses anything else with one fixed text that repeats nothing of it', () => {
@@ -202,6 +211,7 @@ test('readRequest refuses anything else with one fixed text that repeats nothing
       { statement: 5 },
       { statement: 'select \ud800' },
       { password: null },
+      { maxBytes: 0 }, { maxBytes: -1 }, { maxBytes: 1.5 }, { maxBytes: '100' }, { maxBytes: null }, { maxBytes: 2 ** 53 },
     ].map((fields) => JSON.stringify(requestOf(fields))),
   ];
   for (const text of bad) {
