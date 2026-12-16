@@ -510,6 +510,9 @@ test('unusedOptions and unusedNote: names from the fixed list, the others counte
   assert.equal(describe(NAME, unusedNote(unused('schema=a&connection_limit=1&Zq7junk=x'))), `${NAME}: not used: schema, connection_limit and 1 more`);
   assert.equal(unusedNote(unused('Connection-Limit=1&connection_limit=2')), ': not used: connection_limit');
   assert.equal(unusedNote(unused('pgbouncer=true&schema=x')), ': not used: pgbouncer and schema');
+  // Two spellings with the same key: the note keeps the first one of the list.
+  assert.equal(unusedNote(unused('connect_timeout=5')), ': not used: connect_timeout');
+  assert.equal(unusedNote(unused('connectTimeout=5')), ': not used: connect_timeout');
   assert.equal(unusedNote(unused('Zq7junk=x')), ': not used: 1 option');
   assert.equal(unusedNote(unused('Zq7junk=x&other=y&other=z')), ': not used: 2 options');
   assert.equal(unusedNote(unusedOptions(read(base))), null);

@@ -402,11 +402,13 @@ function isShort(value) {
 
 // The sources whose hidden forms hold one shorter than SHORT_SECRET characters, left out the sources in skip. A form
 // belongs to a source when it is gone once that source's value is replaced by STAND_IN, a value of control characters
-// with no structure, so a kind finds no part in it. A kind without hiddenForms, or whose hiddenForms throws, gives none.
+// with no structure, so a kind finds no part in it. A form that userForms of the kind names (a user name, hidden but
+// no secret) is not counted. A kind without hiddenForms, or whose hiddenForms throws, gives none.
 function shortFormSources(kind, target, secrets, skip) {
   if (kind.hiddenForms === undefined) return [];
   try {
-    const short = kind.hiddenForms(target, secrets).filter((form) => form !== '' && isShort(form));
+    const users = kind.userForms === undefined ? [] : kind.userForms(target, secrets);
+    const short = kind.hiddenForms(target, secrets).filter((form) => form !== '' && isShort(form) && !users.includes(form));
     if (short.length === 0) return [];
     return Object.keys(secrets).filter((source) => {
       if (skip.includes(source)) return false;

@@ -64,12 +64,11 @@ const SERVER_OPTIONS = new Map([
   'namedPipe', 'protocol', 'sslhostname',
 ].map((name) => [optionKey(name), name]));
 // The options that a note on unused options may name, by their key. Any other name is only counted: in a broken string
-// it could be a piece of the password.
+// it could be a piece of the password. One spelling per key: connectTimeout of the jdbc drivers is connect_timeout.
 const KNOWN_OPTIONS = new Map([
   'schema', 'connection_limit', 'pool_timeout', 'pgbouncer', 'connect_timeout', 'application_name', 'allowPublicKeyRetrieval',
   'require_auth', 'gssencmode', 'channel_binding', 'target_session_attrs', 'currentSchema', 'prepareThreshold',
-  'reWriteBatchedInserts', 'keepalives', 'serverTimezone', 'characterEncoding', 'useUnicode', 'charset', 'connectTimeout',
-  'socketTimeout', 'sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslcrl', 'sslpassword', 'ssl_ca', 'sslaccept',
+  'reWriteBatchedInserts', 'keepalives', 'serverTimezone', 'characterEncoding', 'useUnicode', 'charset', 'socketTimeout', 'sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslcrl', 'sslpassword', 'ssl_ca', 'sslaccept',
   'useSSL', 'requireSSL', 'verifyServerCertificate', 'tls', 'trustServerCertificate', 'trustCertificateKeyStoreUrl',
   'clientCertificateKeyStoreUrl',
 ].map((name) => [optionKey(name), name]));
