@@ -226,7 +226,10 @@ export async function openForwardProxy(cluster, places, {
     if (Number.isInteger(child.pid)) {
       const pidFile = path.join(dir, `fwd-${cluster.name}.pid`);
       handle.pidFile = pidFile;
-      const record = { pid: child.pid, startedAt: spawnedAt, program: path.basename(kubectlBin(env)) };
+      // group: the proxy leads a process group, so reapStaleProxies sends its SIGKILL to the whole group.
+      const record = {
+        pid: child.pid, startedAt: spawnedAt, program: path.basename(kubectlBin(env)), group: true,
+      };
       writeFileAtomic(pidFile, `${JSON.stringify(record)}\n`);
       record.startedAt = processStartTime(child.pid) ?? spawnedAt;
       writeFileAtomic(pidFile, `${JSON.stringify(record)}\n`);

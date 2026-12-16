@@ -1256,8 +1256,8 @@ function isProxyCommand(command, program) {
 // Kills a recorded pid only when it is still the same process (start time within 5 s) and it is a proxy: its command
 // line contains " proxy ", or, for a kubectl that hides its arguments (the one in k3s shows only its name), the command
 // line is exactly the program name the record holds. SIGTERM goes to the proxy alone. The SIGKILL goes to the proxy
-// alone too, unless the record says group, a proxy of the interactive screen: then to its process group, as killProxy
-// does. Removes every pid file it reads.
+// alone too, unless the record says group, a proxy of the interactive screen or the one of the port forwards
+// (forward.js): then to its process group, as killProxy does. Removes every pid file it reads.
 export async function reapStaleProxies(socketDir, {
   kill = (pid, signal) => process.kill(pid, signal), deadlineMs = 2000,
 } = {}) {

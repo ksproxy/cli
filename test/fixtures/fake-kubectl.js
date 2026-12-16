@@ -9,6 +9,15 @@ if (process.env.KSPROXY_FAKE_KUBECTL_ENV_LOG) {
   fs.appendFileSync(process.env.KSPROXY_FAKE_KUBECTL_ENV_LOG, `${JSON.stringify({ argv, env: process.env })}\n`);
 }
 
+// With KSPROXY_FAKE_KUBECTL_BROWSER a proxy starts a program of its own, in its process group, as a login of a
+// kubeconfig opens a browser, and adds the pid of that program as a line to the file it names. The program ends by
+// itself after 10 minutes, as the proxy does.
+function openBrowser() {
+  if (!process.env.KSPROXY_FAKE_KUBECTL_BROWSER) return;
+  const browser = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'ignore' });
+  fs.appendFileSync(process.env.KSPROXY_FAKE_KUBECTL_BROWSER, `${browser.pid}\n`);
+}
+
 const unixArg = argv.find((a) => a.startsWith('--unix-socket='));
 if (argv.includes('proxy') && unixArg !== undefined) {
   // The proxy of the port forwards: the fake API server of fake-kube-api.js on the socket file, with the paths of
@@ -38,6 +47,9 @@ if (argv.includes('proxy') && unixArg !== undefined) {
     if (process.env.KSPROXY_FAKE_KUBECTL_IGNORE_TERM) return;
     api.close().then(() => process.exit(0));
   });
+  // As the other proxy below: it leads a process group of its own, so it ends by itself after 10 minutes.
+  setTimeout(() => process.exit(0), 600000).unref();
+  openBrowser();
 } else if (argv.includes('proxy')) {
   const portArg = argv.find((a) => a.startsWith('--port='));
   const port = Number(portArg.slice('--port='.length));
@@ -85,13 +97,7 @@ if (argv.includes('proxy') && unixArg !== undefined) {
     server.close();
     process.exit(0);
   });
-  // With KSPROXY_FAKE_KUBECTL_BROWSER the proxy starts a program of its own, in its process group, as a login of a
-  // kubeconfig opens a browser, and adds the pid of that program as a line to the file it names. The program ends by
-  // itself after 10 minutes, as the proxy does.
-  if (process.env.KSPROXY_FAKE_KUBECTL_BROWSER) {
-    const browser = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'ignore' });
-    fs.appendFileSync(process.env.KSPROXY_FAKE_KUBECTL_BROWSER, `${browser.pid}\n`);
-  }
+  openBrowser();
   if (signals) fs.appendFileSync(signals, 'started\n');
 } else if (argv.includes('--print-env')) {
   process.stdout.write(`ENV=${JSON.stringify(Object.keys(process.env).sort())}\nKUBERC=${process.env.KUBERC ?? 'unset'}\n`);

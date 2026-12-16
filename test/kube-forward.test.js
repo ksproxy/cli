@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +11,19 @@ import {
 import { reapStaleProxies } from '../src/kinds/kubernetes/cluster.js';
 import { REASONS, findPod } from '../src/kinds/engines/pod-stream.js';
 import { pidGone } from '../src/session.js';
+import { stillRuns, waitFor } from './start-helpers.js';
+
+// The programs that the proxies of these tests started, for a test that fails before they end.
+const programs = new Set();
+after(() => {
+  for (const pid of programs) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // gone already
+    }
+  }
+});
 
 const kubectl = fileURLToPath(new URL('./fixtures/fake-kubectl.js', import.meta.url));
 const svc = { namespace: 'billing', service: 'db1', port: 5432 };
@@ -72,7 +85,10 @@ test('openForwardProxy starts kubectl proxy on a socket file, in a group of its 
     const { child, socket, pidFile } = opened.handle;
     assert.equal(socket, path.join(w.env.KSPROXY_STATE_DIR, 's', 'kfw-k8s-dev'));
     assert.equal(pidFile, path.join(w.env.KSPROXY_STATE_DIR, 's', 'fwd-k8s-dev.pid'));
-    assert.equal(JSON.parse(fs.readFileSync(pidFile, 'utf8')).pid, child.pid);
+    const record = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+    assert.equal(record.pid, child.pid);
+    // A later run that finds the proxy signals its group, as for a proxy of the interactive screen.
+    assert.equal(record.group, true);
     assert.equal(fs.statSync(path.dirname(socket)).mode & 0o777, 0o700);
     const [{ argv, env }] = w.logged();
     assert.deepEqual(argv, forwardProxyArgs(w.cluster.kubeconfig, socket, [svc, other]));
@@ -280,6 +296,26 @@ test('reapStaleProxies stops a proxy of the forwards that a killed run left, by 
   assert.equal(await reapStaleProxies(path.join(w.env.KSPROXY_STATE_DIR, 's')), 1);
   await exited;
   assert.equal(fs.existsSync(opened.handle.pidFile), false);
+  await closeForwardProxy(opened.handle);
+});
+
+// The pid of the program that the proxy of a world started, as a login of a kubeconfig starts one, once it wrote it.
+async function programOf(w) {
+  const file = w.env.KSPROXY_FAKE_KUBECTL_BROWSER;
+  await waitFor(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').endsWith('\n'), 10000, 'the program of the proxy');
+  const pid = Number(fs.readFileSync(file, 'utf8'));
+  programs.add(pid);
+  return pid;
+}
+
+test('a proxy of the forwards that a killed run left and that stays up after SIGTERM gets the SIGKILL with its whole group', async () => {
+  const w = world({}, { KSPROXY_FAKE_KUBECTL_IGNORE_TERM: '1' });
+  w.env.KSPROXY_FAKE_KUBECTL_BROWSER = path.join(w.dir, 'browser');
+  const opened = await openForwardProxy(w.cluster, [svc], { sessionDir: w.sessionDir }, w.env);
+  assert.equal(opened.ok, true);
+  const program = await programOf(w);
+  assert.equal(await reapStaleProxies(path.dirname(opened.handle.pidFile), { deadlineMs: 200 }), 1);
+  await waitFor(() => !stillRuns(program), 10000, 'the program of the proxy to be gone');
   await closeForwardProxy(opened.handle);
 });
 
