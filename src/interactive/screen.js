@@ -74,6 +74,11 @@ export function makeScreen({
   let handlers = {};
   let latest = [];
   let drawn = [];
+  // The number of the latest lines, one more at each draw, and that of the lines that the terminal shows.
+  let drawCount = 0;
+  let paintedCount = 0;
+  // dropRead was called during the keys of a read: the rest of them goes.
+  let dropping = false;
   let lastPaint = -Infinity;
   let drawTimer = null;
   let escTimer = null;
@@ -126,6 +131,8 @@ export function makeScreen({
       out += `${CSI}${row + 1};1H${CSI}0m${CSI}K${text}`;
     }
     if (out !== '') output.write(`${out}${CSI}0m`);
+    // Written, or there already: the terminal shows the latest lines now.
+    paintedCount = drawCount;
   }
 
   function paced() {
@@ -135,20 +142,36 @@ export function makeScreen({
 
   // lines: the rows of the screen, from the views. Every untrusted text in them (names, commands, reasons, anything read
   // from a file or a session) must be cleaned by its producer first, with sanitizeForTerminal or plainAscii; the only
-  // codes a line may hold are those of COLOURS. fitRow is the last net, not the cleaning.
+  // codes a line may hold are those of COLOURS. fitRow is the last net, not the cleaning. Gives the number of these
+  // lines: painted reaches it once the terminal shows them.
   function draw(lines) {
     latest = lines;
-    if (state !== 'full' || drawTimer !== null) return;
+    drawCount += 1;
+    const number = drawCount;
+    if (state !== 'full' || drawTimer !== null) return number;
     const wait = lastPaint + DRAW_PACE_MS - clock.now();
     if (wait > 0) drawTimer = clock.setTimeout(paced, wait);
     else safely(paint);
+    return number;
   }
 
   function give(list) {
+    dropping = false;
     for (const key of list) {
-      if (state !== 'full') return;
+      if (state !== 'full' || dropping) return;
       call('onKey', key);
     }
+  }
+
+  // The rest of the keys of the read that is given now goes, and so does the start of a sequence that waits for its
+  // next chunk, with its timer: for a question that a key put up, so that no key typed before it was shown answers it.
+  // Inside a paste the reading is kept, as the start that waits may be that of its end mark, and a paste gives no key.
+  function dropRead() {
+    dropping = true;
+    if (keys.paste) return;
+    keys = KEYS_START;
+    if (escTimer !== null) clock.clearTimeout(escTimer);
+    escTimer = null;
   }
 
   function flushEsc() {
@@ -362,11 +385,16 @@ export function makeScreen({
   return {
     open,
     draw,
+    dropRead,
     aside,
     close: () => close(),
     reader,
     get state() {
       return state;
+    },
+    // The number of the lines of the last draw that the terminal shows; 0 before the first paint.
+    get painted() {
+      return paintedCount;
     },
     get size() {
       return size();

@@ -11,7 +11,7 @@ import {
 import { makeScreen } from './screen.js';
 import { makeShared } from './terminals.js';
 import {
-  initialState, putData, reduce, view,
+  fits, initialState, putData, reduce, view,
 } from './views.js';
 
 // ksproxy --interactive: the main loop of the screen. It joins the screen (screen.js), the data (data.js), the views
@@ -74,7 +74,8 @@ export async function interactive(env, host = {}) {
   const said = new Map();
   // What runs aside now, for a Ctrl-C: { interrupt } of a start before it is ready, doctor or a reconnect.
   let current = null;
-  // The question on the message line: what yes does, and whether a Ctrl-C counts as yes.
+  // The question on the message line: what yes does, whether a Ctrl-C counts as yes, and shown, the number of the first
+  // draw that shows it (null until then). A key answers it only once the terminal shows that draw.
   let pending = null;
   // s reads the session of its project afresh: the keys that come meanwhile are dropped, as those after a key that
   // steps aside are.
@@ -150,6 +151,7 @@ export async function interactive(env, host = {}) {
   }
 
   // The screen of the state now, drawn at most once a turn of the event loop however often the data changed.
+  // A question is shown by the first draw of a size that shows the message line.
   const render = () => {
     drawSoon = false;
     if (closed) return;
@@ -157,7 +159,9 @@ export async function interactive(env, host = {}) {
       entriesDirty = false;
       state = putData(state, { entries: follow.all() });
     }
-    screen.draw(view(state, { ...screen.size, color }));
+    const { size } = screen;
+    const number = screen.draw(view(state, { ...size, color }));
+    if (pending !== null && pending.shown === null && fits(size)) pending.shown = number;
   };
   const changed = () => {
     if (drawSoon || closed) return;
@@ -167,6 +171,13 @@ export async function interactive(env, host = {}) {
   const say = (text) => {
     state = putData(state, { message: text });
     changed();
+  };
+  // A question on the message line, and what yes does (answer: yes, and ctrlC when a Ctrl-C counts as yes). The rest of
+  // the read that asked it is dropped: no key typed before the question was seen answers it.
+  const ask = (question, answer) => {
+    pending = { ...answer, shown: null };
+    screen.dropRead();
+    say(question);
   };
   const track = (promise) => {
     const going = promise.catch(fail);
@@ -247,8 +258,7 @@ export async function interactive(env, host = {}) {
       startHere(project);
       return;
     }
-    pending = { yes: () => startHere(project) };
-    say(openingQuestion(name));
+    ask(openingQuestion(name), { yes: () => startHere(project) });
   }
 
   function stopOne(project) {
@@ -258,14 +268,13 @@ export async function interactive(env, host = {}) {
       say(ELSEWHERE.has(state.sessions.get(name)?.word) ? STOP_ELSEWHERE : `${name} is not running.`);
       return;
     }
-    pending = {
+    ask(`Stop ${name}? y/n`, {
       yes: () => {
         run.stopping = true;
         run.stop(STOPPED_HERE);
         refresh();
       },
-    };
-    say(`Stop ${name}? y/n`);
+    });
   }
 
   // doctor and a reconnect run aside, one at a time, as the keys are not read meanwhile. A reconnect is one of its
@@ -293,7 +302,7 @@ export async function interactive(env, host = {}) {
   }
 
   function reconnectOne({ project, target }) {
-    pending = {
+    ask(`Reconnect ${target} of ${nameOf(project)}? This ends its running calls. y/n`, {
       yes: () => aside(() => runReconnect({ project, target }, {
         env,
         out: (text) => real.stdout.write(`${text}\n`),
@@ -301,8 +310,7 @@ export async function interactive(env, host = {}) {
         openBrowser: host.openBrowser,
         quietLogin: own.has(project),
       }), project),
-    };
-    say(`Reconnect ${target} of ${nameOf(project)}? This ends its running calls. y/n`);
+    });
   }
 
   // The question names the projects of the screen that still run: not one that x stops already.
@@ -312,8 +320,7 @@ export async function interactive(env, host = {}) {
       finish('quit');
       return;
     }
-    pending = { yes: () => finish(key === 'ctrl-c' ? 'Ctrl-C' : 'quit'), ctrlC: true };
-    say(quitQuestion(running.map((run) => run.name)));
+    ask(quitQuestion(running.map((run) => run.name)), { yes: () => finish(key === 'ctrl-c' ? 'Ctrl-C' : 'quit'), ctrlC: true });
   }
 
   const ACTIONS = {
@@ -324,11 +331,12 @@ export async function interactive(env, host = {}) {
     quit: ({ key }) => quit(key),
   };
 
-  // A key: the answer to the question on the message line (y yes, also Ctrl-C for a quit; any other key no), else
-  // what reduce makes of it.
+  // A key: the answer to the question on the message line (y yes, also Ctrl-C for a quit; any other key no), once the
+  // terminal shows it, else what reduce makes of it. A key that comes before the question is shown is dropped.
   function onKey(key) {
     if (checking) return;
     if (pending !== null) {
+      if (pending.shown === null || screen.painted < pending.shown) return;
       const { yes, ctrlC } = pending;
       pending = null;
       say(null);

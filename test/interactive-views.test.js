@@ -4,7 +4,7 @@ import { clock, statusColor } from '../src/audit.js';
 import { WORDS } from '../src/interactive/data.js';
 import { fieldsOf } from '../src/interactive/fields.js';
 import {
-  MIN_COLUMNS, MIN_ROWS, OTHER_RULES, TOO_SMALL, initialState, putData, reduce, view,
+  MIN_COLUMNS, MIN_ROWS, OTHER_RULES, TOO_SMALL, fits, initialState, putData, reduce, view,
 } from '../src/interactive/views.js';
 import { DEFAULT_FORMAT, makeLogPrinter, placesOf } from '../src/log-format.js';
 import {
@@ -106,6 +106,8 @@ test('under 60 columns or 10 rows the screen only says that the window is too sm
   }
   const lines = view(world(), { columns: 59, rows: 24, color: false });
   assert.equal(lines.filter((line) => line !== '').join(' ').replace(/\s+/g, ' ').trim(), TOO_SMALL);
+  // fits: whether a size shows the screens, and with them the message line.
+  assert.deepEqual([[60, 10], [59, 10], [60, 9], [200, 50]].map(([columns, rows]) => fits({ columns, rows })), [true, false, false, true]);
   assert.deepEqual(view(world(), { columns: 59, rows: 0, color: false }), []);
   assert.deepEqual(view(world(), { columns: 0, rows: 3, color: false }), ['', '', '']);
 });
@@ -520,6 +522,11 @@ test('the log: f shows refused calls only, / searches, a shows every project, sp
   assert.equal(typing.log.typing, 'cat');
   assert.equal(view(typing, size)[10], ' search: cat');
   assert.equal(view(typing, size)[11], ' enter search   esc cancel');
+  // A question of the main loop while the search is typed, such as that of a quit by Ctrl-C, stands on the message line
+  // in its place, so that it is seen; once answered, the search shows again.
+  const asked = putData(typing, { message: 'This stops shop. Quit? y/n' });
+  assert.equal(view(asked, size)[10], ' This stops shop. Quit? y/n');
+  assert.equal(view(putData(asked, { message: null }), size)[10], ' search: cat');
   typing = go(typing, 'q', 'backspace', 'up', 'enter');
   assert.equal(typing.log.search, 'cat');
   assert.equal(typing.screen, 'log');

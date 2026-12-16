@@ -538,7 +538,8 @@ function logScreen(state, size, color) {
     left: `log of ${log.all ? 'all projects' : ascii(log.project)}`,
     right: flags.join(', '),
     body: found.length === 0 ? [` ${log.refused || log.search !== '' ? NO_MATCH : NO_LINES}`] : found.slice(Math.max(0, end - height), end),
-    message: typing ? `search: ${log.typing}` : state.message,
+    // A question of the main loop stands in the place of the search being typed, so that it is seen.
+    message: state.message ?? (typing ? `search: ${log.typing}` : null),
     footer: typing ? FOOTERS.typing : [log.refused ? 'f all lines' : 'f refused only', '/ search', log.all ? 'a one project' : 'a all projects',
       log.held === null ? 'space hold' : 'space follow', 'esc back', '? help', 'q quit'],
   });
@@ -548,10 +549,13 @@ const SCREENS = {
   projects: projectsScreen, targets: targetsScreen, target: targetScreen, log: logScreen, help: helpScreen,
 };
 
+// Whether a size shows the screens, with their message line: at least MIN_COLUMNS and MIN_ROWS.
+export const fits = ({ columns, rows }) => columns >= MIN_COLUMNS && rows >= MIN_ROWS;
+
 // The lines of the screen of the state: exactly rows lines of at most columns places. Under MIN_COLUMNS or MIN_ROWS,
 // only TOO_SMALL.
 export function view(state, { columns, rows, color }) {
-  if (columns < MIN_COLUMNS || rows < MIN_ROWS) {
+  if (!fits({ columns, rows })) {
     const lines = columns < 1 ? [] : wrap(TOO_SMALL, columns);
     return Array.from({ length: Math.max(0, rows) }, (_, i) => lines[i] ?? '');
   }

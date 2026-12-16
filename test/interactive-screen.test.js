@@ -144,6 +144,76 @@ test('draw: at most once in DRAW_PACE_MS, and then the latest lines', () => {
   assert.equal(t.output.screenRows('alternate')[0], 'c');
 });
 
+test('draw gives the number of its lines, and painted the number of the lines that the terminal shows', async () => {
+  const t = setup();
+  assert.equal(t.screen.painted, 0);
+  t.screen.open(t.handlers);
+  assert.equal(t.screen.draw(['a']), 1);
+  assert.equal(t.screen.painted, 1);
+  // Lines that wait for the pace are not shown yet; the paint shows the latest.
+  assert.equal(t.screen.draw(['b']), 2);
+  assert.equal(t.screen.draw(['c']), 3);
+  assert.equal(t.screen.painted, 1);
+  t.clock.advance(DRAW_PACE_MS);
+  assert.equal(t.screen.painted, 3);
+  // The same lines again: nothing is written, and the terminal shows them.
+  t.clock.advance(DRAW_PACE_MS);
+  t.output.since();
+  assert.equal(t.screen.draw(['c']), 4);
+  assert.equal(t.output.since(), '');
+  assert.equal(t.screen.painted, 4);
+  // Lines drawn while the screen stands aside are shown on the way back.
+  await t.screen.aside(() => {
+    assert.equal(t.screen.draw(['d']), 5);
+  });
+  assert.equal(t.screen.painted, 4);
+  await until(() => t.output.normalText().includes(GO_BACK) && t.input.isRaw, 'the wait for Enter');
+  t.input.write('\r');
+  await until(() => t.screen.state === 'full', 'the full screen');
+  assert.equal(t.screen.painted, 5);
+  assert.equal(t.output.screenRows()[0], 'd');
+  // A new size draws the latest lines again, at the pace.
+  t.output.resize(30, 5);
+  t.clock.advance(DRAW_PACE_MS);
+  assert.equal(t.screen.painted, 6);
+  t.screen.close();
+  cameBack(t);
+});
+
+test('dropRead: the rest of a read goes, and a start of a sequence that waits, unless it is inside a paste', async () => {
+  const t = setup();
+  t.screen.open({
+    ...t.handlers,
+    onKey: (key) => {
+      t.told.keys.push(key);
+      if (key === 'x') t.screen.dropRead();
+    },
+  });
+  await feed(t, ['axyz']);
+  assert.deepEqual(t.told.keys, ['a', 'x']);
+  // A lone esc at the end of the read would wait for its next sign: it goes, with its timer.
+  await feed(t, ['bx\u001b']);
+  assert.deepEqual(t.told.keys, ['a', 'x', 'b', 'x']);
+  assert.equal(t.clock.pending, 0);
+  // The next read counts.
+  await feed(t, ['k']);
+  assert.deepEqual(t.told.keys.slice(4), ['k']);
+  // Inside a paste the reading is kept: the start of the end mark waits for its rest, and a paste stays no key.
+  await feed(t, ['x\u001b[200~qy\u001b', '[201~j']);
+  assert.deepEqual(t.told.keys.slice(5), ['x', 'j']);
+  await feed(t, ['x\u001b[200~q', 'y\u001b[201~l']);
+  assert.deepEqual(t.told.keys.slice(7), ['x', 'l']);
+  // An esc that waits from an earlier read goes too when dropRead comes between two reads.
+  await feed(t, ['\u001b']);
+  assert.equal(t.clock.pending, 1);
+  t.screen.dropRead();
+  assert.equal(t.clock.pending, 0);
+  await feed(t, ['m']);
+  assert.deepEqual(t.told.keys.slice(9), ['m']);
+  t.screen.close();
+  cameBack(t);
+});
+
 test('draw before open and after close writes nothing', () => {
   const t = setup();
   t.screen.draw(['early']);

@@ -11041,7 +11041,7 @@ flowchart TD
 
 ## src/interactive/screen.js
 
-The full screen of `ksproxy --interactive` on one terminal. `makeScreen({ input, output, process, clock })` gives `open`, `draw`, `aside`, `close`, `reader`, `state` and `size`. `clock` is `{ now, setTimeout, clearTimeout }`, `realClock` of the machine by default; a test gives a clock of its own, so that no test waits a fixed time. `state` is `new`, `full`, `aside` or `closed`, and `size` is `{ columns, rows }` of the output, 80 and 24 when it has none (`sizeOr`). The screen reads the keys with `readKeys` of `src/interactive/keys.js`, cuts each row with `fitRow`, below, and imports `sanitizeForTerminal` of `src/audit.js` and `placesOf` of `src/log-format.js`.
+The full screen of `ksproxy --interactive` on one terminal. `makeScreen({ input, output, process, clock })` gives `open`, `draw`, `dropRead`, `aside`, `close`, `reader`, `state`, `painted` and `size`. `clock` is `{ now, setTimeout, clearTimeout }`, `realClock` of the machine by default; a test gives a clock of its own, so that no test waits a fixed time. `state` is `new`, `full`, `aside` or `closed`, and `size` is `{ columns, rows }` of the output, 80 and 24 when it has none (`sizeOr`). The screen reads the keys with `readKeys` of `src/interactive/keys.js`, cuts each row with `fitRow`, below, and imports `sanitizeForTerminal` of `src/audit.js` and `placesOf` of `src/log-format.js`.
 
 The caller gives its callbacks to `open`; each one it leaves out is `noop`:
 
@@ -11075,7 +11075,7 @@ flowchart TD
     E1["an event while the screen is open"] --> E2{"which?"}
     E2 -->|"data of the input"| E3{"where?"}
     E3 -->|"a question holds the input: lent"| E4["nothing: the bytes are the question's"]
-    E3 -->|"the full screen"| E5["readKeys of the bytes, a sign cut between two chunks kept whole.<br/>Each key to onKey, while the state stays full: the rest of a chunk after an aside or close is dropped"]
+    E3 -->|"the full screen"| E5["readKeys of the bytes, a sign cut between two chunks kept whole.<br/>Each key to onKey, while the state stays full and no dropRead came:<br/>the rest of a chunk after an aside, a close or dropRead is dropped"]
     E5 --> E6["a start of a sequence left: a timer of ESC_WAIT_MS, then flushKeys and its keys.<br/>The next chunk clears that timer"]
     E3 -->|"aside, the wait for Enter on"| E7["readAtWait: readKeys, so a paste is no key, Enter goes back, Ctrl-C to onSignal, the rest dropped,<br/>see the wait for Enter"]
     E2 -->|"resize of the output"| E9["forget what was drawn, onResize of the new size, then draw of the latest lines again"]
@@ -11089,7 +11089,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    D1["draw of lines, from the views, every untrusted text in them cleaned by its producer"] --> D2["latest: lines"]
+    D1["draw of lines, from the views, every untrusted text in them cleaned by its producer"] --> D2["latest: lines, and their number, one more at each draw. draw gives that number"]
     D2 --> D3{"state full, and no paint waits?"}
     D3 -->|"no"| D4["nothing now: kept for the way back, or for the paint that waits"]
     D3 -->|"yes"| D5{"less than DRAW_PACE_MS, 100 ms, since the last paint?"}
@@ -11103,7 +11103,21 @@ flowchart TD
     P4 --> P5["one write of every changed row and a colour reset, none when no row changed"]
     P5 --> P6{"the write threw?"}
     P6 -->|"yes"| P7["end with that error"]
+    P6 -->|"no"| P8["painted: the number of the latest lines. The terminal shows them, also when no row changed"]
 ```
+
+### dropRead and painted
+
+```mermaid
+flowchart TD
+    G1["dropRead, from onKey of a key that put up a question, or after s read the session"] --> G2["the rest of the keys of the read that is given now is dropped"]
+    G2 --> G3{"inside a paste?"}
+    G3 -->|"yes"| G4["the reading is kept: a start that waits may begin the end mark, and a paste gives no key"]
+    G3 -->|"no"| G5["the keys from KEYS_START: a start of a sequence that waits for its next chunk goes, with its timer"]
+    G6["painted: the number of the lines of the last draw that the terminal shows, 0 before the first paint.<br/>A paint on the pace, on the way back from an aside, or of a new size sets it"]
+```
+
+The caller gives each question the number of the first draw that shows it, and takes a key as its answer only once `painted` has reached that number: so no key typed before the question was seen answers it, neither one in the same read as the key that asked it nor one in a later read that came before the paint.
 
 ```mermaid
 flowchart TD
@@ -11621,7 +11635,7 @@ Every text of an inventory file, a session or a log is untrusted. A cell of a ro
 
 | Limit | Value | What |
 | --- | --- | --- |
-| `MIN_COLUMNS`, `MIN_ROWS` | 60, 10 | under either, the screen only says `TOO_SMALL`: `The window is too small. Make it at least 60 columns wide and 10 rows high.` |
+| `MIN_COLUMNS`, `MIN_ROWS` | 60, 10 | under either, the screen only says `TOO_SMALL`: `The window is too small. Make it at least 60 columns wide and 10 rows high.` `fits` of a size says whether it reaches both, so that the screens and their message line show |
 | `MAX_SEARCH` | 200 signs | the longest search |
 | `WHOLE_LINE` | 100,000 places | the width at which a search reads a log line: the whole line |
 | `NAME_WIDTH` | 21 places | the names of the fields and of the keys of help |
@@ -11637,9 +11651,9 @@ A row of the targets is kept by its key, `rowKey`: the kind and the name of a ta
 
 ```mermaid
 flowchart TD
-    V1["view of the state, columns, rows and color"] --> V2{"columns under MIN_COLUMNS or rows under MIN_ROWS?"}
-    V2 -->|"yes"| V3["TOO_SMALL wrapped to the columns, then empty lines: exactly rows lines, none for 0 rows or 0 columns"]
-    V2 -->|"no"| V4["the screen of state.screen: projectsScreen, targetsScreen, targetScreen, logScreen or helpScreen"]
+    V1["view of the state, columns, rows and color"] --> V2{"fits: columns at least MIN_COLUMNS and rows at least MIN_ROWS?"}
+    V2 -->|"no"| V3["TOO_SMALL wrapped to the columns, then empty lines: exactly rows lines, none for 0 rows or 0 columns"]
+    V2 -->|"yes"| V4["the screen of state.screen: projectsScreen, targetsScreen, targetScreen, logScreen or helpScreen"]
     V4 --> F1["frame: the title line, then the lines that stay, then the body cut to the rows left"]
     F1 --> F2["empty lines up to rows minus 2"]
     F2 --> F3["the message, cleaned and cut, or an empty line"]
@@ -11797,7 +11811,7 @@ flowchart TD
     S4 -->|"yes, else"| S6["No log lines yet."]
     S2 --> S7["title: log of the project, or log of all projects. Right: following or held, refused only, search and its text"]
     S2 --> S8{"a search typed?"}
-    S8 -->|"yes"| S9["the message line: search and the typed text. Keys: enter search, esc cancel"]
+    S8 -->|"yes"| S9["the message line: a question of the main loop, so that it is seen, else search and the typed text.<br/>Keys: enter search, esc cancel"]
     S8 -->|"no"| S10["the message. The keys of the log, each one naming what it turns to"]
 ```
 
@@ -12143,7 +12157,7 @@ The screen is drawn on stderr, with colours when `logOptionsFor` of `src/audit.j
 | `Reconnect TARGET of NAME? This ends its running calls. y/n` | `r` on a target |
 | `ksproxy: MESSAGE` | the error of the screen, after it closed and every start ended, on stderr |
 
-Each question stands on the message line of the screen; `STOP_ELSEWHERE` and `quitQuestion` are in the section of `src/interactive/actions.js`, and the footers of the screens in the section of `src/interactive/views.js`.
+Each question stands on the message line of the screen; `STOP_ELSEWHERE` and `quitQuestion` are in the section of `src/interactive/actions.js`, and the footers of the screens in the section of `src/interactive/views.js`. `ask` puts a question up: the rest of the read that asked it is dropped (`dropRead` of the screen), and a key answers it only once the terminal shows it, by `painted` of the screen. A key that comes before, in the same read or in a later one, is dropped, a second Ctrl-C at the quit question too: the user presses again once the question shows. A window too small for the screens shows no question, so every key is dropped until the window is large enough and the question is painted.
 
 ### opening the screen
 
@@ -12170,7 +12184,9 @@ flowchart TD
     K1["onKey of a key"] --> KC{"checking: s reads the session of its project?"}
     KC -->|"yes"| KD["dropped, as the keys after one that steps aside are"]
     KC -->|"no"| K2{"a question on the message line?"}
-    K2 -->|"yes"| K3["the question goes away"]
+    K2 -->|"yes"| KS{"the terminal shows it: painted reached the number of the first draw that shows it?"}
+    KS -->|"no: typed before the question was seen"| KT["dropped"]
+    KS -->|"yes"| K3["the question goes away"]
     K3 --> K4{"y or Y, or Ctrl-C at the quit question?"}
     K4 -->|"yes"| K5["what yes does"]
     K4 -->|"no: any other key"| K6["nothing more: no"]
@@ -12263,6 +12279,12 @@ flowchart TD
     K1["keep of a said line"] --> K2["the list of its project, at most KEPT_SAID, the oldest goes"]
     K2 --> K3["putData of the said lines of all projects, by time, changed"]
     C1["changed"] --> C2["render once at the next turn: the entries of the logs if new, then draw of the view"]
+    C2 --> C3{"a question not shown yet, and fits of the size: the message line is on the screen?"}
+    C3 -->|"yes"| C4["the question is shown by this draw: its number"]
+    C3 -->|"no"| C5["nothing more"]
+    Q1["ask of a question and what yes does"] --> Q2["the question pending, shown by no draw yet"]
+    Q2 --> Q3["dropRead of the screen: the rest of the read that asked it goes"]
+    Q3 --> Q4["say: the question on the message line, changed"]
 ```
 
 ## src/text.js
