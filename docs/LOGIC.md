@@ -16046,7 +16046,7 @@ flowchart TD
 
 ## src/kinds/engines/connection-string.js
 
-The reader of the connection string of a database target, for `postgres`, `mysql` and `redis`. It knows nothing of secrets or targets; no kind uses it yet. `POSTGRES_STRINGS`, `MYSQL_STRINGS` and `REDIS_STRINGS` give the schemes, the drivers that may follow a `+`, and whether `jdbc:` may stand in front. One function, `cut`, splits the raw text, and both `readConnectionString` and `hiddenParts` use it, so the two never disagree on where the password is. `new URL` is not used.
+The reader of the connection string of a database target, for `postgres`, `mysql` and `redis`. It knows nothing of secrets or targets; `src/kinds/engines/sql-connection.js` uses it for `uriEnv` of `postgres` and `mysql`. `POSTGRES_STRINGS`, `MYSQL_STRINGS` and `REDIS_STRINGS` give the schemes, the drivers that may follow a `+`, and whether `jdbc:` may stand in front. One function, `cut`, splits the raw text, and both `readConnectionString` and `hiddenParts` use it, so the two never disagree on where the password is. `new URL` is not used.
 
 Every text (`STRING_TEXTS`, `otherScheme`, `optionRefused`, `unusedNote`, the error of a result) follows the name of the variable directly: a sentence starts with a space, the text of a check with a colon. `describe` joins them: `SHOP_DB_URI cannot be read as a connection string; ...`, `SHOP_DB_URI: user: must be ...`. No text holds a part of the string, only fixed words, the allowed schemes and option names from fixed lists (`listed` joins them as English).
 
@@ -16630,7 +16630,7 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 
 What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `findings` (the fixed list of the kind, see judgeFindings), `program`, `invocation`, the notes, the tool name, and for mysql `runOf` (what a call needs at its run) and `clientFamily`, which open calls for every `tls` mode, before the TLS check of `verify` and `require`, and `printedForms`, which every spec has. A spec may also give `tunnelProblem` and `checksCertificate`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow`, `checkSqlBlock`, `writesData`, `blockedStatement`, `decideStatement`, `statementFieldWarnings`, `blockRuleWarnings` and `blockedLine` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and its block list, decides and refuses a write on a read-only target the same way.
 
-`sqlServiceKind` returns the kind through `withConnection` of `src/kinds/engines/sql-connection.js`, which fills the user of a target from `userEnv` before `open`, `perform` and the doctor check; the diagrams of this section draw the kind inside it.
+`sqlServiceKind` returns the kind through `withConnection` of `src/kinds/engines/sql-connection.js`, with its spec, which fills the server, the database, the user and the password of a target from `uriEnv` and the user from `userEnv` before `tunnelTo`, `open`, `perform` and the doctor check; the diagrams of this section draw the kind inside it.
 
 ### validate: checkDbHost, checkDbName, checkReadOnly and checkSqlAllow
 
@@ -16846,9 +16846,9 @@ flowchart TD
     F4 -->|"no"| N2["null: not about TLS, the target opens and a call shows the failure. With require nothing checks a certificate"]
     F4 -->|"yes"| F5{"certificateWayOut: a caFile?"}
     F5 -->|"no"| F6{"caBundle, the client got the bundle of the extra CAs?"}
-    F6 -->|"no"| R3["the server's TLS certificate did not verify, way out: checked against the system's CAs and the host name HOST, name the CA in caFile, or set tls to require or prefer"]
-    F6 -->|"yes"| R5["the same reason, way out: checked against the CAs that Node trusts, the extra CAs and the host name HOST,<br/>check that extraCaFiles or --extra-ca-file names the CA, name it in caFile, or set tls to require or prefer"]
-    F5 -->|"yes"| R4["the same reason, way out: checked against the CA in caFile and the host name HOST, check caFile and the names in the certificate"]
+    F6 -->|"no"| R3["the server's TLS certificate did not verify, way out: checked against the system's CAs and checkedHost, name the CA in caFile, or set tls to require or prefer"]
+    F6 -->|"yes"| R5["the same reason, way out: checked against the CAs that Node trusts, the extra CAs and checkedHost,<br/>check that extraCaFiles or --extra-ca-file names the CA, name it in caFile, or set tls to require or prefer"]
+    F5 -->|"yes"| R4["the same reason, way out: checked against the CA in caFile and checkedHost, check caFile and the names in the certificate"]
 ```
 
 - PgBouncer takes a startup setting only when it tracks it: before 1.20 it refuses the startup parameter `options` that holds `PGOPTIONS` (`unsupported startup parameter: options`), and from 1.20 each setting in it that it does not track (`unsupported startup parameter in options: default_transaction_read_only`), and so every call. Only these texts bring the second try, once, without `PGOPTIONS`; `learned` holds `startupOptions: false` whatever the second try gives, and `open` keeps it in the extras of the opened entry, so every call of the target goes without the options until the next open or reconnect, which asks again. A call never tries twice. The settings inside the transaction (`SET TRANSACTION READ ONLY` and the others) are on both tries and on every call, so the target stays read-only without the options; where the server takes them, they stay as a second guard. The session record does not carry it.
@@ -16856,6 +16856,7 @@ flowchart TD
 - The server's name is read from its answer (see postgresServer and mysqlServer). An answer that names none, a failure, the time limit and a stop leave it unknown, and the target opens as before: then the warning is not given, and mysql sets no time limit on the server.
 - Only a failure about TLS skips the target. A wrong password or a server that is down opens it as before, and the first call shows the error; so does a check that reaches its time limit or is stopped, whose text is never read. With `require` an error that names a certificate, such as `connection requires a valid client certificate`, is not a TLS failure, since nothing checks the certificate there.
 - The word certificate is looked for only after each of the host, the user and the database of the target that holds the word and is longer than it was taken out of the text, as plain text and in any case (a short name such as `a` or `cert`, and a name that is exactly `certificate`, stay in the text: for a target with such a name, a failure whose text shows the name is read as a certificate failure), so that a host such as `certificate-db.internal` with a wrong password is not a TLS failure, while a certificate text that also names the host still is one, except when the client's own word is part of a longer name written in the text.
+- `checkedHost` is `the host name HOST`, or for a target whose host comes from a connection string `the host in SHOP_DB_URI`, the name of its variable, since no part of a string is ever shown.
 - The texts are those of psql 17 (`SSL error: certificate verify failed`, `server certificate for ... does not match host name`, `server does not support SSL, but SSL was required`), of the MariaDB client (`TLS/SSL error: ...`) and of the MySQL client (`SSL connection error: ...`). A libpq older than 16 reads `PGSSLROOTCERT=system` as a file name and says that it does not exist; with the bundle of the extra CAs `PGSSLROOTCERT` is that file, so this text never comes and such a psql is enough. The reason and the way out are fixed texts and the host name; nothing of the client's output is shown.
 
 ### statementFieldWarnings
@@ -16956,64 +16957,125 @@ flowchart TD
 
 ## src/kinds/engines/sql-connection.js
 
-The parts of a `postgres` or `mysql` connection that come from the secrets. Today that is the user name, from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection`, which changes `validate`, `secrets`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is. The target that the inventory, `start` and `session.json` hold keeps the name of the variable and `user: null`, never the value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the user. An entry without `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the menu and the `OPENING` line. `PARTS` is the list of the parts in order, so a later part (the connection string) is one more function there.
+The parts of a `postgres` or `mysql` connection that come from the secrets: the whole connection string from `uriEnv`, and the user name from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection(kind, spec)`, which changes `validate`, `secrets`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is; `spec` gives `printedForms`. The target that the inventory, `start` and `session.json` hold keeps the names of the variables, `host`, `port`, `user` and `database` as null where the entry left them out, and `tlsNamed`, never a value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the parts. An entry without `uriEnv` and `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `connection string from SHOP_DB_URI` or `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the `OPENING` line of the log. `PARTS` is the list of the parts in order: `uriPart`, then `userPart`. The string is read by `readConnectionString` of `src/kinds/engines/connection-string.js`, and every text names the variable, never a part of the string.
 
-### The entry: validate, checkUserEnv, secrets and shownSecrets
+### The entry: validate, checkUserEnv and checkUriEnv
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry, through checkUserEnv"] --> V2{"userEnv given?"}
-    V2 -->|"no"| V3["validate of the kind, as before: user is needed and checked there"]
-    V2 -->|"yes"| V4{"user given too?"}
-    V4 -->|"yes"| E1["ERROR: give user or userEnv, not both"]
-    V4 -->|"no"| V5{"checkSecretVariable of userEnv, for the user name?"}
-    V5 -->|"no"| E2["ERROR: userEnv: must be the name of an environment variable, or a variable the session needs"]
-    V5 -->|"yes"| V6{"the same variable as passwordEnv?"}
-    V6 -->|"yes"| E3["ERROR: userEnv: names the same variable as passwordEnv; each needs a variable of its own"]
-    V6 -->|"no"| V7["validate of the kind without userEnv and with STAND_IN_USER, then user null and userEnv"]
-    S1["secrets of a target"] --> S2{"userEnv?"}
-    S2 -->|"no"| S3["secrets of the kind, as before"]
-    S2 -->|"yes"| S4["env: userEnv, then those of the kind; users: userEnv, so a short user name gets no warning"]
-    W1["shownSecrets of a target"] --> W2["userEnv when there is one, else none: the core does not hide that value in the output of a call"]
+    V1["validate of an entry"] --> V2{"checkUserEnv: userEnv given?"}
+    V2 -->|"yes, with user"| E1["ERROR: give user or userEnv, not both"]
+    V2 -->|"yes, a bad name, or the same as passwordEnv"| E2["ERROR: userEnv: must be the name of a variable, or names the same variable as passwordEnv"]
+    V2 -->|"no, or fine"| U1{"checkUriEnv: uriEnv given?"}
+    U1 -->|"yes, with host or port"| E3["ERROR: give uriEnv or host, not both; give uriEnv or port, not both"]
+    U1 -->|"yes, a bad name"| E4["ERROR: uriEnv: must be the name of an environment variable, or a variable the session needs"]
+    U1 -->|"yes, the same as passwordEnv or userEnv"| E5["ERROR: uriEnv: names the same variable as FIELD; each needs a variable of its own"]
+    U1 -->|"yes, with user or userEnv and no passwordEnv"| E6["ERROR: FIELD next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string"]
+    U1 -->|"yes, fine"| U2["uriEnv, and tlsNamed: whether the entry names tls"]
+    U1 -->|"no"| U3{"userEnv either?"}
+    U3 -->|"no"| V3["validate of the kind, as before"]
+    U3 -->|"yes"| V4["validate of the kind without userEnv and with STAND_IN_USER, then user null and userEnv"]
+    U2 --> V5["validate of the kind without uriEnv and userEnv, with STAND_IN_HOST, and STAND_IN_USER, STAND_IN_DATABASE<br/>and uriEnv as passwordEnv where the entry leaves them out, so that every other check runs as before"]
+    V5 --> V6["then host and port null, database, user and passwordEnv as checked or null, userEnv, uriEnv and tlsNamed"]
 ```
 
-### The connection: connectionOf, userPart, innerOf and namedAddress
+### secrets, shownSecrets and hiddenForms
 
 ```mermaid
 flowchart TD
-    C1["connectionOf of a target and its secrets"] --> C2["each function of PARTS in order on the target filled so far"]
-    C2 --> U1{"userPart: userEnv?"}
-    U1 -->|"no"| U2["no part"]
-    U1 -->|"yes"| U3{"checkDbName of its value, the check of a written user?"}
-    U3 -->|"no"| E1["the error: VARIABLE: user: must be 1 to 63 letters, digits, underscore, dash and dot, without the value"]
-    U3 -->|"yes"| U4["user: the value"]
-    U2 --> C3["the target, the same object when no part was filled, and the password from passwordEnv"]
-    U4 --> C3
-    I1["innerOf of a target and its secrets"] --> I2{"connectionOf gave an error?"}
+    S1["secrets of a target"] --> S2{"uriEnv or userEnv?"}
+    S2 -->|"no"| S3["secrets of the kind, as before"]
+    S2 -->|"yes"| S4["env: uriEnv, userEnv, then the passwordEnv of the kind, each when there is one; users: userEnv, so a short user name gets no warning"]
+    W1["shownSecrets of a target"] --> W2["userEnv when there is one, else none: the core does not hide that value in the output of a call"]
+    H1["hiddenForms of a target and its secrets"] --> H2{"uriEnv?"}
+    H2 -->|"no"| H3["hiddenForms of the kind, as before"]
+    H2 -->|"yes"| H4["the forms of the kind for passwordEnv when there is one, then hiddenParts of the string with the printedForms of the spec:<br/>the password as written and decoded, the guesses of a broken one, the whole string, and their printed forms"]
+```
+
+### connectionOf, uriPart and userPart
+
+```mermaid
+flowchart TD
+    C1["connectionOf of a target and its secrets"] --> C2["each function of PARTS in order on the target filled so far: uriPart, then userPart"]
+    C2 --> R1{"uriPart: uriEnv?"}
+    R1 -->|"no"| R0["no part"]
+    R1 -->|"yes"| R2{"readConnectionString of the value with the schemes of the kind and the checks of the written fields:<br/>checkDbHost, the port, checkDbName for user and database, also for a part the entry names?"}
+    R2 -->|"an error"| E1["the error: VARIABLE and the text of the reader"]
+    R2 -->|"read"| R3{"stringOptions: an error?"}
+    R3 -->|"yes"| E1
+    R3 -->|"no"| R4{"no user in the string, and the entry has neither user nor userEnv?"}
+    R4 -->|"yes"| E2["VARIABLE names no user; the target needs user or userEnv, and passwordEnv"]
+    R4 -->|"no"| R5{"the password: of passwordEnv, else of the string; empty?"}
+    R5 -->|"yes"| E3["VARIABLE holds no password; add passwordEnv to the target"]
+    R5 -->|"no"| R6{"the database: of the entry, else of the string; empty?"}
+    R6 -->|"yes"| E4["VARIABLE names no database; add database to the target"]
+    R6 -->|"no"| R7["host, the port or the default port of the kind, database, the user of the string unless the entry names one,<br/>passwordEnv, or uriEnv when there is none, and channelBinding require; the password; the notes"]
+    R0 --> U1{"userPart: userEnv?"}
+    R7 --> U1
+    U1 -->|"yes"| U2{"checkDbName of its value?"}
+    U2 -->|"no"| E5["the error: VARIABLE: user: must be 1 to 63 letters, without the value"]
+    U2 -->|"yes"| U3["user: the value"]
+    U1 -->|"no"| C3["the target, the same object when no part was filled; the password of uriPart, else of passwordEnv; the notes when there are some"]
+    U3 --> C3
+```
+
+### stringOptions
+
+```mermaid
+flowchart TD
+    O1["stringOptions of the read string, the target and the variable"] --> O2{"a TLS option, isTlsOption, and the entry does not name tls?"}
+    O2 -->|"yes"| E1["VARIABLE sets a TLS option that ksproxy cannot read; name tls on the target"]
+    O2 -->|"no"| O3{"postgres: channelBinding of the string?"}
+    O3 -->|"unknown"| E2["CHANNEL_BINDING_UNKNOWN: VARIABLE sets the option channel_binding to a value that ksproxy does not know;<br/>use require, prefer or disable"]
+    O3 -->|"require"| O4["channelBinding: the filled target gets it"]
+    O3 -->|"nothing, or mysql"| O5["no channelBinding"]
+    O4 --> O6["unusedNote of unusedOptions: the TLS options never used here, channel_binding used only when it is require"]
+    O5 --> O6
+    O6 --> O7["the note VARIABLE: not used: schema, connection_limit and 1 more, or none"]
+```
+
+While the entry names `tls`, the TLS options of a string are not used and the note names them; a string never raises or lowers the `tls` of the entry, which the `OPENING` line, the warning on certificates and `tunnelProblem` read before any secret.
+
+### innerOf, hiddenEntries and namedAddress
+
+```mermaid
+flowchart TD
+    I1["innerOf of a target, its secrets and printedForms"] --> I2{"connectionOf gave an error?"}
     I2 -->|"yes"| I3["the error"]
     I2 -->|"no"| I4{"the same target?"}
-    I4 -->|"yes"| I5["the target and the secrets as they are"]
-    I4 -->|"no"| I6["the filled target, and the secrets with the password under its passwordEnv"]
-    N1{"namedAddress: userEnv?"} -->|"yes"| N2["user from VARIABLE at HOST colon PORT slash DATABASE"]
-    N1 -->|"no"| N3["null: address writes USER at HOST as before"]
+    I4 -->|"yes"| I5["the target and the secrets as they are, and the notes"]
+    I4 -->|"no"| I6["the filled target, and the secrets with hiddenEntries and the password under its passwordEnv, and the notes"]
+    I6 --> I7["hiddenEntries: each text of hiddenParts of the string under a name that is no variable, so that the doctor check of the kind, which hides every value of its secrets, hides them too"]
+    N1{"namedAddress: uriEnv?"} -->|"yes"| N2["connection string from VARIABLE"]
+    N1 -->|"no"| N3{"userEnv?"}
+    N3 -->|"yes"| N4["user from VARIABLE at HOST colon PORT slash DATABASE"]
+    N3 -->|"no"| N5["null: address writes USER at HOST as before"]
 ```
 
-### open, perform, doctor and withTarget
+### tunnelTo, open, perform, doctor, withNotes and withTarget
 
 ```mermaid
 flowchart TD
+    T1["tunnelTo of a target and the secrets that start gives"] --> T2{"uriEnv?"}
+    T2 -->|"no"| T3["tunnelTo of the kind, as before"]
+    T2 -->|"yes"| T4{"connectionOf: an error?"}
+    T4 -->|"yes"| T5["the error as the refusal: start skips the target with it, before any tunnel"]
+    T4 -->|"no"| T6["tunnelTo of the kind with the filled target: the host and port of the string"]
     O1["open of a target"] --> O2{"innerOf of the target and ctx.secrets: an error?"}
     O2 -->|"yes"| O3["FAIL with the error: the target is skipped before any client runs, and never remembered"]
     O2 -->|"no"| O4["open of the kind with the filled target and secrets; the opened entry keeps the target as written"]
+    O4 --> O5["withNotes: an open that succeeded gets the notes of the connection after its own; start shows each as a WARN line"]
     P1["perform of the recorded target"] --> P2{"innerOf: an error?"}
     P2 -->|"yes"| P3["ERROR: NO_CONNECTION, a fixed text; the core answers that the call failed inside the session"]
-    P2 -->|"no"| P4["perform of the kind with the filled target and secrets: the argument builders get the user"]
+    P2 -->|"no"| P4["perform of the kind with the filled target and secrets: the argument builders get the parts"]
     D1["doctor of an opened entry"] --> D2{"innerOf of its target: an error?"}
     D2 -->|"yes"| D3["FAIL with the error"]
     D2 -->|"no"| D4["doctor of the kind with withTarget of the entry and the filled target, and the secrets: it hides every value"]
-    T1{"withTarget: the same target?"} -->|"yes"| T2["the entry itself"]
-    T1 -->|"no"| T3["a copy of every own property of the entry, the tunnel too, which is not enumerable, with the filled target"]
+    W1{"withTarget: the same target?"} -->|"yes"| W2["the entry itself"]
+    W1 -->|"no"| W3["a copy of every own property of the entry, the tunnel too, which is not enumerable, with the filled target"]
 ```
+
+At a reconnect `start` reads the secrets again and calls `tunnelTo` and `open` again, so a string that now names another server is used from then on, through a tunnel too; each call reads the string again from the secrets of the session.
 
 ## src/kinds/postgres/index.js
 
@@ -17098,9 +17160,14 @@ flowchart TD
     H3 --> T1
     T1 -->|"yes"| T2["and PGSSLMODE verify-full, PGSSLROOTCERT the caFile, else caBundle, the bundle of the extra CAs,<br/>else system for the CAs of this system"]
     T1 -->|"no"| T3["and PGSSLMODE from SSL_MODES: require or prefer, as tls says, and no PGSSLROOTCERT"]
+    T2 --> B1{"channelBinding require on the target, from channel_binding=require of a connection string?"}
+    T3 --> B1
+    B1 -->|"yes"| B2["and PGCHANNELBINDING require"]
+    B1 -->|"no"| B3["no PGCHANNELBINDING: as before"]
 ```
 
 - With a tunnel, libpq connects to `PGHOSTADDR` and the tunnel's port, and still checks the certificate against `--host`, the real name, so `verify` is still a real check through a tunnel. Without a tunnel the arguments and the environment are what they were.
+- `channelBinding` is never on a target of the inventory or of `session.json`: only the filled target that `connectionOf` of `src/kinds/engines/sql-connection.js` makes for a string with `channel_binding=require` has it, so `perform`, the doctor check and the TLS check of open all get `PGCHANNELBINDING`, and every other target gets the environment of before.
 - `verify-full` makes libpq check the certificate against the CA and the host name against the certificate. `PGSSLROOTCERT=system` takes the CAs of this system, as the TLS library of libpq finds them; libpq 16 and later know it (psql 16 and later). Older libpq reads `system` as a file name in the working folder, which does not exist, so the check at open fails and says to name `caFile`. With the bundle of the extra CAs, which `sql-service.js` gives only to a `verify` target without a `caFile`, `PGSSLROOTCERT` is that file, so any libpq reads it and psql 16 is not needed.
 - The child gets only the variables that `runClient` passes, so a `PGSSLMODE` of the environment of `ksproxy start` never reaches psql.
 - psql runs every `--command` in order in one session, and `--single-transaction` wraps them all in one `BEGIN` and `COMMIT`. `SET TRANSACTION READ ONLY` comes first, so the agent's statement runs in a read-only transaction with the time limit set inside it, even when a connection pooler drops `PGOPTIONS` without an error, or refuses it: then `open` learns `startupOptions: false` (see askServer) and psql gets no `PGOPTIONS` at all. The time limit is not in `PGOPTIONS`: PgBouncer refuses `statement_timeout` there and with it every call. Only when `open` found QuestDB (the record's `server`), which takes the time limit only as a startup option, does `PGOPTIONS` hold `-c statement_timeout` too, with the same value; the question at open, which does not know the server yet, never has it. Every path builds its psql through psqlInvocation, the call of the agent (read-only or writes), the question at open and the check of doctor, so each one gets `SET LOCAL statement_timeout`. `Math.max(1, Math.floor(MS / 2), MS - 1000)` is 1 s below the call's limit, or half of it when that is more, so the server usually stops first and says why, as in the mongodb kind, and a short limit still leaves the statement time to run: a call of 1 s gets 500 ms on the server, not 1 ms. It is never 0, which means no limit. `--quiet` keeps the `SET` lines out of the output.
