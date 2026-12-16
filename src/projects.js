@@ -10,6 +10,7 @@ import {
   PROJECT_DEFAULT, PROJECT_RE, expandHome, inventoryPath, projectOf, projectsDir, rootStateDir, sessionDir as sessionDirOf,
   withProject,
 } from './paths.js';
+import { rawItems } from './raw-inventory.js';
 import { liveSession } from './session.js';
 import { FileProblem, readLimitedFile } from './trust.js';
 
@@ -133,20 +134,19 @@ function readOthers(env, stopAtFirst) {
 // credential command and a keychain program never get any of these variables, of this project or of another one.
 export function everyCredential(env, inventories = otherInventories(env)) {
   const readable = inventories.unreadable === null ? inventories.others : readableInventories(env);
-  return [{ raw: null }, ...readable].flatMap(({ raw }) => {
+  const namesOf = (read) => {
     try {
-      return credentialVariables(raw === null ? loadInventory(inventoryPath(env)) : validateInventory(raw));
+      return credentialVariables(read());
     } catch {
       return [];
     }
-  });
+  };
+  return [...namesOf(() => loadInventory(inventoryPath(env))), ...readable.flatMap(({ raw }) => namesOf(() => validateInventory(raw)))];
 }
 
-// The entries of one kind in an inventory read as JSON: the objects in its list, or none.
-function entriesOf(raw, key) {
-  const list = isObject(raw) ? raw[key] : undefined;
-  return Array.isArray(list) ? list.filter(isObject) : [];
-}
+// The entries of one kind in an inventory read as JSON: the objects in its lists, at the top level and in every object
+// of the file, "targets" or another one (rawItems), or none.
+const entriesOf = (raw, key) => rawItems(raw, key).filter(isObject);
 
 // The ports that the other inventory files and the live sessions of the other projects, or of the default, name, by
 // the ports of each kind that has them: used maps each integer port to where it is named first. unreadable and reason are
@@ -172,12 +172,6 @@ export function usedPorts(env, inventories = otherInventories(env)) {
   return { used, unreadable: inventories.unreadable, reason: inventories.reason };
 }
 
-// The items of the extraCaFiles list of an inventory read as JSON, whatever they are, or none.
-function extraCaFilesOf(raw) {
-  const list = isObject(raw) ? raw.extraCaFiles : undefined;
-  return Array.isArray(list) ? list : [];
-}
-
 // The key file that the tunnel of a raw entry names, whatever it is, and the known hosts files of its options, or none.
 const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
   ? [entry.tunnel.identityFile, ...knownHostsFiles(entry.tunnel.options)] : []);
@@ -185,13 +179,14 @@ const tunnelKeyOf = (entry) => (isObject(entry.tunnel)
 // The files that local targets may never reach in the other inventory files: what secretFiles of each kind gives for
 // its entries there, then tunnelKeyOf of the entries of every kind, then the extra CA files of each file, each
 // kept when it is a text that is an absolute path once a leading ~ is expanded, normalised, and kept once. A CA file is
-// kept from them since a local target that could replace it could read the traffic of every TLS target.
+// kept from them since a local target that could replace it could read the traffic of every TLS target. rawItems gives
+// the CA files too, so that a file that has extraCaFiles under "targets", which is not valid, keeps them as well.
 export function otherSecretFiles(inventories) {
   return [...new Set([
     ...KINDS.flatMap((kind) => (kind.secretFiles === undefined ? []
       : inventories.others.flatMap(({ raw }) => kind.secretFiles(entriesOf(raw, kind.key))))),
     ...KINDS.flatMap((kind) => inventories.others.flatMap(({ raw }) => entriesOf(raw, kind.key).flatMap(tunnelKeyOf))),
-    ...inventories.others.flatMap(({ raw }) => extraCaFilesOf(raw)),
+    ...inventories.others.flatMap(({ raw }) => rawItems(raw, 'extraCaFiles')),
   ].filter((file) => typeof file === 'string').map(expandHome).filter((file) => path.isAbsolute(file))
     .map((file) => path.resolve(file)))];
 }

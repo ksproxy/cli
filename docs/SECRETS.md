@@ -35,7 +35,7 @@ When no source gives a value, the target is skipped with the text `NAME is not s
 
 ## A secret from a command
 
-The inventory has a top-level key `secrets`, next to the kinds and `reviewers`. Each key is the name of a variable, and each value is an object with exactly one key, `command`:
+The inventory has a top-level key `secrets`, beside `targets` and `reviewers` and not in `targets`. Each key is the name of a variable, and each value is an object with exactly one key, `command`:
 
 ```json
 {

@@ -63,8 +63,8 @@ test('sqlite is a brokered kind without a flag, right after mysql, that meets th
 
 test('sqlite has no sample: ksproxy init writes nothing for it, and the contract asks a test for an entry', () => {
   assert.deepEqual(sqlite.sample, []);
-  assert.equal(Object.hasOwn(sampleInventory(), 'sqlite'), false);
-  assert.ok(Object.hasOwn(sampleInventory(), 'mysql'));
+  assert.equal(Object.hasOwn(sampleInventory().targets, 'sqlite'), false);
+  assert.ok(Object.hasOwn(sampleInventory().targets, 'mysql'));
   assert.throws(() => checkKind(sqlite, KINDS), /sqlite: entries to validate/);
 });
 

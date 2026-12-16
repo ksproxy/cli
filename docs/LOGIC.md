@@ -58,6 +58,7 @@ How to read the diagrams:
 - [src/mcp-all.js](#srcmcp-alljs)
 - [src/paths.js](#srcpathsjs)
 - [src/projects.js](#srcprojectsjs)
+- [src/raw-inventory.js](#srcraw-inventoryjs)
 - [src/reconnect-cli.js](#srcreconnect-clijs)
 - [src/review.js](#srcreviewjs)
 - [src/secret-command.js](#srcsecret-commandjs)
@@ -3507,7 +3508,7 @@ flowchart TD
     I2 -->|"yes"| I3["OK: print already exists, 0, never overwritten"]
     I2 -->|"no"| I7["taken: the ports of usedPorts of the project environment, in src/projects.js:<br/>every port that another inventory file or another live session names, a file that cannot be read adds none"]
     I7 --> I4["ensureDir of the folder of the file, mode 0700: the config folder, or projects"]
-    I4 --> I5["writeFileAtomic of sampleInventory of taken as JSON: the cluster sample gets the first free proxy port from 8001 upward and the first free tunnel port from 16443 upward"]
+    I4 --> I5["writeFileAtomic of sampleInventory of taken as JSON, the kinds under targets: the cluster sample gets the first free proxy port from 8001 upward and the first free tunnel port from 16443 upward"]
     I5 --> I6["OK: print wrote FILE and the hint to run startCommand, which names the project when there is one, 0"]
 ```
 
@@ -4052,7 +4053,7 @@ flowchart TD
 
 ## src/inventory.js
 
-Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field; `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
+Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles` and `secrets`, which stand at the top level in both forms. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes; a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
 
 ### sampleInventory
 
@@ -4064,7 +4065,7 @@ flowchart TD
     S0 -->|"no"| S3{"the kind has freeSample?"}
     S3 -->|"no"| S4["its sample, as it is"]
     S3 -->|"yes, today kubernetes"| S5["freeSample of taken: its sample with each port moved past the ports in taken"]
-    S4 --> S6["OK: one list under the key of each kind that has a sample"]
+    S4 --> S6["OK: an object with targets alone, and in it one list under the key of each kind that has a sample"]
     S5 --> S6
 ```
 
@@ -4084,15 +4085,42 @@ flowchart TD
     L3 -->|"yes"| V1["validateInventory"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
-    V2 -->|"yes"| V3{"only the key of each kind in the list (all fourteen), reviewers, extraCaFiles and secrets?"}
-    V3 -->|"no"| E5["ERROR: unknown key"]
-    V3 -->|"yes"| V4{"the key of each kind in the list absent or an array?"}
-    V4 -->|"no"| E6["ERROR: KIND must be an array"]
-    V4 -->|"yes"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below"]
+    V2 -->|"yes"| V3["kindLists of the file, see the next diagram: the object that holds the list of each kind"]
+    V3 -->|"refused"| E5["ERROR: the text of kindLists"]
+    V3 -->|"OK"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below"]
     V7 --> V5["one seenNames map for the whole file, then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below"]
     V5 --> V11["checkSecrets of the secrets value and credentialVariables of the targets and reviewers just checked, see the diagrams below"]
     V11 --> V6["OK: one list per kind in list order, the reviewers, extraCaFiles and secrets, the routes kept beside this inventory"]
 ```
+
+### kindLists: the two forms of a file
+
+```mermaid
+flowchart TD
+    K1["kindLists of a file that is an object"] --> K2{"only targets, the key of each kind in the list (all fourteen) and the keys of SETTINGS?"}
+    K2 -->|"no"| E1["ERROR: inventory: unknown key KEY"]
+    K2 -->|"yes"| K3{"targets given?"}
+    K3 -->|"no: the older form"| K4["the lists are in the file itself"]
+    K3 -->|"yes"| K5{"targets an object?"}
+    K5 -->|"no"| E2["ERROR: inventory: targets: must be an object"]
+    K5 -->|"yes"| K6{"a kind at the top level too, also one with an empty list?"}
+    K6 -->|"yes"| E3["ERROR: inventory: leftText of all these kinds, in the order of the file"]
+    K6 -->|"no"| K7{"a key of SETTINGS in targets?"}
+    K7 -->|"yes"| E4["ERROR: inventory: KEY is in targets, but it is a setting of the whole file: move it to the top level"]
+    K7 -->|"no"| K8{"only the key of each kind in targets?"}
+    K8 -->|"no"| E5["ERROR: inventory: targets: unknown key KEY"]
+    K8 -->|"yes"| K9["the lists are in targets"]
+    K4 --> K10{"each kind absent or an array?"}
+    K9 --> K10
+    K10 -->|"no, older form"| E6["ERROR: inventory: KIND: must be an array"]
+    K10 -->|"no, in targets"| E7["ERROR: inventory: targets: KIND: must be an array"]
+    K10 -->|"yes"| K11["OK: the object that holds the lists"]
+    T1["leftText of the kinds at the top level and targets"] --> T2["those that are in targets too:<br/>KIND is at the top level and in targets: put its entries into the list in targets"]
+    T2 --> T3["then the others:<br/>KIND is at the top level, but this file has targets: move it into targets"]
+    T3 --> T4["OK: the texts that name a kind, joined by a semicolon, each with all its kinds at once"]
+```
+
+The real texts write a wrong key in double quotes, and `targets` too, as in `inventory: "postgres" is at the top level, but this file has "targets": move it into "targets"`, or for more than one `"postgres", "redis" are at the top level, but this file has "targets": move them into "targets"`. Two have no quotes: `inventory: targets: must be an object` and `inventory: targets: ssh: must be an array`. A kind at both places gets a text of its own, since moving its list would give `targets` two lists under one key. All kinds that are left at the top level are named. Of several other wrong keys, the first one of the file is named, but for kinds that are no list, where the first one in the list of kinds is named. The messages for an entry name its kind and its name, never the form.
 
 ### One entry: maxOutputKiB, fileRoots, the tunnel and the kind
 
@@ -8305,7 +8333,7 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/projects.js
 
-What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read or is not JSON. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, which `extraCaFilesOf` gives, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
+What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read or is not JSON. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, and `portProblem` says why a target may not open because of them. `otherSecretFiles` collects the files that hold credentials in those files, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens and `portProblem` for each selected target, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON, from `rawItems` of `src/raw-inventory.js`, which finds them at the top level and in every object of the file, also under a misspelled `targets`. Each file is read with `readLimitedFile` of `src/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
 
 ### projectFileNames and projectNames
 
@@ -8425,9 +8453,8 @@ flowchart TD
     U6 -->|"no port left"| U9{"more kinds?"}
     U9 -->|"yes"| U3
     U9 -->|"no"| U10["OK: used, and unreadable and reason of the inventories"]
-    E1["entriesOf of a value read and a key"] --> E2{"the value is an object and its key holds a list?"}
-    E2 -->|"yes"| E3["the objects in that list"]
-    E2 -->|"no"| E4["none"]
+    E1["entriesOf of a value read and a key"] --> E2["rawItems of both, see src/raw-inventory.js:<br/>the items at the top level and in every object of the file, or none"]
+    E2 --> E3["OK: the objects among them"]
 ```
 
 So the first place that names a port is the one a message names: the default file, the project files in name order, then the live sessions. A file that cannot be read gives no ports, and `portProblem` then refuses every target of a kind that has ports.
@@ -8439,7 +8466,7 @@ flowchart TD
     S1["otherSecretFiles of the other inventories"] --> S2["for each kind in list order that has secretFiles, and each other file in order"]
     S2 --> S3["secretFiles of the kind for entriesOf of that file and the key of the kind"]
     S3 --> S10["then for each kind in list order and each other file: tunnelKeyOf of each of its entries,<br/>the identityFile of its tunnel when the tunnel is an object, whatever it is, and knownHostsFiles of its options"]
-    S10 --> S9["then extraCaFilesOf of each other file in order, see the next diagram"]
+    S10 --> S9["then rawItems of each other file in order and extraCaFiles, see src/raw-inventory.js"]
     S9 --> S4{"each value a text?"}
     S4 -->|"no, such as a missing field"| S5["dropped"]
     S4 -->|"yes"| S6["expandHome of it"]
@@ -8452,13 +8479,6 @@ flowchart TD
     A3 -->|"no"| A5["problem: null"]
     A4 --> A6["start gives files and problem to open and record, ksproxy check to forCheck:<br/>the local kind refuses every folder while problem is set, a cluster with fileRoots every --from-file"]
     A5 --> A6
-```
-
-```mermaid
-flowchart TD
-    X1["extraCaFilesOf of a value read as JSON, not checked"] --> X2{"an object whose extraCaFiles is a list?"}
-    X2 -->|"yes"| X3["every item of that list, whatever it is: otherSecretFiles keeps only the texts that are paths"]
-    X2 -->|"no: not an object, no such key, or not a list"| X4["none"]
 ```
 
 The files of the other inventory files are kept in `session.json` too, in the `protected` list of each local target, so a call checks them as `start` did.
@@ -8479,6 +8499,25 @@ flowchart TD
 ```
 
 The real text is `port N is also used by project NAME; give each project its own port`, with `the default inventory` in place of `project NAME` for the default, and `projects/default.json` for that file. The port is the only thing that ties a cluster to its proxy, so two files that name it would let a call of one project reach the cluster of another.
+
+## src/raw-inventory.js
+
+The one place where an inventory file that is read as JSON and not checked gives its entries, `rawItems`: the file of another project, in `src/projects.js`, and a file that is not valid, on the interactive screen, in `rawTargets` of `src/interactive/data.js`. It reads the list at each place that its last argument gives (`itemsAt` reads one of them), and there are two answers:
+
+- `everyPlace`, when nothing is given: the top level and every object directly in the file. A file that mixes the two forms, or misspells `targets`, is not valid, but the key files, the CA files and the ports that it names must still be kept from the targets of the other projects. A reader that looked at fewer places would find no entry there, without any message.
+- `placesOfForms`, for the screen: the top level and `targets`, the places of the two forms. An object of another meaning never shows as a target.
+
+```mermaid
+flowchart TD
+    R1["rawItems of a value read as JSON, a key, a kind or extraCaFiles, and placesOf"] --> R2{"the value is an object?"}
+    R2 -->|"no"| R3["none"]
+    R2 -->|"yes"| R4["the places of placesOf: everyPlace when not given, or placesOfForms"]
+    R4 --> R6["itemsAt of each place and the key, in that order, the top level first"]
+    R6 --> R5["OK: a new list of all of them, whatever the items are. It never throws"]
+    I1["itemsAt of a holder and a key"] --> I2{"the holder is an object, and its key holds a list?"}
+    I2 -->|"yes"| I3["that list"]
+    I2 -->|"no"| I4["an empty list"]
+```
 
 ## src/reconnect-cli.js
 
@@ -11306,7 +11345,7 @@ So a stop of one start ends its open question and its block of hidden questions,
 
 The data of `ksproxy --interactive`: what its screens show, never text. `readProjects(env, last)` gives the projects and their targets, `sessionView(env, project, options)` whether a session runs, in which word, and the state of its targets, and `followLogs(projects, onEntry, options)` the entries of the logs, read once and then followed. The comment at the top of the file gives the shape of each result, for the views and the main loop. The main loop asks `readProjects` and `sessionView` every 2 seconds, and gives the result of the call before as `last`, so that only what changed is read again.
 
-No function here starts a program. Whether a process lives is asked with signal 0 (`pidAlive` of `src/session.js`), never with `isLive`, which may run `ps`; the control socket of a start is asked with one empty line, which is no request; nothing runs `ssh -O check`. Every value of a file is untrusted, the session file and the log too: a value of the wrong type is passed over, a text that is kept is clipped, the targets of a session file are at most `MAX_TARGETS`, at most the last `MAX_READ_BYTES` of a log file are read at a time, an error of the system while a file is read is as a file that cannot be read, so that no function throws for a large or odd file, and a file that this module opens itself is opened without waiting (`O_NONBLOCK`, or `readLimitedFile` of `src/trust.js`), so a named pipe in the place of a file never blocks it; the follower of `src/start.js` opens a log only after stat says it is a regular file. The file imports `rotatedLogs` of `src/audit.js`, `NAME_RE` and `isObject` of `src/checks.js`, `loadInventory` and `tunnelRoute` of `src/inventory.js`, `src/kinds/index.js`, `MAX_JSON_DEPTH` and `tooDeep` of `src/kinds/shared.js`, `isCall` and `lineSubjects` of `src/log-read.js`, `src/paths.js`, `projectNames` of `src/projects.js`, `SESSION_FILE` and `pidAlive` of `src/session.js`, `startFollower` of `src/start.js`, `clip` of `src/text.js` and `readLimitedFile` of `src/trust.js`. None of them imports this file.
+No function here starts a program. Whether a process lives is asked with signal 0 (`pidAlive` of `src/session.js`), never with `isLive`, which may run `ps`; the control socket of a start is asked with one empty line, which is no request; nothing runs `ssh -O check`. Every value of a file is untrusted, the session file and the log too: a value of the wrong type is passed over, a text that is kept is clipped, the targets of a session file are at most `MAX_TARGETS`, at most the last `MAX_READ_BYTES` of a log file are read at a time, an error of the system while a file is read is as a file that cannot be read, so that no function throws for a large or odd file, and a file that this module opens itself is opened without waiting (`O_NONBLOCK`, or `readLimitedFile` of `src/trust.js`), so a named pipe in the place of a file never blocks it; the follower of `src/start.js` opens a log only after stat says it is a regular file. The file imports `rotatedLogs` of `src/audit.js`, `NAME_RE` and `isObject` of `src/checks.js`, `loadInventory` and `tunnelRoute` of `src/inventory.js`, `src/kinds/index.js`, `MAX_JSON_DEPTH` and `tooDeep` of `src/kinds/shared.js`, `isCall` and `lineSubjects` of `src/log-read.js`, `src/paths.js`, `projectNames` of `src/projects.js`, `rawItems` of `src/raw-inventory.js`, `SESSION_FILE` and `pidAlive` of `src/session.js`, `startFollower` of `src/start.js`, `clip` of `src/text.js` and `readLimitedFile` of `src/trust.js`. None of them imports this file.
 
 | Limit | Value | What |
 | --- | --- | --- |
@@ -11348,9 +11387,8 @@ A file that cannot be read, is not JSON or is not a valid inventory stands in th
 flowchart TD
     W1["rawTargets of a file that loadInventory refused"] --> W2{"readLimitedFile and JSON.parse give a value?"}
     W2 -->|"no: missing, not a regular file, over 4 MiB, not JSON"| W3["none"]
-    W2 -->|"yes"| W4{"an object, and the key of the kind holds a list?"}
-    W4 -->|"no"| W5["none of that kind"]
-    W4 -->|"yes"| W6["the objects among the first MAX_TARGETS items of the list"]
+    W2 -->|"yes"| W4["for each kind: rawItems of src/raw-inventory.js with placesOfForms, the items at the top level, then those under targets, or none"]
+    W4 --> W6["the objects among the first MAX_TARGETS of these items"]
     W6 --> W7["each as it is in raw, target null, tunnel false, and name: a text clipped to 64, else null"]
     W7 --> W8["at most MAX_TARGETS over all kinds"]
 ```

@@ -11,11 +11,13 @@ import { readLimitedFile } from './trust.js';
 
 export { InventoryError };
 
-// What ksproxy init writes: the sample of each kind in list order, from freeSample of the ports in taken for a kind
-// that has it. A kind whose sample is empty (sqlite) is left out, so that init writes nothing for it.
+// What ksproxy init writes: under "targets", the sample of each kind in list order, from freeSample of the ports in taken
+// for a kind that has it. A kind whose sample is empty (sqlite) is left out, so that init writes nothing for it.
 export function sampleInventory(taken = new Set()) {
-  return Object.fromEntries(KINDS.filter((kind) => kind.sample.length > 0)
-    .map((kind) => [kind.key, kind.freeSample === undefined ? kind.sample : kind.freeSample(taken)]));
+  return {
+    targets: Object.fromEntries(KINDS.filter((kind) => kind.sample.length > 0)
+      .map((kind) => [kind.key, kind.freeSample === undefined ? kind.sample : kind.freeSample(taken)])),
+  };
 }
 
 const REVIEWER_KEYS = ['baseUrl', 'model', 'keyEnv', 'timeoutSeconds', 'maxCalls'];
@@ -170,14 +172,55 @@ function frozenRoute(route) {
   });
 }
 
+// The keys that hold a setting of the whole file. They stand at the top level in both forms.
+const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets'];
+
+// What is wrong with the kinds in left, at least one, which stand at the top level beside "targets": one text that names
+// them all. A kind that is in "targets" too is not to be moved, since two lists under one key would lose one of them.
+function leftText(left, targets) {
+  const say = (keys, one, more) => (keys.length === 0 ? []
+    : [`${keys.map((key) => `"${key}"`).join(', ')} ${keys.length === 1 ? one : more}`]);
+  return [
+    ...say(
+      left.filter((key) => Object.hasOwn(targets, key)),
+      'is at the top level and in "targets": put its entries into the list in "targets"',
+      'are at the top level and in "targets": put their entries into the lists in "targets"',
+    ),
+    ...say(
+      left.filter((key) => !Object.hasOwn(targets, key)),
+      'is at the top level, but this file has "targets": move it into "targets"',
+      'are at the top level, but this file has "targets": move them into "targets"',
+    ),
+  ].join('; ');
+}
+
+// The object of a file that holds the list of each kind, with its keys and lists checked: the file itself (the older
+// form), or its "targets" (the form that ksproxy init writes). One file has one form: a kind at the top level beside
+// "targets", and a setting inside it, are refused with the place where the key belongs.
+function kindLists(raw) {
+  const kinds = KINDS.map((kind) => kind.key);
+  checkKeys(raw, ['targets', ...kinds, ...SETTINGS], 'inventory');
+  const { targets = raw } = raw;
+  const where = targets === raw ? 'inventory' : 'inventory: targets';
+  if (targets !== raw) {
+    if (!isObject(targets)) throw new InventoryError(`${where}: must be an object`);
+    const left = Object.keys(raw).filter((key) => kinds.includes(key));
+    if (left.length > 0) throw new InventoryError(`inventory: ${leftText(left, targets)}`);
+    const setting = Object.keys(targets).find((key) => SETTINGS.includes(key));
+    if (setting !== undefined) {
+      throw new InventoryError(`inventory: "${setting}" is in "targets", but it is a setting of the whole file: move it to the top level`);
+    }
+    checkKeys(targets, kinds, where);
+  }
+  for (const key of kinds) {
+    if (targets[key] !== undefined && !Array.isArray(targets[key])) throw new InventoryError(`${where}: ${key}: must be an array`);
+  }
+  return targets;
+}
+
 export function validateInventory(raw) {
   if (!isObject(raw)) throw new InventoryError('inventory: top level must be an object');
-  checkKeys(raw, [...KINDS.map((kind) => kind.key), 'reviewers', 'extraCaFiles', 'secrets'], 'inventory');
-  for (const { key } of KINDS) {
-    if (raw[key] !== undefined && !Array.isArray(raw[key])) {
-      throw new InventoryError(`inventory: ${key}: must be an array`);
-    }
-  }
+  const lists = kindLists(raw);
 
   const ctx = { reviewers: checkReviewers(raw.reviewers), seenPorts: new Set() };
   const extraCaFiles = checkExtraCaFiles(raw.extraCaFiles);
@@ -187,7 +230,7 @@ export function validateInventory(raw) {
   // One map for the whole file: a name is used once, whatever the kind. It gives the key of the kind that holds a name.
   const seenNames = new Map();
   for (const kind of KINDS) {
-    validated[kind.key] = (raw[kind.key] ?? []).map((entry, i) => {
+    validated[kind.key] = (lists[kind.key] ?? []).map((entry, i) => {
       const where = checkCommon(kind.key, entry, i, seenNames);
       // maxOutputKiB, fileRoots and the tunnel are checked here, the same for every kind, and the kind checks the rest
       // of the entry. Each of the first two is put on the target only when the entry has it.

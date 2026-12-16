@@ -57,7 +57,7 @@ test('an inventory with an echo entry validates and a bad one is refused with a 
   assert.throws(() => validateInventory({ echo: [{ name: 'x' }, { name: 'x' }] }), /echo "x": name: duplicate name/);
   assert.throws(() => validateInventory({ echo: 'x' }), /inventory: echo: must be an array/);
   // sqlite has no sample, so the sample inventory has no list for it.
-  assert.deepEqual(Object.keys(sampleInventory()), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb', 'kafka', 'mcp', 'echo']);
+  assert.deepEqual(Object.keys(sampleInventory().targets), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'mongodb', 'kafka', 'mcp', 'echo']);
 });
 
 test('echo meets the contract of a kind', () => {

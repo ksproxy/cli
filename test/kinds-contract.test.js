@@ -237,7 +237,8 @@ test('the list holds the kinds in their fixed order', () => {
 });
 
 test('the sample inventory holds the sample of every kind that has one, in list order', () => {
-  const sample = sampleInventory();
+  assert.deepEqual(Object.keys(sampleInventory()), ['targets']);
+  const sample = sampleInventory().targets;
   // A kind with an empty sample (sqlite) is left out, so ksproxy init writes nothing for it.
   assert.deepEqual(Object.keys(sample), KINDS.filter((kind) => kind.key !== 'sqlite').map((kind) => kind.key));
   for (const kind of KINDS.filter((item) => item.sample.length > 0)) {

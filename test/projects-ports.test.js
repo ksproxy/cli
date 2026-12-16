@@ -329,13 +329,13 @@ test('init picks for the cluster sample the first ports from its own upward that
     const proc = fakeProcess();
     assert.equal(await main(['init', ...args], w.env, { process: proc }), 0);
   };
-  const sampleOf = (project) => JSON.parse(fs.readFileSync(fileOf(w, project), 'utf8')).kubernetes[0];
+  const sampleOf = (project) => JSON.parse(fs.readFileSync(fileOf(w, project), 'utf8')).targets.kubernetes[0];
   await init(['--project', 'shop']);
   assert.deepEqual([sampleOf('shop').proxyPort, sampleOf('shop').tunnel.localPort], [8003, 16445]);
   await init(['--project=web']);
   assert.deepEqual([sampleOf('web').proxyPort, sampleOf('web').tunnel.localPort], [8004, 16446]);
-  const { kubernetes, ...rest } = JSON.parse(fs.readFileSync(fileOf(w, 'web'), 'utf8'));
-  const { kubernetes: plain, ...plainRest } = sampleInventory();
+  const { kubernetes, ...rest } = JSON.parse(fs.readFileSync(fileOf(w, 'web'), 'utf8')).targets;
+  const { kubernetes: plain, ...plainRest } = sampleInventory().targets;
   assert.deepEqual(rest, plainRest);
   assert.deepEqual({ ...kubernetes[0], proxyPort: 8001, tunnel: { ...kubernetes[0].tunnel, localPort: 16443 } }, plain[0]);
 
@@ -354,5 +354,5 @@ test('without other files init writes the sample ports as before', async () => {
   const proc = fakeProcess();
   assert.equal(await main(['init'], w.env, { process: proc }), 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(fileOf(w, null), 'utf8')), JSON.parse(JSON.stringify(sampleInventory())));
-  assert.equal(JSON.parse(fs.readFileSync(fileOf(w, null), 'utf8')).kubernetes[0].proxyPort, 8001);
+  assert.equal(JSON.parse(fs.readFileSync(fileOf(w, null), 'utf8')).targets.kubernetes[0].proxyPort, 8001);
 });

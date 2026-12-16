@@ -98,6 +98,24 @@ Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor
 
 ## Targets and rules
 
+The inventory lists your targets by kind, under `targets`:
+
+```json
+{
+  "targets": {
+    "ssh": [
+      { "name": "web1", "host": "web1", "allow": ["uptime", "df -h"] }
+    ],
+    "postgres": [
+      { "name": "billing-db", "host": "db.example.com", "database": "billing", "user": "agent_ro", "passwordEnv": "BILLING_DB_PASSWORD", "allow": ["select ..."] }
+    ]
+  }
+}
+```
+
+- **Settings of the whole file** stand beside `targets`, not in it: `secrets`, `reviewers` and `extraCaFiles`.
+- **The older form is still read:** the same kinds at the top level, without `targets`, as in many examples of these pages. One file uses one form: ksproxy refuses a file that mixes them and names the keys to move.
+
 | Kind | Flag | What the agent gets | Details |
 |---|---|---|---|
 | `ssh` | `--ssh` | commands on a server, also one behind another server (`jumps`), or after commands such as `sudo su` (`init`) | [ssh](docs/kinds/ssh.md), [JUMPS](docs/JUMPS.md) |

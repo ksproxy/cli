@@ -8,7 +8,8 @@ import { tempDir } from './temp.js';
 
 const SAMPLE_INVENTORY = sampleInventory();
 
-const clone = () => structuredClone(SAMPLE_INVENTORY);
+// The sample in the older form, its kinds at the top level.
+const clone = () => structuredClone(SAMPLE_INVENTORY.targets);
 
 function bad(mutate, pattern) {
   const inv = clone();

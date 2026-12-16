@@ -23,7 +23,7 @@ test('the sample local rules are useful under the flag-free wildcard rule', () =
   try {
     fs.mkdirSync(path.join(base, 'proj', 'sub'), { recursive: true });
     const env = { KSPROXY_STATE_DIR: path.join(base, 'st'), KSPROXY_CONFIG_DIR: path.join(base, 'cfg') };
-    const target = { cwd: path.join(base, 'proj'), allow: SAMPLE_INVENTORY.local[0].allow };
+    const target = { cwd: path.join(base, 'proj'), allow: SAMPLE_INVENTORY.targets.local[0].allow };
     const ok = (command) => assert.equal(decideLocal(target, command, env).allowed, true, command);
     const no = (command) => assert.equal(decideLocal(target, command, env).allowed, false, command);
     ok('git status');
@@ -44,7 +44,7 @@ test('the sample local rules are useful under the flag-free wildcard rule', () =
 const LOCAL = { name: 'infra', cwd: '/srv/infra', allow: ['git status'] };
 
 test('the sample inventory carries one local target and it is normalised', () => {
-  assert.deepEqual(SAMPLE_INVENTORY.local, [{
+  assert.deepEqual(SAMPLE_INVENTORY.targets.local, [{
     name: 'infra',
     cwd: '~/projects/infra',
     description: 'terraform repo',
