@@ -491,7 +491,7 @@ function fakeWire() {
 const pongsOf = (wire) => wire.written.flatMap((b) => clientFrames(b).frames).filter((f) => f.op === 10).map((f) => f.payload.toString());
 const ping = (text) => Buffer.concat([Buffer.from([0x89, text.length]), Buffer.from(text)]);
 
-test('pings: only the latest one is answered, and none while more than 64 KiB wait to be sent; at the drain the latest is', async () => {
+test('pings: only the latest one is answered, and none while more than 64 KiB wait to be sent; at the drain the latest is', { timeout: 10000 }, async () => {
   const wire = fakeWire();
   const stream = podStream('/nowhere', PLACE, {
     find: async () => ({ pod: 'p', port: 1 }),
@@ -516,4 +516,75 @@ test('pings: only the latest one is answered, and none while more than 64 KiB wa
   assert.deepEqual(pongsOf(wire), ['a', 'b', 'e'], 'each ping once');
   stream.destroy();
   await stream.exited;
+});
+
+test('frameReader: a piece of a message over the limit is refused once its head is read, before its body comes', () => {
+  const pieces = frameReader();
+  const half = Buffer.alloc(10);
+  half[0] = 0x02;
+  half[1] = 127;
+  half.writeBigUInt64BE(BigInt(MAX_MESSAGE - 10), 2);
+  assert.deepEqual(pieces(Buffer.concat([half, Buffer.alloc(MAX_MESSAGE - 10)])), []);
+  // The head of the next piece says 11 bytes: over the limit, refused with only its 2 bytes held.
+  assert.throws(() => pieces(Buffer.from([0x80, 11])), { message: REASONS.protocol });
+  const fits = frameReader();
+  assert.deepEqual(fits(Buffer.concat([half, Buffer.alloc(MAX_MESSAGE - 10)])), []);
+  assert.deepEqual(fits(Buffer.from([0x80, 10])), []);
+  assert.equal(fits(Buffer.alloc(10))[0].payload.length, MAX_MESSAGE);
+});
+
+test('frameReader: a frame that comes a byte at a time is held in a few buffers, not one for each byte', () => {
+  const read = frameReader();
+  const body = Buffer.alloc(100000);
+  for (let i = 0; i < body.length; i += 1) body[i] = i % 251;
+  const frame = channel(0, body);
+  let got = [];
+  let most = 0;
+  for (let i = 0; i < frame.length; i += 1) {
+    got = got.concat(read(frame.subarray(i, i + 1)));
+    most = Math.max(most, read.buffers());
+  }
+  assert.ok(most <= 20, `${most} buffers held`);
+  assert.equal(got.length, 1);
+  assert.ok(got[0].payload.subarray(1).equals(body));
+  assert.equal(read.buffers(), 1);
+  assert.equal(read.partial(), false);
+});
+
+test('a socket that closes in the middle of a frame or of a message in pieces: the reason is a broken protocol', { timeout: 10000 }, async () => {
+  for (const cut of [Buffer.from([0x82, 10, 0, 1]), Buffer.from([0x02, 2, 0, 65])]) {
+    const wire = fakeWire();
+    const stream = podStream('/nowhere', PLACE, {
+      find: async () => ({ pod: 'p', port: 1 }),
+      open: async () => ({ wire, head: Buffer.alloc(0) }),
+    });
+    const failed = new Promise((resolve) => stream.once('error', resolve));
+    await new Promise((resolve) => stream.once('connect', resolve));
+    wire.emit('data', cut);
+    wire.emit('close');
+    assert.equal((await failed).message, REASONS.protocol);
+    assert.deepEqual(await stream.exited, { reason: REASONS.protocol });
+  }
+  // A close between two frames is the normal end; one that our own destroy causes has no reason either.
+  const wire = fakeWire();
+  const stream = podStream('/nowhere', PLACE, {
+    find: async () => ({ pod: 'p', port: 1 }),
+    open: async () => ({ wire, head: Buffer.alloc(0) }),
+  });
+  const ended = new Promise((resolve) => stream.once('end', resolve));
+  stream.resume();
+  await new Promise((resolve) => stream.once('connect', resolve));
+  wire.emit('data', channel(0, Buffer.from([0, 0])));
+  wire.emit('close');
+  await ended;
+  assert.deepEqual(await stream.exited, { reason: null });
+  const own = fakeWire();
+  const mine = podStream('/nowhere', PLACE, {
+    find: async () => ({ pod: 'p', port: 1 }),
+    open: async () => ({ wire: own, head: Buffer.alloc(0) }),
+  });
+  await new Promise((resolve) => mine.once('connect', resolve));
+  own.emit('data', Buffer.from([0x82, 10, 0]));
+  mine.destroy();
+  assert.deepEqual(await mine.exited, { reason: null });
 });

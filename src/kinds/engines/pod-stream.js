@@ -179,9 +179,13 @@ export function clientFrame(op, payload, mask = randomBytes(4)) {
 
 // The reader of the frames of the server, in any pieces: push(chunk) gives the whole messages it completes, each
 // { op, payload }, with the pieces of a message joined; control frames (close 8, ping 9, pong 10) come as they are.
-// The chunks wait in a list and are joined only once a frame is whole, so that a large frame is not copied at each
-// chunk. Throws a fixed failure for a masked frame, a reserved bit or op code, a message over MAX_MESSAGE, a control
+// The chunks wait in a short list: a chunk is joined to the ones before it while it is at least half as long as the
+// last of them, so that each is more than twice the next. A large frame is then copied a few times at most, and one
+// that comes a byte at a time waits in a few buffers, not in one for each byte. Throws a fixed failure for a masked
+// frame, a reserved bit or op code, a message over MAX_MESSAGE (as soon as the head of its frame is read), a control
 // frame in pieces or over 125 bytes, a continuation without a start and a new message before the last one ended.
+// push.partial() says whether a frame or a message in pieces was begun and not ended; push.buffers() how many buffers
+// wait, for a test.
 export function frameReader() {
   let chunks = [];
   let held = 0;
@@ -190,8 +194,13 @@ export function frameReader() {
   let pieces = null;
   let pieceOp = 0;
   let pieceSize = 0;
-  return (chunk) => {
-    chunks.push(chunk);
+  const keep = (chunk) => {
+    let last = chunk;
+    while (chunks.length > 0 && last.length * 2 >= chunks.at(-1).length) last = Buffer.concat([chunks.pop(), last]);
+    chunks.push(last);
+  };
+  const push = (chunk) => {
+    keep(chunk);
     held += chunk.length;
     const out = [];
     while (held >= need) {
@@ -214,6 +223,7 @@ export function frameReader() {
         }
       }
       if (op >= 8 && (!fin || at > 2)) throw failure(REASONS.protocol);
+      if (op === 0 && held >= at && pieceSize + len > MAX_MESSAGE) throw failure(REASONS.protocol);
       need = held < at ? at : at + len;
       if (held < need) break;
       const payload = buffer.subarray(at, need);
@@ -225,7 +235,6 @@ export function frameReader() {
       } else if (op === 0) {
         if (pieces === null) throw failure(REASONS.protocol);
         pieceSize += len;
-        if (pieceSize > MAX_MESSAGE) throw failure(REASONS.protocol);
         pieces.push(payload);
         if (fin) {
           out.push({ op: pieceOp, payload: Buffer.concat(pieces) });
@@ -243,6 +252,9 @@ export function frameReader() {
     }
     return out;
   };
+  push.partial = () => held > 0 || pieces !== null;
+  push.buffers = () => chunks.length;
+  return push;
 }
 
 // The fixed reason of the text on the error channel.
@@ -445,6 +457,8 @@ export function podStream(socket, place, { openMs = STREAM_OPEN_MS, find = findP
       drainWait = null;
       callback?.();
       if (errorText !== '' && stream.reason === null) stream.reason = errorReason(errorText);
+      // A socket that closes in the middle of a frame, or of a message in pieces, broke the protocol.
+      if (stream.reason === null && !destroyed && read.partial()) stream.reason = REASONS.protocol;
       exited({ reason: stream.reason });
       if (destroyed) return;
       if (stream.reason !== null) stream.destroy(new Error(stream.reason));
