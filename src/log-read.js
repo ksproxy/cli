@@ -8,6 +8,15 @@ export function isCall(entry) {
   return entry.event === undefined || entry.event === 'call';
 }
 
+// An entry of the log as a screen shows it, the Log screen of --interactive and the web page: an OPENING line without
+// its text, which says where the target leads, so that the screen shows no connection, and a search does not find one.
+// Every other entry as it is. ksproxy log and the file keep the whole line.
+export function bare(entry) {
+  if (entry.event !== 'target_opening') return entry;
+  const { message, ...rest } = entry;
+  return rest;
+}
+
 // The rows of one log file that log shows: those that pass --denied and --from, and without --json no call_start whose
 // end was read. ended holds the callIds of the calls among the entries read so far, this file's added: a call_start whose
 // callId is among them has its end, and is shown only with --json, which prints every line. Without --json a row that

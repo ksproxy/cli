@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { main } from '../src/cli.js';
 import { startControlServer } from '../src/control.js';
 import {
-  CONTROL_WAIT_MS, FOLLOW_MS, KEPT_ENTRIES, MAX_READ_BYTES, MAX_TARGETS, WORDS, followLogs, readProjects, sessionView,
+  CONTROL_WAIT_MS, FOLLOW_MS, KEPT_ENTRIES, LINE_STATES, MAX_READ_BYTES, MAX_TARGETS, WORDS, feedLogTally, followLogs, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView,
 } from '../src/interactive/data.js';
 import {
   auditLogPath, controlSocketPath, inventoryPath, logDir, sessionDir, socketDir, withProject,
@@ -1192,4 +1192,59 @@ test('no function starts a program: no ps, no ssh, nothing', async () => {
   }
   assert.deepEqual(started, []);
   assert.equal(timers(), before);
+});
+
+test('sessionView with askOnce: the control socket is asked again only when the session file changed', async () => {
+  const env = world();
+  appendLog(logOf(env, 'shop'), [ready()]);
+  writeSessionFile(env, 'shop', liveSession([record('web1')]));
+  fs.mkdirSync(socketDir(own(env, 'shop')), { recursive: true });
+  let connections = 0;
+  const server = net.createServer((conn) => {
+    connections += 1;
+    conn.on('data', () => conn.end('{}\n'));
+  });
+  await new Promise((resolve) => { server.listen(controlSocketPath(own(env, 'shop')), resolve); });
+  try {
+    const first = await viewOf(env, 'shop', { askOnce: true });
+    const second = await viewOf(env, 'shop', { askOnce: true, last: first });
+    const third = await viewOf(env, 'shop', { askOnce: true, last: second });
+    assert.deepEqual([first.word, second.word, third.word, connections], [WORDS.elsewhere, WORDS.elsewhere, WORDS.elsewhere, 1]);
+    // Without askOnce, as the interactive screen asks: every time.
+    await viewOf(env, 'shop', { last: third });
+    assert.equal(connections, 2);
+    writeSessionFile(env, 'shop', liveSession([record('web1')], { startedAt: ago(1) }));
+    const fourth = await viewOf(env, 'shop', { askOnce: true, last: third });
+    await viewOf(env, 'shop', { askOnce: true, last: fourth });
+    assert.equal(connections, 3);
+  } finally {
+    server.close();
+  }
+});
+
+test('inventoryOf: the valid inventory of a Project, null for one whose file is not valid; LINE_STATES', () => {
+  const env = world({ shop: { ssh: [web1] }, broken: '{ not json' });
+  const { projects } = readProjects(env);
+  assert.deepEqual(inventoryOf(projects.find((p) => p.name === 'shop')).ssh.map((t) => t.name), ['web1']);
+  assert.equal(inventoryOf(projects.find((p) => p.name === 'broken')), null);
+  assert.equal(LINE_STATES.get('target_reconnect'), 'connecting');
+});
+
+test('sessionView with a tally of the caller reads no log; sessionTargets reads the session file alone', async () => {
+  const env = world();
+  writeSessionFile(env, 'shop', liveSession([record('web1')]));
+  // The log file says nothing; the tally given says that the session ran a call and ended.
+  appendLog(logOf(env, 'shop'), []);
+  const tally = newLogTally();
+  for (const entry of [ready(), call(), closing(), closed()]) feedLogTally(tally, entry);
+  const view = await viewOf(env, 'shop', { tally });
+  assert.deepEqual([view.word, view.calls], [WORDS.stopped, 1]);
+  const project = projectOf(env, 'shop');
+  assert.deepEqual(sessionTargets(env, project), [{
+    kind: 'ssh', name: 'web1', state: 'up', otherRules: false,
+  }]);
+  writeSessionFile(env, 'shop', liveSession([record('web1')], { pid: deadPid() }));
+  assert.deepEqual(sessionTargets(env, project), []);
+  fs.rmSync(path.join(sessionDir(own(env, 'shop')), 'session.json'));
+  assert.deepEqual(sessionTargets(env, project), []);
 });

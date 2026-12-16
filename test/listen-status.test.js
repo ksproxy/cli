@@ -172,3 +172,21 @@ test('status cleans every text of the file before it is printed', () => {
   assert.ok(text.includes('a\\u001bb  c\\u0007'));
   assert.ok(text.includes('p\\u000aq'));
 });
+
+test('readListener asks live whether the listener runs, with its pid and start time', () => {
+  const { env, file } = world();
+  write(file, record({ processStartedAt: 12345 }));
+  const asked = [];
+  assert.equal(readListener(env, (one) => {
+    asked.push(one);
+    return false;
+  }), null);
+  assert.deepEqual(asked, [{ pid: process.pid, processStartedAt: 12345 }]);
+  assert.equal(readListener(env, () => true).pid, process.pid);
+});
+
+test('readListener does not wait on a named pipe in the place of listen.json', () => {
+  const { env, file } = world();
+  if (spawnSync('mkfifo', [file]).status !== 0) return;
+  assert.equal(readListener(env), null);
+});

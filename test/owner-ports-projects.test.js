@@ -5,7 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
-import { startFollower } from '../src/start.js';
+import { startFollower } from '../src/log-follow.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, fakeProcess, freePorts, makeWorld, registerRun, waitFor,

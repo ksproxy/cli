@@ -1,10 +1,10 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeForTerminal } from './audit.js';
 import { isObject } from './checks.js';
 import { listenDir } from './paths.js';
 import { isLive } from './session.js';
 import { tokenState } from './token.js';
+import { readLimitedFile } from './trust.js';
 
 // What `ksproxy status` shows of the network listener. The listener writes listen.json; another process of the user
 // can write it too, so the shape is checked and every text is cleaned before it is printed.
@@ -20,18 +20,20 @@ function isClient(client) {
     && isCount(client.calls) && isCount(client.open) && isCount(client.wrong) && isTexts(client.projects);
 }
 
-// The record of listen.json when it has the shape the listener writes and its process is live, else null. The start
-// time of the process, when the file has one, tells a reused pid from the listener's own, as for a session.
-export function readListener(env) {
+// The record of listen.json when it has the shape the listener writes and its process is live, else null. The file is
+// read by readLimitedFile: without waiting, a regular file only, at most 4 MiB. live gets
+// { pid, processStartedAt }: isLive by default, whose start time of the process, when the file has one, tells a reused
+// pid from the listener's own, as for a session, and which may run ps; the web page gives one that sends signal 0 alone.
+export function readListener(env, live = isLive) {
   let record;
   try {
-    record = JSON.parse(fs.readFileSync(path.join(listenDir(env), 'listen.json'), 'utf8'));
+    record = JSON.parse(readLimitedFile(path.join(listenDir(env), 'listen.json')).toString('utf8'));
   } catch {
     return null;
   }
   const shaped = isObject(record) && record.version === 1 && isTexts(record.addresses) && record.addresses.length > 0
     && typeof record.tls === 'boolean' && Array.isArray(record.clients) && record.clients.every(isClient);
-  return shaped && isLive({ pid: record.pid, processStartedAt: record.processStartedAt }) ? record : null;
+  return shaped && live({ pid: record.pid, processStartedAt: record.processStartedAt }) ? record : null;
 }
 
 const clean = (text) => sanitizeForTerminal(text);

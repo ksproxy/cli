@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  countsLine, listenerLine, projectLine, rememberedLine, secretsLine, targetLine,
+} from '../src/web/lines.js';
+import { spawnSync } from 'node:child_process';
+import { listenDir } from '../src/paths.js';
+import { newToken, tokenPath } from '../src/token.js';
+import { sessionForwards, tokenDates } from '../src/web/read.js';
+import {
+  MAX_NAMES, MAX_RUNNING, countCall, countsOf, feedTally, newCounts, newTally, ruleOf,
+} from '../src/web/tally.js';
+import { tempDir } from './temp.js';
+
+// The parts of the state of the web page that its own tests do not reach with real files.
+
+test('the lines take only values of the right type, by name', () => {
+  assert.deepEqual(projectLine({
+    project: 'shop', word: 5, own: 'yes', error: null, startedAt: {}, calls: -1, lastCall: null, more: 1.5, targets: [{ kind: 'ssh', name: 'web1', host: 'x' }], forwards: ['a', 7, null], extra: 'x',
+  }), {
+    t: 'project', project: 'shop', word: null, own: false, error: null, startedAt: null, calls: 0, lastCall: null, more: 0, targets: [{ kind: 'ssh', name: 'web1' }], forwards: ['a'],
+  });
+  assert.deepEqual(projectLine({ project: 'p', targets: [], forwards: 'none' }).forwards, []);
+  assert.deepEqual(targetLine({
+    project: 'p', kind: 'ssh', name: 'n', fields: [{ name: 'a', value: 'b', host: 'x' }], rules: { allow: ['x', 5], block: [], extra: 1 },
+  }), {
+    t: 'target', project: 'p', kind: 'ssh', name: 'n', description: null, state: null, since: null, otherRules: false, running: 0, fields: [{ name: 'a', value: 'b' }], rules: { allow: ['x'], block: [] },
+  });
+  assert.deepEqual(countsLine({
+    project: 'p', kind: 'ssh', name: 'n', hours: [[1.5, 'a', 2]], minutes: [], rules: [['allow', 1, 0]],
+  }), {
+    t: 'counts', project: 'p', kind: 'ssh', name: 'n', hours: [{ at: null, allowed: 0, denied: 2 }], minutes: [], rules: [{ rule: 'allow', allowed: 1, denied: 0 }],
+  });
+  assert.deepEqual(secretsLine({ project: 'p', items: [{ name: 'A', usedBy: [{ kind: 'ssh', name: 'w', host: 'x' }], value: 'x' }] }).items, [{
+    name: 'A', source: null, since: null, state: null, usedBy: [{ kind: 'ssh', name: 'w' }],
+  }]);
+  assert.deepEqual(rememberedLine({ items: [{ name: 'A', since: '2026-01-01', value: 'x' }] }), { t: 'remembered', items: [{ name: 'A', since: '2026-01-01' }] });
+  assert.deepEqual(listenerLine({ record: null, token: null }), { t: 'listener', on: false });
+});
+
+test('the tally: a line without a ts, a running call of another start, and at most MAX_RUNNING calls', () => {
+  const tally = newTally();
+  feedTally(tally, { event: 'target_up', kind: 'ssh', target: 'web1' }, 'ssh');
+  assert.deepEqual(tally.states.get('ssh:web1'), { state: 'up', at: null, reconnect: false });
+  for (let i = 0; i < MAX_RUNNING + 5; i += 1) feedTally(tally, { event: 'call_start', target: 'web1', callId: `c${i}` }, 'ssh');
+  assert.equal(tally.running.size, MAX_RUNNING);
+  feedTally(tally, { event: 'call_start', callId: 'x' }, 'ssh');
+  feedTally(tally, { event: 'list', callId: 'c1' }, null);
+  assert.equal(tally.running.size, MAX_RUNNING);
+  feedTally(tally, { event: 'call', callId: 'c1' }, 'ssh');
+  assert.equal(tally.running.size, MAX_RUNNING - 1);
+  feedTally(tally, { event: 'session_start' }, null);
+  assert.equal(tally.running.size, 0);
+});
+
+test('ruleOf: the rule of each call', () => {
+  const rules = { allow: ['uptime', 'jira_add_comment {"issue_key":"regex(SHOP-[0-9]+)"}'], block: ['rm *'] };
+  assert.equal(ruleOf({ rule: 'uptime' }, rules, false), 'allow[0]');
+  assert.equal(ruleOf({ rule: { tool: 'jira_add_comment', arguments: { issue_key: 'regex(SHOP-[0-9]+)' } } }, rules, false), 'allow[1]');
+  assert.equal(ruleOf({ rule: 5 }, rules, false), 'allow');
+  assert.equal(ruleOf({ rule: 'uptime' }, null, false), 'allow');
+  assert.equal(ruleOf({ rule: 'uptime' }, rules, true), 'allow');
+  assert.equal(ruleOf({ rule: 'review' }, rules, false), 'reviewer');
+  const blocked = { decision: 'refused', short: 'blocked', reason: 'blocked by block[0]: rm *' };
+  assert.equal(ruleOf(blocked, rules, false), 'block[0]');
+  assert.equal(ruleOf(blocked, rules, true), 'block');
+  assert.equal(ruleOf(blocked, null, false), 'block');
+  assert.equal(ruleOf({ ...blocked, reason: 5 }, rules, false), 'block');
+  assert.equal(ruleOf({ decision: 'refused', short: 'review limit reached' }, rules, false), 'reviewer');
+  assert.equal(ruleOf({ decision: 'refused', short: 5 }, rules, false), 'built-in');
+});
+
+test('sessionForwards: none, no file, the same stamp, a broken file, and a list', () => {
+  const dir = tempDir('ks-web-parts-');
+  const file = path.join(dir, 'session.json');
+  assert.equal(sessionForwards(file, null), null);
+  fs.mkdirSync(file);
+  assert.equal(sessionForwards(file, null), null);
+  fs.rmdirSync(file);
+  fs.writeFileSync(file, '{ broken');
+  const broken = sessionForwards(file, null);
+  assert.deepEqual([...broken.states], []);
+  assert.equal(sessionForwards(file, broken), broken);
+  fs.writeFileSync(file, JSON.stringify({ forwards: [{ name: 'a', state: 'up' }, { name: 'b' }, 'c', { name: 'd', state: '<b>x' }] }));
+  assert.deepEqual([...sessionForwards(file, broken).states], [['a', 'up'], ['b', 'down'], ['d', 'down']]);
+  fs.writeFileSync(file, '[]');
+  assert.deepEqual([...sessionForwards(file, null).states], []);
+});
+
+test('the hour of a call is its own local hour, also in the hour that the clock goes back', () => {
+  const saved = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const counts = newCounts();
+    // 01:30 summer time, then 01:30 winter time, on the night the clock goes back.
+    const first = Date.parse('2026-11-01T05:30:00Z');
+    const second = Date.parse('2026-11-01T06:30:00Z');
+    const now = Date.parse('2026-11-01T07:00:00Z');
+    countCall(counts, { ms: first, allowed: true, rule: 'allow' }, now);
+    countCall(counts, { ms: second, allowed: false, rule: 'allow' }, now);
+    assert.deepEqual(countsOf(counts, now).hours, [
+      [Date.parse('2026-11-01T05:00:00Z'), 1, 0],
+      [Date.parse('2026-11-01T06:00:00Z'), 0, 1],
+    ]);
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+});
+
+test('the tally keeps at most MAX_NAMES targets, secrets and open ports, and a missing secret only from the exact text', () => {
+  const tally = newTally();
+  for (let i = 0; i < MAX_NAMES + 5; i += 1) {
+    feedTally(tally, { event: 'target_skipped', kind: 'ssh', target: `t${i}`, message: 'PG_PASS is not set' }, null);
+    feedTally(tally, { event: 'target_up', kind: 'fwd', target: `p${i}` }, null);
+    feedTally(tally, { event: 'target_warn', kind: 'fwd', target: `p${i}`, message: 'port 1 is open to every program on this machine' }, null);
+  }
+  assert.equal(tally.states.size, MAX_NAMES);
+  assert.equal(tally.missing.size, MAX_NAMES);
+  assert.equal(tally.open.size, MAX_NAMES);
+  feedTally(tally, { event: 'target_skipped', kind: 'ssh', target: 't0', message: 'PG_USER is not set' }, null);
+  assert.equal(tally.missing.get('ssh:t0'), 'PG_USER');
+  const other = newTally();
+  feedTally(other, { event: 'target_skipped', kind: 'ssh', target: 'a', message: 'it said PG_PASS is not set here' }, null);
+  feedTally(other, { event: 'target_skipped', kind: 'ssh', target: 'b', message: 'PG_PASS is not set, or so' }, null);
+  feedTally(other, { event: 'target_warn', kind: 'ssh', target: 'c', message: 'note: review is off: KEY is not set' }, null);
+  assert.equal(other.missing.size, 0);
+});
+
+test('tokenDates: none, a token, and a named pipe or a large file in its place without a wait', () => {
+  const root = tempDir('ks-web-token-');
+  const env = { KSPROXY_STATE_DIR: root };
+  assert.deepEqual(tokenDates(env), { state: 'none', created: null, expires: null });
+  newToken(env);
+  const { created, expires } = JSON.parse(fs.readFileSync(tokenPath(env), 'utf8'));
+  assert.deepEqual(tokenDates(env), { state: 'ok', created, expires });
+  fs.writeFileSync(tokenPath(env), 'x'.repeat(100000));
+  assert.deepEqual(tokenDates(env), { state: 'unreadable', created: null, expires: null });
+  fs.rmSync(tokenPath(env));
+  fs.mkdirSync(listenDir(env), { recursive: true });
+  if (spawnSync('mkfifo', [tokenPath(env)]).status !== 0) return;
+  assert.deepEqual(tokenDates(env), { state: 'unreadable', created: null, expires: null });
+});

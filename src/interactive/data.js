@@ -15,7 +15,7 @@ import { forwardOfTarget, forwardsOf } from '../portforward.js';
 import { projectNames } from '../projects.js';
 import { placesOfForms, rawItems } from '../raw-inventory.js';
 import { SESSION_FILE, pidAlive } from '../session.js';
-import { startFollower } from '../start.js';
+import { startFollower } from '../log-follow.js';
 import { clip } from '../text.js';
 import { readLimitedFile } from '../trust.js';
 
@@ -49,11 +49,15 @@ import { readLimitedFile } from '../trust.js';
 //   With last, the result of the call before, a file whose stamp did not change keeps its Project object, and when
 //   nothing changed last itself is given: the caller compares with ===.
 //
-// sessionView(env, project, { here, last, waitMs }) gives a promise of a View; the caller asks every 2 seconds.
+// sessionView(env, project, { here, last, waitMs, askOnce }) gives a promise of a View; the caller asks every 2 seconds.
 //   project   a Project of readProjects
 //   here      the Set of the names of the projects that run in this screen
 //   last      the View of the call before for this project: then only what is new in the log is read
 //   waitMs    how long the control socket may take to answer, CONTROL_WAIT_MS
+//   askOnce   true: the control socket is asked again only when the session file changed since last; while it did
+//             not, the answer of last counts. The socket takes 8 connections, and agents need them
+//   tally     a tally of newLogTally that the caller feeds with feedLogTally from every line of the log, in order:
+//             then the log is not read here
 //   { project, word, pid, startedAt, targets, moreTargets, calls, lastCall }
 //     project   its name; word, one of WORDS
 //     pid, startedAt   of the session file while the session runs, else null (startedAt clipped to 64)
@@ -100,7 +104,7 @@ const MAX_NAME = 64;
 // The events that tell how a start goes: OPENING, READY, CLOSING and CLOSED.
 const MARKERS = new Set(['target_opening', 'session_start', 'session_closing', 'session_end']);
 // The state a line of a target gives it.
-const LINE_STATES = new Map([
+export const LINE_STATES = new Map([
   ['target_down', 'down'], ['target_recovered', 'up'], ['target_up', 'up'], ['target_skipped', 'skipped'],
   ['target_reconnect', 'connecting'],
 ]);
@@ -109,6 +113,8 @@ const CONNECTING = Object.freeze({ state: 'connecting' });
 const TOO_DEEP = 'too deep';
 // Opened without waiting: a named pipe that no program writes never blocks.
 const OPEN_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
+// The inventory of each valid Project, for inventoryOf.
+const INVENTORIES = new WeakMap();
 // What each View read, for the next call. Weak, so that a View that the caller dropped takes it along.
 const CACHES = new WeakMap();
 
@@ -169,10 +175,16 @@ function readProject(env, name, previous) {
     };
   }));
   const ports = forwardsOf(inventory).filter((forward) => forward.localPort !== null).map((forward) => forward.name);
-  return {
+  const project = {
     ...base, error: null, targets, ports,
   };
+  INVENTORIES.set(project, inventory);
+  return project;
 }
+
+// The valid inventory that a Project was made of, or null for one whose file is not valid: never part of the Project,
+// so that nothing that shows a Project whole can show it. The web page reads the port forwards of it.
+export const inventoryOf = (project) => INVENTORIES.get(project) ?? null;
 
 export function readProjects(env, last = null) {
   const { names, problem } = projectNames(env);
@@ -288,7 +300,8 @@ function mayTunnelLater(tally, project) {
   return !tunnelled.some((key) => tally.attempt.has(key));
 }
 
-// One entry of the log into the tally: a session_start begins it again.
+// One entry of the log into the tally: a session_start begins it again. The web page keeps a tally of its own with
+// newLogTally and feedLogTally, from the lines that it reads anyway, and gives it to sessionView.
 function feed(tally, entry) {
   const { event } = entry;
   if (event === 'session_start') Object.assign(tally, freshTally(), { pid: entry.pid });
@@ -303,6 +316,9 @@ function feed(tally, entry) {
   const state = LINE_STATES.get(event);
   if (state !== undefined && about) targetLine(tally, entry, state);
 }
+
+export const newLogTally = freshTally;
+export const feedLogTally = feed;
 
 // The entries of the current log file, then those of each older file, newest first, put before them while enough
 // gives false for the entries so far: { current, entries }, current what readLines gave for the current file. A file
@@ -482,13 +498,13 @@ function controlAnswers(own, waitMs) {
 // target of that start was SKIPPED and it cannot be at the first servers of its tunnels; closing after a CLOSING line,
 // unless the pid of its READY is no process; else stopped.
 async function wordOf(project, {
-  here, runs, file, tally, own, waitMs,
+  here, runs, file, tally, ask,
 }) {
   const { marker } = tally;
   if (here.has(project.name)) return WORDS.here;
   if (runs) {
     if (marker === 'session_closing') return WORDS.closing;
-    return (await controlAnswers(own, waitMs)) ? WORDS.elsewhere : WORDS.noRequests;
+    return (await ask()) ? WORDS.elsewhere : WORDS.noRequests;
   }
   if (file !== null) return WORDS.stopped;
   if (marker === 'target_opening') return attemptEnded(tally) && !mayTunnelLater(tally, project) ? WORDS.stopped : WORDS.opening;
@@ -496,16 +512,24 @@ async function wordOf(project, {
   return tally.pid === null || pidAlive(tally.pid) ? WORDS.closing : WORDS.stopped;
 }
 
-export async function sessionView(env, project, { here = new Set(), last = null, waitMs = CONTROL_WAIT_MS } = {}) {
+export async function sessionView(env, project, {
+  here = new Set(), last = null, waitMs = CONTROL_WAIT_MS, askOnce = false, tally = null,
+} = {}) {
   const own = withProject(env, project.name);
-  const cache = CACHES.get(last) ?? { log: null, file: null };
-  const log = scanLog(auditLogPath(own), cache.log);
+  const cache = CACHES.get(last) ?? { log: null, file: null, answered: null };
+  const log = tally === null ? scanLog(auditLogPath(own), cache.log) : { tally };
   const file = sessionFile(own, cache.file);
+  // What the control socket answered for this very session file, kept for askOnce.
+  let answered = file !== null && file === cache.file ? cache.answered : null;
+  const ask = async () => {
+    if (!askOnce || answered === null) answered = await controlAnswers(own, waitMs);
+    return answered;
+  };
   // A session runs while the process of its file lives (signal 0), unless the log says that it ended: CLOSED comes
   // after its file is removed, so such a file is left over, and its pid may be that of another process now.
   const runs = file !== null && pidAlive(file.pid) && log.tally.marker !== 'session_end';
   const word = await wordOf(project, {
-    here, runs, file, tally: log.tally, own, waitMs,
+    here, runs, file, tally: log.tally, ask,
   });
   const shown = runs ? {
     pid: file.pid,
@@ -518,8 +542,16 @@ export async function sessionView(env, project, { here = new Set(), last = null,
   const view = {
     project: project.name, word, ...shown, calls: log.tally.calls, lastCall: log.tally.lastCall,
   };
-  CACHES.set(view, { log, file });
+  CACHES.set(view, { log, file, answered });
   return view;
+}
+
+// The targets of the session file of a project whose pid lives, each { kind, name, state, otherRules }, at once and
+// without the log: what the web page needs before its first sessionView, to count the calls of a target that only the
+// session has, and with the rules of the session. None without such a file.
+export function sessionTargets(env, project) {
+  const file = sessionFile(withProject(env, project.name), null);
+  return file !== null && pidAlive(file.pid) ? targetsOf(file, freshTally(), project) : [];
 }
 
 // The first read of a log: the current file up to the last whole line of the size that it had, then older files,

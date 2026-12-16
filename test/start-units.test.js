@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
-  bounded, emptyDirectory, fileSize, keptValues, startFollower,
+  bounded, emptyDirectory, fileSize, keptValues,
 } from '../src/start.js';
+import { startFollower } from '../src/log-follow.js';
 import { closeStaleSockets } from '../src/kinds/ssh/master.js';
 import { fakeSsh, waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';

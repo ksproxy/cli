@@ -30,6 +30,7 @@ How to read the diagrams:
 - [src/audit.js](#srcauditjs)
 - [src/log-format.js](#srclog-formatjs)
 - [src/log-read.js](#srclog-readjs)
+- [src/log-follow.js](#srclog-followjs)
 - [src/broker.js](#srcbrokerjs)
 - [src/checks.js](#srcchecksjs)
 - [src/cli.js](#srcclijs)
@@ -136,6 +137,10 @@ How to read the diagrams:
 - [src/web/page-process.js](#srcwebpage-processjs)
 - [src/web/main.js](#srcwebmainjs)
 - [src/web/state.js](#srcwebstatejs)
+- [src/web/lines.js](#srcweblinesjs)
+- [src/web/project-lines.js](#srcwebproject-linesjs)
+- [src/web/read.js](#srcwebreadjs)
+- [src/web/tally.js](#srcwebtallyjs)
 
 # PART 1: Flows across modules
 
@@ -2639,7 +2644,7 @@ flowchart TD
 
 ## src/log-read.js
 
-The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
+The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. `bare` gives an entry as a screen shows it, the Log screen of `--interactive` (`src/interactive/views.js`) and the web page (`src/web/state.js`): an `OPENING` entry (`target_opening`) without its `message`, which says where the target leads (host, port, route), so that no screen shows a connection and no search finds one; every other entry as it is. `ksproxy log` and the file keep the whole line. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
 
 ### logRows and isCall
 
@@ -2714,6 +2719,85 @@ flowchart TD
     Z8 --> Z9{"no calls?"}
     Z9 -->|"yes"| Z10["null: no summary line"]
     Z9 -->|"no"| Z11["the line: last call, the time of the last call, a middle dot, N calls this session"]
+```
+
+## src/log-follow.js
+
+The follower of a log file that grows. `start` shows each new line of its log with it, the interactive screen follows the logs of every project with it (`followLogs` of `src/interactive/data.js`), and so does the web page of `start --web` (`src/web/state.js`). It moved here from `src/start.js`, so that the page process does not load all of `start`. `FOLLOW_INTERVAL_MS` is its tick, 500 ms.
+
+It reads in pieces of `READ_BYTES` (64 KiB) and cuts them into lines by their bytes (`newSource`, `takeLines`, `readPieces`): the end of a line that is not whole yet waits for the next piece, and a line longer than `MAX_LINE_BYTES` (1 MiB) is dropped whole, so a file without line breaks never fills the memory. `eachLine` does the same once over an open file, from one byte to another, and gives the byte after the last whole line; the page reads its first lines with it. `onEntry(entry, place)` gets each line that is JSON, with its place: `{ dev, ino, offset }`, the device and inode of the file and the byte where its line begins. `start` reads only the entry. `fromOffset` is a number, the offset in the file now at the path, or `{ dev, ino, offset }` of the file that was read up to there.
+
+Another process can rename the log between two reads: the follower of the page, or that of another start. Then the rest of the old file is read first: `renamedFile` finds, among the rotated files of the folder, the one with the device and inode of the file read so far (a link that leads nowhere is passed over); a file that cannot be opened, or that is gone, is let go. This is done both when another file stands at the path and when none does yet. `stop()` reads a last time; `stop(false)`, which the page uses, reads nothing more and closes the renamed files it holds. Only `start` passes `maxBytes`, and so renames the file itself, by `rotateAudit`.
+
+### startFollower, setting up
+
+```mermaid
+flowchart TD
+    F1["startFollower of auditFile, onEntry, fromOffset, every followMs, 500 by default, and maxBytes, no limit by default"] --> F0{"fromOffset a number?"}
+    F0 -->|"yes"| F2{"the file exists?"}
+    F0 -->|"no"| F5["start in the file of its dev and ino at its offset"]
+    F2 -->|"yes"| F3["remember its dev and inode, start at fromOffset"]
+    F2 -->|"no"| F4["start at 0"]
+    F3 --> P0["poll, on each tick with the limit maxBytes, errors swallowed.<br/>stop: clear the timer, poll once more with no limit, then read a last time and close every renamed file still held, whatever its age"]
+    F4 --> P0
+    F5 --> P0
+    P0 --> P0a["each poll first reads the rest of every renamed file still held open, and closes the ones past their 2 s"]
+    P0a --> Z1["continues in: startFollower, one poll"]
+```
+
+### startFollower, one poll
+
+```mermaid
+flowchart TD
+    Y0["comes from: startFollower, setting up, a tick"] --> P2{"stat works and it is a regular file?"}
+    P2 -->|"no"| P2a["readRenamed when a file was read: its rest; then forget the offset, the partial line and the file"]
+    P2a --> P3["wait for the next tick"]
+    P2 -->|"yes"| P4{"another device or inode than the file read so far?"}
+    P4 -->|"yes"| P4a["readRenamed: renamedFile finds it among the rotated files, its rest is read; then start over at 0"]
+    P4 -->|"no"| P4b{"smaller than the offset?"}
+    P4a --> P4b
+    P4b -->|"yes"| P5["start over at 0, drop the partial line"]
+    P4b -->|"no"| P6{"size equals the offset, and not over the limit?"}
+    P5 --> P6
+    P6 -->|"yes"| P3
+    P6 -->|"no"| P7["open the file, read the new bytes in pieces of READ_BYTES, takeLines cuts them into lines"]
+    P7 --> P9{"a line not over MAX_LINE_BYTES, not blank, that parses as JSON?"}
+    P9 -->|"yes"| P10["onEntry with its place, errors ignored"]
+    P9 -->|"no"| P11["skipped"]
+    P10 --> R0{"size over the limit?"}
+    P11 --> R0
+    R0 -->|"no"| P3
+    R0 -->|"yes"| Z2["continues in: startFollower, rotation"]
+```
+
+### startFollower, rotation
+
+```mermaid
+flowchart TD
+    Y1["comes from: startFollower, one poll, the size is over the limit"] --> R1["rotateAudit: rename, then in afterRename read the rest of the open file from the old offset, so no entry is skipped"]
+    R1 --> R1a{"rotateAudit renamed it and the callback ran?"}
+    R1a -->|"no: not over the limit any more, or the rename failed"| R1b["nothing handed over, the opened file is closed, the next tick tries again"]
+    R1b --> Z3["continues in: startFollower, one poll, wait for the next tick"]
+    R1a -->|"yes"| R2["keep that file open as a renamed file for 2 s, so a late write is still read, even if pruning deleted it. If the final read threw, the file is closed instead and the new file still starts at 0"]
+    R2 --> R3["start the new file from offset 0 with no inode, the next tick reads it, a reused inode number cannot matter"]
+    R3 --> Z3
+```
+
+### eachLine and renamedFile
+
+```mermaid
+flowchart TD
+    E1["eachLine of an open file, from, size, onLine"] --> E2["readPieces from from to size, each piece of READ_BYTES"]
+    E2 --> E3{"the read gives 0 bytes: the file was cut meanwhile?"}
+    E3 -->|"yes"| E4["stop there"]
+    E3 -->|"no"| E5["takeLines: each whole line with the byte where it begins, a line over MAX_LINE_BYTES dropped"]
+    E5 --> E2
+    E4 --> E6["the byte after the last whole line"]
+    N1["renamedFile of a folder, dev and ino"] --> N2["each rotated file of rotatedLogs, newest first"]
+    N2 --> N3{"stat works and gives that dev and ino?"}
+    N3 -->|"yes"| N4["that file"]
+    N3 -->|"no"| N2
+    N2 -->|"none left"| N5["null"]
 ```
 
 ## src/broker.js
@@ -7602,19 +7686,19 @@ flowchart TD
 
 ## src/listen-status.js
 
-What `ksproxy status` shows of the network listener. `readListener` reads `listen.json` in `listenDir` and gives its record, or null. `listenerLines` gives the lines to print. The helpers: `isCount`, `isText`, `isTimeOrNull` and `isTexts` check a field, `isClient` checks one client record, `clean` is `sanitizeForTerminal`, `stamp` writes a time in local time, `dayOf` gives the day of a time in UTC, `tokenLine` gives the token line and `clientLine` the line of one client. The file can be written by any process of the user, so its shape is checked and every text taken from it is cleaned before it is printed. The listener never changes the exit code of `status`.
+What `ksproxy status` shows of the network listener. `readListener` reads `listen.json` in `listenDir` and gives its record, or null; its second argument `live` tells whether the listener runs, `isLive` by default, and the web page passes one that uses signal 0 alone. The file is read by `readLimitedFile` of `src/trust.js`: without waiting, so a named pipe never blocks, only a regular file, at most 4 MiB. `listenerLines` gives the lines to print. The helpers: `isCount`, `isText`, `isTimeOrNull` and `isTexts` check a field, `isClient` checks one client record, `clean` is `sanitizeForTerminal`, `stamp` writes a time in local time, `dayOf` gives the day of a time in UTC, `tokenLine` gives the token line and `clientLine` the line of one client. The file can be written by any process of the user, so its shape is checked and every text taken from it is cleaned before it is printed. The listener never changes the exit code of `status`.
 
 ### readListener
 
 ```mermaid
 flowchart TD
-    R1["readListener of env: read listen.json in listenDir"] --> R2{"read and JSON?"}
+    R1["readListener of env and live: read listen.json in listenDir"] --> R2{"read and JSON?"}
     R2 -->|"no, missing, unreadable or not JSON"| R3["null"]
     R2 -->|"yes"| R4{"an object, version 1, addresses a list of texts that is not empty, tls true or false, clients a list?"}
     R4 -->|"no"| R3
     R4 -->|"yes"| R5{"every client isClient: an object, from and client texts, firstSeen and lastCall null or a time,<br/>calls open and wrong whole numbers of 0 or more, projects a list of texts?"}
     R5 -->|"no"| R3
-    R5 -->|"yes"| R6{"isLive of the pid and processStartedAt, in src/session.js:<br/>a pid that is gone, or a start time more than 5 seconds from that process's own, is not live"}
+    R5 -->|"yes"| R6{"live of the pid and processStartedAt, isLive of src/session.js by default:<br/>a pid that is gone, or a start time more than 5 seconds from that process's own, is not live.<br/>The web page gives one that sends signal 0 alone, pidAlive, and never runs ps"}
     R6 -->|"no"| R3
     R6 -->|"yes"| R7["OK: the record"]
 ```
@@ -10321,7 +10405,7 @@ flowchart TD
 
 ## src/start.js
 
-Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower`, `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `withoutVariables` and `BIN_PATH`, the path of `bin/ksproxy.js`, are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `chosenNames` is exported for `startMany` too: it gives the chosen targets of a selection as the printer of the log lines takes them (see "The printer of the log lines"). `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once; the starts of the interactive screen add theirs in more than one step (`host.extraCasMore`). `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
+Runs `ksproxy start`: `start` sets up the session around the run drawn in Part 1 (diagrams 2a to 2d, 3, 5 and 8), with the helpers `bounded`, `emptyDirectory`, `fileSize`, `startFollower` of `src/log-follow.js` (its own file, so that the web page does not load all of `start`), `ensureStateDir` for the state folder of the default or of a project, and `withoutVariables` and `readSecrets` for the credentials (`credentialVariables` is in `src/inventory.js`). The call service of the brokered kinds (`startCallServer` of `src/broker.js`, with `answerCall` of `src/tools.js` as its handler) is drawn in 2d.2b, its closing in 3b. `logKind` gives the log label of a kind from its key (`kindByKey` of the key, then its label); every log line of a lifecycle event uses it. `chooseTargets`, `namesByKind`, `withoutVariables` and `BIN_PATH`, the path of `bin/ksproxy.js`, are exported for `startMany` in `src/start-many.js`, which runs the picker before any session opens and builds the env of its listener without any credential; `stopSignals` is exported for `src/doctor.js`. `chosenNames` is exported for `startMany` too: it gives the chosen targets of a selection as the printer of the log lines takes them (see "The printer of the log lines"). `trustCas` is exported for both: it trusts the extra CA files of a run through `applyExtraCas` of `src/trust.js` and turns a `TrustError` into a text (diagram 2a.1 and "trustCas" below), so `start`, `startMany` and `doctor` trust in one way, and each of them at most once; the starts of the interactive screen add theirs in more than one step (`host.extraCasMore`). `withOutputLimit` adds the `maxOutputKiB` of the inventory entry to the record of each opened target that has one (diagram 2d.2): the session file carries it for `ksproxy mcp`, and the call service uses the record in memory. A raised limit prints no line in the terminal: no setting of a target has a WARN line of its own, and settings such as read-write are named only in the opening line that a kind writes.
 
 The run walks `KINDS` and names no kind: what is particular to a kind sits in its object (the "The session" diagrams of `src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js` and `src/kinds/local/index.js`). The core keeps the skeleton: the stop checks, the empty-allow warning, the order of the lines, the guard that closes a target opened during a stop, the review service, the files, the follower and the health loop. `closeOne` closes one opened target through `closeTarget`: its kind's `close`, bounded by `limits[closeLimit]` and with the kind's `onCloseTimeout` past it; the time limits keep their names `sshCloseMs` and `kubeCloseMs`. `closeStaleSockets` lives in `src/kinds/ssh/master.js` and is no longer exported from here. Before it reaps its own leftovers, the run calls `reapDoctorFolders` of `src/doctor-folder.js` and prints its lines (diagram 2a.2): it prints nothing when no killed doctor left a folder.
 
@@ -11091,65 +11175,6 @@ flowchart TD
     Z1["fileSize of file"] --> Z2{"stat works?"}
     Z2 -->|"yes"| Z3["its size"]
     Z2 -->|"no"| Z4["0"]
-```
-
-### startFollower
-
-`newSource` makes the read state of one file: its offset, the partial last line and a UTF-8 decoder that keeps a character split across two reads. The follower starts one at the first offset, and again at 0 after a truncation, a different inode or a rotation.
-
-#### startFollower, setting up
-
-This diagram shows where the follower starts reading and what stop does.
-
-```mermaid
-flowchart TD
-    F1["startFollower of auditFile, onEntry, fromOffset, every followMs, 500 by default, and maxBytes, no limit by default"] --> F2{"the file exists?"}
-    F2 -->|"yes"| F3["remember its inode, start at fromOffset"]
-    F2 -->|"no"| F4["start at 0"]
-    F3 --> P0["poll, on each tick with the limit maxBytes, errors swallowed.<br/>stop: clear the timer, poll once more with no limit, then read a last time and close every renamed file still held, whatever its age"]
-    F4 --> P0
-    P0 --> P0a["each poll first reads the rest of every renamed file still held open, and closes the ones past their 2 s"]
-    P0a --> Z1["continues in: startFollower, one poll"]
-```
-
-#### startFollower, one poll
-
-This diagram shows how one poll reads the new bytes of the file and hands over each entry.
-
-```mermaid
-flowchart TD
-    Y0["comes from: startFollower, setting up, a tick"] --> P2{"stat works and it is a regular file?"}
-    P2 -->|"no"| P2a["forget the offset, the partial line and the inode"]
-    P2a --> P3["wait for the next tick"]
-    P2 -->|"yes"| P4{"smaller than the offset, or a different inode?"}
-    P4 -->|"yes"| P5["start over at 0, drop the partial line"]
-    P4 -->|"no"| P6{"size equals the offset, and not over the limit?"}
-    P5 --> P6
-    P6 -->|"yes"| P3
-    P6 -->|"no"| P7["open the file, read the new bytes, decode UTF-8 across reads"]
-    P7 --> P8["split into lines, keep the last partial line"]
-    P8 --> P9{"a line that is not blank and parses as JSON?"}
-    P9 -->|"yes"| P10["onEntry, errors ignored"]
-    P9 -->|"no"| P11["skipped"]
-    P10 --> R0{"size over the limit?"}
-    P11 --> R0
-    R0 -->|"no"| P3
-    R0 -->|"yes"| Z2["continues in: startFollower, rotation"]
-```
-
-#### startFollower, rotation
-
-This diagram shows what the follower does when the file grew over the limit.
-
-```mermaid
-flowchart TD
-    Y1["comes from: startFollower, one poll, the size is over the limit"] --> R1["rotateAudit: rename, then in afterRename read the rest of the open file from the old offset, so no entry is skipped"]
-    R1 --> R1a{"rotateAudit renamed it and the callback ran?"}
-    R1a -->|"no: not over the limit any more, or the rename failed"| R1b["nothing handed over, the opened file is closed, the next tick tries again"]
-    R1b --> Z3["continues in: startFollower, one poll, wait for the next tick"]
-    R1a -->|"yes"| R2["keep that file open as a renamed file for 2 s, so a late write is still read, even if pruning deleted it. If the final read threw, the file is closed instead and the new file still starts at 0"]
-    R2 --> R3["start the new file from offset 0 with no inode, the next tick reads it, a reused inode number cannot matter"]
-    R3 --> Z3
 ```
 
 ## src/opening-line.js
@@ -12006,9 +12031,9 @@ So a stop of one start ends its open question and its block of hidden questions,
 
 ## src/interactive/data.js
 
-The data of `ksproxy --interactive`: what its screens show, never text. `readProjects(env, last)` gives the projects and their targets, `sessionView(env, project, options)` whether a session runs, in which word, and the state of its targets, and `followLogs(projects, onEntry, options)` the entries of the logs, read once and then followed. The comment at the top of the file gives the shape of each result, for the views and the main loop. The main loop asks `readProjects` and `sessionView` every 2 seconds, and gives the result of the call before as `last`, so that only what changed is read again.
+The data of `ksproxy --interactive`: what its screens show, never text. `readProjects(env, last)` gives the projects and their targets, `sessionView(env, project, options)` whether a session runs, in which word, and the state of its targets, and `followLogs(projects, onEntry, options)` the entries of the logs, read once and then followed. The comment at the top of the file gives the shape of each result, for the views and the main loop. The main loop asks `readProjects` and `sessionView` every 2 seconds, and gives the result of the call before as `last`, so that only what changed is read again. The web page (`src/web/state.js`) uses them too: it gives `sessionView` the option `askOnce`, so that the control socket of a project is asked again only when its `session.json` changed (the socket takes 8 connections, and agents need them), takes the valid inventory of a Project with `inventoryOf` (a WeakMap, never a field of the Project, so that nothing that shows a Project whole shows it), and the states of the target lines with `LINE_STATES`. It keeps the tally of each log itself with `newLogTally` and `feedLogTally` (the `freshTally` and `feed` of this file), from the lines that it reads anyway, and gives it to `sessionView` as the option `tally`: then `sessionView` reads no log. `sessionTargets(env, project)` gives the targets of a session file whose pid lives, without the log, so that the page knows the targets of a session and their rules before its first `sessionView`.
 
-No function here starts a program. Whether a process lives is asked with signal 0 (`pidAlive` of `src/session.js`), never with `isLive`, which may run `ps`; the control socket of a start is asked with one empty line, which is no request; nothing runs `ssh -O check`. Every value of a file is untrusted, the session file and the log too: a value of the wrong type is passed over, a text that is kept is clipped, the targets of a session file are at most `MAX_TARGETS`, at most the last `MAX_READ_BYTES` of a log file are read at a time, an error of the system while a file is read is as a file that cannot be read, so that no function throws for a large or odd file, and a file that this module opens itself is opened without waiting (`O_NONBLOCK`, or `readLimitedFile` of `src/trust.js`), so a named pipe in the place of a file never blocks it; the follower of `src/start.js` opens a log only after stat says it is a regular file. The file imports `rotatedLogs` of `src/audit.js`, `NAME_RE` and `isObject` of `src/checks.js`, `loadInventory` and `tunnelRoute` of `src/inventory.js`, `src/kinds/index.js`, `MAX_JSON_DEPTH` and `tooDeep` of `src/kinds/shared.js`, `isCall` and `lineSubjects` of `src/log-read.js`, `src/paths.js`, `projectNames` of `src/projects.js`, `rawItems` of `src/raw-inventory.js`, `SESSION_FILE` and `pidAlive` of `src/session.js`, `startFollower` of `src/start.js`, `clip` of `src/text.js` and `readLimitedFile` of `src/trust.js`. None of them imports this file.
+No function here starts a program. Whether a process lives is asked with signal 0 (`pidAlive` of `src/session.js`), never with `isLive`, which may run `ps`; the control socket of a start is asked with one empty line, which is no request; nothing runs `ssh -O check`. Every value of a file is untrusted, the session file and the log too: a value of the wrong type is passed over, a text that is kept is clipped, the targets of a session file are at most `MAX_TARGETS`, at most the last `MAX_READ_BYTES` of a log file are read at a time, an error of the system while a file is read is as a file that cannot be read, so that no function throws for a large or odd file, and a file that this module opens itself is opened without waiting (`O_NONBLOCK`, or `readLimitedFile` of `src/trust.js`), so a named pipe in the place of a file never blocks it; the follower of `src/log-follow.js` opens a log only after stat says it is a regular file. The file imports `rotatedLogs` of `src/audit.js`, `NAME_RE` and `isObject` of `src/checks.js`, `loadInventory` and `tunnelRoute` of `src/inventory.js`, `src/kinds/index.js`, `MAX_JSON_DEPTH` and `tooDeep` of `src/kinds/shared.js`, `isCall` and `lineSubjects` of `src/log-read.js`, `src/paths.js`, `projectNames` of `src/projects.js`, `rawItems` of `src/raw-inventory.js`, `SESSION_FILE` and `pidAlive` of `src/session.js`, `startFollower` of `src/log-follow.js`, `clip` of `src/text.js` and `readLimitedFile` of `src/trust.js`. None of them imports this file.
 
 | Limit | Value | What |
 | --- | --- | --- |
@@ -12270,7 +12295,7 @@ The control socket answers only `{ "reconnect": NAME }` (`src/control.js`). The 
 
 ```mermaid
 flowchart TD
-    V1["sessionView of env, a Project, here, last and waitMs"] --> V2["the cache of last: scanLog of logs/audit.log and sessionFile of the project"]
+    V1["sessionView of env, a Project, here, last, waitMs, askOnce and tally"] --> V2["the tally given, else scanLog of logs/audit.log with the cache of last; sessionFile of the project"]
     V2 --> V3{"a session file, pidAlive of its pid by signal 0, and a marker other than CLOSED?"}
     V3 -->|"yes"| V4["it runs"]
     V3 -->|"no: no file, no such process, or a file left over after CLOSED"| V5["it does not run"]
@@ -12290,7 +12315,7 @@ flowchart TD
     W1 -->|"no"| W3{"it runs?"}
     W3 -->|"yes"| W4{"marker CLOSING?"}
     W4 -->|"yes"| W5["closing"]
-    W4 -->|"no"| W6{"controlAnswers?"}
+    W4 -->|"no"| W6{"controlAnswers? With askOnce, the answer kept for this very session file, while there is one"}
     W6 -->|"yes"| W7["running elsewhere"]
     W6 -->|"no"| W8["running, takes no requests"]
     W3 -->|"no"| W9{"a session file?"}
@@ -12530,7 +12555,7 @@ flowchart TD
     L4 -->|"no"| L5["left out"]
     L4 -->|"yes"| L6{"refused only, and not a refused call by isCall of src/log-read.js and decision refused? A said line is no call"}
     L6 -->|"yes"| L5
-    L6 -->|"no"| B1["bare: an entry of target_opening without its message, which says where the target leads. Any other entry as it is"]
+    L6 -->|"no"| B1["bare of src/log-read.js: an entry of target_opening without its message, which says where the target leads. Any other entry as it is"]
     B1 --> L7["the whole line by the printer of its project. attempt: an entry that throws or gives null is left out"]
     L7 --> L8{"the search in the whole line, upper and lower case alike?"}
     L8 -->|"no"| L5
@@ -20953,11 +20978,133 @@ flowchart TD
 
 ## src/web/state.js
 
-A placeholder until task 3 of the web page replaces this file. `makeState` gives a state with nothing in it, with the methods that the server and `runPage` use: `open`, `close`, `told`, `picture` (an empty list), `older` and `record` (null) and `projects` (an empty list). It reads nothing.
+The state of the web page of `ksproxy start --web`, inside the page process: what it reads of the files that `start` and `ksproxy mcp` write anyway, what `start` tells it on the pipe, and what of it may leave the process. `makeState(env, options)` gives `open(onChange)`, `close()`, `told(line)`, `picture()`, `projects()`, `older(project, at)` and `record(project, at)`; `src/web/server.js` calls them, `told` comes from `runPage` of `src/web/page-process.js`. The options are for tests: the ticks, the wait of the control socket, `now`, the limits `max` and `live`, the check of the listener's process (signal 0, `pidAlive`).
+
+**Light.** `makeState` and `told` read nothing. `open` reads the projects (`readProjects` of `src/interactive/data.js`) and for each project its log (`firstRead` of `src/web/read.js`), then follows each log every `FOLLOW_MS` (`startFollower` of `src/log-follow.js`, from the place where the first read ended) and reads the sessions and the listener every `SESSION_MS` (2 s). `close`, when the last tab is gone, stops every follower and timer and drops all that was read; the next `open` reads again. It keeps the last `MAX_LINES` (2,000) log lines or `MAX_BYTES` (8 MiB) of them for all projects together, whichever is less (`newRing`, `pushItem`): each line holds the cells, its command cut to `CELL_MAX`; `record` reads the whole entry from the file again. The first read of each project goes to a ring of its own, then all are put together by time (`merge`), at `open` and for a project added later, so a project read later does not push out the newer lines of another, and only the lines that stay are kept and sent. Each line gets a number when it is taken (`seq`); a flush sends the lines kept whose number is above the last one sent, so a burst of lines never waits in memory beyond the ring, and the picture is the ring as of the last flush. The targets of a running session are read before the first read of a project (`sessionTargets`, by `liveOf`), so that its calls are counted under a target that only the session has and with the rules of the session. Each project keeps the tally of `src/interactive/data.js` too (`newLogTally`, `feedLogTally`) and gives it to `sessionView`, so the log is read once. The followers stop with `stop(false)`: nothing is read at `close` or after a project is gone. At most 1,000 projects and secrets lists from `told` are kept. `OLDER_LINES` (200) are what `older` gives.
+
+**What it asks.** Never `ps`, `ssh`, `isLive`, `status` or `kind.state`. A session runs while the pid of its `session.json` takes signal 0. The control socket of a project that this `start` runs (known by `told({ project })`, kept in `here`) is never asked; that of another project only when its `session.json` changed (`sessionView` with `askOnce`).
+
+**What may leave.** Only the lines of the list at the top of the file, each built field by field by `src/web/lines.js`. Settings and rules come only from `fieldsOf` and `rulesOf` of `src/interactive/fields.js`; every log entry goes through `bare` of `src/log-read.js` before `logFields` of `src/audit.js` makes its cells, in the stream, in older lines and in one record (the page searches in those cells). The error of an inventory file is only `cannot read the inventory` or `not valid`. `projectName` reads the project of a told line (null and `default` are the default project). `toldItems` keeps of told secrets and remembered names only a name of a variable, a source of `env`, `command`, `store` or `typed`, and a date. `forwardsOfProject` takes name, description and local port of the port forwards of the inventory (`inventoryOf`). `dropStart` takes the `STARTED` line of a call away when its call comes, and sends `unlog`; `cellsOf` gives the cells, or null for an entry that has no line or that `logFields` cannot read.
 
 ```mermaid
 flowchart TD
-    S1["makeState of env"] --> S2["open, close, told: nothing"]
-    S1 --> S3["picture and projects: empty lists"]
-    S1 --> S4["older and record: null, so the server answers 404"]
+    O1["open of onChange"] --> O2["readProjects, then each project: sessionTargets, firstRead into a ring of its own, two tallies, Counts"]
+    O2 --> O3["the rings together by time, at most MAX_LINES and MAX_BYTES"]
+    O3 --> O4["shown: the JSON of every keyed line now, the picture"]
+    O4 --> O5["a follower for each log, a timer for tick every SESSION_MS"]
+    O5 --> F1["a follower gives an entry and its place"]
+    F1 --> F2["take: cellsOf of bare of the entry; into the Tally; a call into the Counts; its log line into the ring"]
+    F2 --> F3["soon: once the read under way ended, flush"]
+    O5 --> T1["tick, never two at once: readProjects again, a new project is watched, one gone is not"]
+    T1 --> T2["each project: sessionView with here, the projects of told, and askOnce"]
+    T2 --> T3["a running session: sessionForwards of its session.json"]
+    T3 --> T4["readListener with signal 0, tokenDates without the digest"]
+    T4 --> T5["flush"]
+    F3 --> L1["flush: each keyed line whose JSON changed, the Counts a call changed, unlog lines, the kept log lines not sent yet, all to onChange"]
+    T5 --> L1
+    C1["close"] --> C2["stop false of every follower, clear the timer; nothing more is read or sent"]
+```
+
+```mermaid
+flowchart TD
+    A1["told of a line"] --> A2{"project, secrets, remembered or stopping?"}
+    A2 -->|"project"| A3["here: the project runs in this start"]
+    A2 -->|"secrets"| A4["toldItems: name, source, date of each, by project"]
+    A2 -->|"remembered"| A5["toldItems: name and date, or null while the store is locked"]
+    A2 -->|"stopping"| A6["hello stopping true"]
+    A3 --> A7["open: flush soon. Closed: only kept"]
+    A4 --> A7
+    A5 --> A7
+    A6 --> A7
+    R1["older of project and at"] --> R2["olderLines of its log file, each entry through cellsOf"]
+    R3["record of project and at"] --> R4["entryAt, bare, cellsOf verbose, recordLine with its detail"]
+```
+
+## src/web/lines.js
+
+The constructors of every line that leaves the page process. Each takes the values it needs by name and checks their type: `text` (a text clipped to a length, else null), `count` (a whole number of 0 or more, else 0), `whole` (a whole number, else null), `texts` (the texts of a list), `kindName` (kind and name of an object). None of them spreads or copies an object it is given, so a field that a file, a log entry or a later version of ksproxy adds never goes out by itself. `helloLine`, `projectsLine`, `projectLine`, `targetLine` (with `fieldRows` and `ruleRows`, the rows of `fieldsOf` and `rulesOf` as they are), `forwardLine`, `countsLine` (with `bucket`), `logLine`, `unlogLine`, `recordLine`, `secretsLine`, `rememberedLine` and `listenerLine` (never the digest of the token) make one line each; the list of the lines and their fields stands at the top of `src/web/state.js`. `cellsOf` takes the cells of `logFields`, adds the colour of `statusColor` by name (green, yellow, red) and cuts the command to `CELL_MAX` (300) in the stream and in older lines, and to 32 KiB in a record. `detailOf` gives the detail of a record: the texts `event`, `rule`, `decision`, `short`, `reason`, `from`, `client`, `callId`, the numbers `exitCode`, `durationMs`, `stdoutBytes`, `stderrBytes`, `httpStatus`, `timedOut`, and the certainty and reason of `review`, each only when it has its type.
+
+```mermaid
+flowchart TD
+    V1["a value of the state, the files or start"] --> V2["a constructor: each field by its name"]
+    V2 --> V3{"the field has its type?"}
+    V3 -->|"yes"| V4["the value, a text clipped"]
+    V3 -->|"no"| V5["null, 0 or left out"]
+    V4 --> V6["a new plain object: the line"]
+    V5 --> V6
+    V6 --> V7["JSON to the tab"]
+```
+
+## src/web/project-lines.js
+
+The lines of one watched project of `src/web/state.js`: its target lines, port forward lines, project line and secrets line. `outName` gives `default` for the default project, `labelOf` the label of a kind key as the log has it, `keyOf` the key `KIND LABEL:NAME`, `itemsOf` the Targets of the inventory by that key, `settingsOf` what `fieldsOf` and `rulesOf` give for a Target, made once for each (a WeakMap), and `errorText` the text of an inventory error: `CANNOT_READ` (`cannot read the inventory`) or `NOT_VALID` (`not valid`), never the error itself, which can name a path or a value of the file.
+
+`sourcesOf` says where the state of a target comes from: from `session.json` while the session runs (`sessionView` gave a pid), from the lines of the log while the project opens (`running here`, or `opening elsewhere`) without a session file yet, else from nowhere (null). `stateOf` gives the state and its time: the ts of the last line of the target when that line gave this state, else the start of the session. `targetLines` makes a line for each target of the inventory, then for each target of the session that the file no longer has (no settings, no rules), with `running`, its calls whose `call_start` came and whose `call` did not, only while the session runs. `forwardLines` makes one for each port forward of the inventory with a local port: its state from `session.forwards` or the log, and `open` while it is up after the `WARN` of `ownerWarning`. `projectLineOf` makes the project line with the list of its target lines. `secretsLineOf` makes the secrets line: the names that the targets read (`kind.secrets(target).env`, never `files`), with the targets that use each; those that `start` told, with source and date; and the names of a line of the log that says that they are not set. `SECRET_STATES`: `set`, `missing`, `not used`; for a project of another terminal only `missing` is known, and `known` is false.
+
+```mermaid
+flowchart TD
+    P1["a watched project: Project, View, Tally, session forwards"] --> P2{"sourcesOf: a running session?"}
+    P2 -->|"yes"| P3["the state of session.json, joined with the log by sessionView"]
+    P2 -->|"no"| P4{"running here, or opening elsewhere?"}
+    P4 -->|"yes"| P5["the state of the last line of the target in the Tally"]
+    P4 -->|"no"| P6["null"]
+    P3 --> P7["targetLine: settingsOf, the state and since, otherRules, running"]
+    P5 --> P7
+    P6 --> P7
+    P7 --> P8["projectLineOf: the word, the error as errorText, the list of targets and forwards"]
+    S1["secretsLineOf"] --> S2["names of kind.secrets env of each target, with its users"]
+    S2 --> S3["told: source and date; the Tally: missing"]
+    S3 --> S4{"missing?"}
+    S4 -->|"yes"| S5["missing"]
+    S4 -->|"no"| S6{"a project of this start?"}
+    S6 -->|"yes"| S7["set when told, else not used"]
+    S6 -->|"no"| S8["null: not known here"]
+```
+
+## src/web/read.js
+
+What the page reads of the files of a project. Every file is opened without waiting (`openFile`), so a pipe never blocks, and only a regular file is read; a log is read in pieces of 64 KiB, line by line (`eachLine` of `src/log-follow.js`, through `readEntries`, which gives each line that is a JSON object with its place). A place is `device:inode:offset` (`placeText`): the log is renamed at 5 MiB, and a name with an offset would then mean another line. `logFiles` gives the current log and the rotated ones, newest first.
+
+`firstRead` reads the files changed in the 25 hours before, the current one always, and older ones until one holds a `session_start` (`holds` looks for its bytes in pieces), so that the lines of the session that runs, a `target_skipped` before its `session_start` too, are all read; then each, oldest first, and gives where the follower starts. `openPlace` finds the file of a place among the log files now, by device and inode, and checks that a line begins at its offset. `olderLines` gives the lines before a place: `lastItems` of its file, a call taking the line of its `call_start` away, then of older files; `endedAfter` leaves out a `call_start` whose call comes after the place. `entryAt` gives the entry at a place, at most `MAX_RECORD_BYTES` (1 MiB). A renamed file keeps its places: an old place gives its own line until the file is pruned, then null, and the server answers 404. `sessionForwards` gives the states of the port forwards of a `session.json`, by name, read again only when its stamp changed; a state that is not one of `FORWARD_STATES` (up, down, connecting, skipped) is down. `tokenDates` gives the state and dates of the token of the listener, never its digest: `tokenState` of `src/token.js` reads `token.json` whole and would wait on a named pipe, so it gets only a regular file of at most `TOKEN_FILE_BYTES`; anything else is unreadable.
+
+```mermaid
+flowchart TD
+    F1["firstRead of a log file and since"] --> F2["logFiles: current, then rotated newest first"]
+    F2 --> F3{"an older file, a session_start already seen, and older than since?"}
+    F3 -->|"yes"| F4["stop"]
+    F3 -->|"no"| F5["keep it open; holds a session_start?"]
+    F5 --> F2
+    F4 --> F6["each kept file oldest first: readEntries, each entry with its place"]
+    F6 --> F7["the place after the last whole line of the current file, for the follower"]
+    O1["olderLines of a file, at, count"] --> O2{"openPlace: a file of that device and inode, a line begins at the offset?"}
+    O2 -->|"no"| O3["null: 404"]
+    O2 -->|"yes"| O4["lastItems before the offset; endedAfter drops a call_start whose call comes later"]
+    O4 --> O5{"fewer than count?"}
+    O5 -->|"yes"| O6["lastItems of the older files, put before"]
+    O5 -->|"no"| O7["the lines"]
+    O6 --> O7
+    E1["entryAt of a file and at"] --> E2["openPlace, then the line up to its newline, JSON object or null"]
+```
+
+## src/web/tally.js
+
+What the page keeps of the lines of a log besides the lines themselves, bounded whatever the log holds. A Tally (`newTally`) of each project: `marker`, where the start is; `states`, the state of the last line of each target (`LINE_STATES` of `src/interactive/data.js`, `target_opening` as connecting), with its ts; `missing`, the name of a secret of a `target_skipped` whose text is exactly `NAME is not set`, or of a `target_warn` whose text is exactly `review is off: NAME is not set`; `open`, the ports with the `WARN` of `ownerWarning`; `running`, the calls whose `call_start` came and whose `call` did not, at most `MAX_RUNNING`. `feedTally` takes one entry: `targetLine` for a line of a target (a `target_warn` changes no state), and an `OPENING` after `READY`, `CLOSING`, `CLOSED` or none clears what an earlier start said (`clearTargets`), unless it is the `OPENING` of a reconnect. `CLOSED` clears it too; `READY` and `CLOSED` end the running calls.
+
+The maps of a Tally hold at most `MAX_NAMES` (1,000) keys each (`keep`): the names come from the log. Counts (`newCounts`) of one target: calls for each hour and minute (`hourOf`, the local hour of the time itself, so also in the hour that the clock goes back, and `minuteOf`) and for each rule, allowed and denied. `countCall` counts a call from the start of the hour 23 hours before now (`firstCounted`) up to an hour after now, and drops the older hours and minutes (`add`, `trim`), so over midnight too nothing grows. `countsOf` gives the 24 hours, the 60 minutes and the rules. `ruleOf` gives the rule of a call: `allow[N]` for the allow rule that allowed it, by the text `rulesOf` writes (`ruleText`), `allow` when none is it; `reviewer` for a call the reviewer allowed (`rule` `review`) or refused (a short that starts with `review ` or `model `); `block[N]` read out of the reason of a refusal with the short `blocked`, `block` when the session has other rules or N is no rule of the file; else `built-in`. A call to a name that the project does not know is counted under `UNKNOWN_KIND` `--` and `UNKNOWN_NAME` `unknown name`: an agent chooses the name.
+
+```mermaid
+flowchart TD
+    T1["feedTally of an entry"] --> T2{"a line of a target?"}
+    T2 -->|"yes"| T3{"OPENING of a new start?"}
+    T3 -->|"yes"| T4["clearTargets"]
+    T3 -->|"no"| T5["states: the state of LINE_STATES and its ts"]
+    T4 --> T5
+    T5 --> T6["missing from NAME is not set, open from the WARN of a port"]
+    T2 -->|"no"| T7{"READY, CLOSED, call_start or call?"}
+    T7 -->|"READY or CLOSED"| T8["no running call; CLOSED also clearTargets"]
+    T7 -->|"call_start"| T9["running: its callId"]
+    T7 -->|"call"| T10["its callId no longer runs"]
+    C1["countCall of a call"] --> C2{"from firstCounted to an hour after now?"}
+    C2 -->|"no"| C3["not counted"]
+    C2 -->|"yes"| C4["its hour, minute and ruleOf: allowed or denied; trim the old hours and minutes"]
 ```

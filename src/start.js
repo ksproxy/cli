@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { StringDecoder } from 'node:string_decoder';
 import {
   adoptOldLogs, appendAudit, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
@@ -22,6 +21,7 @@ import {
   OWNER_LABEL, ownerForwards, ownerPorts, sharedWarning, withoutLocalPort,
 } from './owner-ports.js';
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
+import { FOLLOW_INTERVAL_MS, startFollower } from './log-follow.js';
 import { OPENING_MS, noticeOf } from './opening-line.js';
 import { clip } from './text.js';
 import {
@@ -56,8 +56,6 @@ import { LOCKED_NO_TERMINAL, vaultAccess } from './vault-access.js';
 import { serverMoved, serverAddressOf } from './server-change.js';
 
 export const BIN_PATH = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
-const FOLLOW_INTERVAL_MS = 500;
-const RETIRE_MS = 2000;
 const DEFAULT_HEALTH_MS = 30000;
 const MIN_HEALTH_MS = 200;
 // The time between two health rounds: KSPROXY_HEALTH_MS, at least MIN_HEALTH_MS, else DEFAULT_HEALTH_MS. ksproxy
@@ -246,116 +244,6 @@ export function fileSize(file) {
   } catch {
     return 0;
   }
-}
-
-function newSource(offset) {
-  return { offset, pending: '', decoder: new StringDecoder('utf8') };
-}
-
-export function startFollower(auditFile, onEntry, fromOffset, intervalMs = FOLLOW_INTERVAL_MS, maxBytes = Infinity) {
-  let current = newSource(fromOffset);
-  let inode = null;
-  try {
-    inode = fs.statSync(auditFile).ino;
-  } catch {
-    current.offset = 0;
-  }
-
-  const feed = (source, fd, size) => {
-    if (size <= source.offset) return;
-    const buffer = Buffer.alloc(size - source.offset);
-    const read = fs.readSync(fd, buffer, 0, buffer.length, source.offset);
-    source.offset += read;
-    source.pending += source.decoder.write(buffer.subarray(0, read));
-    const lines = source.pending.split('\n');
-    source.pending = lines.pop();
-    for (const line of lines) {
-      if (line.trim() === '') continue;
-      try {
-        onEntry(JSON.parse(line));
-      } catch {
-        // not an audit entry
-      }
-    }
-  };
-
-  // A writer that opened the file just before the rename can still write into the renamed file.
-  // That file stays open for a while and is read again on each tick before it is closed.
-  let retired = [];
-  const drainRetired = (force) => {
-    const now = Date.now();
-    const items = retired;
-    retired = [];
-    for (const item of items) {
-      const last = force || now >= item.until;
-      if (!last) retired.push(item);
-      try {
-        feed(item.source, item.fd, fs.fstatSync(item.fd).size);
-      } catch {
-        // best effort
-      }
-      if (last) fs.closeSync(item.fd);
-    }
-  };
-
-  const poll = (limit) => {
-    drainRetired(false);
-    let size;
-    let ino;
-    try {
-      const st = fs.statSync(auditFile);
-      if (!st.isFile()) throw new Error('not a file');
-      size = st.size;
-      ino = st.ino;
-    } catch {
-      // Gone, or not a file: whatever appears here next is read from its start.
-      // Inode numbers are reused on Linux, so the inode alone cannot tell.
-      current = newSource(0);
-      inode = null;
-      return;
-    }
-    if (size < current.offset || (inode !== null && ino !== inode)) current = newSource(0);
-    inode = ino;
-    if (size === current.offset && size <= limit) return;
-    const fd = fs.openSync(auditFile, 'r');
-    let handedOver = false;
-    try {
-      feed(current, fd, size);
-      if (size > limit) {
-        rotateAudit(auditFile, limit, undefined, () => {
-          try {
-            feed(current, fd, fs.fstatSync(fd).size);
-            retired.push({ fd, source: current, until: Date.now() + RETIRE_MS });
-            handedOver = true;
-          } finally {
-            current = newSource(0);
-            inode = null;
-          }
-        });
-      }
-    } finally {
-      if (!handedOver) fs.closeSync(fd);
-    }
-  };
-
-  const timer = setInterval(() => {
-    try {
-      poll(maxBytes);
-    } catch {
-      // a failed read is retried on the next tick
-    }
-  }, intervalMs);
-  return {
-    stop() {
-      clearInterval(timer);
-      try {
-        poll(Infinity);
-      } catch {
-        // best effort
-      }
-      drainRetired(true);
-    },
-  };
 }
 
 // What a reconnect may use for a secret: for the env names of secrets of the target of each slot given, the value that

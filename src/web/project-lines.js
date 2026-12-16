@@ -1,0 +1,168 @@
+import { PROJECT_DEFAULT } from '../paths.js';
+import { WORDS } from '../interactive/data.js';
+import { fieldsOf, rulesOf } from '../interactive/fields.js';
+import { kindByKey } from '../kinds/index.js';
+import { PORT_KIND } from '../audit.js';
+import {
+  forwardLine, projectLine, secretsLine, targetLine,
+} from './lines.js';
+
+// The lines of one project for the web page, from what the state holds of it (a Watched, see src/web/state.js) and what
+// start told: never from a raw entry of a file. Settings and rules come only from fieldsOf and rulesOf of
+// src/interactive/fields.js, the state of a target from session.json or the lines of the log, never a reason.
+
+// The words of a session that runs.
+const RUNNING = new Set([WORDS.here, WORDS.elsewhere, WORDS.noRequests, WORDS.closing]);
+// The text of a project whose inventory file cannot be read, and of one that is not valid: the error itself can name a
+// path or a value of the file.
+export const CANNOT_READ = 'cannot read the inventory';
+export const NOT_VALID = 'not valid';
+const CANNOT_READ_RE = /^(cannot read inventory |inventory not found)/;
+// The state of a secret.
+export const SECRET_STATES = Object.freeze({ set: 'set', missing: 'missing', notUsed: 'not used' });
+
+export const outName = (name) => name ?? PROJECT_DEFAULT;
+export const labelOf = (key) => kindByKey(key).label;
+export const keyOf = (kind, name) => `${kind}:${name}`;
+
+// What fieldsOf and rulesOf give for a Target of readProjects, made once for each.
+const MADE = new WeakMap();
+export function settingsOf(item) {
+  if (!MADE.has(item)) MADE.set(item, { fields: fieldsOf(item), rules: rulesOf(item) });
+  return MADE.get(item);
+}
+
+// The text of the error of a Project.
+export function errorText(error) {
+  if (error === null) return null;
+  return CANNOT_READ_RE.test(error) ? CANNOT_READ : NOT_VALID;
+}
+
+// The Targets of the inventory of a watched project, by KIND LABEL:NAME; a raw entry without a name is left out.
+export function itemsOf(project) {
+  return new Map(project.targets.filter((t) => typeof t.name === 'string').map((t) => [keyOf(labelOf(t.kind), t.name), t]));
+}
+
+// How the state of a target is known: from session.json while the session runs, from the lines of the log while it
+// opens (here, or elsewhere) and has no session.json yet, else not at all.
+function sourcesOf(w) {
+  const view = w.view ?? { word: null, pid: null, targets: [], startedAt: null };
+  const runs = view.pid !== null;
+  return {
+    view, runs, fromLog: !runs && (view.word === WORDS.here || view.word === WORDS.opening), running: RUNNING.has(view.word),
+  };
+}
+
+// The state of one target or port and its time: since is the ts of its last line when that line gave this state, else
+// the start of the session.
+function stateOf(w, key, fromFile, src) {
+  const line = w.tally.states.get(key);
+  let state = null;
+  if (src.runs) state = fromFile;
+  else if (src.fromLog) state = line?.state ?? null;
+  const since = line !== undefined && line.state === state ? line.at : null;
+  return { state, since: since ?? (state !== null && src.runs ? src.view.startedAt : null) };
+}
+
+// The target lines of a watched project: each target of its inventory, then each of the session that the file has not.
+export function targetLines(w) {
+  const src = sourcesOf(w);
+  const live = new Map(src.view.targets.map((t) => [keyOf(labelOf(t.kind), t.name), t]));
+  const running = new Map();
+  if (src.running) {
+    for (const call of w.tally.running.values()) running.set(call.key, (running.get(call.key) ?? 0) + 1);
+  }
+  const lineOf = (key, kind, name, item) => {
+    const shown = live.get(key);
+    const { fields, rules } = item === null ? { fields: [], rules: null } : settingsOf(item);
+    const description = item?.target === null ? null : fields.find((row) => row.name === 'description')?.value ?? null;
+    return targetLine({
+      project: outName(w.name),
+      kind,
+      name,
+      description,
+      ...stateOf(w, key, shown?.state ?? null, src),
+      otherRules: shown?.otherRules === true,
+      running: running.get(key) ?? 0,
+      fields,
+      rules,
+    });
+  };
+  const lines = [...w.items].map(([key, item]) => lineOf(key, labelOf(item.kind), item.name, item));
+  for (const [key, t] of live) {
+    if (!w.items.has(key)) lines.push(lineOf(key, labelOf(t.kind), t.name, null));
+  }
+  return lines;
+}
+
+// The forward lines of a watched project: the port forwards of its inventory that have a local port.
+export function forwardLines(w) {
+  const src = sourcesOf(w);
+  return w.forwards.map((f) => {
+    const key = keyOf(PORT_KIND, f.name);
+    const shown = stateOf(w, key, w.session?.states.get(f.name) ?? null, src);
+    return forwardLine({
+      project: outName(w.name),
+      name: f.name,
+      description: f.description,
+      port: f.localPort,
+      state: shown.state,
+      open: shown.state === 'up' && w.tally.open.has(key),
+    });
+  });
+}
+
+// The project line of a watched project, with the list of its target lines.
+export function projectLineOf(w, own, targets) {
+  const view = w.view ?? {};
+  return projectLine({
+    project: outName(w.name),
+    word: view.word ?? null,
+    own,
+    error: errorText(w.project.error),
+    startedAt: view.startedAt ?? null,
+    calls: view.calls ?? 0,
+    lastCall: view.lastCall ?? null,
+    more: view.moreTargets ?? 0,
+    targets: targets.map((t) => ({ kind: t.kind, name: t.name })),
+    forwards: w.forwards.map((f) => f.name),
+  });
+}
+
+// The secrets of a watched project: the names that its targets read (kind.secrets(target).env, never files or values),
+// with the targets that use each; those that start told, with their source and date; and those that a line of the log
+// says are not set. own: start told that this project runs here; only then are source, date and set known.
+export function secretsLineOf(w, own, told) {
+  const items = new Map();
+  const itemOf = (name) => {
+    if (!items.has(name)) items.set(name, { name, usedBy: [], told: null });
+    return items.get(name);
+  };
+  for (const item of w.items.values()) {
+    if (item.target === null) continue;
+    const kind = kindByKey(item.kind);
+    const names = kind.secrets === undefined ? [] : kind.secrets(item.target).env;
+    for (const name of names) {
+      if (typeof name === 'string') itemOf(name).usedBy.push({ kind: labelOf(item.kind), name: item.name });
+    }
+  }
+  for (const one of told ?? []) itemOf(one.name).told = one;
+  const missing = new Set(w.tally.missing.values());
+  for (const name of missing) itemOf(name);
+  const stateOfSecret = (item) => {
+    if (missing.has(item.name)) return SECRET_STATES.missing;
+    if (!own) return null;
+    return item.told === null ? SECRET_STATES.notUsed : SECRET_STATES.set;
+  };
+  return secretsLine({
+    project: outName(w.name),
+    known: own,
+    items: [...items.values()].sort((a, b) => a.name.localeCompare(b.name)).map((item) => ({
+      name: item.name,
+      source: item.told?.source ?? null,
+      since: item.told?.since ?? null,
+      state: stateOfSecret(item),
+      usedBy: item.usedBy,
+    })),
+  });
+}

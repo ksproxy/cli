@@ -146,15 +146,19 @@ test('pageFiles: the files of the folder with a known type; a placeholder withou
   assert.equal(PAGE_DIR, fileURLToPath(new URL('../src/web/page/', import.meta.url)));
 });
 
-test('the placeholder state: empty, and it reads nothing', () => {
-  const state = makeState({ KSPROXY_STATE_DIR: '/nowhere' });
-  assert.equal(state.open(() => {}), undefined);
-  assert.equal(state.told({ project: 'shop' }), undefined);
+test('the state that runPage makes has the methods the server uses; closed, it holds nothing', () => {
+  const base = tempDir('ks-web-state-');
+  const state = makeState({ KSPROXY_CONFIG_DIR: path.join(base, 'c'), KSPROXY_STATE_DIR: path.join(base, 's') });
   assert.deepEqual(state.picture(), []);
+  assert.deepEqual(state.projects(), []);
+  assert.equal(state.told({ project: 'shop' }), undefined);
+  assert.deepEqual(state.projects(), ['shop']);
   assert.equal(state.older('shop', '1:2:3'), null);
   assert.equal(state.record('shop', '1:2:3'), null);
-  assert.deepEqual(state.projects(), []);
+  assert.equal(state.open(() => {}), undefined);
+  assert.deepEqual(state.picture().map((line) => line.t), ['hello', 'projects', 'listener']);
   assert.equal(state.close(), undefined);
+  assert.deepEqual(state.picture(), []);
 });
 
 test('main.js runs the page: the ready line, the page, and the end with its standard input', async () => {

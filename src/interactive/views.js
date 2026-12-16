@@ -1,7 +1,7 @@
 import {
   clock, plainAscii, sanitizeForTerminal, statusColor,
 } from '../audit.js';
-import { isCall } from '../log-read.js';
+import { bare, isCall } from '../log-read.js';
 import { DEFAULT_FORMAT, makeLogPrinter, placesOf } from '../log-format.js';
 import { PROJECT_DEFAULT } from '../paths.js';
 import { WORDS } from './data.js';
@@ -486,14 +486,6 @@ function attempt(fn) {
   } catch {
     return null;
   }
-}
-
-// An entry of the log as the Log screen shows it: an OPENING line without its text, which says where the target leads,
-// so that the screen shows no connection, and a search does not find one. Every other entry as it is.
-function bare(entry) {
-  if (entry.event !== 'target_opening') return entry;
-  const { message, ...rest } = entry;
-  return rest;
 }
 
 // The lines of the log, newest last, at most need of them: the entries and the said lines of the project, or of every
