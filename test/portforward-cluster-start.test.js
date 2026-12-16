@@ -148,14 +148,13 @@ test('the proxy of the forwards goes: the target is down; a reconnect of the clu
 
 test('Ctrl-C while the proxy of the forwards starts: the stop ends that start at once, and the proxy is gone', { timeout: 60000 }, async () => {
   const w = await world();
-  // The proxy of the forwards would listen after a minute; the start gives it 10 s, which the stop must not wait for.
+  // The proxy of the forwards would listen after a minute, and its start may take 10 minutes here: a stop that waited
+  // for that start would not end within the time of this test.
   w.env.KSPROXY_FAKE_KUBECTL_SLOW = '60000';
-  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] }, { limits: { forwardStartMs: 600000 } });
   await waitFor(() => fs.existsSync(path.join(w.socketDir, 'fwd-k8s-dev.pid')), 20000, 'the start of the proxy of the forwards');
   const pid = forwardPid(w);
-  const stoppedAt = Date.now();
   await stopWith(run);
-  assert.ok(Date.now() - stoppedAt < 9000, 'the stop did not wait for the start limit of the proxy');
   assert.equal(pidGone(pid, process.kill), true);
 });
 

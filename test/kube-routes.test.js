@@ -6,6 +6,7 @@ import {
   placesThrough, routeMasters,
 } from '../src/kinds/kubernetes/routes.js';
 import { clusterHost } from '../src/portforward.js';
+import { FORWARD_START_MS } from '../src/kinds/kubernetes/forward.js';
 
 // The proxies of the forwards of the clusters of one start, with a stand-in for the proxy, its health and its streams,
 // and the calls of sharedMasters that send a route through a cluster to them.
@@ -30,7 +31,7 @@ function world({
   let moving = 0;
   const log = [];
   const state = {
-    picked, open, healthy: null, next: null, wait: null, healthWait: null,
+    picked, open, healthy: null, next: null, wait: null, healthWait: null, seen: [],
   };
   let made = 0;
   const io = {
@@ -44,8 +45,9 @@ function world({
     async close(handle) {
       log.push(['close', handle.socket]);
     },
-    async health(handle, place) {
+    async health(handle, place, options) {
       log.push(['health', handle.socket, place.service]);
+      state.seen.push(options);
       if (state.healthWait !== null) await state.healthWait;
       if (state.byNamespace?.[place.namespace] !== undefined) return state.byNamespace[place.namespace];
       if (state.answers !== undefined && state.answers.length > 0) return state.answers.shift();
@@ -101,7 +103,7 @@ test('open: a cluster that is not picked or not open is said each time; then one
   assert.equal(a, b);
   assert.equal(w.log.length, 1);
   const [what, name, count, { signal, ...options }] = w.log[0];
-  assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, { sessionDir: '/st/session', ownTunnel: false }]);
+  assert.deepEqual([what, name, count, options], ['open', 'k8s-dev', 1, { sessionDir: '/st/session', ownTunnel: false, startMs: FORWARD_START_MS }]);
   assert.equal(signal.aborted, false);
   assert.equal(w.clusters.socketFor('k8s-dev'), path.join('/st', 's', 'kfw-k8s-dev'));
 });
@@ -159,6 +161,47 @@ test('a stop while the namespaces are asked closes the new proxy and keeps nothi
   assert.deepEqual(await opening, { ok: false, error: 'the forwards are closed' });
   await closing;
   assert.deepEqual(w.log.filter(([what]) => what === 'close'), [['close', '/s/kfw-1']]);
+});
+
+const OPS = Object.freeze({
+  ...ROUTE, namespace: 'ops', service: 'ops1', forward: 'ops-ui', expect: 'ops1.ops.svc:6379',
+});
+
+test('the stop reaches each ask of a namespace, and no namespace after it is asked: at the open and at a reconnect', async () => {
+  const asks = (w) => w.log.filter(([what]) => what === 'health').map(([, , service]) => service);
+  const w = world({ places: [ROUTE, WEB, OPS] });
+  let answer;
+  w.state.healthWait = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const opening = w.clusters.open('k8s-dev');
+  await until(() => asks(w).length === 1);
+  assert.equal(w.state.seen[0]?.signal?.aborted, false);
+  const closing = w.clusters.closeAll();
+  assert.equal(w.state.seen[0].signal.aborted, true);
+  answer();
+  assert.deepEqual(await opening, { ok: false, error: 'the forwards are closed' });
+  await closing;
+  assert.deepEqual(asks(w), ['web1'], 'ops is not asked once the stop came');
+
+  // A reconnect that keeps its proxy: its health and its asks get the signal of the reconnect.
+  const again = world({ places: [ROUTE, WEB, OPS] });
+  assert.deepEqual(await again.clusters.open('k8s-dev'), { ok: true });
+  assert.deepEqual(asks(again), ['web1', 'ops1']);
+  let next;
+  again.state.healthWait = new Promise((resolve) => {
+    next = resolve;
+  });
+  const stop = new AbortController();
+  const reopening = again.clusters.openAgain('k8s-dev', stop.signal);
+  await until(() => asks(again).length === 3);
+  assert.equal(again.state.seen[2]?.signal?.aborted, false);
+  stop.abort();
+  assert.equal(again.state.seen[2].signal.aborted, true);
+  next();
+  await reopening;
+  assert.deepEqual(asks(again), ['web1', 'ops1', 'cache', 'web1'], 'ops is not asked once the stop came');
+  assert.equal(again.state.seen[3].signal.aborted, true);
 });
 
 test('routeMasters gives the route to the open and the openAgain of a cluster', async () => {

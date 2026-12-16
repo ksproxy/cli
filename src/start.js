@@ -1598,6 +1598,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       sessionDir,
       byFlags: chosen.byFlags,
       signal: signals.signal(),
+      startMs: limits.forwardStartMs,
       places: (name) => placesThrough(routes, name),
       cluster: (name) => {
         const slot = slots.find((one) => one.kind.key === 'kubernetes' && one.target.name === name);

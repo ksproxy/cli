@@ -4,7 +4,9 @@ import { CLUSTER_HOST } from '../../portforward.js';
 import { kindByKey } from '../index.js';
 import { READ_VERBS } from './cluster.js';
 import { podStream } from '../engines/pod-stream.js';
-import { closeForwardProxy, forwardHealth, openForwardProxy } from './forward.js';
+import {
+  FORWARD_START_MS, closeForwardProxy, forwardHealth, openForwardProxy,
+} from './forward.js';
 
 // The routes through a cluster: a target whose portforward entry names a kubernetes target reaches its service over a
 // pod stream, through the second kubectl proxy of that cluster (src/kinds/kubernetes/forward.js). clusterForwards keeps
@@ -33,6 +35,7 @@ export const ASK_REUSE_MS = 2000;
 //   io: the open, close, health and stream of src/kinds/kubernetes/forward.js and pod-stream.js; a test gives its own.
 //   now: the clock of the reuse of a health answer (ASK_REUSE_MS); a test gives its own.
 //   signal: the stop of the run (Ctrl-C), which ends the start of a proxy that is under way, as closeAll does.
+//   startMs: how long the start of a proxy may take (FORWARD_START_MS); a test gives a longer one.
 // open(name, route) opens the proxy once, while the cluster is open, and gives { ok } or { ok: false, error }, also to
 // every later call, until openAgain; a proxy whose first answer has a problem (the login) is closed, and that is the
 // error. Each other namespace of its routes is asked once too, by the GET of its first place: a route whose namespace
@@ -47,7 +50,7 @@ export const ASK_REUSE_MS = 2000;
 export function clusterForwards({
   env, sessionDir, cluster, places, ownTunnel = false, byFlags = false, io = {
     open: openForwardProxy, close: (handle) => closeForwardProxy(handle, {}, env), health: forwardHealth, stream: podStream,
-  }, now = Date.now, signal: runStop,
+  }, now = Date.now, signal: runStop, startMs = FORWARD_START_MS,
 }) {
   const proxies = new Map();
   let shut = false;
@@ -72,16 +75,21 @@ export function clusterForwards({
     return { found, proxy: entryOf(name) };
   };
 
+  // The signal of closeAll, of the run and of a reconnect (openAgain), in one.
+  const stopOf = (signal) => AbortSignal.any([stop.signal, runStop, signal].filter(Boolean));
+
   // The namespaces of the routes through name after the first, which the open or the health check of the proxy asks,
-  // each asked once by the GET of its first place: a Map of each one that has a problem to its fixed reason.
-  const askNamespaces = async (name, handle) => {
+  // each asked once by the GET of its first place: a Map of each one that has a problem to its fixed reason. Each ask
+  // gets the signal stopped; once it is aborted, no other namespace is asked.
+  const askNamespaces = async (name, handle, stopped) => {
     const [first, ...rest] = places(name);
     const asked = new Set([first.namespace]);
     const problems = new Map();
     for (const place of rest) {
       if (asked.has(place.namespace)) continue;
       asked.add(place.namespace);
-      const problem = await io.health(handle, place);
+      const problem = await io.health(handle, place, { signal: stopped });
+      if (stopped.aborted) break;
       if (problem !== null) problems.set(place.namespace, problem);
     }
     return problems;
@@ -90,15 +98,17 @@ export function clusterForwards({
   // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,
   // what it started is closed and nothing is kept.
   const opened = async (name, proxy, found, signal) => {
-    const stopped = AbortSignal.any([stop.signal, runStop, signal].filter(Boolean));
-    const r = await io.open(found.target, places(name), { sessionDir, ownTunnel, signal: stopped }, env);
+    const stopped = stopOf(signal);
+    const r = await io.open(found.target, places(name), {
+      sessionDir, ownTunnel, startMs, signal: stopped,
+    }, env);
     proxy.round += 1;
     if (!r.ok) return stopped.aborted ? CLOSED : { ok: false, error: `the forwards of ${name}: ${r.error}` };
     if (r.problem !== null) {
       await io.close(r.handle);
       return { ok: false, error: `the forwards of ${name}: ${r.problem}` };
     }
-    const problems = await askNamespaces(name, r.handle);
+    const problems = await askNamespaces(name, r.handle, stopped);
     if (stopped.aborted) {
       await io.close(r.handle);
       return CLOSED;
@@ -161,8 +171,9 @@ export function clusterForwards({
       if (result !== undefined) return Promise.resolve(result);
       if (proxy.busy) return forRoute(proxy.opening, name, proxy, route);
       return forRoute(begin(proxy, async () => {
-        if (proxy.handle !== null && (await io.health(proxy.handle, places(name)[0])) === null) {
-          proxy.problems = await askNamespaces(name, proxy.handle);
+        const stopped = stopOf(signal);
+        if (proxy.handle !== null && (await io.health(proxy.handle, places(name)[0], { signal: stopped })) === null) {
+          proxy.problems = await askNamespaces(name, proxy.handle, stopped);
           proxy.ok = !shut;
           proxy.round += 1;
           return shut ? CLOSED : { ok: true };
