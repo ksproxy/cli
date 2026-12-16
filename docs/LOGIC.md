@@ -558,7 +558,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    K1["cleanup, runs once whoever calls it"] --> K2["requestStop without a reason and as an end of the run: when it begins the stop, host.ended, which startMany gives, is told whether any slot is open:<br/>it stops every other project now, but for a project of --all-projects with none open, which is left out.<br/>The terminal is not stopped: a question of another project ends when that project hears its stop"]
+    K1["cleanup, runs once whoever calls it"] --> K2["requestStop without a reason and as an end of the run: when it begins the stop, host.ended, which startMany gives, is told whether any slot, or any port of the owner, is open:<br/>it stops every other project now, but for a project of --all-projects with nothing open, which is left out.<br/>The terminal is not stopped: a question of another project ends when that project hears its stop"]
     K2 --> K1c["then the control server, before the other steps, when its start was begun: wait for its start, then close it, at most 2 s.<br/>No reconnect request is taken from now on, and a request in progress ends with a closed connection. Stop the health timer"]
     K1c --> K3{"a health check running?"}
     K3 -->|"yes"| K4["wait for it, at most 6 s"]
@@ -10073,7 +10073,7 @@ flowchart TD
     H11 --> H12
 ```
 
-`host.ended` is called once, when the clean-up of a run begins its stop, so never for a run that a signal, `host.stop` or a closed output stopped, and never after `host.ready`: from then on the run ends only at a stop. It gets true when a slot is open by then, and false when none is: every target was skipped, or the run ended before any open (a session that runs already, a socket path that is too long, an error). `startMany` with `--all-projects` leaves out a project that gave false.
+`host.ended` is called once, when the clean-up of a run begins its stop, so never for a run that a signal, `host.stop` or a closed output stopped, and never after `host.ready`: from then on the run ends only at a stop. It gets true when a slot or a port of the owner is open by then, and false when none is: every target and every port was skipped, or the run ended before any open (a session that runs already, a socket path that is too long, an error). `startMany` with `--all-projects` leaves out a project that gave false.
 
 `ksproxy check` cannot know the TLS key file of a running listener: it protects only the files that the inventory files name. It takes no `--extra-ca-file` either, so it protects the extra CA files of the inventory files only.
 
@@ -10178,7 +10178,7 @@ This diagram shows where a secret of a selected target or of its reviewer comes 
 
 ```mermaid
 flowchart TD
-    A0["start: host.terminal, the one startMany shares, else makeTerminal on stdin and stderr with the process for its signals.<br/>requestStop calls its stop, but not when cleanup asks it at the end of the run: then it calls host.ended when given, with whether any slot is open, only when no stop was asked before"] --> A1["the run: held is read, env loses the credential variables, otherInventories is read"]
+    A0["start: host.terminal, the one startMany shares, else makeTerminal on stdin and stderr with the process for its signals.<br/>requestStop calls its stop, but not when cleanup asks it at the end of the run: then it calls host.ended when given, with whether any slot or port of the owner is open, only when no stop was asked before"] --> A1["the run: held is read, env loses the credential variables, otherInventories is read"]
     A1 --> A2["bare: env without host.allCredentials, the variables of every project of startMany,<br/>and without everyCredential of src/projects.js: those of every valid inventory file, its own included"]
     A2 --> A3{"host.vault given, by startMany?"}
     A3 -->|"yes"| A4["the store that every project of startMany shares"]
@@ -10905,7 +10905,7 @@ flowchart TD
     E4 -->|"yes"| X1["ERROR: EVERY_RUNNING, every project is already running, 1"]
     E4 -->|"no"| E5["1, loadProjects of them, in order"]
     E5 -->|"the first that does not load"| X2["ERROR: PREFIX and its message, 1, nothing opens. With a list the message has no PREFIX"]
-    E5 -->|"all loaded"| E6{"next one: its inventory has a target of any kind?"}
+    E5 -->|"all loaded"| E6{"next one: its inventory has a target of any kind, or a port of the owner, ownerForwards?"}
     E6 -->|"no"| E7["leaveOut: print PREFIX nothing to open: left out, on stderr"]
     E6 -->|"yes"| E8["it stays"]
     E7 --> E9{"more?"}
@@ -10915,7 +10915,7 @@ flowchart TD
     E9 -->|"no"| E10["OK: entries, the project and the inventory of each that stayed, and loaded, those of every one that loaded:<br/>the credential variables of the ones left out are kept from the listener and from every credential command too"]
 ```
 
-A project that another start opens between this check and its own open is found by `start` itself, which says `a session is already running` and touches nothing of it: it opened no target, so it is left out.
+A project that another start opens between this check and its own open is found by `start` itself, which says `a session is already running` and touches nothing of it: it opened nothing, so it is left out.
 
 ```mermaid
 flowchart TD
@@ -11000,7 +11000,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    H1["host.ended of a session, called as its clean-up begins a stop of its own, before it closes anything,<br/>with whether any target of it is open"] --> H2{"everyProject, and none is open?"}
+    H1["host.ended of a session, called as its clean-up begins a stop of its own, before it closes anything,<br/>with whether any target or port of it is open"] --> H2{"everyProject, and nothing is open?"}
     H2 -->|"yes"| H3["nothingOpened: nobody is stopped, the session goes on with its clean-up"]
     H2 -->|"no"| E7["endedAlone: failed when not stopping already, so the exit code will be 1, then stopAll with ANOTHER_STOPPED"]
     E1["the start of one session settles"] --> E2{"rejected?"}
@@ -11041,7 +11041,7 @@ flowchart TD
 
 A session that ends while the others run, such as one whose output failed or that could not open any target, ends on its own: the listener, when one was opened, closes, then every other session stops with the close reason `another project stopped`, and the exit code is 1, as the design asks, even when that session gave 0 (for example after its output closed). A session that ends because startMany stopped it, after Ctrl-C or another signal, does not count as ending on its own.
 
-With `--all-projects`, a session that ends on its own with no target open is left out instead: every target was skipped, or its start ended before any open. Its `start` closes what it had opened by then (a shared connection of a service tunnel, the session file, the sockets, the bundle of the extra CAs) as for any end, and only then is it left out, so the listener and a reconnect that waits begin with nothing of it left. It can be started again by itself while the others run. A session that ends on its own with a target open and before it was ready, such as one that could not write its session folder, stops all, as with a list. After Ctrl-C while some projects still open, no session is left out: each hears the signal and ends with 0.
+With `--all-projects`, a session that ends on its own with no target and no port of the owner open is left out instead: all were skipped, or its start ended before any open. Its `start` closes what it had opened by then (a shared connection of a service tunnel, the session file, the sockets, the bundle of the extra CAs) as for any end, and only then is it left out, so the listener and a reconnect that waits begin with nothing of it left. It can be started again by itself while the others run. A session that ends on its own with a target or a port open and before it was ready, such as one that could not write its session folder, stops all, as with a list. After Ctrl-C while some projects still open, no session is left out: each hears the signal and ends with 0.
 
 ### The listener: openListener
 

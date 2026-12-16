@@ -6,11 +6,12 @@ import { connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
 import { KINDS } from './kinds/index.js';
-import { FORWARD_KEY } from './portforward.js';
 import { liveListener, parseListen, startListener } from './listen.js';
+import { ownerForwards } from './owner-ports.js';
 import {
   PROJECT_DEFAULT, initCommand, inventoryPath, sessionDir, withProject,
 } from './paths.js';
+import { FORWARD_KEY } from './portforward.js';
 import { checkbox } from './select.js';
 import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
@@ -38,7 +39,7 @@ const RELAYED = ['SIGINT', 'SIGTERM', 'SIGHUP', 'uncaughtException', 'unhandledR
 const ANOTHER_STOPPED = 'another project stopped';
 const NO_LISTENER = 'the listener could not start';
 const OUTPUT_CLOSED = 'output closed';
-// With --all-projects: every project runs already, and no project is left that opened a target.
+// With --all-projects: every project runs already, and no project is left that opened anything.
 export const EVERY_RUNNING = 'every project is already running';
 const NOTHING_ANYWHERE = 'no project has anything to open';
 const LISTEN = '[listen] ';
@@ -181,7 +182,8 @@ export function notRunning(projects, env, onRunning) {
 }
 
 // Pre-checks 2 and 1 with --all-projects: first the projects that run are skipped, so that their inventories are not
-// loaded, then every inventory of the others loads, then a project whose inventory has no target is left out. A skipped
+// loaded, then every inventory of the others loads, then a project whose inventory has no target and no port of the
+// owner is left out. A skipped
 // inventory that is JSON but not valid does not stop the start. One that is not JSON or cannot be read does not either,
 // but start then skips every local target, every sqlite target with a file on this machine and every target with a port
 // of the others, as for any other project: it cannot tell which files to protect from them and which ports are taken.
@@ -193,7 +195,7 @@ function checkEveryProject(projects, env, { label, skip, leaveOut }) {
   const { entries: loaded, error } = loadProjects(idle, env, label);
   if (error !== undefined) return { error };
   const entries = loaded.filter(({ project, inventory }) => {
-    const some = KINDS.some((kind) => inventory[kind.key].length > 0);
+    const some = KINDS.some((kind) => inventory[kind.key].length > 0) || ownerForwards(inventory).length > 0;
     if (!some) leaveOut(project);
     return some;
   });
@@ -308,7 +310,8 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
 // names), extraCaFiles (those of --extra-ca-file). env is the root env, without a project. host.process is the real
 // process, host.tlsModule the tls module of a test, and the other hooks of host go on to each start. Gives 0 only when
 // every session gave 0, none ended on its own, and the listener, when asked for, started. With everyProject a project
-// that was skipped or left out does not count, but one at least must have opened a target.
+// that was skipped or left out does not count, but one at least must have opened a target or a port of the
+// owner.
 export async function startMany(plan, env, host) {
   const { options, listen, everyProject = false } = plan;
   const { process: proc } = host;
@@ -382,7 +385,7 @@ export async function startMany(plan, env, host) {
   let typed = null;
   let warnTimer = null;
   let readyCount = 0;
-  // With everyProject: the projects that were left out, as their start ended with no target open. opened: every other
+  // With everyProject: the projects that were left out, as their start ended with nothing open. opened: every other
   // project of this start, set once they are all ready, for the listener and its lines.
   const leftOut = new Set();
   let opened = [];
@@ -570,7 +573,7 @@ export async function startMany(plan, env, host) {
         readyCount += 1;
         checkReady();
       };
-      // With everyProject: this session began to end on its own, and no target of it was open.
+      // With everyProject: this session began to end on its own, and no target and no port of it was open.
       let nothingOpened = false;
       // Its part of the shared table, held back while it is left out: the count line comes after its left out line.
       const held = holdPart(() => nothingOpened);
@@ -592,7 +595,7 @@ export async function startMany(plan, env, host) {
         ...(table === null ? {} : { table: held.table }),
         allCredentials,
         // A session that begins to end on its own, before its clean-up: every other one is stopped. With everyProject,
-        // one with no target open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
+        // one with nothing open stops nobody: it was never ready, and it is left out below, once its clean-up is done.
         ended: (anyOpen) => {
           if (everyProject && !anyOpen) nothingOpened = true;
           else endedAlone();

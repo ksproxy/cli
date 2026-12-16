@@ -990,7 +990,8 @@ export async function start(options, startEnv = process.env, host = {}) {
   // ended is true when the run ended on its own and only its clean-up asks the stop: the terminal, which startMany shares,
   // is not stopped then, so another project at a question hears its own stop before that question ends. host.ended,
   // which only startMany gives, is called then, before the clean-up runs, so that every other project stops at once. It
-  // is told whether any target is open: with --all-projects, a project that opened none is left out and stops nobody.
+  // is told whether any target, or any port of the owner, is open: with --all-projects, a project that opened none is
+  // left out and stops nobody.
   const requestStop = (reason, ended = false) => {
     if (reason !== undefined && closeReason === null) closeReason = reason;
     if (stopping) return;
@@ -999,7 +1000,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     // A stop ends the table without a summary: every line after it is a log line. A run that ended on its own leaves it
     // to the other projects of startMany; its clean-up finishes its own part (finishTable).
     if (!ended) table?.close();
-    if (ended) host.ended?.(slots.some((slot) => slot.state === 'open'));
+    if (ended) host.ended?.(slots.some((slot) => slot.state === 'open') || (owners !== null && owners.count() > 0));
     else terminal.stop();
     wake();
   };
