@@ -68,7 +68,7 @@ export const WORDS = Object.freeze({
     rule: 'Rule', reason: 'Reason', from: 'From', reviewer: 'Reviewer', size: 'Size',
   }),
   agents: Object.freeze({
-    program: 'Program', machine: 'Machine', projects: 'Projects', file: 'File', folder: 'Folder', all: 'All', claude: 'Claude Code', json: 'JSON', here: 'This', other: 'Other', check: 'Check', full: 'Full paths',
+    program: 'Program', machine: 'Machine', projects: 'Projects', file: 'File', folder: 'Folder', all: 'All', claude: 'Claude Code', json: 'JSON', here: 'This', other: 'Other', full: 'Full paths',
   }),
   // The nouns of a count, in the plural; the singular is the same word without its s: 1 call, 3 calls.
   nouns: Object.freeze({
@@ -83,19 +83,9 @@ export const WORDS = Object.freeze({
   // The size of the output of a call: out 37B, err 0B.
   bytes: Object.freeze({ out: 'out', err: 'err' }),
   states: Object.freeze({ up: 'up', down: 'down' }),
-  // The file and the folder of the text of Agents, and the words of Check (below).
+  // The file and the folder of the text of Agents.
   files: Object.freeze({
     claude: '~/.claude.json', any: 'any', here: 'where it runs', own: 'your agent\'s own file',
-  }),
-  // Check: the sentence while it waits, the one for Seen, and, after CHECK_MS with no LIST line, Not seen and a new try. The two
-  // hints are visible lines under the button (the owner asked for them): what to ask, and what to check.
-  check: Object.freeze({
-    waiting: 'Waiting for list_targets from the agent…',
-    done: 'Seen: LIST',
-    notSeen: 'Not seen.',
-    again: 'Check again',
-    hintWaiting: 'Ask your agent to list its ksproxy targets. A new server shows up after the agent restarts.',
-    hintNotSeen: 'Is ksproxy in the agent\'s MCP list? Was the agent restarted? Is this start running the project?',
   }),
   network: 'Network',
   networkColumns: Object.freeze({

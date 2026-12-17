@@ -260,7 +260,6 @@ h2 { font-size: 18px; font-weight: 650; }
 .pause { width: 88px; border-color: var(--text); font-variant-numeric: tabular-nums; }
 .count { min-width: 3ch; text-align: left; }
 .tick { font-weight: 700; }
-.quiet { flex: none; height: 44px; padding: 0 16px; background: var(--panel); border: 1px solid var(--muted); }
 /* The whole line: the box scrolls both ways, the header stays on top, and nothing is cut or hidden by the page. */
 .logbox.fit { height: auto; max-height: 396px; }
 .logbox { position: relative; height: 396px; overflow: auto; border-top: 1px solid var(--line); }
@@ -336,11 +335,6 @@ html:has(dialog[open]) { overflow: hidden; }
 .lbl { color: var(--muted); font-size: 14px; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px 16px; }
 .acts .tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.hint { margin: 0; padding: 0 16px 12px; color: var(--muted); font-size: 13px; }
-.acts .seen { width: 320px; min-height: 24px; font-size: 14px; }
-.acts .seen.ok { color: var(--green); font-family: var(--mono); font-weight: 600; }
-.quiet { display: inline-flex; align-items: center; gap: 8px; }
-.panel.agent .acts .quiet { margin: 0; }
 /* The seven of Pico for role=switch are those of a field: the switch of the page is a button with a track and a knob. */
 button.switch[role='switch'] { display: inline-flex; align-items: center; gap: 10px; width: auto; height: auto; min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--text); line-height: inherit; }
 button.switch[role='switch']::before, button.switch[role='switch']::after { content: none; }
@@ -397,7 +391,6 @@ button.switch[role='switch']::before, button.switch[role='switch']::after { cont
   table.secrets td:nth-child(5) { display: none; }
   .lane { grid-template-columns: 10px minmax(0, 10ch) minmax(0, 1fr) 5ch 5ch; }
   dialog.popup { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; }
-  .acts .seen { width: 100%; }
   .foot { flex-wrap: wrap; }
   .action { grid-template-columns: minmax(0, 1fr); }
   /* The whole table scrolls sideways at 375 px: Time and Kind are there first. */

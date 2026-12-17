@@ -219,18 +219,13 @@ test('the list of words has every text once in a flat list', () => {
   assert.ok(noProject().length === 2);
 });
 
-test('100,000 lines held back keep at most MAX_ROWS waiting, pending keeps counting, and a LIST line is remembered when taken', () => {
+test('100,000 lines held back keep at most MAX_ROWS waiting, and pending keeps counting', () => {
   const store = newStore();
   store.paused = true;
   for (let n = 0; n < 100_000; n += 1) apply(store, n % 10 === 0 ? unlog(n) : log(n));
   assert.equal(store.waiting.length, MAX_ROWS);
   assert.equal(store.pending, 90_000);
   assert.equal(store.waiting.at(-1).at, '1:1:99999');
-  apply(store, { ...log(5, 5000, 'shop'), status: 'LIST', time: '10:00:05' });
-  apply(store, { ...log(3, 3000, 'shop'), status: 'LIST', time: '10:00:03' });
-  apply(store, { ...log(7, 7000, 'shop'), status: 'LIST', time: '10:00:07' });
-  assert.deepEqual(store.lists.get('shop'), { ms: 7000, time: '10:00:07' });
-  assert.equal(store.lists.size, 1);
 });
 
 test('a full tab takes no older rows and keeps its newest ones; a tab with room takes only what fits, the newer ones first, and then has no older lines', () => {

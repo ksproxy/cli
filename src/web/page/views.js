@@ -623,21 +623,6 @@ function networkPanel(data) {
       })]]);
 }
 
-// How long Check waits for a LIST line before it says Not seen.
-export const CHECK_MS = 60000;
-
-// What Check says: nothing before the press; after it the sentence that the page waits for list_targets with a hint of what to
-// ask; Seen: LIST and the time of the line that came after the press (green); and, CHECK_MS after the press with no such line,
-// Not seen with what to check, and the button then says Check again.
-function checkOf({ data, ui, now }) {
-  const none = { text: '', hint: null, seen: false, button: WORDS.agents.check };
-  if (ui.check === null) return none;
-  const found = ui.agent.project === 'all' ? [...data.lists.values()].sort((a, b) => b.ms - a.ms)[0] : data.lists.get(ui.agent.project);
-  if (found !== undefined && found.ms >= ui.check) return { ...none, text: `${WORDS.check.done} ${found.time}`, seen: true };
-  if (now - ui.check >= CHECK_MS) return { ...none, text: WORDS.check.notSeen, hint: WORDS.check.hintNotSeen, button: WORDS.check.again };
-  return { ...none, text: WORDS.check.waiting, hint: WORDS.check.hintWaiting };
-}
-
 // The file and the folder of the text, from the choice.
 function factsOf(ui) {
   const f = WORDS.files;
@@ -654,7 +639,6 @@ export function agents(model) {
   const { data, ui } = model;
   const a = WORDS.agents;
   const { text, warnings } = agentOf(model);
-  const check = checkOf(model);
   return [
     title('agents'),
     panel('agent',
@@ -667,10 +651,7 @@ export function agents(model) {
         ...factsOf(ui).map(([label, value]) => ['span', { class: 'fact', key: label }, ['span', { class: 'lbl' }, label], ['span', { class: 'mono' }, value]]),
         ...warnings.map((warning) => ['span', { class: 'warn', key: warning }, warning]),
         ['div', { class: 'tools' },
-          ...(ui.agent.machine === 'here' && data.paths !== null ? [switchOf(ui.full, a.full, 'full')] : []),
-          ['button', { type: 'button', class: 'quiet check', 'data-act': 'check' }, icon('check'), check.button],
-          ['span', { class: check.seen ? 'seen ok' : 'seen', role: 'status' }, check.text]]],
-      check.hint === null ? null : ['p', { class: 'hint' }, check.hint]),
+          ...(ui.agent.machine === 'here' && data.paths !== null ? [switchOf(ui.full, a.full, 'full')] : [])]]),
     data.listener.on ? networkPanel(data) : null,
   ];
 }

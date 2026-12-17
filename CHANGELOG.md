@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Agents screen of the web page has no Check button any more (and no hint lines under it, so its own words are back to at most 40).
+
 ## [0.19.1] - 2026-12-17
 
 ### Fixed

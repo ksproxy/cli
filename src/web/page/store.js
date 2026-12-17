@@ -31,8 +31,6 @@ export const newStore = () => ({
   live: false,
   lastFlush: -Infinity,
   noOlder: new Set(),
-  // The newest LIST line of each project: { ms, time }. It is kept when the line is taken, not when it reaches the table.
-  lists: new Map(),
 });
 
 // The key of a target, of a port forward and of a log row.
@@ -44,12 +42,6 @@ export const rowKey = (line) => `${line.project} ${line.at}`;
 function wait(store, line) {
   store.waiting.push(line);
   if (store.waiting.length > MAX_ROWS) store.waiting.shift();
-}
-
-// Remembers the newest LIST line of a project, which tells that an agent called list_targets.
-function noteList(store, line) {
-  const known = store.lists.get(line.project);
-  if (line.status === 'LIST' && (known === undefined || line.ms >= known.ms)) store.lists.set(line.project, { ms: line.ms, time: line.time });
 }
 
 // Takes one line of the stream. A log line or an unlog line waits; every other line replaces the last of its kind.
@@ -65,7 +57,7 @@ export function apply(store, line) {
     case 'listener': store.listener = line; break;
     case 'paths': store.paths = { nodePath: line.node, binPath: line.bin }; break;
     case 'counts': store.counts.set(targetKey(line.project, line.kind, line.name), line); break;
-    case 'log': wait(store, line); store.pending += 1; noteList(store, line); break;
+    case 'log': wait(store, line); store.pending += 1; break;
     case 'unlog': wait(store, line); break;
     default: break;
   }

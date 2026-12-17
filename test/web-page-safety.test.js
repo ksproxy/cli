@@ -184,9 +184,7 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.secret = '\u0000OLD_API_TOKEN'; data.paused = true; ui.record = refused; ui.selected = 'billing 1:1:100'; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.agent.program = 'json'; ui.secret = 'default\u0000CRM_DB_PASSWORD'; data.listener = { ...data.listener, tls: true }; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; data.listener = { on: false }; })]);
-    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.agent.program = 'json'; ui.check = 0; data.lists.set('billing', { ms: NOW + 5, time: '10:00:00' }); })]);
-    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.check = NOW + 1; data.lists.clear(); })]);
-    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.program = 'json'; ui.check = 0; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.program = 'json'; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.project = 'billing'; })]);
     // The Commands screen with a filter that keeps one command, and with one that keeps none (the word No commands).
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.search.commands = 'token revoke'; })]);
@@ -227,8 +225,7 @@ test('every word of the list is used on some screen, and every word of the table
   const never = ['ran', 'refused', 'stopped', 'blocked', 'live', 'fixed', 'fine', 'remembered', 'Log', 'Connections', 'Live log', 'Connect an agent', 'Took', 'Pick', 'Runs on', 'Sees', 'Comes from', 'Goes to', 'Remove', 'Remember', 'No line matches', 'Records', 'entries', 'request', 'server', 'connection'];
   assert.deepEqual(allWords(WORDS.states), ['up', 'down']);
   // (The text of the stream that is gone has the words of the plan: No connection to the page.)
-  // (The two hints of Check are the texts that the owner asked for; the first says "server" about a new MCP server of the agent.)
-  const ownList = allWords({ ...WORDS, messages: {}, check: { waiting: WORDS.check.waiting, done: WORDS.check.done, notSeen: WORDS.check.notSeen, again: WORDS.check.again } });
+  const ownList = allWords({ ...WORDS, messages: {} });
   const wholeWords = ownList.flatMap((w) => w.toLowerCase().split(/[^a-z']+/));
   for (const word of never) assert.ok(!wholeWords.includes(word.toLowerCase()) && !ownList.map((w) => w.toLowerCase()).includes(word.toLowerCase()), word);
   for (const word of ['Connections', 'Live log', 'Connect an agent', 'Took', 'Comes from', 'Goes to', 'No line matches']) assert.ok(!all.includes(word), word);
@@ -247,7 +244,7 @@ test('titles and labels begin with a capital, values do not, and a warning has a
   // Everything in the list is in one of the two groups, apart from the brand, the tick and the other words of agents.
   const grouped = new Set([...capital, ...lower].map((p) => p.split('.')[0]));
   const rest = Object.keys(WORDS).filter((key) => !grouped.has(key));
-  assert.deepEqual(rest.sort(), ['brand', 'check', 'copied', 'files']);
+  assert.deepEqual(rest.sort(), ['brand', 'copied', 'files']);
   for (const word of leaves(WORDS.agents)) assert.match(word, /^[A-Z]/);
   assert.ok(Object.values(WORDS.messages).every((m) => m.split(' ').length <= 12));
 });
@@ -282,16 +279,12 @@ test('the counter of own words counts the words of the list that stand in a text
   assert.equal(ownWordsOf(forty, [...forty, 'absent']).size, 40);
 });
 
-test('at most 40 words of its own on each screen (54 on Agents), data not counted', () => {
+test('at most 40 words of its own on each screen, data not counted', () => {
   const counts = [];
   for (const [hash, model] of scenes()) {
     const own = ownWords(draw(model));
     counts.push([hash, own.size]);
-    // Agents has more: the hint under Check and its what-to-check line are visible text that the owner asked for (50 was asked; the
-    // worst scene, a waiting Check with Full paths and the Network panel, counts 54, because a token with a sign such as
-    // "targets." or "agent…" counts apart from "targets" and "agent"). Every other screen stays at 40.
-    const limit = hash === '#/agents' ? 54 : 40;
-    assert.ok(own.size <= limit, `${hash}: ${own.size} words: ${[...own].join(' ')}`);
+    assert.ok(own.size <= 40, `${hash}: ${own.size} words: ${[...own].join(' ')}`);
   }
   assert.ok(counts.every(([, n]) => n >= 6));
 });
@@ -299,11 +292,10 @@ test('at most 40 words of its own on each screen (54 on Agents), data not counte
 test('no sentence: a text of its own is a word or a few, only a warning is longer', () => {
   const sentences = allWords().filter((w) => /[.!?]$/.test(w));
   // (The two tooltips of Rules are sentences, shown only as titles: they are no text of the screen.)
-  // (Not seen. and the two hints under Check are sentences that the owner asked for, shown on Agents after the button is pressed.)
-  assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.why.noRule, WORDS.why.builtIn, WORDS.check.notSeen, WORDS.check.hintWaiting, WORDS.check.hintNotSeen].sort());
+  assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.why.noRule, WORDS.why.builtIn].sort());
   const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
-  // (The pager and the tooltip of the pill, and the sentence of Check, are texts of the feature.)
-  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.check.waiting, WORDS.check.hintWaiting, WORDS.check.hintNotSeen, WORDS.why.noRule, WORDS.why.builtIn].sort());
+  // (The pager and the tooltip of the pill are texts of the feature.)
+  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.why.noRule, WORDS.why.builtIn].sort());
 });
 
 // ------------------------------------------------------------------------------------------------ the cells
