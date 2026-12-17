@@ -67,7 +67,7 @@ const SVG_NAME = 'http://www.w3.org/2000/svg';
 // The patterns that no file of the page may match, and the matches of a file. Only dom.js may hold SVG_NAME, once, as the
 // text of its constant: everything else that looks like an address is still refused there and in every other file.
 function bannedIn(name, source) {
-  const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`]/i, /\bimport\s*\(/, /XMLHttpRequest/, /\.cookie\b/, /\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, /localStorage/, /createContextualFragment/, /DOMParser/];
+  const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /\b[a-z][a-z0-9+.-]*:\/\//i, /(^|[^:\w])\/\/[a-z0-9-]+\.[a-z]/i, /\[\s*['"`](cookie|send|Web|Event)/, /\blocation\b\s*(\.\s*(href|assign|replace)|=)/, /\bimport\s*\(/, /XMLHttpRequest/, /\.cookie\b/, /\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, /localStorage/, /createContextualFragment/, /DOMParser/];
   // The one cookie of the page, the theme (see theme.js), is read and written in theme.js and read in theme-init.js; any other file that holds .cookie is refused.
   const cookieOk = ['theme.js', 'theme-init.js'].includes(name) ? source.replace(/\b(doc|document)\.cookie\b/g, '') : source;
   const allowed = name === 'dom.js' ? cookieOk.replace(`export const SVG_NAMESPACE = '${SVG_NAME}';`, '') : cookieOk;
@@ -92,7 +92,7 @@ test('no file of the page makes markup from text, runs text as code, writes a st
 });
 
 test('the scan refuses any scheme, a socket, a beacon, and a cookie outside theme.js and theme-init.js', () => {
-  for (const text of ['x = "ws://example.com"', "x = 'ftp://a'", 'new WebSocket(a)', 'new EventSource(a)', 'navigator.sendBeacon(a)', 'x = https://a.b']) assert.ok(bannedIn('views.js', text).length > 0, text);
+  for (const text of ['x = "ws://example.com"', "x = 'ftp://a'", 'new WebSocket(a)', 'new EventSource(a)', 'navigator.sendBeacon(a)', 'x = https://a.b', "fetch('https://' + host)", "fetch('//evil.example/x')", "location.href = 'x'", "window['Web' + 'Socket']", "navigator['send' + 'Beacon']", "doc['cookie'] = 'a'"]) assert.ok(bannedIn('views.js', text).length > 0, text);
   for (const text of ['document.cookie = "a=1"', 'const d = document; d.cookie = "a"', 'doc.cookie']) assert.ok(bannedIn('views.js', text).length > 0, text);
   assert.equal(bannedIn('theme.js', 'doc.cookie = "a"; return doc.cookie;').length, 0);
   assert.equal(bannedIn('theme-init.js', 'document.cookie.matchAll(/x/g)').length, 0);

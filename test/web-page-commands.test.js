@@ -181,7 +181,10 @@ test('the filter: plain text, any case, in the name, the syntax, the flags and t
   assert.deepEqual(ids('.*'), []);
   assert.deepEqual(ids('^start'), []);
   assert.deepEqual(ids('token|secrets'), []);
-  assert.deepEqual(ids('['), ids('['));
+  // A bracket is plain text, not a pattern: nothing throws, and a command whose syntax holds it is found.
+  assert.ok(ids('[--ssh').includes('start'));
+  assert.deepEqual(ids('['), ids('[').filter((id) => ids('[').includes(id)));
+  assert.ok(ids('[').length > 0);
   assert.ok(ids('[--ssh a,b]').includes('start'));
   assert.deepEqual(ids('no such command anywhere'), []);
   assert.equal(commandText(COMMANDS[0]), commandText(COMMANDS[0]).toLowerCase());

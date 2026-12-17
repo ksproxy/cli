@@ -62,9 +62,9 @@ export const COMMANDS = Object.freeze([
     'start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--view] [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...',
     'Opens the targets you pick and stays in the foreground, so your agent can use them.', {
       options: [
-        option('--all', 'Open every target, with no questions.'),
+        option('--all', 'Open every target, without the picker.'),
         option('-v, --verbose', 'Show more lines while it runs.'),
-        option('--view', 'Show a read-only page in your browser, with the targets, the logs and the secrets.'),
+        option('--view', 'Print the address of a read-only page for your browser: the targets, the logs and the names of the secrets.'),
         PROJECT_OPTION,
         option('--extra-ca-file FILE', 'Trust the certificates in FILE too. You can give it more than once.'),
       ],
@@ -150,12 +150,12 @@ export const COMMANDS = Object.freeze([
   command('start-listen', 'Network', 'start --listen', 'start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]',
     'Serves its projects over HTTP on the local network.', {
       options: [
-        option('--listen HOST:PORT', 'The address to listen on, such as web1:8443. A program needs the token to use it.'),
+        option('--listen HOST:PORT', 'The IP address of this machine and the port to listen on, such as 127.0.0.1:8443. A program needs the token to use it.'),
         option('--new-token', 'Make a new token.'),
         option('--tls-cert FILE', 'The certificate file, for an encrypted address. It goes with --tls-key.'),
         option('--tls-key FILE', 'The key file of the certificate.'),
       ],
-      examples: ['ksproxy start --all --listen web1:8443', 'ksproxy start --all --listen web1:8443 --tls-cert cert.pem --tls-key key.pem'],
+      examples: ['ksproxy start --all --listen 127.0.0.1:8443', 'ksproxy start --all --listen 127.0.0.1:8443 --tls-cert cert.pem --tls-key key.pem'],
     }),
   command('secrets', 'Secrets', 'secrets', 'secrets', 'Lists the names that the store remembers, with a hint of each value.', {
     examples: ['ksproxy secrets'],

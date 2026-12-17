@@ -104,7 +104,7 @@ const minuteLabel = (slot) => (new Date(slot.at).getMinutes() % 15 === 0 ? `${pa
 // the label, so the button has a name for a screen reader: it shows only the icon.
 function copyButton(ui, what, label = WORDS.copy, name = 'copy', shown = null, off = false) {
   return ['button', {
-    type: 'button', class: shown === null ? 'copy iconbutton' : 'copy iconbutton wide', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label, disabled: off ? '' : null,
+    type: 'button', class: 'copy iconbutton', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label, disabled: off ? '' : null,
   }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon(name), shown];
 }
 
