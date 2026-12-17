@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ksproxy init` no longer changes the mode of a folder that is there; a folder that it makes is still 0700. When the folder is not writable, it says which file it could not write, and for a folder of root that the inventory needs sudo to change.
 
-## [0.18.0] - 2026-12-16
+## [0.18.0] - 2026-12-17
 
 ### Added
 
