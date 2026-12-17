@@ -198,8 +198,8 @@ h2 { font-size: 18px; font-weight: 650; }
 .chart { padding: 8px 16px 12px; }
 .chart .bars { display: flex; align-items: stretch; gap: 2px; height: 140px; border-bottom: 1px solid var(--muted); }
 .chart .col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
-.chart .ok, .meter .ok { background: var(--blue); }
-.chart .den, .meter .den { background: var(--red); }
+.chart .ok { background: var(--blue); }
+.chart .den { background: var(--red); }
 .chart .axis { display: flex; gap: 2px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
 .chart .axis span { flex: 1 1 0; min-width: 0; white-space: nowrap; }
 .chart.small { padding: 0; }
@@ -218,14 +218,33 @@ h2 { font-size: 18px; font-weight: 650; }
 .lane .n { margin: 0; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .lane .den { color: var(--red); }
 .lane .flat { height: 0; border-bottom: 1px solid var(--line); }
-.rule { display: grid; grid-template-columns: 100px minmax(0, 1fr) 4ch; align-items: center; gap: 4px 12px; padding: 8px 16px; font-family: var(--mono); font-size: 13px; }
-.rule .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rule .meter { grid-column: 1 / -1; display: flex; height: 6px; background: var(--sel); }
-.rule .kind.block, .rule .kind.built-in, .rule .kind.no-rule { color: var(--red); }
-/* A row that opens Logs on the denied calls: a link, 44 px high, with the look of the other rows. */
-.rule.link { min-height: 44px; color: var(--text); text-decoration: none; cursor: pointer; }
-.rule.link:hover { background: var(--sel); text-decoration: none; }
-.rule .kind.allow { color: var(--blue); }
+/* The heading of a panel, a group or a block of Rules is one button that folds it: the chevron, the word, a count; at least 44 px high. */
+.toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 0 4px; background: transparent; border: 0; border-radius: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.toggle:hover { background: var(--sel); }
+.toggle .icon { color: var(--muted); }
+.toggle .tlabel, .toggle .gname { min-width: 0; font-weight: inherit; }
+.toggle .cnt { flex: none; margin-left: auto; color: var(--muted); font: 400 12px var(--sans); }
+[hidden] { display: none !important; }
+.head:has(.toggle) { padding: 0 12px; align-items: center; }
+.head:has(.toggle) h2 { flex: 1 1 auto; min-width: 0; }
+.panel:has(> .head .toggle[aria-expanded="false"]) > .head { border-bottom: 0; }
+/* The Rules panel: Allow and Block, each a heading that folds, then every rule whole, in the mono font, wrapping at any place. */
+.rblock { border-top: 1px solid var(--line); }
+.rblock h3 { padding: 0 12px; font: 700 15px var(--sans); }
+.rblock h3 .toggle { padding: 0 4px; }
+.rblock h3 .cnt { font: 400 13px var(--mono); }
+.rl { list-style: none; margin: 0; padding: 0; }
+.rl li { margin: 0; padding: 0; list-style: none; }
+button.rulebtn { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 44px; margin: 0; padding: 8px 16px; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; color: var(--text); text-align: left; font-family: var(--mono); font-size: 13px; line-height: 1.6; }
+.rl li:first-child button.rulebtn { border-top: 0; }
+button.rulebtn:hover { background: var(--sel); }
+button.rulebtn .rid { flex: none; min-width: 3ch; color: var(--muted); font-size: 12px; }
+button.rulebtn .rtext { flex: 1 1 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.rtext .wild, .rtext .rest { color: var(--blue); font-weight: 700; }
+.rtext .regex { color: var(--warn-text); }
+.every { padding: 10px 16px; margin: 0; }
+.rlinks { display: flex; flex-direction: column; padding: 4px 16px 8px; }
+.rlinks a { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* The log table: a box of fixed size that scrolls inside, with a header that stays. One font, one height, one line. */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
@@ -368,10 +387,10 @@ button.switch[role='switch']::before, button.switch[role='switch']::after { cont
 .item.on .kindtag .icon, .item.on .kind { color: var(--code-text); }
 .item.on { background: var(--code); color: var(--code-text); }
 /* A project heading: 20 px above (not the first), a hairline under, the name and how many targets. */
-.list h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 20px; padding: 0 12px 6px; border-bottom: 1px solid var(--line); font: 700 14px var(--mono); }
-.list .searchbox + h3 { margin-top: 12px; }
+.list h3 { display: flex; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--line); font: 700 14px var(--mono); }
+.list .grp { margin-top: 12px; min-width: 0; }
 .list h3 .gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list h3 .gn { flex: none; color: var(--muted); font: 400 12px var(--sans); }
+.list h3 .cnt { font: 400 12px var(--sans); }
 
 @media (max-width: 900px) {
   .cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'list' 'main' 'side'; grid-template-rows: auto; }
@@ -421,7 +440,6 @@ button.switch[role='switch']::before, button.switch[role='switch']::after { cont
 
 .lane .dot { margin: 0; }
 .row .icon { color: var(--muted); }
-.rule .kind { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 td .state { white-space: nowrap; }
 .fact { display: inline-flex; gap: 8px; align-items: baseline; font-size: 13px; }
 tr[data-key]:focus-visible { outline-offset: -3px; }

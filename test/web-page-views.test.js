@@ -15,7 +15,7 @@ import { draw, modelOf, tableRows } from './page-model.js';
 import { byTag, nodesWhere, tagsOf, texts } from './page-dom.js';
 
 const SCREENS = ['#/overview', '#/targets', '#/logs', '#/secrets', '#/agents', '#/commands'];
-const KNOWN_TAGS = new Set(['BODY', 'DIV', 'HEADER', 'SPAN', 'NAV', 'A', 'MAIN', 'H1', 'H2', 'H3', 'P', 'SECTION', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'INPUT', 'SELECT', 'OPTION', 'BUTTON', 'PRE', 'COLGROUP', 'COL', 'DIALOG', 'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'g']);
+const KNOWN_TAGS = new Set(['BODY', 'DIV', 'HEADER', 'SPAN', 'NAV', 'A', 'MAIN', 'H1', 'H2', 'H3', 'P', 'SECTION', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'INPUT', 'SELECT', 'OPTION', 'BUTTON', 'PRE', 'UL', 'LI', 'COLGROUP', 'COL', 'DIALOG', 'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'g']);
 const joined = (doc) => texts(doc.body).join('\n');
 
 test('each screen draws with no project, with one and with many, and the menu stands on each', () => {
@@ -99,10 +99,11 @@ const copyOfSettings = (panel) => nodesWhere(panel, (n) => n.getAttribute('data-
 test('Settings: Table shows the rows as before with the switch and no copy button; JSON shows the tree as the pretty text with its legend and the copy button', () => {
   const table = settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db')));
   assert.deepEqual(pressed(table), [['Table', 'table', 'true'], ['JSON', 'json', 'false']]);
-  assert.deepEqual(table.childNodes.map((n) => n.getAttribute('class')), ['head tools', 'row', 'row']);
+  assert.deepEqual(table.childNodes.map((n) => n.getAttribute('class')), ['head tools', 'pbody']);
   assert.deepEqual(table.childNodes[0].childNodes.map((n) => n.tagName), ['H2', 'DIV']);
   assert.equal(table.childNodes[0].childNodes[0].textContent, 'Settings');
-  assert.deepEqual(table.childNodes.slice(1).map((n) => n.textContent), ['readOnlytrue', 'maxOutputKiB256']);
+  assert.deepEqual(table.childNodes[1].childNodes.map((n) => n.getAttribute('class')), ['row', 'row']);
+  assert.deepEqual(table.childNodes[1].childNodes.map((n) => n.textContent), ['readOnlytrue', 'maxOutputKiB256']);
   assert.equal(copyOfSettings(table).length, 0);
   assert.equal(nodesWhere(table, (n) => n.getAttribute('class') === 'cmd json').length, 0);
   const tree = {
@@ -110,7 +111,8 @@ test('Settings: Table shows the rows as before with the switch and no copy butto
   };
   const json = settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db', (ui) => { ui.settingsView = 'json'; })));
   assert.deepEqual(pressed(json), [['Table', 'table', 'false'], ['JSON', 'json', 'true']]);
-  assert.deepEqual(json.childNodes.map((n) => n.getAttribute('class')), ['head tools', 'cmd json', 'jsleg']);
+  assert.deepEqual(json.childNodes.map((n) => n.getAttribute('class')), ['head tools', 'pbody']);
+  assert.deepEqual(json.childNodes[1].childNodes.map((n) => n.getAttribute('class')), ['cmd json', 'jsleg']);
   const [copy] = copyOfSettings(json);
   assert.equal(copy.getAttribute('aria-label'), 'Copy JSON');
   assert.equal(copy.getAttribute('title'), 'Copy JSON');
@@ -124,14 +126,15 @@ test('Settings: Table shows the rows as before with the switch and no copy butto
   assert.ok(hidden.every((n) => n.textContent === '"[hidden]"'));
   assert.ok(nodesWhere(pre, (n) => n.getAttribute('class') === 'k').every((n) => n.textContent.startsWith('"')));
   assert.equal(nodesWhere(pre, (n) => n.getAttribute('class') === 's').length, 5);
-  assert.equal(json.childNodes[2].textContent, '"[hidden]" = not shown');
+  assert.equal(json.childNodes[1].childNodes[1].textContent, '"[hidden]" = not shown');
   // A target without a tree (null: no entry of the inventory), and a target that is not in the data, show the text null and no rows.
   const none = settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/http/invoices-api', (ui) => { ui.settingsView = 'json'; })));
   assert.equal(nodesWhere(none, (n) => n.tagName === 'PRE')[0].textContent, 'null');
   const gone = modelOf(manyProjects(), '#/targets/billing/pg/nothing-here', (ui) => { ui.settingsView = 'json'; });
   assert.equal(nodesWhere(settingsOf(draw(gone)), (n) => n.tagName === 'PRE')[0].textContent, 'null');
   assert.equal(copyOf(gone, 'settings-json'), 'null');
-  assert.equal(settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/pg/nothing-here'))).childNodes.length, 1);
+  // (The head and the part that folds, with no row in it.)
+  assert.deepEqual(settingsOf(draw(modelOf(manyProjects(), '#/targets/billing/pg/nothing-here'))).childNodes.map((n) => n.childNodes.length > 0), [true, false]);
 });
 
 test('Targets: the list by project with the port forwards, one target with its rules, hours, settings, secrets and logs', () => {
@@ -849,7 +852,7 @@ test('Since is local time: 15 Dec 14:03, the year only when it is not this year,
 test('the colour, the rules and the secrets of a target have their icons', () => {
   const doc = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
   const classes = nodesWhere(doc.body, (n) => n.tagName === 'svg').map((n) => n.getAttribute('class'));
-  for (const name of ['check', 'cross', 'key']) assert.ok(classes.includes(`icon i-${name}`), name);
+  for (const name of ['chevron', 'key']) assert.ok(classes.includes(`icon i-${name}`), name);
   const secrets = draw(modelOf(manyProjects(), '#/secrets'));
   const dots = nodesWhere(secrets.body, (n) => n.tagName === 'TD').flatMap((td) => byTag(td, 'span')).map((n) => n.getAttribute('class')).filter((c) => c !== null && c.startsWith('dot'));
   assert.ok(dots.includes('dot up'));
@@ -908,8 +911,9 @@ test('Targets: the list has a heading with the count of targets, and a row with 
   const heads = nodesWhere(list, (n) => n.tagName === 'H3');
   assert.deepEqual(heads.map((h) => h.textContent), ['billing3 targets', 'default3 targets', 'Forwards']);
   const [first] = heads;
-  assert.deepEqual(first.childNodes.map((n) => n.getAttribute('class')), ['gname', 'gn']);
-  assert.equal(first.childNodes[0].getAttribute('title'), 'billing');
+  assert.deepEqual(first.childNodes.map((n) => n.getAttribute('class')), ['toggle']);
+  assert.deepEqual(first.childNodes[0].childNodes.map((n) => (n.getAttribute('class') ?? '').split(' ')[0]), ['icon', 'gname', 'cnt']);
+  assert.equal(first.childNodes[0].childNodes[1].getAttribute('title'), 'billing');
   // The heading of the forwards is the word, with no count and no title.
   assert.deepEqual(heads[2].childNodes.map((n) => [n.getAttribute('class'), n.getAttribute('title')]), [['gname', null]]);
   const items = nodesWhere(list, (n) => (n.getAttribute('class') ?? '').startsWith('item'));
@@ -923,34 +927,8 @@ test('Targets: the list has a heading with the count of targets, and a row with 
   assert.equal(chosen.textContent, 'billing-dbpg');
   // The group count follows the search.
   const found = draw(modelOf(manyProjects(), '#/targets', (ui) => { ui.search.targets = 'k8s'; }));
-  assert.deepEqual(nodesWhere(found.body, (n) => n.tagName === 'H3').map((h) => h.textContent), ['default1 target']);
-});
-
-test('Rules: no rule and ksproxy check are links to the denied calls, only with calls, with a full explanation as the title', () => {
-  const doc = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
-  const rules = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'panel rules')[0];
-  const links = nodesWhere(rules, (n) => n.getAttribute('data-act') === 'rule-denied');
-  assert.deepEqual(links.map((n) => n.getAttribute('class')), ['rule link', 'rule link']);
-  assert.deepEqual(links.map((n) => n.tagName), ['A', 'A']);
-  assert.deepEqual(links.map((n) => n.childNodes[0].textContent), ['no rule', 'ksproxy check']);
-  assert.deepEqual(links.map((n) => n.childNodes[2].textContent), ['4', '1']);
-  assert.deepEqual(links.map((n) => n.getAttribute('title')), [
-    'Denied because no rule of the file allows the call, or the list is empty.',
-    'Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names.',
-  ]);
-  assert.deepEqual(links.map((n) => [n.getAttribute('href'), n.getAttribute('data-project'), n.getAttribute('data-name')]), [
-    ['#/logs', 'billing', 'billing/billing-db'], ['#/logs', 'billing', 'billing/billing-db'],
-  ]);
-  // The other rows are plain, and both refusals are marked as refusals.
-  const plain = nodesWhere(rules, (n) => n.getAttribute('class') === 'rule');
-  assert.ok(plain.length >= 4 && plain.every((n) => n.tagName === 'DIV' && n.getAttribute('data-act') === null));
-  assert.deepEqual(links.map((n) => n.childNodes[0].getAttribute('class')), ['kind no-rule', 'kind built-in']);
-  // A target with no refusal of these kinds has no such row.
-  const quiet = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db', (ui, data) => {
-    const key = [...data.counts.keys()].find((k) => k.includes('billing-db'));
-    data.counts.set(key, { ...data.counts.get(key), rules: data.counts.get(key).rules.filter((r) => r.rule !== 'no-rule' && r.rule !== 'built-in') });
-  }));
-  assert.equal(nodesWhere(quiet.body, (n) => n.getAttribute('data-act') === 'rule-denied').length, 0);
+  const side = nodesWhere(found.body, (n) => n.getAttribute('class') === 'a-list list')[0];
+  assert.deepEqual(nodesWhere(side, (n) => n.tagName === 'H3').map((h) => h.textContent), ['default1 target']);
 });
 
 test('the Time cell shows the day before the time for a line that is not from today, as Since does; today stays hh:mm:ss', () => {

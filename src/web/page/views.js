@@ -14,7 +14,9 @@ import {
   ALL_COLUMNS, TARGET_COLUMNS, dayOf, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows, timeOf,
 } from './log-table.js';
 import { pageView, pager } from './pager.js';
+import { groupKey, isOpen } from './panels.js';
 import { prettyOf } from './pretty.js';
+import { ruleParts } from './rule-parts.js';
 import { forwardKey, rowKey, targetKey } from './store.js';
 import { WORDS, counted } from './words.js';
 
@@ -247,34 +249,62 @@ function listItem({ project, kind, name, target }, chosen) {
   }, dot(state), ['span', { class: 'name', title: name }, name], kindTag(kind, 'kindtag kind')];
 }
 
-// The rules of a target with the calls each one allowed or denied, and the rules that no rule of the file explains. The two
-// rows of the refusals that no rule of the file lists (no rule, ksproxy check) are links: they open Logs on the denied calls
-// of the target (data-act rule-denied; the Name cell of the log is PROJECT/TARGET).
-function ruleRows({ project, name }, target, counts) {
-  const byRule = new Map(counts.rules.map((one) => [one.rule, one]));
-  const listed = target === undefined || target.rules === null ? [] : [
-    ...target.rules.allow.map((text, i) => ({ id: `allow[${i}]`, label: WORDS.rule.allow, text })),
-    ...target.rules.block.map((text, i) => ({ id: `block[${i}]`, label: WORDS.rule.block, text })),
-  ];
-  const extra = [['allow', WORDS.rule.allow], ['block', WORDS.rule.block], ['no-rule', WORDS.rule.noRule], ['built-in', WORDS.rule.builtIn], ['reviewer', WORDS.rule.reviewer]]
-    .filter(([id]) => byRule.has(id)).map(([id, label]) => ({ id, label, text: '' }));
-  const all = [...listed, ...extra].map((one) => ({ ...one, ...(byRule.get(one.id) ?? { allowed: 0, denied: 0 }) }));
-  const most = Math.max(1, ...all.map((one) => one.allowed + one.denied));
-  const refusal = /^(block|no-rule|built-in)/;
-  const why = { 'no-rule': WORDS.why.noRule, 'built-in': WORDS.why.builtIn };
-  return all.map((one) => [Object.hasOwn(why, one.id) ? 'a' : 'div', {
-    class: Object.hasOwn(why, one.id) ? 'rule link' : 'rule',
-    key: one.id,
-    ...(Object.hasOwn(why, one.id) ? {
-      href: '#/logs', title: why[one.id], 'data-act': 'rule-denied', 'data-project': project, 'data-name': `${project}/${name}`,
-    } : {}),
-  },
-  ['span', { class: `kind ${one.id.replace(/\[\d+\]$/, '')}` }, icon(refusal.test(one.id) ? 'cross' : 'check'), one.label],
-  ['span', { class: 'text' }, one.text],
-  ['span', { class: 'n' }, String(one.allowed + one.denied)],
-  ['div', { class: 'meter' },
-    ['div', { class: 'ok', style: { width: `${(one.allowed / most) * 100}%` } }],
-    ['div', { class: 'den', style: { width: `${(one.denied / most) * 100}%` } }]]]);
+// The id of the part of a panel that folds.
+const bodyId = (key) => `body-${key}`;
+
+// The heading of a panel or of a group, as one button that folds it: the chevron (down when open, right when closed), the
+// label and a count where there is one. aria-expanded says the state and aria-controls the body; data-act panel and the key
+// say which one run.js changes.
+function foldButton(ui, key, label, count = null, name = 'tlabel') {
+  const open = isOpen(ui.panels, key, ui.phone);
+  return ['button', {
+    type: 'button', class: 'toggle', 'aria-expanded': String(open), 'aria-controls': bodyId(key), 'data-act': 'panel', 'data-panel': key,
+  }, icon(open ? 'chevron' : 'right'), Array.isArray(label) ? label : ['span', { class: name }, label], count === null ? null : ['span', { class: 'cnt' }, count]];
+}
+
+// The part of a panel that folds: it stays in the page, hidden, so that aria-controls always finds it.
+const foldBody = (ui, key, ...children) => ['div', { class: 'pbody', id: bodyId(key), hidden: isOpen(ui.panels, key, ui.phone) ? null : '' }, ...children];
+
+// The rule as its parts, each a span with its class (plain, wild, rest, regex), with the spaces kept: the words that are plain
+// and follow each other are one text, so a rule with no sign in it is one text.
+function ruleText(text) {
+  const runs = [];
+  for (const { text: part, kind } of ruleParts(text)) {
+    const last = runs[runs.length - 1];
+    if (kind === 'plain' && last !== undefined && last.kind === 'plain') last.text += ` ${part}`;
+    else runs.push({ text: runs.length === 0 ? part : ` ${part}`, kind });
+  }
+  return runs.map(({ text: run, kind }) => ['span', { class: kind }, run]);
+}
+
+// One rule, whole (it wraps and is never cut), as a button: data-rule is its place, allow[0] or block[2].
+const ruleItem = (side, text, i) => ['li', { key: `${side}[${i}]` }, ['button', {
+  type: 'button', class: 'rulebtn', 'data-act': 'rule', 'data-rule': `${side}[${i}]`,
+}, ['span', { class: 'rid' }, `[${i}]`], ['span', { class: 'rtext' }, ...ruleText(text)]]];
+
+// A block of the Rules panel: its heading is the toggle with the word and the number of rules, and the rules. A list that is
+// the one word any (every call is allowed) shows one line in place of the rules. No rule shows nothing under the heading.
+function ruleBlock(ui, side, label, list, ...after) {
+  const everything = side === 'allow' && list.length === 1 && list[0] === 'any';
+  return ['div', { class: `rblock ${side}`, key: side },
+    ['h3', {}, foldButton(ui, side, label, everything ? null : String(list.length), 'rlabel')],
+    foldBody(ui, side, everything ? ['p', { class: 'every' }, WORDS.everything] : ['ul', { class: 'rl' }, ...list.map((text, i) => ruleItem(side, text, i))]),
+    ...after];
+}
+
+// The links under Block: the calls that no rule explains, which open Logs on the denied calls of the target (data-act
+// rule-denied; the Name cell of the log is PROJECT/TARGET). They have no number.
+const ruleLinks = ({ project, name }) => ['div', { class: 'rlinks' }, ...[['noRule', WORDS.why.noRule], ['check', WORDS.why.builtIn]].map(([id, why]) => ['a', {
+  href: '#/logs', class: 'rlink', title: why, 'data-act': 'rule-denied', 'data-project': project, 'data-name': `${project}/${name}`, key: id,
+}, WORDS.ruleLinks[id]])];
+
+// The Rules panel: Allow and Block, each folding by its own heading, and the whole panel folds by its heading.
+function rulesPanel(ui, chosen, target) {
+  const rules = target === undefined ? null : target.rules;
+  // A list that the page cannot read (a file that is not valid) shows no block, only the links.
+  return panel('rules', ['div', { class: 'head' }, ['h2', {}, foldButton(ui, 'rules', WORDS.rules)]],
+    foldBody(ui, 'rules', ...(rules === null ? [ruleLinks(chosen)] : [ruleBlock(ui, 'allow', WORDS.ruleBlocks.allow, rules.allow),
+      ruleBlock(ui, 'block', WORDS.ruleBlocks.block, rules.block, ruleLinks(chosen))])));
 }
 
 const settingRows = (target) => (target === undefined ? [] : target.fields.map((field) => ['div', { class: 'row', key: field.name },
@@ -294,11 +324,12 @@ function settingsPanel(ui, target) {
   const tools = ['div', { class: 'swtools' },
     ['div', { class: 'seg', role: 'group', 'aria-label': WORDS.settings }, ...Object.entries(WORDS.settingsView).map(button)],
     json ? copyButton(ui, 'settings-json', WORDS.copyJson) : null];
-  const head = ['div', { class: 'head tools' }, ['h2', {}, WORDS.settings], tools];
-  if (!json) return panel('settings', head, ...settingRows(target));
+  const open = isOpen(ui.panels, 'settings', ui.phone);
+  const head = ['div', { class: 'head tools' }, ['h2', {}, foldButton(ui, 'settings', WORDS.settings)], open ? tools : null];
+  if (!json) return panel('settings', head, foldBody(ui, 'settings', ...settingRows(target)));
   const parts = jsonParts(treeOf(target)).map(([text, kind]) => (kind === null ? text : ['span', { class: kind }, text]));
-  return panel('settings', head, ['div', { class: 'cmd json' }, ['pre', {}, ...parts]],
-    ['div', { class: 'jsleg' }, ['span', { class: 'hid' }, `"${WORDS.hidden}"`], ` = ${WORDS.notShown}`]);
+  return panel('settings', head, foldBody(ui, 'settings', ['div', { class: 'cmd json' }, ['pre', {}, ...parts]],
+    ['div', { class: 'jsleg' }, ['span', { class: 'hid' }, `"${WORDS.hidden}"`], ` = ${WORDS.notShown}`]));
 }
 
 // The names of the secrets that a target uses.
@@ -342,9 +373,9 @@ function targetSide(model, chosen) {
   const found = data.targets.get(targetKey(project, kind, name));
   const secretList = secretNames(data, project, kind, name);
   return ['div', { class: 'a-side' },
-    panel('rules', heading(WORDS.rules), ...ruleRows(chosen, found, countsOf(data, project, kind, name))),
+    rulesPanel(ui, chosen, found),
     settingsPanel(ui, found),
-    secretList.length === 0 ? null : panel('secrets', heading(WORDS.secretsOf), ...secretList)];
+    secretList.length === 0 ? null : panel('secrets', ['div', { class: 'head' }, ['h2', {}, foldButton(ui, 'secrets', WORDS.secretsOf)]], foldBody(ui, 'secrets', ...secretList))];
 }
 
 // The heading of Targets: how many targets are up and down, how many projects, and the calls of the last 24 hours.
@@ -368,7 +399,9 @@ export function targets(model) {
     title('targets', ...targetStats(data)),
     ['div', { class: 'cols split' },
       ['div', { class: 'a-list list' }, searchBox('targets', ui.search.targets),
-        ...groups.filter((group) => group.items.length > 0).flatMap((group) => [['h3', { key: `h ${group.project}` }, ['span', { class: 'gname', title: group.project }, group.project], ['span', { class: 'gn' }, counted(group.items.length, 'target')]], ...group.items.map((item) => listItem(item, chosen))]),
+        ...groups.filter((group) => group.items.length > 0).map((group) => ['div', { class: 'grp', key: `h ${group.project}` },
+          ['h3', {}, foldButton(ui, groupKey(group.project), ['span', { class: 'gname', title: group.project }, group.project], counted(group.items.length, 'target'))],
+          foldBody(ui, groupKey(group.project), ...group.items.map((item) => listItem(item, chosen)))]),
         ...(groups.some((group) => group.forwards.length > 0) ? [['h3', { key: 'h forwards' }, ['span', { class: 'gname' }, WORDS.forwards]]] : []),
         ...groups.flatMap((group) => group.forwards.map((item) => listItem(item, chosen)))],
       chosen === null ? null : targetMain(model, chosen),

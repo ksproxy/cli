@@ -20,6 +20,7 @@ import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { FakeDocument, nodesWhere, texts } from './page-dom.js';
 import { draw, modelOf } from './page-model.js';
+import { groupKey } from '../src/web/page/panels.js';
 import { BIN_PATH, NODE_PATH, NOW, logOf, manyProjects, noProject, oneProject, recordOf, call } from './page-world.js';
 import { CELL_MAX, logLine } from '../src/web/lines.js';
 
@@ -28,7 +29,7 @@ import { CELL_MAX, logLine } from '../src/web/lines.js';
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'commands.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'json-view.js', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'commands.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'json-view.js', 'log-table.js', 'pager.js', 'panels.js', 'pretty.js', 'rule-parts.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
   const served = pageFiles();
   // The style sheet of Pico CSS in vendor/ is served, and nothing else of that folder (its licence is a file of the package).
   assert.deepEqual(Object.keys(served).sort(), [...FILES, VENDOR].sort());
@@ -68,8 +69,8 @@ const SVG_NAME = 'http://www.w3.org/2000/svg';
 // text of its constant: everything else that looks like an address is still refused there and in every other file.
 function bannedIn(name, source) {
   const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /\b[a-z][a-z0-9+.-]*:\/\//i, /(^|[^:\w])\/\/[a-z0-9-]+\.[a-z]/i, /\[\s*['"`](cookie|send|Web|Event)/, /\blocation\b\s*(\.\s*(href|assign|replace)|=)/, /\bimport\s*\(/, /XMLHttpRequest/, /\.cookie\b/, /\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, /localStorage/, /createContextualFragment/, /DOMParser/];
-  // The one cookie of the page, the theme (see theme.js), is read and written in theme.js and read in theme-init.js; any other file that holds .cookie is refused.
-  const cookieOk = ['theme.js', 'theme-init.js'].includes(name) ? source.replace(/\b(doc|document)\.cookie\b/g, '') : source;
+  // The two cookies of the page: the theme (see theme.js), read and written in theme.js and read in theme-init.js, and the folded panels (see panels.js), read and written in panels.js; any other file that holds .cookie is refused.
+  const cookieOk = ['theme.js', 'theme-init.js', 'panels.js'].includes(name) ? source.replace(/\b(doc|document)\.cookie\b/g, '') : source;
   const allowed = name === 'dom.js' ? cookieOk.replace(`export const SVG_NAMESPACE = '${SVG_NAME}';`, '') : cookieOk;
   return banned.filter((pattern) => pattern.test(allowed));
 }
@@ -91,12 +92,16 @@ test('no file of the page makes markup from text, runs text as code, writes a st
   }
 });
 
-test('the scan refuses any scheme, a socket, a beacon, and a cookie outside theme.js and theme-init.js', () => {
+test('the scan refuses any scheme, a socket, a beacon, and a cookie outside theme.js, theme-init.js and panels.js', () => {
   for (const text of ['x = "ws://example.com"', "x = 'ftp://a'", 'new WebSocket(a)', 'new EventSource(a)', 'navigator.sendBeacon(a)', 'x = https://a.b', "fetch('https://' + host)", "fetch('//evil.example/x')", "location.href = 'x'", "window['Web' + 'Socket']", "navigator['send' + 'Beacon']", "doc['cookie'] = 'a'"]) assert.ok(bannedIn('views.js', text).length > 0, text);
   for (const text of ['document.cookie = "a=1"', 'const d = document; d.cookie = "a"', 'doc.cookie']) assert.ok(bannedIn('views.js', text).length > 0, text);
   assert.equal(bannedIn('theme.js', 'doc.cookie = "a"; return doc.cookie;').length, 0);
   assert.equal(bannedIn('theme-init.js', 'document.cookie.matchAll(/x/g)').length, 0);
+  assert.equal(bannedIn('panels.js', 'doc.cookie = "a"; return doc.cookie;').length, 0);
   assert.ok(bannedIn('theme.js', 'x.cookie = "a"').length > 0);
+  assert.ok(bannedIn('panels.js', 'x.cookie = "a"').length > 0);
+  assert.ok(bannedIn('panels.js', "doc['cookie'] = 'a'").length > 0);
+  assert.ok(bannedIn('rule-parts.js', 'doc.cookie').length > 0);
 });
 
 test('the licence comment of the vendored style sheet is the one place of an address: first bytes, first */, Pico only, that file only', () => {
@@ -192,6 +197,13 @@ function scenes() {
     // The Settings of a target as JSON: the text of the tree, its legend and the copy button.
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.settingsView = 'json'; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.settingsView = 'json'; ui.copied = 'settings-json'; })]);
+    // The Rules panel of a target whose allow list is any, with the panels folded as they are on a phone, and all of them folded by the person.
+    out.push([hash, modelOf(manyProjects(), hash, (ui, data) => {
+      const key = targetKey('billing', 'pg', 'billing-db');
+      data.targets.set(key, { ...data.targets.get(key), rules: { allow: ['any'], block: [] } });
+      ui.phone = true;
+    })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.panels = { c: ['rules', 'allow', 'block', 'settings', 'secrets', groupKey('billing')], o: [] }; })]);
     // The theme button says the choice: Light and Dark.
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'light'; })]);
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'dark'; })]);
@@ -236,9 +248,9 @@ test('every word of the list is used on some screen, and every word of the table
 });
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
-  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'settingsView', 'rules', 'why', 'secretsOf', 'secretColumns',
+  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'settingsView', 'rules', 'ruleBlocks', 'everything', 'ruleLinks.noRule', 'why', 'secretsOf', 'secretColumns',
     'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
-  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs', 'notShown'];
+  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'secret', 'sources', 'clientStates', 'never', 'ruleLinks.check', 'warnings.notListening', 'messages.tabs', 'notShown'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
   const leaves = (value) => (typeof value === 'string' ? [value] : allWords(value));
   for (const path of capital) for (const word of leaves(at(path))) assert.match(word, /^[A-Z0-9]/, path);

@@ -143,3 +143,14 @@ export const noProject = () => [helloLine({ stopping: false }), projectsLine({ n
 export const recordOf = (project, at, entry) => recordLine({
   project, at, cells: logFields({ ts: new Date(NOW).toISOString(), ...entry }, { project, several: true, verbose: true, plain: true }), entry,
 });
+
+// The two things of the browser that the folding of panels needs, as stand-ins for env.panels and env.matchMedia: a store that
+// keeps what was set (and every set, in `sets`), and a matchMedia that says whether the screen is a phone.
+export function panelEnv(initial = { c: [], o: [] }, phone = false) {
+  const held = { value: initial, sets: [] };
+  return {
+    held,
+    panels: { get: () => held.value, set: (panels) => { held.value = panels; held.sets.push(panels); } },
+    matchMedia: (query) => ({ media: query, matches: phone && query === '(max-width: 480px)' }),
+  };
+}

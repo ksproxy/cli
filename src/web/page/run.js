@@ -3,7 +3,7 @@
 // that a test can give a stand-in for each.
 //
 // The key stands in the address, `#k=KEY`, only at the start. It is taken out of the address bar at once (replaceState),
-// kept in the storage of this tab, and sent in the Authorization header. The key is in no cookie; the one cookie of the page holds the theme (theme.js).
+// kept in the storage of this tab, and sent in the Authorization header. The key is in no cookie; the cookies of the page hold the theme (theme.js) and the folded panels (panels.js).
 //
 // ui, what the person chose, is { route, search: { logs, targets, secrets, commands }, filters: { project, name, status },
 // secretFilters: { state, project }, page (the page of the log table, from 1), anchor (the key of the first row of the page when
@@ -17,6 +17,7 @@ import {
   clicked, comboKey, optionsOf,
 } from './dropdown.js';
 import { filterChoices } from './log-table.js';
+import { toggled } from './panels.js';
 import { nextTheme } from './theme.js';
 import {
   PAGE_SIZE, pageChoices, pageView, startOf,
@@ -35,6 +36,8 @@ export const PICTURE_MS = 500;
 export const REFRESH_MS = 15000;
 export const RETRY_MS = 1000;
 export const RETRY_MAX_MS = 30000;
+// The width up to which the screen is a phone.
+export const PHONE = '(max-width: 480px)';
 const KEY_NAME = 'ksproxy-key';
 // The status cell of a refused call (the Status filter holds the cells as they are).
 const DENIED = 'DENIED';
@@ -59,6 +62,11 @@ export function newUi(route) {
     // The view of Settings on the Targets screen: table or json; one choice for the page, kept while it is open.
     settingsView: 'table',
     theme: 'system',
+    // The panels that the person folded or opened (panels.js, kept in a cookie), whether the screen is a phone (Settings and
+    // Secrets start closed there), and the rule of the Rules panel that was pressed (the test of a rule will open from it).
+    panels: { c: [], o: [] },
+    phone: false,
+    ruleOpen: null,
     copied: null,
     full: false,
     message: null,
@@ -89,6 +97,8 @@ export function start(env) {
   const key = takeKey(env);
   const ui = newUi(routeOf(env.location.hash));
   ui.theme = env.theme.get();
+  ui.panels = env.panels.get();
+  ui.phone = env.matchMedia(PHONE).matches;
   let data = newStore();
   let failures = 0;
   let timer = null;
@@ -355,6 +365,11 @@ export function start(env) {
       ui.search.logs = '';
       firstPage();
       env.location.hash = hashOf({ screen: 'logs', name: null });
+    } else if (act === 'panel') {
+      ui.panels = toggled(ui.panels, el.getAttribute('data-panel'), ui.phone);
+      env.panels.set(ui.panels);
+    } else if (act === 'rule') {
+      ui.ruleOpen = el.getAttribute('data-rule');
     } else if (act === 'theme') {
       ui.theme = nextTheme(ui.theme);
       env.theme.set(ui.theme);

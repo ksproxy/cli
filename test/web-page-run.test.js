@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COPIED_MS, PICTURE_MS, REFRESH_MS, newUi, retryAfter, start, takeKey } from '../src/web/page/run.js';
+import { groupKey as groupKeyOf } from '../src/web/page/panels.js';
 import { FLUSH_MS } from '../src/web/page/store.js';
 import { TYPE_MS } from '../src/web/page/dropdown.js';
 import { FakeDocument, fakeClock, nodesWhere } from './page-dom.js';
-import { NOW, call, logOf, manyProjects, noProject, oneProject, recordOf } from './page-world.js';
+import { NOW, call, logOf, manyProjects, noProject, oneProject, panelEnv, recordOf } from './page-world.js';
 
 // The life of the page: the stream, the store, the views and the nodes, joined by run.js, in a stand-in document, with a
 // clock that moves only when the test moves it and a fetch that the test answers.
@@ -40,7 +41,8 @@ function streamAnswer(status = 200) {
 
 // The environment: answers is a list of what each fetch of the stream gives (a streamAnswer, or an Error to throw); other
 // paths are answered by routes.
-function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, storage = new Map(), clipboard = { text: [] }, theme = { value: 'system', set: [] } } = {}) {
+function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, storage = new Map(), clipboard = { text: [] }, theme = { value: 'system', set: [] }, panels = { c: [], o: [] }, phone = false } = {}) {
+  const stand = panelEnv(panels, phone);
   const doc = new FakeDocument();
   const clock = fakeClock(NOW);
   const windowListeners = new Map();
@@ -55,6 +57,8 @@ function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, st
     history: { replaceState: (...args) => replaced.push(args) },
     storage: () => ({ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) }),
     theme: { get: () => theme.value, set: (choice) => { theme.value = choice; theme.set.push(choice); } },
+    panels: stand.panels,
+    matchMedia: stand.matchMedia,
     clipboard: () => ({ writeText: async (text) => { if (clipboard.fail) throw new Error('no'); clipboard.text.push(text); } }),
     fetch: async (path, options) => {
       fetched.push([path, options]);
@@ -72,7 +76,7 @@ function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, st
     clearTimeout: clock.clearTimeout,
     now: clock.now,
   };
-  return { env, doc, clock, fetched, replaced, windowListeners, storage, location, clipboard, theme };
+  return { env, doc, clock, fetched, replaced, windowListeners, storage, location, clipboard, theme, held: stand.held };
 }
 
 const where = (doc, attr, value) => nodesWhere(doc.body, (n) => n.getAttribute(attr) === value);
@@ -897,7 +901,7 @@ test('the clock moves the charts now and then, and a live page keeps one timer f
 
 test('the entry app.js starts the page with what the browser has', async () => {
   const w = world({ answers: [streamAnswer()], hash: `#k=${KEY}` });
-  const names = ['document', 'window', 'location', 'history', 'sessionStorage', 'navigator', 'fetch', 'setTimeout', 'clearTimeout'];
+  const names = ['document', 'window', 'location', 'history', 'sessionStorage', 'navigator', 'fetch', 'setTimeout', 'clearTimeout', 'matchMedia'];
   const saved = Object.fromEntries(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   const storage = new Map();
@@ -912,6 +916,7 @@ test('the entry app.js starts the page with what the browser has', async () => {
   set('fetch', async (path, options) => { calls.push([path, options]); return { status: 401, ok: false }; });
   set('setTimeout', w.clock.setTimeout);
   set('clearTimeout', w.clock.clearTimeout);
+  set('matchMedia', w.env.matchMedia);
   try {
     await import('../src/web/page/app.js');
     await settle();
@@ -1261,13 +1266,13 @@ test('Theme: the button in the top bar cycles System, Light, Dark and System, sa
   assert.equal(newUi('#/logs').theme, 'system');
 });
 
-test('a row of Rules (no rule, ksproxy check) opens Logs on the denied calls of its target, with the search emptied and page 1', async () => {
+test('a link of Rules (no rule, ksproxy check) opens Logs on the denied calls of its target, with the search emptied and page 1', async () => {
   const refused = (command, at) => logOf('billing', call({ decision: 'refused', short: 'not on allowlist', command, kind: 'pg', target: 'billing-db' }), `1:7:${at}`, 1000 + at);
   const w = await live([...manyProjects(), refused('drop table x', 1)]);
   w.env.location.hash = '#/targets/billing/pg/billing-db';
   w.windowListeners.get('hashchange')();
   const links = where(w.doc, 'data-act', 'rule-denied');
-  assert.deepEqual(links.map((n) => n.textContent.replace(/\d+$/, '')), ['no rule', 'ksproxy check']);
+  assert.deepEqual(links.map((n) => n.textContent), ['No rule', 'ksproxy check']);
   assert.deepEqual(links.map((n) => [n.tagName, n.getAttribute('href')]), [['A', '#/logs'], ['A', '#/logs']]);
   // Something is left over: a search of the logs, another filter, page 2.
   w.app.model().ui.search.logs = 'something';
@@ -1284,4 +1289,72 @@ test('a row of Rules (no rule, ksproxy check) opens Logs on the denied calls of 
   assert.equal(w.app.model().ui.route.screen, 'logs');
   assert.deepEqual(['project', 'name', 'status'].map((id) => combo(w, id).textContent), ['billing', 'billing/billing-db', 'DENIED']);
   assert.equal(rowsOf(w.doc).length, 1);
+});
+
+// ------------------------------------------------------------------------------------------------ the panels of the left column
+
+const toggleOf = (w, key) => where(w.doc, 'data-panel', key)[0];
+const open = (w, key) => toggleOf(w, key).getAttribute('aria-expanded');
+const TARGET = '#/targets/billing/pg/billing-db';
+
+async function onTarget(options = {}) {
+  const w = await live(manyProjects(), options);
+  w.env.location.hash = TARGET;
+  w.windowListeners.get('hashchange')();
+  return w;
+}
+
+test('the heading of a panel folds it: the click changes aria-expanded and the body, and the choice is given to the store', async () => {
+  const w = await onTarget();
+  const keys = where(w.doc, 'data-act', 'panel').map((n) => n.getAttribute('data-panel'));
+  assert.deepEqual(keys.slice(0, 2), [groupKeyOf('billing'), groupKeyOf('default')]);
+  assert.deepEqual(keys.slice(2), ['rules', 'allow', 'block', 'settings', 'secrets']);
+  assert.ok(keys.every((key) => open(w, key) === 'true'));
+  click(w.doc, toggleOf(w, 'rules'));
+  assert.equal(open(w, 'rules'), 'false');
+  assert.equal(w.doc.body.findAll((n) => n.getAttribute('id') === 'body-rules')[0].getAttribute('hidden'), '');
+  assert.equal(w.doc.body.findAll((n) => n.getAttribute('id') === 'body-secrets')[0].getAttribute('hidden'), null);
+  assert.deepEqual(w.held.sets, [{ c: ['rules'], o: [] }]);
+  // Allow keeps its own state under the folded panel; a second click opens the panel again and nothing is kept.
+  assert.equal(open(w, 'allow'), 'true');
+  click(w.doc, toggleOf(w, 'rules'));
+  assert.equal(open(w, 'rules'), 'true');
+  assert.deepEqual(w.held.sets.at(-1), { c: [], o: [] });
+  // A project group folds, and the search stays.
+  click(w.doc, toggleOf(w, groupKeyOf('billing')));
+  assert.equal(open(w, groupKeyOf('billing')), 'false');
+  assert.equal(where(w.doc, 'data-act', 'search').length, 1);
+  assert.deepEqual(w.app.model().ui.panels, { c: [groupKeyOf('billing')], o: [] });
+});
+
+test('what the store holds at the start is what the page shows, and on a phone Settings and Secrets start closed unless a saved choice says open', async () => {
+  const saved = await onTarget({ panels: { c: ['block', groupKeyOf('default')], o: [] } });
+  assert.deepEqual(['block', 'rules', groupKeyOf('default')].map((key) => open(saved, key)), ['false', 'true', 'false']);
+  const phone = await onTarget({ phone: true });
+  assert.deepEqual(['settings', 'secrets', 'rules', 'allow'].map((key) => open(phone, key)), ['false', 'false', 'true', 'true']);
+  // The phone opens one: the open choice is kept, and the other stays closed; a click again closes it and drops the choice.
+  click(phone.doc, toggleOf(phone, 'settings'));
+  assert.equal(open(phone, 'settings'), 'true');
+  assert.deepEqual(phone.held.sets, [{ c: [], o: ['settings'] }]);
+  click(phone.doc, toggleOf(phone, 'settings'));
+  assert.deepEqual(phone.held.sets.at(-1), { c: [], o: [] });
+  // A saved choice beats the phone: opened stays open, and a panel closed by the person stays closed.
+  const kept = await onTarget({ phone: true, panels: { c: ['rules'], o: ['secrets'] } });
+  assert.deepEqual(['rules', 'secrets', 'settings'].map((key) => open(kept, key)), ['false', 'true', 'false']);
+  // The page asks the screen with the width of a phone.
+  assert.equal(newUi('#/targets').phone, false);
+  assert.equal(phone.app.model().ui.phone, true);
+});
+
+test('a rule is a button that sets ui.ruleOpen and changes nothing that shows', async () => {
+  const w = await onTarget();
+  const rules = where(w.doc, 'data-act', 'rule');
+  assert.deepEqual(rules.map((n) => n.getAttribute('data-rule')), ['allow[0]', 'allow[1]', 'block[0]']);
+  assert.equal(w.app.model().ui.ruleOpen, null);
+  const before = w.doc.body.textContent;
+  click(w.doc, rules[2]);
+  assert.equal(w.app.model().ui.ruleOpen, 'block[0]');
+  assert.equal(w.doc.body.textContent, before);
+  click(w.doc, where(w.doc, 'data-act', 'rule')[0]);
+  assert.equal(w.app.model().ui.ruleOpen, 'allow[0]');
 });

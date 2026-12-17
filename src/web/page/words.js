@@ -45,11 +45,12 @@ export const WORDS = Object.freeze({
   hidden: '[hidden]',
   notShown: 'not shown',
   rules: 'Rules',
-  // The names of the rules of a target.
-  rule: Object.freeze({
-    allow: 'allow', block: 'block', noRule: 'no rule', builtIn: 'ksproxy check', reviewer: 'reviewer',
-  }),
-  // The tooltips of the two rows of Rules that open Logs on the denied calls of the target.
+  // The two blocks of the Rules panel, the line that stands in place of the rules of an allow list that is any, and the two
+  // links under Block, which open Logs on the denied calls of the target (their tooltips are in why).
+  ruleBlocks: Object.freeze({ allow: 'Allow', block: 'Block' }),
+  everything: 'Everything is allowed',
+  ruleLinks: Object.freeze({ noRule: 'No rule', check: 'ksproxy check' }),
+  // The tooltips of the two links of Rules.
   why: Object.freeze({
     noRule: 'Denied because no rule of the file allows the call, or the list is empty.',
     builtIn: 'Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names.',

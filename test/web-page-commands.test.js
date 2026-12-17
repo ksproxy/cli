@@ -14,7 +14,7 @@ import { copyOf, hashOf, routeOf } from '../src/web/page/views.js';
 import { WORDS } from '../src/web/page/words.js';
 import { FakeDocument, byTag, fakeClock, nodesWhere } from './page-dom.js';
 import { draw, modelOf } from './page-model.js';
-import { NOW, manyProjects, noProject } from './page-world.js';
+import { NOW, manyProjects, noProject, panelEnv } from './page-world.js';
 
 // The Commands screen: its data (src/web/page/commands.js) is the same as the real `ksproxy --help`, and the screen filters,
 // counts and copies it.
@@ -333,6 +333,7 @@ function bare(hash) {
     history: { replaceState() {} },
     storage: () => ({ getItem: () => null, setItem() {} }),
     theme: { get: () => 'system', set() {} },
+    ...panelEnv(),
     clipboard: () => ({ writeText: async (text) => { written.push(text); } }),
     fetch: async () => { throw new Error('no network'); },
     setTimeout: clock.setTimeout,
