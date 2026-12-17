@@ -32,8 +32,10 @@ const dirs = [];
 after(() => {
   for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
 });
+// Under /tmp, as makeWorld does, not os.tmpdir(): the TMPDIR of macOS (/private/var/folders/...) is about 50 bytes
+// long, and a socket of an ssh master below it would be over its limit of 83 bytes (socketPath).
 const tempDir = (prefix) => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join('/tmp', prefix)));
   dirs.push(dir);
   return dir;
 };
@@ -576,32 +578,36 @@ test('sharedMasters: at a start that could not ask, a route with an identityFile
     host: 'bastion1', jumps: [], identityFile: key, passwordEnv: NAME,
   };
   const argvs = () => fs.readFileSync(argvLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((argv) => argv.includes('-M'));
-  const masters = sharedMasters(env, passwords);
+  // The helper is closed whatever fails: its socket server would keep the test process alive.
   try {
-    assert.deepEqual(await masters.open('bastion1', route, 'the tunnel of a'), { ok: true });
-    const [words] = argvs();
-    assert.ok(words.includes('BatchMode=yes'));
-    assert.equal(words.includes('BatchMode=no'), false);
+    const masters = sharedMasters(env, passwords);
+    try {
+      assert.deepEqual(await masters.open('bastion1', route, 'the tunnel of a'), { ok: true });
+      const [words] = argvs();
+      assert.ok(words.includes('BatchMode=yes'));
+      assert.equal(words.includes('BatchMode=no'), false);
+    } finally {
+      await masters.closeAll();
+    }
+    fs.writeFileSync(failFile, 'bastion1');
+    const failing = sharedMasters(env, passwords);
+    try {
+      assert.deepEqual(await failing.open('bastion1', route, 'the tunnel of a'), {
+        ok: false, error: `ssh exited with code 255; the key alone was tried: ${NAME} is not set`,
+      });
+    } finally {
+      await failing.closeAll();
+    }
+    // A question that was asked and answered with nothing is no reason to try the key alone.
+    answer = { error: `${NAME} is not set` };
+    const skipped = sharedMasters(env, passwords);
+    try {
+      assert.deepEqual(await skipped.open('bastion1', route, 'the tunnel of a'), { ok: false, error: `${NAME} is not set` });
+      assert.equal(argvs().length, 2);
+    } finally {
+      await skipped.closeAll();
+    }
   } finally {
-    await masters.closeAll();
-  }
-  fs.writeFileSync(failFile, 'bastion1');
-  const failing = sharedMasters(env, passwords);
-  try {
-    assert.deepEqual(await failing.open('bastion1', route, 'the tunnel of a'), {
-      ok: false, error: `ssh exited with code 255; the key alone was tried: ${NAME} is not set`,
-    });
-  } finally {
-    await failing.closeAll();
-  }
-  // A question that was asked and answered with nothing is no reason to try the key alone.
-  answer = { error: `${NAME} is not set` };
-  const skipped = sharedMasters(env, passwords);
-  try {
-    assert.deepEqual(await skipped.open('bastion1', route, 'the tunnel of a'), { ok: false, error: `${NAME} is not set` });
-    assert.equal(argvs().length, 2);
-  } finally {
-    await skipped.closeAll();
     await run.close();
   }
 });

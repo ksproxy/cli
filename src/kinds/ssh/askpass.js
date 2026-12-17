@@ -85,7 +85,7 @@ export function programText(node, helper) {
     '[ "$SSH_ASKPASS_PROMPT" = none ] && exit 0',
     `${call} "$PPID" "$1" && exit 0`,
     '# No answer: the asking ssh is ended, as it would send an empty password.',
-    'case "$(ps -o args= -p "$PPID" 2>/dev/null)" in',
+    'case "$(ps -ww -o args= -p "$PPID" 2>/dev/null)" in',
     "  ''|*ssh*) [ \"$PPID\" -gt 1 ] && kill -KILL \"$PPID\" ;;",
     'esac',
     'exit 1',
