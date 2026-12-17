@@ -89,8 +89,6 @@ Only the latest 0.x release is supported. Fixes are released as a new 0.x versio
 - **Credentials live only in the memory of `ksproxy start`.** It reads them from the environment, removes them from the environment of everything else it runs, and never writes them to the session folder, the log or an error text.
 - **One private socket.** `ksproxy mcp` only checks the shape of a call and forwards it to `ksproxy start` over a private Unix socket (`call-sock`, mode 0600) in the socket folder of the state folder. `start` decides from its own list of open targets, never from `session.json`, so a rule added to the session file changes nothing.
 - **Kafka client file.** The Kafka client program reads it, not ksproxy. Its contents are not hidden from output; ksproxy only keeps the agent from naming it and local targets from reading it.
-- **Output is hidden first.** Every secret value and every form of one becomes `[hidden]` in the whole stream before anything is cut. Every rule that decides what to show reads the stream after that, and counts its bytes before your own paths are removed. No rule looks at what the text ends with. A stream that ended on its own drops nothing at its end.
-- **A stream that did not end on its own** (time limit, broken reply, read limit) loses its last 1 KiB at least, back to the end of a line, so a cut secret shows no piece: 1 KiB while the longest secret of the target has at most 128 characters, else 8 KiB for each 1024 characters of it (the read limit grows by the same amount). A path that crosses the output limit is left out whole. A long stream shows its first bytes up to the output limit; there is no end part. Details below.
 - **Failures are fixed texts:** no socket, a time limit, a reply that is too large or malformed, a stopped session. No error text reaches the agent.
 
 > [!WARNING]
@@ -121,6 +119,15 @@ Only the latest 0.x release is supported. Fixes are released as a new 0.x versio
 <summary>How much a cut stream loses</summary>
 
 A stream that did not end on its own (the time limit, a broken reply, a program stopped at the read limit) loses its last 1 KiB at least, by count and never by what it holds, back to the end of a line, so a secret that its end cut shows no piece. That is 1 KiB while the longest secret of the target has at most 128 characters, and 8 KiB for each 1024 characters of it when it is longer; so how much is left out tells only whether the longest secret is over 128 characters, and then its length in steps of 1024 characters. The read limit grows by the same amount. A long stream shows its first bytes up to the output limit, counted before paths are removed, with a line that names that limit, not the raw size it was read to; a path that crosses the limit is left out whole. There is no end part. No rule looks at what the text ends with, neither for a piece of a secret nor for the start of one of your own folders.
+
+</details>
+
+<details>
+<summary>More detail</summary>
+
+- **Output is hidden first.** Every secret value and every form of one becomes `[hidden]` in the whole stream before anything is cut. Every rule that decides what to show reads the stream after that, and counts its bytes before your own paths are removed. No rule looks at what the text ends with. A stream that ended on its own drops nothing at its end.
+
+- **A stream that did not end on its own** (time limit, broken reply, read limit) loses its last 1 KiB at least, back to the end of a line, so a cut secret shows no piece: 1 KiB while the longest secret of the target has at most 128 characters, else 8 KiB for each 1024 characters of it (the read limit grows by the same amount). A path that crosses the output limit is left out whole. A long stream shows its first bytes up to the output limit; there is no end part. Details below.
 
 </details>
 
@@ -189,10 +196,7 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 - **Secrets:** `command` and `url` are not secret fields. Put a key in `env` with `fromEnv`, or in `login`.
 - **Size limits:** a message and the list of tools are read up to 16 MiB each, and answers to a local server that does not read its input are dropped past 1 MiB. Calls to a remote server run at the same time, so many large answers at once still use memory in proportion. More in the details below.
 - **The server's stderr never reaches the agent or the audit log.** It can hold a token. Its last lines, cleaned and with secrets hidden, show only in the `start` terminal when a server fails or stops; the log gets a fixed text. ksproxy keeps the last 64 KiB of stderr; a cut piece of a secret is left out.
-- **What the agent receives is cleaned.** Every server text that ksproxy shortens (an error message, a link, a MIME type, a description) has the target's secrets hidden first (also their JSON-escaped forms, the base64 of basic auth, and each secret without the spaces and line ends at its ends), then is shortened. Nothing is dropped for being the start of a secret, since a server can repeat a guess of the agent and such a drop would tell whether the guess is right; an answer is cut only at its end, and the core then leaves out the end of it.
-- **Exported tools** are limited and cleaned. A tool whose schema holds a hidden character in a key or in a value the server checks is not exported. Descriptions and answers come from the server and can try to steer the agent, as any output can. A secret in a schema is hidden also when the server wrote it as a number; a number shorter than 8 characters is matched only by its text, so `00000042` written as `42` shows.
 - **A remote server** is reached over https or http (your choice; `start` and `check` warn about plain http to another host) with a token, basic login or browser login, without redirects. It sees what the agent sends and decides what it answers.
-- **The tool list comes only from the live session.** `ksproxy mcp` and the listener list the tools of `mcp-tools.json` only when its pid and start time are those of the live `session.json`, each project only its own. With `--all-projects` the list holds the tools of every running project, each from its own live session. A call of `TARGET__TOOL` becomes a call of `mcp_call` for a tool `start` exported, which `start` decides again by its rules, so the direct names widen nothing.
 - **The server is started by `ksproxy start`,** which holds the other credentials, so a server that runs as you can reach the files and memory of that process, as any process of yours can (see [What is not in scope](#what-is-not-in-scope)).
 
 > [!WARNING]
@@ -202,7 +206,6 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 
 - **The login address is printed on the terminal only, as one whole line. The access token goes to the MCP server only.**
 - **Never logged, shown or written in the clear:** the tokens, the code and the PKCE verifier. Every token, also a renewed one, is hidden in everything the agent sees from the moment it exists, and in the terminal.
-- **No request of the login follows a redirect,** and a login is kept for one project, one target and one `url`: a remembered login is never sent to another server. TLS stays your choice; a login address may be plain http, and on a host that is not this machine the login says in one line which of its addresses use plain http and that tokens travel without TLS (the line does not name the host).
 - **The login gives the agent what you allowed in the browser.** A rule still chooses the tools; the `scopes` you name are what the login asks for; the authorization server decides what it grants. What is sent where is in the details below.
 
 > [!IMPORTANT]
@@ -216,6 +219,9 @@ A stream that did not end on its own (the time limit, a broken reply, a program 
 - **Never replaced on its own.** When the server of a remote target refuses its token, basic login or browser login after the target opened, ksproxy by itself sends nothing more to that server or its token address, runs no credential command again, asks nothing, reads no store and opens no browser. It writes one `DOWN` line with a fixed reason and refuses every later call with a fixed text; neither holds a credential or a variable name.
 - **You fix it.** Token or basic login: give the new value where it comes from, then run `ksproxy reconnect TARGET` (a value from a variable needs a stop and a new start of `ksproxy start`). Browser login: run `ksproxy reconnect TARGET`, and the running `start` logs in again through the browser.
 - **A reconnect asks for no secret value.** `ksproxy reconnect`, which only you run, makes the running `start` look the credential up again. No secret and no passphrase crosses the control socket. It is private to your user (mode 0600, in a private folder) and the agent has no tool that reaches it; a program that runs as you can reach it, which is outside what ksproxy protects against. The command prints and opens only an `http` or `https` address.
+
+> [!WARNING]
+> Descriptions and answers come from the server and can try to steer the agent, as any output can. A number shorter than 8 characters in a tool schema is matched only by its text, so `00000042` written as `42` shows.
 
 **Do:** read a local server before you add it; pin versions and digests; keep keys in `env` with `fromEnv` or in `login`; log in on a machine whose users you trust.
 
@@ -270,6 +276,19 @@ A secret in a schema is hidden also when the server wrote it as a number, or as 
 
 </details>
 
+<details>
+<summary>More detail</summary>
+
+- **What the agent receives is cleaned.** Every server text that ksproxy shortens (an error message, a link, a MIME type, a description) has the target's secrets hidden first (also their JSON-escaped forms, the base64 of basic auth, and each secret without the spaces and line ends at its ends), then is shortened. Nothing is dropped for being the start of a secret, since a server can repeat a guess of the agent and such a drop would tell whether the guess is right; an answer is cut only at its end, and the core then leaves out the end of it.
+
+- **Exported tools** are limited and cleaned. A tool whose schema holds a hidden character in a key or in a value the server checks is not exported. Descriptions and answers come from the server and can try to steer the agent, as any output can. A secret in a schema is hidden also when the server wrote it as a number; a number shorter than 8 characters is matched only by its text, so `00000042` written as `42` shows.
+
+- **The tool list comes only from the live session.** `ksproxy mcp` and the listener list the tools of `mcp-tools.json` only when its pid and start time are those of the live `session.json`, each project only its own. With `--all-projects` the list holds the tools of every running project, each from its own live session. A call of `TARGET__TOOL` becomes a call of `mcp_call` for a tool `start` exported, which `start` decides again by its rules, so the direct names widen nothing.
+
+- **No request of the login follows a redirect,** and a login is kept for one project, one target and one `url`: a remembered login is never sent to another server. TLS stays your choice; a login address may be plain http, and on a host that is not this machine the login says in one line which of its addresses use plain http and that tokens travel without TLS (the line does not name the host).
+
+</details>
+
 ## What local listed programs and `ksproxy doctor` change
 
 **Who:** anyone with a local target that has `programs` and `paths` lists, and anyone who runs `ksproxy doctor`.
@@ -308,7 +327,6 @@ A secret in a schema is hidden also when the server wrote it as a number, or as 
 
 **What changes:**
 
-- **Same user, same rules.** The listener runs as the user, like `ksproxy mcp`, and gives each call an environment without the credential variables of every project of this start. Brokered calls go to each session's call socket as before. The separation is by environment, not by process: the listener runs inside the `start` process, which holds every credential in memory. Every rule, refusal, review and limit applies unchanged.
 - **The token file** (`listen/token.json`, mode 0600, folder mode 0700) keeps only the SHA-256 of the token. The token is shown once, when made, and only on a terminal; ksproxy never writes it to a file, the log or an error text. A file that cannot be read refuses every request. The token expires one year after it is made, is compared as a digest in constant time, and the file is read on every request, so a revoke counts at once.
 - **Checks and limits.** A request passes the address block, the `Origin` and `Host` checks and the token before its body is read. 10 wrong tokens in a minute block the address for a minute. Refused or closed: bodies over 256 KiB, more than 64 connections (or 16 from one address), a new call while 16 calls run, a request that does not arrive within 10 seconds, a connection idle for 60 seconds. A call goes on when its client leaves, and counts toward the 16 until it ends.
 - **The TLS key file** is added to the files the local targets of this start can never reach; local targets of another `ksproxy start` do not know about it, and `ksproxy check` cannot.
@@ -321,6 +339,13 @@ A secret in a schema is hidden also when the server wrote it as a number, or as 
 <summary>The token file</summary>
 
 The token file keeps the dates it was made, expires (one year later) and was revoked, and the time and address of its last use. The token is compared as a digest in constant time, and the file is read on every request, so a revoke or a new token counts at once.
+
+</details>
+
+<details>
+<summary>More detail</summary>
+
+- **Same user, same rules.** The listener runs as the user, like `ksproxy mcp`, and gives each call an environment without the credential variables of every project of this start. Brokered calls go to each session's call socket as before. The separation is by environment, not by process: the listener runs inside the `start` process, which holds every credential in memory. Every rule, refusal, review and limit applies unchanged.
 
 </details>
 
@@ -407,9 +432,7 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 
 **What changes:**
 
-- **The key.** The page listens on `127.0.0.1` only, and its data needs a key that is new for each start. The key stands after `#` in the address, so the browser does not send it in a request. The page takes it from the address bar at once and keeps it for its tab. It is in no cookie, and it ends with the start.
 - **Where the key shows:** in your terminal (the line `Web page:` on standard error) and in your browser history. A program that may read your terminal sees it too. ksproxy starts no browser and no helper with the address, so the key is not in a list of processes through ksproxy.
-- **Two cookies,** same site only (`SameSite=Strict`), one year, never read by ksproxy: `ksproxy-theme` (`light` or `dark`) and `ksproxy-panels` (the names of the panels you folded and a short hash of each folded project name).
 - **Other web pages.** A request needs the right `Host` (`127.0.0.1` or `localhost` with the port); an `Origin` of another site gets 403. A method other than GET gets 405, except POST on `/api/test`, which must carry an `Origin` of the page, the key, `Content-Type: application/json` and at most 4 KB.
 - **The test route only reads.** `POST /api/test` (see [The test route](docs/WEB-PAGE.md#the-test-route)) never writes an audit entry, runs a program, asks the reviewer or changes a rule. One test runs at a time, at most 5 a second. It is an existence oracle for paths (a local or kubernetes rule checks files) that the agent already has through its own calls. A reason that holds a value of the target the page never shows is replaced by a fixed text. Details below.
 - **The text of an agent is only text.** A command, name or reason in the log can hold HTML. The page never parses it, and its security headers forbid any other script, style or connection.
@@ -419,7 +442,6 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 > **The permission switch.** The page runs with Node's permission switch: it reads only the named folders and cannot write a file or start a program. The switch follows a symlink placed inside an allowed folder, so do not let an agent put a symlink in the folders of your sessions, logs or inventories. It does not stop signals: a program of your user can still signal the page, and the page can signal a process id (signal 0 is how it sees whether a session lives).
 
 - **A stopped page:** when `start` dies, also by `kill -9`, the page ends by itself. Only a page stopped with `SIGSTOP` at that moment outlives `start`; it holds no secret.
-- **What may leave the process:** names and states of projects and targets; descriptions (as the owner wrote them: a host written in a description shows on the page); the settings and rules that the interactive screen shows (in the JSON view of a target, the entry as written with every value outside that list replaced by `[hidden]` before it leaves the process); log lines after the text of an `OPENING` line (which holds the host and the route) is taken out; the names of secrets with their source and date.
 - **What never leaves:** the value of a secret, and the host, port, address, URL, user, database, folder, file, program, tunnel or jump of a target. Some log lines (`WARN`, `SKIPPED`, `DOWN`) can still name a host or a file, as on the log screen of `ksproxy --interactive`; that is accepted in the log table (Overview, Logs, a target), with its Command column, and nowhere else.
 
 **Do:** keep the key to yourself; do not put a host in a description if the page is shown to others; let no agent put a symlink in your session, log or inventory folders.
@@ -445,6 +467,17 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 
 </details>
 
+<details>
+<summary>More detail</summary>
+
+- **The key.** The page listens on `127.0.0.1` only, and its data needs a key that is new for each start. The key stands after `#` in the address, so the browser does not send it in a request. The page takes it from the address bar at once and keeps it for its tab. It is in no cookie, and it ends with the start.
+
+- **Two cookies,** same site only (`SameSite=Strict`), one year, never read by ksproxy: `ksproxy-theme` (`light` or `dark`) and `ksproxy-panels` (the names of the panels you folded and a short hash of each folded project name).
+
+- **What may leave the process:** names and states of projects and targets; descriptions (as the owner wrote them: a host written in a description shows on the page); the settings and rules that the interactive screen shows (in the JSON view of a target, the entry as written with every value outside that list replaced by `[hidden]` before it leaves the process); log lines after the text of an `OPENING` line (which holds the host and the route) is taken out; the names of secrets with their source and date.
+
+</details>
+
 ## What a portforward through a cluster changes
 
 **Who:** anyone whose service target, or a port for yourself, reaches its service through a Kubernetes cluster, with an entry of the list `kubernetes` of the section `portforwards` (see [docs/TUNNELS.md](docs/TUNNELS.md#the-portforwards-section)). The entry goes through a kubernetes target of the file (`"target": "NAME"`) or a cluster of its own (`"kubeconfig"`, and an optional `tunnel`).
@@ -460,8 +493,6 @@ The token file keeps the dates it was made, expires (one year later) and was rev
 
 **What changes:**
 
-- **A cluster that only you use** (a cluster of its own, and a kubernetes target that is not picked) opens for the port forwards only and gives the agent no proxy, tool, entry in `list_targets` or record it can read. It has no rules, so it gets no warning about a moved service; its login is the boundary. A kubernetes target that is not picked is still reached through a picked target on the same kubeconfig file. Their kubeconfig, and the identity and known hosts files of their tunnel, are kept from the local targets of every project. Details below.
-- **`ksproxy start` warns** for a target through a cluster that does not check the service certificate, and for a port for yourself through a cluster, when a picked kubernetes target on that cluster's kubeconfig lets an agent do more than read (any verb outside `get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events` and `cluster-info`, any `regex(...)` rule, or `"allow": "any"`) or has a reviewer. Files are compared by path: a kubeconfig of another name for the same API server is not found. `ksproxy check` gives the same warning for every kubernetes target of the file. The exact text is below.
 - **Who can read the traffic.** It passes the API server and the kubelet, so a target that does not check the certificate gets the `NO_CERTIFICATE` warning, as a target behind a server does. TLS stays your choice. With an ssh route, every server on it can read and change the traffic ([docs/TUNNELS.md](docs/TUNNELS.md#who-can-read-the-traffic)).
 - **The second proxy is narrow.** The streams go through a second `kubectl proxy`, not the agent's, on a socket file in the private socket folder of the session (no port), with `KUBERC` off. `POST`, `PUT`, `PATCH` and `DELETE` are refused. The agent never reaches it, its own proxy is unchanged, and `port-forward` stays refused for the agent. A process that runs as the same user is outside what ksproxy protects against ([What is not in scope](#what-is-not-in-scope)). Its allowed paths are in the details below.
 - **The cluster login can do more than the route needs.** The second proxy limits paths, not the login. The rights of the kubeconfig stay the boundary: give it the role in [docs/kinds/kubernetes.md](docs/kinds/kubernetes.md#the-role-that-the-forwards-need) and nothing wider than you accept.
@@ -498,20 +529,37 @@ Its `--accept-paths` let through only, for a service entry, a GET of the service
 
 </details>
 
+<details>
+<summary>More detail</summary>
+
+- **A cluster that only you use** (a cluster of its own, and a kubernetes target that is not picked) opens for the port forwards only and gives the agent no proxy, tool, entry in `list_targets` or record it can read. It has no rules, so it gets no warning about a moved service; its login is the boundary. A kubernetes target that is not picked is still reached through a picked target on the same kubeconfig file. Their kubeconfig, and the identity and known hosts files of their tunnel, are kept from the local targets of every project. Details below.
+
+- **`ksproxy start` warns** for a target through a cluster that does not check the service certificate, and for a port for yourself through a cluster, when a picked kubernetes target on that cluster's kubeconfig lets an agent do more than read (any verb outside `get`, `describe`, `logs`, `top`, `explain`, `api-resources`, `api-versions`, `version`, `events` and `cluster-info`, any `regex(...)` rule, or `"allow": "any"`) or has a reviewer. Files are compared by path: a kubeconfig of another name for the same API server is not found. `ksproxy check` gives the same warning for every kubernetes target of the file. The exact text is below.
+
+</details>
+
 ## What `ksproxy portforward` changes
 
 **Who:** anyone who runs `ksproxy portforward`, which opens your ports for yourself without `ksproxy start` (see [docs/TUNNELS.md](docs/TUNNELS.md#ksproxy-portforward-your-ports-without-a-start)).
-
-- **Nothing for an agent.** It writes no `session.json`, AGENT.md, call socket or control socket, and starts no proxy of an agent. No tool and no `list_targets` names its ports, and a running `start` does not change. Each cluster opens for the port forwards only, as a kubernetes target `start` did not pick. What an agent gets back from a command does not change.
-- **Its state folder.** Each project of a run gets a temporary folder in the state folder, `f-` and six random characters, private to your user (mode 0700), with the sockets and pid files of its routes. A process that runs as you can reach them, as it can reach those of `start`. The run removes it at its end. What a killed run left is stopped and removed by the next `portforward`, `start` or `doctor`, only once the process that made it is gone.
-- **Credentials.** Every command that opens a route, ssh and kubectl, gets the environment without the credential variables of every valid inventory file, as in `start`.
-- **The access log** of each project gets an entry when a port opens and one when it closes, with the name of the port and the pid of the run. Nothing of what is sent is logged, and there is no entry for each connection.
 
 > [!WARNING]
 > **The check for a terminal is no wall.** Its input must be a terminal, also with names or `--all`. A program can make a terminal, so an agent with a shell of the user who runs ksproxy could open the ports, as it could run `ksproxy start`. The check only keeps a program from running it by mistake. The agent must not have such a shell ([Hardening the agent](#hardening-the-agent)).
 
 > [!WARNING]
 > **Its ports are open to every program on this machine,** as a `localPort` of `start` is (see the section above).
+
+<details>
+<summary>More detail</summary>
+
+- **Nothing for an agent.** It writes no `session.json`, AGENT.md, call socket or control socket, and starts no proxy of an agent. No tool and no `list_targets` names its ports, and a running `start` does not change. Each cluster opens for the port forwards only, as a kubernetes target `start` did not pick. What an agent gets back from a command does not change.
+
+- **Its state folder.** Each project of a run gets a temporary folder in the state folder, `f-` and six random characters, private to your user (mode 0700), with the sockets and pid files of its routes. A process that runs as you can reach them, as it can reach those of `start`. The run removes it at its end. What a killed run left is stopped and removed by the next `portforward`, `start` or `doctor`, only once the process that made it is gone.
+
+- **Credentials.** Every command that opens a route, ssh and kubectl, gets the environment without the credential variables of every valid inventory file, as in `start`.
+
+- **The access log** of each project gets an entry when a port opens and one when it closes, with the name of the port and the pid of the run. Nothing of what is sent is logged, and there is no entry for each connection.
+
+</details>
 
 ## What a saved ssh password changes
 
