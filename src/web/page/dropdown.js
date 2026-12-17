@@ -17,12 +17,13 @@ const optionId = (id, index) => `dd-${id}-${index}`;
 const isOpen = (menu, id) => menu !== null && menu.id === id;
 
 // The tree of one dropdown: id (also the field it sets), label (its name, the label for a screen reader), value (the
-// current value, '' for all), values, menu (ui.menu), and the optional pill (a small badge text, such as +12), lead (the
-// name of an icon before the value) and disabled.
+// current value, '' for all), values, menu (ui.menu), and the optional options (a list of { value, label } in place of the
+// values), pill (a small badge text, such as +12) with pillTitle (its tooltip), lead (the name of an icon before the value)
+// and disabled.
 export function dropdown({
-  id, label, value, values, menu, pill = null, lead = null, disabled = false,
+  id, label, value, values = [], options: given = null, menu, pill = null, pillTitle = null, lead = null, disabled = false,
 }) {
-  const options = optionsOf(label, values);
+  const options = given ?? optionsOf(label, values);
   const open = isOpen(menu, id);
   const current = options.find((one) => one.value === value) ?? options[0];
   const active = open ? Math.min(menu.active, options.length - 1) : -1;
@@ -40,7 +41,7 @@ export function dropdown({
       'data-act': 'dropdown',
       'data-combo': id,
       disabled,
-    }, lead === null ? null : icon(lead), ['span', { class: 'val' }, current.label], pill === null ? null : ['span', { class: 'pill' }, pill], icon('chevron')],
+    }, lead === null ? null : icon(lead), ['span', { class: 'val' }, current.label], pill === null ? null : ['span', { class: 'pill', title: pillTitle }, pill], icon('chevron')],
     open ? ['div', {
       role: 'listbox', id: listId(id), class: 'dd-list', 'aria-label': label,
     }, ...options.map((one, index) => ['div', {

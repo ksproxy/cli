@@ -6,6 +6,10 @@
 const LINE = { fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
 const SOLID = { fill: 'currentColor', stroke: 'none' };
 
+// The can of a database, and the thin line of the letter on it.
+const DATABASE = [['path', { d: 'M4 5.5a8 3 0 0016 0a8 3 0 00-16 0' }], ['path', { d: 'M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13' }]];
+const THIN = { 'stroke-width': 1.6 };
+
 // The shapes of each icon.
 const SHAPES = Object.freeze({
   search: [['circle', { cx: 11, cy: 11, r: 7 }], ['line', { x1: 16, y1: 16, x2: 21, y2: 21 }]],
@@ -17,7 +21,42 @@ const SHAPES = Object.freeze({
   check: [['polyline', { points: '4 12 10 18 20 6' }]],
   cross: [['g', {}, ['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]]],
   key: [['circle', { cx: 8, cy: 15, r: 4 }], ['path', { d: 'M11 12l9-9M16 7l3 3' }]],
+  left: [['polyline', { points: '15 6 9 12 15 18' }]],
+  right: [['polyline', { points: '9 6 15 12 9 18' }]],
+  // Lines of text with ragged ends: the command laid out (Pretty).
+  lines: [['path', { d: 'M4 6h16M4 10h10M4 14h16M4 18h10' }]],
+  braces: [['path', { d: 'M8 4c-3 0-3 2-3 4s0 4-2 4c2 0 2 2 2 4s0 4 3 4M16 4c3 0 3 2 3 4s0 4 2 4c-2 0-2 2-2 4s0 4-3 4' }]],
+  // The kinds: one icon for each label of a kind in src/kinds, drawn for this page, and one for a label that no icon is made for.
+  'k-ssh': [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['path', { d: 'M7 10l3 2.5L7 15M12 15.5h5' }]],
+  'k-kube': [['path', { d: 'M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z' }], ['circle', { cx: 12, cy: 12, r: 2.2 }],
+    ['path', { d: 'M12 9.8V5M12 14.2V19M10 10.9L5.8 8.5M14 13.1l4.2 2.4M14 10.9l4.2-2.4M10 13.1l-4.2 2.4' }]],
+  'k-loc': [['path', { d: 'M3 6a1 1 0 011-1h5l2 2.5h9a1 1 0 011 1V19a1 1 0 01-1 1H4a1 1 0 01-1-1z' }], ['path', { d: 'M8 11.5l2.5 2L8 15.5M12.5 16H16' }]],
+  'k-web': [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M12 3a4 9 0 010 18a4 9 0 010-18M3 12h18' }]],
+  'k-cmd': [['path', { d: 'M4 7l6 5-6 5M12 19h8' }]],
+  'k-es': [['circle', { cx: 10, cy: 10, r: 6.5 }], ['path', { d: 'M15 15l6 6M7 10h6' }]],
+  'k-mq': [['rect', { x: 2.5, y: 7, width: 5, height: 10 }], ['rect', { x: 9.5, y: 7, width: 5, height: 10 }], ['path', { d: 'M17 12h4.5M19.5 9.5l2.5 2.5-2.5 2.5' }]],
+  'k-rds': [...DATABASE, ['path', { ...THIN, d: 'M10 18V11h2.5a2 2 0 010 4H10M13 15l2 3' }]],
+  'k-pg': [...DATABASE, ['path', { ...THIN, d: 'M10 18V11h2.5a2 2 0 010 4H10' }]],
+  'k-my': [...DATABASE, ['path', { ...THIN, d: 'M9.5 18V11l2.5 3.5 2.5-3.5v7' }]],
+  'k-sqlt': [...DATABASE, ['path', { ...THIN, d: 'M14 11.5h-3a1.5 1.5 0 000 3h2a1.5 1.5 0 010 3h-3' }]],
+  'k-mgo': [...DATABASE, ['path', { ...THIN, d: 'M15 12.2a3 3 0 100 4.6V14.8h-2' }]],
+  'k-kfk': [['circle', { cx: 5.5, cy: 12, r: 2.5 }], ['circle', { cx: 18.5, cy: 5.5, r: 2.5 }], ['circle', { cx: 18.5, cy: 18.5, r: 2.5 }], ['path', { d: 'M8 11l8.5-4.2M8 13l8.5 4.2' }]],
+  'k-mcp': [['path', { d: 'M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0zM12 17v5' }]],
+  'k-fwd': [['path', { d: 'M3 9v6M7 12h12M15 8l4 4-4 4' }]],
+  'k-other': [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 2 }], ['path', { d: 'M9 12h6' }]],
 });
+
+// The full name of the kind that each label of the log stands for (the labels are those of src/kinds, and fwd is that of a
+// port forward). A label that is not here gets the icon k-other and is its own name.
+export const KIND_NAMES = Object.freeze({
+  ssh: 'ssh', kube: 'kubernetes', loc: 'local', http: 'http', cmd: 'command', es: 'elasticsearch', mq: 'rabbitmq', rds: 'redis',
+  pg: 'postgres', my: 'mysql', sqlt: 'sqlite', mgo: 'mongodb', kfk: 'kafka', mcp: 'mcp', fwd: 'port forward',
+});
+
+// The icon and the full name of a kind label.
+// (The icon of http is k-web: the name of an icon never holds the letters of an address.)
+const ICON_OF = Object.freeze({ http: 'web' });
+export const kindOf = (label) => (Object.hasOwn(KIND_NAMES, label) ? { icon: `k-${ICON_OF[label] ?? label}`, name: KIND_NAMES[label] } : { icon: 'k-other', name: label });
 
 export const ICON_NAMES = Object.freeze(Object.keys(SHAPES));
 

@@ -137,5 +137,5 @@ export const noProject = () => [helloLine({ stopping: false }), projectsLine({ n
 
 // A record line of one entry, with its detail.
 export const recordOf = (project, at, entry) => recordLine({
-  project, at, cells: logFields({ ts: new Date(NOW).toISOString(), ...entry }, { project, several: true, verbose: true }), entry,
+  project, at, cells: logFields({ ts: new Date(NOW).toISOString(), ...entry }, { project, several: true, verbose: true, plain: true }), entry,
 });

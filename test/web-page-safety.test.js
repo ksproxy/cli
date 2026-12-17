@@ -28,7 +28,7 @@ import { CELL_MAX, logLine } from '../src/web/lines.js';
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
   const served = pageFiles();
   // The style sheet of Pico CSS in vendor/ is served, and nothing else of that folder (its licence is a file of the package).
   assert.deepEqual(Object.keys(served).sort(), [...FILES, VENDOR].sort());
@@ -168,6 +168,8 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash)]);
     out.push([hash, modelOf(noProject(), hash)]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.record = record; ui.selected = 'billing 1:1:100'; ui.copied = 'command'; ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; data.pending = 3; })]);
+    // A command that is laid out: the Pretty toggle and the text of Copy.
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.record = recordOf('billing', '1:1:100', call({ tool: 'postgres_query', kind: 'pg', target: 'billing-db', query: 'select a from t where a = 1' })); ui.selected = 'billing 1:1:100'; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.secret = '\u0000OLD_API_TOKEN'; data.paused = true; ui.record = refused; ui.selected = 'billing 1:1:100'; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.agent.program = 'json'; ui.secret = 'default\u0000CRM_DB_PASSWORD'; data.listener = { ...data.listener, tls: true }; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; data.listener = { on: false }; })]);
@@ -175,6 +177,15 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.check = NOW + 1; data.lists.clear(); })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.program = 'json'; ui.check = 0; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.project = 'billing'; })]);
+    // A page 2 with one new line on page 1: the pill says +1 and its tooltip says 1 new line.
+    out.push([hash, modelOf([...manyProjects(), ...Array.from({ length: 203 }, (_, i) => logOf('billing', call({ command: `line ${i}` }), `9:9:${i}`, 100000 + i))], hash, (ui, data) => {
+      ui.page = 2;
+      ui.anchor = `${data.rows[101].project} ${data.rows[101].at}`;
+    })]);
+    out.push([hash, modelOf([...manyProjects(), ...Array.from({ length: 203 }, (_, i) => logOf('billing', call({ command: `line ${i}` }), `9:9:${i}`, 100000 + i))], hash, (ui, data) => {
+      ui.page = 2;
+      ui.anchor = `${data.rows[102].project} ${data.rows[102].at}`;
+    })]);
   }
   return out;
 }
@@ -187,8 +198,8 @@ test('every word of the list is used on some screen, and every word of the table
   for (const word of allWords()) assert.ok(all.includes(word), `the word "${word}" is not used`);
   // The "Word" column of the table "The words" of the plan.
   const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'built-in', 'reviewer', 'set', 'missing', 'not used',
-    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Calls, last 10 minutes', 'Logs shown', 'Program', 'Machine', 'Projects',
-    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Older', 'No logs', 'No secrets'];
+    'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Calls, last 10 minutes', 'Program', 'Machine', 'Projects',
+    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No logs', 'No secrets'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
   // DENIED is a status, and the words of a project are those of the interactive screen: they come with the data.
@@ -206,9 +217,9 @@ test('every word of the list is used on some screen, and every word of the table
 });
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
-  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'older', 'copy', 'copyJson', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
+  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
     'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
-  const lower = ['summary', 'states', 'calls', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
+  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
   const leaves = (value) => (typeof value === 'string' ? [value] : allWords(value));
   for (const path of capital) for (const word of leaves(at(path))) assert.match(word, /^[A-Z]/, path);
@@ -267,7 +278,8 @@ test('no sentence: a text of its own is a word or a few, only a warning is longe
   const sentences = allWords().filter((w) => /[.!?]$/.test(w));
   assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost].sort());
   const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
-  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.files.here].sort());
+  // (The sentence of Check, the pager and the tooltip of the pill are texts of the feature: Check says what it waits for.)
+  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.check.waiting, WORDS.newLine, WORDS.newLines].sort());
 });
 
 // ------------------------------------------------------------------------------------------------ the cells

@@ -9,10 +9,12 @@ import {
 } from './charts.js';
 import { icon } from './icons.js';
 import {
-  ALL_COLUMNS, TARGET_COLUMNS, filterBox, filterGroup, logBar, logTable, pauseButton, searchBox, shownRows,
+  ALL_COLUMNS, TARGET_COLUMNS, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows,
 } from './log-table.js';
+import { pageView, pager } from './pager.js';
+import { prettyOf } from './pretty.js';
 import { forwardKey, rowKey, targetKey } from './store.js';
-import { WORDS } from './words.js';
+import { WORDS, counted } from './words.js';
 
 export const SCREENS = ['overview', 'targets', 'logs', 'secrets', 'agents'];
 
@@ -72,15 +74,18 @@ function totals(data) {
 const dot = (state) => ['span', { class: `dot ${state}` }];
 const laneDot = (state) => ['span', { class: `dot ${state}`, title: state }];
 const stateTree = (state) => ['span', { class: 'state' }, dot(state), state];
-const stat = (text, kind = '') => ['span', { class: `stat ${kind}` }, text];
+const stat = (text, kind = '') => ['span', { class: kind === '' ? 'stat' : `stat ${kind}` }, text];
 
+// The heading of a screen, with the counts after it: each is a number with its noun, in the muted colour, and a count that
+// needs care is in colour only when it is above 0.
 function title(screen, ...stats) {
   return ['div', { class: 'title' }, ['h1', {}, WORDS.menu[screen]], ...stats];
 }
 
+// The counts of the calls of Targets: how many, and how many were denied (red only above 0).
 const callStats = (data) => {
   const { calls, denied } = totals(data);
-  return [stat(`${calls} ${WORDS.calls}`), stat(`${denied} ${WORDS.denied}`, 'denied')];
+  return [stat(counted(calls, 'call')), stat(`${denied} ${WORDS.denied}`, denied > 0 ? 'denied' : '')];
 };
 
 const panel = (name, ...children) => ['section', { class: `panel ${name}` }, ...children];
@@ -94,10 +99,10 @@ const minuteLabel = (slot) => (new Date(slot.at).getMinutes() % 15 === 0 ? `${pa
 
 // A button with the copy icon (a tick for a moment after the copy), and, when it has one, a short text beside it. The name
 // and the tooltip are the label, so the button has a name for a screen reader also when it shows only the icon.
-function copyButton(ui, what, label = WORDS.copy, shown = null) {
+function copyButton(ui, what, label = WORDS.copy, shown = null, name = 'copy') {
   return ['button', {
     type: 'button', class: shown === null ? 'copy iconbutton' : 'copy iconbutton wide', 'data-act': 'copy', 'data-what': what, 'aria-label': label, title: label,
-  }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon('copy'), shown];
+  }, ui.copied === what ? ['span', { class: 'tick' }, WORDS.copied] : icon(name), shown];
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Overview
@@ -146,13 +151,20 @@ function lanes(model) {
       ['span', { class: 'n' }, String(sum(slots, 'allowed') + sum(slots, 'denied'))]]));
 }
 
+// The state of a target, or null while its line has not come.
+const stateOf = (data, project, kind, name) => (data.targets.get(targetKey(project, kind, name)) ?? { state: null }).state;
+
+// One project: its name, its word, a dot for each target with the tooltip `name state`, and how many targets it has.
 const projectRow = (data, project) => {
   const line = lineOf(data, project);
   return ['div', { class: 'row', key: project },
     ['span', { class: 'name' }, project],
     ['span', { class: 'word' }, line.word],
-    ['span', { class: 'dots' }, ...line.targets.map(({ kind, name }) => dot((data.targets.get(targetKey(project, kind, name)) ?? { state: null }).state))],
-    ['span', { class: 'n' }, String(line.targets.length)]];
+    ['span', { class: 'dots' }, ...line.targets.map(({ kind, name }) => {
+      const state = stateOf(data, project, kind, name);
+      return ['span', { class: `dot ${state}`, title: state === null ? name : `${name} ${state}` }];
+    })],
+    ['span', { class: 'n' }, counted(line.targets.length, 'target')]];
 };
 
 // The port forwards of every project: name, where it listens on this machine, state, and its warning.
@@ -169,28 +181,30 @@ function forwardRows(data) {
 const clientRow = (client) => ['div', { class: 'row', key: `${client.from} ${client.client}` },
   ['span', { class: 'mono' }, client.from], ['span', {}, client.client], ['span', { class: 'n' }, String(client.calls)]];
 
-// How many projects run: 2 of 3 projects running.
-const runningText = (data) => {
-  const running = data.names.filter((name) => String(lineOf(data, name).word).startsWith('running')).length;
-  return `${running} ${WORDS.summary.of} ${data.names.length} ${WORDS.summary.projects} ${WORDS.summary.running}`;
-};
+// The log table of a screen, one page of it, and the pages under it.
+function logPart(model, columns, view) {
+  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth), pager(model, view, olderOf(model) !== null)];
+}
 
+// Projects (and port forwards and the listener) stand in the left column, the lanes and the log in the main area. On a
+// narrow screen the grid puts Projects first, then the main area, then the rest.
 export function overview(model) {
   const { data, ui } = model;
   const needed = needs(model);
-  const rows = shownRows(data.rows, ui);
   const forwards = forwardRows(data);
+  const view = pageView(tableRows(model), ui);
+  const side = [
+    forwards.length === 0 ? null : panel('forwards', heading(WORDS.forwards), ...forwards),
+    data.listener.on ? panel('listener', heading(WORDS.listener, ['span', { class: 'mono' }, data.listener.addresses.join(', ')]), ...data.listener.clients.map(clientRow)) : null,
+  ];
   return [
-    title('overview', stat(runningText(data)), ...callStats(data)),
+    title('overview'),
     needed.length === 0 ? null : ['div', { class: 'needs' }, ...needed.map(([text, href], i) => ['a', { href, key: `${i} ${text}` }, text])],
-    lanes(model),
-    ['div', { class: 'cols' },
-      panel('logs', heading(WORDS.menu.logs), logBar(model), logTable(rows, ALL_COLUMNS, ui.selected, data.nameWidth)),
-      ['div', { class: 'side' },
-        recordPanel(model),
-        panel('projects', heading(WORDS.projects), ...data.names.map((project) => projectRow(data, project))),
-        forwards.length === 0 ? null : panel('forwards', heading(WORDS.forwards), ...forwards),
-        data.listener.on ? panel('listener', heading(WORDS.listener, ['span', { class: 'mono' }, data.listener.addresses.join(', ')]), ...data.listener.clients.map(clientRow)) : null]],
+    ['div', { class: 'cols split' },
+      ['div', { class: 'a-list' }, panel('projects', heading(WORDS.projects), ...data.names.map((project) => projectRow(data, project)))],
+      ['div', { class: 'a-main' }, lanes(model),
+        panel('logs', heading(WORDS.menu.logs), logBar(model), ...logPart(model, ALL_COLUMNS, view))],
+      side.every((one) => one === null) ? null : ['div', { class: 'a-side' }, ...side]],
   ];
 }
 
@@ -221,7 +235,7 @@ function listItem(model, { project, kind, name, target }, chosen) {
   const on = chosen !== null && chosen.project === project && chosen.kind === kind && chosen.name === name;
   return ['a', {
     href: linkOf(project, kind, name), class: on ? 'item on' : 'item', key: targetKey(project, kind, name),
-  }, dot(state), ['span', { class: 'name' }, name], ['span', { class: 'kind' }, kind], ['span', { class: 'n' }, String(callsOf(model.data, project, kind, name))]];
+  }, dot(state), ['span', { class: 'name' }, name], kindTag(kind, 'kindtag kind'), ['span', { class: 'n' }, String(callsOf(model.data, project, kind, name))]];
 }
 
 // The rules of a target with the calls each one allowed or denied, and the rules that no rule of the file explains.
@@ -252,66 +266,104 @@ const secretNames = (data, project, kind, name) => secretRows(data)
   .filter((row) => row.uses.some((use) => use.project === project && use.kind === kind && use.name === name))
   .map((row) => ['div', { class: 'row', key: row.key }, icon('key'), ['a', { href: '#/secrets' }, row.name]]);
 
-function targetDetail(model, chosen) {
+// The target that is chosen: the one of the address, or else the first of the list; null when the list is empty.
+function chosenOf(model) {
+  const { route } = model.ui;
+  if (route.name !== null) return { project: route.project, kind: route.kind, name: route.name };
+  const [first = null] = targetList(model).flatMap((group) => [...group.items, ...group.forwards]);
+  return first;
+}
+
+// The main area of a target: its header (name, kind, state, since, description), the calls of each hour and its log with its
+// pages. The rules and the settings are in the left column, under the list (targetSide).
+function targetMain(model, chosen) {
   const { data } = model;
   const { project, kind, name } = chosen;
   const isForward = kind === 'fwd';
   const found = isForward ? data.forwards.get(forwardKey(project, name)) : data.targets.get(targetKey(project, kind, name));
-  const counts = countsOf(data, project, kind, name);
-  const slots = hourSeries([counts.hours], model.now);
-  const rows = shownRows(data.rows, NO_FILTERS, chosen);
-  const secretList = secretNames(data, project, kind, name);
-  const head = heading(`${project}/${name}`, ['span', { class: 'kind' }, kind], stateTree(found === undefined ? null : found.state),
+  const slots = hourSeries([countsOf(data, project, kind, name).hours], model.now);
+  const view = pageView(tableRows(model), model.ui);
+  const head = heading(`${project}/${name}`, kindTag(kind, 'kindtag kind'), stateTree(found === undefined ? null : found.state),
     ['span', { class: 'since' }, found === undefined || isForward ? '' : clock(found.since)]);
-  return ['div', { class: 'detail' },
+  return ['div', { class: 'a-main' },
     panel('target', head,
       found === undefined || !found.description ? null : ['p', { class: 'desc' }, found.description],
       isForward && found !== undefined ? ['p', { class: 'mono' }, `127.0.0.1:${found.port}`] : null,
       isForward && found !== undefined && found.open ? ['p', { class: 'warn' }, WORDS.warnings.open] : null),
-    isForward ? null : ['div', { class: 'cols' },
-      panel('hours', heading(WORDS.charts.hour, legend()), bars(slots, scaleOf(peak(slots)), hourLabel)),
-      panel('rules', heading(WORDS.rules), ...ruleRows(found, counts))],
-    ['div', { class: 'cols' },
-      panel('logs', heading(WORDS.menu.logs, pauseButton(data)), logTable(rows, TARGET_COLUMNS, model.ui.selected, data.nameWidth)),
-      ['div', { class: 'side' },
-        recordPanel(model),
-        isForward ? null : panel('settings', heading(WORDS.settings), ...settingRows(found)),
-        isForward || secretList.length === 0 ? null : panel('secrets', heading(WORDS.secretsOf), ...secretList)]]];
+    isForward ? null : panel('hours', heading(WORDS.charts.hour, legend()), bars(slots, scaleOf(peak(slots)), hourLabel)),
+    panel('logs', heading(WORDS.menu.logs, pauseButton(data)), ...logPart(model, TARGET_COLUMNS, view))];
 }
 
+// Under the list: the rules and the settings of the target, and the secrets that it uses.
+function targetSide(model, chosen) {
+  const { data } = model;
+  const { project, kind, name } = chosen;
+  if (kind === 'fwd') return null;
+  const found = data.targets.get(targetKey(project, kind, name));
+  const secretList = secretNames(data, project, kind, name);
+  return ['div', { class: 'a-side' },
+    panel('rules', heading(WORDS.rules), ...ruleRows(found, countsOf(data, project, kind, name))),
+    panel('settings', heading(WORDS.settings), ...settingRows(found)),
+    secretList.length === 0 ? null : panel('secrets', heading(WORDS.secretsOf), ...secretList)];
+}
+
+// The heading of Targets: how many targets are up and down, how many projects, and the calls of the last 24 hours.
+function targetStats(data) {
+  const [up, down] = ['up', 'down'].map((state) => [...data.targets.values()].filter((target) => target.state === state).length);
+  return [
+    ['span', { class: up > 0 ? 'stat flag up' : 'stat flag' }, dot(up > 0 ? 'up' : 'off'), `${up} ${WORDS.states.up}`],
+    ['span', { class: down > 0 ? 'stat flag down' : 'stat flag' }, dot(down > 0 ? 'down' : 'off'), `${down} ${WORDS.states.down}`],
+    stat(counted(data.names.length, 'project')),
+    ...callStats(data),
+  ];
+}
+
+// The left column holds the search, the list and, under it, the rules and settings of the chosen target; the main area holds
+// the target. On a narrow screen: the list, then the main area, then the rules and settings.
 export function targets(model) {
   const { data, ui } = model;
   const groups = targetList(model);
-  const all = groups.flatMap((group) => [...group.items, ...group.forwards]);
-  const { route } = ui;
-  const chosen = route.name === null ? (all[0] ?? null) : { project: route.project, kind: route.kind, name: route.name };
-  const states = ['up', 'down'].map((state) => [state, [...data.targets.values()].filter((target) => target.state === state).length]);
+  const chosen = chosenOf(model);
   return [
-    title('targets', ...states.map(([state, n]) => stat(`${n} ${WORDS.states[state]}`, state))),
-    ['div', { class: 'cols targets' },
-      ['div', { class: 'list' }, searchBox('targets', ui.search.targets),
+    title('targets', ...targetStats(data)),
+    ['div', { class: 'cols split' },
+      ['div', { class: 'a-list list' }, searchBox('targets', ui.search.targets),
         ...groups.filter((group) => group.items.length > 0).flatMap((group) => [['h3', { key: `h ${group.project}` }, group.project], ...group.items.map((item) => listItem(model, item, chosen))]),
         ...(groups.some((group) => group.forwards.length > 0) ? [['h3', { key: 'h forwards' }, WORDS.forwards]] : []),
         ...groups.flatMap((group) => group.forwards.map((item) => listItem(model, item, chosen)))],
-      chosen === null ? ['div', { class: 'detail' }] : targetDetail(model, chosen)],
+      chosen === null ? null : targetMain(model, chosen),
+      chosen === null ? null : targetSide(model, chosen)],
   ];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- Logs
 
-// The place of the oldest row that Older reads before: of the project that is chosen, or of the oldest row. Null when no
-// row is there, or when that project has no older lines.
+// The rows that the log table of the screen holds, after its search and filters: on a target, the calls of that target, and
+// no search or filter; elsewhere all rows that pass. Every page of the table is a part of these.
+export function tableRows(model) {
+  const { data, ui } = model;
+  if (ui.route.screen !== 'targets') return shownRows(data.rows, ui);
+  const chosen = chosenOf(model);
+  return chosen === null ? [] : shownRows(data.rows, NO_FILTERS, chosen);
+}
+
+// The place of the oldest row that the next page reads before: of the project that is chosen, or of the oldest row (of the
+// target on its screen). Null when no row is there, or when that project has no older lines.
 export function olderOf(model) {
   const { data, ui } = model;
-  const rows = data.rows.filter((row) => ui.filters.project === '' || row.project === ui.filters.project);
+  const chosen = ui.route.screen === 'targets' ? chosenOf(model) : null;
+  const rows = chosen === null
+    ? data.rows.filter((row) => ui.filters.project === '' || row.project === ui.filters.project)
+    : shownRows(data.rows, NO_FILTERS, chosen);
   const last = rows[rows.length - 1];
   return last === undefined || data.noOlder.has(last.project) ? null : { project: last.project, at: last.at };
 }
 
+// The size of the output of a call: out 37B, err 0B; null when the record has neither.
 const bytesOf = (detail) => {
   const out = detail.stdoutBytes;
   const err = detail.stderrBytes;
-  return out === undefined && err === undefined ? null : `${(out ?? 0) + (err ?? 0)} B`;
+  return out === undefined && err === undefined ? null : `${WORDS.bytes.out} ${out ?? 0}B, ${WORDS.bytes.err} ${err ?? 0}B`;
 };
 
 // The rows of one record under its command: only those it has.
@@ -320,14 +372,14 @@ function detailRows(record) {
   const reviewer = detail.review === undefined ? null : `${detail.review.certainty}: ${detail.review.reason}`;
   return [
     [WORDS.detail.rule, detail.rule ?? null],
-    [WORDS.detail.reason, detail.reason ?? detail.short ?? null],
-    [WORDS.detail.from, detail.from ?? null],
-    [WORDS.detail.reviewer, reviewer],
     [WORDS.detail.size, bytesOf(detail)],
+    [WORDS.detail.reason, detail.reason ?? detail.short ?? null],
+    [WORDS.detail.reviewer, reviewer],
+    [WORDS.detail.from, detail.from ?? null],
   ].filter(([, value]) => value !== null).map(([label, value]) => ['div', { class: 'row', key: label }, ['span', {}, label], ['span', { class: 'mono' }, value]]);
 }
 
-// The record that the panel shows: the whole record when the page has read it, else, at once and when the server has none,
+// The record that the popup shows: the whole record when the page has read it, else, at once and when the server has none,
 // the cells of the line that was opened, with no more fields. Null when no line is open (or the line is gone).
 export function shownRecord(model) {
   const { ui, data } = model;
@@ -337,17 +389,43 @@ export function shownRecord(model) {
   return row === undefined ? null : { ...row, detail: {} };
 }
 
-// The detail of one line, on every screen with the log table: the whole command, wrapped, every field, and the copies.
-function recordPanel(model) {
+// The command as the popup shows it: laid out when Pretty is on and there is something to lay out, else as it was run.
+function shownCommand(ui, record) {
+  const pretty = prettyOf(record.command, record.kind);
+  return { changed: pretty.changed, text: ui.pretty && pretty.changed ? pretty.text : record.command };
+}
+
+// The dark block: the command as shown, and at its right edge, in one column, the Pretty toggle (only when it would change
+// the text; aria-pressed tells the state, the name stays the same) and the copy icon, which copies what is shown.
+function commandBlock(model, record) {
+  const { ui } = model;
+  const { changed, text } = shownCommand(ui, record);
+  const toggle = ['button', {
+    type: 'button', class: 'pretty iconbutton', 'data-act': 'pretty', 'aria-pressed': String(ui.pretty), 'aria-label': WORDS.pretty, title: WORDS.pretty,
+  }, icon('lines')];
+  return ['div', { class: 'cmd' }, ['pre', {}, text],
+    ['div', { class: 'cmd-tools' }, changed ? toggle : null, copyButton(ui, 'command', WORDS.copyShown)]];
+}
+
+// The detail of one line, on every screen with the log table: a popup (a native dialog that run.js opens with showModal when
+// there is a record). Its head holds the status, the duration, the time and the close button; then the kind and the name; the
+// dark block holds the command and nothing else (with its copy button); below it, a label and a value for each field; and the
+// button that copies the record as JSON. A line with no command (UP, OPENING, READY) has no empty block.
+function popup(model) {
   const record = shownRecord(model);
-  if (record === null) return null;
-  // A line with no command (UP, OPENING, READY) has no empty box and no copy of nothing.
-  return ['section', { class: 'panel record', 'data-record': '' },
-    ['div', { class: 'head' }, ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, record.time]],
-    ['p', {}, ['span', { class: 'kind' }, record.kind], ['span', { class: 'name' }, record.name]],
-    record.command === '' ? null : ['div', { class: 'cmd' }, ['pre', {}, record.command], copyButton(model.ui, 'command')],
-    ...detailRows(record),
-    copyButton(model.ui, 'json', WORDS.copyJson, WORDS.agents.json)];
+  return ['dialog', {
+    class: 'popup', 'data-popup': '', 'data-act': 'backdrop', 'aria-labelledby': 'popup-title',
+  }, ...(record === null ? [] : [
+    ['div', { class: 'popup-head' },
+      ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, record.time],
+      ['button', {
+        type: 'button', class: 'iconbutton close', 'data-act': 'close', 'aria-label': WORDS.close, title: WORDS.close,
+      }, icon('cross')]],
+    ['div', { class: 'popup-body' },
+      ['h2', { id: 'popup-title', class: 'popup-title' }, kindTag(record.kind, 'kindtag kind'), ['span', { class: 'name' }, record.name]],
+      record.command === '' ? null : commandBlock(model, record),
+      ...detailRows(record),
+      copyButton(model.ui, 'json', WORDS.copyJson, WORDS.agents.json, 'braces')]])];
 }
 
 // The chart of the calls of each minute: of the project and name chosen in the filters, or of all.
@@ -361,18 +439,10 @@ function minutePanel(model) {
 }
 
 export function logs(model) {
-  const { data, ui } = model;
-  const rows = shownRows(data.rows, ui);
+  const view = pageView(tableRows(model), model.ui);
   return [
-    title('logs', ...callStats(data)),
-    ['div', { class: 'cols' },
-      panel('logs', logBar(model), logTable(rows, ALL_COLUMNS, ui.selected, data.nameWidth),
-        ['div', { class: 'foot' },
-          ['button', {
-            type: 'button', class: 'older', 'data-act': 'older', disabled: olderOf(model) === null,
-          }, WORDS.older],
-          ['span', { class: 'n', title: WORDS.charts.logs, 'aria-label': WORDS.charts.logs }, String(rows.length)]]),
-      recordPanel(model)],
+    title('logs'),
+    panel('logs', logBar(model), ...logPart(model, ALL_COLUMNS, view)),
     minutePanel(model),
   ];
 }
@@ -445,23 +515,37 @@ function secretPanel(model, rows) {
     action('set', WORDS.secretActions.set), action('reconnect', WORDS.secretActions.reconnect), action('forget', WORDS.secretActions.forget));
 }
 
+const MONTHS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+// A time of a file as this machine reads it: 15 Dec 14:03, with the year (15 Dec 2025 14:03) only when it is not this year;
+// and the whole time as the text of the tooltip. An empty text stays empty, and a text that is no time stays as it is.
+export function sinceOf(text, now) {
+  const raw = text ?? '';
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) return { text: raw, full: null };
+  const d = new Date(ms);
+  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`;
+  const day = MONTHS.format(d);
+  const full = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return { text: `${day}${year} ${pad(d.getHours())}:${pad(d.getMinutes())}`, full };
+}
+
 export function secrets(model) {
   const { data, ui } = model;
   const all = secretRows(data);
   const rows = shownSecrets(all, ui);
   const missing = all.filter((row) => row.state === WORDS.secret.missing).length;
-  const unused = all.filter((row) => row.state === WORDS.secret.notUsed).length;
   const c = WORDS.secretColumns;
   return [
-    title('secrets', stat(String(all.length)), missing === 0 ? null : stat(`${missing} ${WORDS.secret.missing}`, 'denied'), unused === 0 ? null : stat(`${unused} ${WORDS.secret.notUsed}`, 'warn')),
+    title('secrets', stat(counted(all.length, 'secret')), missing === 0 ? null : stat(`${missing} ${WORDS.secret.missing}`, 'denied')),
     panel('table',
       ['div', { class: 'bar' }, searchBox('secrets', ui.search.secrets),
         filterGroup(filterBox(model, 'secret-state'), filterBox(model, 'secret-project'))],
-      ['div', { class: 'logbox' }, ['table', { class: 'secrets' },
+      ['div', { class: 'logbox fit' }, ['table', { class: 'secrets' },
         ['thead', ['tr', ...[c.name, c.state, c.source, c.since, c.usedBy].map((label) => ['th', {}, label])]],
-        ['tbody', ...rows.map((row) => ['tr', { key: row.key, class: row.key === ui.secret ? 'sel' : null, 'data-act': 'secret', 'data-key': row.key, tabindex: 0 },
+        ['tbody', ...rows.map((row) => [row, sinceOf(row.since, model.now)]).map(([row, since]) => ['tr', { key: row.key, class: row.key === ui.secret ? 'sel' : null, 'data-act': 'secret', 'data-key': row.key, tabindex: 0 },
           ['td', { class: 'mono' }, row.name], ['td', {}, ['span', { class: 'state' }, dot(STATE_DOTS.get(row.state) ?? 'off'), stateWord(row)]], ['td', {}, WORDS.sources[row.source] ?? ''],
-          ['td', {}, row.since], ['td', {}, row.uses.map((use) => `${use.project}/${use.name}`).join(', ')]])]],
+          ['td', { title: since.full }, since.text], ['td', {}, row.uses.map((use) => `${use.project}/${use.name}`).join(', ')]])]],
       rows.length === 0 ? ['div', { class: 'empty' }, WORDS.noSecrets] : null]),
     secretPanel(model, all),
   ];
@@ -473,9 +557,9 @@ export function secrets(model) {
 function segment(group, label, options, current) {
   return ['div', { class: 'choice', key: group }, ['span', { class: 'lbl' }, label],
     ['div', { class: 'seg', role: 'group', 'aria-label': label },
-      ...options.map(([value, text]) => ['button', {
+      ...options.map(([value, text, state]) => ['button', {
         type: 'button', class: value === current ? 'on' : null, 'aria-pressed': String(value === current), 'data-act': 'agent', 'data-group': group, 'data-value': value,
-      }, text])]];
+      }, state === undefined ? null : dot(state), text])]];
 }
 
 // The text to copy for the choice, and its warnings.
@@ -516,11 +600,12 @@ function networkPanel(data) {
       })]]);
 }
 
-// What Check shows: nothing before the click, then list_targets, then LIST and the time of the line that came after.
+// What Check says, as a sentence and its colour: nothing before the click, then that the page waits for list_targets, then
+// Seen: LIST and the time of the line that came after (green).
 function checkOf({ data, ui }) {
-  if (ui.check === null) return '';
+  if (ui.check === null) return { text: '', seen: false };
   const found = ui.agent.project === 'all' ? [...data.lists.values()].sort((a, b) => b.ms - a.ms)[0] : data.lists.get(ui.agent.project);
-  return found !== undefined && found.ms >= ui.check ? `${WORDS.check.done} ${found.time}` : WORDS.check.waiting;
+  return found !== undefined && found.ms >= ui.check ? { text: `${WORDS.check.done} ${found.time}`, seen: true } : { text: WORDS.check.waiting, seen: false };
 }
 
 // The file and the folder of the text, from the choice.
@@ -530,26 +615,31 @@ function factsOf(ui) {
   return [[WORDS.agents.file, f.claude], [WORDS.agents.folder, ui.agent.project === 'all' ? f.any : f.here]];
 }
 
+// A switch (role switch): a track with a knob, on or off, and its name.
+const switchOf = (on, label, act) => ['button', {
+  type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': act,
+}, ['span', { class: 'track' }, ['span', { class: 'knob' }]], label];
+
 export function agents(model) {
   const { data, ui } = model;
   const a = WORDS.agents;
   const { text, warnings } = agentOf(model);
+  const check = checkOf(model);
   return [
     title('agents'),
     panel('agent',
       ['div', { class: 'choices' },
         segment('program', a.program, [['claude', a.claude], ['json', a.json]], ui.agent.program),
         segment('machine', a.machine, [['here', a.here], ['other', a.other]], ui.agent.machine),
-        segment('project', a.projects, [['all', a.all], ...data.names.map((name) => [name, name])], ui.agent.project)],
+        segment('project', a.projects, [['all', a.all], ...data.names.map((name) => [name, name, lineOf(data, name).own ? 'up' : 'off'])], ui.agent.project)],
       ['div', { class: 'cmd' }, ['pre', {}, text], copyButton(ui, 'agent')],
       ['div', { class: 'acts' },
         ...factsOf(ui).map(([label, value]) => ['span', { class: 'fact', key: label }, ['span', { class: 'lbl' }, label], ['span', { class: 'mono' }, value]]),
         ...warnings.map((warning) => ['span', { class: 'warn', key: warning }, warning]),
-        ['span', { class: 'seen', role: 'status' }, checkOf(model)],
-        ['button', { type: 'button', class: 'quiet', 'data-act': 'check' }, a.check],
-        ...(ui.agent.machine === 'here' && data.paths !== null ? [['button', {
-          type: 'button', class: ui.full ? 'quiet on' : 'quiet', 'aria-pressed': String(ui.full), 'data-act': 'full',
-        }, a.full]] : [])]),
+        ['div', { class: 'tools' },
+          ...(ui.agent.machine === 'here' && data.paths !== null ? [switchOf(ui.full, a.full, 'full')] : []),
+          ['button', { type: 'button', class: 'quiet check', 'data-act': 'check' }, icon('check'), a.check],
+          ['span', { class: check.seen ? 'seen ok' : 'seen', role: 'status' }, check.text]]]),
     data.listener.on ? networkPanel(data) : null,
   ];
 }
@@ -563,7 +653,7 @@ const SCREEN_VIEWS = {
 // The text that a copy button copies: the command of a record, the record, the text of Agents, or a command of a secret.
 export function copyOf(model, what) {
   const { ui, data } = model;
-  if (what === 'command') return shownRecord(model).command;
+  if (what === 'command') return shownCommand(ui, shownRecord(model)).text;
   if (what === 'json') return JSON.stringify(shownRecord(model), null, 2);
   if (what === 'agent') return agentOf(model).text;
   const row = secretRows(data).find((one) => one.key === ui.secret);
@@ -580,5 +670,6 @@ export function page(model) {
       }, WORDS.menu[name]])]],
     ['main', {},
       model.ui.message === null ? null : ['div', { class: 'banner', role: 'status' }, WORDS.messages[model.ui.message]],
-      ...SCREEN_VIEWS[screen](model)]]];
+      ...SCREEN_VIEWS[screen](model)]],
+    popup(model)];
 }

@@ -6,8 +6,10 @@
 // kept in the storage of this tab, and sent in the Authorization header. There is no cookie.
 //
 // ui, what the person chose, is { route, search: { logs, targets, secrets }, filters: { project, name, status },
-// secretFilters: { state, project }, menu (the open list of a dropdown, { id, active, typed, at }, or null), selected (the key of the row opened), record (its record line), secret (the key of
-// the secret opened), agent: { program, machine, project }, copied (what was just copied), message (a key of
+// secretFilters: { state, project }, page (the page of the log table, from 1), anchor (the key of the first row of the page when
+// it is page 2 or later, so that the page keeps its rows while new lines come; null on page 1), menu (the open list of a
+// dropdown, { id, active, typed, at }, or null), selected (the key of the row opened: the popup is open while it is set),
+// record (its record line), secret (the key of the secret opened), agent: { program, machine, project }, pretty (the command of the popup is laid out; on at the start), copied (what was just copied), message (a key of
 // WORDS.messages or null), hold: { pointer, focus, scrolled } }. All events are caught once, on the document.
 
 import { patch } from './dom.js';
@@ -16,10 +18,13 @@ import {
 } from './dropdown.js';
 import { filterChoices } from './log-table.js';
 import {
+  PAGE_SIZE, pageChoices, pageView, startOf,
+} from './pager.js';
+import {
   addOlder, apply, goLive, newStore, nextRelease, release, rowKey, toggle,
 } from './store.js';
 import {
-  copyOf, hashOf, olderOf, page, routeOf,
+  copyOf, hashOf, olderOf, page, routeOf, shownRecord, tableRows,
 } from './views.js';
 
 // How long a copied button shows its tick, how long the picture of a connection may take, how often the page looks at the
@@ -40,11 +45,14 @@ export function newUi(route) {
     search: { logs: '', targets: '', secrets: '' },
     filters: { project: '', name: '', status: '' },
     secretFilters: { state: '', project: '' },
+    page: 1,
+    anchor: null,
     menu: null,
     selected: null,
     record: null,
     secret: null,
     agent: { program: 'claude', machine: 'here', project: 'all' },
+    pretty: true,
     copied: null,
     check: null,
     full: false,
@@ -79,8 +87,19 @@ export function start(env) {
   let failures = 0;
   let timer = null;
   const model = () => ({ data, ui, now: env.now() });
-  const render = () => patch(doc, doc.body, page(model()));
-  const held = () => ui.hold.pointer || ui.hold.focus || ui.hold.scrolled;
+  // The popup is a native dialog: it is opened with showModal when there is a record to show, and closed when there is none.
+  function syncPopup() {
+    const dialog = doc.querySelector('[data-popup]');
+    const wanted = shownRecord(model()) !== null;
+    if (wanted && !dialog.open) dialog.showModal();
+    else if (!wanted && dialog.open) dialog.close();
+  }
+  const render = () => {
+    patch(doc, doc.body, page(model()));
+    syncPopup();
+  };
+  // The table stands still while the pointer, the focus or the scroll is in it, and while the popup is open.
+  const held = () => ui.hold.pointer || ui.hold.focus || ui.hold.scrolled || ui.selected !== null;
 
   // Lets waiting lines in when it is time, and waits for the next time.
   function tick() {
@@ -168,6 +187,8 @@ export function start(env) {
     ui.message = null;
     ui.selected = null;
     ui.record = null;
+    ui.page = 1;
+    ui.anchor = null;
     env.setTimeout(() => {
       // Only the store of the connection that started this timer goes live.
       if (data === mine) goLive(data);
@@ -181,15 +202,15 @@ export function start(env) {
 
   const SECRET_FILTERS = { 'secret-state': 'state', 'secret-project': 'project' };
 
+  // The row that opened the popup, to give the focus back to it when the popup closes.
+  let opener = null;
+
   async function openRow(rowId) {
     const row = data.rows.find((one) => rowKey(one) === rowId);
-    // The panel shows the cells of the line at once; the whole record replaces them when it comes.
+    // The popup shows the cells of the line at once; the whole record replaces them when it comes.
     ui.selected = rowId;
     ui.record = null;
     render();
-    // A panel that is under the fold (a narrow screen) is brought into view, once, as far as needed.
-    const panel = doc.querySelector('[data-record]');
-    if (panel !== null && panel.getBoundingClientRect().top > env.win.innerHeight) panel.scrollIntoView({ block: 'nearest' });
     const found = row === undefined ? null : await getJson(`/api/record?project=${encodeURIComponent(row.project)}&at=${encodeURIComponent(row.at)}`);
     if (found !== null && ui.selected === rowId) {
       ui.record = found;
@@ -197,12 +218,43 @@ export function start(env) {
     }
   }
 
+  // The popup closes (by Escape, by its X or by a click on the backdrop): the table may take new lines again, and the focus
+  // goes back to the row.
+  function closePopup() {
+    ui.selected = null;
+    ui.record = null;
+    render();
+    tick();
+    if (opener !== null && opener.parentNode !== null) opener.focus();
+  }
+
+  // Reads the lines older than the oldest one held, once: none new means no older ones.
   async function older() {
     const place = olderOf(model());
     if (place === null) return;
     const found = await getJson(`/api/log?project=${encodeURIComponent(place.project)}&at=${encodeURIComponent(place.at)}`);
     addOlder(data, place.project, found === null ? [] : found.lines);
+  }
+
+  // Goes to page n of the log table. A page that is not held yet (or held in part) reads older lines first. Page 1 is the
+  // newest lines; any later page is kept by the key of its first row, so that its rows do not move when new lines come.
+  async function goPage(n) {
+    const start = startOf(pageView(tableRows(model()), ui), n);
+    if (tableRows(model()).length < start + PAGE_SIZE) await older();
+    const rows = tableRows(model());
+    if (n > 1 && rows[start] === undefined) {
+      render();
+      return;
+    }
+    ui.page = n;
+    ui.anchor = n === 1 ? null : rowKey(rows[start]);
     render();
+  }
+
+  // The search or a filter changed: the table starts at page 1 again.
+  function firstPage() {
+    ui.page = 1;
+    ui.anchor = null;
   }
 
   async function copy(what) {
@@ -219,10 +271,23 @@ export function start(env) {
     }, COPIED_MS);
   }
 
-  // A filter has a new choice: the log filters are ui.filters[id], the two of Secrets ui.secretFilters.
+  // A filter has a new choice: the log filters are ui.filters[id], the two of Secrets ui.secretFilters; the page is no filter.
   function setFilter(id, value) {
-    if (Object.hasOwn(SECRET_FILTERS, id)) ui.secretFilters[SECRET_FILTERS[id]] = value;
-    else ui.filters[id] = value;
+    if (id === 'page') {
+      goPage(Number(value));
+    } else if (Object.hasOwn(SECRET_FILTERS, id)) {
+      ui.secretFilters[SECRET_FILTERS[id]] = value;
+    } else {
+      ui.filters[id] = value;
+      firstPage();
+    }
+  }
+
+  // The choices of a dropdown: its name, the value now, and its options (the pages for the page dropdown).
+  function choicesOf(id) {
+    if (id === 'page') return pageChoices(pageView(tableRows(model()), ui));
+    const { label, value, values } = filterChoices(model(), id);
+    return { label, value, options: optionsOf(label, values) };
   }
 
   // The option that the keys are on is brought into view in the list, which scrolls when it is long.
@@ -239,8 +304,8 @@ export function start(env) {
   // A key on the button of dropdown id. False when the key is not for the dropdown (Escape when it is closed, Tab, the key
   // / ...): the page does with it what it does.
   function comboAct(id, event) {
-    const { label, value, values } = filterChoices(model(), id);
-    const done = comboKey(ui.menu, id, optionsOf(label, values), value, event, env.now());
+    const { value, options } = choicesOf(id);
+    const done = comboKey(ui.menu, id, options, value, event, env.now());
     if (done === null) return false;
     if (done.prevent) event.preventDefault();
     if (done.choose !== null) setFilter(id, done.choose);
@@ -249,9 +314,6 @@ export function start(env) {
     if (ui.menu !== null) showActive();
     return true;
   }
-
-  // The row that opened the record, to give the focus back to it when Escape closes the record.
-  let opener = null;
 
   // What a click, or Enter on a focused row, does.
   function activate(el) {
@@ -263,21 +325,26 @@ export function start(env) {
       opener = el;
       openRow(el.getAttribute('data-key'));
       return;
-    } else if (act === 'older') {
-      older();
+    } else if (act === 'prev' || act === 'next') {
+      goPage(pageView(tableRows(model()), ui).page + (act === 'next' ? 1 : -1));
+      return;
+    } else if (act === 'close') {
+      closePopup();
       return;
     } else if (act === 'secret') {
       const id = el.getAttribute('data-key');
       ui.secret = ui.secret === id ? null : id;
     } else if (act === 'dropdown') {
       const id = el.getAttribute('data-combo');
-      const { label, value, values } = filterChoices(model(), id);
-      ui.menu = clicked(ui.menu, id, optionsOf(label, values), value);
+      const { value, options } = choicesOf(id);
+      ui.menu = clicked(ui.menu, id, options, value);
     } else if (act === 'option') {
       choose(el.getAttribute('data-combo'), el.getAttribute('data-value'));
       return;
     } else if (act === 'agent') {
       ui.agent[el.getAttribute('data-group')] = el.getAttribute('data-value');
+    } else if (act === 'pretty') {
+      ui.pretty = !ui.pretty;
     } else if (act === 'full') {
       ui.full = !ui.full;
     } else if (act === 'check') {
@@ -295,6 +362,11 @@ export function start(env) {
   // A click outside the dropdowns closes the open list.
   function onClick(event) {
     const el = event.target.closest('[data-act]');
+    // The popup (a dialog) is the backdrop too: only a click on the dialog itself, not on what is in it, closes it.
+    if (el !== null && el.getAttribute('data-act') === 'backdrop') {
+      if (event.target === el) closePopup();
+      return;
+    }
     const outside = ui.menu !== null && (el === null || el.getAttribute('data-combo') === null);
     if (outside) ui.menu = null;
     if (el !== null) activate(el);
@@ -306,6 +378,7 @@ export function start(env) {
     const el = event.target.closest('[data-act]');
     if (el === null) return;
     ui.search[el.getAttribute('data-field')] = el.value;
+    if (el.getAttribute('data-field') === 'logs') firstPage();
     render();
   }
 
@@ -330,11 +403,7 @@ export function start(env) {
         render();
         return;
       }
-      if (ui.selected === null) return;
-      ui.selected = null;
-      ui.record = null;
-      render();
-      if (opener !== null && opener.parentNode !== null) opener.focus();
+      if (ui.selected !== null) closePopup();
       return;
     }
     if (event.key !== '/' || ['INPUT', 'TEXTAREA'].includes(event.target.tagName)) return;
@@ -364,6 +433,9 @@ export function start(env) {
     focusout: (event) => inTable(event.target) && hold('focus', false),
   };
   for (const [name, listener] of Object.entries(listeners)) doc.addEventListener(name, listener);
+  // The dialog tells that it closed with an event that does not rise, so it is caught on the way down. A close that the page
+  // did not ask for (the browser closed it) clears the line that was open.
+  doc.addEventListener('close', (event) => event.target.closest('[data-popup]') !== null && ui.selected !== null && closePopup(), true);
   doc.addEventListener('scroll', (event) => {
     if (inTable(event.target)) hold('scrolled', event.target.closest('[data-hold]').scrollTop > 0 || event.target.closest('[data-hold]').scrollLeft > 0);
   }, true);
@@ -371,6 +443,7 @@ export function start(env) {
     ui.route = routeOf(env.location.hash);
     ui.hold = noHold();
     ui.menu = null;
+    firstPage();
     // The line that was open belongs to the screen it was opened on.
     ui.selected = null;
     ui.record = null;

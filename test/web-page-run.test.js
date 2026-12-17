@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COPIED_MS, PICTURE_MS, REFRESH_MS, retryAfter, start, takeKey } from '../src/web/page/run.js';
+import { COPIED_MS, PICTURE_MS, REFRESH_MS, newUi, retryAfter, start, takeKey } from '../src/web/page/run.js';
 import { FLUSH_MS } from '../src/web/page/store.js';
 import { TYPE_MS } from '../src/web/page/dropdown.js';
 import { FakeDocument, fakeClock, nodesWhere } from './page-dom.js';
@@ -80,7 +80,8 @@ const rowsOf = (doc) => where(doc, 'data-act', 'row');
 const text = (doc) => doc.body.textContent;
 // The name of a button that is an icon: its aria-label. Its visible text is only the count, or nothing.
 const label = (node) => node.getAttribute('aria-label');
-const panelOf = (doc) => where(doc, 'class', 'panel record')[0];
+// The popup: the dialog of the page, which is open while a line is opened.
+const popupOf = (doc) => where(doc, 'data-popup', '')[0];
 
 test('the key stands in the address once: it is kept for the tab, the address is cleaned, and no cookie is used', () => {
   const w = world();
@@ -200,7 +201,7 @@ async function live(lines = oneProject(), options = {}) {
   return { ...w, stream, app };
 }
 
-test('500 new lines in 10 seconds change the table at most 5 times, and no row that stays is touched', async () => {
+test('90 new lines in 10 seconds change the table at most 5 times, and no row that stays is touched; 500 lines never make a page longer than 100 rows', async () => {
   const w = await live();
   const body = nodesWhere(w.doc.body, (n) => n.tagName === 'TBODY')[0];
   const before = [...body.childNodes];
@@ -208,21 +209,26 @@ test('500 new lines in 10 seconds change the table at most 5 times, and no row t
   w.doc.touched.length = 0;
   let changes = 0;
   let last = [...body.childNodes];
-  // The records come at 0, 20, 40 ... 9,980 ms: the changes in these 10 seconds are those before the 10,000th ms.
-  for (let n = 0; n < 500; n += 1) {
+  // The records come at 0, 111, 222 ... ms: the changes in these 10 seconds are those before the end.
+  for (let n = 0; n < 90; n += 1) {
     await w.stream.push([logOf('billing', call({ command: `burst ${n}` }), `1:9:${n}`, 0)]);
-    await w.clock.advance(20);
+    await w.clock.advance(111);
     const now = [...body.childNodes];
-    if (now.length !== last.length && n < 499) changes += 1;
+    if (now.length !== last.length && n < 89) changes += 1;
     last = now;
   }
   assert.ok(changes <= 5, `${changes} changes of the table`);
   assert.ok(changes >= 4);
   for (const row of before) assert.ok(!w.doc.touched.includes(row), 'a row that stays was touched');
-  assert.equal(body.childNodes.length, 4 + 500 - (last.length === 504 ? 0 : 500 - (last.length - 4)));
   await w.clock.advance(FLUSH_MS);
-  assert.equal(body.childNodes.length, 504);
+  assert.equal(body.childNodes.length, 94);
   assert.deepEqual(body.childNodes.slice(-4), before);
+  // 410 more: the store holds 504 rows, the table one page of 100, and the pager says so.
+  for (let n = 90; n < 500; n += 1) await w.stream.push([logOf('billing', call({ command: `burst ${n}` }), `1:9:${n}`, 0)]);
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(w.app.model().data.rows.length, 504);
+  assert.equal(body.childNodes.length, 100);
+  assert.ok(text(w.doc).includes('1–100 of 504'));
 });
 
 test('lines wait while the pointer, the focus or the scroll is in the table, and the button counts them', async () => {
@@ -393,23 +399,31 @@ test('the search and the filters: typing keeps the field, Escape empties the sea
   assert.equal(w.doc.fire('keydown', w.doc.body, { key: '/' }).defaultPrevented, false);
 });
 
-test('a click on a row reads its whole record, and a second click before the answer wins', async () => {
+test('a click on a row opens the popup with its whole record, and a second click before the answer wins', async () => {
   const record = recordOf('billing', '1:1:100', call({ command: 'select count(*) from invoices', from: 'this machine' }));
   const w = await live(oneProject(), { routes: { '/api/record?project=billing&at=1%3A1%3A100': record, '/api/record?project=billing&at=1%3A1%3A200': { ...record, command: 'second' } } });
+  assert.equal(popupOf(w.doc).open, false);
   click(w.doc, w.doc.body);
   click(w.doc, rowsOf(w.doc)[0]);
+  // The cells of the line are in the popup at once, and the dialog is opened as a modal.
+  assert.equal(popupOf(w.doc).open, true);
+  assert.equal(popupOf(w.doc).modal, true);
+  assert.equal(popupOf(w.doc).opened, 1);
   await settle();
   assert.equal(w.fetched.at(-1)[0], '/api/record?project=billing&at=1%3A1%3A100');
   assert.deepEqual(w.fetched.at(-1)[1], { headers: { Authorization: `Bearer ${KEY}` } });
-  assert.ok(text(w.doc).includes('this machine'));
-  assert.ok(panelOf(w.doc) !== undefined);
+  assert.ok(popupOf(w.doc).textContent.includes('this machine'));
+  // The record that comes while the popup is open does not open it again.
+  assert.equal(popupOf(w.doc).opened, 1);
   assert.equal(where(w.doc, 'class', 'sel').length, 1);
-  // Escape closes the record and gives the focus back to the row; with no record open it does nothing.
+  // Escape closes the popup and gives the focus back to the row; with no popup open it does nothing.
   const opener = rowsOf(w.doc)[0];
   w.doc.activeElement = null;
   w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
   assert.equal(w.app.model().ui.selected, null);
   assert.equal(w.app.model().ui.record, null);
+  assert.equal(popupOf(w.doc).open, false);
+  assert.equal(popupOf(w.doc).closed, 1);
   assert.equal(w.doc.activeElement, opener);
   w.doc.activeElement = null;
   assert.equal(w.doc.fire('keydown', w.doc.body, { key: 'Escape' }).defaultPrevented, false);
@@ -428,48 +442,304 @@ test('a click on a row reads its whole record, and a second click before the ans
   click(w.doc, fake);
   await settle();
   assert.equal(w.app.model().ui.selected, 'nothing 1:1:1');
-  // A record that the server does not have: no answer, but the panel shows the cells of the line at once, no dead click.
+  assert.equal(popupOf(w.doc).open, false);
+  // A record that the server does not have: no answer, but the popup shows the cells of the line at once, no dead click.
   click(w.doc, rowsOf(w.doc)[2]);
   assert.equal(w.app.model().ui.record, null);
-  assert.ok(panelOf(w.doc).textContent.includes(w.app.model().data.rows[2].command));
+  assert.equal(popupOf(w.doc).open, true);
+  assert.ok(popupOf(w.doc).textContent.includes(w.app.model().data.rows[2].command));
   await settle();
   assert.equal(w.app.model().ui.record, null);
-  assert.ok(panelOf(w.doc).textContent.includes(w.app.model().data.rows[2].command));
+  assert.ok(popupOf(w.doc).textContent.includes(w.app.model().data.rows[2].command));
   const t = await live(oneProject(), { routes: { '/api/record': new Error('down') } });
   click(t.doc, rowsOf(t.doc)[0]);
   await settle();
   assert.equal(t.app.model().ui.record, null);
 });
 
-test('Older reads the lines before the oldest row; a failed read or none new ends it', async () => {
-  const older = { lines: [logOf('billing', call({ command: 'older one' }), '1:0:1', 90_000), logOf('billing', call({ command: 'older two' }), '1:0:2', 80_000)] };
-  const w = await live(oneProject(), { routes: { '/api/log?project=billing&at=1%3A1%3A400': older } });
+test('the popup closes by its X, by a click on the backdrop (not by a click in it), by Escape and by the browser; the focus goes back to the row', async () => {
+  const w = await live(oneProject());
+  const opener = () => rowsOf(w.doc)[1];
+  const open = async () => {
+    click(w.doc, opener());
+    await settle();
+    assert.equal(popupOf(w.doc).open, true);
+    w.doc.activeElement = null;
+  };
+  // The X.
+  await open();
+  click(w.doc, where(w.doc, 'data-act', 'close')[0]);
+  assert.deepEqual([popupOf(w.doc).open, w.app.model().ui.selected, w.doc.activeElement === opener()], [false, null, true]);
+  // A click inside the popup (on its title, or on the dialog's body) does not close it; a click on the dialog itself (the backdrop) does.
+  await open();
+  click(w.doc, nodesWhere(popupOf(w.doc), (n) => n.tagName === 'H2')[0]);
+  assert.equal(popupOf(w.doc).open, true);
+  click(w.doc, popupOf(w.doc));
+  assert.deepEqual([popupOf(w.doc).open, w.app.model().ui.selected, w.doc.activeElement === opener()], [false, null, true]);
+  // The cancel of the browser (Escape) is left to the page: the key does the closing, and a close that the browser did alone is taken in.
+  await open();
+  w.doc.fire('cancel', popupOf(w.doc));
+  assert.equal(w.app.model().ui.selected !== null, true);
+  popupOf(w.doc).attributes.delete('open');
+  w.doc.fire('close', popupOf(w.doc));
+  assert.deepEqual([w.app.model().ui.selected, w.doc.activeElement === opener()], [null, true]);
+  // A close of something that is no popup, and a close when nothing is open, do nothing.
+  await open();
+  w.doc.fire('close', w.doc.body);
+  w.doc.fire('close', rowsOf(w.doc)[0]);
+  assert.notEqual(w.app.model().ui.selected, null);
+  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
+  w.doc.fire('close', popupOf(w.doc));
+  assert.equal(w.app.model().ui.selected, null);
+  // The row that opened the popup is gone when it closes: no focus is given to a node that is not there.
+  await open();
+  const gone = w.doc.createElement('tr');
+  gone.setAttribute('data-act', 'row');
+  gone.setAttribute('data-key', 'nothing 1:1:1');
+  click(w.doc, gone);
+  w.doc.activeElement = null;
+  click(w.doc, where(w.doc, 'data-act', 'close')[0] ?? popupOf(w.doc));
+  assert.equal(w.doc.activeElement, null);
+});
+
+test('the table stands still while the popup is open, and takes the new lines when it closes', async () => {
+  const w = await live(oneProject());
+  click(w.doc, rowsOf(w.doc)[0]);
+  await settle();
+  const before = rowsOf(w.doc).map((n) => n.getAttribute('data-key'));
+  await w.stream.push([logOf('billing', call({ command: 'while open' }), '1:6:1', -500)]);
+  await w.clock.advance(FLUSH_MS * 3);
+  assert.deepEqual(rowsOf(w.doc).map((n) => n.getAttribute('data-key')), before);
+  assert.equal(w.app.model().data.pending, 1);
+  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(rowsOf(w.doc).length, before.length + 1);
+  assert.equal(w.app.model().data.pending, 0);
+});
+
+// Lines of project billing, the newest first: n lines from 1:7:from on, each 10 ms older than the one before it.
+const bulk = (n, from = 0, base = 1000) => Array.from({ length: n }, (_, i) => logOf('billing', call({ command: `line ${from + i}` }), `1:7:${from + i}`, base + (from + i) * 10));
+const rangeOf = (w) => where(w.doc, 'class', 'range')[0].textContent;
+const keysOf = (w) => rowsOf(w.doc).map((n) => n.getAttribute('data-key'));
+const pagerButton = (w, act) => where(w.doc, 'data-act', act)[0];
+
+test('pages: 100 lines a page, page 1 the newest; previous, next and the dropdown go between the pages held', async () => {
+  const w = await live([...oneProject(), ...bulk(246)]);
+  assert.equal(w.app.model().data.rows.length, 250);
   w.env.location.hash = '#/logs';
   w.windowListeners.get('hashchange')();
-  const button = () => where(w.doc, 'data-act', 'older')[0];
-  click(w.doc, button());
+  assert.equal(rangeOf(w), '1–100 of 250');
+  assert.equal(rowsOf(w.doc).length, 100);
+  const all = w.app.model().data.rows.map((r) => `${r.project} ${r.at}`);
+  assert.deepEqual(keysOf(w), all.slice(0, 100));
+  assert.equal(pagerButton(w, 'prev').getAttribute('disabled'), '');
+  // Next: page 2 is lines 101 to 200; the dropdown says so.
+  click(w.doc, pagerButton(w, 'next'));
   await settle();
-  assert.equal(rowsOf(w.doc).length, 6);
-  assert.equal(button().getAttribute('disabled'), null);
-  // The next read has no route: it fails, and the button is disabled.
-  click(w.doc, button());
+  assert.equal(rangeOf(w), '101–200 of 250');
+  assert.deepEqual(keysOf(w), all.slice(100, 200));
+  assert.equal(where(w.doc, 'data-combo', 'page').find((n) => n.tagName === 'BUTTON').textContent, 'Page 2');
+  assert.equal(pagerButton(w, 'prev').getAttribute('disabled'), null);
+  // The last page holds the rest (a part of a page): the lines before it are not there, and no older line is known.
+  click(w.doc, pagerButton(w, 'next'));
   await settle();
-  assert.equal(rowsOf(w.doc).length, 6);
-  assert.equal(button().getAttribute('disabled'), '');
-  click(w.doc, button());
+  assert.equal(rangeOf(w), '201–250 of 250');
+  assert.deepEqual(keysOf(w), all.slice(200));
+  // The dropdown lists every page that is held, and a choice goes to it.
+  click(w.doc, where(w.doc, 'data-combo', 'page').find((n) => n.tagName === 'BUTTON'));
+  assert.deepEqual(where(w.doc, 'data-act', 'option').map((n) => n.textContent), ['Page 1', 'Page 2', 'Page 3']);
+  click(w.doc, where(w.doc, 'data-act', 'option')[0]);
   await settle();
+  assert.equal(rangeOf(w), '1–100 of 250');
+  assert.deepEqual(keysOf(w), all.slice(0, 100));
+  assert.equal(w.app.model().ui.anchor, null);
+  // The keys of the dropdown choose a page too; previous goes back.
+  keyOn(w, 'page', 'ArrowDown');
+  keyOn(w, 'page', 'ArrowDown');
+  keyOn(w, 'page', 'Enter');
+  await settle();
+  assert.equal(rangeOf(w), '101–200 of 250');
+  click(w.doc, pagerButton(w, 'prev'));
+  await settle();
+  assert.equal(rangeOf(w), '1–100 of 250');
+  // A search or a filter goes back to page 1, and pages the lines that pass.
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  const field = where(w.doc, 'data-act', 'search')[0];
+  field.value = 'line 1';
+  w.doc.fire('input', field);
+  assert.equal(w.app.model().ui.page, 1);
+  assert.equal(w.app.model().ui.anchor, null);
+  assert.equal(rangeOf(w), '1–100 of 111');
+  field.value = '';
+  w.doc.fire('input', field);
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  w.app.model().ui.menu = null;
+  click(w.doc, combo(w, 'project'));
+  click(w.doc, where(w.doc, 'data-act', 'option').find((n) => n.getAttribute('data-value') === 'billing'));
+  assert.equal(w.app.model().ui.page, 1);
+  // The screen changing goes back to page 1 too.
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  w.env.location.hash = '#/overview';
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.app.model().ui.page, 1);
+  assert.equal(rangeOf(w), '1–100 of 250');
+});
+
+test('on page 2 the rows stay where they are while new lines come: they are counted by the pill +N, the total grows, and page 1 has them', async () => {
+  const w = await live([...oneProject(), ...bulk(246)]);
+  w.env.location.hash = '#/logs';
+  w.windowListeners.get('hashchange')();
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  const before = rowsOf(w.doc);
+  const keys = keysOf(w);
+  w.doc.touched.length = 0;
+  const dropdown = () => where(w.doc, 'data-combo', 'page').find((n) => n.tagName === 'BUTTON');
+  assert.equal(where(w.doc, 'class', 'pill').length, 0);
+  await w.stream.push(bulk(12, 0, -5000).map((line, i) => ({ ...line, at: `1:8:${i}`, command: `new ${i}` })));
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(w.app.model().data.rows.length, 262);
+  // The same rows, the same nodes, not touched; the range counts the page as it was and the total grows.
+  assert.deepEqual(keysOf(w), keys);
+  assert.deepEqual(rowsOf(w.doc), before);
+  for (const row of before) assert.ok(!w.doc.touched.includes(row));
+  assert.equal(rangeOf(w), '101–200 of 262');
+  const [pill] = where(w.doc, 'class', 'pill');
+  assert.equal(pill.textContent, '+12');
+  assert.equal(pill.getAttribute('title'), '12 new lines are on page 1');
+  assert.equal(dropdown().textContent, 'Page 2+12');
+  // One more line: the pill says 1 new line. Next goes on from where the reader is: page 3 follows the rows of page 2.
+  await w.stream.push([{ ...bulk(1)[0], at: '1:8:99', ms: w.app.model().now + 90_000, command: 'one more' }]);
+  await w.clock.advance(FLUSH_MS);
+  assert.equal(where(w.doc, 'class', 'pill')[0].textContent, '+13');
+  assert.deepEqual(keysOf(w), keys);
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  assert.deepEqual(keysOf(w), w.app.model().data.rows.slice(213, 313).map((r) => `${r.project} ${r.at}`));
+  assert.equal(rangeOf(w), '201–250 of 263');
+  // Back to page 1 shows the new lines, newest first, and the pill is gone.
+  click(w.doc, pagerButton(w, 'prev'));
+  click(w.doc, pagerButton(w, 'prev'));
+  await settle();
+  assert.deepEqual(keysOf(w), w.app.model().data.rows.slice(0, 100).map((r) => `${r.project} ${r.at}`));
+  assert.ok(text(w.doc).includes('one more'));
+  assert.equal(where(w.doc, 'class', 'pill').length, 0);
+  assert.equal(rangeOf(w), '1–100 of 263');
+  // The page is kept by its records: when the first row of the page is gone, the page starts where it started.
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  const anchor = w.app.model().ui.anchor;
+  w.app.model().data.rows.splice(w.app.model().data.rows.findIndex((r) => `${r.project} ${r.at}` === anchor), 1);
+  click(w.doc, pagerButton(w, 'prev'));
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  assert.equal(rowsOf(w.doc).length, 100);
+});
+
+test('a page that is not held yet reads older lines (once for a page), and next is off when there are no older ones', async () => {
+  const older = { lines: bulk(120, 250, 1000) };
+  const w = await live([...oneProject(), ...bulk(246)], { routes: { '/api/log': older } });
+  w.env.location.hash = '#/logs';
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.app.model().data.rows.length, 250);
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  assert.equal(rangeOf(w), '101–200 of 250');
+  assert.equal(w.fetched.filter(([path]) => path.startsWith('/api/log')).length, 0);
+  // Page 3 is held in part: it reads the lines before the oldest one (of the project, from its place) and then shows its page.
+  assert.equal(pagerButton(w, 'next').getAttribute('disabled'), null);
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  const asked = w.fetched.filter(([path]) => path.startsWith('/api/log'));
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0][0].startsWith('/api/log?project=billing&at='));
+  assert.deepEqual(asked[0][1], { headers: { Authorization: `Bearer ${KEY}` } });
+  assert.equal(w.app.model().data.rows.length, 370);
+  assert.equal(rangeOf(w), '201–300 of 370');
+  // Page 4 is held in part too: the read gives nothing new, so there are no older lines, and next is off.
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  assert.equal(w.fetched.filter(([path]) => path.startsWith('/api/log')).length, 2);
+  assert.equal(rangeOf(w), '301–370 of 370');
+  assert.equal(pagerButton(w, 'next').getAttribute('disabled'), '');
+  // A click on it changes nothing, and asks nothing.
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  assert.equal(w.fetched.filter(([path]) => path.startsWith('/api/log')).length, 2);
+  assert.equal(w.app.model().ui.page, 4);
+  assert.equal(rangeOf(w), '301–370 of 370');
+  // Nothing at all: next is off and nothing is asked.
   const none = await live(noProject());
   none.env.location.hash = '#/logs';
   none.windowListeners.get('hashchange')();
-  click(none.doc, where(none.doc, 'data-act', 'older')[0]);
+  click(none.doc, pagerButton(none, 'next'));
   await settle();
   assert.equal(none.fetched.length, 1);
+  assert.equal(pagerButton(none, 'next').getAttribute('disabled'), '');
+  // A read that throws ends it too.
   const thrown = await live(oneProject(), { routes: { '/api/log': new Error('x') } });
   thrown.env.location.hash = '#/logs';
   thrown.windowListeners.get('hashchange')();
-  click(thrown.doc, where(thrown.doc, 'data-act', 'older')[0]);
+  click(thrown.doc, pagerButton(thrown, 'next'));
   await settle();
-  assert.equal(where(thrown.doc, 'data-act', 'older')[0].getAttribute('disabled'), '');
+  assert.equal(pagerButton(thrown, 'next').getAttribute('disabled'), '');
+});
+
+test('Overview and the screen of a target have the pages too, for their own lines', async () => {
+  const w = await live([...manyProjects(), ...bulk(150)]);
+  assert.equal(rangeOf(w), '1–100 of 156');
+  click(w.doc, pagerButton(w, 'next'));
+  await settle();
+  assert.equal(rangeOf(w), '101–156 of 156');
+  w.env.location.hash = '#/targets/billing/ssh/web1';
+  w.windowListeners.get('hashchange')();
+  assert.equal(w.app.model().ui.page, 1);
+  // Every line of the bulk is a call of web1 (and the page cuts them at 100).
+  const target = w.app.model().data.rows.filter((r) => r.project === 'billing' && r.kind === 'ssh' && r.target === 'web1');
+  assert.equal(target.length, 151);
+  assert.equal(rangeOf(w), '1–100 of 151');
+  assert.equal(rowsOf(w.doc).length, 100);
+});
+
+test('Pretty: on at the start, the click flips it, the choice stays across records and screens, Copy copies what is shown and JSON the raw record', async () => {
+  const sql = 'select a, b from t where a = 1 and b = 2 order by a';
+  const record = recordOf('billing', '1:1:100', call({ tool: 'postgres_query', kind: 'pg', target: 'billing-db', query: sql }));
+  const w = await live(oneProject(), { routes: { '/api/record': record } });
+  w.env.location.hash = '#/logs';
+  w.windowListeners.get('hashchange')();
+  assert.equal(newUi('#/logs').pretty, true);
+  click(w.doc, rowsOf(w.doc)[0]);
+  await settle();
+  const shown = () => where(w.doc, 'data-act', 'pretty')[0];
+  const block = () => nodesWhere(nodesWhere(w.doc.body, (n) => n.getAttribute('class') === 'cmd')[0], (n) => n.tagName === 'PRE')[0].textContent;
+  assert.equal(shown().getAttribute('aria-pressed'), 'true');
+  const pretty = block();
+  assert.notEqual(pretty, sql);
+  click(w.doc, where(w.doc, 'data-what', 'command')[0]);
+  await settle();
+  assert.deepEqual(w.clipboard.text, [pretty]);
+  click(w.doc, shown());
+  await settle();
+  assert.equal(shown().getAttribute('aria-pressed'), 'false');
+  assert.equal(block(), sql);
+  click(w.doc, where(w.doc, 'data-what', 'command')[0]);
+  await settle();
+  assert.equal(w.clipboard.text[1], sql);
+  click(w.doc, where(w.doc, 'data-what', 'json')[0]);
+  await settle();
+  assert.deepEqual(JSON.parse(w.clipboard.text[2]), record);
+  // The choice stays while the page is open: close the popup, open the record again, change screen and come back.
+  click(w.doc, where(w.doc, 'data-act', 'close')[0]);
+  await settle();
+  w.env.location.hash = '#/overview';
+  w.windowListeners.get('hashchange')();
+  click(w.doc, rowsOf(w.doc)[0]);
+  await settle();
+  assert.equal(shown().getAttribute('aria-pressed'), 'false');
+  assert.equal(block(), sql);
 });
 
 test('Copy puts the text on the clipboard and shows a tick for a moment; a clipboard that fails shows none', async () => {
@@ -485,7 +755,7 @@ test('Copy puts the text on the clipboard and shows a tick for a moment; a clipb
   assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, '✓');
   await w.clock.advance(COPIED_MS);
   assert.equal(where(w.doc, 'data-what', 'command')[0].textContent, '');
-  assert.equal(label(where(w.doc, 'data-what', 'command')[0]), 'Copy');
+  assert.equal(label(where(w.doc, 'data-what', 'command')[0]), 'Copy what is shown');
   assert.equal(label(where(w.doc, 'data-what', 'json')[0]), 'Copy JSON');
   assert.equal(where(w.doc, 'data-what', 'json')[0].textContent, 'JSON');
   click(w.doc, where(w.doc, 'data-what', 'json')[0]);
@@ -516,14 +786,15 @@ test('the choices of Agents, a secret opened and closed, Check and a click elsew
   await settle();
   assert.ok(w.clipboard.text[0].includes('Bearer TOKEN'));
   // Check: nothing, then list_targets, then LIST and the time of the line of an agent that came after the click.
-  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, '');
+  const seen = () => where(w.doc, 'role', 'status')[0].textContent;
+  assert.equal(seen(), '');
   click(w.doc, where(w.doc, 'data-act', 'check')[0]);
-  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, 'list_targets');
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
   await w.stream.push([logOf('billing', { event: 'list' }, '1:5:5', 100)]);
-  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, 'list_targets');
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
   const listed = logOf('billing', { event: 'list' }, '1:5:6', -1000);
   await w.stream.push([listed]);
-  assert.equal(where(w.doc, 'class', 'seen')[0].textContent, `LIST ${listed.time}`);
+  assert.equal(seen(), `Seen: LIST ${listed.time}`);
   w.env.location.hash = '#/secrets';
   w.windowListeners.get('hashchange')();
   const first = () => where(w.doc, 'data-act', 'secret')[0];
@@ -551,7 +822,7 @@ test('a change of the address changes the screen and clears what the table held'
   w.windowListeners.get('hashchange')();
   assert.equal(w.app.model().ui.selected, null);
   assert.equal(w.app.model().ui.record, null);
-  assert.equal(panelOf(w.doc), undefined);
+  assert.equal(popupOf(w.doc).open, false);
 });
 
 test('the clock moves the charts now and then, and a live page keeps one timer for it', async () => {
@@ -625,6 +896,9 @@ test('Enter and Space open a focused row, and a secret; other keys on a row do n
   assert.equal(rowsOf(w.doc).length, 6);
   assert.ok(box);
   w.doc.fire('focusout', row);
+  // The popup of the line is open, which holds the table too: the new line comes when it closes.
+  assert.equal(rowsOf(w.doc).length, 6);
+  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
   assert.equal(rowsOf(w.doc).length, 7);
   w.env.location.hash = '#/secrets';
   w.windowListeners.get('hashchange')();
@@ -686,10 +960,11 @@ test('Full paths toggles by click and by keyboard focus order, and puts the path
   w.windowListeners.get('hashchange')();
   const full = () => where(w.doc, 'data-act', 'full')[0];
   assert.equal(full().tagName, 'BUTTON');
-  assert.equal(full().getAttribute('aria-pressed'), 'false');
+  assert.equal(full().getAttribute('role'), 'switch');
+  assert.equal(full().getAttribute('aria-checked'), 'false');
   assert.ok(!text(w.doc).includes('/opt/node/bin/node'));
   click(w.doc, full());
-  assert.equal(full().getAttribute('aria-pressed'), 'true');
+  assert.equal(full().getAttribute('aria-checked'), 'true');
   assert.ok(text(w.doc).includes('/opt/node/bin/node --disable-sigusr1 /opt/ksproxy/bin/ksproxy.js mcp --all-projects'));
   click(w.doc, where(w.doc, 'data-what', 'agent')[0]);
   await settle();
@@ -700,7 +975,7 @@ test('Full paths toggles by click and by keyboard focus order, and puts the path
   w.env.location.hash = '#/agents';
   w.windowListeners.get('hashchange')();
   click(w.doc, full());
-  assert.equal(full().getAttribute('aria-pressed'), 'false');
+  assert.equal(full().getAttribute('aria-checked'), 'false');
   assert.ok(!text(w.doc).includes('/opt/node/bin/node'));
 });
 
@@ -723,43 +998,6 @@ test('a new connection keeps the width of the Name column; a longer name grows i
   await second.push(noProject());
   assert.equal(app.model().data.nameWidth, 'billing/a-much-longer-target-name'.length);
   assert.equal(app.model().data.rows.length, 0);
-});
-
-test('a line opened under the fold is brought into view once, as far as needed; one in view is not moved', async () => {
-  const record = recordOf('billing', '1:1:100', call({ command: 'select 1' }));
-  const w = await live(oneProject(), { routes: { '/api/record': record } });
-  w.env.win.innerHeight = 800;
-  const panel = () => where(w.doc, 'data-record', '')[0];
-  // The panel is in view (a wide screen): nothing is scrolled.
-  click(w.doc, rowsOf(w.doc)[0]);
-  const seen = panel();
-  assert.deepEqual(seen.scrolledIntoView, []);
-  await settle();
-  assert.deepEqual(panel().scrolledIntoView, []);
-  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
-  // Below the fold (a narrow screen): the panel is made once, when the row opens, and scrolled once, not again when the record comes.
-  // (The panel may reuse the node of another panel that stood in its place, so every node answers for the screen.)
-  const order = [];
-  const proto = Object.getPrototypeOf(w.doc.body);
-  const originals = [proto.getBoundingClientRect, proto.scrollIntoView];
-  proto.getBoundingClientRect = () => ({ top: 1500, bottom: 1900 });
-  proto.scrollIntoView = (options) => order.push(options);
-  click(w.doc, rowsOf(w.doc)[0]);
-  assert.deepEqual(order, [{ block: 'nearest' }]);
-  await settle();
-  assert.deepEqual(order, [{ block: 'nearest' }]);
-  assert.equal(w.app.model().ui.record.command, record.command);
-  // Escape closes it and gives the focus back to the row.
-  w.doc.activeElement = null;
-  w.doc.fire('keydown', w.doc.body, { key: 'Escape' });
-  assert.equal(w.doc.activeElement, rowsOf(w.doc)[0]);
-  // A click on a row that is not there opens no panel, so nothing is scrolled.
-  const fake = w.doc.createElement('tr');
-  fake.setAttribute('data-act', 'row');
-  fake.setAttribute('data-key', 'nothing 1:1:1');
-  click(w.doc, fake);
-  assert.deepEqual(order, [{ block: 'nearest' }]);
-  [proto.getBoundingClientRect, proto.scrollIntoView] = originals;
 });
 
 // ------------------------------------------------------------------------------------------------------ the dropdowns

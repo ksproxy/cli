@@ -4,7 +4,7 @@
 // and Pause are icons (icons.js); each has its name for a screen reader and its tooltip.
 
 import { dropdown } from './dropdown.js';
-import { icon } from './icons.js';
+import { icon, kindOf } from './icons.js';
 import { rowKey } from './store.js';
 import { WORDS } from './words.js';
 
@@ -26,6 +26,14 @@ export function shownRows(rows, ui, scope = null) {
     && (query === '' || haystack(row).includes(query)));
 }
 
+// The kind of a line: its icon and its short label, with the full name of the kind as the tooltip and the name for a screen
+// reader. The label -- (no target) has no icon.
+export function kindTag(label, className = 'kindtag') {
+  if (label === '--') return label;
+  const { icon: name, name: full } = kindOf(label);
+  return ['span', { class: className, title: full, 'aria-label': full }, icon(name), ['span', {}, label]];
+}
+
 // One row: a node that stays the same while its line stays, found again by its key.
 function rowTree(row, columns, selected) {
   const key = rowKey(row);
@@ -33,7 +41,7 @@ function rowTree(row, columns, selected) {
     key, class: key === selected ? 'sel' : null, 'data-act': 'row', 'data-key': key, tabindex: 0,
   }, ...columns.map((name) => ['td', {
     class: name === 'status' && row.color !== null ? `status ${row.color}` : name,
-  }, row[name]])];
+  }, name === 'kind' ? kindTag(row.kind) : row[name]])];
 }
 
 // The table: a box of fixed size that scrolls inside both ways, a header row that stays, one line for each row, every

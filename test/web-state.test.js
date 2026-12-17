@@ -198,7 +198,8 @@ test('a log renamed between two reads loses no line, and an old place gives its 
     await waitFor(() => logs().includes('third'), 5000, 'the new file');
     assert.deepEqual(ofType(changes, 'log').map((l) => l.command), ['second', 'third']);
     const second = ofType(changes, 'log').find((l) => l.command === 'second');
-    assert.equal(state.record('shop', second.at).command, 'second  (rule: uptime)');
+    // The record holds the bare command: the rule, the sizes and the reviewer stand in its detail, not after the command.
+    assert.equal(state.record('shop', second.at).command, 'second');
     assert.deepEqual(state.older('shop', second.at).map((l) => l.command), ['', 'first']);
     const third = ofType(changes, 'log').find((l) => l.command === 'third');
     // Older lines go on into the older files.
@@ -732,7 +733,7 @@ test('records: a call whole with its detail, a line of no entry, and a place tha
     assert.equal(first.command.length, CELL_MAX);
     assert.ok(first.command.endsWith('…'));
     const whole = s.state.record('shop', first.at);
-    assert.equal(whole.command, `from 192.0.2.40  ${long}  (rule: uptime, model: fine, out 12B)`);
+    assert.equal(whole.command, long);
     assert.deepEqual(whole.detail, {
       decision: 'allowed', rule: 'uptime', from: '192.0.2.40', client: 'claude', callId: 'c9', exitCode: 0, durationMs: 300, stdoutBytes: 12, timedOut: false, review: { certainty: 'sure', reason: 'fine' },
     });
@@ -748,6 +749,35 @@ test('records: a call whole with its detail, a line of no entry, and a place tha
     assert.equal(s.state.record('shop', `${dev}:${ino}:${size + 10}`), null);
     assert.equal(s.state.record('shop', `${dev}:${ino}:${size}`), null);
     assert.deepEqual(s.state.older('shop', `${dev}:${ino}:${size}`).map((l) => l.status), ['ok']);
+  } finally {
+    s.state.close();
+  }
+});
+
+test('records hold the bare command: no from before it, no rule, size, reason or review after it; the line of the table keeps them', () => {
+  const env = world();
+  appendLog(logOf(env), [
+    call({ command: 'select 1', from: '192.0.2.40', stdoutBytes: 12, stderrBytes: 3, review: { certainty: 'sure', reason: 'only reads' } }),
+    call({ command: 'drop table x', decision: 'refused', rule: undefined, short: 'not on allowlist', reason: 'a long reason', from: '192.0.2.40' }),
+    { ts: ago(10), event: 'list', from: '192.0.2.40' },
+  ]);
+  const s = opened(env);
+  try {
+    const lines = ofType(s.state.picture(), 'log');
+    assert.equal(lines.length, 3);
+    const byStatus = (status) => lines.find((line) => line.status === status);
+    const ok = s.state.record('shop', byStatus('ok').at);
+    assert.equal(ok.command, 'select 1');
+    assert.equal(ok.detail.stdoutBytes, 12);
+    assert.equal(ok.detail.stderrBytes, 3);
+    assert.equal(ok.detail.review.reason, 'only reads');
+    assert.equal(ok.detail.from, '192.0.2.40');
+    assert.equal(byStatus('ok').command, 'from 192.0.2.40  select 1  (model: only reads)');
+    const denied = s.state.record('shop', byStatus('DENIED').at);
+    assert.equal(denied.command, 'drop table x');
+    assert.deepEqual([denied.detail.short, denied.detail.reason], ['not on allowlist', 'a long reason']);
+    assert.equal(byStatus('DENIED').command, 'from 192.0.2.40  drop table x  [not on allowlist]');
+    assert.equal(s.state.record('shop', byStatus('LIST').at).command, 'list_targets');
   } finally {
     s.state.close();
   }

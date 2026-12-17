@@ -152,10 +152,12 @@ How to read the diagrams:
 - [src/web/page/store.js](#srcwebpagestorejs)
 - [src/web/page/charts.js](#srcwebpagechartsjs)
 - [src/web/page/log-table.js](#srcwebpagelog-tablejs)
+- [src/web/page/pager.js](#srcwebpagepagerjs)
 - [src/web/page/agent-text.js](#srcwebpageagent-textjs)
 - [src/web/page/views.js](#srcwebpageviewsjs)
 - [src/web/page/run.js](#srcwebpagerunjs)
 - [src/web/page/app.js](#srcwebpageappjs)
+- [src/web/page/pretty.js](#srcwebpageprettyjs)
 
 # PART 1: Flows across modules
 
@@ -2378,9 +2380,9 @@ This diagram shows how the fields come together: `entryColumns` reads an audit e
 
 ```mermaid
 flowchart TD
-    L1["logFields of entry, project default null, several default false, verbose, said"] --> L2{"said?"}
+    L1["logFields of entry, project default null, several default false, verbose, said, plain default false"] --> L2{"said?"}
     L2 -->|"yes"| L3["saidColumns of ts, kind, target and text: the kind sanitized, the target,<br/>status and duration empty, the text sanitized as the command, the line belongs to a target.<br/>An event field plays no part"]
-    L2 -->|"no"| L4["entryColumns of the entry and verbose"]
+    L2 -->|"no"| L4["entryColumns of the entry, verbose and plain"]
     L4 --> L5{"null, an event that has no line?"}
     L5 -->|"yes"| L6["OK: null"]
     L5 -->|"no"| L7
@@ -2402,7 +2404,7 @@ This diagram shows how the event decides the kind, the target, the status and th
 
 ```mermaid
 flowchart TD
-    F1["entryColumns of entry and verbose"] --> F2["event is entry.event, or call when missing"]
+    F1["entryColumns of entry, verbose and plain"] --> F2["event is entry.event, or call when missing"]
     F2 --> F3{"event?"}
     F3 -->|"call or call_start"| C1{"callKind: among the kinds other than the one named by DEFAULT_CALL_KIND, the first in list order whose tool name the entry carries or that namesKind finds by the entry kind field matching its label or key?"}
     C1 -->|"yes"| C2["callKind is that kind, kind column is its label"]
@@ -2491,7 +2493,7 @@ flowchart TD
     D9 -->|"yes"| D10{"short, else reason clipped to 60, present?"}
     D10 -->|"no"| D11["the text"]
     D10 -->|"yes"| D12["reason sanitized, clipped to 120, in square brackets,<br/>after the text and two spaces, or alone when the text is empty"]
-    D9 -->|"no"| D13["parts: when verbose the rule,<br/>then model and its reason when the entry has a review object, sanitized and clipped to 120,<br/>then when verbose out NB and err NB"]
+    D9 -->|"no"| D13["parts, unless plain (the bare command, which the popup of the web page shows): when verbose the rule,<br/>then model and its reason when the entry has a review object, sanitized and clipped to 120,<br/>then when verbose out NB and err NB"]
     D13 --> D14{"any part?"}
     D14 -->|"no"| D11
     D14 -->|"yes"| D15["text, two spaces, then the parts in parentheses"]
@@ -21831,11 +21833,12 @@ flowchart TD
 
 ## src/web/page/words.js
 
-The single list of the words of the page, `WORDS`: the menu, the columns, the names of the icon buttons, the charts, the words of a rule, of a secret and of a source, the warnings of a danger (at most 8 words each) and the texts of a stream that is gone. `views.js` takes every text of its own from here, and a test looks for each word on some screen. Titles and labels begin with a capital, values do not. `allWords` gives every text of the list, one by one, for those tests.
+The single list of the words of the page, `WORDS`: the menu, the columns, the names of the icon buttons, the charts, the words of a rule, of a secret and of a source, the warnings of a danger (at most 8 words each), the texts of a stream that is gone, the nouns of the counts (`nouns`, in the plural), the words of the pages of a table (`pager`, `of`, `newLine`, `newLines`), the size of an output (`bytes`) and the two texts of Check. `counted` gives a number with its noun in the right number: `counted(1, 'call')` is `1 call`, `counted(3, 'call')` is `3 calls` (the singular is the plural without its s). `views.js` takes every text of its own from here, and a test looks for each word on some screen. Titles and labels begin with a capital, values do not. `allWords` gives every text of the list, one by one, for those tests.
 
 ```mermaid
 flowchart LR
     W1["views.js and log-table.js"] -->|"a word by its name"| W2["WORDS: frozen lists of texts"]
+    W0["counted of n and a noun"] --> W7["n and the plural noun; with n 1, the noun without its s"]
     W3["allWords of a list"] --> W4{"a text?"}
     W4 -->|"yes"| W5["the text"]
     W4 -->|"no"| W6["allWords of the inner list"]
@@ -21869,7 +21872,7 @@ flowchart TD
 
 ## src/web/page/icons.js
 
-The icons of the page, as data: `icon` gives a name a tree for `dom.js`, made of the SVG shapes that it knows (svg, path, circle, rect, line, polyline, g). It is pure: no node, no text of a person, no address. Every icon is drawn on a square of 24 by 24 with the colour of the text around it (`currentColor`, from `LINE`, or from `SOLID` for the filled pause bars and the play triangle), so it follows the light and the dark setting, and it is hidden from a screen reader (`aria-hidden`): the button that holds it has the name and the tooltip. `SHAPES` holds the shapes of each name and `ICON_NAMES` the names: search, filter, chevron, pause, play, copy, check, cross and key. A name that is not in the list is a mistake of the code and throws.
+The icons of the page, as data: `icon` gives a name a tree for `dom.js`, made of the SVG shapes that it knows (svg, path, circle, rect, line, polyline, g). It is pure: no node, no text of a person, no address. Every icon is drawn on a square of 24 by 24 with the colour of the text around it (`currentColor`, from `LINE`, or from `SOLID` for the filled pause bars and the play triangle), so it follows the light and the dark setting, and it is hidden from a screen reader (`aria-hidden`): the button that holds it has the name and the tooltip. `SHAPES` holds the shapes of each name and `ICON_NAMES` the names: search, filter, chevron, pause, play, copy, check, cross, key, left, right (the pager), braces (the JSON button) and one for each kind, `k-` and its label (`k-web` for http, `k-other` for a label that no icon is made for). The kind icons are our own shapes, drawn in `SHAPES` (the can of a database with a thin letter on it, a hexagon for kubernetes, a pipe with an arrow for a port forward); no text and no mark of a brand. `KIND_NAMES` gives the full name of the kind of each label of `src/kinds` and of `fwd` (`ssh`, `kube` is kubernetes, `loc` is local, `rds` is redis, `fwd` is port forward) and `kindOf` gives, for a label, its icon name and its full name, or `k-other` and the label itself. `DATABASE` and `THIN` are the parts that the database icons share. A name that is not in the list is a mistake of the code and throws.
 
 ```mermaid
 flowchart TD
@@ -21877,11 +21880,14 @@ flowchart TD
     I2 -->|"no"| I3["throws: no such icon"]
     I2 -->|"yes"| I4["an svg with LINE and the class icon NAME, the viewBox 24 by 24, aria-hidden, and the shapes of the name"]
     I4 --> I5["a shape that is filled has SOLID: currentColor, no stroke"]
+    K1["kindOf of a label"] --> K2{"a label of KIND_NAMES?"}
+    K2 -->|"yes"| K3["its icon k-LABEL (k-web for http) and its full name"]
+    K2 -->|"no"| K4["k-other and the label as its name"]
 ```
 
 ## src/web/page/dropdown.js
 
-Our own dropdown, the select-only combobox of the WAI-ARIA authoring practices; no native select is used anywhere in the page. `dropdown` makes the tree for `dom.js`: a button (role combobox, `aria-haspopup` listbox, `aria-expanded`, `aria-controls` and `aria-activedescendant` while it is open, the name of the filter as `aria-label` and tooltip) that shows the value (the name of the filter while the value is all), an optional icon before it (`lead`), an optional small badge (`pill`, for example `+12`) and a chevron, and, only while its list is open, a listbox of options (role option, an id each, `aria-selected` on the chosen one, `data-active` on the one the keys are on). `listId`, `optionId` and `isOpen` are the ids of a list and of an option (`dd-ID`, `dd-ID-N`) and whether the menu is the one of this dropdown. `optionsOf` makes the options: the first has the value empty, means all and has the name of the filter as its label, and one follows for each value. The open list, the option it is on and the letters typed are `ui.menu`, `menuOn` makes one (`{ id, active, typed, at }`, null when no list is open); an active option past the end of a list that became shorter is the last one. `clicked` is the click on the button: it opens the list on the chosen value, or closes it. `comboKey` is the pure function of the keys on the button, and gives null for a key that is not for the dropdown (Escape and Tab when it is closed, a key with Control, Alt or Meta, a key of more than one letter, and the key /, which goes to the search of the page), else the new `ui.menu`, the value that is chosen (or null) and whether the browser must leave the key alone (Tab is left to the browser, so that the focus moves on). Letters go to `typeAhead`: letters typed within `TYPE_MS` of each other go together, an older one starts again, and the first option that begins with them is the active one (one letter looks after the active option, so that the same letter goes round; the active one stays when none matches); a space in the middle of letters is a letter, a space alone chooses. `run.js` joins it to the page; the style of the page gives the button the look of a field of Pico and the list the look of a dropdown of Pico, under the button, scrolling when it is long.
+Our own dropdown, the select-only combobox of the WAI-ARIA authoring practices; no native select is used anywhere in the page. `dropdown` makes the tree for `dom.js`: a button (role combobox, `aria-haspopup` listbox, `aria-expanded`, `aria-controls` and `aria-activedescendant` while it is open, the name of the filter as `aria-label` and tooltip) that shows the value (the name of the filter while the value is all), an optional icon before it (`lead`), an optional small badge (`pill`, for example `+12`, with its tooltip `pillTitle`) and a chevron, and, only while its list is open, a listbox of options (role option, an id each, `aria-selected` on the chosen one, `data-active` on the one the keys are on). `listId`, `optionId` and `isOpen` are the ids of a list and of an option (`dd-ID`, `dd-ID-N`) and whether the menu is the one of this dropdown. `dropdown` takes its `options` (a list of value and label) as they are when it is given them, as the page dropdown of the pager is, else `optionsOf` makes them:  the first has the value empty, means all and has the name of the filter as its label, and one follows for each value. The open list, the option it is on and the letters typed are `ui.menu`, `menuOn` makes one (`{ id, active, typed, at }`, null when no list is open); an active option past the end of a list that became shorter is the last one. `clicked` is the click on the button: it opens the list on the chosen value, or closes it. `comboKey` is the pure function of the keys on the button, and gives null for a key that is not for the dropdown (Escape and Tab when it is closed, a key with Control, Alt or Meta, a key of more than one letter, and the key /, which goes to the search of the page), else the new `ui.menu`, the value that is chosen (or null) and whether the browser must leave the key alone (Tab is left to the browser, so that the focus moves on). Letters go to `typeAhead`: letters typed within `TYPE_MS` of each other go together, an older one starts again, and the first option that begins with them is the active one (one letter looks after the active option, so that the same letter goes round; the active one stays when none matches); a space in the middle of letters is a letter, a space alone chooses. `run.js` joins it to the page; the style of the page gives the button the look of a field of Pico and the list the look of a dropdown of Pico, under the button, scrolling when it is long.
 
 ```mermaid
 flowchart TD
@@ -21901,7 +21907,7 @@ flowchart TD
 
 ## src/web/page/store.js
 
-What the page keeps of the stream: the last line of each kind (`hello`, `projects`, `project`, `target`, `forward`, `secrets`, `remembered`, `listener`, `counts`), made by `newStore` and taken by `apply`, and the rows of the log table. Keys are `targetKey`, `forwardKey` and `rowKey`. A `log` line or an `unlog` line does not go into the rows at once: it waits. `release` lets the waiting lines in together (`flush`: the new ones first, the newest first by `byTime`, a started line taken away by its `unlog`, at most `MAX_ROWS` rows) at most once every `FLUSH_MS`, never while the table is held or paused, and never before the picture of the connection has come (`goLive`: until then every batch goes in at once). `nextRelease` says how long until then, `wait` keeps at most `MAX_ROWS` lines waiting (the oldest go, `pending` still counts) and `noteList` remembers the newest `LIST` line of each project when it is taken, which Check uses; `toggle` is the button (Pause, or Resume that lets everything in) and `addOlder` puts older lines of a project below the rows (over `MAX_ROWS` the newest go), or says that there are none. `nameWidth` is the width in characters of the Name column of the log table: `growName` sets it to the longest name of the lines that go into the rows (in `flush` and in `addOlder`), so it only grows, and only together with the rows that need it: a held table never changes it, and `run.js` gives it to a new connection.
+What the page keeps of the stream: the last line of each kind (`hello`, `projects`, `project`, `target`, `forward`, `secrets`, `remembered`, `listener`, `counts`), made by `newStore` and taken by `apply`, and the rows of the log table. Keys are `targetKey`, `forwardKey` and `rowKey`. A `log` line or an `unlog` line does not go into the rows at once: it waits. `release` lets the waiting lines in together (`flush`: the new ones first, the newest first by `byTime`, a started line taken away by its `unlog`, at most `MAX_ROWS` rows) at most once every `FLUSH_MS`, never while the table is held or paused, and never before the picture of the connection has come (`goLive`: until then every batch goes in at once). `nextRelease` says how long until then, `wait` keeps at most `MAX_ROWS` lines waiting (the oldest go, `pending` still counts) and `noteList` remembers the newest `LIST` line of each project when it is taken, which Check uses; `toggle` is the button (Pause, or Resume that lets everything in) and `addOlder` (read when the reader goes to a page that is not held yet) puts older lines of a project below the rows (over `MAX_ROWS` the newest go), or says that there are none. `nameWidth` is the width in characters of the Name column of the log table: `growName` sets it to the longest name of the lines that go into the rows (in `flush` and in `addOlder`), so it only grows, and only together with the rows that need it: a held table never changes it, and `run.js` gives it to a new connection.
 
 ```mermaid
 flowchart TD
@@ -21933,18 +21939,39 @@ flowchart TD
 
 ## src/web/page/log-table.js
 
-The one log table, with its search, filters and button. Overview, Logs and the screen of a target use these functions, so the three tables are the same: the cells arrive finished in the `log` lines (`src/web/state.js` made them with `logFields` of `src/audit.js`, the line of `ksproxy log`), and only the columns shown differ (`ALL_COLUMNS`, and `TARGET_COLUMNS` without kind and name). `shownRows` keeps the rows that pass the search and the filters, and for the screen of a target only its calls; the search is plain text (`haystack` is the lower-case text of a row), so a sign of a regular expression is only a sign. `rowTree` is one row with its key, `data-act` row and `tabindex`, and no title on a cell: every cell shows its whole text, since the page cuts nothing (the box scrolls both ways and the style makes Name and Command as wide as their longest text). `logTable` is the box of fixed size (a `colgroup` gives the Name column its width in characters from `nameWidth` of the store, so a longer name moves a column once, and not while the table is held) with the header row that stays and the word that says there is none. `unique` gives the values of a column for a filter. The fields are icons: `searchBox` is the field with a magnifier inside it, `filterChoices` gives, for a field (project, name, status, or secret-state and secret-project of Secrets), its name, its choice now and its values, and `filterBox` makes of them one of our dropdowns (`dropdown.js`, no native select), `filterGroup` the one box with a funnel that holds the choices (Project, Name and Status), `pauseButton` the button with its fixed width (the pause bars, or, while it is paused or lines wait, the play icon and their number; the name and the tooltip are `Pause` or `Resume, 12`) and `logBar` the search, the box of filters and the button. There is no Clear: a filter is emptied by its first choice, its name, and a search by Escape in its field.
+The one log table, with its search, filters and button. Overview, Logs and the screen of a target use these functions, so the three tables are the same: the cells arrive finished in the `log` lines (`src/web/state.js` made them with `logFields` of `src/audit.js`, the line of `ksproxy log`), and only the columns shown differ (`ALL_COLUMNS`, and `TARGET_COLUMNS` without kind and name). `shownRows` keeps the rows that pass the search and the filters, and for the screen of a target only its calls; the search is plain text (`haystack` is the lower-case text of a row), so a sign of a regular expression is only a sign. `kindTag` is the kind of a line: its icon and its short label, with the full name of the kind as the tooltip and as the name for a screen reader (the label `--` has no icon and is plain text); the Kind cell of `rowTree` is one. `rowTree` is one row with its key, `data-act` row and `tabindex`, and no title on a cell: every cell shows its whole text, since the page cuts nothing (the box scrolls both ways and the style makes Name and Command as wide as their longest text). `logTable` is the box of fixed size (a `colgroup` gives the Name column its width in characters from `nameWidth` of the store, so a longer name moves a column once, and not while the table is held) with the header row that stays and the word that says there is none. `unique` gives the values of a column for a filter. The fields are icons: `searchBox` is the field with a magnifier inside it, `filterChoices` gives, for a field (project, name, status, or secret-state and secret-project of Secrets), its name, its choice now and its values, and `filterBox` makes of them one of our dropdowns (`dropdown.js`, no native select), `filterGroup` the one box with a funnel that holds the choices (Project, Name and Status), `pauseButton` the button with its fixed width (the pause bars, or, while it is paused or lines wait, the play icon and their number; the name and the tooltip are `Pause` or `Resume, 12`) and `logBar` the search, the box of filters and the button. There is no Clear: a filter is emptied by its first choice, its name, and a search by Escape in its field.
 
 ```mermaid
 flowchart TD
     L1["shownRows of the rows, ui and a scope"] --> L2{"scope, project, name, status and text all pass?"}
     L2 -->|"no"| L3["left out"]
     L2 -->|"yes"| L4["kept"]
-    L4 --> L5["logTable: a header row and rowTree for each row"]
+    L4 --> L5["logTable: a header row and rowTree for each row; the Kind cell is kindTag of its label"]
     L5 --> L6{"no rows?"}
     L6 -->|"yes"| L7["the word No logs"]
     L6 -->|"no"| L8["the box"]
     L9["logBar"] --> L10["searchBox with its magnifier, filterGroup of filterBox for project, name, status, pauseButton with its icon"]
+```
+
+## src/web/page/pager.js
+
+The pages of a log table, as pure functions: 100 lines a page (`PAGE_SIZE`), page 1 the newest. The rows are all the lines that the tab holds after the search and the filters. `pageView` of the rows and `ui` gives the page (never past the last page held, never under 1), the number of pages, the rows of the page, the range (`from`, `to`) and the total. While the reader is on page 2 or later the page is kept by its records: `ui.anchor` is the key of its first row, so the page starts at that row and does not move when new lines come in front of it; `extra` counts those new lines, which are on page 1. With no anchor, or when the row is gone, the page starts where its number says. `startOf` gives the place in the rows where a page n starts for a reader who has `extra` new lines in front of it. `pageChoices` gives the dropdown its name, its value and an option for each page held. `pager` is the foot of a table (`arrow` makes its icon buttons, each with a name and a tooltip): an icon button for the previous page (off on page 1), our dropdown `Page N` (with the pill `+12` and its tooltip `12 new lines are on page 1` while new lines wait), an icon button for the next page (off at the last page held when no older lines may be read) and the range `1–100 of 250` at the right (`0 of 0` when there is no line). `run.js` does the clicks and the keys.
+
+```mermaid
+flowchart TD
+    G1["pageView of the rows and ui"] --> G2["the last page is the number of rows over PAGE_SIZE, at least 1; the page is clamped to 1 to the last"]
+    G2 --> G3{"page 1?"}
+    G3 -->|"yes"| G4["the newest PAGE_SIZE rows, extra 0"]
+    G3 -->|"no"| G5{"a row with the key of ui.anchor?"}
+    G5 -->|"yes"| G6["the page starts at that row; extra is how far it is past the place of the page number"]
+    G5 -->|"no"| G7["the page starts at its number, extra 0"]
+    P1["pager of the model, the view and older"] --> P2["previous: off on page 1"]
+    P2 --> P3["the dropdown of the pages, with +extra when the page is after the first and extra is over 0"]
+    P3 --> P4{"last page held, and no older lines?"}
+    P4 -->|"yes"| P5["next is off"]
+    P4 -->|"no"| P6["next is on: it may read older lines"]
+    P5 --> P7["the range from to of total"]
+    P6 --> P7
 ```
 
 ## src/web/page/agent-text.js
@@ -21970,7 +21997,7 @@ flowchart TD
 
 ## src/web/page/views.js
 
-The five screens, as pure functions: the model `{ data, ui, now }` gives a tree of plain arrays, and nothing here touches a node, a timer or the network. `page` is the whole page: the header with the menu, a message when the stream is gone, and the screen of the route (`SCREENS`). `routeOf` and `hashOf` turn an address such as `#/targets/billing/pg/billing-db` into a route and back (`decode` leaves a bad escape as it is). `overview` shows what needs the person (`needs`), a lane for each target on one scale (`lanes`), the log table, the projects (`projectRow`), the port forwards (`forwardRows`) and the listener (`clientRow`). `targets` shows the list (`targetList`, `listItem`) and one target (`targetDetail`): the rules with their calls (`ruleRows`), the hours (labelled every 6th hour only, `hourLabel`), the settings (`settingRows`), its secrets (`secretNames`) and its logs. `logs` shows the table, `olderOf` (where Older reads) and the minutes (`minutePanel`). The detail of one line stands on every screen that has the log table: `recordPanel` (with `detailRows` and `bytesOf`) is beside the table on Logs, in the right column above Projects on Overview and above Settings on the screen of a target, and under the table on a narrow screen. `shownRecord` gives what it shows: the whole record when the page has read it, else the cells of the line that was opened (a line that has no record on the server, or one that has not come yet, is never a dead click), else nothing. `secrets` shows `secretRows` found by `shownSecrets` (name, target, project and source, never by value, since the page has none), `secretPanel` with `secretCommands` to copy. `agents` shows the choices (`segment`), the text from `agentOf` and the network (`networkPanel`, `clientState`). `copyOf` gives the text of a copy button: of the command or the JSON of `shownRecord`. `copyButton` is an icon button with a name and a tooltip, and the JSON one shows the word JSON beside its icon; `STATE_DOTS` gives the dot of the state of a secret. `runningText` says how many projects run, `laneDot` is the dot of a lane with its state as a title, `checkOf` is what Check shows (nothing, `list_targets`, then `LIST` and the time) and `factsOf` the file and folder of the text. The small helpers are `pad`, `clock`, `linkOf`, `descriptionOf`, `countsOf`, `lineOf`, `sum`, `totals`, `callsOf`, `dot`, `stateTree`, `stat`, `callStats`, `title`, `panel`, `heading`, `legend`, `hourLabel`, `minuteLabel`, `copyButton`, `secretText` and `stateWord`. No screen holds a host: the data has none.
+The five screens, as pure functions: the model `{ data, ui, now }` gives a tree of plain arrays, and nothing here touches a node, a timer or the network. `page` is the whole page: the header with the menu, a message when the stream is gone, the screen of the route (`SCREENS`), and, after them, the popup. `routeOf` and `hashOf` turn an address such as `#/targets/billing/pg/billing-db` into a route and back (`decode` leaves a bad escape as it is). There is no narrow right column on any screen: Overview and Targets are one grid (the classes `cols`, `a-list`, `a-main` and `a-side`), whose left column holds the list and the panels beside it and whose main area is at full width; on a narrow screen the areas go one under the other, the list, the main area, then the side panels. The heading of a screen (`title`) carries its counts as a number with its noun (`counted` of `words.js`) in the muted colour (`stat`); a count above 0 that needs care is in colour, and 0 never is. `overview` shows what needs the person (`needs`) and the grid: the Projects panel (`projectRow`: the name, the word, a dot for each target with the tooltip `name state` made by `stateOf`, and the number of targets with its noun), with the port forwards (`forwardRows`) and the listener (`clientRow`) in the left column, and in the main area the lanes (`lanes`, one scale for all, `laneDot`) and the log table (`logPart`: a page of the table by `pageView` and `pager` of `pager.js`); it has no counts. `targets` has in its heading the targets that are up and down with dots, the projects, the calls and the denied calls of 24 hours (`targetStats`, with `callStats` and `totals`); in the left column the search and the list (`targetList`, `listItem` with the kind icon of `kindTag`) and under it the rules with their calls (`ruleRows`), the settings (`settingRows`) and the secrets of the target (`secretNames`) in `targetSide`; in the main area `targetMain`: the header of the target, the hours (labelled every 6th hour only, `hourLabel`) and its logs. `chosenOf` is the target of the address, or the first of the list. `tableRows` gives the rows that the table of the screen holds before it is paged (on the screen of a target, its calls only), and `olderOf` the place where older lines are read before, for the project of the filter or the target, or none when its project has no older lines. `logs` shows the table with its pages and the minutes (`minutePanel`); it has no counts. The detail of one line is the popup (`popup`), which stands at the end of the body on every screen, a native dialog that `run.js` opens: the head (the status in its colour, the duration, the time and the close button), the kind icon, the kind and the name, the dark block with the command only, its Pretty toggle and its copy button, and below it the rows of the record (`detailRows`: Rule, Size as `out 37B, err 0B` by `bytesOf`, Reason, Reviewer, From) and the JSON button. `shownRecord` gives what it shows: the whole record when the page has read it, else the cells of the line that was opened (a line that has no record on the server, or one that has not come yet, is never a dead click), else nothing, and the dialog stays empty. `secrets` shows `secretRows` found by `shownSecrets` (name, target, project and source, never by value, since the page has none), with `sinceOf` for Since (local time, `15 Dec 14:03`, the year only when it is not this year, the whole time as the tooltip) and the box that is as high as its rows; `secretPanel` has `secretCommands` to copy. `agents` shows the choices (`segment`, each project with a dot that is filled when its project runs here), the text from `agentOf`, the Full paths switch (`switchOf`: role switch, `aria-checked`), Check with its icon and its sentence in a slot at the right, and the network (`networkPanel`, `clientState`). `shownCommand` gives the command as the popup shows it, and whether Pretty could change it: `prettyOf` of `pretty.js` when `ui.pretty` is on (it is on at the start and the choice stays while the page is open) and the text is changed, else the command as it was run. `commandBlock` is the dark block: the text, and at its right edge in one column the Pretty toggle (an icon button with `aria-pressed`, only when `prettyOf` changes the text) and the copy icon. `copyOf` gives the text of a copy button: of the command as it is shown, or the JSON of `shownRecord`, which is always the raw record. `copyButton` is an icon button with a name and a tooltip, and the JSON one shows the word JSON beside the braces; `STATE_DOTS` gives the dot of the state of a secret. `checkOf` is what Check says: nothing, `Waiting for list_targets from the agent…`, then `Seen: LIST` and the time in green; `factsOf` is the file and folder of the text. The small helpers are `pad`, `clock`, `linkOf`, `descriptionOf`, `countsOf`, `lineOf`, `sum`, `callsOf` (the calls of a target in 24 hours), `dot`, `stateTree`, `stat`, `panel`, `heading`, `legend`, `minuteLabel`, `secretText` and `stateWord`. No screen holds a host: the data has none.
 
 ```mermaid
 flowchart TD
@@ -21986,7 +22013,7 @@ flowchart TD
     N3 -->|"ok, later, or the listener off"| N6["nothing more"]
     L1["lanes: a lane for each target, its last 10 minutes"] --> L2["one scale for all lanes: scaleOf of the highest slot; the dot of the lane shows the state of the target, unknown as none"]
     F1["forwardRows: each port forward that has a line"] --> F2["name, 127.0.0.1:PORT, state, and the warning that it is open to every program when its line says so"]
-    O1["overview"] --> O2["title with the running projects and the calls and denied of 24 hours, needs, lanes, the log table, the projects, the forwards, the listener only when it is on"]
+    O1["overview"] --> O2["title with no counts, needs, then the grid: projects, forwards and listener in the left column, lanes and one page of the log table in the main area"]
 ```
 
 ```mermaid
@@ -21997,11 +22024,11 @@ flowchart TD
     T3 -->|"no"| T5["the first of the list, or none: an empty box"]
     T4 --> T6{"a port forward, kind fwd?"}
     T5 --> T6
-    T6 -->|"yes"| T7["name, port, the warning, and its log only: no hours, rules, settings or secrets"]
-    T6 -->|"no"| T8["the hours of 24, ruleRows, settingRows, secretNames, its log table"]
+    T6 -->|"yes"| T7["main: name, port, the warning, and its log only: no hours; no rules, settings or secrets under the list"]
+    T6 -->|"no"| T8["main: the hours of 24 and one page of its log; under the list: ruleRows, settingRows, secretNames"]
     T8 --> T9["ruleRows: each allow and block rule of the file with its calls, then the rules that no rule of the file explains: allow, block, built-in, reviewer"]
-    G1["logs: the table with Older, olderOf, one record, the minutes"] --> G2{"olderOf: a row, and its project has older lines?"}
-    G2 -->|"no"| G3["null: the button Older is off"]
+    G1["logs: one page of the table with its pager, olderOf, the minutes"] --> G2{"olderOf: a row, and its project has older lines?"}
+    G2 -->|"no"| G3["null: the next page is off at the last page held"]
     G2 -->|"yes"| G4["the place of the last row of the project of the filter, or of all"]
     R1["secretRows: each secret of each project"] --> R2["state and source only when the project is known (its own start told them), else none"]
     R2 --> R3["then each remembered name that no project lists: not used, from the store"]
@@ -22025,8 +22052,8 @@ flowchart TD
     C1["checkOf: Check of Agents"] --> C2{"clicked?"}
     C2 -->|"no"| C3["nothing"]
     C2 -->|"yes"| C4{"a LIST line of the project, or the newest of all, came after the click?"}
-    C4 -->|"yes"| C5["LIST and its time"]
-    C4 -->|"no"| C6["the word that says it waits for list_targets"]
+    C4 -->|"yes"| C5["Seen: LIST and its time, in green"]
+    C4 -->|"no"| C6["the sentence that says it waits for list_targets from the agent"]
     K1["clientState of a client"] --> K2{"wrong calls over 0?"}
     K2 -->|"yes"| K3["wrong, a red dot"]
     K2 -->|"no"| K4["connected, a green dot, or not connected"]
@@ -22035,7 +22062,7 @@ flowchart TD
 
 ## src/web/page/run.js
 
-Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: there is no cookie. `newUi` is what the person chose (`noHold` is a table that nothing holds). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. One listener of each kind on the document: a click on a row (of any screen with the log table) opens its detail at once and reads the whole record, Older reads older lines, Copy writes to the clipboard, the search changes what is shown, a dropdown of a filter opens, moves and chooses by the pointer and by the keys (`comboAct`, `choose` and `setFilter`; `ui.menu` is the open list, `{ id, active, typed, at }`, and a click anywhere else, Escape, Tab and a change of screen close it), the key / goes to the search, Escape in a search field empties it (there is no Clear), and the pointer, the focus or the scroll (down or sideways) in the table holds the new lines back; a line opened under the fold is scrolled into view once. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times.
+Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: there is no cookie. `newUi` is what the person chose (`noHold` is a table that nothing holds; `page` and `anchor` are the page of the log table). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. Every draw ends with `syncPopup`: the popup is a native dialog, opened with `showModal` when there is a record to show and closed when there is none. One listener of each kind on the document: a click on a row (of any screen with the log table) opens the popup at once and reads the whole record (`openRow`); the popup closes (`closePopup`) by its X, by a click on the dialog itself (the backdrop; a click on what is in it does not), by Escape, and by a `close` of the dialog that the browser did alone (that event does not rise, so it is caught on the way down); the focus goes back to the row, and the table takes the lines that waited. The previous and next buttons, and a choice of the page dropdown, go to a page (`goPage`): a page that is not held yet, or in part, first reads older lines (`older`, once: GET `/api/log` from the place of `olderOf`, `addOlder`; none new means no older ones), and a page after the first is anchored to the key of its row (`startOf` of `pager.js`) so that its rows do not move when new lines come. A search, a filter or a change of screen goes back to page 1 (`firstPage`). Copy writes to the clipboard, the search changes what is shown, a dropdown opens, moves and chooses by the pointer and by the keys (`comboAct`, `choose`, `choicesOf` and `setFilter`; `ui.menu` is the open list, `{ id, active, typed, at }`, and a click anywhere else, Escape, Tab and a change of screen close it), the key / goes to the search, Escape in a search field empties it (there is no Clear), and the pointer, the focus or the scroll (down or sideways) in the table, or an open popup, holds the new lines back. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times.
 
 ```mermaid
 flowchart TD
@@ -22057,8 +22084,9 @@ flowchart TD
 ```mermaid
 flowchart TD
     C1["a click, or Enter or space on a row"] --> C2{"data-act?"}
-    C2 -->|"row"| C3["opened at once with the cells of the line, the earlier record dropped; GET /api/record of project and place; the record replaces the cells only when that row is still the open one"]
-    C2 -->|"older"| C4["olderOf of the model gives the place; GET /api/log; addOlder, nothing when it fails"]
+    C2 -->|"row"| C3["the popup opens at once with the cells of the line, the earlier record dropped; GET /api/record of project and place; the record replaces the cells only when that row is still the open one"]
+    C2 -->|"prev, next or a page of the dropdown"| C4["goPage: a page not held yet first reads GET /api/log from the place of olderOf, addOlder, nothing when it fails; the page anchored to the key of its first row"]
+    C2 -->|"close or the backdrop"| C8["closePopup: no row, no record, render, tick, the focus back to the row"]
     C2 -->|"copy"| C5["clipboard writeText of copyOf; only when it worked the tick shows for COPIED_MS"]
     C2 -->|"pause, secret, agent, full, check"| C6["toggle of the store, the secret opened or closed, a choice of Agents, Full paths, the time of Check"]
     C3 --> C7["render"]
@@ -22069,8 +22097,8 @@ flowchart TD
     K1["the key / outside a field"] --> K2["the search field takes the focus"]
     K3["the key Escape"] --> K4{"in a search field with a text?"}
     K4 -->|"yes"| K5["the search is empty, render"]
-    K4 -->|"no, a row is open"| K6["no row, no record, render, the focus back to the row that opened it"]
-    N1["hashchange"] --> N2["the route from the address, no hold, no row open, render"]
+    K4 -->|"no, a popup is open"| K6["closePopup"]
+    N1["hashchange"] --> N2["the route from the address, page 1, no hold, no row open, render"]
 ```
 
 ## src/web/page/app.js
@@ -22081,4 +22109,24 @@ The entry of the page, loaded by `index.html` as a module: it calls `start` of `
 flowchart LR
     P1["index.html"] --> P2["app.js"]
     P2 --> P3["start of run.js with the browser"]
+```
+
+## src/web/page/pretty.js
+
+The readable form of the command in the detail popup of a log row, for the Pretty switch. `prettyOf(text, kind)` gives `{ text, changed }` and never throws; `kind` is the log label of the kind. The kinds `pg`, `my` and `sqlt` hold SQL, which `sqlOf` lays out; `http`, `es` and `mgo` may hold a JSON document, which `jsonOf` lays out; every other kind, a text over 200,000 characters, or anything that cannot be read safely comes back as it was run, with `changed` false (the switch is then not shown). Only white space changes, and only outside strings, quoted names, dollar quotes and comments; a test checks that the tokens, the strings and the comments stay byte for byte and that a second pass changes nothing.
+
+SQL: `tokenize` cuts the text into words, numbers, strings, quoted names, comments and punctuation, and gives null for a quote or a comment that is not closed or a character it does not know. `wordOf` gives a token as a lower case word, `matchParens` pairs the parentheses, and `clauseOf` says which clause a word starts (select, from, each join with its modifiers, where, group by, having, order by, limit, offset, union, with, values, set, returning, and insert, update or delete at the start of a statement). `longList` says whether a select list has more than 3 items or 60 characters, and `firstItem` finds its first item after all or distinct. `newFrame` holds the state of one level of parentheses, and `layoutSql` walks the tokens: a new line before each clause, and and or on their own indented line in where, having and on, a sub-query one level deeper with its closing parenthesis on its own line, one blank line between statements. Keywords keep their case.
+
+JSON: `endOf` finds the bracket that closes a bracket, `jsonOf` takes the first document that `JSON.parse` accepts (after the start of the text or white space, at most 20 tries), and `printJson` prints it with two spaces per level while every string, number and literal is copied as it was written, so big numbers, duplicate keys and escapes stay. The text before and after the document stays.
+
+```mermaid
+flowchart TD
+    P1["prettyOf text and kind"] --> P2{"kind"}
+    P2 -->|"pg, my, sqlt"| P3["sqlOf: layoutSql of the tokens of tokenize"]
+    P2 -->|"http, es, mgo"| P4["jsonOf: endOf, JSON.parse, printJson"]
+    P2 -->|"any other kind"| P5["the text as run"]
+    P3 --> P6{"readable?"}
+    P4 --> P6
+    P6 -->|"no"| P5
+    P6 -->|"yes"| P7["text with new white space, changed when it differs"]
 ```

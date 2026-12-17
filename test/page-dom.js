@@ -99,6 +99,26 @@ class FakeNode {
     return null;
   }
 
+  // A dialog, as far as the page uses one: showModal opens it (the attribute open), close closes it. The events that a
+  // browser fires on a dialog (cancel, close) are fired by the test with doc.fire. How often each was called is counted.
+  get open() {
+    return this.attributes.has('open');
+  }
+
+  showModal() {
+    if (this.tagName !== 'DIALOG') throw new Error('showModal on a node that is no dialog');
+    if (this.open) throw new Error('showModal on a dialog that is open');
+    this.attributes.set('open', '');
+    this.modal = true;
+    this.opened = (this.opened ?? 0) + 1;
+  }
+
+  close() {
+    this.attributes.delete('open');
+    this.modal = false;
+    this.closed = (this.closed ?? 0) + 1;
+  }
+
   getBoundingClientRect() {
     return this.rect;
   }

@@ -5,7 +5,7 @@
 // goes in at once.
 
 export const FLUSH_MS = 2000;
-// The most rows that the table keeps; older ones are read again with Older.
+// The most rows that the table keeps; older ones are read again when the reader goes to a page that is not held yet.
 export const MAX_ROWS = 4000;
 
 export const newStore = () => ({

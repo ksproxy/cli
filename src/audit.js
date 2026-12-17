@@ -202,7 +202,8 @@ function callKind(entry) {
   return other ?? kindByKey(DEFAULT_CALL_KIND);
 }
 
-function callDetail(entry, verbose) {
+// The command of a call; with plain, only that: no reason in brackets, no rule, no sizes and no review after it.
+function callDetail(entry, verbose, plain) {
   const { tool } = callKind(entry);
   const raw = entry[tool.detailKey];
   let text = '(invalid)';
@@ -211,6 +212,7 @@ function callDetail(entry, verbose) {
   else if (raw === undefined) text = '';
   else if (tool.detailText !== undefined && raw !== null && typeof raw === 'object') text = tool.detailText(raw);
   text = sanitizeForTerminal(text);
+  if (plain) return text;
   if (entry.decision === 'refused') {
     const reason = entry.short ?? (entry.reason === undefined ? undefined : clip(entry.reason, 60));
     if (reason === undefined) return text;
@@ -270,7 +272,7 @@ export function upText({ description, count }) {
 
 // The columns of an audit entry other than the time and the name: kind, target, status, duration and command, and
 // whether the line belongs to a target. null for an event that has no line.
-function entryColumns(entry, verbose) {
+function entryColumns(entry, verbose, plain) {
   const event = entry.event ?? 'call';
   let kind;
   let target;
@@ -285,7 +287,7 @@ function entryColumns(entry, verbose) {
     target = entry.target ?? '';
     status = started ? 'STARTED' : callStatus(entry);
     if (!started && entry.decision !== 'refused') duration = formatDuration(entry.durationMs);
-    detail = callDetail(entry, verbose);
+    detail = callDetail(entry, verbose, plain);
   } else if (event === 'list') {
     kind = '--';
     target = 'agent';
@@ -313,7 +315,7 @@ function entryColumns(entry, verbose) {
     return null;
   }
 
-  if (typeof entry.from === 'string') {
+  if (!plain && typeof entry.from === 'string') {
     const from = `from ${clip(sanitizeForTerminal(entry.from), MAX_FROM)}`;
     detail = detail === '' ? from : `${from}  ${detail}`;
   }
@@ -342,12 +344,13 @@ export function plainAscii(text) {
 // entry, null for the default one; several says that the run has several projects. name is PROJECT/TARGET with several
 // projects, the project alone for a line that belongs to no target or whose target is empty, and the target with one
 // project. The target has every space and sign outside plain ASCII written as \uXXXX; a real target name is plain
-// ASCII. said reads entry as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an
+// ASCII. plain gives the command as it is, with nothing added after it and no from before it (the page shows the rest in
+// fields of its own). said reads entry as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an
 // event field plays no part in it, and an entry that names the event said gives null as any other unknown event.
 export function logFields(entry, {
-  project = null, several = false, verbose = false, said = false,
+  project = null, several = false, verbose = false, said = false, plain = false,
 } = {}) {
-  const columns = said ? saidColumns(entry) : entryColumns(entry, verbose);
+  const columns = said ? saidColumns(entry) : entryColumns(entry, verbose, plain);
   if (columns === null) return null;
   const owner = sanitizeForTerminal(project ?? PROJECT_DEFAULT);
   const target = plainAscii(sanitizeForTerminal(columns.target));

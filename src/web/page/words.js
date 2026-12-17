@@ -13,19 +13,20 @@ export const WORDS = Object.freeze({
   filters: Object.freeze({ project: 'Project', name: 'Name', status: 'Status' }),
   search: 'Search',
   filter: 'Filter',
-  calls: 'calls',
   allowed: 'allowed',
   denied: 'denied',
   pause: 'Pause',
   resume: 'Resume',
-  older: 'Older',
+  close: 'Close',
   copy: 'Copy',
   copyJson: 'Copy JSON',
+  copyShown: 'Copy what is shown',
+  pretty: 'Pretty format',
   copied: '✓',
   noLogs: 'No logs',
   noSecrets: 'No secrets',
   charts: Object.freeze({
-    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Calls, last 10 minutes', logs: 'Logs shown',
+    minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Calls, last 10 minutes',
   }),
   projects: 'Projects',
   forwards: 'Port forwards',
@@ -56,22 +57,33 @@ export const WORDS = Object.freeze({
   agents: Object.freeze({
     program: 'Program', machine: 'Machine', projects: 'Projects', file: 'File', folder: 'Folder', all: 'All', claude: 'Claude Code', json: 'JSON', here: 'This', other: 'Other', check: 'Check', full: 'Full paths',
   }),
-  summary: Object.freeze({ of: 'of', projects: 'projects', running: 'running' }),
+  // The nouns of a count, in the plural; the singular is the same word without its s: 1 call, 3 calls.
+  nouns: Object.freeze({
+    call: 'calls', project: 'projects', secret: 'secrets', target: 'targets',
+  }),
+  // The pages of a table: the dropdown says Page 2, and the range reads 101–200 of 262. The pill on the dropdown counts the new
+  // lines that wait on page 1, and its tooltip says so.
+  pager: Object.freeze({ page: 'Page', previous: 'Previous page', next: 'Next page' }),
+  of: 'of',
+  newLine: 'new line is on page 1',
+  newLines: 'new lines are on page 1',
+  // The size of the output of a call: out 37B, err 0B.
+  bytes: Object.freeze({ out: 'out', err: 'err' }),
   states: Object.freeze({ up: 'up', down: 'down' }),
   // The file and the folder of the text of Agents, and the two words of Check: the tool it calls and the status of its line.
   files: Object.freeze({
-    claude: '~/.claude.json', any: 'any', here: 'the folder where the command runs', own: 'your agent\'s own file',
+    claude: '~/.claude.json', any: 'any', here: 'where it runs', own: 'your agent\'s own file',
   }),
-  check: Object.freeze({ waiting: 'list_targets', done: 'LIST' }),
+  check: Object.freeze({ waiting: 'Waiting for list_targets from the agent…', done: 'Seen: LIST' }),
   network: 'Network',
   networkColumns: Object.freeze({
-    address: 'Address', program: 'Program', state: 'State', last: 'Last call', calls: 'Calls', projects: 'Projects',
+    address: 'From', program: 'Program', state: 'State', last: 'Last call', calls: 'Calls', projects: 'Projects',
   }),
   clientStates: Object.freeze({ connected: 'connected', not: 'not connected', wrong: 'wrong token' }),
   never: 'never',
   // Warnings of a danger, at most 8 words each.
   warnings: Object.freeze({
-    open: 'Open to every program on this machine', plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
+    open: 'Open to every program', plain: 'Not encrypted', token: 'Token needed', notListening: 'not listening',
   }),
   token: 'Token',
   // The texts of a stream that is not there.
@@ -82,6 +94,9 @@ export const WORDS = Object.freeze({
     key: 'Key needed',
   }),
 });
+
+// A count with its noun in the right number: counted(1, 'call') is 1 call, counted(3, 'call') is 3 calls.
+export const counted = (n, name) => `${n} ${n === 1 ? WORDS.nouns[name].slice(0, -1) : WORDS.nouns[name]}`;
 
 // Every text of the list, one by one.
 export function allWords(list = WORDS) {
