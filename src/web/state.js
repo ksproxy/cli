@@ -39,7 +39,7 @@ import {
 // Only the lines below leave the process, each built field by field in src/web/lines.js. A project is its name, default
 // for the default one; a kind is the label that the log uses (ssh, kube, pg, fwd); a time is a text as the files have it,
 // ms a number of ms since 1970.
-//   {t:'hello', stopping[, now]}                                   first; again when start says it stops; now (ms of start) only in the picture
+//   {t:'hello', stopping}                                          first; again when start says it stops
 //   {t:'projects', names, problem}                                 problem: the projects folder cannot be read
 //   {t:'project', project, word, own, error, startedAt, calls, lastCall, more, targets:[{kind,name}], forwards:[name]}
 //       word one of WORDS of src/interactive/data.js or null while not known; own: this start runs it; error null,
@@ -413,9 +413,7 @@ export function makeState(env, {
     const r = run;
     // As of the last flush: what came since goes to every tab with the next one.
     const lines = r.ring.items.filter((item) => item.seq <= r.sent).map((item) => item.line);
-    // The hello of a picture says what time it is for start, so that the page can set its Check by it (its own clock may differ).
-    const shown = [...r.shown.values()].map((json) => JSON.parse(json)).map((line) => (line.t === 'hello' ? helloLine({ ...line, now: now() }) : line));
-    return [...shown, ...countLines(r), ...lines];
+    return [...[...r.shown.values()].map((json) => JSON.parse(json)), ...countLines(r), ...lines];
   }
 
   function hear(line) {

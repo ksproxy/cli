@@ -35,19 +35,6 @@ test('every line type goes into its place in the store, and an unknown one is ig
   assert.deepEqual(store.hello, { stopping: false });
   apply(store, { t: 'hello', stopping: true });
   assert.deepEqual(store.hello, { stopping: true });
-  // The time of start in a hello is kept as how far it is from the page's own clock, only when the page told its time.
-  assert.equal(store.skew, 0);
-  apply(store, { t: 'hello', stopping: false, now: 5000 });
-  assert.equal(store.skew, 0);
-  apply(store, { t: 'hello', stopping: false, now: 5000 }, 1000);
-  assert.equal(store.skew, 4000);
-  apply(store, { t: 'hello', stopping: false }, 2000);
-  assert.equal(store.skew, 4000);
-  apply(store, { t: 'hello', stopping: false, now: 'soon' }, 2000);
-  assert.equal(store.skew, 4000);
-  apply(store, { t: 'hello', stopping: false, now: 1e300 }, 2000);
-  assert.equal(store.skew, 4000);
-  apply(store, { t: 'hello', stopping: true });
   assert.equal(store.waiting.length, 6);
   assert.equal(store.pending, 6);
   assert.equal(store.rows.length, 0);

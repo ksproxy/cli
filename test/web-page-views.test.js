@@ -616,11 +616,6 @@ test('Agents: the file and the folder come from the choice; Check shows nothing,
   assert.equal(button(late), 'Check');
   // A LIST line from before the press does not count, in the 60 s or after.
   assert.equal(seen((ui, data) => { ui.check = NOW - 90000; data.lists.set('default', { ms: NOW - 100000, time: '09:00:00' }); }), 'Not seen.');
-  // A page whose clock is 10 minutes ahead of start (skew -600000): press and lines are in the time of start, and the 60 s count by it too.
-  const ahead = (press, ms) => (ui, data) => { data.skew = -600000; ui.check = NOW - 600000 - press; data.lists.set('default', { ms: NOW - 600000 - ms, time: '10:00:20' }); };
-  assert.equal(seen(ahead(5000, 1000)), 'Seen: LIST 10:00:20');
-  assert.equal(seen(ahead(5000, 9000)), 'Waiting for list_targets from the agent…');
-  assert.equal(seen(ahead(60000, 90000)), 'Not seen.');
   // Check is an icon with its word; the result stands at the right of the buttons, in the tools group after File and Folder.
   const acts = nodesWhere(draw(modelOf(manyProjects(), '#/agents')).body, (n) => n.getAttribute('class') === 'acts')[0];
   const check = nodesWhere(acts, (n) => n.getAttribute('data-act') === 'check')[0];

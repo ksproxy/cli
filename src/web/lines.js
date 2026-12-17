@@ -35,8 +35,7 @@ const whole = (value) => (Number.isInteger(value) ? value : null);
 const texts = (list, max = NAME_MAX) => (Array.isArray(list) ? list.slice(0, MAX_ITEMS).map((one) => text(one, max)).filter((one) => one !== null) : []);
 const kindName = (item) => ({ kind: text(item.kind), name: text(item.name) });
 
-// now: the time of start in ms, only in the picture of a new tab, so that the page can tell how far its own clock is off.
-export const helloLine = ({ stopping, now }) => ({ t: 'hello', stopping: stopping === true, ...(Number.isFinite(now) ? { now } : {}) });
+export const helloLine = ({ stopping }) => ({ t: 'hello', stopping: stopping === true });
 
 // The absolute paths of node and of the ksproxy script, for the Full paths view of Agents only: nothing else gets them.
 export const pathsLine = ({ node, bin }) => ({ t: 'paths', node: text(node, RECORD_MAX), bin: text(bin, RECORD_MAX) });

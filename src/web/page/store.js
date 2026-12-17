@@ -8,13 +8,8 @@ export const FLUSH_MS = 2000;
 // The most rows that the table keeps; older ones are read again when the reader goes to a page that is not held yet.
 export const MAX_ROWS = 4000;
 
-// A difference of the clocks of a day or more is no clock skew but a wrong value: it is not used.
-export const MAX_SKEW_MS = 24 * 60 * 60 * 1000;
-
 export const newStore = () => ({
   hello: { stopping: false },
-  // The time of start minus the time of this page, in ms, from the hello of the connection: 0 until it comes.
-  skew: 0,
   names: [],
   problem: false,
   projects: new Map(),
@@ -58,12 +53,9 @@ function noteList(store, line) {
 }
 
 // Takes one line of the stream. A log line or an unlog line waits; every other line replaces the last of its kind.
-export function apply(store, line, now = null) {
+export function apply(store, line) {
   switch (line.t) {
-    case 'hello':
-      store.hello = { stopping: line.stopping };
-      if (now !== null && Number.isFinite(line.now) && Math.abs(line.now - now) < MAX_SKEW_MS) store.skew = line.now - now;
-      break;
+    case 'hello': store.hello = { stopping: line.stopping }; break;
     case 'projects': store.names = line.names; store.problem = line.problem; break;
     case 'project': store.projects.set(line.project, line); break;
     case 'target': store.targets.set(targetKey(line.project, line.kind, line.name), line); break;
