@@ -783,7 +783,8 @@ test('the popup is the same on Overview, Logs and the screen of a target; a line
   assert.ok(rowKeys.length >= 12);
   const statuses = new Set(modelOf(lines).data.rows.map((row) => row.status));
   for (const word of ['OPENING', 'UP', 'READY', 'DOWN', 'WARN', 'STARTED', 'ok', 'DENIED']) assert.ok(statuses.has(word), word);
-  const dialogs = (doc) => nodesWhere(doc.body, (n) => n.tagName === 'DIALOG');
+  // (The rule test has a dialog of its own, empty while it is closed: the popup of a line is the one that holds the line.)
+  const dialogs = (doc) => nodesWhere(doc.body, (n) => n.tagName === 'DIALOG' && n.getAttribute('data-popup') !== null);
   for (const hash of ['#/overview', '#/logs', '#/targets/billing/pg/billing-db', '#/targets/billing/fwd/grafana-ui']) {
     for (const key of rowKeys) {
       const model = modelOf(lines, hash, (ui) => { ui.selected = key; });
@@ -791,6 +792,7 @@ test('the popup is the same on Overview, Logs and the screen of a target; a line
       const doc = draw(model);
       const [dialog] = dialogs(doc);
       assert.equal(dialogs(doc).length, 1, `${hash} ${key}`);
+      assert.deepEqual(nodesWhere(doc.body, (n) => n.tagName === 'DIALOG' && n.getAttribute('data-test') !== null).map((n) => n.childNodes.length), [0]);
       const text = dialog.textContent;
       for (const cell of [row.status, row.time, row.kind, row.name]) assert.ok(text.includes(cell), `${hash} ${key} ${cell}`);
       assert.ok(text.includes(row.command), `${hash} ${key}`);

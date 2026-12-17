@@ -10,6 +10,7 @@ import {
 import { GROUPS, commandCopy, matchCommands } from './commands.js';
 import { icon } from './icons.js';
 import { jsonParts, jsonText } from './json-view.js';
+import { segmentsOf } from './marks.js';
 import {
   ALL_COLUMNS, TARGET_COLUMNS, dayOf, filterBox, filterGroup, kindTag, logBar, logTable, pauseButton, searchBox, shownRows, timeOf,
 } from './log-table.js';
@@ -18,6 +19,7 @@ import { groupKey, isOpen } from './panels.js';
 import { prettyOf } from './pretty.js';
 import { ruleParts } from './rule-parts.js';
 import { forwardKey, rowKey, targetKey } from './store.js';
+import { MAX_INPUT, fieldOf, tagOf, whyText } from './test-parts.js';
 import { WORDS, counted } from './words.js';
 
 export const SCREENS = ['overview', 'targets', 'logs', 'secrets', 'agents', 'commands'];
@@ -338,7 +340,7 @@ const secretNames = (data, project, kind, name) => secretRows(data)
   .map((row) => ['div', { class: 'row', key: row.key }, icon('key'), ['a', { href: '#/secrets' }, row.name]]);
 
 // The target that is chosen: the one of the address, or else the first of the list; null when the list is empty.
-function chosenOf(model) {
+export function chosenOf(model) {
   const { route } = model.ui;
   if (route.name !== null) return { project: route.project, kind: route.kind, name: route.name };
   const [first = null] = targetList(model).flatMap((group) => [...group.items, ...group.forwards]);
@@ -439,17 +441,21 @@ const bytesOf = (detail) => {
   return out === undefined && err === undefined ? null : `${WORDS.bytes.out} ${out ?? 0}B, ${WORDS.bytes.err} ${err ?? 0}B`;
 };
 
-// The rows of one record under its command: only those it has.
-function detailRows(record) {
+// The rows of one record under its command: only those it has. line, when there is one, is the rule line: it stands under the
+// Reason row, or first when there is none.
+function detailRows(record, line) {
   const { detail } = record;
   const reviewer = detail.review === undefined ? null : `${detail.review.certainty}: ${detail.review.reason}`;
-  return [
+  const rows = [
     [WORDS.detail.rule, detail.rule ?? null],
     [WORDS.detail.size, bytesOf(detail)],
     [WORDS.detail.reason, detail.reason ?? detail.short ?? null],
     [WORDS.detail.reviewer, reviewer],
     [WORDS.detail.from, detail.from ?? null],
   ].filter(([, value]) => value !== null).map(([label, value]) => ['div', { class: 'row', key: label }, ['span', {}, label], ['span', { class: 'mono' }, value]]);
+  // (No Reason row is -1: the line goes in at 0.)
+  if (line !== null) rows.splice(rows.findIndex((row) => row[1].key === WORDS.detail.reason) + 1, 0, line);
+  return rows;
 }
 
 // The record that the popup shows: the whole record when the page has read it, else, at once and when the server has none,
@@ -462,26 +468,57 @@ export function shownRecord(model) {
   return row === undefined ? null : { ...row, detail: {} };
 }
 
-// The command as the popup shows it: laid out when Pretty is on and there is something to lay out, else as it was run.
-// The last result is kept for the same command and kind, since a draw asks again and again while the popup is open.
+// The command as the popup shows it: as it was run, with its marks, when the line test gave marks (Pretty would move them);
+// else laid out when Pretty is on and there is something to lay out, else as it was run. The last result is kept for the same
+// command and kind, since a draw asks again and again while the popup is open.
 let laidOut = { command: null, kind: null, pretty: null };
-function shownCommand(ui, record) {
+function shownCommand(model, record) {
+  const { ui } = model;
+  const marked = lineMarks(model);
+  if (marked !== null) return { changed: false, text: marked.text, marks: marked.marks };
   if (laidOut.command !== record.command || laidOut.kind !== record.kind) laidOut = { command: record.command, kind: record.kind, pretty: prettyOf(record.command, record.kind) };
   const { pretty } = laidOut;
-  return { changed: pretty.changed, text: ui.pretty && pretty.changed ? pretty.text : record.command };
+  return { changed: pretty.changed, text: ui.pretty && pretty.changed ? pretty.text : record.command, marks: null };
+}
+
+// The class of a piece of text that marks cover (the look B of the design): a red box for what was refused, a red underline for
+// what a block rule matched, a green underline for what matched, and, for a group of a regex rule, the colour of its number
+// (six colours, then again) on a tinted ground. The shape differs as the colour does, so a colour is never the only sign.
+function markClass({ roles, g }) {
+  if (roles.includes('refuse')) return 'hl x';
+  if (roles.includes('block')) return 'hl b';
+  return g === null ? 'hl m' : `hl m g${((g - 1) % 6) + 1}`;
+}
+
+// The children of a text with marks: the text between marks as it is, each marked piece as a span with its class.
+const markedParts = (text, marks) => segmentsOf(text, marks).map((piece) => (piece.roles.length === 0 ? piece.text : ['span', { class: markClass(piece) }, piece.text]));
+
+// The answer of the line test of the line that is open, when it has marks and the text that they point into; else null. An
+// answer of another line (the popup was closed, or another line was opened) is not its answer.
+const lineAnswer = ({ ui }) => (ui.selected !== null && ui.lineMark.at === ui.selected ? ui.lineMark.answer : null);
+export function lineMarks(model) {
+  const answer = lineAnswer(model);
+  return answer !== null && answer.marks !== null && answer.text !== null ? answer : null;
 }
 
 // The dark block: the command as shown, and at its right edge, in one column, the Pretty toggle (only when it would change
 // the text; aria-pressed tells the state, the name stays the same) and the copy icon, which copies what is shown.
 function commandBlock(model, record) {
   const { ui } = model;
-  const { changed, text } = shownCommand(ui, record);
+  const { changed, text, marks } = shownCommand(model, record);
   const toggle = ['button', {
     type: 'button', class: 'pretty iconbutton', 'data-act': 'pretty', 'aria-pressed': String(ui.pretty), 'aria-label': WORDS.pretty, title: ui.pretty ? WORDS.pretty : WORDS.asRun,
   }, icon('lines')];
-  return ['div', { class: 'cmd' }, ['pre', {}, text],
+  return ['div', { class: 'cmd' }, ['pre', {}, ...(marks === null ? [text] : markedParts(text, marks))],
     ['div', { class: 'cmd-tools' }, changed ? toggle : null, copyButton(ui, 'command', WORDS.copyShown)]];
 }
+
+// The info icon, 44 by 44 px, with the short reason as its name and tooltip; a click shows the same text in a small muted
+// line (infoTip), which goes when the icon loses the focus. which is lineMark or test: the note that it opens.
+const infoButton = (text, which, open) => ['button', {
+  type: 'button', class: 'infobtn', 'data-act': 'info', 'data-for': which, 'aria-label': text, title: text, 'aria-expanded': String(open),
+}, icon('info', 24)];
+const infoTip = (text, open) => ['span', { class: 'infotip', role: 'status', hidden: open ? null : '' }, open ? text : ''];
 
 // The record with the ms of its line: the record of the server has the cells only, so the ms is that of the row that was opened.
 function timedRecord({ data, ui }, record) {
@@ -489,10 +526,32 @@ function timedRecord({ data, ui }, record) {
   return { ms: record.ms ?? (row === undefined ? null : row.ms), time: record.time };
 }
 
+// Whether a record can be tested: its line has the version of the rules it was decided by, and a command, a kind and a target.
+const testable = (record) => typeof record.detail.rulesVersion === 'string' && record.command !== '' && record.target !== '' && record.kind !== '--';
+
+// The rule line of a record that has the version of its rules: the place that decided (allow[3]) and, when the line test has
+// answered with the time of those rules, that time (17 Dec 14:02); then, when the answer has no marks and says why, the info
+// icon with the short reason, and under it the line that a click shows. Null for a line with no version (an old line).
+function ruleLine(model, record) {
+  const { ui, now } = model;
+  if (typeof record.detail.rulesVersion !== 'string') return null;
+  const answer = lineAnswer(model);
+  const ruleAt = record.detail.ruleAt ?? (answer === null ? null : answer.ruleAt);
+  if (ruleAt === null) return null;
+  const since = answer === null || answer.ts === null ? { full: null } : sinceOf(answer.ts, now);
+  const why = answer === null || answer.marks !== null ? null : whyText(answer.why, record.target);
+  const open = why !== null && ui.lineMark.note;
+  return ['div', { class: 'reasonline', key: 'ruleline' },
+    ['div', { class: 'ruleline' }, ['span', { class: 'note' }, `${tagOf(ruleAt)}${since.full === null ? '' : ` \u00B7 ${since.text}`}`], why === null ? null : infoButton(why, 'line', open)],
+    why === null ? null : infoTip(why, open)];
+}
+
 // The detail of one line, on every screen with the log table: a popup (a native dialog that run.js opens with showModal when
-// there is a record). Its head holds the status, the duration, the time and the close button; then the kind and the name; the
-// dark block holds the command and nothing else (with its copy button); below it, a label and a value for each field; and the
-// button that copies the record as JSON. A line with no command (UP, OPENING, READY) has no empty block.
+// there is a record). Its head holds the status, the duration, the time, the flask button that tests the call (only for a line
+// that has the version of its rules) and the close button; then the kind and the name; the dark block holds the command and
+// nothing else (with its copy button; the marks of the line test are drawn on it); below it, a label and a value for each field,
+// the rule line under the reason; and the button that copies the record as JSON. A line with no command (UP, OPENING, READY) has no
+// empty block.
 function popup(model) {
   const record = shownRecord(model);
   return ['dialog', {
@@ -500,14 +559,98 @@ function popup(model) {
   }, ...(record === null ? [] : [
     ['div', { class: 'popup-head' },
       ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, timeOf(timedRecord(model, record), model.now)],
+      testable(record) ? ['button', {
+        type: 'button', class: 'iconbutton testthis', 'data-act': 'test-this', 'aria-label': WORDS.testThis, title: WORDS.testThis,
+      }, icon('flask')] : null,
       ['button', {
         type: 'button', class: 'iconbutton close', 'data-act': 'close', 'aria-label': WORDS.close, title: WORDS.close,
       }, icon('cross')]],
     ['div', { class: 'popup-body' },
       ['h2', { id: 'popup-title', class: 'popup-title' }, kindTag(record.kind, 'kindtag kind'), ['span', { class: 'name' }, record.name]],
       record.command === '' ? null : commandBlock(model, record),
-      ...detailRows(record),
+      ...detailRows(record, ruleLine(model, record)),
       copyButton(model.ui, 'json', WORDS.copyJson, 'braces', WORDS.agents.json, model.ui.record === null)]])];
+}
+
+// ------------------------------------------------------------------------------------------------------------ The test popup
+
+// The verdicts: the class of the pill and its icon.
+const PILLS = { allowed: ['ok', 'check'], refused: ['no', 'cross'], reviewer: ['rv', 'pause'] };
+
+// The text of a rule of the target of the test (allow[2], block[0]), or null.
+function ruleTextOf(model, id) {
+  const { data, ui } = model;
+  const { project, kind, name } = ui.test;
+  const target = data.targets.get(targetKey(project, kind, name));
+  const found = /^(allow|block)\[(\d+)\]$/.exec(id);
+  if (target === undefined || target.rules === null || found === null) return null;
+  return target.rules[found[1]][Number(found[2])] ?? null;
+}
+
+// A rule line of the box under the input: its place and its text, in the parts of the Rules panel.
+const ruleBox = (id, text) => ['div', { class: 'rline', key: id }, ['span', { class: 'rid' }, id], ['div', { class: 'hl-rule' }, ...ruleText(text)]];
+
+// The legend of the marks, or the info icon when this kind has none.
+function marksLegend(test, answer) {
+  if (answer.marks !== null) {
+    return ['div', { class: 'legend2' }, ['span', {}, ['span', { class: 'sw-m' }, 'ab'], ' ', WORDS.legend.matched], ['span', {}, ['span', { class: 'sw-x' }, 'ab'], ' ', WORDS.legend.refused]];
+  }
+  const why = whyText(answer.why, test.name);
+  const open = why !== null && test.note;
+  return ['div', { class: 'legend2' }, why === null ? null : infoButton(why, 'test', open), why === null ? null : infoTip(why, open)];
+}
+
+// The chips of the examples: a click fills the field with the text and tests it.
+const chips = (group, texts, ok) => texts.map((text, i) => ['button', {
+  type: 'button', class: `xchip ${ok ? 'ok' : 'no'}`, 'data-act': 'example', 'data-value': text, key: `${group} ${i}`,
+}, icon(ok ? 'check' : 'cross'), text]);
+const exampleGroups = (examples) => (examples === null ? [] : [['allowed', true], ['refused', false]].filter(([name]) => examples[name].length > 0)
+  .map(([name, ok]) => ['div', { class: 'exgroup', key: name }, ['h3', {}, WORDS.verdicts[name]], ...chips(name, examples[name], ok)]));
+
+// The part of the popup that comes of an answer: the verdict with its tag and reason, the input with its marks, the rules, the
+// legend. The input is drawn from the text of the answer, which the marks point into (not from the field, which may have moved on).
+function answerParts(model, answer) {
+  const { test } = model.ui;
+  const [pill, mark] = PILLS[answer.verdict];
+  const tag = tagOf(answer.ruleAt);
+  const shown = answer.text === null ? test.asked : answer.text;
+  const pinned = test.rule === null || test.rule === answer.ruleAt ? null : ruleTextOf(model, test.rule);
+  return [
+    ['div', { class: 'verdict', role: 'status' },
+      ['span', { class: `vpill ${pill}` }, icon(mark), WORDS.verdicts[answer.verdict]],
+      tag === null ? null : ['span', { class: 'tag' }, tag],
+      answer.reason === null ? null : ['span', { class: 'why' }, answer.reason]],
+    ['div', { class: 'hlbox' }, ['div', { class: 'hl-in' }, ...(answer.marks === null ? [shown] : markedParts(shown, answer.marks))],
+      ...(answer.rule === null || answer.ruleAt === null ? [] : [['hr', { class: 'sep' }], ruleBox(answer.ruleAt, answer.rule)]),
+      ...(pinned === null ? [] : [['hr', { class: 'sep' }], ruleBox(test.rule, pinned)])],
+    marksLegend(test, answer)];
+}
+
+// The popup of the test of a rule or of a call: the field with the label of the kind, the answer (or the word Unavailable), and
+// the examples. Nothing in it is a sentence of the page: the reason and the rule come from the answer, the rest are fixed words.
+function testPopup(model) {
+  const { test } = model.ui;
+  const { answer } = test;
+  const near = test.input.length >= MAX_INPUT * 0.9;
+  return ['dialog', {
+    class: 'popup', 'data-test': '', 'data-act': 'backdrop-test', 'aria-labelledby': 'test-title',
+  }, ...(!test.open ? [] : [
+    ['div', { class: 'popup-head' },
+      ['h2', { id: 'test-title' }, kindTag(test.kind, 'kindtag kind'), ['span', {}, WORDS.test], ['span', { class: 'name' }, test.name]],
+      ['button', {
+        type: 'button', class: 'iconbutton close', 'data-act': 'close-test', 'aria-label': WORDS.close, title: WORDS.close,
+      }, icon('cross')]],
+    ['div', { class: 'popup-body' }, ['div', { class: 'pvbody' },
+      test.rule === null || answer === null ? null : ['p', { class: 'pinnote' }, `${test.rule} ${test.rule === answer.ruleAt ? WORDS.pin.matches : WORDS.pin.no}`],
+      ['div', { class: 'inwrap' },
+        ['label', { for: 'test-in' }, fieldOf(test.kind)],
+        ['input', {
+          type: 'text', id: 'test-in', class: 'mono', maxlength: MAX_INPUT, autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', 'data-act': 'test-input', 'data-autofocus': '', value: test.input,
+        }],
+        ['span', { class: near ? 'counter near' : 'counter' }, near ? `${test.input.length} / ${MAX_INPUT}` : '']],
+      test.state === null ? null : ['div', { class: 'verdict', role: 'status' }, ['span', { class: 'why muted' }, WORDS.unavailable]],
+      ...(answer === null ? [] : answerParts(model, answer)),
+      ...exampleGroups(test.examples)]]])];
 }
 
 // The chart of the calls of each minute: of the project and name chosen in the filters, or of all.
@@ -763,7 +906,7 @@ const SCREEN_VIEWS = {
 // The text that a copy button copies: the command of a record, the record, the text of Agents, a command of a secret, or the syntax or an example of a command.
 export function copyOf(model, what) {
   const { ui, data } = model;
-  if (what === 'command') return shownCommand(ui, shownRecord(model)).text;
+  if (what === 'command') return shownCommand(model, shownRecord(model)).text;
   if (what === 'json') return JSON.stringify(shownRecord(model), null, 2);
   if (what === 'agent') return agentOf(model).text;
   if (what === 'settings-json') {
@@ -794,5 +937,5 @@ export function page(model) {
     ['main', {},
       model.ui.message === null ? null : ['div', { class: 'banner', role: 'status' }, WORDS.messages[model.ui.message]],
       ...SCREEN_VIEWS[screen](model)]],
-    popup(model)];
+    popup(model), testPopup(model)];
 }

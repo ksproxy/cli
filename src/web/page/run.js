@@ -9,7 +9,11 @@
 // secretFilters: { state, project }, page (the page of the log table, from 1), anchor (the key of the first row of the page when
 // it is page 2 or later, so that the page keeps its rows while new lines come; null on page 1), menu (the open list of a
 // dropdown, { id, active, typed, at }, or null), selected (the key of the row opened: the popup is open while it is set),
-// record (its record line), secret (the key of the secret opened), agent: { program, machine, project }, pretty (the command of the popup is laid out; on at the start), theme (system, light or dark), copied (what was just copied), message (a key of
+// record (its record line), lineMark ({ at, answer, note }: the answer of the line test of the line that is open, with the key of
+// that line, and whether the note of its info icon is shown), test ({ open, rule (the place of the rule that was pressed, allow[2],
+// or null), input (the text of the field), answer (the answer of the last test, or null), asked (the text it was for), examples
+// ({ allowed, refused } of texts, or null), busy, project, kind, name (the target), state (unavailable, or null), note }: the popup
+// of the test, on top of the popup of a line when it is opened from it), secret (the key of the secret opened), agent: { program, machine, project }, pretty (the command of the popup is laid out; on at the start), theme (system, light or dark), copied (what was just copied), message (a key of
 // WORDS.messages or null), hold: { pointer, focus, scrolled } }. All events are caught once, on the document.
 
 import { patch } from './dom.js';
@@ -25,8 +29,9 @@ import {
 import {
   MAX_ROWS, addOlder, apply, goLive, newStore, nextRelease, release, rowKey, toggle,
 } from './store.js';
+import { DEBOUNCE_MS, TEST_RETRY_MS, answerOf, bodyOf, examplesOf } from './test-parts.js';
 import {
-  copyOf, hashOf, olderOf, page, routeOf, shownRecord, tableRows,
+  chosenOf, copyOf, hashOf, olderOf, page, routeOf, shownRecord, tableRows,
 } from './views.js';
 
 // How long a copied button shows its tick, how long the picture of a connection may take, how often the page looks at the
@@ -44,6 +49,10 @@ const DENIED = 'DENIED';
 const KEY_IN_ADDRESS = /^#k=([0-9a-f]{1,128})/;
 
 const noHold = () => ({ pointer: false, focus: false, scrolled: false });
+const noLineMark = () => ({ at: null, answer: null, note: false });
+const noTest = () => ({
+  open: false, rule: null, input: '', answer: null, asked: '', examples: null, busy: false, project: '', kind: '', name: '', state: null, note: false,
+});
 
 export function newUi(route) {
   return {
@@ -56,6 +65,8 @@ export function newUi(route) {
     menu: null,
     selected: null,
     record: null,
+    lineMark: noLineMark(),
+    test: noTest(),
     secret: null,
     agent: { program: 'claude', machine: 'here', project: 'all' },
     pretty: true,
@@ -104,11 +115,15 @@ export function start(env) {
   let timer = null;
   const model = () => ({ data, ui, now: env.now() });
   // The popup is a native dialog: it is opened with showModal when there is a record to show, and closed when there is none.
-  function syncPopup() {
-    const dialog = doc.querySelector('[data-popup]');
-    const wanted = shownRecord(model()) !== null;
+  function syncDialog(selector, wanted) {
+    const dialog = doc.querySelector(selector);
     if (wanted && !dialog.open) dialog.showModal();
     else if (!wanted && dialog.open) dialog.close();
+  }
+  // The test popup is a second dialog, opened after the first, so it is on top of it.
+  function syncPopup() {
+    syncDialog('[data-popup]', shownRecord(model()) !== null);
+    syncDialog('[data-test]', ui.test.open);
   }
   const render = () => {
     patch(doc, doc.body, page(model()));
@@ -203,6 +218,7 @@ export function start(env) {
     ui.message = null;
     ui.selected = null;
     ui.record = null;
+    ui.lineMark = noLineMark();
     ui.page = 1;
     ui.anchor = null;
     env.setTimeout(() => {
@@ -226,11 +242,24 @@ export function start(env) {
     // The popup shows the cells of the line at once; the whole record replaces them when it comes.
     ui.selected = rowId;
     ui.record = null;
+    ui.lineMark = noLineMark();
     render();
     const found = row === undefined ? null : await getJson(`/api/record?project=${encodeURIComponent(row.project)}&at=${encodeURIComponent(row.at)}`);
     if (found !== null && ui.selected === rowId) {
       ui.record = found;
+      const mine = noLineMark();
+      mine.at = rowId;
+      ui.lineMark = mine;
       render();
+      // A line that has the version of its rules is decided again, to mark the command; an old line asks for nothing.
+      if (typeof found.detail.rulesVersion === 'string') {
+        const answer = answerOf(await postTest(bodyOf('line', { project: found.project, at: found.at }), () => ui.lineMark === mine));
+        // An answer is for the line that asked: not for another line, nor for the popup that was closed since.
+        if (ui.lineMark === mine && answer !== null) {
+          mine.answer = answer;
+          render();
+        }
+      }
     }
   }
 
@@ -239,9 +268,135 @@ export function start(env) {
   function closePopup() {
     ui.selected = null;
     ui.record = null;
+    ui.lineMark = noLineMark();
     render();
     tick();
     if (opener !== null && opener.parentNode !== null) opener.focus();
+  }
+
+  // ------------------------------------------------------------------------------------------------ the rule test
+
+  // One request to POST /api/test with a body: the json of the answer, or null when there is none. A 429 or a 503 is tried once
+  // more after a second, unless alive() says that nobody waits for it any more (then null at once). Whatever the server says
+  // of an error is not used: the caller shows a fixed word or nothing.
+  const sleep = (ms) => new Promise((resolve) => { env.setTimeout(resolve, ms); });
+  async function postTest(body, alive, again = true) {
+    let response;
+    try {
+      response = await env.fetch('/api/test', {
+        method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+    } catch {
+      return null;
+    }
+    if (response.ok) {
+      try {
+        return await response.json();
+      } catch {
+        return null;
+      }
+    }
+    if (!again || (response.status !== 429 && response.status !== 503)) return null;
+    await sleep(TEST_RETRY_MS);
+    return alive() ? postTest(body, alive, false) : null;
+  }
+
+  // The test popup: the element that opened it (the focus goes back to it), how many times it was opened and how many times its field
+  // changed (an answer is only for the open and the text that asked), the timer of the wait before a typed text is sent, and
+  // whether a request is out and whether the field changed again while it was.
+  let testOpener = null;
+  let testOpens = 0;
+  let testTexts = 0;
+  let testTimer = null;
+  let testBusy = false;
+  let testAgain = false;
+
+  // Tests the text of the field now: one request at a time; a text that changed while it was out is asked for after it.
+  async function runTry() {
+    env.clearTimeout(testTimer);
+    testTimer = null;
+    const { test } = ui;
+    if (!test.open || test.input.trim() === '') return;
+    if (testBusy) {
+      testAgain = true;
+      return;
+    }
+    testBusy = true;
+    test.busy = true;
+    const [opens, texts, sent] = [testOpens, testTexts, test.input];
+    const answer = await postTest(bodyOf('try', {
+      project: test.project, kind: test.kind, name: test.name, text: sent,
+    }), () => testOpens === opens);
+    testBusy = false;
+    test.busy = false;
+    if (testOpens === opens) {
+      // The answer of a text that has changed since is not shown.
+      if (testTexts === texts) {
+        test.answer = answerOf(answer);
+        test.asked = sent;
+        test.state = test.answer === null ? 'unavailable' : null;
+        test.note = false;
+      }
+      render();
+    }
+    if (testAgain) {
+      testAgain = false;
+      runTry();
+    }
+  }
+
+  // The examples of the target of the test, once when the popup opens; a target with none (or an error) shows none.
+  async function loadExamples() {
+    const { test } = ui;
+    const opens = testOpens;
+    const found = examplesOf(await postTest(bodyOf('examples', { project: test.project, kind: test.kind, name: test.name }), () => testOpens === opens));
+    if (testOpens === opens && test.open) {
+      test.examples = found;
+      render();
+    }
+  }
+
+  // Opens the test of a target, with a rule pinned (allow[2]) or not, and the text of the field; a text is tested at once.
+  function openTest({ project, kind, name }, rule, input, from) {
+    testOpener = from;
+    testOpens += 1;
+    testTexts += 1;
+    env.clearTimeout(testTimer);
+    testTimer = null;
+    ui.test = {
+      ...noTest(), open: true, rule, input, project, kind, name,
+    };
+    render();
+    doc.querySelector('[data-autofocus]').focus();
+    loadExamples();
+    runTry();
+  }
+
+  // The test popup closes (Escape, its X, the backdrop, or the browser): what is waiting for it is dropped and the focus goes back.
+  function closeTest() {
+    testOpens += 1;
+    env.clearTimeout(testTimer);
+    testTimer = null;
+    ui.test = noTest();
+    render();
+    if (testOpener !== null && testOpener.parentNode !== null) testOpener.focus();
+  }
+
+  // The field has a text: it is tested after a short wait without a key, and an empty field has no answer.
+  function typed(text) {
+    if (text === ui.test.input) return;
+    testTexts += 1;
+    ui.test.input = text;
+    if (text.trim() === '') {
+      ui.test.answer = null;
+      ui.test.state = null;
+      env.clearTimeout(testTimer);
+      testTimer = null;
+    } else {
+      env.clearTimeout(testTimer);
+      testTimer = env.setTimeout(runTry, DEBOUNCE_MS);
+    }
+    render();
   }
 
   // Reads the lines older than the oldest one held, once: none new means no older ones.
@@ -370,6 +525,23 @@ export function start(env) {
       env.panels.set(ui.panels);
     } else if (act === 'rule') {
       ui.ruleOpen = el.getAttribute('data-rule');
+      openTest(chosenOf(model()), ui.ruleOpen, '', el);
+      return;
+    } else if (act === 'test-this') {
+      const record = shownRecord(model());
+      openTest({ project: record.project, kind: record.kind, name: record.target }, null, record.command, el);
+      return;
+    } else if (act === 'close-test') {
+      closeTest();
+      return;
+    } else if (act === 'example') {
+      typed(el.getAttribute('data-value'));
+      doc.querySelector('[data-autofocus]').focus();
+      runTry();
+      return;
+    } else if (act === 'info') {
+      const note = el.getAttribute('data-for') === 'test' ? ui.test : ui.lineMark;
+      note.note = !note.note;
     } else if (act === 'theme') {
       ui.theme = nextTheme(ui.theme);
       env.theme.set(ui.theme);
@@ -393,8 +565,8 @@ export function start(env) {
   function onClick(event) {
     const el = event.target.closest('[data-act]');
     // The popup (a dialog) is the backdrop too: only a click on the dialog itself, not on what is in it, closes it.
-    if (el !== null && el.getAttribute('data-act') === 'backdrop') {
-      if (event.target === el) closePopup();
+    if (el !== null && (el.getAttribute('data-act') === 'backdrop' || el.getAttribute('data-act') === 'backdrop-test')) {
+      if (event.target === el) (el.getAttribute('data-act') === 'backdrop' ? closePopup : closeTest)();
       return;
     }
     const outside = ui.menu !== null && (el === null || el.getAttribute('data-combo') === null);
@@ -407,6 +579,10 @@ export function start(env) {
   function onChange(event) {
     const el = event.target.closest('[data-act]');
     if (el === null) return;
+    if (el.getAttribute('data-act') === 'test-input') {
+      typed(el.value);
+      return;
+    }
     ui.search[el.getAttribute('data-field')] = el.value;
     if (el.getAttribute('data-field') === 'logs') firstPage();
     render();
@@ -426,6 +602,13 @@ export function start(env) {
       return;
     }
     if (event.key === 'Escape') {
+      // The test popup is on top of the popup of a line: Escape closes it alone, and the browser is told that the key is done, so
+      // that it does not close the popup under it too.
+      if (ui.test.open) {
+        event.preventDefault();
+        closeTest();
+        return;
+      }
       // A search field (the only input) that has a text: Escape empties it, and the next Escape closes the record.
       const field = event.target.tagName === 'INPUT' ? event.target.getAttribute('data-field') : null;
       if (field !== null && ui.search[field] !== '') {
@@ -465,12 +648,26 @@ export function start(env) {
     mouseover: (event) => inTable(event.target) && hold('pointer', true),
     mouseout: (event) => inTable(event.target) && hold('pointer', inTable(event.relatedTarget)),
     focusin: (event) => inTable(event.target) && hold('focus', true),
-    focusout: (event) => inTable(event.target) && hold('focus', false),
+    focusout: (event) => {
+      // The note of an info icon goes when the icon loses the focus.
+      if (event.target.getAttribute('data-act') === 'info') {
+        ui.test.note = false;
+        ui.lineMark.note = false;
+        render();
+      }
+      if (inTable(event.target)) hold('focus', false);
+    },
   };
   for (const [name, listener] of Object.entries(listeners)) doc.addEventListener(name, listener);
   // The dialog tells that it closed with an event that does not rise, so it is caught on the way down. A close that the page
   // did not ask for (the browser closed it) clears the line that was open.
-  doc.addEventListener('close', (event) => event.target.closest('[data-popup]') !== null && ui.selected !== null && closePopup(), true);
+  doc.addEventListener('close', (event) => {
+    if (event.target.closest('[data-test]') !== null) {
+      if (ui.test.open) closeTest();
+    } else if (event.target.closest('[data-popup]') !== null && ui.selected !== null) {
+      closePopup();
+    }
+  }, true);
   doc.addEventListener('scroll', (event) => {
     if (inTable(event.target)) hold('scrolled', event.target.closest('[data-hold]').scrollTop > 0 || event.target.closest('[data-hold]').scrollLeft > 0);
   }, true);
@@ -482,6 +679,8 @@ export function start(env) {
     // The line that was open belongs to the screen it was opened on.
     ui.selected = null;
     ui.record = null;
+    ui.lineMark = noLineMark();
+    if (ui.test.open) closeTest();
     render();
     tick();
   });

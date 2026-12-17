@@ -163,6 +163,8 @@ How to read the diagrams:
 - [src/web/page/commands.js](#srcwebpagecommandsjs)
 - [src/web/page/views.js](#srcwebpageviewsjs)
 - [src/web/page/run.js](#srcwebpagerunjs)
+- [src/web/page/marks.js](#srcwebpagemarksjs)
+- [src/web/page/test-parts.js](#srcwebpagetest-partsjs)
 - [src/web/page/theme.js](#srcwebpagethemejs)
 - [src/web/page/theme-init.js](#srcwebpagetheme-initjs)
 - [src/web/page/panels.js](#srcwebpagepanelsjs)
@@ -22190,6 +22192,7 @@ flowchart TD
     I2 -->|"no"| I3["throws: no such icon"]
     I2 -->|"yes"| I4["an svg with LINE and the class icon NAME, the viewBox 24 by 24, aria-hidden, and the shapes of the name"]
     I4 --> I5["a shape that is filled has SOLID: currentColor, no stroke"]
+    I4 --> I6["the size is 18 square as a rule; the info icon of the page asks for 24"]
     K1["kindOf of a label"] --> K2{"a label of KIND_NAMES?"}
     K2 -->|"yes"| K3["its icon k-LABEL (k-web for http) and its full name"]
     K2 -->|"no"| K4["k-other and the label as its name"]
@@ -22385,6 +22388,21 @@ flowchart TD
     P1["copyOf of a button"] --> P2["command or the record as JSON of the open record, the text of agentOf, or the command of the open secret"]
 ```
 
+The rule test in the views. `popup` (the popup of a line) adds, for a record whose detail has `rulesVersion` (`testable`: also a command, a target and a kind that is not `--`), the flask button `Test this` (data-act `test-this`) before the close button, and `ruleLine`: the muted line under the Reason row (first when there is none) with `tagOf(ruleAt)` and, when `lineAnswer` has the time of the rules, ` · ` and `sinceOf` of it, and, when the answer has no marks and `whyText` has a reason, the info icon (`infoButton`, data-act `info`, data-for `line`, 44 px, the words as aria-label and title) and the line `infoTip`, shown only while `ui.lineMark.note` is on. `lineAnswer` is the answer of `ui.lineMark` only while its `at` is the key of the line that is open; `lineMarks` is that answer when it has marks and the text they point into. `shownCommand` then gives that text as run, with its marks (`markedParts` of `segmentsOf`: a piece with no role is a text, any other a span with `markClass`: `hl x` when it holds the role refuse, else `hl b` for block, else `hl m` with `g1` to `g6` for the number of a group, six colours and then again), and no Pretty toggle; with no marks it is as before. `testPopup` is a second dialog (data-test, backdrop data-act `backdrop-test`), empty while `ui.test.open` is off: the head (the kind icon, `Test`, the name, the close button `close-test`), the pinned line (`allow[2] matches` or `does not match`, only with an answer), the field (label of `fieldOf`, `maxlength` 1000, the counter from 900), the word Unavailable while `ui.test.state` is set, `answerParts` (the pill of the verdict, the tag, the reason, the box with the input from the text of the answer and the rule that decided and the pinned one when it did not, `ruleBox` with the parts of `ruleText`, and the legend or the info icon of `test.note`), and the chips of the examples (`exampleGroups`, data-act `example`).
+
+```mermaid
+flowchart TD
+    P1["popup of a record"] --> P2{"detail.rulesVersion a text?"}
+    P2 -->|"no: an old line"| P3["the reason only: no flask, no rule line, no info icon"]
+    P2 -->|"yes"| P4["the flask Test this, and ruleLine under the reason"]
+    P4 --> P5{"ui.lineMark.at is the line open, and an answer?"}
+    P5 -->|"no"| P6["the place only (allow[3]); the command as before, Pretty works"]
+    P5 -->|"yes, with marks and text"| P7["the command as run with its marks, no Pretty toggle; the time of the rules after the place"]
+    P5 -->|"yes, no marks"| P8{"whyText of why: differs, clipped, closed or kind?"}
+    P8 -->|"yes"| P9["the info icon beside the rule line; the words in a line only while it is pressed"]
+    P8 -->|"no: old, or none"| P6
+```
+
 ## src/web/page/run.js
 
 Joins the stream, the store, the views and the nodes. `start` gives the page its life from what the browser gives (the document, the address, the history, the storage of the tab, fetch, timers, the clock and the clipboard), so that a test can give a stand-in for each. `takeKey` takes the key from `#k=KEY` in the address, cleans the address at once (replaceState), keeps the key in the storage of the tab and gives it back; with no key in the address it reads the storage. The key goes in the Authorization header: it is in no cookie. The theme is the one cookie of the page (`theme.js`: `themeStore`, `readTheme`, `nextTheme`; `theme-init.js` sets it before the first draw): the button in the top bar goes System, Light, Dark; Light and Dark set `data-theme` on the root, and System removes it, so that the setting of the system decides. `newUi` is what the person chose (`settingsView`, `table` or `json`, the view of Settings on Targets, one choice for the page that stays while it is open, set by the buttons with `data-act` `settings-view`; `noHold` is a table that nothing holds; `page` and `anchor` are the page of the log table). The stream is read to its end: whole lines go to the store, the page is drawn, and the table takes what waited when it is time (`tick`). When the stream ends after `stopping` the message says that start has ended; else it says that the page is not reached and a new try follows after `retryAfter` (1, 2, 4 seconds up to 30); `401` says that a key is needed and `429` says too many tabs. Every draw ends with `syncPopup`: the popup is a native dialog, opened with `showModal` when there is a record to show and closed when there is none. One listener of each kind on the document: a click on a row (of any screen with the log table) opens the popup at once and reads the whole record (`openRow`); the popup closes (`closePopup`) by its X, by a click on the dialog itself (the backdrop; a click on what is in it does not), by Escape, and by a `close` of the dialog that the browser did alone (that event does not rise, so it is caught on the way down); the focus goes back to the row, and the table takes the lines that waited. The previous and next buttons, and a choice of the page dropdown, go to a page (`goPage`): a page that is not held yet, or in part, first reads older lines (`older`, once: GET `/api/log` from the place of `olderOf`, `addOlder`; none new means no older ones), and a page after the first is anchored to the key of its row (`startOf` of `pager.js`) so that its rows do not move when new lines come. A search, a filter or a change of screen goes back to page 1 (`firstPage`). Copy writes to the clipboard, the search changes what is shown, a dropdown opens, moves and chooses by the pointer and by the keys (`comboAct`, `choose`, `choicesOf` and `setFilter`; `ui.menu` is the open list, `{ id, active, typed, at }`, and a click anywhere else, Escape, Tab and a change of screen close it), the key / goes to the search, Escape in a search field empties it (there is no Clear), and the pointer, the focus or the scroll (down or sideways) in the table, or an open popup, holds the new lines back. `COPIED_MS`, `PICTURE_MS`, `REFRESH_MS`, `RETRY_MS` and `RETRY_MAX_MS` are the times. `PHONE` is the media query of a phone (at most 480 px wide), asked once at the start: it decides which panels of the left column start closed (see `panels.js`).
@@ -22424,6 +22442,66 @@ flowchart TD
     K4 -->|"yes"| K5["the search is empty, render"]
     K4 -->|"no, a popup is open"| K6["closePopup"]
     N1["hashchange"] --> N2["the route from the address, page 1, no hold, no row open, render"]
+```
+
+The rule test in `run.js`. `ui.test` is `{ open, rule, input, answer, asked, examples, busy, project, kind, name, state, note }` and `ui.lineMark` is `{ at, answer, note }`. `postTest(body, alive)` is `POST /api/test` with the key and `Content-Type: application/json`: the JSON of the answer, or null when the fetch throws, the body is no JSON or the status is not 200; a 429 or a 503 is asked again once after `TEST_RETRY_MS` (1 s) unless `alive()` says that nobody waits any more. `openTest` (a click on a rule with the rule pinned, or the flask with the command of the record) opens the dialog with `showModal` (after the popup of a line, so on top of it), gives the focus to the field, asks `loadExamples` once and tests a text that is there at once. `typed` (an input event of the field) keeps the text, drops the answer of an empty one and tests a text after `DEBOUNCE_MS` (80 ms) without a key; `runTry` sends one request at a time (a text that changed while one was out is asked after it, and the answer of the older text is dropped: `testTexts` counts the changes, `testOpens` the openings and closings). A try that fails sets `ui.test.state` to unavailable. `openRow` asks for the line test (mode `line`, project and place) after the record came, only for a record whose detail has `rulesVersion`, and keeps the answer only while `ui.lineMark` is still the object that asked.
+
+```mermaid
+flowchart TD
+    T1["a click on a rule, or on Test this"] --> T2["openTest: ui.test open, the dialog on top, the field has the focus, the opener kept"]
+    T2 --> T3["loadExamples: mode examples once; only a good answer gives chips, none for any error"]
+    T2 --> T4{"a text in the field?"}
+    T4 -->|"yes (Test this)"| T5["runTry at once"]
+    T4 -->|"no (a rule)"| T6["nothing until a key"]
+    K1["an input event of the field"] --> K2{"the text is the one held?"}
+    K2 -->|"yes"| K3["nothing"]
+    K2 -->|"no"| K4{"blank?"}
+    K4 -->|"yes"| K5["no answer, no waiting timer"]
+    K4 -->|"no"| K6["the timer of DEBOUNCE_MS starts again"]
+    K6 --> R1["runTry: a request out? yes: ask again after it; no: postTest of the body of the kind"]
+    R1 --> R2{"429 or 503 on the first try?"}
+    R2 -->|"yes"| R3["wait TEST_RETRY_MS, once more only if the popup is still the same"]
+    R2 -->|"no"| R4["the answer, or the fixed word Unavailable"]
+    R3 --> R4
+    R4 --> R5{"the popup and the text are those that asked?"}
+    R5 -->|"yes"| R6["ui.test.answer, render"]
+    R5 -->|"no"| R7["dropped"]
+    E1["Escape, X, backdrop, or a close of the browser"] --> E2{"ui.test open?"}
+    E2 -->|"yes"| E3["closeTest alone (Escape: preventDefault so that the browser does not close the popup below), the focus back to the opener"]
+    E2 -->|"no"| E4["the popup of a line closes as before"]
+```
+
+## src/web/page/marks.js
+
+The marks of an answer of the rule test as pieces of text. `segmentsOf(text, marks)` gives `{ text, roles, g }` pieces in order, which together are the text. The marks are `{ from, to, role, g? }` in UTF-16 units of that text, as `src/spans.js` gives them; `ROLES` holds its five roles (match, wild, group, block, refuse), and a test keeps the two lists the same, since a file of the page imports no other file. A mark that is none is dropped (a place that is no whole number, an unknown role, an empty place, one that begins at or after the end); a mark that goes past the end ends there; a place inside a pair of units of one character moves after the pair; at most `MAX_MARKS` (32) marks are taken, the first. Over a piece, the roles are those of all the marks that cover it, in the order of `ROLES`, and `g` is the number of the narrowest group mark that covers it (the last of equals), or null; pieces that touch and are alike are one.
+
+```mermaid
+flowchart TD
+    M1["segmentsOf of a text and marks"] --> M2{"a text that is not empty?"}
+    M2 -->|"no"| M3["no pieces"]
+    M2 -->|"yes"| M4["goodMarks: only the first 32 that are good; from and to moved out of a pair, to cut at the end"]
+    M4 --> M5["the places 0, the end and every from and to, sorted and each once"]
+    M5 --> M6["each piece between two places: the roles of the marks that cover it, the g of the narrowest group"]
+    M6 --> M7["a piece like the one before (same roles, same g) joins it"]
+```
+
+## src/web/page/test-parts.js
+
+The parts of the rule test that need no node. `fieldOf` is the label of the field of a kind (`Query` for pg, my and sqlt, `Request` for http, `Command` otherwise); `inputOf(kind, text)` is what the route takes for the text of the field: the words split on spaces for kube, `{ method, path }` for http (`METHOD /path`, and `body: {}` when `+body` follows), the text for the others; `textOfInput` is the inverse for the inputs of the examples. `bodyOf(mode, ...)` makes the body of a request with exactly the fields of its mode (try: mode, project, kind, name, input; examples: without input; line: mode, project, at). `answerOf` reads an answer of try or line field by field, each only with its type, marks `[]` or not a list as null, and gives null for anything that is no answer (`ok` not true, or a verdict that is not allowed, refused or reviewer); `examplesOf` gives `{ allowed, refused }` as texts of the field, or null. `tagOf` is the tag of a place that decided: `none` is `no rule`, `check` and `check allow[N]` are `ksproxy check`, `review` is `reviewer`, any other as it is, null for null. `whyText(why, name)` is the short reason of the info icon: `Kind has no marks` for kind, `Not highlighted: ` and the reason for differs and clipped, and with the name of the target for closed; null for anything else (old, null).
+
+```mermaid
+flowchart TD
+    B1["bodyOf of a mode"] --> B2{"which mode?"}
+    B2 -->|"line"| B3["mode, project, at"]
+    B2 -->|"examples"| B4["mode, project, kind, name"]
+    B2 -->|"try"| B5["mode, project, kind, name, input: inputOf of the kind and the text"]
+    B5 --> B6{"the kind?"}
+    B6 -->|"kube"| B7["the words, split on white space"]
+    B6 -->|"http"| B8["method, path, and body of {} when +body is there"]
+    B6 -->|"other"| B9["the text as it is"]
+    A1["answerOf of the JSON"] --> A2{"ok true, and a verdict of the three?"}
+    A2 -->|"no"| A3["null"]
+    A2 -->|"yes"| A4["verdict, ruleAt, rule, reason, why, text, ts when texts, marks when a list that is not empty"]
 ```
 
 ## src/web/page/theme.js

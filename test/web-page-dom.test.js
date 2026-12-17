@@ -147,7 +147,7 @@ test('the seven SVG names are made in the SVG space with attributes only; every 
 });
 
 test('icons: a name gives a tree of SVG shapes that follows the colour of the text, hidden from a screen reader', () => {
-  assert.deepEqual(ICON_NAMES, ['search', 'filter', 'chevron', 'pause', 'play', 'copy', 'check', 'cross', 'key', 'left', 'right', 'lines', 'sun', 'moon', 'monitor', 'terminal', 'braces',
+  assert.deepEqual(ICON_NAMES, ['search', 'filter', 'chevron', 'pause', 'play', 'copy', 'check', 'cross', 'key', 'left', 'right', 'lines', 'sun', 'moon', 'monitor', 'terminal', 'flask', 'info', 'braces',
     ...['ssh', 'kube', 'loc', 'web', 'cmd', 'es', 'mq', 'rds', 'pg', 'my', 'sqlt', 'mgo', 'kfk', 'mcp', 'fwd', 'other'].map((name) => `k-${name}`)]);
   const doc = new FakeDocument();
   for (const name of ICON_NAMES) {
@@ -166,6 +166,9 @@ test('icons: a name gives a tree of SVG shapes that follows the colour of the te
     assert.equal(svg.textContent, '');
     assert.ok(svg.childNodes.length > 0);
   }
+  // The size is 18 as a rule, and the info icon of the page is 24.
+  assert.equal(icon('info')[1].width, 18);
+  assert.deepEqual([icon('info', 24)[1].width, icon('info', 24)[1].height], [24, 24]);
   assert.throws(() => icon('toString'), /no such icon/);
   assert.throws(() => icon('nothing'), /no such icon: nothing/);
 });

@@ -290,9 +290,9 @@ test('copy: `cmd:ID` is the syntax, `cmd:ID:N` an example; the buttons name what
 test('read only: no text of the screen is run, no link leaves the page, no node holds html', () => {
   const d = doc();
   assert.equal(nodesWhere(d.body, (n) => n.tagName === 'A' && !n.getAttribute('href').startsWith('#/')).length, 0);
-  // The only things that act: the copy buttons, the filter, the theme, and the empty popup that every screen has.
+  // The only things that act: the copy buttons, the filter, the theme, and the two empty popups that every screen has (a line, and the rule test).
   const acts = new Set(nodesWhere(d.body, (n) => n.getAttribute('data-act') !== null).map((n) => n.getAttribute('data-act')));
-  assert.deepEqual([...acts].sort(), ['backdrop', 'copy', 'search', 'theme']);
+  assert.deepEqual([...acts].sort(), ['backdrop', 'backdrop-test', 'copy', 'search', 'theme']);
   const source = fs.readFileSync(path.join(path.dirname(GOLDEN), '..', '..', 'src', 'web', 'page', 'views.js'), 'utf8');
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|eval\(/.test(source));
 });

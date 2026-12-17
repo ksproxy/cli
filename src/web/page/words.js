@@ -55,6 +55,23 @@ export const WORDS = Object.freeze({
     noRule: 'Denied because no rule of the file allows the call, or the list is empty.',
     builtIn: 'Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names.',
   }),
+  // The rule test: its title and the name of the flask button of a record, the three verdicts, the label of the field of each kind,
+  // the words that stand for no rule, a check and the reviewer, the line of a rule that was pressed, the two things that the
+  // marks mean, the fixed word of a test that gave no answer, and the short reasons that marks are not there (names and tooltips
+  // of the info icon, shown as a line only when it is pressed).
+  test: 'Test',
+  testThis: 'Test this',
+  verdicts: Object.freeze({ allowed: 'Allowed', refused: 'Refused', reviewer: 'Reviewer' }),
+  inputs: Object.freeze({ command: 'Command', query: 'Query', request: 'Request' }),
+  tags: Object.freeze({ none: 'no rule', check: 'ksproxy check', review: 'reviewer' }),
+  pin: Object.freeze({ matches: 'matches', no: 'does not match' }),
+  legend: Object.freeze({ matched: 'matched', refused: 'refused' }),
+  unavailable: 'Unavailable',
+  noMarks: 'Kind has no marks',
+  notHighlighted: 'Not highlighted:',
+  notHighlightedWhy: Object.freeze({
+    differs: 'the result differs now', clipped: 'only part is logged', closed: 'is not open in this start',
+  }),
   secretsOf: 'Secrets',
   // The state of a secret, and of one whose project another terminal runs.
   secret: Object.freeze({

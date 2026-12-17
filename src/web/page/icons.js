@@ -30,6 +30,9 @@ const SHAPES = Object.freeze({
   monitor: [['rect', { x: 3, y: 4, width: 18, height: 12, rx: 1.5 }], ['path', { d: 'M9 20h6M12 16v4' }]],
   // A prompt: the chevron and the line after it.
   terminal: [['polyline', { points: '5 7 10 12 5 17' }], ['line', { x1: 12, y1: 18, x2: 19, y2: 18 }]],
+  // A flask: the test of a rule or of a call. And a circle with an i: a note that a click shows.
+  flask: [['path', { d: 'M9 3h6M10 3v6l-5.5 9.5A2 2 0 006.2 21h11.6a2 2 0 001.7-2.5L14 9V3M7.5 15h9' }]],
+  info: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M12 11v5M12 7.5v.01' }]],
   braces: [['path', { d: 'M8 4c-3 0-3 2-3 4s0 4-2 4c2 0 2 2 2 4s0 4 3 4M16 4c3 0 3 2 3 4s0 4 2 4c-2 0-2 2-2 4s0 4-3 4' }]],
   // The kinds: one icon for each label of a kind in src/kinds, drawn for this page, and one for a label that no icon is made for.
   'k-ssh': [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['path', { d: 'M7 10l3 2.5L7 15M12 15.5h5' }]],
@@ -65,10 +68,10 @@ export const kindOf = (label) => (Object.hasOwn(KIND_NAMES, label) ? { icon: `k-
 
 export const ICON_NAMES = Object.freeze(Object.keys(SHAPES));
 
-// The tree of an icon; an unknown name is a mistake of the code, not of the data.
-export function icon(name) {
+// The tree of an icon, size units wide and high (18 as a rule); an unknown name is a mistake of the code, not of the data.
+export function icon(name, size = 18) {
   if (!Object.hasOwn(SHAPES, name)) throw new Error(`no such icon: ${name}`);
   return ['svg', {
-    ...LINE, class: `icon i-${name}`, viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', focusable: 'false',
+    ...LINE, class: `icon i-${name}`, viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', focusable: 'false',
   }, ...SHAPES[name]];
 }

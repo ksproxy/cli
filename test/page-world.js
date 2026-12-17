@@ -154,3 +154,38 @@ export function panelEnv(initial = { c: [], o: [] }, phone = false) {
     matchMedia: (query) => ({ media: query, matches: phone && query === '(max-width: 480px)' }),
   };
 }
+
+// An answer of the rule test as the page holds it (test-parts.js answerOf): an allowed one with marks, made up.
+export const testAnswer = (extra = {}) => ({
+  verdict: 'allowed',
+  ruleAt: 'allow[0]',
+  rule: 'select count(*) from invoices',
+  reason: null,
+  marks: [{ from: 0, to: 6, role: 'match' }, { from: 7, to: 15, role: 'match' }],
+  why: null,
+  text: 'select count(*) from invoices',
+  ts: new Date(NOW - 3600000).toISOString(),
+  ...extra,
+});
+
+// The state of the test popup of the target billing/pg/billing-db, open; change sets more of it.
+export const testState = (change = {}) => ({
+  open: true,
+  rule: null,
+  input: 'select count(*) from invoices',
+  answer: null,
+  asked: 'select count(*) from invoices',
+  examples: null,
+  busy: false,
+  project: 'billing',
+  kind: 'pg',
+  name: 'billing-db',
+  state: null,
+  note: false,
+  ...change,
+});
+
+// The record of a line of the log that has the version of its rules, as the server gives it.
+export const ruledRecord = (extra = {}) => recordOf('billing', '1:1:100', call({
+  tool: 'postgres_query', kind: 'pg', target: 'billing-db', query: 'select count(*) from invoices', rule: 'select count(*) from invoices', ruleAt: 'allow[0]', rulesVersion: 'abcdef012345', ...extra,
+}));

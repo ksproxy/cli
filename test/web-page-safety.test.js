@@ -21,7 +21,7 @@ import { tempDir } from './temp.js';
 import { FakeDocument, nodesWhere, texts } from './page-dom.js';
 import { draw, modelOf } from './page-model.js';
 import { groupKey } from '../src/web/page/panels.js';
-import { BIN_PATH, NODE_PATH, NOW, logOf, manyProjects, noProject, oneProject, recordOf, call } from './page-world.js';
+import { BIN_PATH, NODE_PATH, NOW, logOf, manyProjects, noProject, oneProject, recordOf, call, ruledRecord, testAnswer, testState } from './page-world.js';
 import { CELL_MAX, logLine } from '../src/web/lines.js';
 
 // What the page may and may not do, over the files themselves.
@@ -29,7 +29,7 @@ import { CELL_MAX, logLine } from '../src/web/lines.js';
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'commands.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'json-view.js', 'log-table.js', 'pager.js', 'panels.js', 'pretty.js', 'rule-parts.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'commands.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'json-view.js', 'log-table.js', 'marks.js', 'pager.js', 'panels.js', 'pretty.js', 'rule-parts.js', 'run.js', 'store.js', 'style.css', 'test-parts.js', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
   const served = pageFiles();
   // The style sheet of Pico CSS in vendor/ is served, and nothing else of that folder (its licence is a file of the package).
   assert.deepEqual(Object.keys(served).sort(), [...FILES, VENDOR].sort());
@@ -204,6 +204,30 @@ function scenes() {
       ui.phone = true;
     })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.panels = { c: ['rules', 'allow', 'block', 'settings', 'secrets', groupKey('billing')], o: [] }; })]);
+    // The rule test: its popup open with each verdict and each kind of mark, a rule pinned (that matches and that does not), the
+    // examples, the word of a test with no answer, and the note of the info icon; and the popup of a line that has the version of
+    // its rules, with marks and with each short reason that there are none, with the test on top of it.
+    const found = [{ from: 0, to: 6, role: 'match' }, { from: 7, to: 15, role: 'wild' }, { from: 16, to: 20, role: 'group', g: 1 }];
+    const examples = { allowed: ['select count(*) from invoices'], refused: ['delete from invoices', 'drop table x'] };
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.test = testState({ answer: testAnswer({ marks: found }), examples }); })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => {
+      ui.test = testState({
+        rule: 'allow[1]', input: 'delete from invoices', asked: 'delete from invoices', examples, answer: testAnswer({ verdict: 'refused', ruleAt: 'block[0]', rule: 'delete from invoices', reason: 'a reason', text: 'delete from invoices', marks: [{ from: 0, to: 6, role: 'block' }, { from: 7, to: 11, role: 'refuse' }] }),
+      });
+    })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.test = testState({ rule: 'allow[0]', answer: testAnswer({ marks: found }) }); })]);
+    for (const [verdict, ruleAt] of [['reviewer', 'review'], ['refused', 'none'], ['refused', 'check allow[1]'], ['refused', 'check']]) {
+      out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.test = testState({ note: true, answer: testAnswer({ verdict, ruleAt, rule: null, marks: null, why: 'kind', text: null }) }); })]);
+    }
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.test = testState({ state: 'unavailable' }); })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.test = testState({ kind: 'http', name: 'invoices-api', input: 'GET /v1', answer: testAnswer({ ruleAt: 'allow[0]', rule: 'GET /v1/...', text: 'GET /v1', marks: [{ from: 0, to: 3, role: 'match' }] }) }); })]);
+    const line = (answer, note = false) => (ui) => { ui.record = ruledRecord(); ui.selected = 'billing 1:1:100'; ui.lineMark = { at: 'billing 1:1:100', answer, note }; };
+    out.push([hash, modelOf(manyProjects(), hash, line(testAnswer({ marks: found })))]);
+    out.push([hash, modelOf(manyProjects(), hash, line(null))]);
+    for (const why of ['differs', 'clipped', 'closed', 'kind']) {
+      out.push([hash, modelOf(manyProjects(), hash, line(testAnswer({ marks: null, why, text: null }), true))]);
+    }
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { line(testAnswer({ marks: found }))(ui); ui.test = testState({ rule: null, answer: testAnswer({ marks: found }), examples }); })]);
     // The theme button says the choice: Light and Dark.
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'light'; })]);
     out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'dark'; })]);
@@ -241,7 +265,17 @@ test('every word of the list is used on some screen, and every word of the table
   const never = ['ran', 'refused', 'stopped', 'blocked', 'live', 'fixed', 'fine', 'remembered', 'Log', 'Connections', 'Live log', 'Connect an agent', 'Took', 'Pick', 'Runs on', 'Sees', 'Comes from', 'Goes to', 'Remove', 'Remember', 'No line matches', 'Records', 'entries', 'request', 'server', 'connection'];
   assert.deepEqual(allWords(WORDS.states), ['up', 'down']);
   // (The text of the stream that is gone has the words of the plan: No connection to the page.)
-  const ownList = allWords({ ...WORDS, messages: {} });
+  // (The verdict of the rule test is the word Refused, as the design has it, and its legend says refused: these two exact strings are
+  // the only own texts allowed to hold the never-word refused. The log table says denied. The label of the field of an http test is
+  // the word Request, as the design has it: that exact string is the only own text allowed to hold the never-word request.)
+  assert.deepEqual([WORDS.verdicts.refused, WORDS.legend.refused, WORDS.inputs.request], ['Refused', 'refused', 'Request']);
+  const ownList = allWords({
+    ...WORDS,
+    messages: {},
+    verdicts: { allowed: WORDS.verdicts.allowed, reviewer: WORDS.verdicts.reviewer },
+    legend: { matched: WORDS.legend.matched },
+    inputs: { command: WORDS.inputs.command, query: WORDS.inputs.query },
+  });
   const wholeWords = ownList.flatMap((w) => w.toLowerCase().split(/[^a-z']+/));
   for (const word of never) assert.ok(!wholeWords.includes(word.toLowerCase()) && !ownList.map((w) => w.toLowerCase()).includes(word.toLowerCase()), word);
   for (const word of ['Connections', 'Live log', 'Connect an agent', 'Took', 'Comes from', 'Goes to', 'No line matches']) assert.ok(!all.includes(word), word);
@@ -249,8 +283,12 @@ test('every word of the list is used on some screen, and every word of the table
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
   const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'settingsView', 'rules', 'ruleBlocks', 'everything', 'ruleLinks.noRule', 'why', 'secretsOf', 'secretColumns',
-    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
-  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'secret', 'sources', 'clientStates', 'never', 'ruleLinks.check', 'warnings.notListening', 'messages.tabs', 'notShown'];
+    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key',
+    // The rule test: its title, the flask button, the verdicts, the labels of the field, the fixed word of a test with no answer, and the first words of the info icon.
+    'test', 'testThis', 'verdicts', 'inputs', 'unavailable', 'noMarks', 'notHighlighted'];
+  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'secret', 'sources', 'clientStates', 'never', 'ruleLinks.check', 'warnings.notListening', 'messages.tabs', 'notShown',
+    // The rule test: the words for no rule, a check and the reviewer, the line of a pinned rule, the legend, and the reasons that there are no marks.
+    'tags', 'pin', 'legend', 'notHighlightedWhy'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
   const leaves = (value) => (typeof value === 'string' ? [value] : allWords(value));
   for (const path of capital) for (const word of leaves(at(path))) assert.match(word, /^[A-Z0-9]/, path);
@@ -312,7 +350,8 @@ test('no sentence: a text of its own is a word or a few, only a warning is longe
   assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.why.noRule, WORDS.why.builtIn].sort());
   const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
   // (The pager and the tooltip of the pill are texts of the feature.)
-  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.why.noRule, WORDS.why.builtIn].sort());
+  // (And the reason of the info icon that a target is not open: a tooltip, and a line shown only when the icon is pressed.)
+  assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.why.noRule, WORDS.why.builtIn, WORDS.notHighlightedWhy.closed].sort());
 });
 
 // ------------------------------------------------------------------------------------------------ the cells
