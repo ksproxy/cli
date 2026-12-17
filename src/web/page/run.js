@@ -3,13 +3,13 @@
 // that a test can give a stand-in for each.
 //
 // The key stands in the address, `#k=KEY`, only at the start. It is taken out of the address bar at once (replaceState),
-// kept in the storage of this tab, and sent in the Authorization header. There is no cookie.
+// kept in the storage of this tab, and sent in the Authorization header. The key is in no cookie; the one cookie of the page holds the theme (theme.js).
 //
 // ui, what the person chose, is { route, search: { logs, targets, secrets }, filters: { project, name, status },
 // secretFilters: { state, project }, page (the page of the log table, from 1), anchor (the key of the first row of the page when
 // it is page 2 or later, so that the page keeps its rows while new lines come; null on page 1), menu (the open list of a
 // dropdown, { id, active, typed, at }, or null), selected (the key of the row opened: the popup is open while it is set),
-// record (its record line), secret (the key of the secret opened), agent: { program, machine, project }, pretty (the command of the popup is laid out; on at the start), copied (what was just copied), message (a key of
+// record (its record line), secret (the key of the secret opened), agent: { program, machine, project }, pretty (the command of the popup is laid out; on at the start), theme (system, light or dark), copied (what was just copied), message (a key of
 // WORDS.messages or null), hold: { pointer, focus, scrolled } }. All events are caught once, on the document.
 
 import { patch } from './dom.js';
@@ -17,6 +17,7 @@ import {
   clicked, comboKey, optionsOf,
 } from './dropdown.js';
 import { filterChoices } from './log-table.js';
+import { nextTheme } from './theme.js';
 import {
   PAGE_SIZE, pageChoices, pageView, startOf,
 } from './pager.js';
@@ -53,6 +54,7 @@ export function newUi(route) {
     secret: null,
     agent: { program: 'claude', machine: 'here', project: 'all' },
     pretty: true,
+    theme: 'system',
     copied: null,
     check: null,
     full: false,
@@ -83,6 +85,7 @@ export function start(env) {
   const { doc } = env;
   const key = takeKey(env);
   const ui = newUi(routeOf(env.location.hash));
+  ui.theme = env.theme.get();
   let data = newStore();
   let failures = 0;
   let timer = null;
@@ -343,6 +346,9 @@ export function start(env) {
       return;
     } else if (act === 'agent') {
       ui.agent[el.getAttribute('data-group')] = el.getAttribute('data-value');
+    } else if (act === 'theme') {
+      ui.theme = nextTheme(ui.theme);
+      env.theme.set(ui.theme);
     } else if (act === 'pretty') {
       ui.pretty = !ui.pretty;
     } else if (act === 'full') {

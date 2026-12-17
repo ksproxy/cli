@@ -25,6 +25,9 @@ const SHAPES = Object.freeze({
   right: [['polyline', { points: '9 6 15 12 9 18' }]],
   // Lines of text with ragged ends: the command laid out (Pretty).
   lines: [['path', { d: 'M4 6h16M4 10h10M4 14h16M4 18h10' }]],
+  sun: [['circle', { cx: 12, cy: 12, r: 4 }], ['path', { d: 'M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }]],
+  moon: [['path', { d: 'M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z' }]],
+  monitor: [['rect', { x: 3, y: 4, width: 18, height: 12, rx: 1.5 }], ['path', { d: 'M9 20h6M12 16v4' }]],
   braces: [['path', { d: 'M8 4c-3 0-3 2-3 4s0 4-2 4c2 0 2 2 2 4s0 4 3 4M16 4c3 0 3 2 3 4s0 4 2 4c-2 0-2 2-2 4s0 4-3 4' }]],
   // The kinds: one icon for each label of a kind in src/kinds, drawn for this page, and one for a label that no icon is made for.
   'k-ssh': [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['path', { d: 'M7 10l3 2.5L7 15M12 15.5h5' }]],

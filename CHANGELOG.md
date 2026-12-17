@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The web page (`start --web`) has a theme button** in the top bar (monitor, sun, moon): System (the default, follows the setting of your system), Light or Dark. The choice is kept in one cookie, `ksproxy-theme` (the word `light` or `dark`, one year, same site only, never read by ksproxy), because the address of the page changes at each start and a storage of the page would forget it. A small script file sets it before the first draw, so there is no flash; the headers of the page are as they were.
+
 ### Changed
 
 - **The web page (`start --web`) uses Pico CSS and its own dropdowns.** The style sheet of Pico (version 2.1.1, a file of the package, without `data:` images) gives the page its look in light and dark; the filters of the log table and of Secrets are our own dropdowns (arrows, Home, End, Enter, Space, Escape, Tab, letters to jump) instead of the native select. The package holds Pico's MIT licence (`src/web/page/vendor/PICO-LICENSE.txt`).

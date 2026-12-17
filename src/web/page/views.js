@@ -401,7 +401,7 @@ function commandBlock(model, record) {
   const { ui } = model;
   const { changed, text } = shownCommand(ui, record);
   const toggle = ['button', {
-    type: 'button', class: 'pretty iconbutton', 'data-act': 'pretty', 'aria-pressed': String(ui.pretty), 'aria-label': WORDS.pretty, title: WORDS.pretty,
+    type: 'button', class: 'pretty iconbutton', 'data-act': 'pretty', 'aria-pressed': String(ui.pretty), 'aria-label': WORDS.pretty, title: ui.pretty ? WORDS.pretty : WORDS.asRun,
   }, icon('lines')];
   return ['div', { class: 'cmd' }, ['pre', {}, text],
     ['div', { class: 'cmd-tools' }, changed ? toggle : null, copyButton(ui, 'command', WORDS.copyShown)]];
@@ -660,6 +660,8 @@ export function copyOf(model, what) {
   return secretCommands(row)[what.slice('secret:'.length)];
 }
 
+const THEME_ICONS = Object.freeze({ system: 'monitor', light: 'sun', dark: 'moon' });
+
 // The whole page, as the children of its body.
 export function page(model) {
   const { screen } = model.ui.route;
@@ -667,7 +669,10 @@ export function page(model) {
     ['header', { class: 'top' }, ['span', { class: 'brand' }, WORDS.brand],
       ['nav', {}, ...SCREENS.map((name) => ['a', {
         href: `#/${name}`, class: name === screen ? 'on' : null, 'aria-current': name === screen ? 'page' : null,
-      }, WORDS.menu[name]])]],
+      }, WORDS.menu[name]])],
+      ['button', {
+        type: 'button', class: 'iconbutton theme', 'data-act': 'theme', 'aria-label': `${WORDS.theme}: ${WORDS.themes[model.ui.theme]}`, title: `${WORDS.theme}: ${WORDS.themes[model.ui.theme]}`,
+      }, icon(THEME_ICONS[model.ui.theme])]],
     ['main', {},
       model.ui.message === null ? null : ['div', { class: 'banner', role: 'status' }, WORDS.messages[model.ui.message]],
       ...SCREEN_VIEWS[screen](model)]],

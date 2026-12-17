@@ -1,7 +1,7 @@
 /* The page of ksproxy start --web. It stands on Pico CSS (vendor/pico.min.css, loaded before this file): this file sets
    Pico's custom properties for the colours, fonts and spacings, so that the elements Pico styles (buttons, fields,
    tables, links, headings) look like the rest of the page, and adds the rules of the page itself. Light and dark follow
-   the setting of the system, as in Pico: the same selectors, so the values here win. No animation, and it works at 375 px. */
+   the setting of the system, as in Pico, unless the page chose one (data-theme on the root): the same selectors, so the values here win. No animation, and it works at 375 px. */
 :root {
   --bg: #edf1f2;
   --panel: #fdfefe;
@@ -25,7 +25,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --bg: #0e171c;
     --panel: #152229;
     --text: #e6edf0;
@@ -44,6 +44,26 @@
     --warn-line: #7a5326;
     --warn-text: #ffd7a8;
   }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0e171c;
+  --panel: #152229;
+  --text: #e6edf0;
+  --muted: #9fb2bb;
+  --line: #2a3a43;
+  --top: #0a1115;
+  --top-text: #e6edf0;
+  --blue: #5aa7f0;
+  --green: #6fcf8a;
+  --red: #ff8a80;
+  --yellow: #e0b050;
+  --sel: #22343d;
+  --code: #0a1115;
+  --code-text: #e6edf0;
+  --warn-bg: #3a2713;
+  --warn-line: #7a5326;
+  --warn-text: #ffd7a8;
 }
 
 /* Pico's properties, from ours. :root:root is as strong as the selectors of Pico for light and for dark, and comes later. */
@@ -111,6 +131,7 @@ pre { padding: 0; background: none; color: inherit; font-size: inherit; line-hei
 /* The bar at the top is dark in light and in dark. Pico's nav is a flex box with margins that pull its links out: not here. */
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 0 16px; background: var(--top); color: var(--top-text); }
 .brand { font: 700 18px var(--mono); padding: 14px 0; }
+.top .theme { margin-left: auto; background: transparent; color: var(--top-text); border-color: var(--top-text); }
 .top nav { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
 .top a { display: block; margin: 0; border-radius: 0; color: var(--top-text); padding: 14px 14px; text-decoration: none; }
 .top a:hover { text-decoration: underline; }

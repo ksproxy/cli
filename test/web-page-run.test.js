@@ -40,7 +40,7 @@ function streamAnswer(status = 200) {
 
 // The environment: answers is a list of what each fetch of the stream gives (a streamAnswer, or an Error to throw); other
 // paths are answered by routes.
-function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, storage = new Map(), clipboard = { text: [] } } = {}) {
+function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, storage = new Map(), clipboard = { text: [] }, theme = { value: 'system', set: [] } } = {}) {
   const doc = new FakeDocument();
   const clock = fakeClock(NOW);
   const windowListeners = new Map();
@@ -54,6 +54,7 @@ function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, st
     location,
     history: { replaceState: (...args) => replaced.push(args) },
     storage: () => ({ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) }),
+    theme: { get: () => theme.value, set: (choice) => { theme.value = choice; theme.set.push(choice); } },
     clipboard: () => ({ writeText: async (text) => { if (clipboard.fail) throw new Error('no'); clipboard.text.push(text); } }),
     fetch: async (path, options) => {
       fetched.push([path, options]);
@@ -71,7 +72,7 @@ function world({ hash = `#k=${KEY}`, answers = [streamAnswer()], routes = {}, st
     clearTimeout: clock.clearTimeout,
     now: clock.now,
   };
-  return { env, doc, clock, fetched, replaced, windowListeners, storage, location, clipboard };
+  return { env, doc, clock, fetched, replaced, windowListeners, storage, location, clipboard, theme };
 }
 
 const where = (doc, attr, value) => nodesWhere(doc.body, (n) => n.getAttribute(attr) === value);
@@ -716,6 +717,7 @@ test('Pretty: on at the start, the click flips it, the choice stays across recor
   const shown = () => where(w.doc, 'data-act', 'pretty')[0];
   const block = () => nodesWhere(nodesWhere(w.doc.body, (n) => n.getAttribute('class') === 'cmd')[0], (n) => n.tagName === 'PRE')[0].textContent;
   assert.equal(shown().getAttribute('aria-pressed'), 'true');
+  assert.equal(shown().getAttribute('title'), 'Pretty format');
   const pretty = block();
   assert.notEqual(pretty, sql);
   click(w.doc, where(w.doc, 'data-what', 'command')[0]);
@@ -724,6 +726,8 @@ test('Pretty: on at the start, the click flips it, the choice stays across recor
   click(w.doc, shown());
   await settle();
   assert.equal(shown().getAttribute('aria-pressed'), 'false');
+  assert.equal(shown().getAttribute('title'), 'As run');
+  assert.equal(shown().getAttribute('aria-label'), 'Pretty format');
   assert.equal(block(), sql);
   click(w.doc, where(w.doc, 'data-what', 'command')[0]);
   await settle();
@@ -1157,4 +1161,23 @@ test('the key up of the space on a button of a dropdown is not given to the brow
   assert.equal(w.doc.fire('keyup', combo(w, 'project'), { key: 'Enter' }).defaultPrevented, false);
   assert.equal(w.doc.fire('keyup', where(w.doc, 'data-act', 'pause')[0], { key: ' ' }).defaultPrevented, false);
   assert.equal(w.doc.fire('keyup', w.doc.body, { key: ' ' }).defaultPrevented, false);
+});
+
+test('Theme: the button in the top bar cycles System, Light, Dark and System, says the choice, and keeps it through the store of the theme', async () => {
+  const w = await live(oneProject(), { theme: { value: 'light', set: [] } });
+  const button = () => where(w.doc, 'data-act', 'theme')[0];
+  // The choice kept earlier is the one shown at the start.
+  assert.equal(button().getAttribute('aria-label'), 'Theme: Light');
+  assert.equal(button().getAttribute('title'), 'Theme: Light');
+  click(w.doc, button());
+  await settle();
+  assert.equal(button().getAttribute('aria-label'), 'Theme: Dark');
+  click(w.doc, button());
+  await settle();
+  assert.equal(button().getAttribute('aria-label'), 'Theme: System');
+  click(w.doc, button());
+  await settle();
+  assert.equal(button().getAttribute('aria-label'), 'Theme: Light');
+  assert.deepEqual(w.theme.set, ['dark', 'system', 'light']);
+  assert.equal(newUi('#/logs').theme, 'system');
 });

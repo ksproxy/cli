@@ -28,7 +28,7 @@ import { CELL_MAX, logLine } from '../src/web/lines.js';
 const FILES = fs.readdirSync(PAGE_DIR).filter((name) => /\.(js|html|css|svg)$/.test(name));
 
 test('the folder of the page holds the files that the server serves, with their types, and nothing else', () => {
-  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'views.js', 'words.js']);
+  assert.deepEqual(FILES.sort(), ['agent-text.js', 'app.js', 'charts.js', 'dom.js', 'dropdown.js', 'icons.js', 'index.html', 'log-table.js', 'pager.js', 'pretty.js', 'run.js', 'store.js', 'style.css', 'theme-init.js', 'theme.js', 'views.js', 'words.js']);
   const served = pageFiles();
   // The style sheet of Pico CSS in vendor/ is served, and nothing else of that folder (its licence is a file of the package).
   assert.deepEqual(Object.keys(served).sort(), [...FILES, VENDOR].sort());
@@ -68,7 +68,9 @@ const SVG_NAME = 'http://www.w3.org/2000/svg';
 // text of its constant: everything else that looks like an address is still refused there and in every other file.
 function bannedIn(name, source) {
   const banned = [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /setAttribute\(\s*['"`]style/i, /\beval\b/, /new\s+Function/, /document\s*\.\s*write/, /https?:\/\//i, /\bimport\s*\(/, /XMLHttpRequest/, /document\.cookie/, /localStorage/, /createContextualFragment/, /DOMParser/];
-  const allowed = name === 'dom.js' ? source.replace(`export const SVG_NAMESPACE = '${SVG_NAME}';`, '') : source;
+  // The one cookie of the page, the theme (see theme.js), is read in theme-init.js, before the first draw.
+  const cookieOk = name === 'theme-init.js' ? source.replace('document.cookie', '') : source;
+  const allowed = name === 'dom.js' ? cookieOk.replace(`export const SVG_NAMESPACE = '${SVG_NAME}';`, '') : cookieOk;
   return banned.filter((pattern) => pattern.test(allowed));
 }
 
@@ -78,7 +80,7 @@ test('no file of the page makes markup from text, runs text as code, writes a st
     assert.deepEqual(bannedIn(name, source), [], name);
     // A script or a style of the page that is not a file, and an event attribute, would be blocked by the headers.
     if (name.endsWith('.html')) {
-      assert.deepEqual([...source.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]), ['<script type="module" src="app.js">']);
+      assert.deepEqual([...source.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]), ['<script src="theme-init.js">', '<script type="module" src="app.js">']);
       assert.ok(!/<style\b|\sstyle=|\son\w+=/i.test(source));
     }
     if (name.endsWith('.js')) {
@@ -170,6 +172,7 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.record = record; ui.selected = 'billing 1:1:100'; ui.copied = 'command'; ui.secret = 'billing\u0000BILLING_DB_PASSWORD'; data.pending = 3; })]);
     // A command that is laid out: the Pretty toggle and the text of Copy.
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.record = recordOf('billing', '1:1:100', call({ tool: 'postgres_query', kind: 'pg', target: 'billing-db', query: 'select a from t where a = 1' })); ui.selected = 'billing 1:1:100'; })]);
+    out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.record = recordOf('billing', '1:1:100', call({ tool: 'postgres_query', kind: 'pg', target: 'billing-db', query: 'select a from t where a = 1' })); ui.selected = 'billing 1:1:100'; ui.pretty = false; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.secret = '\u0000OLD_API_TOKEN'; data.paused = true; ui.record = refused; ui.selected = 'billing 1:1:100'; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; ui.agent.program = 'json'; ui.secret = 'default\u0000CRM_DB_PASSWORD'; data.listener = { ...data.listener, tls: true }; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.machine = 'other'; data.listener = { on: false }; })]);
@@ -177,6 +180,9 @@ function scenes() {
     out.push([hash, modelOf(manyProjects(), hash, (ui, data) => { ui.agent.project = 'billing'; ui.check = NOW + 1; data.lists.clear(); })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.program = 'json'; ui.check = 0; })]);
     out.push([hash, modelOf(manyProjects(), hash, (ui) => { ui.full = true; ui.agent.project = 'billing'; })]);
+    // The theme button says the choice: Light and Dark.
+    out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'light'; })]);
+    out.push([hash, modelOf(noProject(), hash, (ui) => { ui.theme = 'dark'; })]);
     // A page 2 with one new line on page 1: the pill says +1 and its tooltip says 1 new line.
     out.push([hash, modelOf([...manyProjects(), ...Array.from({ length: 203 }, (_, i) => logOf('billing', call({ command: `line ${i}` }), `9:9:${i}`, 100000 + i))], hash, (ui, data) => {
       ui.page = 2;
@@ -217,7 +223,7 @@ test('every word of the list is used on some screen, and every word of the table
 });
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
-  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
+  const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'rules', 'secretsOf', 'secretColumns',
     'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key'];
   const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'rule', 'secret', 'sources', 'clientStates', 'never', 'warnings.notListening', 'messages.tabs'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);

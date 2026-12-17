@@ -10,6 +10,7 @@ ksproxy start --all-projects --all --web
 
 - [How to open it](#how-to-open-it)
 - [The five screens](#the-five-screens)
+- [Theme](#theme)
 - [The log table](#the-log-table)
 - [What is not on the page](#what-is-not-on-the-page)
 - [How it stays light and apart](#how-it-stays-light-and-apart)
@@ -64,6 +65,10 @@ When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN 
 
 **Agents** has three choices: Program (Claude Code or JSON), Machine (this one or another) and Projects. Under them stands the text to copy, the same that `ksproxy mcp-template` prints. The page never has the token, so the text for another machine holds the word `TOKEN`. **Check** (an icon and its word) shows its result as a sentence at the right of the buttons: nothing before you press it, then `Waiting for list_targets from the agent…`, and, when a `LIST` line that came after the press exists, `Seen: LIST 14:02:17` in green. **Full paths** is a switch (it shows on or off) that puts the paths of `node` and of `ksproxy` into the text, so that it needs no `PATH`. Each project in the choice has a dot: filled when the project runs in this `start`, empty when it does not. The table Network shows each address of `--listen` with its program, state, last call, calls and projects. A wrong token shows as the state `wrong token`. A project without `--listen` shows as `default not listening`.
 
+## Theme
+
+The button at the right of the top bar has three states: **System** (a monitor; the page follows the light or dark setting of your system, which is the default), **Light** (a sun) and **Dark** (a moon). A click goes to the next one. Light and Dark set `data-theme` on the page, which Pico and our colours follow. The choice is kept in one cookie, `ksproxy-theme`, with the word `light` or `dark` (System removes it): the address of the page has a new port at each start, so a storage of the page would forget it, and a cookie ignores the port. The cookie lasts one year, is `SameSite=Strict`, and ksproxy never reads it. A script file in the head (`theme-init.js`, not inline, so the headers stay as they are) sets the theme before the first draw, so the page does not flash. Other programs of the machine that use `127.0.0.1` can see the cookie; it holds nothing but the theme.
+
 ## The log table
 
 The table on Overview, Logs and the screen of a target is the line of `ksproxy log`, column for column: Time, Kind, Name, Status, Duration and Command. A refused call shows its reason behind the command, as in the terminal. The Kind column has the icon of the kind and its short label (`pg`, `kube`, `fwd`); the tooltip is the full name (`postgres`, `kubernetes`, `port forward`). The icons are the page's own drawings, one for each kind; a label without one gets a plain box.
@@ -103,7 +108,7 @@ The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. O
 ## Safety
 
 - **Only `127.0.0.1`.** The page listens on no other address.
-- **A key for each start.** It is 32 random bytes in hex. The browser keeps it for that tab and sends it in a header. There is no cookie.
+- **A key for each start.** It is 32 random bytes in hex. The browser keeps it for that tab and sends it in a header. The key is in no cookie. The page sets one cookie, `ksproxy-theme`, only when you choose Light or Dark (see Theme below); it holds that word and nothing else.
 - **Host and Origin are checked.** A request with another `Host`, or from the page of another site, gets 403. Another method than GET gets 405.
 - **The text of an agent is only text.** A command, a name or a reason can hold HTML. The page sets every text as text and never parses it, and its headers (a content security policy with `default-src 'none'`) forbid any other script or style.
 - **The look is Pico CSS,** a style sheet that is a file of the package (`src/web/page/vendor/pico.min.css`, version 2.1.1, MIT licence, with its licence text next to it in `PICO-LICENSE.txt`). It is served as one more fixed file of the page, loads nothing, and has no `data:` images, because the headers allow none. The page process serves no other file of that folder.
