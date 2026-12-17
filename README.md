@@ -13,6 +13,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 
 **Contents**
 
+- [New in 0.19.0](#new-in-0190)
 - [New in 0.18.0](#new-in-0180)
 - [New in 0.17.0](#new-in-0170)
 - [What you can do with it](#what-you-can-do-with-it)
@@ -27,6 +28,12 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
 
+## New in 0.19.0
+
+- **ksproxy checks who can change the inventory.** Before they open or run anything, `start`, `doctor`, `portforward`, `--interactive`, `secrets` and `reconnect` refuse an inventory file, or a folder above it, that another user (not root) owns or that others can write, and name the file and the fix. The extra CA files and known hosts files that the inventory names are held to the same rule. When you can change the inventory yourself, `start` and `doctor` say one `WARN` line. To need sudo for that, keep the inventory in a folder that root owns ([inventory permissions](#inventory-permissions)).
+- **A new look for the web page.** Icons instead of buttons with text, pages under every log table, a popup for the detail of a line with a Pretty format toggle, a System, Light or Dark theme, and a Commands screen that lists the commands for your projects ([the web page](docs/WEB-PAGE.md)).
+- **`start --web` is now `start --view`.** `--web` is no longer accepted; it gets the error of any unknown option.
+
 ## New in 0.18.0
 
 - **More logins and headers for `http`.** `auth.scheme` with `auth.tokenEnv` sends a key after its own word, `secretHeaders` sends secret headers from variables, and `headers` sends plain ones ([the http kind](docs/kinds/http.md)).
@@ -34,7 +41,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - **Plain values in `command`.** `env` may hold a plain text, such as `AWS_REGION`, beside `fromEnv` secrets ([the command kind](docs/kinds/command.md)).
 - **Warnings for secrets in the wrong place.** A header, rule, description, command word or address that looks like a secret gets a warning, and a plain header or env value that looks like one is refused.
 - **A saved password for ssh.** `passwordEnv` on an `ssh` target keeps the login password in the store, typed once and used again at each `start`; a server that takes the key alone is tried with the key alone when no value is found ([secrets](docs/SECRETS.md)).
-- **A web page.** `ksproxy start --view` shows your projects, targets, the log as it grows, the secrets by name and the text to connect an agent, in your browser, only on this machine ([the web page](docs/WEB-PAGE.md)).
+- **A web page.** `ksproxy start --web` (`--view` from 0.19.0) shows your projects, targets, the log as it grows, the secrets by name and the text to connect an agent, in your browser, only on this machine ([the web page](docs/WEB-PAGE.md)).
 - **Works with.** The tools that were tried on real servers are in [Works with](docs/WORKS-WITH.md).
 
 ## New in 0.17.0
