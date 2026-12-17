@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-17
+
 ### Added
 
 - **`start`, `doctor`, `portforward`, `--interactive`, `secrets` and `reconnect` check who can change the inventory before they open or run anything.** The inventory file (`inventory.json`, or `projects/NAME.json`) and every folder above it must belong to the user who runs ksproxy or to root, and others must not write them, as `ssh` checks its key files. The group must not write them either, unless you own the file or folder and its group is your own private group (your primary group, named like you, with no other member and no other user having it as primary group, as on Debian and Ubuntu); on macOS `staff` is refused. The path as given, its real path and the links on the way are all checked. A folder that others can write is accepted above the file only when root owns it and it has the sticky bit (`/tmp`). Otherwise the command stops, names each file or folder, why, and the fix (`chmod g-w PATH`, `chmod o-w PATH`, `chown`); with `--all-projects` every project file is checked first and one bad file refuses the whole start. `doctor` gives a `FAIL` line, opens no target and exits with 1. `list`, `check` and `mcp` do not check.
@@ -466,6 +468,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.19.0]: https://github.com/ksproxy/cli/releases/tag/v0.19.0
 [0.18.0]: https://github.com/ksproxy/cli/releases/tag/v0.18.0
 [0.17.0]: https://github.com/ksproxy/cli/releases/tag/v0.17.0
 [0.16.0]: https://github.com/ksproxy/cli/releases/tag/v0.16.0
