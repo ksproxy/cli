@@ -31,13 +31,16 @@ const Q_HOST_KEY = "The authenticity of host '[web1]:2222 ([192.0.2.10]:2222)' c
   + 'This key is not known by any other names.\n'
   + 'Are you sure you want to continue connecting (yes/no/[fingerprint])? ';
 
-// A copy of /bin/sh under a name of our own, in a folder whose path has no ssh in it: the stand-in of a process.
+// The stand-in of a process: a script of /bin/sh under a name of our own, in a folder whose path has no ssh in it. ps
+// shows its path in the arguments of its process ("/bin/sh DIR/ssh -c ..."), and the script of -c runs in that same
+// process, so it is the parent of what it starts. Not a copy of /bin/sh: macOS kills a copy of a system program that
+// runs from another place (SIGKILL before it does anything).
+const STAND_IN = '#!/bin/sh\n[ "$1" = -c ] || exit 2\nshift\neval "$1"\n';
+
 function standIns() {
   let dir = tempDir('ksp-askk-');
   while (dir.includes('ssh')) dir = tempDir('ksp-askk-');
-  const shell = fs.realpathSync('/bin/sh');
-  for (const name of ['ssh', 'asker']) fs.copyFileSync(shell, path.join(dir, name));
-  for (const name of ['ssh', 'asker']) fs.chmodSync(path.join(dir, name), 0o755);
+  for (const name of ['ssh', 'asker']) fs.writeFileSync(path.join(dir, name), STAND_IN, { mode: 0o755 });
   return { ssh: path.join(dir, 'ssh'), asker: path.join(dir, 'asker'), dir };
 }
 
@@ -190,7 +193,7 @@ test('shellQuote and programText: the program of the plan, each path quoted for 
     '[ "$SSH_ASKPASS_PROMPT" = none ] && exit 0',
     "'/opt/node/bin/node' --disable-sigusr1 '/x/src/ssh-askpass.js' \"$PPID\" \"$1\" && exit 0",
     '# No answer: the asking ssh is ended, as it would send an empty password.',
-    'case "$(ps -o args= -p "$PPID" 2>/dev/null)" in',
+    'case "$(ps -ww -o args= -p "$PPID" 2>/dev/null)" in',
     "  ''|*ssh*) [ \"$PPID\" -gt 1 ] && kill -KILL \"$PPID\" ;;",
     'esac',
     'exit 1',
@@ -285,6 +288,20 @@ test('a login refuses a value that is empty or that ssh cannot take', TIMEOUT, a
   const w = await world(t);
   assert.throws(() => w.server.login({ target: 'web1', password: { name: NAME, value: '' }, other: null }), /^Error: WEB1_PASSWORD is not set$/);
   assert.throws(() => w.server.login({ target: 'web1', password: { name: NAME, value: 'a\nb' }, other: null }), /WEB1_PASSWORD cannot be an ssh password/);
+});
+
+test('the stand-ins run their script in their own process; ps names ssh in the arguments of one and not of the other', TIMEOUT, async () => {
+  const stand = standIns();
+  const script = 'echo "$$"; ps -o args= -p "$$"';
+  for (const [file, named] of [[stand.ssh, true], [stand.asker, false]]) {
+    let pid;
+    const r = await runStandIn(file, script, process.env, (one) => { pid = one; });
+    assert.equal(r.code, 0);
+    const [own, args] = r.out.split('\n');
+    assert.equal(Number(own), pid);
+    assert.ok(args.includes(file), args);
+    assert.equal(args.includes('ssh'), named, args);
+  }
 });
 
 test('the password question of the started ssh gets the value, and nothing of it is in an argument, a variable or a file', TIMEOUT, async (t) => {
@@ -550,6 +567,7 @@ test('the real helper sends a question over 4 KiB as long: the login says it can
   };
   const r = await runStandIn(stand.ssh, ASKS, env, (pid) => login.started(pid));
   assert.equal(r.signal, 'SIGKILL');
+  assert.equal(fs.readFileSync(w.out, 'utf8'), '');
   assert.deepEqual(login.result(), { asked: false, given: false, error: CANNOT_SHOW });
 });
 
@@ -628,16 +646,19 @@ test('the trial with Node gone fails and leaves its caller alive, also one named
   const stand = standIns();
   const login = w.server.login({ target: 'web1', password: PASSWORD, other: null });
   const program = login.env.SSH_ASKPASS;
+  // The exec of a missing file fails: 127 in dash and newer bash, 126 in the bash 3.2 that is /bin/sh on macOS. ksproxy
+  // only needs a code other than 0.
   const trial = spawnSync(program, [], { env: login.env });
-  assert.equal(trial.status, 127);
+  assert.ok([126, 127].includes(trial.status), String(trial.status));
   assert.equal(trial.stdout.toString(), '');
   const r = await runStandIn(stand.ssh, '"$PROG"; echo "alive $?"', { ...login.env, PROG: program });
-  assert.deepEqual(r, { code: 0, signal: null, out: 'alive 127\n' });
-  // With a question and Node gone, the asking ssh is ended all the same.
+  assert.deepEqual(r, { code: 0, signal: null, out: `alive ${trial.status}\n` });
+  // With a question and Node gone, the asking ssh is ended all the same, after its redirect made the answer file.
   const asked = await runStandIn(stand.ssh, ASKS, {
     ...login.env, PROG: program, Q: Q_PASSWORD, OUT: w.out,
   });
   assert.equal(asked.signal, 'SIGKILL');
+  assert.equal(fs.readFileSync(w.out, 'utf8'), '');
 });
 
 test('the trial with Node there ends with 0 and writes nothing', TIMEOUT, async (t) => {
