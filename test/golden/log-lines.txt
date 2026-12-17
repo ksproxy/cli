@@ -403,4 +403,33 @@ lifecycle without a message | several projects | 09:05:07  ssh   shop/web1   UP
 lifecycle with an unprintable message | one project, plain | 09:05:07  kube  lab         DOWN              a\u001bb
 lifecycle with an unprintable message | one project, verbose | 09:05:07  kube  lab         DOWN              a\u001bb
 lifecycle with an unprintable message | several projects | 09:05:07  kube  shop/lab    DOWN              a\u001bb
+ruleAt allow | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la
+ruleAt allow | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[1], out 5B, err 0B)
+ruleAt allow | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la
+ruleAt allow, call_start | one project, plain | 09:05:07  ssh   web1        STARTED           ls -la
+ruleAt allow, call_start | one project, verbose | 09:05:07  ssh   web1        STARTED           ls -la  (rule: allow[1])
+ruleAt allow, call_start | several projects | 09:05:07  ssh   shop/web1   STARTED           ls -la
+ruleAt any | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la
+ruleAt any | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: any, out 5B, err 0B)
+ruleAt any | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la
+ruleAt review | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la  (model: only reads)
+ruleAt review | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: review, model: only reads, out 5B, err 0B)
+ruleAt review | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la  (model: only reads)
+ruleAt of another version | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la
+ruleAt of another version | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[0], out 5B, err 0B)
+ruleAt of another version | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la
+ruleAt unprintable | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la
+ruleAt unprintable | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[\u0007], out 5B, err 0B)
+ruleAt unprintable | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la
+ruleAt block, refused | one project, plain | 09:05:07  ssh   web1        DENIED            rm -rf /  [blocked]
+ruleAt block, refused | one project, verbose | 09:05:07  ssh   web1        DENIED            rm -rf /  [blocked]
+ruleAt block, refused | several projects | 09:05:07  ssh   shop/web1   DENIED            rm -rf /  [blocked]
 narrow | 09:05:07  ssh   web1        o…
+ssh allowed | with the rules history | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: uptime, out 5B, err 0B)
+ruleAt allow | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[1] ls *, out 5B, err 0B)
+ruleAt allow, call_start | with the rules history | 09:05:07  ssh   web1        STARTED           ls -la  (rule: allow[1] ls *)
+ruleAt any | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: any, out 5B, err 0B)
+ruleAt review | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: review, model: only reads, out 5B, err 0B)
+ruleAt of another version | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[0], out 5B, err 0B)
+ruleAt unprintable | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[\u0007], out 5B, err 0B)
+ruleAt block, refused | with the rules history | 09:05:07  ssh   web1        DENIED            rm -rf /  [blocked]

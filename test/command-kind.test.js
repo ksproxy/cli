@@ -15,6 +15,7 @@ import { controlSocketPath, withProject } from '../src/paths.js';
 import { checkKind } from './kind-contract.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, toolDefinitions } from '../src/tools.js';
+import { ruleTextAt } from '../src/rules-history.js';
 import { agentMdText } from '../src/agent-md.js';
 import { main } from '../src/cli.js';
 import {
@@ -480,7 +481,8 @@ test('a session with a command target: the exact call, refusals before any run, 
   assert.equal(calls.length, 5 + refused.length + 2);
   assert.deepEqual(calls.filter((e) => e.decision === 'refused').map((e) => e.short), [...refused.map(([, short]) => short), 'invalid arguments', 'unknown target']);
   assert.deepEqual(calls[0].command, 'usage  disk');
-  assert.equal(calls[0].rule, 'usage *');
+  assert.equal(calls[0].ruleAt, 'allow[0]');
+  assert.equal(ruleTextAt(world.env, 'command', calls[0].target, calls[0].rulesVersion, calls[0].ruleAt), 'usage *');
   assert.equal(calls[4].timedOut, true);
   assert.match(run.proc.stdout.text, /cmd +rep +ok .*usage {2}disk\n/);
 
@@ -516,7 +518,7 @@ test('a stop of the session during a call kills the child and removes its folder
   assert.equal(answer.isError, true);
   await waitFor(() => !alive(pid), 5000, 'the child to be gone');
   await waitFor(() => fs.readdirSync(world.workRoot).length === 0, 5000, 'the folder to be removed');
-  const [entry] = commandCalls(world).filter((e) => e.rule === 'review');
+  const [entry] = commandCalls(world).filter((e) => e.ruleAt === 'review');
   assert.equal(entry.command, `${pidFile} weekly`);
   assert.equal(commandCalls(world).filter((e) => e.short === 'session stopped').length, 1);
 });

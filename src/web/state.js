@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { logFields } from '../audit.js';
+import { logFields, ruleShown } from '../audit.js';
 import { isObject } from '../checks.js';
 import {
   CONTROL_WAIT_MS, FOLLOW_MS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView,
@@ -13,6 +13,8 @@ import {
 } from '../paths.js';
 import { forwardsOf } from '../portforward.js';
 import { SESSION_FILE, pidAlive } from '../session.js';
+import { ruleLookup, ruleTextAt } from '../rules-history.js';
+import { targetRulesId } from '../rules-id.js';
 import {
   countsLine, helloLine, listenerLine, logLine, pathsLine, projectsLine, recordLine, rememberedLine, unlogLine,
 } from './lines.js';
@@ -173,7 +175,9 @@ export function makeState(env, {
     const key = w.items.has(known) || w.live.has(known) ? known : `${UNKNOWN_KIND}:${UNKNOWN_NAME}`;
     const item = w.items.get(key);
     const rules = item === undefined ? null : settingsOf(item).rules;
-    const rule = ruleOf(entry, rules, w.live.get(key)?.otherRules === true);
+    const version = item?.target ? targetRulesId(item.kind, item.target) : null;
+    const textOf = (one) => ruleTextAt(withProject(env, w.name), item.kind, one.target, one.rulesVersion, one.ruleAt);
+    const rule = ruleOf(entry, rules, w.live.get(key)?.otherRules === true, { version, textOf });
     if (!w.counts.has(key)) w.counts.set(key, newCounts());
     if (countCall(w.counts.get(key), { ms: Date.parse(entry.ts), allowed: entry.decision !== 'refused', rule }, now())) r.dirty.add(w.counts.get(key));
   }
@@ -456,8 +460,11 @@ export function makeState(env, {
     if (entry === null) return null;
     const shown = bare(entry);
     const cells = cellsOf(shown, projectName(project), true, true);
-    return cells === null ? null : recordLine({
-      project, at, cells, entry: shown,
+    if (cells === null) return null;
+    // The rule as ksproxy log shows it: the text of a newer line comes from the rules history of the project.
+    const rule = ruleShown(shown, ruleLookup(withProject(env, project)));
+    return recordLine({
+      project, at, cells, entry: rule === undefined ? shown : { ...shown, rule },
     });
   }
 

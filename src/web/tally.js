@@ -1,6 +1,7 @@
 import { isCall } from '../log-read.js';
 import { LINE_STATES } from '../interactive/data.js';
 import { describeRule } from '../kinds/mcp/rules.js';
+import { REVIEW_AT, ruleAtPlace } from '../rules-id.js';
 
 // What the web page counts and keeps of the lines of a log, besides the lines themselves: for each project its Tally,
 // what the lines of the session tell of its targets, and for each target its Counts, the calls of the last 24 hours.
@@ -104,18 +105,36 @@ function ruleText(rule) {
   }
 }
 
+// The row of a newer line (ruleAt, rulesVersion) for the list (allow or block) and the index that its ruleAt names:
+// list[N] when its rulesVersion is version, the id of the rules of the file, so that N is a rule of the file; else the
+// rule of the file with the text that textOf(entry) finds for it in the rules history, when the session has the rules
+// of the file; else the list alone.
+function placedRow(entry, place, rules, otherRules, { version = null, textOf = () => null }) {
+  const { list, index } = place;
+  if (rules === null) return list;
+  if (version !== null && entry.rulesVersion === version && index < rules[list].length) return `${list}[${index}]`;
+  const text = otherRules ? null : textOf(entry);
+  const at = text === null ? -1 : rules[list].indexOf(text);
+  return at === -1 ? list : `${list}[${at}]`;
+}
+
 // The rule a call is counted under: allow[N] for the rule of rules.allow that allowed it (allow when none of them is
 // it), reviewer for a call the reviewer allowed or refused, block[N] for a refusal of a block rule (block when the
 // session has other rules than the file, so N would name another rule, or when N is no rule of the file), no-rule for a
 // refusal because no rule allows the call or the list is empty (NO_RULE_SHORTS), and built-in, a check of ksproxy itself,
-// for any other refusal. rules is what rulesOf gives, or null.
-export function ruleOf(entry, rules, otherRules) {
+// for any other refusal. rules is what rulesOf gives, or null. A line of 0.19.1 and before is counted by the text of its
+// rule (rule) and the index in its reason; a newer one by its ruleAt (allow[N], block[N], review; placedRow), with
+// options { version, textOf }: the id of the rules of the file and the text of the rule of an entry in the history.
+export function ruleOf(entry, rules, otherRules, options = {}) {
+  const place = ruleAtPlace(entry.ruleAt);
   if (entry.decision !== 'refused') {
-    if (entry.rule === 'review') return 'reviewer';
+    if (entry.rule === 'review' || entry.ruleAt === REVIEW_AT) return 'reviewer';
+    if (typeof entry.ruleAt === 'string') return place?.list === 'allow' ? placedRow(entry, place, rules, otherRules, options) : 'allow';
     const at = rules === null || otherRules ? -1 : rules.allow.indexOf(ruleText(entry.rule));
     return at === -1 ? 'allow' : `allow[${at}]`;
   }
   if (entry.short === 'blocked') {
+    if (place?.list === 'block') return placedRow(entry, place, rules, otherRules, options);
     const block = typeof entry.reason === 'string' ? BLOCK_RE.exec(entry.reason) : null;
     const at = block === null ? -1 : Number(block[1]);
     return rules === null || otherRules || at >= rules.block.length || at === -1 ? 'block' : `block[${at}]`;

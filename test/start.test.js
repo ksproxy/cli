@@ -590,8 +590,8 @@ test('--verbose adds the rule and sizes, and failed calls are counted as failed'
     await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, s.env);
     await callTool('ssh_exec', { server: 'web1', command: 'fail' }, s.env);
     await waitFor(() => run.out.stdout.includes('exit 3'), 10000, 'the failed call');
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {10}\d\.\ds {2}uptime {2}\(rule: uptime, out \d+B, err 0B\)$/m);
-    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}exit 3 {6}\d\.\ds {2}fail {2}\(rule: fail, out 0B, err 5B\)$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {10}\d\.\ds {2}uptime {2}\(rule: allow\[0\] uptime, out \d+B, err 0B\)$/m);
+    assert.match(run.out.stdout, /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}exit 3 {6}\d\.\ds {2}fail {2}\(rule: allow\[1\] fail, out 0B, err 5B\)$/m);
     run.child.kill('SIGINT');
     assert.equal((await finished(run, 10000)).code, 0);
     assert.match(run.out.stderr, /CLOSED {12}2 calls: 1 ok, 1 failed, 0 denied$/m);

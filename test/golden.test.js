@@ -19,7 +19,9 @@ import { main } from '../src/cli.js';
 import { buildRequest } from '../src/review.js';
 import { writeSession } from '../src/session.js';
 import { fakeProcess, fakeSsh, freePorts } from './start-helpers.js';
-import { TS, logEntries } from './golden-entries.js';
+import {
+  RULES_VERSION, TS, logEntries, ruleEntries,
+} from './golden-entries.js';
 import { tempDir } from './temp.js';
 
 const TOOLS = toolDefinitions();
@@ -858,6 +860,18 @@ test('golden: the log line for every kind of entry, verbose and not, in the defa
     for (const [how, printer] of printers) lines.push(`${label} | ${how} | ${printer.line(entry, { color: false })}`);
   }
   lines.push(`narrow | ${printers[0][1].line(logEntries()[0][1], { width: 30 })}`);
+  // A reader with the rules history (ruleText): a line with ruleAt shows the text of its rule after the place, when the
+  // history has its version; a line of 0.19.1 shows its rule as it did.
+  const history = { [RULES_VERSION]: { allow: ['uptime', 'ls *'], block: ['rm *'] } };
+  const ruleText = (kind, target, version, ruleAt) => {
+    const place = /^(allow|block)\[(\d+)\]$/.exec(ruleAt);
+    return place === null ? null : history[version]?.[place[1]][Number(place[2])] ?? null;
+  };
+  const withHistory = makeLogPrinter({
+    format: DEFAULT_FORMAT, project: null, verbose: true, ruleText,
+  });
+  withHistory.setNames(chosen.map((target) => ({ project: null, target })));
+  for (const [label, entry] of [logEntries()[0], ...ruleEntries()]) lines.push(`${label} | with the rules history | ${withHistory.line(entry, { color: false })}`);
   golden('log-lines.txt', `${lines.join('\n')}\n`);
 });
 

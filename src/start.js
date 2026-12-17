@@ -25,6 +25,8 @@ import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { FOLLOW_INTERVAL_MS, startFollower } from './log-follow.js';
 import { OPENING_MS, noticeOf } from './opening-line.js';
 import { clip } from './text.js';
+import { SERVER_INFO } from './mcp.js';
+import { recordRules, ruleLookup } from './rules-history.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
   reviewSocketPath, rootStateDir, sshBin, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
@@ -1077,7 +1079,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   // starts; a start of its own sets the names of its own targets once it has chosen them (setNames, in the run).
   const ownProject = projectOf(startEnv);
   const printer = makeLogPrinter({
-    format: options?.logFormat ?? DEFAULT_FORMAT, project: ownProject, several: host.several === true, verbose,
+    format: options?.logFormat ?? DEFAULT_FORMAT, project: ownProject, several: host.several === true, verbose, ruleText: ruleLookup(startEnv),
   });
   if (host.logNames !== undefined) printer.setNames(host.logNames);
   // The table of the opening part, only in the default format (no --log-format): the one of startMany, shared by its
@@ -1738,6 +1740,13 @@ export async function start(options, startEnv = process.env, host = {}) {
     adoptOldLogs(sessionDir, auditFile);
     emptyDirectory(sessionDir);
     rotateAudit(auditFile, limits.logBytes);
+    // The rules of every target of the inventory go into the rules history, which only shows them: a failed write is one
+    // WARN, and the start goes on. The inventory is read once, above; a reconnect never reads it again.
+    try {
+      recordRules(env, inventory, { version: SERVER_INFO.version });
+    } catch (err) {
+      say(`WARN could not write the rules history: ${sanitizeForTerminal(err.message)}`);
+    }
     // The bundle of the extra CAs for psql and mysql, written before any target opens and removed by cleanup: the
     // default CAs of before, then the system's CAs, then the extra ones, each once, mode 0600. null without any extra
     // CA file, and nothing is written.

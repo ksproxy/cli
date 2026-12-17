@@ -190,12 +190,14 @@ function jsonLine(owner, entry) {
 // instead of the one built from the entry. said builds the line that a target says, never coloured and never cut but at
 // the width that it gets, in the default format when the pattern has no command. With json each line is one JSON object, never cut and never
 // coloured: the entry as the file holds it, cut by clipEntry, or { ts, event said, kind, target, message } for a said
-// line.
+// line. ruleText, for verbose, finds the text of the rule of a newer call line (ruleShown of src/audit.js).
 export function makeLogPrinter({
-  format, project = null, several = false, verbose = false, maxName = MAX_NAME,
+  format, project = null, several = false, verbose = false, maxName = MAX_NAME, ruleText,
 }) {
   const owner = project ?? PROJECT_DEFAULT;
-  const options = { project, several, verbose };
+  const options = {
+    project, several, verbose, ruleText,
+  };
   let widths = widthsOf([], several, maxName);
   return {
     setNames(list) {

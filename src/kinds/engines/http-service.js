@@ -1,4 +1,6 @@
-import { describeAllow, isRegexRule } from '../../allowlist.js';
+import {
+  describeAllow, isRegexRule, markedWith, readerTrace,
+} from '../../allowlist.js';
 import {
   InventoryError, addressHidden, addressWarnings, checkAllow, checkKeys, checkReview, checkSecretVariable, plainHttpWarnings,
   shownAddress,
@@ -185,7 +187,7 @@ export function httpServiceKind(spec) {
       try {
         request = readRequest(input, pathOptions);
       } catch (err) {
-        return { allowed: false, reason: err.message, short: err.short };
+        return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
       }
       const blocked = httpBlockRefusal(request, target.block, pathOptions);
       if (blocked !== null) return blocked;

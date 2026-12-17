@@ -274,6 +274,7 @@ These are documented limits, not vulnerabilities:
 - The secret checks of a local target look at arguments and names only. A program that reads files by itself, or a secret under an ordinary name, is not covered.
 - Model review judges the words of a command, not what it does. An agent can try to word a harmful command so that it reads as harmless.
 - A program that can write to ksproxy's state folder can impersonate the review service, as it can edit the session files there.
+- The rules history, `logs/rules.jsonl` in the state folder, is only shown, never used to decide a call. It holds the `allow` and `block` lists of each target as the inventory has them, and no other field. A program that can write to the state folder can change which rule text a log reader shows.
 - For ssh, Kubernetes and local targets, `ksproxy mcp` reads the output limit of a target from `session.json`, so a session file edited by hand can raise it, but never past 4 MiB per stream, the largest value the inventory accepts; for a service target `ksproxy start` uses the limit of its own inventory.
 - A reviewer on `localhost` is whatever program listens on that port. If your model server is not running, another local program can answer in its place and receives the key if `keyEnv` is set.
 - Connections and proxies can outlive a process killed with SIGKILL until the next `ksproxy start`.

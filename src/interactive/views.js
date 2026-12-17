@@ -491,8 +491,9 @@ function attempt(fn) {
 // The lines of the log, newest first, at most need of them: the entries and the said lines of the project, or of every
 // project, held or as they come, that pass refused only and the search. An entry is the line of ksproxy log, by
 // makeLogPrinter of src/log-format.js with the names of the targets and of the ports of the owner of the inventory
-// files; a said line has a mark.
-function logRows(state, need, { columns, color }) {
+// files; a said line has a mark. rulesOf(project) gives the ruleText of a project for its printer (ruleShown of
+// src/audit.js), when given.
+function logRows(state, need, { columns, color, rulesOf }) {
   const { log } = state;
   const source = log.held ?? { entries: state.entries, said: state.said };
   const search = log.search.toLowerCase();
@@ -500,7 +501,7 @@ function logRows(state, need, { columns, color }) {
   const printerOf = (owner) => {
     if (!printers.has(owner)) {
       const printer = makeLogPrinter({
-        format: DEFAULT_FORMAT, project: nameOf(owner), several: log.all, verbose: true,
+        format: DEFAULT_FORMAT, project: nameOf(owner), several: log.all, verbose: true, ruleText: rulesOf?.(nameOf(owner)),
       });
       printer.setNames(state.projects.filter((p) => log.all || keyOf(p.name) === owner)
         .flatMap((p) => [...p.targets.map((t) => t.name), ...p.ports].map((target) => ({ project: p.name, target }))));
@@ -542,10 +543,10 @@ function logRows(state, need, { columns, color }) {
 // The keys while a search is typed: those of the search, or those of a question that stands over it.
 const typingFooter = (state) => (state.message === null ? FOOTERS.typing : FOOTERS.asked);
 
-function logScreen(state, size, color) {
+function logScreen(state, size, color, rulesOf) {
   const { log } = state;
   const height = size.rows - 3;
-  const found = logRows(state, height + log.back, { columns: size.columns, color });
+  const found = logRows(state, height + log.back, { columns: size.columns, color, rulesOf });
   // The newest line is at the top; back is how many lines the view has moved down, toward the older ones.
   const top = Math.min(log.back, Math.max(0, found.length - height));
   const flags = [log.held === null ? 'following' : 'held', ...(log.refused ? ['refused only'] : []), ...(log.search === '' ? [] : [`search: ${clean(log.search)}`])];
@@ -570,13 +571,16 @@ const SCREENS = {
 export const fits = ({ columns, rows }) => columns >= MIN_COLUMNS && rows >= MIN_ROWS;
 
 // The lines of the screen of the state: exactly rows lines of at most columns places. Under MIN_COLUMNS or MIN_ROWS,
-// only TOO_SMALL.
-export function view(state, { columns, rows, color }) {
+// only TOO_SMALL. rulesOf(project), when given, gives the function that finds the text of the rule of a call of that
+// project (ruleLookup of src/rules-history.js), for the lines of the log.
+export function view(state, {
+  columns, rows, color, rulesOf,
+}) {
   if (!fits({ columns, rows })) {
     const lines = columns < 1 ? [] : wrap(TOO_SMALL, columns);
     return Array.from({ length: Math.max(0, rows) }, (_, i) => lines[i] ?? '');
   }
-  return SCREENS[state.screen](state, { columns, rows }, color === true);
+  return SCREENS[state.screen](state, { columns, rows }, color === true, rulesOf);
 }
 
 // To a screen: the screen of now is put on the trail. Help is left, never kept in the trail, when another screen is

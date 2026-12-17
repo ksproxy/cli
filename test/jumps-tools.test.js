@@ -232,7 +232,8 @@ test('the audit entry holds the agent command and nothing of the jump', async ()
   assert.equal(r.text.includes('sent to'), false);
   const entry = lastAudit();
   assert.equal(entry.command, 'systemctl  status nginx');
-  assert.equal(entry.rule, 'systemctl status *');
+  assert.equal(entry.ruleAt, 'allow[1]');
+  assert.equal(entry.rule, undefined);
   const text = JSON.stringify(audit());
   for (const word of SECRETS) assert.equal(text.includes(word), false, word);
 });

@@ -5,6 +5,7 @@ import elasticsearch from '../src/kinds/elasticsearch/index.js';
 import httpKind from '../src/kinds/http/index.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool } from '../src/tools.js';
+import { ruleTextAt } from '../src/rules-history.js';
 import {
   auditOf, cli, closeServer, serviceWorld, startProvider, startService,
 } from './http-service-helpers.js';
@@ -204,7 +205,8 @@ test('a session reads the default virtual host, the fixed refusals never reach t
 
   const calls = auditOf(world).filter((e) => e.event === 'call' && e.tool === TOOL);
   assert.deepEqual(calls[0].request, { method: 'GET', path: '/api/queues/%2F/orders', body: false });
-  assert.equal(calls[0].rule, VHOST_RULE);
+  assert.equal(calls[0].ruleAt, 'allow[0]');
+  assert.equal(ruleTextAt(world.env, 'rabbitmq', calls[0].target, calls[0].rulesVersion, calls[0].ruleAt), VHOST_RULE);
   assert.deepEqual(calls.filter((e) => e.decision === 'refused').slice(1, 1 + VHOST_REFUSALS.length).map((e) => e.short),
     VHOST_REFUSALS.map(([, , , short]) => short));
 });

@@ -151,7 +151,7 @@ export function logLine({
 export const unlogLine = ({ project, at }) => ({ t: 'unlog', project: text(project), at: text(at, 64) });
 
 // The fields of an entry that one record shows beside its cells, each only when it has the type it should.
-const DETAIL_TEXTS = ['event', 'rule', 'decision', 'short', 'reason', 'from', 'client', 'callId'];
+const DETAIL_TEXTS = ['event', 'rule', 'ruleAt', 'rulesVersion', 'decision', 'short', 'reason', 'from', 'client', 'callId'];
 const DETAIL_NUMBERS = ['exitCode', 'durationMs', 'stdoutBytes', 'stderrBytes'];
 
 function detailOf(entry) {

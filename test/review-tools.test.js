@@ -128,7 +128,7 @@ test('an unlisted ssh command approved by the reviewer runs, and the log says wh
   assert.equal(asked[0].socket, path.join(base, 's', 'review-sock'));
   const entry = lastAudit();
   assert.equal(entry.decision, 'allowed');
-  assert.equal(entry.rule, 'review');
+  assert.equal(entry.ruleAt, 'review');
   assert.deepEqual(entry.review, { certainty: 'sure', reason: 'disk usage' });
 });
 
@@ -197,7 +197,7 @@ test('an unlisted read verb on a cluster is reviewed with its arguments', async 
   });
   assert.equal(r.isError, false);
   assert.deepEqual(asked[0].subject, { kind: 'kubernetes', name: 'lab', argv: ['get', 'nodes'] });
-  assert.equal(lastAudit().rule, 'review');
+  assert.equal(lastAudit().ruleAt, 'review');
   assert.deepEqual(lastAudit().review, { certainty: 'sure', reason: 'lists nodes' });
 });
 

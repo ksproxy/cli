@@ -1,5 +1,5 @@
 import {
-  MAX_REGEX_INPUT, TOO_SLOW_SHORT, decide, isRegexRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
+  MAX_REGEX_INPUT, TOO_SLOW_SHORT, decide, markedWith, isRegexRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
 } from '../../allowlist.js';
 import { negativeLook } from '../../block.js';
 import { InventoryError, checkKeys, isObject } from '../../checks.js';
@@ -176,6 +176,9 @@ function matches(rule, tool, args) {
 export const allowingRule = (allow, tool, args) => allow.find((rule) => matches(rule, tool, args));
 
 const refused = (reason, short) => ({ allowed: false, reason, short });
+// The trace of a decision while marking (src/allowlist.js marked): what decided, and the index of the rule or null.
+// An MCP call has no words, so it has no marks.
+const traceOf = (by, at = null) => ({ by, at, marks: [] });
 
 // The block list of a target, [] when it has none.
 export const blockOf = (target) => target.block ?? [];
@@ -265,9 +268,9 @@ export function blockedCall(block, tool, args) {
   for (const [i, rule] of block.entries()) {
     const reason = blockReason(rule, i, tool, args);
     if (reason !== null) {
-      return {
+      return markedWith({
         allowed: false, blocked: true, reason, short: 'blocked',
-      };
+      }, () => traceOf('block', i));
     }
   }
   return null;
@@ -334,9 +337,10 @@ export function readCall(input) {
 // refused, then the first rule that allows the tool with the arguments. Both the block list and allow see the
 // arguments with the pinned ones put over the call's, as perform would send them. No rule: refused, and never sent to
 // the server.
+// While marking, each decision has a trace: reader, block, check (a fixed argument), none or allow.
 export function decideCall(target, input) {
   const read = readCall(input);
-  if (read.refusal !== undefined) return read.refusal;
+  if (read.refusal !== undefined) return markedWith(read.refusal, () => traceOf('reader'));
   const { tool, arguments: given } = read.call;
   const pinned = target.arguments ?? {};
   const args = { ...given, ...pinned };
@@ -344,14 +348,17 @@ export function decideCall(target, input) {
   if (blocked !== null) return blocked;
   const differs = Object.keys(pinned).find((name) => Object.hasOwn(given, name) && given[name] !== pinned[name]);
   if (differs !== undefined) {
-    return refused(`the argument ${differs} is fixed to ${JSON.stringify(pinned[differs])} for this target; leave it out`, 'fixed argument differs');
+    return markedWith(
+      refused(`the argument ${differs} is fixed to ${JSON.stringify(pinned[differs])} for this target; leave it out`, 'fixed argument differs'),
+      () => traceOf('check'),
+    );
   }
-  if (target.allow.length === 0) return refused('the allowlist for this target is empty, so every call is refused', 'allowlist is empty');
+  if (target.allow.length === 0) return markedWith(refused('the allowlist for this target is empty, so every call is refused', 'allowlist is empty'), () => traceOf('none'));
   const rule = allowingRule(target.allow, tool, args);
-  if (rule !== undefined) return { allowed: true, rule: describeRule(rule) };
+  if (rule !== undefined) return markedWith({ allowed: true, rule: describeRule(rule) }, () => traceOf('allow', target.allow.indexOf(rule)));
   const named = target.allow.some((r) => ruleTool(r) === tool);
-  return refused(
+  return markedWith(refused(
     `no rule allows ${tool}${named ? ' with these arguments' : ''}. Allowed: ${describeRules(target.allow)}`,
     'not on allowlist',
-  );
+  ), () => traceOf('none'));
 }

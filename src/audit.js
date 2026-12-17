@@ -202,8 +202,20 @@ function callKind(entry) {
   return other ?? kindByKey(DEFAULT_CALL_KIND);
 }
 
+// The rule of a call as a reader shows it, or undefined. A line of 0.19.1 and before has rule, the text of the rule,
+// shown as it is. A newer line has ruleAt, the place of the rule (src/rules-id.js), and rulesVersion: shown as ruleAt
+// and, after it, the text of that rule that ruleText(kind, target, rulesVersion, ruleAt) finds in the rules history
+// (src/rules-history.js ruleLookup), or ruleAt alone when it finds none or there is no ruleText. kind is the key of
+// the kind of the call.
+export function ruleShown(entry, ruleText) {
+  if (typeof entry.ruleAt !== 'string') return entry.rule === undefined ? undefined : String(entry.rule);
+  const text = ruleText?.(callKind(entry).key, entry.target, entry.rulesVersion, entry.ruleAt) ?? null;
+  return text === null ? entry.ruleAt : `${entry.ruleAt} ${text}`;
+}
+
 // The command of a call; with plain, only that: no reason in brackets, no rule, no sizes and no review after it.
-function callDetail(entry, verbose, plain) {
+// ruleText is for ruleShown.
+function callDetail(entry, verbose, plain, ruleText) {
   const { tool } = callKind(entry);
   const raw = entry[tool.detailKey];
   let text = '(invalid)';
@@ -223,7 +235,8 @@ function callDetail(entry, verbose, plain) {
     ? `model${entry.review.reason ? `: ${clip(sanitizeForTerminal(entry.review.reason), 120)}` : ''}`
     : null;
   const parts = [];
-  if (verbose && entry.rule !== undefined) parts.push(`rule: ${sanitizeForTerminal(entry.rule)}`);
+  const rule = verbose ? ruleShown(entry, ruleText) : undefined;
+  if (rule !== undefined) parts.push(`rule: ${sanitizeForTerminal(rule)}`);
   if (model !== null) parts.push(model);
   if (verbose && Number.isFinite(entry.stdoutBytes)) parts.push(`out ${entry.stdoutBytes}B`);
   if (verbose && Number.isFinite(entry.stderrBytes)) parts.push(`err ${entry.stderrBytes}B`);
@@ -272,7 +285,7 @@ export function upText({ description, count }) {
 
 // The columns of an audit entry other than the time and the name: kind, target, status, duration and command, and
 // whether the line belongs to a target. null for an event that has no line.
-function entryColumns(entry, verbose, plain) {
+function entryColumns(entry, verbose, plain, ruleText) {
   const event = entry.event ?? 'call';
   let kind;
   let target;
@@ -287,7 +300,7 @@ function entryColumns(entry, verbose, plain) {
     target = entry.target ?? '';
     status = started ? 'STARTED' : callStatus(entry);
     if (!started && entry.decision !== 'refused') duration = formatDuration(entry.durationMs);
-    detail = callDetail(entry, verbose, plain);
+    detail = callDetail(entry, verbose, plain, ruleText);
   } else if (event === 'list') {
     kind = '--';
     target = 'agent';
@@ -347,10 +360,11 @@ export function plainAscii(text) {
 // ASCII. plain gives the command as it is, with nothing added after it and no from before it (the page shows the rest in
 // fields of its own). said reads entry as a line that a target says, { ts, kind, target, text }, which is never an audit entry: an
 // event field plays no part in it, and an entry that names the event said gives null as any other unknown event.
+// ruleText finds the text of the rule of a newer line, with verbose (ruleShown).
 export function logFields(entry, {
-  project = null, several = false, verbose = false, said = false, plain = false,
+  project = null, several = false, verbose = false, said = false, plain = false, ruleText,
 } = {}) {
-  const columns = said ? saidColumns(entry) : entryColumns(entry, verbose, plain);
+  const columns = said ? saidColumns(entry) : entryColumns(entry, verbose, plain, ruleText);
   if (columns === null) return null;
   const owner = sanitizeForTerminal(project ?? PROJECT_DEFAULT);
   const target = plainAscii(sanitizeForTerminal(columns.target));

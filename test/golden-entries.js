@@ -91,7 +91,37 @@ export function logEntries() {
   add('lifecycle with an unprintable message', {
     event: 'target_down', kind: 'kube', target: 'lab', message: 'a\u001bb',
   });
+  for (const [label, entry] of ruleEntries()) add(label, entry);
   return rows;
+}
+
+// The version id of the rules of the call lines that have ruleAt (lines of 0.20 and later: no rule text).
+export const RULES_VERSION = '2e6b9305782fadf2';
+
+// Call lines of 0.20 and later: the place of the rule (ruleAt) and the version of the rules (rulesVersion) instead of the
+// text of the rule. The lines before them, with rule, stay as 0.19.1 wrote them, and read as they did.
+export function ruleEntries() {
+  const call = {
+    event: 'call', tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'ls -la', rulesVersion: RULES_VERSION,
+  };
+  const ran = {
+    decision: 'allowed', exitCode: 0, durationMs: 120, stdoutBytes: 5, stderrBytes: 0,
+  };
+  return [
+    ['ruleAt allow', { ts: TS, ...call, ruleAt: 'allow[1]', ...ran }],
+    ['ruleAt allow, call_start', {
+      ts: TS, ...call, event: 'call_start', ruleAt: 'allow[1]', callId: 'a'.repeat(16), decision: 'allowed',
+    }],
+    ['ruleAt any', { ts: TS, ...call, ruleAt: 'any', ...ran }],
+    ['ruleAt review', {
+      ts: TS, ...call, ruleAt: 'review', ...ran, review: { certainty: 'sure', reason: 'only reads' },
+    }],
+    ['ruleAt of another version', { ts: TS, ...call, rulesVersion: '0000000000000000', ruleAt: 'allow[0]', ...ran }],
+    ['ruleAt unprintable', { ts: TS, ...call, ruleAt: 'allow[\u0007]', ...ran }],
+    ['ruleAt block, refused', {
+      ts: TS, ...call, command: 'rm -rf /', ruleAt: 'block[0]', decision: 'refused', reason: 'blocked for this target by the rule block[0]: rm *', short: 'blocked',
+    }],
+  ];
 }
 
 

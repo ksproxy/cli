@@ -11,6 +11,8 @@ import {
   auditLogPath, controlSocketPath, inventoryPath, listenDir, logDir, sessionDir, socketDir, withProject,
 } from '../src/paths.js';
 import { newToken, tokenPath } from '../src/token.js';
+import { recordRules } from '../src/rules-history.js';
+import { rulesId } from '../src/rules-id.js';
 import {
   MAX_BYTES, MAX_LINES, OLDER_LINES, makeState,
 } from '../src/web/state.js';
@@ -182,6 +184,47 @@ test('counts for each hour, minute and rule, over midnight', async () => {
     });
   } finally {
     state.close();
+  }
+});
+
+test('lines with ruleAt: counted at the index of the file for its version, or by the text in the rules history; the record shows the text', () => {
+  const env = world();
+  const older = { name: 'web1', allow: ['df -h', 'uptime', 'gone'], block: ['reboot'] };
+  const now = rulesId('ssh', web1.allow, web1.block);
+  const before = rulesId('ssh', older.allow, older.block);
+  const placed = (ruleAt, rulesVersion, extra = {}) => call({
+    rule: undefined, ruleAt, rulesVersion, ...extra,
+  });
+  appendLog(logOf(env), [
+    placed('allow[1]', now, { command: 'df -h' }),
+    placed('allow[0]', before, { command: 'df -h' }),
+    placed('allow[2]', before),
+    placed('allow[0]', 'cccccccccccccccc'),
+    placed('block[0]', before, {
+      decision: 'refused', short: 'blocked', reason: 'blocked for this target by the rule block[0]: reboot', exitCode: undefined,
+    }),
+  ]);
+  // Two starts: the older rules, then those of the file.
+  recordRules(own(env, 'shop'), { ssh: [older] }, { version: '0.20.0', now: new Date(Date.now() - 60000) });
+  recordRules(own(env, 'shop'), { ssh: [web1, db1] }, { version: '0.20.0' });
+  const s = opened(env);
+  try {
+    const [web] = ofType(s.state.picture(), 'counts');
+    assert.deepEqual(Object.fromEntries(web.rules.map((r) => [r.rule, [r.allowed, r.denied]])), {
+      'allow[1]': [2, 0], allow: [2, 0], 'block[1]': [0, 1],
+    });
+    const lines = ofType(s.state.picture(), 'log');
+    const detail = (i) => s.state.record('shop', lines[i].at).detail;
+    // In the order of the log: the text of the rule from the history, or the index alone for a version it does not have.
+    assert.deepEqual([detail(0).rule, detail(0).ruleAt, detail(0).rulesVersion], ['allow[1] df -h', 'allow[1]', now]);
+    assert.equal(detail(1).rule, 'allow[0] df -h');
+    assert.equal(detail(2).rule, 'allow[2] gone');
+    assert.equal(detail(3).rule, 'allow[0]');
+    assert.deepEqual([detail(4).rule, detail(4).ruleAt, detail(4).rulesVersion], ['block[0] reboot', 'block[0]', before]);
+    // The cell of a line never shows the rule: only the record does, as before.
+    assert.ok(lines.every((l) => !l.command.includes('rule')));
+  } finally {
+    s.state.close();
   }
 });
 

@@ -11,6 +11,7 @@ import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, reviewRoute, toolDefinitions } from '../src/tools.js';
+import { ruleTextAt } from '../src/rules-history.js';
 import { handleMessage } from '../src/mcp.js';
 import { agentMdText } from '../src/agent-md.js';
 import { main } from '../src/cli.js';
@@ -534,8 +535,10 @@ test('a session with redis targets: rules on the wire, refusals before the serve
   const calls = redisCalls(world);
   assert.equal(calls.length, 4 + fixed.length + 3 + 5);
   assert.deepEqual(calls[0], {
-    ...calls[0], kind: 'rds', target: 'cache', command: 'get user:1', decision: 'allowed', rule: 'GET *', exitCode: 0,
+    ...calls[0], kind: 'rds', target: 'cache', command: 'get user:1', decision: 'allowed', ruleAt: 'allow[0]', exitCode: 0,
   });
+  assert.equal(calls[0].rule, undefined);
+  assert.equal(ruleTextAt(world.env, 'redis', 'cache', calls[0].rulesVersion, calls[0].ruleAt), 'GET *');
   assert.equal(calls.filter((e) => e.decision === 'refused').length, 1 + fixed.length + 3 + 2);
   assert.match(run.proc.stdout.text, /rds +cache +ok .*get user:1\n/);
   assert.match(run.proc.stdout.text, /rds +wide +DENIED .*\[server-wide command\]/);
@@ -570,6 +573,6 @@ test('an unlisted command goes to the reviewer and runs when approved; a fixed r
   assert.equal(reviewer.asked.length, 1);
   assert.equal(plain.commands.length, before + 1);
   assert.equal(await stopWith(run), 0);
-  const [entry] = redisCalls(world).filter((e) => e.rule === 'review');
+  const [entry] = redisCalls(world).filter((e) => e.ruleAt === 'review');
   assert.equal(entry.command, 'dbsize');
 });

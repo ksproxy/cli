@@ -160,5 +160,6 @@ test('during a session the log is rotated, at most five old files stay, and ever
   const rotated = rotatedLogs(world.logDir);
   assert.ok(rotated.length >= 1 && rotated.length <= 5, `rotated files: ${rotated.length}`);
   assert.ok(fs.statSync(world.auditLog).size < 1500);
-  assert.equal(fs.readdirSync(world.logDir).length, rotated.length + 1);
+  // The log folder holds the log, the rotated files, and the rules history that start wrote.
+  assert.deepEqual(fs.readdirSync(world.logDir).sort(), [...rotated, 'audit.log', 'rules.jsonl'].sort());
 });

@@ -1,5 +1,5 @@
 import {
-  AllowError, allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, matchNamed, validateRule,
+  AllowError, allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, matchNamed, readerTrace, validateRule,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
@@ -172,7 +172,7 @@ function decideMongo(target, input) {
   try {
     judged = judgeCommand(readCommand(input));
   } catch (err) {
-    return { allowed: false, reason: err.message, short: err.short };
+    return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
   }
   const blocked = blockRefusal(judged.words, target.block);
   if (blocked !== null) return blocked;

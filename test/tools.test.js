@@ -11,6 +11,7 @@ import sshKind from '../src/kinds/ssh/index.js';
 import kubernetesKind from '../src/kinds/kubernetes/index.js';
 import { writeSession } from '../src/session.js';
 import { withProject } from '../src/paths.js';
+import { rulesId } from '../src/rules-id.js';
 import { tempDir } from './temp.js';
 
 const TOOLS = toolDefinitions();
@@ -585,7 +586,9 @@ test('an allowed call is logged with spawnError null, kind and sizes', async () 
   assert.equal(entry.kind, 'kube');
   assert.equal(entry.decision, 'allowed');
   assert.equal(entry.spawnError, null);
-  assert.equal(entry.rule, 'get ...');
+  assert.equal(entry.ruleAt, 'allow[0]');
+  assert.equal(entry.rulesVersion, rulesId('kubernetes', ['get ...'], []));
+  assert.equal(entry.rule, undefined);
 });
 
 test('a call whose program cannot start is logged with the spawn error', async () => {

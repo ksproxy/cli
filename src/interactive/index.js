@@ -1,6 +1,8 @@
 import { logOptionsFor } from '../audit.js';
 import { checkAccess } from '../inventory-access.js';
+import { withProject } from '../paths.js';
 import { everyCredential, projectNames } from '../projects.js';
+import { ruleLookup } from '../rules-history.js';
 import { withoutVariables } from '../start.js';
 import { nameOf } from '../start-many.js';
 import {
@@ -63,6 +65,8 @@ export async function interactive(env, host = {}) {
     screen, input: real.stdin, output: real.stderr, process: real,
   });
   const { color } = logOptionsFor(real.stderr, env);
+  // The text of the rule of a call line comes from the rules history of its project.
+  const rulesOf = (project) => ruleLookup(withProject(env, project));
   const refreshMs = host.refreshMs ?? REFRESH_MS;
   const keptSaid = host.keptSaid ?? KEPT_SAID;
   const hooks = { openBrowser: host.openBrowser, tlsModule: host.tlsModule, limits: host.limits };
@@ -168,7 +172,7 @@ export async function interactive(env, host = {}) {
       state = putData(state, { entries: follow.all() });
     }
     const { size } = screen;
-    const number = screen.draw(view(state, { ...size, color }));
+    const number = screen.draw(view(state, { ...size, color, rulesOf }));
     if (pending !== null && pending.shown === null && fits(size)) pending.shown = number;
   };
   const changed = () => {

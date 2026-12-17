@@ -1,6 +1,6 @@
 import net from 'node:net';
 import {
-  AllowError, allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, matchRule,
+  AllowError, allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, matchRule, readerTrace,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
@@ -75,7 +75,7 @@ function judged(input) {
     const given = readCommand(input);
     return { given, words: normalizeWords(given) };
   } catch (err) {
-    return { refusal: { allowed: false, reason: err.message, short: err.short } };
+    return { refusal: markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err)) };
   }
 }
 

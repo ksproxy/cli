@@ -10,6 +10,8 @@ import { askCall, startCallServer } from '../src/broker.js';
 import { callTool, targetState } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { writeSession } from '../src/session.js';
+import { ruleTextAt } from '../src/rules-history.js';
+import { rulesId } from '../src/rules-id.js';
 import { openingsOf, rowRe } from './start-rows.js';
 import {
   cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, registerRun, stopWith, waitFor,
@@ -170,13 +172,20 @@ test('an allowed call runs and an unlisted one is refused, each audited once and
 
   const [denied] = callsOf(world, 'write x');
   assert.equal(callsOf(world, 'write x').length, 1);
-  assert.deepEqual(Object.keys(denied).sort(), ['command', 'decision', 'event', 'kind', 'reason', 'short', 'target', 'tool', 'ts']);
+  assert.deepEqual(Object.keys(denied).sort(), ['command', 'decision', 'event', 'kind', 'reason', 'ruleAt', 'rulesVersion', 'short', 'target', 'tool', 'ts']);
+  assert.equal(denied.ruleAt, 'none');
+  assert.equal(denied.rulesVersion, rulesId('vault', ALLOW, []));
   assert.equal(denied.kind, 'vlt');
   assert.equal(denied.short, 'not on allowlist');
   const allowed = callsOf(world, 'read alpha');
   assert.equal(allowed.length, 1);
   assert.equal(allowed[0].decision, 'allowed');
-  assert.equal(allowed[0].rule, 'read *');
+  // The entry has the place of the rule and the version of the rules, not the rule's text: start wrote the text into
+  // the rules history of the project, where the readers find it.
+  assert.equal(allowed[0].rule, undefined);
+  assert.equal(allowed[0].ruleAt, 'allow[0]');
+  assert.equal(allowed[0].rulesVersion, rulesId('vault', ALLOW, []));
+  assert.equal(ruleTextAt(world.env, 'vault', 'v1', allowed[0].rulesVersion, allowed[0].ruleAt), 'read *');
   assert.equal(allowed[0].exitCode, 0);
   assert.equal(allowed[0].timedOut, false);
   assert.equal(allowed[0].spawnError, null);
@@ -288,7 +297,7 @@ test('a reviewed brokered call goes through the review service in start, with th
   assert.equal(again.isError, false);
   assert.equal(world.provider.seen.length, 1, 'the second ask is answered from the cache');
   const [entry] = callsOf(world, 'list keys');
-  assert.equal(entry.rule, 'review');
+  assert.equal(entry.ruleAt, 'review');
   assert.deepEqual(entry.review, { certainty: 'sure', reason: MODEL_REASON });
 
   world.provider.state.verdict = 'refuse';
@@ -438,8 +447,8 @@ test('a local process talking to the call socket directly gets only what a rule 
     text: 'REFUSED: the call could not be read', isError: true,
   });
   assert.equal((await ask({ kind: 'vault', name: 'v1', input: 'read a' })).isError, false);
-  const shapes = callsOf(world).map((e) => [e.command, e.decision, e.short ?? e.rule]);
-  assert.deepEqual(shapes, [[null, 'refused', 'invalid arguments'], ['write x', 'refused', 'not on allowlist'], ['read a', 'allowed', 'read *']]);
+  const shapes = callsOf(world).map((e) => [e.command, e.decision, e.short ?? e.ruleAt]);
+  assert.deepEqual(shapes, [[null, 'refused', 'invalid arguments'], ['write x', 'refused', 'not on allowlist'], ['read a', 'allowed', 'allow[0]']]);
   assert.equal(await stopWith(run), 0);
 });
 

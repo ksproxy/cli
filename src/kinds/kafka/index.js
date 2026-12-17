@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, plainWordsRefusal, regexSource, splitCommand,
+  allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, plainWordsRefusal, readerTrace, regexSource,
+  splitCommand,
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
@@ -374,7 +375,7 @@ function decideKafka(target, input, env) {
   try {
     words = splitCommand(input);
   } catch (err) {
-    return refuse(err.message, err.short);
+    return markedWith(refuse(err.message, err.short), () => readerTrace(err));
   }
   // The block list comes right after the words exist: a blocked command gets the block text, whatever else is wrong with it.
   const blocked = blockRefusal(words, target.block);

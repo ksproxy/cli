@@ -16,6 +16,7 @@ import { mongoshBin } from '../src/paths.js';
 import { checkKind } from './kind-contract.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, toolDefinitions } from '../src/tools.js';
+import { ruleTextAt } from '../src/rules-history.js';
 import { agentMdText } from '../src/agent-md.js';
 import { main } from '../src/cli.js';
 import {
@@ -982,7 +983,8 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   const auditText = fs.readFileSync(world.auditLog, 'utf8');
   const calls = auditText.trim().split('\n').map((line) => JSON.parse(line)).filter((e) => e.tool === 'mongodb_command');
   assert.deepEqual(calls[0].request, { command: 'find', collection: 'orders' });
-  assert.equal(calls[0].rule, 'find orders');
+  assert.equal(calls[0].ruleAt, 'allow[0]');
+  assert.equal(ruleTextAt(world.env, 'mongodb', calls[0].target, calls[0].rulesVersion, calls[0].ruleAt), 'find orders');
   assert.deepEqual(calls.filter((e) => e.decision === 'refused').map((e) => e.short), [...refused.map(([, short]) => short), 'unknown target']);
   assert.ok(!auditText.includes('FILTER-VALUE-9x'), 'no value of the filter in the audit log');
   assert.match(run.proc.stdout.text, /mgo +orders +ok .*find orders\n/);

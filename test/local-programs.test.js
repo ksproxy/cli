@@ -836,7 +836,7 @@ test('a call of a listed program runs the program found on the session PATH, in 
   const log = fs.readFileSync(path.join(base, 'st', 'logs', 'audit.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const calls = log.filter((entry) => entry.event === 'call');
   assert.equal(calls.length, 2);
-  assert.ok(calls.some((entry) => JSON.stringify(entry).includes('programs: cat')), JSON.stringify(calls));
+  assert.ok(calls.some((entry) => entry.ruleAt === 'programs'), JSON.stringify(calls));
   assert.ok(calls.some((entry) => JSON.stringify(entry).includes('outside paths')), JSON.stringify(calls));
 });
 

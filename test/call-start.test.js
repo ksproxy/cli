@@ -8,6 +8,7 @@ import { clock } from '../src/audit.js';
 import { answerCall, callTool } from '../src/tools.js';
 import { main } from '../src/cli.js';
 import { writeSession } from '../src/session.js';
+import { rulesId } from '../src/rules-id.js';
 import { logLine } from './log-line.js';
 import { fakeProcess, waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
@@ -94,7 +95,7 @@ test('the direct path writes call_start before the program runs, and the end ent
   const [start, end] = entries();
   assert.equal(entries().length, 2);
   assert.deepEqual(seen, start);
-  assert.deepEqual(Object.keys(start), ['ts', 'event', 'tool', 'kind', 'target', 'command', 'callId', 'decision', 'rule']);
+  assert.deepEqual(Object.keys(start), ['ts', 'event', 'tool', 'kind', 'target', 'command', 'ruleAt', 'rulesVersion', 'callId', 'decision']);
   assert.deepEqual({ ...start, ts: undefined }, {
     ts: undefined,
     event: 'call_start',
@@ -102,9 +103,10 @@ test('the direct path writes call_start before the program runs, and the end ent
     kind: 'loc',
     target: 'infra',
     command: './started.js',
+    ruleAt: 'allow[0]',
+    rulesVersion: rulesId('local', ['./started.js', './wait.js'], []),
     callId: start.callId,
     decision: 'allowed',
-    rule: './started.js',
   });
   assert.match(start.callId, CALL_ID);
   assert.equal(end.event, 'call');
@@ -146,9 +148,10 @@ test('the call_start of the direct path has the review, from and client, as the 
     command: 'ls',
     from: '192.0.2.7',
     client: 'claude-code',
+    ruleAt: 'review',
+    rulesVersion: rulesId('local', [], []),
     callId: start.callId,
     decision: 'allowed',
-    rule: 'review',
     review: { certainty: 'sure', reason: 'lists a folder' },
   });
   assert.equal(end.callId, start.callId);
@@ -180,7 +183,8 @@ test('a direct call that has not ended shows STARTED in ksproxy log, and one lin
     const [start] = entries();
     assert.equal(start.event, 'call_start');
     const shown = await log();
-    assert.deepEqual(shown, [`${clock(start.ts)}  loc   infra       STARTED           ./wait.js  (rule: ./wait.js)`]);
+    // The session was written by hand, so the rules history has none of its rules: the log shows the index alone.
+    assert.deepEqual(shown, [`${clock(start.ts)}  loc   infra       STARTED           ./wait.js  (rule: allow[1])`]);
     assert.deepEqual(await log(['--denied']), ['']);
     assert.deepEqual((await log(['--json'])).map((line) => JSON.parse(line)), [start]);
   } finally {
@@ -192,12 +196,14 @@ test('a direct call that has not ended shows STARTED in ksproxy log, and one lin
   assert.equal(end.callId, start.callId);
   const shown = await log();
   assert.equal(shown.length, 1);
-  assert.match(shown[0], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}ok {10}\d+\.\ds {2}\.\/wait\.js {2}\(rule: \.\/wait\.js, out 0B, err 0B\)$/);
+  assert.match(shown[0], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}ok {10}\d+\.\ds {2}\.\/wait\.js {2}\(rule: allow\[1\], out 0B, err 0B\)$/);
   assert.equal((await log(['--json'])).length, 2);
 });
 
 // A stand-in brokered kind: every call is decided by its words, and perform does what the test sets.
-const state = { perform: null, hiddenThrows: false, forms: [] };
+const state = {
+  perform: null, hiddenThrows: false, forms: [], decision: null,
+};
 const probe = {
   key: 'startprobe',
   flag: 'startprobe',
@@ -207,6 +213,7 @@ const probe = {
   countNoun: 'probe target(s)',
   brokered: true,
   decide(target, input) {
+    if (state.decision !== null) return state.decision;
     const tokens = tokenizeSshCommand(input);
     return { ...decide(tokens, target.allow), argv: tokens };
   },
@@ -242,6 +249,19 @@ beforeEach(() => {
   state.perform = () => ({ exitCode: 0, stdout: 'ran', stderr: '' });
   state.hiddenThrows = false;
   state.forms = [];
+  state.decision = null;
+});
+
+test('a decision that names no rule of the target, with no trace: the entries have rulesVersion and no ruleAt', async () => {
+  state.decision = { allowed: true, rule: 'not a rule of the target', argv: ['show'] };
+  const answer = await ask();
+  assert.equal(answer.isError, false, answer.text);
+  const [start, end] = entries();
+  for (const entry of [start, end]) {
+    assert.equal(Object.hasOwn(entry, 'ruleAt'), false);
+    assert.equal(entry.rulesVersion, rulesId('startprobe', ['show', 'slow'], []));
+    assert.equal(Object.hasOwn(entry, 'rule'), false);
+  }
 });
 
 test('the brokered path writes call_start before perform runs, and the end entry has the same callId', async () => {
@@ -262,9 +282,10 @@ test('the brokered path writes call_start before perform runs, and the end entry
     kind: 'stp',
     target: 'p1',
     command: 'show',
+    ruleAt: 'allow[0]',
+    rulesVersion: rulesId('startprobe', ['show', 'slow'], []),
     callId: start.callId,
     decision: 'allowed',
-    rule: 'show',
   });
   assert.match(start.callId, CALL_ID);
   assert.equal(end.event, 'call');
@@ -329,9 +350,10 @@ test('the call_start of the brokered path has the review, from and client', asyn
     command: 'peek',
     from: '192.0.2.8',
     client: 'codex',
+    ruleAt: 'review',
+    rulesVersion: rulesId('startprobe', ['show', 'slow'], []),
     callId: start.callId,
     decision: 'allowed',
-    rule: 'review',
     review: { certainty: 'likely', reason: 'only reads' },
   });
   assert.equal(end.callId, start.callId);
@@ -374,14 +396,14 @@ test('a brokered call that has not ended shows STARTED in ksproxy log, and one l
     await waitFor(() => finish !== undefined, 10000, 'perform');
     const [start] = entries();
     assert.equal(start.event, 'call_start');
-    assert.deepEqual(await log(), [`${clock(start.ts)}  stp   p1          STARTED           slow  (rule: slow)`]);
+    assert.deepEqual(await log(), [`${clock(start.ts)}  stp   p1          STARTED           slow  (rule: allow[1])`]);
   } finally {
     finish?.();
   }
   assert.equal((await call).isError, false);
   const shown = await log();
   assert.equal(shown.length, 1);
-  assert.match(shown[0], /^\d\d:\d\d:\d\d {2}stp {3}p1 {10}ok {10}\d+\.\ds {2}slow {2}\(rule: slow, out 3B, err 0B\)$/);
+  assert.match(shown[0], /^\d\d:\d\d:\d\d {2}stp {3}p1 {10}ok {10}\d+\.\ds {2}slow {2}\(rule: allow\[1\], out 3B, err 0B\)$/);
 });
 
 // The log lines of call_start, written by hand.

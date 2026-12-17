@@ -12,6 +12,8 @@ import {
   CALL_FAILED, MAX_ANSWER_BYTES, answerBytes, askCall, callRefusal, callSocketOpen,
 } from './broker.js';
 import { clip, sizeText } from './text.js';
+import { marked } from './allowlist.js';
+import { REVIEW_AT, ruleAtOf, targetRulesId } from './rules-id.js';
 import {
   DEFAULT_OUTPUT_KIB, END_PART_KIB, MAX_OUTPUT_KIB, outputKiB,
 } from './checks.js';
@@ -531,23 +533,37 @@ function audit(env, entry, stderr) {
   }
 }
 
-// The fields of an allowed call that its call_start entry and the entry that ends it both have: decision allowed, the
-// rule, and the certainty and reason of the reviewer when a model approved it.
-function allowedFields(decision, reviewed) {
+// The fields of an allowed call that its call_start entry and the entry that ends it both have: decision allowed, and
+// the certainty and reason of the reviewer when a model approved it. The rule is on the entry already (ruleFields).
+function allowedFields(reviewed) {
   return {
     decision: 'allowed',
-    rule: decision.rule,
     ...(reviewed === null ? {} : { review: { certainty: reviewed.certainty, reason: reviewed.reason } }),
   };
+}
+
+// The decision of the kind on a call, made while marking (src/allowlist.js marked), without its trace, and the fields
+// that every entry of the call from then on has: ruleAt, the rule that decided it (ruleAtOf of src/rules-id.js; left
+// out when the decision names none), and rulesVersion, the version id of the lists of the very target that decided it.
+// The id is worked out here, by the process that decides, from target.allow and target.block: never read from a field.
+function decideMarked(kindObject, target, input, env) {
+  const { trace, ...decision } = marked(() => kindObject.decide(target, input, env));
+  const ruleAt = ruleAtOf({ ...decision, trace }, target.allow);
+  return { decision, fields: { ...(ruleAt === null ? {} : { ruleAt }), rulesVersion: targetRulesId(kindObject.key, target) } };
+}
+
+// The fields of decideMarked on the entry of the call, with ruleAt review when the reviewer approved the call.
+function ruleFields(entry, fields, step) {
+  Object.assign(entry, fields, step.reviewed ? { ruleAt: REVIEW_AT } : {});
 }
 
 // Just before an allowed call runs: a new callId, 16 lower-case hex characters from 8 random bytes, goes on the entry
 // of the call, so that every entry that ends the call, allowed or refused, carries it, and the call_start entry is
 // written with it. So a call cut off by a killed process still has a line in the log. A failed write is reported as
 // any other, and the call still runs.
-function auditStart(env, entry, decision, reviewed, stderr) {
+function auditStart(env, entry, reviewed, stderr) {
   entry.callId = crypto.randomBytes(8).toString('hex');
-  audit(env, { ...entry, event: 'call_start', ...allowedFields(decision, reviewed) }, stderr);
+  audit(env, { ...entry, event: 'call_start', ...allowedFields(reviewed) }, stderr);
 }
 
 function listOpen(session, kind, view) {
@@ -721,13 +737,15 @@ async function execTool(tool, args, session, dir, env, {
     return answer;
   }
 
+  const first = decideMarked(kindObject, target, detail, env);
   const step = await reviewStep(
     kindObject,
     name,
-    kindObject.decide(target, detail, env),
+    first.decision,
     target.review === true,
     (subject) => review(reviewSocketPath(env), subject, undefined, leave),
   );
+  ruleFields(entry, first.fields, step);
   if (step.refusal) return refuse(...step.refusal);
   const { decision, reviewed } = step;
 
@@ -737,11 +755,11 @@ async function execTool(tool, args, session, dir, env, {
   const spec = kindObject.command(target, decision, {
     dir, env, session, input: detail,
   });
-  auditStart(env, entry, decision, reviewed, stderr);
+  auditStart(env, entry, reviewed, stderr);
   const result = await run(spec.program, spec.args, { ...limits, ...spec.options, signal });
   audit(env, {
     ...entry,
-    ...allowedFields(decision, reviewed),
+    ...allowedFields(reviewed),
     exitCode: result.exitCode,
     timedOut: result.timedOut,
     spawnError: result.spawnError ?? null,
@@ -894,11 +912,12 @@ export async function answerCall(request, {
 
   let first;
   try {
-    first = kindObject.decide(open.target, input, env);
+    first = decideMarked(kindObject, open.target, input, env);
   } catch {
     return failed();
   }
-  const step = await reviewStep(kindObject, name, first, open.target.review === true, review);
+  const step = await reviewStep(kindObject, name, first.decision, open.target.review === true, review);
+  ruleFields(entry, first.fields, step);
   if (step.refusal) return refuse(...step.refusal);
   const { decision, reviewed } = step;
   // The session can stop while the reviewer thinks: an approval that comes after the stop does not run the call.
@@ -927,7 +946,7 @@ export async function answerCall(request, {
     // Everything that can fail before the run is worked out before the call_start, so that a call_start always
     // stands for a call that runs.
     maxBytes = readLimit(visible, values);
-    auditStart(env, entry, decision, reviewed, stderr);
+    auditStart(env, entry, reviewed, stderr);
     result = await performWithin(kindObject, open, decision, {
       env, timeoutMs: request.timeoutSeconds * 1000, maxBytes, signal: open.cut === undefined ? signal : AbortSignal.any([signal, open.cut.signal]), input,
     });
@@ -945,7 +964,7 @@ export async function answerCall(request, {
   const timedOut = result.timedOut === true;
   audit(env, {
     ...entry,
-    ...allowedFields(decision, reviewed),
+    ...allowedFields(reviewed),
     exitCode: result.exitCode,
     // Only a whole number from 100 to 599, from an engine that speaks HTTP.
     ...(httpStatusOf(result) === undefined ? {} : { httpStatus: result.httpStatus }),

@@ -10,9 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **A JSON view of a target in the Settings panel of the web page (`ksproxy start --view`, Targets):** a switch `Table` | `JSON` and a copy icon show and copy the entry as it is written in the inventory, pretty-printed. An allow-list, applied by the server before the page gets anything: the name, the rules and the fields that the table shows (a credential only as the name of its variable) are shown; every other key, a host, port, user, database, URL, tunnel, option, header or field of a later version, stays with the value `[hidden]`.
+- **The rules history:** each start writes the `allow` and `block` lists of every target of its inventory to `logs/rules.jsonl` in the project's state folder (mode 0600), one record per target when its rules changed, with a version id (the first 16 hex characters of the SHA-256 of the kind and the lists) and the ksproxy version. A history over 1 MB is compacted at start: the newest record of each target stays, and every version that a kept log file still names. A line whose id does not match its lists is ignored. The history is only shown (`ksproxy log`, `--interactive`, the web page), never used to decide a call; a target whose rules hold a hidden piece of its address gets no record.
 
 ### Changed
 
+- The JSON log now holds the rule's index (`ruleAt`) and the rules version (`rulesVersion`) instead of the rule's text on new lines; the text is in `logs/rules.jsonl` (one file per project, in the state folder).
+- **The Rules panel of the web page (Targets) is Allow and Block:** each a heading that folds, every rule shown whole as a button with its parts marked (`*`, a closing `...`, `regex(...)`), `Everything is allowed` for `"allow": "any"`, and two links under Block (`No rule`, `ksproxy check`) to the denied calls of the target. The counts of calls and the bars are gone. Every panel of the left column of Targets (each project group, Rules, Settings, Secrets) folds by its heading; on a phone Settings and Secrets start closed. The choice is kept in a new cookie, `ksproxy-panels`, which holds panel names and a hash of each project name, lasts one year and is `SameSite=Strict`.
 - The Agents screen of the web page has no Check button any more (and no hint lines under it, so its own words are back to at most 40).
 
 ## [0.19.1] - 2026-12-17

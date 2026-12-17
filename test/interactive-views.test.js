@@ -508,6 +508,22 @@ function printed(entries, { columns, color, project = 'shop', several = false })
   });
 }
 
+test('the log: a line with ruleAt shows the text of its rule that rulesOf of its project finds, else the index alone', () => {
+  const entry = {
+    tool: 'ssh_exec', target: 'web1', command: 'uptime', exitCode: 0, durationMs: 40, ruleAt: 'allow[0]', rulesVersion: 'a'.repeat(16),
+  };
+  const s = go(world({ entries: [item('shop', 2, entry)], said: [] }), 'end', 'l');
+  const asked = [];
+  const rulesOf = (project) => (kind, target, version, ruleAt) => {
+    asked.push([project, kind, target, version, ruleAt]);
+    return 'uptime';
+  };
+  assert.ok(view(s, { columns: 120, rows: 12, rulesOf })[1].endsWith('uptime  (rule: allow[0] uptime)'));
+  assert.ok(asked.length > 0);
+  for (const one of asked) assert.deepEqual(one, ['shop', 'ssh', 'web1', 'a'.repeat(16), 'allow[0]']);
+  assert.ok(view(s, { columns: 120, rows: 12 })[1].endsWith('uptime  (rule: allow[0])'));
+});
+
 test('the log of a project: the lines of ksproxy log, and the lines a session said but did not log, with a mark', () => {
   const s = shopLog();
   assert.equal(s.screen, 'log');

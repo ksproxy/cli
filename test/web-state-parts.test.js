@@ -140,6 +140,47 @@ test('ruleOf: the rule of each call', () => {
   assert.equal(ruleOf({ decision: 'refused', short: 'allowlist is empty' }, null, true), 'no-rule');
 });
 
+test('ruleOf: a newer line by its ruleAt; at the index of the file when its version is that of the file, else by the text in the history', () => {
+  const rules = { allow: ['uptime', 'ls *'], block: ['rm *', 'reboot'] };
+  const version = 'aaaaaaaaaaaaaaaa';
+  const older = 'bbbbbbbbbbbbbbbb';
+  // The rules of the older version, as the history has them: ls * was allow[0] and reboot block[0] then.
+  const history = { [older]: { allow: ['ls *', 'uptime', 'gone'], block: ['reboot'] } };
+  const textOf = (entry) => {
+    const place = /^(allow|block)\[(\d+)\]$/.exec(entry.ruleAt);
+    return history[entry.rulesVersion]?.[place[1]][Number(place[2])] ?? null;
+  };
+  const options = { version, textOf };
+  const allowed = (ruleAt, rulesVersion = version) => ({ decision: 'allowed', ruleAt, rulesVersion });
+  assert.equal(ruleOf(allowed('allow[1]'), rules, false, options), 'allow[1]');
+  // Another version: the rule of the file with the same text, or allow when the file has no such rule.
+  assert.equal(ruleOf(allowed('allow[0]', older), rules, false, options), 'allow[1]');
+  assert.equal(ruleOf(allowed('allow[2]', older), rules, false, options), 'allow');
+  assert.equal(ruleOf(allowed('allow[0]', 'cccccccccccccccc'), rules, false, options), 'allow');
+  // The session runs other rules than the file: the text is not looked for.
+  assert.equal(ruleOf(allowed('allow[0]', older), rules, true, options), 'allow');
+  // The same version but an index past the list of the file (a line that is not what it says): allow.
+  assert.equal(ruleOf(allowed('allow[5]'), rules, false, options), 'allow');
+  assert.equal(ruleOf(allowed('allow[1]'), null, false, options), 'allow');
+  assert.equal(ruleOf(allowed('allow[1]'), rules, false), 'allow', 'no version and no history given');
+  for (const form of ['any', 'programs']) assert.equal(ruleOf(allowed(form), rules, false, options), 'allow');
+  assert.equal(ruleOf(allowed('review'), rules, false, options), 'reviewer');
+  // A refusal of a block rule: by its ruleAt first.
+  const blocked = (ruleAt, rulesVersion = version) => ({
+    decision: 'refused', short: 'blocked', reason: 'blocked for this target by the rule block[0]: rm *', ruleAt, rulesVersion,
+  });
+  assert.equal(ruleOf(blocked('block[1]'), rules, false, options), 'block[1]');
+  assert.equal(ruleOf(blocked('block[0]', older), rules, false, options), 'block[1]');
+  assert.equal(ruleOf(blocked('block[0]'), null, false, options), 'block');
+  // A blocked line without a block ruleAt is read by its reason, as a line of 0.19.1.
+  assert.equal(ruleOf(blocked('none'), rules, false, options), 'block[0]');
+  // Every other refusal by its short, as before: ruleAt does not change it.
+  assert.equal(ruleOf({ decision: 'refused', short: 'not on allowlist', ruleAt: 'none' }, rules, false, options), 'no-rule');
+  assert.equal(ruleOf({ decision: 'refused', short: 'review not available', ruleAt: 'none' }, rules, false, options), 'reviewer');
+  assert.equal(ruleOf({ decision: 'refused', short: 'unsafe "=" word', ruleAt: 'check allow[0]' }, rules, false, options), 'built-in');
+  assert.equal(ruleOf({ decision: 'refused', short: 'target down', ruleAt: 'allow[0]' }, rules, false, options), 'built-in');
+});
+
 test('sessionForwards: none, no file, the same stamp, a broken file, and a list', () => {
   const dir = tempDir('ks-web-parts-');
   const file = path.join(dir, 'session.json');

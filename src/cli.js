@@ -22,6 +22,7 @@ import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import { listenerLines } from './listen-status.js';
 import { lastCallSummary, lineSubjects, logRows } from './log-read.js';
 import { DEFAULT_FORMAT, makeLogPrinter, parseLogFormat } from './log-format.js';
+import { ruleLookup } from './rules-history.js';
 import { serve, SERVER_INFO } from './mcp.js';
 import { serveAll } from './mcp-all.js';
 import { parsePortforwardArgs, portforwardCommand } from './portforward-cli.js';
@@ -407,7 +408,9 @@ function showLog(options, env, { proc, out }) {
     return 0;
   }
   const project = projectOf(env);
-  const printer = makeLogPrinter({ format: options.logFormat ?? DEFAULT_FORMAT, project, verbose: true });
+  const printer = makeLogPrinter({
+    format: options.logFormat ?? DEFAULT_FORMAT, project, verbose: true, ruleText: ruleLookup(env),
+  });
   // The files are read newest first, so the end of a call is read before its call_start in an older file.
   const ended = new Set();
   let rows = logRows(file, options, printer, ended);

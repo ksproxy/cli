@@ -139,7 +139,7 @@ test('an unlisted local command that passes the checks is reviewed and runs when
   assert.deepEqual(asked[0].subject, { kind: 'local', name: 'repo', argv: ['ls', '-a', 'sub'] });
   assert.equal(asked[0].socket, path.join(base, 'st', 's', 'review-sock'));
   const entry = lastAudit();
-  assert.equal(entry.rule, 'review');
+  assert.equal(entry.ruleAt, 'review');
   assert.deepEqual(entry.review, { certainty: 'sure', reason: 'lists a folder' });
 });
 

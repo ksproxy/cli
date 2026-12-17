@@ -49,14 +49,16 @@ test('the refusals ksproxy mcp makes itself for a brokered kind are audited once
   assert.equal((await ask({ target: 'v1', command: 'write a' })).isError, true);
 
   const calls = callsOf(world.auditFile);
-  assert.deepEqual(calls.map((e) => [e.target, e.command, e.decision, e.short ?? e.rule, e.kind]), [
-    ['v1', null, 'refused', 'invalid arguments', 'vlt'],
-    ['7', 'read a', 'refused', 'invalid arguments', 'vlt'],
-    ['v1', 'read a', 'refused', 'invalid arguments', 'vlt'],
-    ['nope', 'read a', 'refused', 'unknown target', 'vlt'],
-    ['v1', 'read a', 'allowed', 'read *', 'vlt'],
-    ['v1', 'write a', 'refused', 'not on allowlist', 'vlt'],
+  // A call refused before any rule decided it has no ruleAt; the allowed and the refused one that start decided have one.
+  assert.deepEqual(calls.map((e) => [e.target, e.command, e.decision, e.short ?? e.ruleAt, e.kind, Object.hasOwn(e, 'ruleAt')]), [
+    ['v1', null, 'refused', 'invalid arguments', 'vlt', false],
+    ['7', 'read a', 'refused', 'invalid arguments', 'vlt', false],
+    ['v1', 'read a', 'refused', 'invalid arguments', 'vlt', false],
+    ['nope', 'read a', 'refused', 'unknown target', 'vlt', false],
+    ['v1', 'read a', 'allowed', 'allow[0]', 'vlt', true],
+    ['v1', 'write a', 'refused', 'not on allowlist', 'vlt', true],
   ]);
+  assert.equal(calls[5].ruleAt, 'none');
   assert.equal(calls[3].reason, 'unknown vault target "nope". Open targets: v1');
   await waitFor(() => /vlt +nope +DENIED +read a {2}\[unknown target\]/.test(run.proc.stdout.text), 10000, 'the live line');
   assert.equal(await stopWith(run), 0);

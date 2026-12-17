@@ -16,6 +16,7 @@ import {
 import { tempDir } from './temp.js';
 import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
 import { makeStartTable } from '../src/start-table.js';
+import { ruleTextAt } from '../src/rules-history.js';
 
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const SECRET = 'S3cr3t-mcp-start-value-0077';
@@ -146,7 +147,9 @@ test('a full call through start in each era: the tools exported, the call audite
   assert.match(run.proc.stdout.text, /mcp +jm +ok +\S+ +get_issue \{"issue_key":"SHOP-1"\}\n/);
   const audit = fs.readFileSync(world.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((e) => e.event === 'call');
   assert.deepEqual(audit[0].request, { tool: 'get_issue', arguments: { issue_key: 'SHOP-1' } });
-  assert.deepEqual([audit[0].tool, audit[0].kind, audit[0].decision, audit[0].rule], ['mcp_call', 'mcp', 'allowed', 'get_issue']);
+  assert.deepEqual([audit[0].tool, audit[0].kind, audit[0].decision, audit[0].ruleAt], ['mcp_call', 'mcp', 'allowed', 'allow[0]']);
+  // An MCP rule is shown as describeRule writes it, as the rule field of 0.19.1 had it.
+  assert.equal(ruleTextAt(world.env, 'mcp', 'jm', audit[0].rulesVersion, audit[0].ruleAt), 'get_issue');
   assert.deepEqual(audit.filter((e) => e.decision === 'refused').map((e) => e.short), ['not on allowlist', 'not on allowlist', 'invalid arguments']);
 
   run.proc.emit('SIGINT');

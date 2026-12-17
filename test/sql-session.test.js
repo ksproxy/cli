@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { callTool } from '../src/tools.js';
+import { ruleTextAt } from '../src/rules-history.js';
 import { main } from '../src/cli.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { MY_FIXED, PG_FIXED, TLS_TEXT } from './sql-fixed.js';
@@ -239,7 +240,8 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
 
   const calls = auditOf(world).filter((e) => e.event === 'call' && (e.tool === 'postgres_query' || e.tool === 'mysql_query'));
   assert.equal(calls[0].query, statement);
-  assert.equal(calls[0].rule, 'select \\* from orders where id = *');
+  assert.equal(calls[0].ruleAt, 'allow[0]');
+  assert.equal(ruleTextAt(world.env, 'postgres', calls[0].target, calls[0].rulesVersion, calls[0].ruleAt), 'select \\* from orders where id = *');
   assert.deepEqual(calls.filter((e) => e.decision === 'refused' && e.tool === 'mysql_query' && e.target === 'crm').map((e) => e.short).slice(0, MY_FIXED.length), MY_FIXED.map(([, short]) => short));
   const everything = [run.proc.stdout.text, run.proc.stderr.text, ...replies, fs.readFileSync(world.auditLog, 'utf8')];
   for (const file of filesUnder(path.join(world.base, 'st'))) everything.push(fs.readFileSync(file, 'utf8'));
@@ -274,7 +276,7 @@ test('an unlisted statement goes to the reviewer; a fixed refusal never does; a 
   assert.equal(reviewer.asked.length, 1);
   assert.equal(world.starts().length, 2, 'the TLS check of shop at open, and the reviewed call');
   assert.equal(await stopWith(run), 0);
-  assert.equal(auditOf(world).find((e) => e.tool === 'postgres_query' && e.rule === 'review').query, 'select 2 from t');
+  assert.equal(auditOf(world).find((e) => e.tool === 'postgres_query' && e.ruleAt === 'review').query, 'select 2 from t');
 });
 
 test('ksproxy check: the warning for a bare star, the verdict, the fixed refusals and the reviewer note', async () => {

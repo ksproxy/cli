@@ -11,6 +11,7 @@ import { WORK_FOLDER } from '../src/kinds/engines/command.js';
 import { checkKind } from './kind-contract.js';
 import { InventoryError, validateInventory } from '../src/inventory.js';
 import { callTool, toolDefinitions } from '../src/tools.js';
+import { ruleTextAt } from '../src/rules-history.js';
 import { agentMdText } from '../src/agent-md.js';
 import { main } from '../src/cli.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
@@ -762,12 +763,14 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   const calls = kafkaCalls(world);
   assert.equal(calls.length, 9 + refusedCalls.length + 1 + 3);
   assert.equal(calls[0].command, 'topics  --describe --topic orders');
-  assert.equal(calls[0].rule, 'topics --describe --topic *');
+  // The entry has the place of the rule; its text is in the rules history that start wrote.
+  assert.equal(calls[0].ruleAt, 'allow[1]');
+  assert.equal(ruleTextAt(world.env, 'kafka', calls[0].target, calls[0].rulesVersion, calls[0].ruleAt), 'topics --describe --topic *');
   assert.equal(calls[8].timedOut, true);
   const refusedShorts = calls.filter((e) => e.decision === 'refused').map((e) => e.short);
   assert.deepEqual(refusedShorts.slice(0, refusedCalls.length), refusedCalls.map(([, , short]) => short));
   assert.deepEqual(refusedShorts.slice(refusedCalls.length), ['invalid arguments', 'unknown target', 'unknown target']);
-  assert.equal(calls.filter((e) => e.rule === 'review').length, 1);
+  assert.equal(calls.filter((e) => e.ruleAt === 'review').length, 1);
 
   const everything = [run.proc.stdout.text, run.proc.stderr.text, ...replies, fs.readFileSync(world.auditLog, 'utf8')];
   for (const file of filesUnder(path.join(world.base, 'st'))) everything.push(fs.readFileSync(file, 'utf8'));

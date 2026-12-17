@@ -224,7 +224,8 @@ test('an allowed call is audited with kind loc, the command and the run details'
   assert.equal(entry.target, 'infra');
   assert.equal(entry.command, 'cat a.txt');
   assert.equal(entry.decision, 'allowed');
-  assert.equal(entry.rule, 'cat *');
+  assert.equal(entry.ruleAt, 'allow[5]');
+  assert.equal(entry.rule, undefined);
   assert.equal(entry.exitCode, 0);
   assert.equal(entry.spawnError, null);
   assert.equal(entry.timedOut, false);

@@ -567,7 +567,7 @@ test('a secret that could split a header skips the target at open, and an unlist
   assert.deepEqual(JSON.parse(reviewer.asked[1].messages[1].content).command, ['GET', '/api', '/health', '?verbose=yes+please']);
   assert.equal(seen.at(-1).url, '/prefix/api/health?verbose=yes+please');
   assert.equal(await stopWith(run), 0);
-  const [entry, queried] = httpCalls(world).filter((e) => e.rule === 'review');
+  const [entry, queried] = httpCalls(world).filter((e) => e.ruleAt === 'review');
   assert.deepEqual(entry.request, { method: 'GET', path: '/api/health', body: false });
   assert.deepEqual(queried.request, {
     method: 'GET', path: '/api/health', query: 'verbose=yes+please', body: false,
