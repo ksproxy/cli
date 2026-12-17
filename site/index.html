@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ksproxy: let an agent use your servers, databases and MCP servers without your credentials</title>
-<meta name="description" content="Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and MCP server calls without your credentials.">
+<title>ksproxy: one place for your agents' connections and secrets</title>
+<meta name="description" content="One allowlisted MCP server for all your connections: ssh, kubectl, local, database, queue, HTTP API and MCP server calls, with your secrets kept in one place and never given to the agent.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="ksproxy">
-<meta property="og:description" content="Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and MCP server calls without your credentials.">
+<meta property="og:description" content="One allowlisted MCP server for all your connections: ssh, kubectl, local, database, queue, HTTP API and MCP server calls, with your secrets kept in one place and never given to the agent.">
 <meta property="og:url" content="https://ksproxy.github.io/cli/">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -125,7 +125,7 @@ footer li { margin: 0; }
 <header>
   <div class="wrap">
     <h1>ksproxy</h1>
-    <p class="lede">Lets an AI agent use your servers, clusters, databases and MCP servers without ever holding a credential. Every call goes through an allowlist that refuses everything by default.</p>
+    <p class="lede">One place for every connection your AI agents use, and for every secret those connections need. Your servers, clusters, databases, queues, APIs and MCP servers sit behind one MCP server, and every call goes through an allowlist that refuses everything by default. The agent never holds a credential.</p>
     <div class="codeblock has-copy">
       <pre tabindex="0"><code>npm install -g @ksproxy/cli</code></pre>
     </div>
@@ -142,11 +142,13 @@ footer li { margin: 0; }
 
 <section aria-labelledby="problem">
   <h2 id="problem">The problem</h2>
-  <p>An agent that manages infrastructure normally needs your ssh keys, your kubeconfig or your database password. Once it holds them, it can do whatever they allow. ksproxy keeps them on your side: you open the connections, and the agent gets only a narrow, logged set of tools.</p>
+  <p>An agent that manages infrastructure normally needs your ssh keys, your kubeconfig, your database password and an API key for each MCP server, spread over the config of every tool and every project. Once it holds them, it can do whatever they allow. ksproxy keeps them on your side, in one place: you open the connections, and the agent gets one MCP server with a narrow, logged set of tools.</p>
   <ul>
+    <li><strong>One MCP entry for every connection.</strong> ssh, Kubernetes, databases, queues, HTTP APIs and other MCP servers, in every project, behind <code>ksproxy mcp</code>.</li>
+    <li><strong>One place for your secrets.</strong> A variable, your password manager, or ksproxy's encrypted store, typed once. Never in an agent's config.</li>
     <li><strong>No credential for the agent.</strong> You hold it; the agent only calls tools.</li>
     <li><strong>Default deny.</strong> A call that no rule allows is refused.</li>
-    <li><strong>Everything is logged.</strong> You see each call as it happens, and can read it later.</li>
+    <li><strong>Everything is logged.</strong> You see each call as it happens, in the terminal or in your browser, and can read it later.</li>
     <li><strong>One Ctrl-C.</strong> It closes every connection and stops every proxy.</li>
   </ul>
 </section>

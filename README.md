@@ -1,10 +1,12 @@
 # ksproxy
 
-Let AI agents run allowlisted ssh, kubectl, local, database, queue, HTTP API and MCP server calls without your credentials.
+One place for every connection your AI agents use. ksproxy puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allow list, and keeps their secrets in one place, so no agent ever holds a credential.
 
+- **One MCP entry for everything.** Give each agent one entry, `ksproxy mcp`, in place of a server, a key and a config for each tool. ssh, Kubernetes, databases, queues, HTTP APIs and other MCP servers all come through it, and one entry can serve every project (`ksproxy mcp --all-projects`).
+- **One place for your secrets.** A token, password or key comes from a variable, from a command of your password manager, or from ksproxy's encrypted store, where you type it once. No agent config, `.mcp.json` or `.env` of a tool has to hold it. `ksproxy secrets` lists them by name, never by value.
 - **The agent never holds a credential.** You run `ksproxy start` and leave it running. The agent reaches your targets only through ksproxy's MCP server.
 - **Default deny.** Every call is checked against the target's allow list. Anything not allowed is refused.
-- **Everything is logged,** and Ctrl-C closes all access.
+- **Everything is logged,** in your terminal as it happens and in your browser with `ksproxy start --web`. Ctrl-C closes all access.
 - **Works with** any MCP client that can run a local command (`ksproxy mcp`), such as Claude Code, and over your network with clients that send a token in a header.
 
 [Homepage](https://ksproxy.github.io/cli/) · [Examples for every kind](docs/EXAMPLES.md) · [Works with](docs/WORKS-WITH.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
