@@ -355,6 +355,9 @@ mcp cloudflare UP
 - **The wait** is the wait of the login, 5 minutes. A stop of `start` ends the wait at once, and the port is free again.
 - **Logins run one at a time.** A browser login holds the terminal of `start` for its whole wait, up to 5 minutes, as at the begin of `start`, also when `start` has no terminal. Finish the login in the browser first, then the next one. Or wait: each login ends at the latest when its wait of 5 minutes runs out.
 
+> [!WARNING]
+> While a browser login waits, a store passphrase typed in the terminal of `start` goes into the question for the browser address. It is never shown and is answered `that address is not the answer of this login`. Type the passphrase only at its own question ([details](#a-browser-login)).
+
 <details>
 <summary>Texts of a failed login, and the store at a login</summary>
 

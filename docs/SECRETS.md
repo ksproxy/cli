@@ -430,6 +430,9 @@ A keychain item of the service `ksproxy` can be left behind: after the folder `v
 
 `ksproxy secrets` is for your own terminal. It shows and changes what the store remembers. ksproxy gives nothing of it to an agent. It takes no `--project`, since the store serves every project.
 
+> [!IMPORTANT]
+> `ksproxy secrets` never prints a whole value, and never a part of a token of a login. A file of the store that was changed, copied over another one, made with another key, or larger than 1 MiB is reported as damaged and is never used.
+
 | Command | What it does |
 |---|---|
 | `ksproxy secrets` | Lists what the store remembers, one line each, with the day it was written, in the local time of the machine. |
