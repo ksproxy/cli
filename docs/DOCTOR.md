@@ -47,7 +47,7 @@ A real run in a throw-away config (the `WARN` line is the inventory-permissions 
 ```text
 $ ksproxy doctor
 17:08:10  --    inventory   WARN              you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README
-17:08:10  --    inventory   OK                loaded /tmp/tmp.pQnMEFuHyH/inventory.json
+17:08:10  --    inventory   OK                loaded /tmp/ksproxy-demo/inventory.json
 17:08:10  --    session     OK                no session is running
 17:08:10  loc   infra       OK                folder checks passed
 17:08:10  cmd   tools       OK                program found
@@ -113,7 +113,7 @@ Doctor runs them in the order of `start`. A failed one is a `FAIL` with the mess
 
 1. The inventory of each project loads.
 2. No session of the project runs.
-3. The extra CA files (named by `extraCaFiles` or `--extra-ca-file`) are readable regular files of at most 4 MiB that hold certificates.
+3. The extra CA files are checked only when some are named (by `extraCaFiles` or `--extra-ca-file`). They are readable regular files of at most 4 MiB that hold certificates.
 4. The `--listen` values are valid.
 5. The TLS files are readable regular files of at most 4 MiB, or the pipes of a process substitution such as `<(pass show ksproxy/tls-key)`, and belong together.
 6. No other program listens on the address.
@@ -156,11 +156,14 @@ Targets are checked one after another. For each, doctor:
 | `mcp` | The server starts and its tools are listed. A local server is never called ([kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor)). |
 
 - **No check of its own:** `OK` once it has opened.
+- **Reason of `could not connect`:** chosen by the code of the error, never by its message.
 - **Time limits:** the open time limit, then 30 seconds for the check. A dead host does not hang the run.
 - **Ctrl-C** stops the run, closes what is open and exits 1.
 
 > [!IMPORTANT]
-> Doctor asks for the passphrase of the store only in a terminal, when a target needs the store, and it never makes the store. Doctor never asks for a saved ssh password and remembers nothing.
+> Doctor asks for the passphrase of the store only in a terminal, when a target needs the store, and it never makes the store. A saved ssh password is given once to doctor's ssh, as `start` gives it. Doctor never asks for it and remembers nothing. A password that the server refused is not sent again to the same server in the same run. Any other question of ssh, such as an unknown host key, is asked hidden in the terminal of doctor.
+>
+> `mcp` with `"login": "oauth"`: doctor never opens a browser and asks no question of the login.
 
 <details>
 <summary>Rare cases of `postgres`, `mysql` and `mcp`</summary>
@@ -223,7 +226,7 @@ the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh
 Reasons of a failed trial: [Through a cluster](TUNNELS.md#through-a-cluster).
 
 > [!WARNING]
-> Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line shows the last 3 lines of that log, and every word that could leak is `<hidden>`. Do not paste such a line anywhere unread: check it first.
+> Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line shows the last 3 lines of that log, and words are hidden by the rules below. Check such a line before you paste it anywhere.
 
 <details>
 <summary>The lines of a proxy that did not start, and the words that are hidden</summary>
@@ -300,12 +303,12 @@ With several projects, and with `--all-projects`, every line has the columns of 
 | A check of one project (`inventory`, `session`, `targets`, `sockets`) | the project, a space and the check | `shop session` |
 | A check of the whole run (`extra CAs`, `leftovers`, `listen`, `tls`, `listener`, `token`, `doctor`) | the check alone | `extra CAs` |
 
-A name is never cut, also when it is longer than 40 characters. A real run:
+The name column is as wide as the longest name, and a name is never cut, also when it is longer than 40 characters. A real run:
 
 ```text
 $ ksproxy doctor --all-projects
-17:08:17  --    default inventory  OK                loaded /tmp/tmp.pQnMEFuHyH/inventory.json
-17:08:17  --    shop inventory     OK                loaded /tmp/tmp.pQnMEFuHyH/projects/shop.json
+17:08:17  --    default inventory  OK                loaded /tmp/ksproxy-demo/inventory.json
+17:08:17  --    shop inventory     OK                loaded /tmp/ksproxy-demo/projects/shop.json
 17:08:17  --    default session    OK                no session is running
 17:08:17  --    shop session       OK                no session is running
 17:08:17  loc   default/infra      OK                folder checks passed
@@ -328,7 +331,7 @@ The `extra CAs` line appears only when an extra CA file is named. Doctor trusts 
 ```text
 $ ksproxy doctor tools --extra-ca-file ca.pem
 17:08:17  --    session     OK                no session is running
-17:08:17  --    extra CAs   OK                extra CA: Proxy Root CA, until 2028-01-21 (from /tmp/tmp.pQnMEFuHyH/ca.pem)
+17:08:17  --    extra CAs   OK                extra CA: Proxy Root CA, until 2028-01-21 (from /tmp/ksproxy-demo/ca.pem)
 17:08:17  cmd   tools       OK                program found
 1 of 1 targets OK
 ```
@@ -362,6 +365,7 @@ To look at a running session, use `ksproxy status`.
 > Doctor writes nothing a session writes. It never writes `session.json`, the call socket or the agent files, so no agent can reach a target through it, and it writes nothing to the audit log.
 
 - **A folder of its own:** a temporary socket folder, removed at the end. With an extra CA file, the bundle of the extra CAs for a `postgres` or `mysql` target with `tls` `verify` and no `caFile` goes into it too.
+
 <details>
 <summary>If doctor is killed</summary>
 
@@ -370,4 +374,5 @@ If doctor is killed before it can remove the folder, the next `ksproxy doctor` o
 </details>
 
 - **It contacts every checked target** with your credentials, with the one read of its kind (for `postgres` or `mysql` with `tls` `verify` or `require`, also the TLS check of opening).
+- **After a kill:** if doctor is killed, the next `ksproxy doctor` or `ksproxy start` stops the cluster proxies and ssh connections it left and removes its folder.
 - **It does not run your `allow` rules** and repairs nothing.

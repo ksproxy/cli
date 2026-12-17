@@ -34,7 +34,7 @@ A target needs a secret when its entry names a variable: `tokenEnv`, `passwordEn
 > A value from a command is kept in memory only. It is never written to a file, never remembered, and hidden in every output as any secret is.
 
 > [!WARNING]
-> The inventory is your own file. A `command` in it runs as you, at `start` and `doctor`. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
+> The inventory is your own file. A `command` in it runs as you, at `start` and `doctor`, like the `command` of a local `mcp` target. The agent can never make one run: it cannot change the inventory, and it cannot name a command in a call.
 
 ## Set it up
 
@@ -183,7 +183,7 @@ Every field below holds the name of a variable, never a value. Nothing else in a
 
 **Three fields of a database** (`postgres`, `mysql`; `redis` next to `uriEnv` is the same, with a user that is optional):
 
-- **A whole string:** `uriEnv` alone. `host` and `port` are refused next to it.
+- **A whole string:** `uriEnv` alone, optionally with `passwordEnv`. `host` and `port` are refused next to it.
 - **User and password apart:** `host`, `database`, `userEnv` and `passwordEnv`.
 - **A string without a login** (a `jdbc:` one): `uriEnv`, `userEnv` and `passwordEnv`. A `user` or `userEnv` next to `uriEnv` needs `passwordEnv`.
 - **One variable for two fields is refused.** The password would then be shown as the user name.
@@ -211,12 +211,15 @@ Every field below holds the name of a variable, never a value. Nothing else in a
 
 The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md) and [redis](kinds/redis.md) say which forms of a string they read.
 
+> [!IMPORTANT]
+> The value of `uriEnv` is a secret as a whole, and so are the parts of it (the password, and the user name on `redis`): they are hidden in every output as any secret is. The user name of `userEnv`, or of a string, is **not** hidden on `postgres` and `mysql`. The host, port, user and database of a string are never written to `session.json`, the audit log or the lines of `start`.
+
 <details>
 <summary>What is hidden, and the text of a password named as a user</summary>
 
 More on the forms: `uriEnv` takes `passwordEnv` too, when the string holds no password or you want another one. The string gives the server, the port, the user and the database. `user` and `userEnv` are not written together. A `user` or `userEnv` next to `uriEnv` needs `passwordEnv`, because the password in a string belongs to the user in the string. On `redis`, one variable for two fields is refused next to `uriEnv`; a `redis` entry with `host` keeps the rules of before, and hides the user name as a secret.
 
-The value of `uriEnv` is a secret as a whole, and so are the parts of it: the password, and the user name on `redis`. They are hidden in every output as any secret is. The user name of `userEnv`, or of a string, is not hidden on `postgres` and `mysql`, so that a user `shop` does not turn `shop_orders` into `[hidden]_orders` in a result. `ksproxy doctor` still hides it on your screen. The host, port, user and database of a string are never written to `session.json`, the audit log or the lines of `start`.
+Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[hidden]_orders` in a result. `ksproxy doctor` still hides it on your screen.
 
 The text of a refused `userEnv`: `userEnv: SHOP_DB_PASSWORD is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name`.
 
@@ -230,7 +233,7 @@ When the variable is not set, the inventory names no command for it, and the sto
 CLOUDFLARE_API_TOKEN for cloudflare (hidden, Enter to skip): 
 ```
 
-- **Hidden.** What you type is not shown. Pasting works.
+- **Hidden.** What you type is not shown. Pasting works, and Backspace takes off the last character.
 - **Enter skips** the target with `NAME is not set`. The next `start` asks again.
 - **Once per name** per `start` (with several projects, at most once in each project), also when the answer was empty.
 - **No terminal, no question.** The target is skipped with `NAME is not set`.
@@ -330,7 +333,7 @@ cmd   report      FAIL              REPORT_TOKEN is not set
 {
   "targets": {
     "ssh": [
-      { "name": "web1", "host": "deploy@web1.example.com", "passwordEnv": "WEB1_PASSWORD", "allow": ["uptime", "df -h"] }
+      { "name": "web1", "host": "deploy@web1.example.com", "identityFile": "~/.ssh/shop_key", "passwordEnv": "WEB1_PASSWORD", "allow": ["uptime", "df -h"] }
     ]
   },
   "secrets": {
@@ -364,10 +367,13 @@ ksproxy keeps the values it remembers in a private encrypted store. There is one
 - **Place.** The folder `vault` in the root state folder: by default the `.ksproxy` folder of your home folder, or the folder that `KSPROXY_STATE_DIR` names. The folder is private to you (mode 0700), and each file in it is private too (mode 0600). The clean-up of `ksproxy doctor` never touches it.
 - **One file for each thing.** A new value replaces the old file whole. The file `vault/key.json` says how the store is unlocked.
 - **Made only when written.** Nothing reads the store, runs a keychain program or asks for a passphrase while the folder has no `vault/key.json`. A `start` whose secrets all come from variables and commands never touches the store.
-- **Inside a file.** AES-256-GCM, with a new random nonce on every write. The name, the value and the day are encrypted. A file name is a hash, so no variable name can be read from the folder.
+- **Inside a file.** AES-256-GCM, with a new random nonce on every write. The name, the value and the day are encrypted. A file name is a hash, so no variable name can be read from the folder, and none can be found by trying common names.
 
 > [!NOTE]
 > **It protects against** a copy of the disk, a backup, and a file read by another user or by a target that was given too wide a folder. With a passphrase, it also protects against a program that runs as you while `start` is not running.
+
+> [!NOTE]
+> The length of a value can be guessed from the size of its file: the format number, the kind of file, the nonce, the tag and the length of the encrypted part are in the clear.
 
 > [!WARNING]
 > **It does not protect against** a program that runs as you, when the key is in the keychain: that program can ask the keychain for the key. So the agent must still not have a shell of your user (see [SECURITY.md](../SECURITY.md)).
@@ -375,7 +381,7 @@ ksproxy keeps the values it remembers in a private encrypted store. There is one
 <details>
 <summary>What is in the clear, and a damaged file</summary>
 
-In the clear are the format number, the kind of file, the nonce, the tag and the length of the encrypted part, so the length of a value can be guessed from the size of its file. A file that was changed, copied over another one, made with another key, or larger than 1 MiB is reported as damaged and never used.
+In the clear are the format number, the kind of file, the nonce, the tag and the length of the encrypted part. A file that was changed, copied over another one, made with another key, or larger than 1 MiB is reported as damaged and never used.
 
 </details>
 
@@ -449,6 +455,7 @@ passphrase of the ksproxy store (hidden):
 forgot SHOP_TOKEN
 
 $ ksproxy secrets forget SHOP_TOKEN
+passphrase of the ksproxy store (hidden):
 SHOP_TOKEN is not remembered
 ```
 
@@ -513,7 +520,7 @@ SHOP_TOKEN is not remembered
 [`ksproxy reconnect TARGET`](RECONNECT.md) closes one target of the running `start` and opens it again. That open looks the secrets of the target up again, in this order:
 
 1. **The variable** as it was when `start` began, for the targets it selected only. A new value needs a stop and a new `start`.
-2. **The command**, run again with the same limits and texts, but without the terminal (its input is `/dev/null`). A password manager that must ask you fails with `NAME: the command failed (exit code N)`; stop `start` and start it again.
+2. **The command**, run again with the same limits and texts, but without the terminal (its input is `/dev/null`, and what it writes to its standard error is not shown). A password manager that must ask you fails with a text such as `NAME: the command failed (exit code N)`; stop `start` and start it again.
 3. **The store**, read again. So `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, gives a target a new value without a restart.
 4. **No question.** A name that no source gives is `NAME is not set`, and the target is skipped. The one exception: a saved ssh password next to an `identityFile` tries the key alone ([A saved ssh password](#a-saved-ssh-password)).
 
@@ -556,7 +563,7 @@ When the store needs its passphrase and the running `start` has not unlocked it 
 An `mcp` target with `"login": "oauth"` logs in through your browser (see [kinds/mcp.md](kinds/mcp.md#the-oauth-login-in-a-browser)). ksproxy keeps that login in the store, like a remembered value.
 
 - **What is kept.** One encrypted file for each target, under `PROJECT/TARGET` (`default/TARGET` for the default project).
-- **When it is written.** Once its target is `UP`. A store that is not there yet is made then.
+- **When it is written.** Once its target is `UP`. A store that is not there yet is made then. A renewal writes the new tokens over the old ones.
 - **When it is used.** By every later `start` and by `ksproxy doctor`, for the same project, target, `url` and authorization server. `doctor` never makes a new login.
 - **A store that cannot be unlocked** skips the target ([How the store is unlocked](#how-the-store-is-unlocked)).
 - **The scopes.** When the target names `scopes`, a remembered login is used only when it was asked for every one of them. So after you add names to `scopes`, the next `start` in a terminal logs in again. A login with more scopes than the target names is still used.

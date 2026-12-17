@@ -42,7 +42,7 @@ Nothing to set up: `ksproxy start` must run, and the command works from any othe
    ksproxy reconnect web1
    ```
 
-4. Read the result line: `ssh web1 UP` (exit 0) or a `SKIPPED` line (exit 1).
+4. Read the result line: `ssh web1 UP` (exit 0), a `WARN` line such as `mcp cloudflare WARN review is off: the review service is not running` (also exit 0, as the target is open), or a `SKIPPED` line (exit 1).
 
 ```
 19:02:41  mcp   cloudflare  DOWN              the server refused the token   (terminal of start)
@@ -69,7 +69,7 @@ A target stops working while `start` runs, for example because its token was rep
 
 The ports of `ksproxy portforward` (without a start) have no reconnect: end it with Ctrl-C and run it again ([TUNNELS.md](TUNNELS.md#ksproxy-portforward-your-ports-without-a-start)).
 
-The command takes one target name, of any kind, and `--project NAME` as the other commands do (`default` is the default inventory). A name is as the inventory rule allows it: lower case letters, digits and `-`, 1 to 31 characters, the first one a letter or a digit. A list of projects such as `--project a,b` is refused, as for every command but `start` and `doctor`.
+The command takes one target name, of any kind, and `--project NAME` as the other commands do (`default` is the default inventory). A name is as the inventory rule allows it: lower case letters, digits and `-`, 1 to 31 characters, the first one a letter or a digit. A list of projects such as `--project a,b` is refused, as for every command but `start`, `doctor` and `portforward`.
 
 <details>
 <summary>Usage errors, word for word</summary>
@@ -91,7 +91,7 @@ a list of projects works only with start
 - **Without `--project`,** the command looks at every running session, as `ksproxy status` does. When exactly one of them selects a target of that name, the request goes to that one.
 - **More than one project has the name:** nothing is sent, exit code 1. The projects are listed with `default` first and the others by name, in the order of `ksproxy status`.
 - **No project has it:** exit code 1.
-- **It never guesses.** Inside one project a name is one target (the inventory file allows a name once, whatever the kind). Two projects may use the same name, and then `--project` tells them apart.
+- **It never guesses.** Inside one project a name is one target (the inventory file allows a name once, whatever the kind), so a name and a project always mean one target. Two projects may use the same name, and then `--project` tells them apart.
 
 ```
 ksproxy reconnect --project shop web1
@@ -164,6 +164,9 @@ The running `start` opens its control socket, `s/ctl-sock` (mode 0600), once the
 7. **Writes the session record again:** `session.json`, `AGENT.md`, and the files of the target's kind (for example `ssh_config` for an ssh target). The other targets keep their records as they were.
 8. **Sends the result line,** such as `ssh web1 UP`, then the end: exit code 0 when the target is open, else 1.
 
+> [!IMPORTANT]
+> `OPENING` shows the description and never the connection. A warning about a short secret names the variable or the file, never the value. When a step fails inside `start`, the error itself is not shown.
+
 The terminal of `start` shows the same lines as at `start`, after its table:
 
 ```text
@@ -171,10 +174,16 @@ The terminal of `start` shows the same lines as at `start`, after its table:
 19:03:12  mcp   cloudflare  UP                Cloudflare, 1 of 12 tools
 ```
 
+> [!WARNING]
+> A reconnect does not work out again the files that ksproxy protects: it uses the ones that `start` found when it began. If another inventory file could not be read as `start` began, fixing it and a reconnect are not enough: a Kubernetes target with `fileRoots` opens but `--from-file` is refused with `--from-file is refused: the files that ksproxy protects could not be worked out`. Stop `start` and start it again.
+
 When the open fails, the target is as a target skipped at the start, and stays in `selected`, so it can be connected again.
 
 <details>
 <summary>A target that failed to open</summary>
+
+> [!WARNING]
+> A reconnect does not work out again the files that ksproxy protects: it uses the ones that `start` found when it began. If another inventory file could not be read as `start` began, fixing it and a reconnect are not enough: a Kubernetes target with `fileRoots` opens but `--from-file` is refused with `--from-file is refused: the files that ksproxy protects could not be worked out`. Stop `start` and start it again.
 
 When the open fails, the target is as a target skipped at the start: it leaves `session.json`, `AGENT.md` and the files of its kind (a file of the kind that no longer has a target, such as `mcp-tools.json`, is removed), the health check and the calls. It stays in `selected`, so it can be connected again. A target that was skipped at the start and now opens joins the session in its place in the order of the selection.
 
@@ -260,7 +269,7 @@ The target can be connected again: run `ksproxy reconnect` again once the cause 
 
 ### When `start` stops during a reconnect
 
-When `start` stops while a reconnect runs (Ctrl-C in its terminal, for example), it closes its control socket first. The command says `the running start stopped before the reconnect ended`, and a new request finds nothing listening. Then, as at every stop, `start` closes its call service: no new call of the agent is taken. A call that runs, on the reconnected target as on any other, is ended by the stop and audited with the short reason `session stopped`. Then `start` waits for the reconnect, at most 30 seconds. Nothing is opened once the stop began.
+When `start` stops while a reconnect runs (Ctrl-C in its terminal, for example), it closes its control socket first. The command says `the running start stopped before the reconnect ended`, and a new request finds nothing listening. Then, as at every stop, `start` closes its call service: no new call of the agent is taken. A call that runs, on the reconnected target as on any other, is ended by the stop and audited with the short reason `session stopped`. Then `start` waits for the reconnect, at most 30 seconds. Nothing is opened once the stop began. Then `start` closes its other targets as usual, so no connection of the reconnect is left open.
 
 <details>
 <summary>What the wait does</summary>
@@ -361,6 +370,7 @@ mcp cloudflare UP
 <summary>Two logins at the same moment</summary>
 
 - **Two targets with a browser login:** only one command prints its address. The other prints nothing at all until the first login ended (you logged in, or its wait ran out); then it prints its address, and its login works as usual.
+- **Passphrase typed in the wrong place.** A passphrase typed at that question is never shown.
 - **Another target that needs the passphrase of the store, during a login:** its command prints `waiting for the passphrase of the store in the terminal of start` at once, but `start` asks for the passphrase only once the login ended. Until then the terminal of `start` shows the question for the address the browser ended on. A passphrase typed there goes into that question, is never shown, and is answered `that address is not the answer of this login`, after which the question is asked again.
 - **Ctrl-C at the question for the address** ends only that question: the login still waits for the browser and keeps the terminal, so the other reconnects still wait.
 
@@ -390,7 +400,7 @@ A new cluster, or a kubernetes target that is not picked, has no line of its own
 
 While a target is `connecting`:
 
-- **A call is refused at once,** of every kind: whether `start` runs it (a database, an HTTP API, an MCP server and the like) or `ksproxy mcp` runs it itself (ssh, Kubernetes, local). So is a tool of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL`. The agent may try again a little later. A call to any other target runs as usual.
+- **A call is refused at once,** of every kind: whether `start` runs it (a database, an HTTP API, an MCP server and the like) or `ksproxy mcp` runs it itself (ssh, Kubernetes, local). So is a tool of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL`. The answer is always `REFUSED (WORD TARGET): this target is being connected again by the owner; try again in a moment`. The agent may try again a little later. A call to any other target runs as usual.
 - **`list_targets` shows `"state": "connecting"`** for the target. It is listed as before, and `AGENT.md` still lists it.
 - **Its configuration does not change.** The agent's own MCP configuration is the same before, during and after the reconnect.
 
