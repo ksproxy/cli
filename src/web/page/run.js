@@ -131,7 +131,7 @@ export function start(env) {
 
   function take(text) {
     try {
-      apply(data, JSON.parse(text));
+      apply(data, JSON.parse(text), env.now());
       // A line was taken: the connection is real, so the waits start again.
       failures = 0;
     } catch {
@@ -366,7 +366,8 @@ export function start(env) {
     } else if (act === 'full') {
       ui.full = !ui.full;
     } else if (act === 'check') {
-      ui.check = env.now();
+      // The press is told in the time of start, as the lines are.
+      ui.check = env.now() + data.skew;
       env.clearTimeout(checkTimer);
       checkTimer = env.setTimeout(() => {
         checkTimer = null;

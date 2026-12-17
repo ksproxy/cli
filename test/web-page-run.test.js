@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHECK_SLACK_MS, COPIED_MS, PICTURE_MS, REFRESH_MS, newUi, retryAfter, start, takeKey } from '../src/web/page/run.js';
+import { helloLine } from '../src/web/lines.js';
 import { FLUSH_MS } from '../src/web/page/store.js';
 import { CHECK_MS } from '../src/web/page/views.js';
 import { TYPE_MS } from '../src/web/page/dropdown.js';
@@ -829,6 +830,23 @@ test('the choices of Agents, a secret opened and closed, Check and a click elsew
   assert.ok(text(w.doc).includes('Forget'));
   click(w.doc, first());
   assert.ok(!text(w.doc).includes('Forget'));
+});
+
+test('Check counts in the time of start: with a page clock 10 minutes ahead, a LIST line after the press still shows Seen, and one before it does not', async () => {
+  const off = 10 * 60 * 1000;
+  const w = await live(manyProjects().map((line) => (line.t === 'hello' ? helloLine({ stopping: false, now: NOW - off }) : line)));
+  w.env.location.hash = '#/agents';
+  w.windowListeners.get('hashchange')();
+  const seen = () => where(w.doc, 'role', 'status')[0].textContent;
+  await w.clock.advance(5000);
+  click(w.doc, where(w.doc, 'data-act', 'check')[0]);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  // The press was 5.5 s after NOW (PICTURE_MS passed too), which is NOW - off for start. A line 1 s before that is older than the press; one 3 s after it is newer.
+  await w.stream.push([logOf('billing', { event: 'list' }, '1:5:5', off - 4000)]);
+  assert.equal(seen(), 'Waiting for list_targets from the agent…');
+  const listed = logOf('billing', { event: 'list' }, '1:5:6', off - 8000);
+  await w.stream.push([listed]);
+  assert.equal(seen(), `Seen: LIST ${listed.time}`);
 });
 
 test('Check: after 60 s with no LIST line the page says Not seen by its own timer; a new press starts a new wait, one timer at a time; leaving the screen ends it', async () => {

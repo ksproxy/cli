@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Check on the Agents screen of the web page no longer depends on the clock of the browser** (the charts of the page still do): the press was stamped with the time of the browser and compared with the time of the `LIST` line, which `start` wrote. A browser clock ahead of the machine that runs `start` (a page opened through a port forward from another computer) never showed `Seen`. The first line of the stream now carries the time of `start`, and the press and the 60 seconds are counted by it.
+
 ## [0.19.1] - 2026-12-17
 
 ### Fixed

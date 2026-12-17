@@ -119,6 +119,10 @@ test('nothing is read before open and after close, and no timer is left', async 
     state.open((change) => changes.push(change));
     assert.ok(calls.length > 0);
     assert.ok(state.picture().some((l) => l.t === 'log'));
+    // The hello of the picture tells the time of start, for the Check of the page; a change of hello never does (it would be sent every time): keyed() makes it without.
+    const before1 = Date.now();
+    const hello = state.picture().find((l) => l.t === 'hello');
+    assert.ok(hello.now >= before1 && hello.now <= Date.now());
     await waitFor(() => changes.some((l) => l.t === 'project'), 5000, 'the first sessions');
     calls.length = 0;
     state.close();

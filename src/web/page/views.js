@@ -629,7 +629,9 @@ export const CHECK_MS = 60000;
 // What Check says: nothing before the press; after it the sentence that the page waits for list_targets with a hint of what to
 // ask; Seen: LIST and the time of the line that came after the press (green); and, CHECK_MS after the press with no such line,
 // Not seen with what to check, and the button then says Check again.
-function checkOf({ data, ui, now }) {
+function checkOf({ data, ui, now: pageNow }) {
+  // Lines and press are in the time of start; the page's clock may differ from it.
+  const now = pageNow + data.skew;
   const none = { text: '', hint: null, seen: false, button: WORDS.agents.check };
   if (ui.check === null) return none;
   const found = ui.agent.project === 'all' ? [...data.lists.values()].sort((a, b) => b.ms - a.ms)[0] : data.lists.get(ui.agent.project);
