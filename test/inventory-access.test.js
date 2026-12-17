@@ -459,6 +459,8 @@ test('the links of macOS: an inventory in /tmp or in /var/folders passes, since 
 test('a link that is the inventory file itself has its target checked strictly: a sticky folder of root is no file', () => {
   const tree = { ...mac, '/home': dir(0, 0o755), '/home/alice': dir(1000, 0o755), '/home/alice/inv.json': { uid: 1000, mode: 0o777, to: '/tmp' } };
   assert.deepEqual(texts(check(tree, ['/home/alice/inv.json'], undefined, {})), ['/private/tmp: writable by its group and others']);
+  // The mode of a folder of the system is no fix.
+  assert.deepEqual(check(tree, ['/home/alice/inv.json'], undefined, {}).problems[0].fixes, []);
 });
 
 test('a link to a folder that others can write and that has no sticky bit is still refused', () => {
@@ -467,4 +469,12 @@ test('a link to a folder that others can write and that has no sticky bit is sti
     '/private/tmp/cfg': { uid: 1000, mode: 0o777, to: '/srv/cfg' },
   };
   assert.deepEqual(texts(check(tree, ['/tmp/cfg/inventory.json'], undefined, {})), ['/srv: writable by its group and others']);
+});
+
+test('a file named in the inventory and not there yet, on the layout of macOS: /tmp is refused with the note, a folder of yours is fine', () => {
+  const run = (file) => checkNamed([{ extraCaFiles: [{ path: file }], ssh: [], kubernetes: [] }], { fsModule: standIn(mac, {}, {}), uid: 1000, gid: 1000 });
+  assert.deepEqual(run('/tmp/new.json').problems.map(({ path: name, reasons, fixes }) => [name, reasons.at(-1), fixes]), [
+    ['/private/tmp', 'the inventory names a file in it that is not there yet: name a file in a folder that only you can write', []],
+  ]);
+  assert.deepEqual(run('/tmp/x/new.json'), { refusal: null, problems: [] });
 });

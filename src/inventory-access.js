@@ -104,12 +104,14 @@ function reasonsOf(st, uid, isFile, file, link, groupOk) {
     if (uid !== 0) fixes.push(`sudo chown $(id -un) ${word}`);
   }
   if (link) return { reasons, fixes };
-  const sticky = !isFile && st.isDirectory() && st.uid === 0 && (st.mode & STICKY) !== 0;
+  // A sticky folder of root is a folder of the system: it is no fix to change its mode, even when it is used as the file.
+  const system = st.isDirectory() && st.uid === 0 && (st.mode & STICKY) !== 0;
+  const sticky = !isFile && system;
   const group = !sticky && (st.mode & GROUP_WRITE) !== 0 && !groupOk();
   const others = !sticky && (st.mode & OTHER_WRITE) !== 0;
   if (group || others) {
     reasons.push(`writable by ${group ? `its group${others ? ' and ' : ''}` : ''}${others ? 'others' : ''}`);
-    fixes.push(`${st.uid === uid ? '' : 'sudo '}chmod ${group && others ? 'go' : (group ? 'g' : 'o')}-w ${word}`);
+    if (!system) fixes.push(`${st.uid === uid ? '' : 'sudo '}chmod ${group && others ? 'go' : (group ? 'g' : 'o')}-w ${word}`);
   }
   return { reasons, fixes };
 }
