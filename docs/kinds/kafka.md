@@ -248,7 +248,7 @@ Each entry is checked by `ksproxy check`. `*` never matches a flag, so each flag
 - **Can do:** list topics and consumer groups, and describe one of each.
 - **Allowed:** `ksproxy check kafka kafka-prod topics --describe --topic orders`
 - **Refused:** `ksproxy check kafka kafka-prod topics --delete --topic orders`: `"--delete" is a write flag and writes are off for this target`.
-- **Safety:** the Kafka ACLs of that user are the real boundary: Describe on topics and groups, and DescribeConfigs on topics, which `topics --describe` also reads. A rule that writes an option that can carry a server or a file with `*` after it allows nothing for the clients of the table: write the value out. For a client outside the table that ksproxy does not know, such a rule lets the agent choose the value, also the server the client talks to.
+- **Safety:** the Kafka ACLs of that user are the real boundary: allow it only Describe on topics and groups, and DescribeConfigs on topics, which `topics --describe` also reads. A rule that writes an option that can carry a server or a file with `*` after it allows nothing for the clients of the table: write the value out. For a client outside the table that ksproxy does not know, such a rule lets the agent choose the value, also the server the client talks to.
 
 **Read and write:** one topic may be created and one group reset.
 

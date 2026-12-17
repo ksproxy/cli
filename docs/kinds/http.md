@@ -147,7 +147,7 @@ The tool is `http_request { target, method, path, query?, body?, timeout_seconds
 > [!IMPORTANT]
 > **Rules never match the query.** A rule that allows a path allows it with any query. The query names `_method`, `x-http-method-override`, `x-method-override` and `x-http-method` are refused in any letter case, because many web frameworks read them as the method, unless the matching rule names the exact name with `+query:NAME`.
 
-**Refused unless a rule names them.** A rule names a word when it writes it: a literal method or path segment, `+body`, `+key:NAME` or `+query:NAME`. `*`, `...`, a part of a regex that is not written out, and `"allow": "any"` name nothing. These are refused, and never go to the reviewer:
+**Refused unless a rule names them.** A rule names a word when it writes it: a literal method or path segment, `+body`, `+key:NAME` or `+query:NAME`. `*`, `...`, a part of a regex that is not written out, and `"allow": "any"` name nothing. These are refused, and never go to the reviewer. A servlet container such as Tomcat reads `..;` as `..`, so `;` is refused in every path:
 
 - **A method outside the six,** unless the rule names the method.
 - **A body on `GET` or `HEAD`,** unless the rule names the method and ends in `+body`.

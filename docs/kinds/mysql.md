@@ -121,7 +121,8 @@ The `client` program may be either client (on Debian and Ubuntu, `mysql` is Mari
 | `prefer` | no TLS option: TLS when the server offers it | `--ssl --skip-ssl-verify-server-cert` |
 | `caFile` | `--ssl-ca=FILE` | `--ssl-ca=FILE` |
 
-- **`require` with the MariaDB client** is refused: the target is `SKIPPED` with `the MariaDB client cannot require TLS without a check`. Write `verify` (with `caFile`) or `prefer`.
+- **`require` with the MariaDB client** is refused: the MariaDB client requires TLS only when it checks the certificate, and otherwise goes on in plain text when the server offers no TLS. The target is `SKIPPED` with `the MariaDB client cannot require TLS without a check`. Write `verify` (with `caFile`) or `prefer`.
+- **`prefer` on MariaDB** uses TLS when the server offers it, with no check of the certificate, and plain text when the server offers none.
 - **Without `caFile`,** both clients use the CAs of this system ([Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)).
 
 > [!WARNING]

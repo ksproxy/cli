@@ -92,7 +92,7 @@ A call is one string. The first step that fails refuses it.
 
 1. **Plain words.** At most 4096 bytes, split on spaces and tabs, no control character. Words use only `A-Z a-z 0-9 _ @ % + = : , . / -`, and the first word may not start with `-`, unless a rule writes that word out. The plain-character checks of the ssh tokeniser apply to every word that no rule names. A command that no rule allows and that is not plain never reaches the programs list or the reviewer.
 2. **Wildcards.** `*` and `...` match plain names and relative paths only, never a flag. Write every flag into the rule: `ls -l ...`, `git log --oneline -n * ...`. Anything else is refused with `not a plain argument`.
-3. **Paths.** No `..`. At most 512 bytes. The real path must lie inside the real `cwd`. It may not be a protected file of ksproxy, a `protect` entry or a secret-looking name.
+3. **Paths.** No `..`. At most 512 bytes. The real path must lie inside the real `cwd`. A path that goes through a symbolic link into `/proc`, `/dev` or `/sys` is refused (`system link`), because such a link can resolve differently in ksproxy and in the command it starts. It may not be a protected file of ksproxy, a `protect` entry or a secret-looking name.
 4. **The program** is the first word. You choose it in every rule, so it is exempt from the path checks.
 5. **The allowlist.** The first rule that matches, and whose wildcard arguments pass steps 1 to 3, allows the call. A call that no rule allows is refused, unless its program is in `programs` or, with `review`, the reviewer approves it.
 

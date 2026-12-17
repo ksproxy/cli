@@ -80,7 +80,7 @@ The tool is `elasticsearch_request { target, method, path, query?, body?, timeou
 
 ## What is refused whatever the rules say
 
-A refusal below is passed only by a rule that **names every word it tests**: the method, each tested segment written as the request writes it, a body key by `+key:KEY`, a query name by `+query:NAME`. `*`, `...` and `"allow": "any"` name nothing. A refused request never goes to the reviewer. Segments are compared decoded and in lower case, so `/_b%75lk` is refused as `_bulk` is. Texts: [http](http.md).
+A refusal below is passed only by a rule that **names every word it tests**: the method, each tested segment written as the request writes it, a body key by `+key:KEY`, a query name by `+query:NAME`. A `regex(...)` rule names the method and the segments it writes out that stand alone, and never a key or a query name. `*`, `...`, a part of a regex that is not written out, and `"allow": "any"` name nothing, so they pass no fixed refusal. A refused request never goes to the reviewer. Segments are compared decoded and in lower case, so `/_b%75lk` is refused as `_bulk` is. Texts: [http](http.md).
 
 | Refused | Words a rule must name |
 |---|---|

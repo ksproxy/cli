@@ -751,6 +751,8 @@ Its `--accept-paths` let through only, for a service entry, a GET of the service
 - **Another process of the same user can read the login token** during a login; it is worth nothing after it, and that process is already out of scope.
 
 > [!IMPORTANT]
+> **No empty saved password is sent.** When the helper cannot answer, the asking `ssh` is ended.
+>
 > **A program of your own in place of `ssh`** (`KSPROXY_SSH`) must `exec` the real `ssh`. The kill of the asking `ssh` relies on `ps` showing `ssh` in its command line, so a wrapper that does not `exec` cannot be relied on. Otherwise the helper does not know the `ssh` that asks: the value is not given, the question is asked in your terminal, and a reconnect fails.
 
 - The same server under another host alias, or with an explicit `Port`, counts as another server for the send-once limit.
