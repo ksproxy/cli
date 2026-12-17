@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-17
+
 ### Fixed
 
 - **The log table of the web page keeps its order whatever the lines hold:** the rows are sorted newest first by one comparator at both places where rows join (a batch, and older lines read with Next). A line whose time is not a finite number (missing, `null`, NaN or a text) now goes after every line with a time instead of making the sort unsure; among the same time the line that came later stays first.
@@ -487,6 +489,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.19.1]: https://github.com/ksproxy/cli/releases/tag/v0.19.1
 [0.19.0]: https://github.com/ksproxy/cli/releases/tag/v0.19.0
 [0.18.0]: https://github.com/ksproxy/cli/releases/tag/v0.18.0
 [0.17.0]: https://github.com/ksproxy/cli/releases/tag/v0.17.0

@@ -13,6 +13,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 
 **Contents**
 
+- [New in 0.19.1](#new-in-0191)
 - [New in 0.19.0](#new-in-0190)
 - [New in 0.18.0](#new-in-0180)
 - [New in 0.17.0](#new-in-0170)
@@ -27,6 +28,13 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - [Inventory permissions](#inventory-permissions)
 - [Security model and limits](#security-model-and-limits)
 - [Development](#development)
+
+## New in 0.19.1
+
+- **The log shows the newest line first.** `ksproxy log` prints the newest entry first (`-n N` still takes the newest N, `--json` has the same order), the log of `ksproxy --interactive` has it at the top (`down`, `pagedown` and `end` go toward the older lines, `home` to the newest), and so does the web page.
+- **A long warning is kept whole.** A `WARN` or `SKIPPED` line is no longer cut at 120 characters in the log; the web page and `ksproxy log` show up to 2,000 characters of it.
+- **A new Projects panel on the web page.** Overview shows a grid of projects, the Targets screen a list with columns, the lanes are grouped by project under "Last 10 minutes", and Rules split `built-in` into `no rule` and `ksproxy check`, rows that open Logs ([the web page](docs/WEB-PAGE.md)).
+- **Smaller changes to the web page.** Dates on old log lines, a layout for a phone, and a hint under Check on Agents.
 
 ## New in 0.19.0
 
