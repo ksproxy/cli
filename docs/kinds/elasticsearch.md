@@ -39,7 +39,7 @@ Send one request at a time to the REST API of an Elasticsearch (or OpenSearch) c
 | `userEnv` + `passwordEnv` | Basic auth: two variable names. |
 | `apiKeyEnv` | Sent as `Authorization: ApiKey <value>`. Use one form, or neither; both is an error. |
 | `tunnel` | Optional. For a cluster that only a server reaches. No port is opened; with `https` the certificate is still checked against the real host, and a proxy of the environment is never used for such a request. [TUNNELS.md](../TUNNELS.md#what-each-kind-does) |
-| `portforward` | Optional. A port forward of the inventory in place of `tunnel`; `url` must be its `to`. [TUNNELS.md](../TUNNELS.md#the-portforwards-section) |
+| `portforward` | Optional. A port forward of the inventory in place of `tunnel`; `url` must be its `to`. [TUNNELS.md](../PORTFORWARDS.md#in-short) |
 | `block` | Optional. Rules that refuse a request whatever `allow` holds. [Block rules](#block-rules) |
 
 The flag is `ksproxy start --es a,b`, the label `es`. Nothing is installed on the machine. Other fields: [SERVICES.md](../SERVICES.md).

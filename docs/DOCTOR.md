@@ -215,7 +215,7 @@ It applies to `passwordEnv` of an `ssh` target, of the `tunnel` of a service or 
 
 ## A target through a cluster
 
-A target with a port forward of the list `kubernetes` is reached through the cluster ([The portforwards section](TUNNELS.md#the-portforwards-section)). Doctor opens only the ssh tunnel of the cluster (if any) and the second `kubectl proxy`, never the proxy of the agent. It runs the one fixed check through them, then closes them. A target with a port forward through ssh is checked as a target with that `tunnel` is.
+A target with a port forward of the list `kubernetes` is reached through the cluster ([The portforwards section](PORTFORWARDS.md#in-short)). Doctor opens only the ssh tunnel of the cluster (if any) and the second `kubectl proxy`, never the proxy of the agent. It runs the one fixed check through them, then closes them. A target with a port forward through ssh is checked as a target with that `tunnel` is.
 
 When the first part of the route fails, the line names the layer:
 
@@ -223,7 +223,7 @@ When the first part of the route fails, the line names the layer:
 the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh/id_k8s
 ```
 
-Reasons of a failed trial: [Through a cluster](TUNNELS.md#through-a-cluster).
+Reasons of a failed trial: [Through a cluster](PORTFORWARDS.md#through-a-cluster).
 
 > [!WARNING]
 > Doctor removes its folder at the end, and the log of the second proxy with it. So when that proxy does not start, the line shows the last 3 lines of that log, and words are hidden by the rules below. Check such a line before you paste it anywhere.

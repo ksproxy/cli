@@ -66,7 +66,7 @@ Send one request to a custom HTTP API, with a credential that `ksproxy start` ho
 | `allow` | Rules: `METHOD /path`, then optional endings. A list, or `"any"`. |
 | `block` | Optional. Rules that refuse a request whatever `allow` holds. [Block rules](#block-rules) |
 | `tunnel` | Optional. Reach the API through a server. [TUNNELS.md](../TUNNELS.md#what-each-kind-does) |
-| `portforward` | Optional. The name of a port forward, in place of `tunnel`. The target keeps its own address, which must be the `to` of the port forward. Not both. [TUNNELS.md](../TUNNELS.md#the-portforwards-section) |
+| `portforward` | Optional. The name of a port forward, in place of `tunnel`. The target keeps its own address, which must be the `to` of the port forward. Not both. [TUNNELS.md](../PORTFORWARDS.md#in-short) |
 
 Flag and label: `ksproxy start --http a,b`, label `http`. Nothing is installed on the machine.
 

@@ -248,7 +248,7 @@ The prompt works for every kind. Each row of the table gives the list, the flag 
 
 </details>
 
-- **A route written once.** A `postgres`, `mysql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](TUNNELS.md#the-portforwards-section).
+- **A route written once.** A `postgres`, `mysql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](PORTFORWARDS.md#in-short).
 - **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp` or `sqlite`.
 - **A secret that is a file** (a kubeconfig, a Kafka client file) is named in the entry and is never written in it. Tell the agent that the file exists, and do not let it read the file.
 - **For `mcp`,** `ksproxy start` with no flag asks which targets to open (or use `ksproxy start --all`), and `ksproxy doctor` checks it by its name (`ksproxy doctor jira`) or with `--all`. `ksproxy doctor` does not print the names of the tools of an MCP server: it prints how many the server listed and how many the rules export, and it names any tool of the rules that the server does not list.

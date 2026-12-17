@@ -247,7 +247,7 @@ Add `tunnel` when this machine cannot reach the server. Write the connection str
 ```
 
 - **One plain host.** The string must name one host, with no TLS option, `mongodb+srv` or proxy option (full list in the fold).
-- **Port forward.** `"portforward": "NAME"` in place of `tunnel`, not both. The target keeps its address, which must be the `to` of the entry. [TUNNELS.md](../TUNNELS.md#the-portforwards-section)
+- **Port forward.** `"portforward": "NAME"` in place of `tunnel`, not both. The target keeps its address, which must be the `to` of the entry. [TUNNELS.md](../PORTFORWARDS.md#in-short)
 
 > [!WARNING]
 > Every tunnelled target gets the WARN about the certificate: a server on the route can read and change the traffic unless the connection checks it. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
@@ -256,7 +256,7 @@ Add `tunnel` when this machine cannot reach the server. Write the connection str
 <summary>The tunnel rules, word for word</summary>
 
 - `tunnel` is allowed. The host of the connection string is replaced as text by a loopback port of `start`, and `directConnection=true` is set. `serverSelectionTimeoutMS=30000`, a wait of 30 seconds for the server, is added unless the string names a `serverSelectionTimeoutMS` of its own: otherwise `mongosh` would wait only 2 seconds for an address on this machine. It is refused when the target opens if the string has `mongodb+srv`, no host, several hosts, a socket or percent-encoded host, any TLS option, `loadBalanced`, a proxy option, or an `@` or a `/` in the wrong place that is not percent-encoded. Every such target gets the WARN about the certificate. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
-- `portforward` names a port forward of the inventory in place of `tunnel`, and the target keeps its own address, which must be the `to` of the port forward. Not both. See [TUNNELS.md](../TUNNELS.md#the-portforwards-section).
+- `portforward` names a port forward of the inventory in place of `tunnel`, and the target keeps its own address, which must be the `to` of the port forward. Not both. See [TUNNELS.md](../PORTFORWARDS.md#in-short).
 
 </details>
 

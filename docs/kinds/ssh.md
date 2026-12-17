@@ -68,7 +68,7 @@ Rules for `options`:
 
 </details>
 
-An entry of the list `ssh` in `portforwards` goes through an ssh target with `"target": "NAME"`, or through a new server with `host`, `identityFile`, `options`, `jumps` and `passwordEnv`, with the same rules ([TUNNELS.md](../TUNNELS.md#the-portforwards-section)).
+An entry of the list `ssh` in `portforwards` goes through an ssh target with `"target": "NAME"`, or through a new server with `host`, `identityFile`, `options`, `jumps` and `passwordEnv`, with the same rules ([TUNNELS.md](../PORTFORWARDS.md#in-short)).
 
 ## Your own key and ssh settings
 

@@ -232,7 +232,7 @@ Each action exists as a command or as Ctrl-C today. A question shows on the line
 <details>
 <summary>Your own ports (a port forward with a localPort)</summary>
 
-**Your own ports** (a port forward with a `localPort`, see [TUNNELS.md](TUNNELS.md#a-port-for-yourself-localport)): the picker of `s` offers them in a group of their own, `Which ports for yourself?`, and only the ones that you pick open. `s` never opens everything by itself, as `--all` does. A port is no target, so it is not in the list or in the number of targets; its lines are on the Log screen with the kind `fwd`, and its `UP` line shows the address you connect to. To open one again, run `ksproxy reconnect NAME` in a terminal; `r` is for targets.
+**Your own ports** (a port forward with a `localPort`, see [TUNNELS.md](PORTFORWARDS.md#a-port-for-yourself-localport)): the picker of `s` offers them in a group of their own, `Which ports for yourself?`, and only the ones that you pick open. `s` never opens everything by itself, as `--all` does. A port is no target, so it is not in the list or in the number of targets; its lines are on the Log screen with the kind `fwd`, and its `UP` line shows the address you connect to. To open one again, run `ksproxy reconnect NAME` in a terminal; `r` is for targets.
 
 </details>
 

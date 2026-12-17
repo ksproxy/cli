@@ -77,7 +77,7 @@ Run one SQL statement at a time on a MySQL or MariaDB database, through the `mys
 | `description` | Optional text for the agent. |
 
 - **Tunnel.** The client connects to `127.0.0.1` and a loopback port of `start`, over TCP. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
-- **Port forward.** `portforward` replaces `host`, `port` and `tunnel`: they come from its `to` ([TUNNELS.md](../TUNNELS.md#the-portforwards-section)).
+- **Port forward.** `portforward` replaces `host`, `port` and `tunnel`: they come from its `to` ([TUNNELS.md](../PORTFORWARDS.md#in-short)).
 - **Installed.** The `client` program must be on the `PATH` of `ksproxy start`. `KSPROXY_MYSQL` may name another.
 
 > [!IMPORTANT]

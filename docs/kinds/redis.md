@@ -57,7 +57,7 @@ The label of the kind is `rds`. Secrets: [SECRETS.md](../SECRETS.md).
 | `userEnv`, `passwordEnv` | Optional. Variables for the user and the password. A user needs a password. A password is sent as `AUTH`. |
 | `uriEnv` | Optional. The variable that holds the whole connection string. [Below](#a-connection-string-from-a-variable) |
 | `tunnel` | Optional. Reach the server through an ssh target; no port is opened. [TUNNELS.md](../TUNNELS.md#what-each-kind-does) |
-| `portforward` | Optional. Takes the place of `host`, `port` and `tunnel`. [TUNNELS.md](../TUNNELS.md#the-portforwards-section) |
+| `portforward` | Optional. Takes the place of `host`, `port` and `tunnel`. [TUNNELS.md](../PORTFORWARDS.md#in-short) |
 | `description` | Optional. A short text about the target. |
 | `allow` | The rules that allow a command. [RULES.md](../RULES.md#rule-tokens) |
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
@@ -77,7 +77,7 @@ Behind a proxy that replaces certificates, see [Trusting a proxy's CA](../SERVIC
 
 - **Tunnel.** `tunnel` is allowed. No port is opened: the connection goes through the ssh stream, and with `tls` the certificate is still checked against the real host. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
 
-- **Port forward.** `portforward` takes the place of `host`, `port` and `tunnel`: the host and port come from the `to` of the port forward. See [TUNNELS.md](../TUNNELS.md#the-portforwards-section).
+- **Port forward.** `portforward` takes the place of `host`, `port` and `tunnel`: the host and port come from the `to` of the port forward. See [TUNNELS.md](../PORTFORWARDS.md#in-short).
 
 </details>
 

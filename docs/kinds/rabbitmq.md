@@ -40,7 +40,7 @@ Send one request at a time to the management HTTP API of a RabbitMQ broker. The 
 | `url` | `http` or `https`. With plain `http` to another host, `ksproxy start` and `ksproxy check` warn that the credential and every answer can be read by anyone on the way. Use `https`. A proxy that replaces certificates: [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca). |
 | `userEnv` + `passwordEnv` | The names of two variables. |
 | `tunnel` | Optional. For a broker that only a server reaches. No port is opened. Plain `http` is allowed but warns that the servers on the route can read and change the traffic; with `https` the certificate is checked against the real host. [TUNNELS.md](../TUNNELS.md#what-each-kind-does) |
-| `portforward` | Optional. A port forward of the inventory in place of `tunnel`; `url` must be its `to`. [TUNNELS.md](../TUNNELS.md#the-portforwards-section) |
+| `portforward` | Optional. A port forward of the inventory in place of `tunnel`; `url` must be its `to`. [TUNNELS.md](../PORTFORWARDS.md#in-short) |
 | `block` | Optional. Rules that refuse a request whatever `allow` holds. [Block rules](#block-rules) |
 
 The flag is `ksproxy start --mq a,b`, the label `mq`. Nothing is installed on the machine. Other fields: [SERVICES.md](../SERVICES.md).

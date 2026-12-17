@@ -104,7 +104,7 @@ The inventory lists your targets by kind, under `targets`:
 }
 ```
 
-- **Settings of the whole file** stand beside `targets`, not in it: `secrets`, `reviewers`, `extraCaFiles` and [`portforwards`](docs/TUNNELS.md#the-portforwards-section).
+- **Settings of the whole file** stand beside `targets`, not in it: `secrets`, `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
 - **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form. ksproxy refuses a file that mixes them and names the keys to move.
 - **Strict inventory:** an unknown key is an error, and so is a list or a setting written twice, so a typo never drops a restriction. A missing `allow` refuses everything.
 

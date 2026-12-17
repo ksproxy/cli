@@ -67,7 +67,7 @@ ssh "web1": unknown key "blok"
 
 | Field | Rule |
 |---|---|
-| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](TUNNELS.md#the-portforwards-section)) and `secrets` ([SECRETS.md](SECRETS.md)). No key may stand twice, here or directly in `targets` or `portforwards`. |
+| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](PORTFORWARDS.md#in-short)) and `secrets` ([SECRETS.md](SECRETS.md)). No key may stand twice, here or directly in `targets` or `portforwards`. |
 | `targets` | An object with optional `ssh`, `kubernetes`, `local`, the service-kind arrays ([SERVICES.md](SERVICES.md)) and `mcp` ([kinds/mcp.md](kinds/mcp.md)). |
 | `reviewers`, `review` | Optional. Model review of commands no rule matches: [MODEL-REVIEW.md](MODEL-REVIEW.md). |
 | `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, used once in one inventory file, whatever the kind. A second target with an earlier name (order of the kinds, then of the file) is refused. So is a port forward with the name of a target, or of another port forward. Two inventory files may use the same name. |
@@ -77,7 +77,7 @@ ssh "web1": unknown key "blok"
 | `allow` | An array of rule strings, or `"any"`. Missing means an empty list, which refuses everything; `start` warns for each selected target with an empty list. `"any"` is an error for `local`, `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mcp` targets, and for ssh targets with `jumps` or `init`; on ssh it sends the command as written. |
 | `block` | Optional. An array of rules, written like `allow`. A command that one of them matches is refused, whatever `allow` holds. `"any"`, or anything that is not an array, is an error. See [Block rules](#block-rules). |
 
-The fields of one kind are on its page: [ssh](kinds/ssh.md#the-fields), [kubernetes](kinds/kubernetes.md#the-fields), [local](kinds/local.md#the-fields), [mcp](kinds/mcp.md#adding-a-server), and the service kinds listed in [SERVICES.md](SERVICES.md).
+The fields of one kind are on its page: [ssh](kinds/ssh.md#the-fields), [kubernetes](kinds/kubernetes.md#the-fields), [local](kinds/local.md#the-fields), [mcp](kinds/mcp.md#set-it-up), and the service kinds listed in [SERVICES.md](SERVICES.md).
 
 Example: a target that may return up to 1 MiB of output per stream.
 

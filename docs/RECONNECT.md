@@ -67,7 +67,7 @@ A target stops working while `start` runs, for example because its token was rep
 | A port for yourself (a port forward with a `localPort`) | `ksproxy reconnect web1-ui`: it closes the port, opens its route again and then the port |
 | The same from a screen | `r` on a target in `ksproxy --interactive`, also for a project of another terminal ([INTERACTIVE.md](INTERACTIVE.md)) |
 
-The ports of `ksproxy portforward` (without a start) have no reconnect: end it with Ctrl-C and run it again ([TUNNELS.md](TUNNELS.md#ksproxy-portforward-your-ports-without-a-start)).
+The ports of `ksproxy portforward` (without a start) have no reconnect: end it with Ctrl-C and run it again ([TUNNELS.md](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start)).
 
 The command takes one target name, of any kind, and `--project NAME` as the other commands do (`default` is the default inventory). A name is as the inventory rule allows it: lower case letters, digits and `-`, 1 to 31 characters, the first one a letter or a digit. A list of projects such as `--project a,b` is refused, as for every command but `start`, `doctor` and `portforward`.
 
@@ -356,7 +356,7 @@ mcp cloudflare UP
 - **Logins run one at a time.** A browser login holds the terminal of `start` for its whole wait, up to 5 minutes, as at the begin of `start`, also when `start` has no terminal. Finish the login in the browser first, then the next one. Or wait: each login ends at the latest when its wait of 5 minutes runs out.
 
 > [!WARNING]
-> While a browser login waits, a store passphrase typed in the terminal of `start` goes into the question for the browser address. It is never shown and is answered `that address is not the answer of this login`. Type the passphrase only at its own question ([details](#a-browser-login)).
+> While a browser login waits, a store passphrase typed in the terminal of `start` goes into the question for the browser address. It is never shown and is answered `that address is not the answer of this login`. Type the passphrase only at its own question ([details](#a-new-browser-login)).
 
 <details>
 <summary>Texts of a failed login, and the store at a login</summary>
@@ -381,7 +381,7 @@ mcp cloudflare UP
 
 ## A target through a cluster
 
-A service target can reach its service through a cluster, with a port forward of the list `kubernetes` of the section `portforwards` ([The portforwards section](TUNNELS.md#the-portforwards-section)). `start` then runs a second `kubectl proxy` for the cluster. Every health round asks it. When the proxy is gone, or the login has ended, each target through it is `DOWN`:
+A service target can reach its service through a cluster, with a port forward of the list `kubernetes` of the section `portforwards` ([The portforwards section](PORTFORWARDS.md#in-short)). `start` then runs a second `kubectl proxy` for the cluster. Every health round asks it. When the proxy is gone, or the login has ended, each target through it is `DOWN`:
 
 ```text
 its cluster k8s-dev is down: run ksproxy reconnect k8s-dev

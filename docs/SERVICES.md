@@ -180,7 +180,7 @@ A `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq`
 - **ksproxy never opens that connection again by itself.** After a real drop run [`ksproxy reconnect`](RECONNECT.md) for one target behind that server, or run `ksproxy start` again.
 - **Kinds that cannot.** `command`, `kafka` and `mcp`: `this kind cannot use a tunnel`. A `sqlite` target may have a tunnel, but it is then read-only only. Details, limits and the exact commands: [TUNNELS.md](TUNNELS.md).
 
-**A portforward** is a named entry in the top-level section `portforwards`. `postgres`, `mysql` and `redis` write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`; `http`, `elasticsearch`, `rabbitmq` and `mongodb` write it beside their own address, which must be the `to` of the entry. Kinds that cannot use one: `this kind cannot use a portforward`. [TUNNELS.md](TUNNELS.md#the-portforwards-section)
+**A portforward** is a named entry in the top-level section `portforwards`. `postgres`, `mysql` and `redis` write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`; `http`, `elasticsearch`, `rabbitmq` and `mongodb` write it beside their own address, which must be the `to` of the entry. Kinds that cannot use one: `this kind cannot use a portforward`. [TUNNELS.md](PORTFORWARDS.md#in-short)
 
 <details>
 <summary>The tunnel limit, `sqlite` and the portforward in full</summary>
@@ -190,7 +190,7 @@ A `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq`
 A `postgres`, `mysql` or `redis` target may write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`. An `http`, `elasticsearch`, `rabbitmq` or `mongodb` target may write it beside its own address, which must be the `to` of the entry. So must the server of a connection string (`uriEnv`).
 
 - **The entry** is in the top-level section `portforwards`. It reaches the service through ssh, as a `tunnel` does, or through a Kubernetes cluster: through a target of the file, or through a new server or cluster. Several targets may use one entry.
-- **Kinds that cannot.** `ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka` and `mcp`: `this kind cannot use a portforward`. See [The portforwards section](TUNNELS.md#the-portforwards-section).
+- **Kinds that cannot.** `ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka` and `mcp`: `this kind cannot use a portforward`. See [The portforwards section](PORTFORWARDS.md#in-short).
 
 </details>
 

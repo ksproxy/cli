@@ -81,7 +81,7 @@ ksproxy start --project shop,ops --all
 - Lines of the whole run have no name: `[trust] ...`, `[listen] ...`, the one hint `Connect your agent (once): ksproxy mcp-template claude --all-projects`, the `claude mcp add` lines of the listener, the passphrase question of the store, and an error such as `no project has anything to open`. The address of a browser login stands alone on its line.
 - **Log names:** each log line names `PROJECT/TARGET`, such as `shop/web1` (`default/web1` for the default project). `--log-format` changes these lines: [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
 - **Picker:** without `--all`, it runs once per project in a terminal.
-- **Ports without a start:** `ksproxy portforward --project shop,ops` opens your own ports of several projects, and `--all-projects` those of every project: [TUNNELS.md](TUNNELS.md#ksproxy-portforward-your-ports-without-a-start).
+- **Ports without a start:** `ksproxy portforward --project shop,ops` opens your own ports of several projects, and `--all-projects` those of every project: [TUNNELS.md](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start).
 - **Reconnect:** a `ksproxy reconnect` asked while another project of the same `start` is still starting waits until every project is ready, then runs. Until then it changes nothing, and the target keeps working.
 - If `start` stops before the waiting reconnect ends, the command says that the running `start` stopped before the reconnect ended.
 
@@ -301,7 +301,7 @@ Nothing is shared between two project files, with the exceptions below. A target
 
 - **CA files, by command:** `ksproxy doctor` trusts the files of every inventory it loaded, once. A run of one project trusts that project's `extraCaFiles` and the files of the flag. With `--all-projects`, a project that is skipped adds none, and a project that has targets adds its files also when none of its targets opened.
 - **When another inventory file cannot be read or is not valid JSON,** `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for. When a key stands twice at the top level or in `targets`, it ends in the key and its place, such as `: "ssh" is written twice in "targets", again at line 9, column 5: put both into one`.
-- **Port forwards:** the `localPort` of a port forward, and the `tunnel.localPort` of a new cluster of the section `portforwards`, are compared with the other inventory files and with the live sessions of the other projects (see [TUNNELS.md](TUNNELS.md#the-portforwards-section)).
+- **Port forwards:** the `localPort` of a port forward, and the `tunnel.localPort` of a new cluster of the section `portforwards`, are compared with the other inventory files and with the live sessions of the other projects (see [TUNNELS.md](PORTFORWARDS.md#in-short)).
 - **Kept from local targets:** the kubeconfig of a new cluster, and the `identityFile` and the known hosts files of a new server or of the `tunnel` of a new cluster, in another inventory file are kept from local targets, as those of a target are, also when that file is not valid.
 
 </details>

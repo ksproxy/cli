@@ -67,7 +67,7 @@ Let the agent run one SQL statement at a time on a PostgreSQL database, through 
 | `readOnly` | On unless you write `false`. |
 | `tls`, `caFile` | [TLS](#tls). |
 | `tunnel` | Optional. `psql` connects to `127.0.0.1` and a loopback port of `start` (`PGHOSTADDR`), while `--host` stays the real name, so `"tls": "verify"` still checks the certificate against it. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does). |
-| `portforward` | Takes the place of `host`, `port` and `tunnel`: the host and port come from the `to` of the port forward. See [TUNNELS.md](../TUNNELS.md#the-portforwards-section). |
+| `portforward` | Takes the place of `host`, `port` and `tunnel`: the host and port come from the `to` of the port forward. See [TUNNELS.md](../PORTFORWARDS.md#in-short). |
 | `allow` | A list of statements ([how a rule reads](../SQL-KINDS.md#how-a-statement-becomes-words)). |
 | `block` | Rules that refuse: [Block rules](#block-rules). |
 
