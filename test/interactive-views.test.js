@@ -519,11 +519,11 @@ test('the log of a project: the lines of ksproxy log, and the lines a session sa
     const [start, uptime, refused, cat] = printed([ENTRIES[0], ENTRIES[1], ENTRIES[3], ENTRIES[5]], { columns: 100, color });
     assert.deepEqual(lines, [
       ` ksproxy  log of shop${' '.repeat(100 - 21 - 9)}following`,
-      start, uptime, refused,
+      cat,
       `* ${said.said({
         ts: new Date(at(5)).toISOString(), kind: 'mcp', target: 'jira', text: 'login was not remembered',
       })}`,
-      cat,
+      refused, uptime, start,
       '', '', '', '', '',
       ' f refused only   / search   a all projects   space hold   esc back   ? help   q quit',
     ]);
@@ -546,8 +546,8 @@ test('the log: an OPENING line shows no connection, and a search does not find o
   checkLines(lines, size, 'log');
   // The line of ksproxy log for the entry without its text.
   const { message, ...bare } = opening.entry;
-  assert.deepEqual(lines.slice(1, 3), [...printed([{ ...opening, entry: bare }], size), ...printed([skipped], size)]);
-  assert.match(lines[1], /OPENING *$/);
+  assert.deepEqual(lines.slice(1, 3), [...printed([skipped], size), ...printed([{ ...opening, entry: bare }], size)]);
+  assert.match(lines[2], /OPENING *$/);
   for (const value of CONNECTION) assert.ok(!lines.join('\n').includes(value), value);
   assert.deepEqual(view(go(s, '/', ...[...'bastion'], 'enter'), size)[1], ' No lines match.');
   assert.match(view(go(s, '/', ...[...'opening'], 'enter'), size)[1], /OPENING *$/);
@@ -584,11 +584,11 @@ test('a project with a port of the owner: it is no row of the targets, and its l
   const lines = view(go(s, 'l'), size);
   checkLines(lines, size, 'log');
   const rows = lines.slice(1, 5);
-  assert.match(rows[0], /fwd +the-admin-page-ui +OPENING$/);
-  assert.match(rows[1], /fwd +the-admin-page-ui +UP +the admin page, 127\.0\.0\.1:18080$/);
-  assert.match(rows[2], /ssh +web1 +ok .* uptime$/);
-  assert.match(rows[3], /fwd +the-admin-page-ui +DOWN +its route does not answer$/);
-  assert.equal(rows[2].indexOf(' ok '), rows[1].indexOf(' UP '), lines.join('\n'));
+  assert.match(rows[0], /fwd +the-admin-page-ui +DOWN +its route does not answer$/);
+  assert.match(rows[1], /ssh +web1 +ok .* uptime$/);
+  assert.match(rows[2], /fwd +the-admin-page-ui +UP +the admin page, 127\.0\.0\.1:18080$/);
+  assert.match(rows[3], /fwd +the-admin-page-ui +OPENING$/);
+  assert.equal(rows[1].indexOf(' ok '), rows[2].indexOf(' UP '), lines.join('\n'));
   assert.equal(lines[5], '', 'a connection of a port has no line');
 });
 
@@ -639,7 +639,7 @@ test('the log: f shows refused calls only, / searches, a shows every project, sp
   assert.equal(typing.screen, 'log');
   assert.deepEqual(body(typing), printed([ENTRIES[5]], size));
   assert.match(view(typing, size)[0], /search: cat$/);
-  assert.deepEqual(body(go(typing, '/', 'L', 'O', 'G', 'I', 'N', 'enter')), [body(s)[3]]);
+  assert.deepEqual(body(go(typing, '/', 'L', 'O', 'G', 'I', 'N', 'enter')), [body(s)[1]]);
   assert.equal(go(typing, '/', 'z', 'esc').log.search, 'cat');
   assert.deepEqual(view(go(typing, '/', 'z', 'z', 'z', 'enter'), size)[1], ' No lines match.');
   assert.equal(go(typing, '/', 'enter').log.search, '');
@@ -648,7 +648,14 @@ test('the log: f shows refused calls only, / searches, a shows every project, sp
   assert.equal(capped.log.typing.length, 200);
   // a: every project, the name of the project before the target.
   const all = go(s, 'a');
-  assert.deepEqual(body(all).slice(0, 3), printed(ENTRIES.slice(0, 3), { ...size, several: true }));
+  const saidAll = makeLogPrinter({
+    format: DEFAULT_FORMAT, project: 'shop', several: true, verbose: true,
+  });
+  saidAll.setNames(PROJECTS.flatMap((p) => p.targets.map((t) => ({ project: p.name, target: t.name }))));
+  const [catAll, refusedAll] = printed([ENTRIES[5], ENTRIES[3]], { ...size, several: true });
+  assert.deepEqual(body(all).slice(0, 3), [catAll, `* ${saidAll.said({
+    ts: new Date(at(5)).toISOString(), kind: 'mcp', target: 'jira', text: 'login was not remembered',
+  })}`, refusedAll]);
   assert.match(view(all, size)[0], /^ ksproxy {2}log of all projects/);
   assert.equal(go(all, 'a').log.all, false);
   // space: the screen holds; new lines do not move it until space again.
@@ -661,31 +668,37 @@ test('the log: f shows refused calls only, / searches, a shows every project, sp
   assert.match(view(heldLater, size)[0], /held$/);
   assert.match(view(heldLater, size)[11], / space follow /);
   const following = go(heldLater, 'space');
-  assert.deepEqual(body(following).at(-1), printed([more.at(-1)], size)[0]);
-  assert.deepEqual(body(putData(s, { entries: more })).at(-1), printed([more.at(-1)], size)[0]);
+  assert.deepEqual(body(following)[0], printed([more.at(-1)], size)[0]);
+  assert.deepEqual(body(putData(s, { entries: more }))[0], printed([more.at(-1)], size)[0]);
 });
 
-test('the log scrolls back and holds, and comes back to its end', () => {
+test('the log scrolls down to older lines, holds, and comes back to the newest', () => {
   const many = Array.from({ length: 30 }, (_, i) => item('shop', i, {
     tool: 'ssh_exec', target: 'web1', command: `echo ${i}`, exitCode: 0, durationMs: 1,
   }));
   const size = { columns: 80, rows: 10, color: false };
   const s = putData(shopLog({ entries: many, said: [] }), { size });
+  // The newest line is at the top; down moves toward older lines, up toward newer ones.
+  const firstOf = (state) => view(state, size)[1];
   const lastOf = (state) => view(state, size).slice(1, 8).at(-1);
-  assert.match(lastOf(s), /echo 29$/);
-  const back = go(s, 'k', 'up');
-  assert.match(lastOf(back), /echo 27$/);
+  assert.match(firstOf(s), /echo 29$/);
+  const back = go(s, 'j', 'down');
+  assert.match(firstOf(back), /echo 27$/);
   assert.notEqual(back.log.held, null);
-  assert.match(lastOf(go(back, 'j')), /echo 28$/);
-  assert.match(view(go(back, 'home'), size)[1], /echo 0$/);
-  assert.match(lastOf(go(back, 'home', 'end')), /echo 29$/);
-  assert.match(lastOf(go(back, 'pageup')), /echo 20$/);
-  assert.match(lastOf(go(back, 'pagedown')), /echo 29$/);
-  assert.match(lastOf(go(back, 'space')), /echo 29$/);
+  assert.match(firstOf(go(back, 'k')), /echo 28$/);
+  assert.match(lastOf(go(back, 'end')), /echo 0$/);
+  // The view stops at the oldest line: 30 lines, a body of 7.
+  assert.equal(go(back, 'end').log.back, 23);
+  assert.match(firstOf(go(back, 'end', 'k')), /echo 7$/);
+  assert.match(firstOf(go(back, 'end', 'home')), /echo 29$/);
+  assert.match(firstOf(go(back, 'pagedown')), /echo 20$/);
+  assert.match(firstOf(go(back, 'pageup')), /echo 29$/);
+  assert.match(firstOf(go(back, 'space')), /echo 29$/);
   // An empty log says so.
   const empty = putData(shopLog(), { entries: [], said: [] });
   assert.equal(view(empty, size)[1], ' No log lines yet.');
-  assert.equal(go(empty, 'k').log.back, 0);
+  assert.equal(go(empty, 'j').log.back, 0);
+  assert.equal(go(empty, 'j').log.held, null);
 });
 
 test('help lists every key, and scrolls', () => {

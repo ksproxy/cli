@@ -3596,7 +3596,7 @@ flowchart TD
     L15 -->|"no"| L17["shown: the last count rows"]
     L17 --> L18["setNames of the printer: the project and the target of each shown entry, so only the names that pass the rule for target names count"]
     L18 --> L19["logOptionsFor of stdout: width and colour, read once"]
-    L19 --> L14["OK: print each shown row oldest first, 0: with --json the raw line sanitized, else the line of the printer with that width and colour"]
+    L19 --> L14["OK: print each shown row newest first, 0: with --json the raw line sanitized, else the line of the printer with that width and colour"]
 ```
 
 ### nameOfSet
@@ -13221,7 +13221,7 @@ A section of the screen of one target is apart from the next by an empty line. A
 ```mermaid
 flowchart TD
     L1["logRows of the state and need"] --> L2["the held entries and said lines, else those of the state"]
-    L2 --> L3["back from the newest, an entry or a said line by its time, until need lines are found"]
+    L2 --> L3["from the newest, an entry or a said line by its time, until need lines are found; the lines stay newest first"]
     L3 --> L4{"its project shown: any with all, else the project of the log?"}
     L4 -->|"no"| L5["left out"]
     L4 -->|"yes"| L6{"refused only, and not a refused call by isCall of src/log-read.js and decision refused? A said line is no call"}
@@ -13239,7 +13239,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     S1["logScreen"] --> S2["logRows: the lines of the screen and back lines more"]
-    S2 --> S3["the body: the lines that end back lines before the newest, never before the first"]
+    S2 --> S3["the body: the newest line at the top; the view starts back lines down, toward the older lines, never past the oldest full screen"]
     S3 --> S4{"no line?"}
     S4 -->|"yes, with refused only or a search"| S5["No lines match."]
     S4 -->|"yes, else"| S6["No log lines yet."]
@@ -13346,7 +13346,7 @@ flowchart TD
     M2 --> M3["pageOf, at the size of putData, never less than 1: rows minus 4 on the projects, minus the errorLines too on the targets, bodyHeight, rows minus 3, on a screen that scrolls"]
     M3 --> M4{"which screen?"}
     M4 -->|"projects or targets"| M5["select: the selected row moved within the list, kept by its key and place"]
-    M4 -->|"log"| M6["scrollLog: back the other way"]
+    M4 -->|"log"| M6["scrollLog: down toward the older lines, up toward the newer ones"]
     M4 -->|"one target"| M7["scroll, within the end of its lines at that size"]
     M4 -->|"help"| M8["helpScroll, its own: the target is where it was after help"]
     M5 --> M9{"the row, back or scroll moved?"}
@@ -13357,8 +13357,8 @@ flowchart TD
     M9 -->|"yes"| M11["a new state"]
     S1["scrollLog of a number of lines"] --> S2["back within 0 and the lines of logRows minus bodyHeight"]
     S2 --> S3{"back changed while it follows?"}
-    S3 -->|"yes: back grew"| S4["held: what is shown stays, new lines wait"]
-    S3 -->|"no"| S5["held as it was: end goes to the end of what is held, space follows again"]
+    S3 -->|"yes: a move toward the older lines"| S4["held: what is shown stays, new lines wait"]
+    S3 -->|"no"| S5["held as it was: home goes to the newest line of what is held, space follows again"]
     C1["clamp: a value within a low and a high"]
 ```
 

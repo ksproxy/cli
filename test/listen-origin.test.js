@@ -177,9 +177,9 @@ test('log --from keeps only the entries of that address, with --denied, --json a
     fs.writeFileSync(path.join(logs, 'audit.log'), rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
     const env = { ...process.env, KSPROXY_STATE_DIR: dir };
     const cmds = (r) => r.stdout.trim().split('\n').map((l) => /cmd-(\d)/.exec(l)?.[1]);
-    assert.deepEqual(cmds(await cli(['log', '--from', '192.0.2.7'], env)), ['2', '4', '5']);
+    assert.deepEqual(cmds(await cli(['log', '--from', '192.0.2.7'], env)), ['5', '4', '2']);
     assert.deepEqual(cmds(await cli(['log', '--from', '192.0.2.7', '--denied'], env)), ['4']);
-    assert.deepEqual(cmds(await cli(['log', '--from', '192.0.2.7', '-n', '2'], env)), ['4', '5']);
+    assert.deepEqual(cmds(await cli(['log', '--from', '192.0.2.7', '-n', '2'], env)), ['5', '4']);
     const json = (await cli(['log', '--from', '192.0.2.8', '--json'], env)).stdout.trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(json.map((e) => e.command), ['cmd-3']);
     assert.equal((await cli(['log', '--from', '192.0.2.99'], env)).stdout, '');

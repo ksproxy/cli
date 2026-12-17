@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`ksproxy log` and the log of `--interactive` show the newest line first.** `-n N` still picks the newest N entries; `--json` has the same order. In the Log screen `down`, `pagedown` and `end` go toward the older lines, `home` to the newest. `ksproxy log` has no follow mode, so nothing there stays chronological.
+
 ### Fixed
 
 - **A WARN or SKIPPED line was cut at 120 characters in the log,** so the web page and `ksproxy log` showed only its start. A `message` of the log is now kept up to 2,000 characters.

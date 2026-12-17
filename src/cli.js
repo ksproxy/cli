@@ -418,7 +418,8 @@ function showLog(options, env, { proc, out }) {
   const shown = rows.slice(-options.count);
   printer.setNames(shown.map(({ entry }) => ({ project, target: entry.target })));
   const look = logOptionsFor(proc.stdout, env);
-  for (const { entry, raw } of shown) out(options.json ? sanitizeForTerminal(raw) : printer.line(entry, look));
+  // The newest entry first, as the screen of --interactive shows it; --json in the same order.
+  for (const { entry, raw } of shown.reverse()) out(options.json ? sanitizeForTerminal(raw) : printer.line(entry, look));
   return 0;
 }
 

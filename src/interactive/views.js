@@ -32,7 +32,7 @@ import {
 //             there, and helpScroll the first line shown in help
 //   log       { project, all, refused, search, typing, held, back }: the project of the log (a key, null for every
 //             project), all projects, refused calls only, the search, the search being typed (null when not), the
-//             entries and said lines held (null when following), and the lines scrolled back from the end
+//             entries and said lines held (null when following), and the lines moved down from the newest, toward the older ones
 //
 // The actions of reduce, for the main loop: { type: 'start' | 'stop' | 'doctor', project }, { type: 'reconnect',
 // project, kind, target } and { type: 'quit', key }, project the name, null for the default. reduce asks nothing: the
@@ -488,7 +488,7 @@ function attempt(fn) {
   }
 }
 
-// The lines of the log, newest last, at most need of them: the entries and the said lines of the project, or of every
+// The lines of the log, newest first, at most need of them: the entries and the said lines of the project, or of every
 // project, held or as they come, that pass refused only and the search. An entry is the line of ksproxy log, by
 // makeLogPrinter of src/log-format.js with the names of the targets and of the ports of the owner of the inventory
 // files; a said line has a mark.
@@ -536,7 +536,7 @@ function logRows(state, need, { columns, color }) {
     else i -= 1;
     if (line !== null) found.push(line);
   }
-  return found.reverse();
+  return found;
 }
 
 // The keys while a search is typed: those of the search, or those of a question that stands over it.
@@ -546,13 +546,14 @@ function logScreen(state, size, color) {
   const { log } = state;
   const height = size.rows - 3;
   const found = logRows(state, height + log.back, { columns: size.columns, color });
-  const end = found.length - Math.min(log.back, Math.max(0, found.length - height));
+  // The newest line is at the top; back is how many lines the view has moved down, toward the older ones.
+  const top = Math.min(log.back, Math.max(0, found.length - height));
   const flags = [log.held === null ? 'following' : 'held', ...(log.refused ? ['refused only'] : []), ...(log.search === '' ? [] : [`search: ${clean(log.search)}`])];
   const typing = log.typing !== null;
   return frame(size, {
     left: `log of ${log.all ? 'all projects' : ascii(log.project)}`,
     right: flags.join(', '),
-    body: found.length === 0 ? [` ${log.refused || log.search !== '' ? NO_MATCH : NO_LINES}`] : found.slice(Math.max(0, end - height), end),
+    body: found.length === 0 ? [` ${log.refused || log.search !== '' ? NO_MATCH : NO_LINES}`] : found.slice(top, top + height),
     // A question of the main loop stands in the place of the search being typed, so that it is seen, and the keys say
     // how to answer it.
     message: state.message ?? (typing ? `search: ${log.typing}` : null),
@@ -663,8 +664,8 @@ function pageOf(state) {
   return bodyHeight(state);
 }
 
-// Back in the log by delta lines, within its lines; the same state when that does not move it. A move back while it
-// follows holds what is shown.
+// Down in the log, toward its older lines, by delta lines, within its lines (up is a negative delta); the same state when
+// that does not move it. A move away from the newest line while it follows holds what is shown.
 function scrollLog(state, delta) {
   const total = logRows(state, Infinity, { columns: state.size.columns, color: false }).length;
   const back = clamp(state.log.back + delta, 0, Math.max(0, total - bodyHeight(state)));
@@ -676,7 +677,7 @@ function move(state, key) {
   const delta = step(key, pageOf(state));
   if (state.screen === 'projects') return select(state, 'project', projectKeys(state), delta);
   if (state.screen === 'targets') return select(state, 'target', targetKeys(state), delta);
-  if (state.screen === 'log') return scrollLog(state, -delta);
+  if (state.screen === 'log') return scrollLog(state, delta);
   // Help and the screen of one target scroll each on its own, so a target is where it was after help.
   const field = state.screen === 'help' ? 'helpScroll' : 'scroll';
   const lines = state.screen === 'help' ? helpLines(state.size.columns) : targetLines(state, state.size.columns);

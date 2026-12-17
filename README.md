@@ -113,7 +113,7 @@ One session runs at a time per project: `start` refuses while one is live. To co
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
 | `ksproxy portforward [--all \| NAME...]` | Open only your [ports for yourself](docs/TUNNELS.md#ksproxy-portforward-your-ports-without-a-start), without `start`, without targets and without anything for an agent. It stays in the foreground until Ctrl-C. |
 | `ksproxy reconnect [--project NAME] TARGET` | Ask the running `start` to close one target and open it again. See [docs/RECONNECT.md](docs/RECONNECT.md). |
-| `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events. |
+| `ksproxy log [-n N] [--denied] [--json \| --log-format FORMAT] [--from ADDRESS]` | The history of calls and events, the newest first. |
 | `ksproxy --interactive` | One full-screen view of the projects, their targets and the access log. Start, stop, reconnect and doctor from it. A flag, not a command: nothing may follow it. See [docs/INTERACTIVE.md](docs/INTERACTIVE.md). |
 | `ksproxy start --view` | The same `start`, and a page in your browser, only on this machine: projects, targets, logs as they grow, secrets by name and the text to connect an agent. It only shows and copies. See [docs/WEB-PAGE.md](docs/WEB-PAGE.md). |
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |

@@ -152,10 +152,10 @@ test('log says so when there is no log, and otherwise shows the formatted entrie
   assert.equal(r.code, 0);
   const lines = r.stdout.trim().split('\n');
   assert.equal(lines.length, 4);
-  assert.match(lines[0], /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {10}0\.1s {2}uptime {2}\(rule: uptime, out 5B, err 0B\)$/);
-  assert.match(lines[1], /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}DENIED {12}rm x {2}\[not on allowlist\]$/);
-  assert.match(lines[2], /^\d\d:\d\d:\d\d {2}-- {4}agent {7}LIST {14}list_targets$/);
-  assert.match(lines[3], /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/);
+  assert.match(lines[0], /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}UP$/);
+  assert.match(lines[1], /^\d\d:\d\d:\d\d {2}-- {4}agent {7}LIST {14}list_targets$/);
+  assert.match(lines[2], /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}DENIED {12}rm x {2}\[not on allowlist\]$/);
+  assert.match(lines[3], /^\d\d:\d\d:\d\d {2}ssh {3}web1 {8}ok {10}0\.1s {2}uptime {2}\(rule: uptime, out 5B, err 0B\)$/);
 
   r = await cli(['log', '-n', '2'], env);
   assert.equal(r.stdout.trim().split('\n').length, 2);
@@ -181,8 +181,8 @@ test('log skips a row that cannot be shown and prints the rows around it', async
   assert.equal(r.code, 0);
   const lines = r.stdout.trim().split('\n');
   assert.equal(lines.length, 2);
-  assert.match(lines[0], /first/);
-  assert.match(lines[1], /second/);
+  assert.match(lines[0], /second/);
+  assert.match(lines[1], /first/);
   r = await cli(['log', '--denied'], env);
   assert.equal(r.code, 0);
   r = await cli(['log', '--json'], env);

@@ -160,20 +160,20 @@ const LOG_ENTRIES = [
   { ts: '2026-11-20T12:40:02.000Z', event: 'target_down', kind: 'ssh', target: 'web2', message: 'connection lost' },
 ];
 
-test('log prints the last entries formatted, in order, with the verbose detail', async () => {
+test('log prints the last entries formatted, newest first, with the verbose detail', async () => {
   const { env } = tempEnv();
   writeAudit(env, LOG_ENTRIES);
   const all = await cli(['log'], env);
   assert.equal(all.code, 0);
   assert.deepEqual(all.stdout.trimEnd().split('\n'), [
-    `${hms(LOG_ENTRIES[0].ts)}  ssh   web1        ok          0.1s  uptime  (rule: uptime, out 7B, err 0B)`,
-    `${hms(LOG_ENTRIES[1].ts)}  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]`,
-    `${hms(LOG_ENTRIES[2].ts)}  --    agent       LIST              list_targets`,
-    `${hms(LOG_ENTRIES[3].ts)}  kube  lab         DENIED            get secrets -A  [secret resource]`,
     `${hms(LOG_ENTRIES[4].ts)}  ssh   web2        DOWN              connection lost`,
+    `${hms(LOG_ENTRIES[3].ts)}  kube  lab         DENIED            get secrets -A  [secret resource]`,
+    `${hms(LOG_ENTRIES[2].ts)}  --    agent       LIST              list_targets`,
+    `${hms(LOG_ENTRIES[1].ts)}  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]`,
+    `${hms(LOG_ENTRIES[0].ts)}  ssh   web1        ok          0.1s  uptime  (rule: uptime, out 7B, err 0B)`,
   ]);
   const two = await cli(['log', '-n', '2'], env);
-  assert.deepEqual(two.stdout.trimEnd().split('\n').map((l) => l.slice(10, 26)), ['kube  lab       ', 'ssh   web2      ']);
+  assert.deepEqual(two.stdout.trimEnd().split('\n').map((l) => l.slice(10, 26)), ['ssh   web2      ', 'kube  lab       ']);
   const one = await cli(['log', '-n', '1'], env);
   assert.equal(one.stdout.trimEnd().split('\n').length, 1);
 });
@@ -190,10 +190,10 @@ test('log --denied keeps only refused calls and --json prints raw lines', async 
   const json = await cli(['log', '--json', '-n', '3'], env);
   assert.equal(json.code, 0);
   const parsed = json.stdout.trimEnd().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(parsed, LOG_ENTRIES.slice(2));
+  assert.deepEqual(parsed, LOG_ENTRIES.slice(2).reverse());
 
   const both = await cli(['log', '--json', '--denied'], env);
-  assert.deepEqual(both.stdout.trimEnd().split('\n').map((l) => JSON.parse(l)), [LOG_ENTRIES[1], LOG_ENTRIES[3]]);
+  assert.deepEqual(both.stdout.trimEnd().split('\n').map((l) => JSON.parse(l)), [LOG_ENTRIES[3], LOG_ENTRIES[1]]);
 });
 
 test('log skips unparseable lines and never prints raw control or bidi characters', async () => {

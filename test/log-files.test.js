@@ -57,13 +57,13 @@ test('log goes on into the rotated files, newest first, when -n asks for more th
   put(logs, 'audit.log', [callEntry(5), callEntry(6)]);
   let r = await cli(['log', '-n', '3'], env);
   assert.equal(r.code, 0);
-  assert.deepEqual(commandsOf(r.stdout), ['4', '5', '6']);
+  assert.deepEqual(commandsOf(r.stdout), ['6', '5', '4']);
   r = await cli(['log', '-n', '50'], env);
-  assert.deepEqual(commandsOf(r.stdout), ['1', '2', '3', '4', '5', '6']);
+  assert.deepEqual(commandsOf(r.stdout), ['6', '5', '4', '3', '2', '1']);
   r = await cli(['log', '-n', '2'], env);
-  assert.deepEqual(commandsOf(r.stdout), ['5', '6']);
+  assert.deepEqual(commandsOf(r.stdout), ['6', '5']);
   r = await cli(['log'], env);
-  assert.deepEqual(commandsOf(r.stdout), ['1', '2', '3', '4', '5', '6']);
+  assert.deepEqual(commandsOf(r.stdout), ['6', '5', '4', '3', '2', '1']);
 });
 
 test('log does not read a rotated file it does not need', { skip: typeof process.getuid === 'function' && process.getuid() === 0 }, async () => {
@@ -75,7 +75,7 @@ test('log does not read a rotated file it does not need', { skip: typeof process
   fs.chmodSync(oldest, 0o000);
   try {
     const r = await cli(['log', '-n', '3'], env);
-    assert.deepEqual(commandsOf(r.stdout), ['2', '3', '4']);
+    assert.deepEqual(commandsOf(r.stdout), ['4', '3', '2']);
   } finally {
     fs.chmodSync(oldest, 0o600);
   }
@@ -88,16 +88,16 @@ test('log --denied and --json work across files', async () => {
   put(logs, 'audit-20261120-110000.log', [callEntry(4), denied(5)]);
   put(logs, 'audit.log', [callEntry(6), denied(7), callEntry(8)]);
   let r = await cli(['log', '--denied', '-n', '10'], env);
-  assert.deepEqual(commandsOf(r.stdout), ['1', '3', '5', '7']);
+  assert.deepEqual(commandsOf(r.stdout), ['7', '5', '3', '1']);
   r = await cli(['log', '--denied', '-n', '2'], env);
-  assert.deepEqual(commandsOf(r.stdout), ['5', '7']);
+  assert.deepEqual(commandsOf(r.stdout), ['7', '5']);
   r = await cli(['log', '--denied', '-n', '3'], env);
-  assert.deepEqual(commandsOf(r.stdout), ['3', '5', '7']);
+  assert.deepEqual(commandsOf(r.stdout), ['7', '5', '3']);
   r = await cli(['log', '--json', '-n', '9'], env);
   const rows = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(rows.map((e) => e.command ?? e.event), ['cmd-1', 'cmd-2', 'list', 'cmd-3', 'cmd-4', 'cmd-5', 'cmd-6', 'cmd-7', 'cmd-8']);
+  assert.deepEqual(rows.map((e) => e.command ?? e.event), ['cmd-8', 'cmd-7', 'cmd-6', 'cmd-5', 'cmd-4', 'cmd-3', 'list', 'cmd-2', 'cmd-1']);
   r = await cli(['log', '--json', '-n', '3'], env);
-  assert.deepEqual(r.stdout.trim().split('\n').map((l) => JSON.parse(l).command), ['cmd-6', 'cmd-7', 'cmd-8']);
+  assert.deepEqual(r.stdout.trim().split('\n').map((l) => JSON.parse(l).command), ['cmd-8', 'cmd-7', 'cmd-6']);
 });
 
 test('log shows rotated files when the current file is missing, and says no log yet only when there is nothing', async () => {

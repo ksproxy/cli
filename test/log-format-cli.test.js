@@ -56,10 +56,10 @@ test('log prints the columns of start with the width of the longest shown target
   assert.equal(r.code, 0);
   assert.match(time, PATTERN_TIME);
   assert.equal(r.stdout, [
-    `${time}  ssh   web1          ok          0.1s  uptime  (rule: x)`,
-    `${time}  ssh   warehouse-eu  DENIED            df -h  [not on allowlist]`,
-    `${time}  --    agent         LIST              list_targets`,
     `${time}  ssh   web1          UP`,
+    `${time}  --    agent         LIST              list_targets`,
+    `${time}  ssh   warehouse-eu  DENIED            df -h  [not on allowlist]`,
+    `${time}  ssh   web1          ok          0.1s  uptime  (rule: x)`,
     '',
   ].join('\n'));
 });
@@ -83,11 +83,11 @@ test('log with a pattern prints only the fields of the pattern', async () => {
   const { env, logs } = world();
   put(logs, 'audit.log', [call('web1', 'uptime'), call('web1', 'rm x', { decision: 'refused', short: 'nope' })]);
   let r = await cli(['log', '--log-format', '{status}|{kind}|{command}'], env);
-  assert.equal(r.stdout, 'ok      |ssh |uptime  (rule: x)\nDENIED  |ssh |rm x  [nope]\n');
+  assert.equal(r.stdout, 'DENIED  |ssh |rm x  [nope]\nok      |ssh |uptime  (rule: x)\n');
   r = await cli(['log', '--log-format={date} {time} {duration}'], env);
   assert.equal(r.code, 0);
   assert.equal(r.stdout.trim().split('\n').length, 2);
-  assert.match(r.stdout.split('\n')[0], /^2026-11-\d\d \d\d:\d\d:\d\d 0\.1s$/);
+  assert.match(r.stdout.split('\n')[1], /^2026-11-\d\d \d\d:\d\d:\d\d 0\.1s$/);
 });
 
 test('log --log-format json gives the same bytes as --json, with a control sign and no project added', async () => {
@@ -146,9 +146,9 @@ test('log -n counts only the rows that give a line, over rotated files', async (
   put(logs, 'audit-20261120-110000.log', [call('web1', 'cmd-3'), { ts: TS, event: 'mystery' }, { ts: TS, event: 'mystery' }]);
   put(logs, 'audit.log', [call('web1', 'cmd-4'), { ts: TS, event: 'mystery' }]);
   const commands = (out) => out.trim().split('\n').map((l) => /cmd-(\d)/.exec(l)?.[1]);
-  assert.deepEqual(commands((await cli(['log', '-n', '2'], env)).stdout), ['3', '4']);
-  assert.deepEqual(commands((await cli(['log', '-n', '3'], env)).stdout), ['2', '3', '4']);
-  assert.deepEqual(commands((await cli(['log', '-n', '4', '--log-format', '{command}'], env)).stdout), ['1', '2', '3', '4']);
+  assert.deepEqual(commands((await cli(['log', '-n', '2'], env)).stdout), ['4', '3']);
+  assert.deepEqual(commands((await cli(['log', '-n', '3'], env)).stdout), ['4', '3', '2']);
+  assert.deepEqual(commands((await cli(['log', '-n', '4', '--log-format', '{command}'], env)).stdout), ['4', '3', '2', '1']);
   assert.equal((await cli(['log', '-n', '9', '--json'], env)).stdout.trim().split('\n').length, 8);
 });
 

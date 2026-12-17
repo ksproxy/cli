@@ -222,8 +222,8 @@ test('log shows a loc call in the standard shape', async () => {
   });
   const r = await cli(['log'], env);
   const lines = r.stdout.trim().split('\n');
-  assert.match(lines[0], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}ok {10}0\.1s {2}git status {2}\(rule: git status, out 4B, err 0B\)$/);
-  assert.match(lines[1], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}DENIED {12}cat \/etc\/hosts {2}\[outside the folder\]$/);
+  assert.match(lines[1], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}ok {10}0\.1s {2}git status {2}\(rule: git status, out 4B, err 0B\)$/);
+  assert.match(lines[0], /^\d\d:\d\d:\d\d {2}loc {3}infra {7}DENIED {12}cat \/etc\/hosts {2}\[outside the folder\]$/);
   const denied = await cli(['log', '--denied'], env);
   assert.equal(denied.stdout.trim().split('\n').length, 1);
 });

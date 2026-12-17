@@ -441,22 +441,22 @@ test('ksproxy log shows a call_start only when no call with its callId was read,
   put('audit.log', lines);
   try {
     assert.deepEqual(await log(), [
-      `${clock(at(2))}  ssh   web1        STARTED           from 192.0.2.7  cmd-2  (rule: r)`,
-      `${clock(at(3))}  ssh   web1        ok          0.1s  cmd-1  (rule: r, out 1B, err 0B)`,
-      `${clock(at(4))}  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]`,
-      `${clock(at(5))}  kube  lab         STARTED           get pods  (rule: r)`,
-      `${clock(at(6))}  ssh   web1        STARTED           no-id`,
       `${clock(at(8))}  ssh   web1        ok          0.1s  from 192.0.2.7  cmd-7  (rule: r, out 1B, err 0B)`,
+      `${clock(at(6))}  ssh   web1        STARTED           no-id`,
+      `${clock(at(5))}  kube  lab         STARTED           get pods  (rule: r)`,
+      `${clock(at(4))}  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]`,
+      `${clock(at(3))}  ssh   web1        ok          0.1s  cmd-1  (rule: r, out 1B, err 0B)`,
+      `${clock(at(2))}  ssh   web1        STARTED           from 192.0.2.7  cmd-2  (rule: r)`,
     ]);
-    assert.deepEqual(await log(['-n', '5']), (await log()).slice(1));
+    assert.deepEqual(await log(['-n', '5']), (await log()).slice(0, 5));
     assert.deepEqual(await log(['--denied']), [`${clock(at(4))}  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]`]);
     // The call of d, ended, is one line with --from too: its call_start is not shown.
     assert.deepEqual(await log(['--from', '192.0.2.7']), [
-      `${clock(at(2))}  ssh   web1        STARTED           from 192.0.2.7  cmd-2  (rule: r)`,
       `${clock(at(8))}  ssh   web1        ok          0.1s  from 192.0.2.7  cmd-7  (rule: r, out 1B, err 0B)`,
+      `${clock(at(2))}  ssh   web1        STARTED           from 192.0.2.7  cmd-2  (rule: r)`,
     ]);
-    assert.deepEqual((await log(['--json'])).map((line) => JSON.parse(line)), JSON.parse(JSON.stringify(lines)));
-    assert.deepEqual((await log(['--json', '-n', '2'])).map((line) => JSON.parse(line).ts), [at(7), at(8)]);
+    assert.deepEqual((await log(['--json'])).map((line) => JSON.parse(line)), JSON.parse(JSON.stringify(lines)).reverse());
+    assert.deepEqual((await log(['--json', '-n', '2'])).map((line) => JSON.parse(line).ts), [at(8), at(7)]);
   } finally {
     fs.rmSync(auditLog, { force: true });
   }
@@ -481,8 +481,8 @@ test('ksproxy log pairs a call_start in a rotated file with its end in a newer f
   put('audit.log', [endOf(3, d)]);
   try {
     assert.deepEqual(await log(), [
-      `${clock(at(2))}  ssh   web1        STARTED           cmd-2  (rule: r)`,
       `${clock(at(3))}  ssh   web1        ok          0.1s  cmd-1  (rule: r, out 1B, err 0B)`,
+      `${clock(at(2))}  ssh   web1        STARTED           cmd-2  (rule: r)`,
     ]);
     assert.equal((await log(['--json'])).length, 3);
   } finally {
