@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { startPage } from './server.js';
 import { makeState } from './state.js';
 import { lineSplitter, parseLine } from './process.js';
+import { makeTestAsker } from './tester-route.js';
 
 // The code that runs inside the page process of ksproxy start --view (src/web/main.js calls runPage). It reads the lines
 // that start sends on standard input, starts the page server with a new key, and writes its address once on standard
@@ -40,13 +41,15 @@ export function pageFiles(dir = PAGE_DIR) {
   return files;
 }
 
-// Runs the page in proc ({ env, stdin, stdout, exit }). Each line from start goes to state.told; the end or an error
-// of standard input, or an error of standard output, ends the process at once with code 0. A server that cannot
-// start ends it with code 1, and start then sees no address.
+// Runs the page in proc ({ env, stdin, stdout, exit }). Each line from start goes to state.told, but an answer of a rule
+// test, {tested}, which goes to the asker of the test (src/web/tester-route.js); the asker writes its tests to start on
+// standard output, after the address. The end or an error of standard input, or an error of standard output, ends the
+// process at once with code 0. A server that cannot start ends it with code 1, and start then sees no address.
 export async function runPage(proc, {
   make = makeState, start = startPage, files = pageFiles(), key = crypto.randomBytes(32).toString('hex'),
 } = {}) {
   const state = make(proc.env);
+  const tests = makeTestAsker({ send: (line) => proc.stdout.write(`${JSON.stringify(line)}\n`), state });
   let page = null;
   let ended = false;
   function end(code) {
@@ -63,6 +66,10 @@ export async function runPage(proc, {
   proc.stdin.on('data', lineSplitter((text) => {
     const line = parseLine(text);
     if (line === null) return;
+    if (Object.hasOwn(line, 'tested')) {
+      tests.answer(line.tested);
+      return;
+    }
     try {
       state.told(line);
     } catch {
@@ -71,7 +78,9 @@ export async function runPage(proc, {
   }));
   let opened;
   try {
-    opened = await start({ key, files, state });
+    opened = await start({
+      key, files, state, ask: tests.ask,
+    });
   } catch {
     end(1);
     return;

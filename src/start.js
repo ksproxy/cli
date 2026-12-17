@@ -27,8 +27,9 @@ import { OPENING_MS, noticeOf } from './opening-line.js';
 import { clip } from './text.js';
 import { SERVER_INFO } from './mcp.js';
 import { recordRules, ruleLookup } from './rules-history.js';
+import { answerTest, makeTestRouter } from './rule-tester.js';
 import {
-  auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
+  PROJECT_DEFAULT, auditLogPath, callSocketPath, controlSocketPath, ensureDir, initCommand, inventoryPath, logDir as logDirOf, projectOf,
   reviewSocketPath, rootStateDir, sshBin, sessionDir as sessionDirOf, socketDir as socketDirOf, stateDir as stateDirOf, writeFileAtomic,
 } from './paths.js';
 import { startCallServer } from './broker.js';
@@ -1005,9 +1006,10 @@ export const WEB_NO_START = 'the page did not start';
 // then no more. stop, when given, is a promise that ends with a stop: the wait for the address then ends with it and
 // the page, when it comes, is closed, and the wait is aborted (the signal of openPage). Nothing here throws or leaves a
 // rejection: a module that does not load, and an opener that throws or rejects, are the WARN with WEB_NO_MODULE or
-// WEB_NO_START. load, for a test, gives the module.
+// WEB_NO_START. onLine, when given, gets each line that the page writes after its address: the tests of the rule
+// test (makeTestRouter of src/rule-tester.js). load, for a test, gives the module.
 export async function openWebPage({
-  env, open, say, stopped, stop, load = () => import('./web/process.js'),
+  env, open, say, stopped, stop, onLine, load = () => import('./web/process.js'),
 }) {
   let opener = open;
   if (opener === undefined) {
@@ -1020,7 +1022,9 @@ export async function openWebPage({
   }
   const control = new AbortController();
   // A throw, or a rejection, of the opener ends in the same place: opening is a promise that may reject.
-  const opening = (async () => opener({ env, signal: control.signal, onEnd: () => { if (!stopped()) say(WEB_ENDED); } }))();
+  const opening = (async () => opener({
+    env, signal: control.signal, onEnd: () => { if (!stopped()) say(WEB_ENDED); }, onLine,
+  }))();
   let stopFirst = false;
   const waits = [opening];
   if (stop !== undefined) {
@@ -1096,6 +1100,12 @@ export async function start(options, startEnv = process.env, host = {}) {
   // options.web, the one this start opens in the run; null without --view. ownsWeb: this start ends it.
   let web = host.webPage ?? null;
   const ownsWeb = options?.web === true && host.webPage === undefined;
+  // The rule test of the page (src/rule-tester.js): the router of the lines of a page this start opens, else the one of
+  // startMany (host.webPage.register). The tester of this project is registered when the page hears of the project, and
+  // taken away when the start ends. It only reads: it decides on the record of an open target, as a call is decided.
+  const testRouter = ownsWeb ? makeTestRouter({ send: (line) => web?.send(line) }) : null;
+  const registerTester = testRouter?.register ?? host.webPage?.register;
+  let unregisterTester = () => {};
   // ctx.signal of each open: it fires when a stop is asked, so that an open that waits can end.
   const signals = stopSignals();
   // The terminal of the questions: startMany gives the one its projects share, else this start makes its own. A stop
@@ -1676,7 +1686,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     // The page of --view: after the arguments and the inventory are accepted, before the picker and the first question.
     if (ownsWeb) {
       web = await openWebPage({
-        env, open: host.openPage, say, stopped: () => stopping, stop: stopRequested,
+        env, open: host.openPage, say, stopped: () => stopping, stop: stopRequested, onLine: testRouter.onLine,
       });
       // A stop during the wait ends the run as a stop at the picker does, with no question asked.
       if (stopping) {
@@ -1729,8 +1739,18 @@ export async function start(options, startEnv = process.env, host = {}) {
       say('nothing selected');
       return 1;
     }
-    // This project starts: the page hears of it before its first target.
+    // This project starts: the page hears of it before its first target, and its tests go to this start. A target of
+    // the test is the record of its slot while the slot is open: the very object that ksproxy mcp reads back from the
+    // session file, and that answerCall decides on for a brokered kind.
     web?.send({ project });
+    if (web !== null && registerTester !== undefined) {
+      const targetOf = (kindKey, name) => {
+        const slot = slots.find((one) => one.key === `${kindKey}:${name}`);
+        if (slot === undefined) return null;
+        return slot.state === 'open' && slot.record !== null ? { state: 'open', target: slot.record } : { state: slot.state };
+      };
+      unregisterTester = registerTester(project ?? PROJECT_DEFAULT, (request) => answerTest(request, { env, targetOf }));
+    }
 
     ensureStateDir(env, project);
     ensureDir(socketDir);
@@ -2578,6 +2598,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       }),
     ]);
   } finally {
+    unregisterTester();
     if (ownsWeb) web?.close();
     await cleanup();
     proc.off('SIGINT', onSigint);

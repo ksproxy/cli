@@ -16,6 +16,7 @@ import { FORWARD_KEY } from './portforward.js';
 import { checkbox } from './select.js';
 import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
+import { makeTestRouter } from './rule-tester.js';
 import { makeStartTable } from './start-table.js';
 import {
   chooseTargets, chosenNames, namesByKind, openWebPage, start, trustCas, withoutVariables,
@@ -366,11 +367,14 @@ export async function startMany(plan, env, host) {
   if (listening.error !== undefined) return refuse(listening.error);
   // The page of --view: opened once, here, before the picker; one finally ends it, whatever ends this start. Every
   // session gets it as host.webPage (null when it could not start, so that none opens its own) and tells it its project.
+  // The tests of the rule test that the page asks go to the start of their project, which registers its tester
+  // (register, src/rule-tester.js).
   let stopping = false;
   let page = null;
+  const testRouter = makeTestRouter({ send: (line) => page?.send(line) });
   if (options.web === true) {
     page = await openWebPage({
-      env, open: host.openPage, say: complain, stopped: () => stopping,
+      env, open: host.openPage, say: complain, stopped: () => stopping, onLine: testRouter.onLine,
     });
   }
   let stoppingTold = false;
@@ -382,6 +386,7 @@ export async function startMany(plan, env, host) {
       }
       page?.send(line);
     },
+    register: testRouter.register,
   } : undefined;
   try {
     const picked = await chooseAll(checked.entries, options, proc, pick, label, leaveOut);

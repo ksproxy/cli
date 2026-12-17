@@ -2,9 +2,10 @@ import http from 'node:http';
 import { digestOf, sameDigest } from '../token.js';
 
 // The tiny web server of ksproxy start --view. It listens on 127.0.0.1 only, serves a fixed list of files from memory
-// (never from the file system), and gives three answers behind a key: a stream of the picture and its changes, older
-// log lines and one record. The data comes from the object `state` that the caller gives. Nothing here writes the key,
-// the Authorization header or a body to a log, a file or an error text, and no cookie is read or set.
+// (never from the file system), and gives four answers behind a key: a stream of the picture and its changes, older
+// log lines, one record, and the rule test (POST /api/test, the one route that is not GET: its body goes to ask). The
+// data comes from the object `state` that the caller gives. Nothing here writes the key, the Authorization header or a
+// body to a log, a file or an error text, and no cookie is read or set.
 
 export const PAGE_LIMITS = Object.freeze({
   maxTabs: 4,
@@ -22,6 +23,9 @@ const MAX_HEADER_BYTES = 8192;
 const AT_RE = /^\d+:\d+:\d+$/;
 // The key: 32 random bytes as 64 hex characters. Nothing else lets a request in, an empty text least of all.
 const KEY_RE = /^[0-9a-f]{64}$/;
+// The route of the rule test, and the most bytes of its body.
+const TEST_PATH = '/api/test';
+export const MAX_TEST_BODY = 4096;
 
 const SAFE_HEADERS = Object.freeze({
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
@@ -50,11 +54,15 @@ function oneParam(params, name) {
   return all.length === 1 ? all[0] : null;
 }
 
+// A failed rule test, as src/web/tester-route.js answers one.
+const testFailed = (res, status, code, extra = {}) => sendJson(res, status, { ok: false, code, error: code === 'too_large' ? 'the test is too large' : 'the test is not valid' }, extra);
+
 // Starts the page server. files: path -> { type, body }; the entry index.html is the page of /. Gives { port, close,
 // tabs }: the port it listens on, close (async, ends every tab) and the number of open stream tabs. A key that is not
-// 64 hex characters is refused by a rejected promise, which does not show the key.
+// 64 hex characters is refused by a rejected promise, which does not show the key. ask(body), when given, answers the
+// rule test: it gets the body as JSON and gives a promise of { status, value }; without it the route is not found.
 export function startPage({
-  key, files, state, limits,
+  key, files, state, limits, ask,
 }) {
   if (typeof key !== 'string' || !KEY_RE.test(key)) return Promise.reject(new Error('the key must be 64 hex characters'));
   const limit = { ...PAGE_LIMITS, ...limits };
@@ -205,12 +213,52 @@ export function startPage({
     return true;
   }
 
+  // The body of the rule test: application/json, at most MAX_TEST_BODY bytes (a larger one is answered at once, and
+  // the connection closed after the answer), a JSON object; then ask's answer. A request that ends before its body is
+  // whole gets nothing.
+  function openTest(req, res) {
+    if (ask === undefined) return false;
+    const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (type !== 'application/json') {
+      testFailed(res, 415, 'bad_request');
+      return true;
+    }
+    const chunks = [];
+    let size = 0;
+    const onEnd = () => {
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        testFailed(res, 400, 'bad_request');
+        return;
+      }
+      Promise.resolve().then(() => ask(body)).then(({ status, value }) => sendJson(res, status, value), () => sendJson(res, 500, { error: 'failed' }));
+    };
+    // Past the limit nothing more is read or answered: the answer goes out, then the connection is cut.
+    const onData = (chunk) => {
+      size += chunk.length;
+      if (size > MAX_TEST_BODY) {
+        req.off('data', onData);
+        req.off('end', onEnd);
+        res.on('finish', () => req.destroy());
+        testFailed(res, 413, 'too_large', { Connection: 'close' });
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    return true;
+  }
+
   function route(req, res) {
     const target = req.url;
     const cut = target.indexOf('?');
     const pathname = cut === -1 ? target : target.slice(0, cut);
     const params = new URLSearchParams(cut === -1 ? '' : target.slice(cut + 1));
     const apis = {
+      [TEST_PATH]: () => openTest(req, res),
       '/api/stream': () => { openStream(res); return true; },
       '/api/log': () => openOne(res, params, (project, at) => {
         const lines = state.older(project, at);
@@ -245,9 +293,15 @@ export function startPage({
       sendJson(res, 403, { error: 'not allowed' });
       return;
     }
-    // HEAD is not served either.
-    if (req.method !== 'GET') {
-      sendJson(res, 405, { error: 'GET only' }, { Allow: 'GET' });
+    // HEAD is not served either. The rule test is POST only, and its Origin must be there.
+    const testing = req.url.split('?')[0] === TEST_PATH;
+    const method = testing ? 'POST' : 'GET';
+    if (req.method !== method) {
+      sendJson(res, 405, { error: `${method} only` }, { Allow: method });
+      return;
+    }
+    if (testing && req.headers.origin === undefined) {
+      sendJson(res, 403, { error: 'not allowed' });
       return;
     }
     try {

@@ -14,6 +14,7 @@ ksproxy start --all-projects --all --view
 - [Theme](#theme)
 - [Folding panels](#folding-panels)
 - [The log table](#the-log-table)
+- [The test route](#the-test-route)
 - [What is not on the page](#what-is-not-on-the-page)
 - [How it stays light and apart](#how-it-stays-light-and-apart)
 - [Safety](#safety)
@@ -109,6 +110,48 @@ The table on Overview, Logs and the screen of a target is the line of `ksproxy l
 
 The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. Older lines are read again from the log file by the next page.
 
+## The test route
+
+The page can ask `start` how a rule decides an input, without running anything: `POST /api/test`. It is the one route of the page server that is not GET. The page process checks the request, sends `start` one line on its standard output, and gives back `start`'s answer. `start` decides on the very target object that a real call of that target is decided on (the record of the open target: the one `ksproxy mcp` reads back from the session file for ssh, kubernetes and local, and the one of the call service for a brokered kind), with the kind's own decide and the same environment as a brokered call (start's; `ksproxy mcp` may have another `HOME`, which can change a local or kubernetes verdict).
+
+A test never writes an audit entry (so it is in no count, lane or log line), never runs a program, never asks the reviewer, never changes a rule and only reads the rules history.
+
+**The request.** `POST /api/test` with:
+
+- the same `Host` and `Origin` checks as every route, and an `Origin` that must be there (403 `{"error":"not allowed"}` else);
+- `Authorization: Bearer KEY` (401 `{"error":"key needed"}` else);
+- `Content-Type: application/json` (415 else) and a body of at most 4,096 bytes (413, and the connection is closed after the answer);
+- a body that is one of these objects, with exactly these fields. `project` is a name of the page (`default` for the default project), `kind` the label of the page (`ssh`, `kube`, `loc`, `cmd`, `http`, `pg`, `my`, `sqlt`, ...), `name` the target:
+  - `{"mode":"try","project","kind","name","input"}`: decide `input` now. `input` is a text (a command, a statement), a list of texts (kubernetes), or an object (`{"method","path","query"?,"body"?}` of http). At most 1,000 characters (a text's length, the words of a list joined by spaces, an object as JSON).
+  - `{"mode":"line","project","at"}`: the line of the log at `at` (device:inode:offset, as `/api/record` takes it), decided again and compared with what the line says.
+  - `{"mode":"examples","project","kind","name"}`: inputs made from the target's own rules.
+
+One test is with `start` at a time, at most 4 wait behind it, and at most 5 are taken in a second; more get 429 `busy`. A test with no answer within 2 seconds gets 503 `timeout`. `start` takes at most 5 tests a second too.
+
+**The answer of try and line** (200), built field by field:
+
+```json
+{"ok":true,"verdict":"allowed","ruleAt":"allow[1]","rule":"cat *","by":"allow","reason":null,
+ "marks":[{"from":0,"to":3,"role":"match"},{"from":4,"to":14,"role":"wild"}],"why":null,"text":"cat /etc/hosts","ts":null}
+```
+
+- `verdict`: `allowed`, `refused`, or `reviewer` (try only: the refusal goes to the reviewer of a target with review on; the reviewer is not asked).
+- `ruleAt`: the rule that decided, in the form of the log: `allow[N]`, `block[N]`, `check allow[N]`, `check`, `any`, `programs`, `none`, `reader`, `review` (line only), or null. `by` is its word: `allow`, `block`, `check`, `any`, `programs`, `none`, `reader`, `review`, or null.
+- `rule`: the text of that rule, or null. For try it is the target's own list; for a line it comes from the rules history of the project, by the line's `rulesVersion`, and `ts` is the time of that record (the first start that saw those rules). A version that the history does not have gives the index alone (`rule` null).
+- `reason`: for a refusal, the kind's own text of the refusal, with control characters written out and cut at 500 characters; `goes to the reviewer` for `reviewer`; `the check could not be made` when the decision failed; `refused: the reason names a setting of this target, so it is not shown here` when the text holds a value of the target that the page never shows. null when allowed. For a line, only when it was decided again and agrees.
+- `marks`: the places that decided, `{from, to, role, g?}` in UTF-16 units of `text`; `role` is `match` (a word the rule names), `wild` (taken by `*`, `...` or a pattern), `group` (a group of a regex rule, `g` its number), `block` (matched by the block rule) or `refuse` (the word or character refused). At most 32. null when there are none to give.
+- `why`: null, or why `marks` is null: `kind` (this kind has no marks: redis, mongodb, kafka, mcp, elasticsearch, rabbitmq), `old` (the line has no `rulesVersion`; it is not decided again), `closed` (the target is not open in this start), `clipped` (the log keeps only part of this call: a command of 2,000 characters that ends in `…`, 50 arguments or an argument of 500 that ends in `…`, an http request with a query or a body, or a method or path at its clip), `differs` (deciding it again now gives another rule or outcome, or the target's rules are not the line's).
+- `text`: the input as the log shows it, the text that `marks` point into; null without marks.
+- `ts`: the time of the history record, for a line; else null.
+
+For a line, `verdict` and `ruleAt` are the line's, and the marks come only when deciding it again on the same target agrees with the line: the same rules version, the same `ruleAt`, the same outcome (a line the reviewer approved agrees with a refusal that goes to the reviewer).
+
+**The answer of examples** (200): `{"ok":true,"examples":{"allowed":[...],"refused":[...]}}`, each at most 3 of `{"input","ruleAt","rule"}`, `input` in the form that try takes. They are made from the target's own rules and each is decided as a call would be; one is kept only when the decision is what its list says (allowed by an allow rule; refused by a block rule, a check or no rule, not sent to the reviewer). Allowed: the simplest input of each word rule of `allow` (a `*` as `x`, `\*` as `*`, `...` left out; http `METHOD /path`, a `*` method as GET, `+body` as an empty body; SQL the rule as a statement, a hole as `0`). Refused: the simplest input of each block rule, then forms a target should refuse (a shell tail `; id` and `| sh`; kubernetes `delete` and `exec`; http `DELETE` and a `/..` path; SQL `drop table x` and a `; delete from x` tail), then an input of no rule. Regex rules give none. At most 12 decisions for each list, and none after the first second. Only for ssh, local, command, kubernetes, http, postgres, mysql and sqlite.
+
+**A failure** is `{"ok":false,"code","error"}` with a fixed text: `bad_request` 400 (not a test, a field missing or extra, a wrong type, a place that is no call), `too_large` 413, `busy` 429, `timeout` 503, `unknown_target` 404 (a project or target that this start does not run), `closed` 409 (the target is not open), `unsupported` 422 (examples for a kind without them). No answer holds a host, port, user, database, URL, folder, program, tunnel, jump, a value of the environment or the text of an error.
+
+**Between the page and `start`** the page writes one line per test, `{"test":{"id","mode","project","kind","name","input","logged"}}`: `kind` is the kind key, `input` null for examples, `logged` (`{"decision","ruleAt","rulesVersion"}`, from the log line that the page process read) only for a line. `start` takes no other line from the page: one with another field, a missing one or a wrong type is dropped and counted. It answers `{"tested":{"id","answer"}}`.
+
 ## What is not on the page
 
 - **No connection of a target.** No host, port, address, URL, user, database, folder, file, program, tunnel or jump. The description of the target stands in its place. The page shows it as the owner wrote it, so a host written in a description shows too: keep hosts out of descriptions.
@@ -123,7 +166,7 @@ The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. O
 
 - **A process of its own.** `start` begins it and ends it with `SIGKILL`, and never waits for it, but for the first 5 seconds at most to get its address. A call never waits for the page.
 - **An error of the page is never an error of `start`.** A page that dies, hangs or is stopped does not change a call, a log or an exit code. When `start` itself is killed, the pipe between them closes and the page ends.
-- **No effect on calls.** The page reads the files that `start` and `ksproxy mcp` write anyway. `start` sends it a few small lines: project names, secret names with source and date, and the word that a stop was asked. It sends no value.
+- **No effect on calls.** The page reads the files that `start` and `ksproxy mcp` write anyway. `start` sends it a few small lines: project names, secret names with source and date, the word that a stop was asked, and the answers of the test route. It sends no value. The page sends `start` only the tests of the test route, one at a time and at most 5 a second; a test decides and returns, and writes nothing.
 - **Without an open tab it reads nothing.** It reads the logs and sessions only while at least one tab is open. At most 4 tabs are served; a fifth gets `too many tabs`.
 - **Little memory.** The process has a limit of 64 MiB for its heap and a low priority, and it keeps the last 2,000 lines or 8 MB for all projects, whichever is less.
 - **It may do little.** It runs with Node's permission switch. It reads only the named folders (the code of ksproxy, the inventories, the sessions and the logs), and it cannot write a file or start a program. Without the switch it does not start.
@@ -133,7 +176,7 @@ The page process keeps the last 2,000 lines, and a tab keeps up to 4,000 rows. O
 
 - **Only `127.0.0.1`.** The page listens on no other address.
 - **A key for each start.** It is 32 random bytes in hex. The browser keeps it for that tab and sends it in a header. The key is in no cookie. The page sets two cookies: `ksproxy-theme`, only when you choose Light or Dark (see Theme below), which holds that word and nothing else, and `ksproxy-panels`, only when you fold a panel (see Folding panels), which holds the names of the panels and a hash of each project name.
-- **Host and Origin are checked.** A request with another `Host`, or from the page of another site, gets 403. Another method than GET gets 405.
+- **Host and Origin are checked.** A request with another `Host`, or from the page of another site, gets 403. Another method than GET gets 405, but POST on `/api/test` (the test route), which must carry an `Origin`, the key, a JSON type and at most 4 KB, and only reads.
 - **The text of an agent is only text.** A command, a name or a reason can hold HTML. The page sets every text as text and never parses it, and its headers (a content security policy with `default-src 'none'`) forbid any other script or style.
 - **The look is Pico CSS,** a style sheet that is a file of the package (`src/web/page/vendor/pico.min.css`, version 2.1.1, MIT licence, with its licence text next to it in `PICO-LICENSE.txt`). It is served as one more fixed file of the page, loads nothing, and has no `data:` images, because the headers allow none. The page process serves no other file of that folder.
 - **The key can be seen** in your terminal and in the history of your browser. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes) for the rest.

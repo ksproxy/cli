@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logFields, ruleShown } from '../audit.js';
 import { isObject } from '../checks.js';
+import { KINDS } from '../kinds/index.js';
 import {
   CONTROL_WAIT_MS, FOLLOW_MS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView,
 } from '../interactive/data.js';
@@ -38,6 +39,7 @@ import {
 //   projects()      the names of the projects, default for the default one.
 //   older(project, at)   the OLDER_LINES log lines before a place, or null.
 //   record(project, at)  the record line of the entry at a place, or null.
+//   testLine(project, at)  the call of the entry at a place for a line test of the rule test, or null.
 // Only the lines below leave the process, each built field by field in src/web/lines.js. A project is its name, default
 // for the default one; a kind is the label that the log uses (ssh, kube, pg, fwd); a time is a text as the files have it,
 // ms a number of ms since 1970.
@@ -455,6 +457,24 @@ export function makeState(env, {
     });
   }
 
+  // The call of the entry at a place, as a line test of the rule test sends it to start (src/web/tester-route.js), or null
+  // for an entry that is not a call of a known kind: the kind key, the target, the call as logged, and what the line
+  // says: its decision, ruleAt and rulesVersion (null when it has none).
+  function testLine(project, at) {
+    const entry = entryAt(fileOf(project), at);
+    if (entry === null || !(isCall(entry) || entry.event === 'call_start')) return null;
+    const kind = KINDS.find((one) => one.label === entry.kind);
+    const input = kind === undefined ? undefined : entry[kind.tool.detailKey];
+    if (input === undefined || typeof entry.target !== 'string') return null;
+    const text = (value) => (typeof value === 'string' ? value : null);
+    return {
+      kind: kind.key,
+      name: entry.target,
+      input,
+      logged: { decision: entry.decision === 'allowed' ? 'allowed' : 'refused', ruleAt: text(entry.ruleAt), rulesVersion: text(entry.rulesVersion) },
+    };
+  }
+
   function record(project, at) {
     const entry = entryAt(fileOf(project), at);
     if (entry === null) return null;
@@ -476,5 +496,6 @@ export function makeState(env, {
     projects: () => [...new Set([...names, ...[...told.own].map(outName)])],
     older,
     record,
+    testLine,
   };
 }

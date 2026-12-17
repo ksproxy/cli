@@ -30,6 +30,7 @@ How to read the diagrams:
 - [src/spans.js](#srcspansjs)
 - [src/rules-id.js](#srcrules-idjs)
 - [src/rules-history.js](#srcrules-historyjs)
+- [src/rule-tester.js](#srcrule-testerjs)
 - [src/audit.js](#srcauditjs)
 - [src/log-format.js](#srclog-formatjs)
 - [src/log-read.js](#srclog-readjs)
@@ -141,6 +142,7 @@ How to read the diagrams:
 - [src/kinds/mcp/login.js](#srckindsmcploginjs)
 - [src/server-change.js](#srcserver-changejs)
 - [src/web/server.js](#srcwebserverjs)
+- [src/web/tester-route.js](#srcwebtester-routejs)
 - [src/web/process.js](#srcwebprocessjs)
 - [src/web/page-process.js](#srcwebpage-processjs)
 - [src/web/main.js](#srcwebmainjs)
@@ -2410,6 +2412,53 @@ flowchart TD
     L4 --> L5{"a record, a list, the index within it?"}
     L5 -->|"no"| L3
     L5 -->|"yes"| L6["ruleText of that rule"]
+```
+
+## src/rule-tester.js
+
+The rule test of the page of `ksproxy start --view`, on the side of `start` (the page side is `src/web/tester-route.js`; the contract is in docs/WEB-PAGE.md, The test route). It decides an input on a target as a call would be decided, and only reads: it never writes an audit entry, never runs a program (`command`, `perform` and `open` of a kind are never called), never asks the reviewer (`reviewRoute` of `src/tools.js` is pure), never changes a rule, and reads the rules history (`rulesAt`, `ruleTextAt` of `src/rules-history.js`) only. Every answer is built field by field (`answerOf`), never by spreading a decision, which holds the command, the argv and what a run needs.
+
+**The channel.** `readTestMessage` takes exactly one type of line from the page, `{test: {id, mode, project, kind, name, input, logged}}`, with those seven fields and no other (`hasKeys`): `id` a whole number from 0, `mode` one of `TEST_MODES` (`try`, `line`, `examples`), `project` and `name` texts of 1 to 200 characters (`isName`), `kind` a kind key, `input` null for examples and not null to try, `logged` `{decision, ruleAt, rulesVersion}` for a line (`isLogged`) and null else; anything else is null. `WHY` lists the reasons of a line answer without marks: `differs`, `clipped`, `closed`, `kind`, `old`. `makeTestRouter({ send, now, perSecond })` gives `onLine`, `register(project, tester)` (which gives the function that takes the tester away again, only while it is still that one) and `dropped()`: a line that `readTestMessage` refuses is dropped and counted, never answered; more than `RATE_PER_SECOND` (5) tests in a second are `busy`; a project with no tester is `unknown_target`; a tester that throws is `unsupported`. The answer goes to `send` as `{tested: {id, answer}}`. A failure is `failure(code)`, `{ok: false, code, error}`, the error the fixed text of `TEST_ERRORS`.
+
+**The tester.** `answerTest(request, { env, targetOf, kindOf })`: `targetOf(kindKey, name)` gives `{state: 'open', target}` with the record of the open slot (the very object that `ksproxy mcp` reads back from session.json and that `answerCall` decides on for a brokered kind), `{state}` for a slot that is not open, or null; `env` is start's environment of the project. Try: `inputTyped` (the type the kind's tool takes) or `bad_request`, `inputSize` at most `MAX_INPUT` (1000) or `too_large`, then `decidedAnswer`: `decideNow` runs the kind's decide inside `marked` of `src/allowlist.js` and splits off the trace (null when decide throws: `FAILED_REASON`); `verdictOf` gives `allowed`, `reviewer` (reviewRoute gives argv: `TO_REVIEWER`, `goes to the reviewer`) or `refused` with the note of reviewRoute; `ruleAtOf` of `src/rules-id.js` gives the rule and `byOf` its word (`allow`, `block`, `check`, `any`, `programs`, `none`, `reader`, `review`); `ruleTextOf` the text of that rule in the target's own lists (an MCP rule by `describeRule`); `refusalReason` the reason with the note, through `cleanReason`: control characters written out (`sanitizeForTerminal`), cut at 500, and `HIDDEN_REASON` when the text holds one of `hiddenValues` (every text and number of 3 characters or more of the target but its name, description, rules, review and state, at every depth, each piece between ":" too, and `HOME`, `KSPROXY_CONFIG_DIR`, `KSPROXY_STATE_DIR` and `XDG_CONFIG_HOME` of start's environment). `placesOf` gives the text as the log shows it (`wordPlaces` of the kind) and the marks of the trace in it (`spansOf` of `src/spans.js`); a kind without `wordPlaces` (redis, mongodb, kafka, mcp, elasticsearch, rabbitmq), or places that cannot be found, gives marks null and why `kind`.
+
+**A line** (`lineAnswer`): the verdict and `ruleAt` are the line's. No `rulesVersion` of the form of an id: why `old`, and nothing is decided. Else the rule text and `ts` come from the history by that version (none when it has no such version, or cannot be read). Then in this order: a kind without `wordPlaces` is `kind`; a target that `targetOf` does not give open is `closed`; `exactInput` gives the input as the call had it, or null for `clipped` (a command of 2000 characters that ends in "…", 50 arguments or one of 500 that ends in "…", an http request with a query or a body, or a method or path at its clip; a SQL query is logged whole); the target's rules id (`targetRulesId`) must be the line's, then it is decided again, and `agrees` compares: the same `ruleAt` and the same outcome, and a line that the reviewer approved (`review`) agrees with a refusal that goes to the reviewer. Not so, or a decide that throws: `differs`. Only then the marks and the text.
+
+**Examples** (`examplesAnswer`): only for the kinds of `SAMPLERS` with `wordPlaces` (ssh, local, command, kubernetes, http, postgres, mysql, sqlite), else `unsupported`. Each sampler (`commandSamples` for ssh, local and command, `sqlSamples` of a dialect for SQL) has `sample(rule)` (ssh, local and command: `wordsOf`, `ruleSample` of `src/allowlist.js` joined by spaces; kubernetes the words; http `requestSample`: `METHOD /path`, a `*` method as GET, a `*` segment as `x`, `\*` as `*`, `...` left out, `+body` as `{}`; SQL `statementSample`, `ruleStatement` of `splitRule` of `src/kinds/engines/sql.js`; null for a regex rule), `base` (an input when no allow rule gives a sample), `hostile` (forms a target should refuse: a shell tail `; id` and `| sh`, kubernetes `delete` and `exec`, http `DELETE` and a `/..` path, SQL `drop table x` and a `; delete from x` tail) and `none` (an input of no rule). Allowed: the samples of the allow rules, kept when an allow rule allows them. Refused: the samples of the block rules, the hostile forms of the first sample, and none, kept when refused (not when they go to the reviewer). Each is decided by `decideNow`; at most `MAX_EXAMPLES` (3) of each, at most 12 decisions for each list and none that starts after `EXAMPLES_BUDGET_MS` (1000 ms: a decision holds start's loop, a slow regex rule up to its own time limit), an input over `MAX_INPUT` passed over, the same input once. `answerTest` takes `now` for that, and `kindOf` for a test.
+
+```mermaid
+flowchart TD
+    L1["a line of the page"] --> L2{"readTestMessage: exactly test with its seven fields, each of its type?"}
+    L2 -->|"no"| L3["dropped and counted, no answer"]
+    L2 -->|"yes"| L4{"more than 5 in the last second?"}
+    L4 -->|"yes"| L5["busy"]
+    L4 -->|"no"| L6{"a tester of the project?"}
+    L6 -->|"no"| L7["unknown_target"]
+    L6 -->|"yes"| L8["answerTest, a throw is unsupported"]
+    L8 --> L9["send tested with the id and the answer"]
+```
+
+```mermaid
+flowchart TD
+    T1["answerTest"] --> T2{"mode"}
+    T2 -->|"line"| N1{"rulesVersion of the form of an id?"}
+    N1 -->|"no"| N2["why old, not decided"]
+    N1 -->|"yes"| N3["rule text and ts from the history by the version"]
+    N3 --> N4{"wordPlaces, open, exact input, same rules id?"}
+    N4 -->|"no wordPlaces"| N5["why kind"]
+    N4 -->|"not open"| N6["why closed"]
+    N4 -->|"clipped input"| N7["why clipped"]
+    N4 -->|"other rules id"| N8["why differs"]
+    N4 -->|"all"| N9["decided again: agrees with the line?"]
+    N9 -->|"no, or decide throws"| N8
+    N9 -->|"yes"| N10["marks and text, reason when refused"]
+    T2 -->|"try or examples"| T3{"targetOf"}
+    T3 -->|"null"| T4["unknown_target"]
+    T3 -->|"not open"| T5["closed"]
+    T3 -->|"open, examples"| E1["samples of allow, block, hostile forms and none, each decided, kept when the verdict is what it claims"]
+    T3 -->|"open, try"| T6{"inputTyped and at most 1000 characters?"}
+    T6 -->|"no"| T7["bad_request or too_large"]
+    T6 -->|"yes"| T8["decideNow inside marked, verdictOf, ruleAtOf, ruleTextOf, cleanReason, placesOf"]
 ```
 
 ## src/audit.js
@@ -11221,7 +11270,7 @@ Each caller calls it at most once per run, before any target opens, and a `start
 
 ### The page of --view: openWebPage
 
-`openWebPage` opens the page of `--view` for `start` and for `startMany`, with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
+`openWebPage` opens the page of `--view` for `start` and for `startMany`; its `onLine` gets each line that the page writes after its address, the tests of the rule test, for the router of `makeTestRouter` of `src/rule-tester.js`: the one of `start` when it opens its own page, else the one of `startMany`, which each session gets as `host.webPage.register`. When the page hears of the project (`{"project": NAME}`), `start` registers its tester under the project's name (`default` for null, `PROJECT_DEFAULT`): `answerTest` with its env and `targetOf`, the record of the slot of that kind and name while the slot is open, its state else, null for a target it does not have; the `finally` of `start` takes it away (`unregisterTester`). It is written with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
 
 ```mermaid
 flowchart TD
@@ -12025,7 +12074,7 @@ flowchart TD
 
 ## src/start-many.js
 
-Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen`, then the page of `--view` with `openWebPage` of `src/start.js`, and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line that is no log line, starts the listener once every session is ready, and stops them together. A log line goes past the prefix, through `writeWhole`, and names its project in its name column: `PROJECT/TARGET`, or the project alone for a line that belongs to no target. Every session gets `several` and `logNames`, the chosen targets of every project that starts, so that the log lines of all projects line up. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself. With `--view`, once every session is ready or left out, `startMany` sends the page `{"remembered": ...}` once, the names and dates of `namesIfOpen()` of the one shared store, or null while it is locked (never a question); each session sends the secrets of its own project.
+Runs several projects in one `ksproxy start`, and the network listener that serves them (`ksproxy start --project shop,ops --all --listen HOST:PORT`, or `--all-projects` in place of the list). `startMany` checks everything before anything opens (`checkProjects`, or `checkEveryProject` with `--all-projects`, then `checkListen`, then the page of `--view` with `openWebPage` of `src/start.js`, whose lines go to the router of the rule test, `makeTestRouter` of `src/rule-tester.js`, with which each session registers its tester through `register` of `host.webPage`, and `chooseAll`), runs the `start` of `src/start.js` once per project in this process, each with a stand-in process from `wrapProcess` whose two `LineStream`s put `[NAME] ` before every line that is no log line, starts the listener once every session is ready, and stops them together. A log line goes past the prefix, through `writeWhole`, and names its project in its name column: `PROJECT/TARGET`, or the project alone for a line that belongs to no target. Every session gets `several` and `logNames`, the chosen targets of every project that starts, so that the log lines of all projects line up. `nameOf` gives the name of a project, `default` for null. Each pre-check is a function of its own, so that `ksproxy doctor` runs every one of them and reports each, where `startMany` stops at the first failure: `loadProject` (1), `runningSession` (2), `parseAddresses` (3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7); `checkProjects` and `checkListen` call them in order and give the same results and texts as before. `loadProjects` runs check 1 for every project. `notRunning`, for `startMany` and `doctor`, takes out the projects that run. `servedEnvs` builds the env of each project for the listener, and `projectUrl` the URL the terminal prints. `RELAYED` lists the events of the real process that go to every session; `ANOTHER_STOPPED` and `NO_LISTENER` are the close reasons `startMany` gives; `OUTPUT_CLOSED` is the one when a line of its own cannot be written; `EVERY_RUNNING` (`every project is already running`) and `NOTHING_ANYWHERE` (`no project has anything to open`) are the two errors that only `--all-projects` has; `LISTEN` is the prefix of its own lines; `DAY_MS` is the default time between two expiry warnings. With one project of `--project` the prefix is empty, so its lines are as they were; with `--all-projects` (`everyProject` in the plan) it is always shown; `cli.js` runs a start with one project and no `--listen` without `startMany` at all. A CA is trusted by the whole process, so `startMany` trusts the extra CA files of every project and of `--extra-ca-file` once, right after `checkProjects` (`trustCas` of `src/start.js`), and every project's targets trust all of them: the one thing two projects of one `start` share. Each `start` then gets `host.extraCasApplied` and sets nothing itself. With `--view`, once every session is ready or left out, `startMany` sends the page `{"remembered": ...}` once, the names and dates of `namesIfOpen()` of the one shared store, or null while it is locked (never a question); each session sends the secrets of its own project.
 
 Once every inventory is loaded, `checkNamed` checks the files that they name before any CA is trusted; a refusal is said on standard error and the start gives 1.
 
@@ -21725,9 +21774,9 @@ flowchart TD
 
 ## src/web/server.js
 
-The tiny web server of `ksproxy start --view`. `startPage` starts it on 127.0.0.1 and a free port and gives `port`, `close` and `tabs`. `PAGE_LIMITS` holds the defaults: `maxTabs` 4, `stallMs` 30000 and `chunkBytes` 65536; the limits given to `startPage` are merged over them. The files come from memory only, a fixed list; the key is a 64-character hex text checked with `digestOf` and `sameDigest` of `src/token.js`. The data comes from an object `state` that the caller gives. Nothing here writes the key, the Authorization header or a body to a log, a file or an error text, and no cookie is read or set. The helpers: `setSafeHeaders` puts the five safe headers on every answer, `sendJson` writes a JSON answer and `oneParam` gives a query parameter that is there exactly once. `MAX_QUEUE` is 8 MiB, `KEY_RE` the form of the key, `stopState` stops the state, `KEEP_ALIVE_MS` 5000, `HEADERS_MS` 10000, `MAX_HEADERS` 50, `MAX_HEADER_BYTES` 8192, `AT_RE` the form of a place (device:inode:offset), `SAFE_HEADERS` and `JSON_TYPE`. Inside `startPage`: `refuseExpectation`, `drop`, `kill`, `nextPiece`, `block`, `pump`, `onChange`, `openStream`, `openOne`, `route`, `handle` and `close`.
+The tiny web server of `ksproxy start --view`. `startPage` starts it on 127.0.0.1 and a free port and gives `port`, `close` and `tabs`; `ask`, when given, answers the rule test (`POST /api/test`, see below). `PAGE_LIMITS` holds the defaults: `maxTabs` 4, `stallMs` 30000 and `chunkBytes` 65536; the limits given to `startPage` are merged over them. The files come from memory only, a fixed list; the key is a 64-character hex text checked with `digestOf` and `sameDigest` of `src/token.js`. The data comes from an object `state` that the caller gives. Nothing here writes the key, the Authorization header or a body to a log, a file or an error text, and no cookie is read or set. The helpers: `setSafeHeaders` puts the five safe headers on every answer, `sendJson` writes a JSON answer and `oneParam` gives a query parameter that is there exactly once. `MAX_QUEUE` is 8 MiB, `KEY_RE` the form of the key, `stopState` stops the state, `KEEP_ALIVE_MS` 5000, `HEADERS_MS` 10000, `MAX_HEADERS` 50, `MAX_HEADER_BYTES` 8192, `AT_RE` the form of a place (device:inode:offset), `SAFE_HEADERS` and `JSON_TYPE`. Inside `startPage`: `refuseExpectation`, `drop`, `kill`, `nextPiece`, `block`, `pump`, `onChange`, `openStream`, `openOne`, `openTest`, `route`, `handle` and `close`.
 
-HEAD is not served: it is 405 like every other method but GET, with the header Allow: GET.
+HEAD is not served: it is 405 like every other method but GET, with the header Allow: GET. The one exception is `/api/test` (`TEST_PATH`), the rule test: POST only (any other method is 405 with Allow: POST), and its `Origin` must be there (403 else). `openTest` answers it after the key: without `ask` it is 404; a `Content-Type` other than `application/json` (parameters such as a charset aside) is 415; it reads the body and, past `MAX_TEST_BODY` (4096) bytes, stops reading, answers 413 and destroys the request once the answer is out; a body that is not JSON is 400; else `ask(body)` gives `{ status, value }`, sent as JSON, and a rejection of it is 500 `failed`. `testFailed` writes those failures, `{ ok: false, code, error }` with a fixed text.
 
 ### The request, from the Host check to the answer
 
@@ -21736,13 +21785,16 @@ flowchart TD
     A1["handle of a request"] --> A2["setSafeHeaders: CSP, nosniff, no-referrer, no-store, same-origin"]
     A2 --> A3{"Host is 127.0.0.1:PORT or localhost:PORT, and an Origin, when there is one, is http:// the same?"}
     A3 -->|"no"| A4["403 not allowed"]
-    A3 -->|"yes"| A5{"the method is GET?"}
-    A5 -->|"no"| A6["405 GET only, Allow GET"]
-    A5 -->|"yes"| R1["route: the path is the text before the question mark"]
-    R1 --> R2{"exactly /api/stream, /api/log or /api/record?"}
+    A3 -->|"yes"| A5{"the method is POST for /api/test, GET for every other path?"}
+    A5 -->|"no"| A6["405 GET only, Allow GET, or POST only, Allow POST"]
+    A5 -->|"yes, POST"| A7{"an Origin is there?"}
+    A7 -->|"no"| A4
+    A7 -->|"yes"| R1
+    A5 -->|"yes, GET"| R1["route: the path is the text before the question mark"]
+    R1 --> R2{"exactly /api/stream, /api/log, /api/record or /api/test?"}
     R2 -->|"yes"| R3{"Authorization is Bearer KEY: same digest as the key?"}
     R3 -->|"no, missing, wrong or another length"| R4["401 key needed, one text for all three"]
-    R3 -->|"yes"| R5["stream: openStream, log and record: openOne"]
+    R3 -->|"yes"| R5["stream: openStream, log and record: openOne, test: openTest"]
     R5 -->|"openOne gives false"| R6["404 not found"]
     R2 -->|"no"| R7{"the path without its first slash, or index.html for a single slash, is a key of files?"}
     R7 -->|"yes, no key needed"| R8["200 the file from memory"]
@@ -21750,6 +21802,20 @@ flowchart TD
     H1["an exception of the state in route"] --> H2["500 failed, no text of the exception"]
     P1["a request the parser refuses"] --> P2["400 with the safe headers when nothing was written on the socket, else the socket is destroyed"]
     E1["an Expect header, 100-continue or other"] --> E2["417 with the safe headers"]
+```
+
+### openTest, the rule test
+
+```mermaid
+flowchart TD
+    T0["openTest, after the Origin and the key"] --> T1{"ask given, Content-Type application/json?"}
+    T1 -->|"no ask"| T8["404 not found"]
+    T1 -->|"another type"| T2["415 bad_request"]
+    T1 -->|"yes"| T3{"the body within 4096 bytes?"}
+    T3 -->|"no"| T4["413 too_large, Connection close, the request destroyed after the answer"]
+    T3 -->|"yes"| T5{"JSON?"}
+    T5 -->|"no"| T6["400 bad_request"]
+    T5 -->|"yes"| T7["ask of the body: its status and value; a rejection is 500 failed"]
 ```
 
 ### openOne, log and record
@@ -21799,6 +21865,28 @@ flowchart TD
     L1["startPage"] --> L2["limits merged, files copied to buffers, keyDigest of the key"]
     L2 --> L3["server of node http: keepAliveTimeout 5 s, headersTimeout and requestTimeout 10 s, maxHeadersCount 50"]
     L3 --> L4["listen on port 0 of 127.0.0.1, then the Host and Origin names with the real port"]
+```
+
+## src/web/tester-route.js
+
+The rule test on the side of the page process (the side of `start` is `src/rule-tester.js`). `messageOf(body, state, inputChars)` checks a body of `POST /api/test` and makes the line for `start` without its id, `{ message }`, or `{ code }`: exactly the fields of its mode (`exactly`): `try` `{mode, project, kind, name, input}`, `examples` `{mode, project, kind, name}`, `line` `{mode, project, at}`; `project` 1 to 200 characters (`isName`) and one of `state.projects()` (`unknown_target` else); `kind` a label of the page made its kind key (`keyOfLabel`); for try an input that is a text, a list of texts or an object, of at most `inputChars` characters (`sizeOf`; `too_large` else); for a line `at` of the form of a place and `state.testLine(project, at)`, whose kind, name, input and `logged` go into the message. `makeTestAsker({ send, state, limits, now, setTimer, clearTimer })` gives `ask` and `answer`. `TEST_LIMITS`: `timeoutMs` 2000, `queue` 4, `perSecond` 5, `inputChars` 1000. `ask(body)` never rejects: a body that `messageOf` refuses, or a state that throws (`bad_request`), is answered at once; more than `perSecond` tests taken in the last second, or a full queue behind the one with `start`, is `busy`; else the test gets a timer of `timeoutMs` and goes to `start` (`dispatch`: the next id, `send` of `{test: {id, ...message}}`; a throw of send leaves it to time out) or waits. `finish` ends a test once: its timer cleared, out of the queue, and when it was the one with `start`, the waiting ones whose time is up end with `timeout` and the next is sent. `answer(tested)` takes only the answer of the id with `start`: an object with `ok` true goes back with 200, one with a known code with that code's status, anything else is `unsupported`; a late answer is dropped. `failed(code)` gives `{ status, value: { ok: false, code, error } }`, the status of `STATUS_OF`: `bad_request` 400, `too_large` 413, `busy` 429, `timeout` 503, `unknown_target` 404, `closed` 409, `unsupported` 422.
+
+```mermaid
+flowchart TD
+    A1["ask of a body"] --> A2{"messageOf: the fields of its mode, a project of the page, a kind label, an input of its type and size, a line at a place?"}
+    A2 -->|"no"| A3["bad_request, unknown_target or too_large, at once"]
+    A2 -->|"yes"| A4{"5 taken in the last second, or 4 waiting?"}
+    A4 -->|"yes"| A5["busy, 429"]
+    A4 -->|"no"| A6["a timer of 2 s; sent to start when none is with it, else it waits"]
+    A6 --> A7{"first: the answer of its id, or the timer?"}
+    A7 -->|"answer ok"| A8["200 with the answer of start"]
+    A7 -->|"answer with a known code"| A9["that code and its status"]
+    A7 -->|"anything else"| A10["unsupported, 422"]
+    A7 -->|"timer"| A11["timeout, 503; a late answer is dropped"]
+    A8 --> A12["the waiting ones whose time is up end with timeout, the next is sent"]
+    A9 --> A12
+    A10 --> A12
+    A11 --> A12
 ```
 
 ## src/web/process.js
@@ -21874,7 +21962,7 @@ flowchart TD
 
 ## src/web/page-process.js
 
-The code that runs inside the page process; `src/web/main.js` calls `runPage(process)`. `runPage` reads the lines that `start` sends on standard input and gives each plain object to `state.told`, starts the server of `src/web/server.js` with a new random key and the state of `makeState(env)`, and writes `{"ready":{"port":N,"key":"KEY"}}` once on standard output. Its second argument holds the stand-ins of the tests: `make`, `start`, `files` and `key`. `pageFiles` gives the files of `PAGE_DIR`, `src/web/page/`, that have a type of `PAGE_TYPES`, and, under its own path, the one file `VENDOR_FILE` of the folder `vendor/` (the style sheet of Pico CSS, `vendor/pico.min.css`) when it is there; nothing else of `vendor/` is served (its licence text is a file of the package only). While the folder of the page does not exist it gives a small `index.html` of its own (`PLACEHOLDER`). Lines and their limit come from `lineSplitter` and `parseLine` of `src/web/process.js`.
+The code that runs inside the page process; `src/web/main.js` calls `runPage(process)`. `runPage` reads the lines that `start` sends on standard input and gives each plain object to `state.told`, but `{tested}`, the answer of a rule test, which goes to `answer` of the asker of `makeTestAsker` of `src/web/tester-route.js` (its tests go to `start` as lines on standard output, after the ready line, and its `ask` is the `ask` of the server), starts the server of `src/web/server.js` with a new random key and the state of `makeState(env)`, and writes `{"ready":{"port":N,"key":"KEY"}}` once on standard output. Its second argument holds the stand-ins of the tests: `make`, `start`, `files` and `key`. `pageFiles` gives the files of `PAGE_DIR`, `src/web/page/`, that have a type of `PAGE_TYPES`, and, under its own path, the one file `VENDOR_FILE` of the folder `vendor/` (the style sheet of Pico CSS, `vendor/pico.min.css`) when it is there; nothing else of `vendor/` is served (its licence text is a file of the package only). While the folder of the page does not exist it gives a small `index.html` of its own (`PLACEHOLDER`). Lines and their limit come from `lineSplitter` and `parseLine` of `src/web/process.js`.
 
 ### runPage
 
@@ -21882,7 +21970,7 @@ The code that runs inside the page process; `src/web/main.js` calls `runPage(pro
 flowchart TD
     R1["runPage of proc"] --> R2["state from make of proc.env"]
     R2 --> R3["listeners: end, close and error of stdin, error of stdout: end with code 0"]
-    R3 --> R4["each line of stdin: a plain object goes to state.told, a throw ignored; others dropped"]
+    R3 --> R4["each line of stdin: tested goes to the asker of the rule test, another plain object to state.told, a throw ignored; others dropped"]
     R4 --> R5["start the server with the key, the files and the state"]
     R5 -->|"throws"| R6["end with code 1, no ready line"]
     R5 -->|"stdin ended meanwhile"| R7["the new server closed, no ready line"]
@@ -21907,7 +21995,7 @@ flowchart TD
 
 ## src/web/state.js
 
-The state of the web page of `ksproxy start --view`, inside the page process: what it reads of the files that `start` and `ksproxy mcp` write anyway, what `start` tells it on the pipe, and what of it may leave the process. `makeState(env, options)` gives `open(onChange)`, `close()`, `told(line)`, `picture()`, `projects()`, `older(project, at)` and `record(project, at)`; `src/web/server.js` calls them, `told` comes from `runPage` of `src/web/page-process.js`. The options are for tests: the ticks, the wait of the control socket, `now`, the limits `max` and `live`, the check of the listener's process (signal 0, `pidAlive`).
+The state of the web page of `ksproxy start --view`, inside the page process: what it reads of the files that `start` and `ksproxy mcp` write anyway, what `start` tells it on the pipe, and what of it may leave the process. `makeState(env, options)` gives `open(onChange)`, `close()`, `told(line)`, `picture()`, `projects()`, `older(project, at)`, `record(project, at)` and `testLine(project, at)` (the call of the entry at a place, for a line test of the rule test: the kind key of its label, the target, the call as logged under the kind's detail key, and `logged`, its decision, `ruleAt` and `rulesVersion` or null; null for an entry that is not a call or a `call_start` of a known kind); `src/web/server.js` calls them, `told` comes from `runPage` of `src/web/page-process.js`. The options are for tests: the ticks, the wait of the control socket, `now`, the limits `max` and `live`, the check of the listener's process (signal 0, `pidAlive`).
 
 **Light.** `makeState` and `told` read nothing. `open` reads the projects (`readProjects` of `src/interactive/data.js`) and for each project its log (`firstRead` of `src/web/read.js`), then follows each log every `FOLLOW_MS` (`startFollower` of `src/log-follow.js`, from the place where the first read ended) and reads the sessions and the listener every `SESSION_MS` (2 s). `close`, when the last tab is gone, stops every follower and timer and drops all that was read; the next `open` reads again. It keeps the last `MAX_LINES` (2,000) log lines or `MAX_BYTES` (8 MiB) of them for all projects together, whichever is less (`newRing`, `pushItem`): each line holds the cells, its command cut to `CELL_MAX`; `record` reads the whole entry from the file again, and its `rule` is `ruleShown` of `src/audit.js` with `ruleLookup` of the project's rules history (`src/rules-history.js`): a line with `ruleAt` gets `allow[N]` and the text of that rule, or the index alone. `count` gives `ruleOf` the id of the rules of the file (`targetRulesId` of the validated target) and `textOf`, `ruleTextAt` of the history. The first read of each project goes to a ring of its own, then all are put together by time (`merge`), at `open` and for a project added later, so a project read later does not push out the newer lines of another, and only the lines that stay are kept and sent. Each line gets a number when it is taken (`seq`); a flush sends the lines kept whose number is above the last one sent, so a burst of lines never waits in memory beyond the ring, and the picture is the ring as of the last flush. The targets of a running session are read before the first read of a project (`sessionTargets`, by `liveOf`), so that its calls are counted under a target that only the session has and with the rules of the session. Each project keeps the tally of `src/interactive/data.js` too (`newLogTally`, `feedLogTally`) and gives it to `sessionView`, so the log is read once. The followers stop with `stop(false)`: nothing is read at `close` or after a project is gone. At most 1,000 projects and secrets lists from `told` are kept. `OLDER_LINES` (200) are what `older` gives.
 
