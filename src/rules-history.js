@@ -200,6 +200,24 @@ const lineOf = (record) => `${JSON.stringify({
 // target gets a record, all in one append; but one whose lists hold a hidden piece of its address (holdsHidden). A history over limit bytes is compacted first. version is the version of
 // ksproxy. Gives the number of records written. Throws when the file cannot be read or written: start says one WARN and
 // goes on, since nothing decides by it.
+// A file with a torn last line (a crash mid-write) does not end in a newline: the next record starts on a line of its own, so
+// it is not glued to the torn text and lost. A missing or empty file needs none.
+function endsInNewline(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const { size } = fs.fstatSync(fd);
+    if (size === 0) return true;
+    const last = Buffer.alloc(1);
+    fs.readSync(fd, last, 0, 1, size - 1);
+    return last[0] === 10;
+  } catch {
+    return true;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 export function recordRules(where, inventory, { version, now = new Date(), limit = COMPACT_BYTES }) {
   const file = rulesHistoryPath(where);
   const there = fs.existsSync(file);
@@ -218,7 +236,7 @@ export function recordRules(where, inventory, { version, now = new Date(), limit
     })];
   }));
   if (lines.length > 0) {
-    fs.appendFileSync(file, lines.join(''), { mode: 0o600 });
+    fs.appendFileSync(file, `${endsInNewline(file) ? '' : '\n'}${lines.join('')}`, { mode: 0o600 });
     fs.chmodSync(file, 0o600);
   }
   return lines.length;

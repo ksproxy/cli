@@ -248,3 +248,24 @@ test('recordRules compacts a history over the limit at start: what a kept log na
   recordRules(dir, many(6), { version: VERSION, now: LATER, limit: 100 });
   assert.ok(!fs.readFileSync(rulesHistoryPath(dir), 'utf8').includes('garbled'));
 });
+
+test('a torn last line does not swallow the next record: the new record starts on a line of its own; an empty file needs no newline', () => {
+  const dir = stateFolder();
+  const file = rulesHistoryPath(dir);
+  // A first start, then a crash that left half a line with no newline at its end.
+  recordRules(dir, inventory(), { version: VERSION, now: NOW });
+  fs.appendFileSync(file, '{"ts":"2026-12-17T10:30:00.000Z","kind":"ssh","na');
+  const changed = inventory();
+  changed.ssh[0].allow = ['uptime', 'df -h'];
+  assert.equal(recordRules(dir, changed, { version: VERSION, now: LATER }), 1);
+  const texts = fs.readFileSync(file, 'utf8').split('\n');
+  assert.ok(texts.some((line) => line.startsWith('{"ts":"2026-12-17T11:00:00.000Z"')), 'the new record has its own line');
+  assert.ok(historyRecords(file).some((record) => record.allow.includes('df -h')));
+  // An empty file (nothing was written yet) and a file that ends in a newline get no extra newline.
+  const empty = stateFolder();
+  fs.writeFileSync(rulesHistoryPath(empty), '', { mode: 0o600 });
+  recordRules(empty, inventory(), { version: VERSION, now: NOW });
+  assert.ok(!fs.readFileSync(rulesHistoryPath(empty), 'utf8').startsWith('\n'));
+  recordRules(empty, changed, { version: VERSION, now: LATER });
+  assert.ok(!fs.readFileSync(rulesHistoryPath(empty), 'utf8').includes('\n\n'));
+});
