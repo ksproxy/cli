@@ -20,7 +20,7 @@ function standIn(tree, failures = {}, files = {}) {
       at = `${at}/${part}`;
       const node = tree[at];
       if (node === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
-      if (node.to !== undefined) return resolve(path.join(node.to, ...parts.slice(i + 1)), seen + 1);
+      if (node.to !== undefined) return resolve(path.join(path.resolve(path.dirname(at), node.to), ...parts.slice(i + 1)), seen + 1);
     }
     return at === '' ? '/' : at;
   };
@@ -43,7 +43,7 @@ function standIn(tree, failures = {}, files = {}) {
     },
     readlinkSync: (name) => {
       if (failures.readlink?.[name] !== undefined) throw failures.readlink[name];
-      return tree[name].to;
+      return tree[tree[name] === undefined ? path.join(resolve(path.dirname(name)), path.basename(name)) : name].to;
     },
     realpathSync: (name) => {
       if (failures.realpath?.[name] !== undefined) throw failures.realpath[name];
@@ -433,4 +433,38 @@ test('the known hosts files of the routes of a real inventory are named too', as
 test('nothing there at all, not even the root: the root is the folder that cannot be checked', () => {
   const result = inspectFiles(['/nowhere/at/all'], { fsModule: standIn({}, {}, DEBIAN), uid: 1000, gid: 1000, missing: true });
   assert.deepEqual(result.problems.map(({ path: name, reasons }) => [name, reasons]), [['/', ['cannot be checked: ENOENT']]]);
+});
+
+// The layout of macOS: /tmp and /var are links, with a relative target, to folders of /private that root owns.
+const mac = {
+  '/': dir(0, 0o755),
+  '/private': dir(0, 0o755),
+  '/private/tmp': dir(0, 0o1777),
+  '/private/tmp/x': dir(1000, 0o700),
+  '/private/tmp/x/inventory.json': file(1000, 0o600),
+  '/private/var': dir(0, 0o755),
+  '/private/var/folders': dir(0, 0o755),
+  '/private/var/folders/zz': dir(1000, 0o700),
+  '/private/var/folders/zz/inventory.json': file(1000, 0o600),
+  '/tmp': { uid: 0, mode: 0o755, to: 'private/tmp' },
+  '/var': { uid: 0, mode: 0o755, to: 'private/var' },
+};
+
+test('the links of macOS: an inventory in /tmp or in /var/folders passes, since /private/tmp is a sticky folder of root above it', () => {
+  assert.deepEqual(check(mac, ['/tmp/x/inventory.json'], undefined, {}), { problems: [], warn: true });
+  assert.deepEqual(check(mac, ['/var/folders/zz/inventory.json'], undefined, {}), { problems: [], warn: true });
+  assert.deepEqual(check(mac, ['/private/tmp/x/inventory.json'], undefined, {}), { problems: [], warn: true });
+});
+
+test('a link that is the inventory file itself has its target checked strictly: a sticky folder of root is no file', () => {
+  const tree = { ...mac, '/home': dir(0, 0o755), '/home/alice': dir(1000, 0o755), '/home/alice/inv.json': { uid: 1000, mode: 0o777, to: '/tmp' } };
+  assert.deepEqual(texts(check(tree, ['/home/alice/inv.json'], undefined, {})), ['/private/tmp: writable by its group and others']);
+});
+
+test('a link to a folder that others can write and that has no sticky bit is still refused', () => {
+  const tree = {
+    ...mac, '/srv': dir(0, 0o777), '/srv/cfg': dir(1000, 0o700), '/srv/cfg/inventory.json': file(1000, 0o600),
+    '/private/tmp/cfg': { uid: 1000, mode: 0o777, to: '/srv/cfg' },
+  };
+  assert.deepEqual(texts(check(tree, ['/tmp/cfg/inventory.json'], undefined, {})), ['/srv: writable by its group and others']);
 });

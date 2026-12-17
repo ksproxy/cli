@@ -177,9 +177,12 @@ export function inspectFiles(files, {
     }
     // The paths to walk: the path as given, its real path, and the target of every link met on the way, so that the folder
     // of a link in a chain of links is checked too. Each is walked up to the root.
-    const queue = [given, real];
+    // Only the file itself (or the folder that stands in for it, or the target of a link that is the file) is checked strictly;
+    // the target of a folder link met on the way is a folder above the file, as /private/tmp is for /tmp on macOS.
+    const queue = [{ file: given, strict: true }, { file: real, strict: true }];
     for (let at = 0; at < queue.length; at += 1) {
-      for (const [i, name] of prefixes(queue[at]).entries()) {
+      for (const [i, name] of prefixes(queue[at].file).entries()) {
+        const strictNode = i === 0 && queue[at].strict;
         let st;
         try {
           st = fsModule.lstatSync(name);
@@ -190,13 +193,13 @@ export function inspectFiles(files, {
         // A node that is checked strictly (the file, or the folder that stands in for it) is told apart from the same node
         // met as a folder above another file, where a sticky folder of root is fine.
         const key = `${st.dev}:${st.ino}`;
-        if (seen.has(`${key}:${i === 0}`)) continue;
-        seen.add(`${key}:${i === 0}`);
+        if (seen.has(`${key}:${strictNode}`)) continue;
+        seen.add(`${key}:${strictNode}`);
         // A link has no mode that counts, but its owner can point it elsewhere, and so can whoever can write its folder
         // (checked as a folder above). Its target is walked too.
         const link = st.isSymbolicLink();
-        const { reasons, fixes } = reasonsOf(st, uid, i === 0, name, link, () => groupOk(st));
-        if (reasons.length > 0 && standsIn && i === 0 && at < 2) {
+        const { reasons, fixes } = reasonsOf(st, uid, strictNode, name, link, () => groupOk(st));
+        if (reasons.length > 0 && standsIn && strictNode && at < 2) {
           // The folder is not the file: its mode is not ours to fix, so the advice is to name another file.
           refuse(key, name, [...reasons, 'the inventory names a file in it that is not there yet: name a file in a folder that only you can write'], []);
         } else if (reasons.length > 0) {
@@ -205,7 +208,7 @@ export function inspectFiles(files, {
         if (st.uid === uid) warn = true;
         if (link) {
           try {
-            queue.push(path.resolve(path.dirname(name), fsModule.readlinkSync(name)));
+            queue.push({ file: path.resolve(path.dirname(name), fsModule.readlinkSync(name)), strict: strictNode });
           } catch (err) {
             refuse(name, name, [`cannot be checked: ${err.code ?? err.message}`], []);
           }
